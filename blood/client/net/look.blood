@@ -18,7 +18,7 @@ pub struct Look {
 
 pub fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look needs { std.sys.Env } {
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
-    let outer = bphux.screen.Outer.from_env(var("NO_COLOR"), var("TERM"), var("COLORTERM"), locale, var("COLORFGBG"))
+    let outer = bphux.screen.Outer.from_vars(bphux.screen.Vars { no_color: var("NO_COLOR"), term: var("TERM"), colorterm: var("COLORTERM"), locale, colorfgbg: var("COLORFGBG") })
     outer.theme = theme
     let screen = bphux.screen.Screen.new(layers, outer)
     screen.shapes = false

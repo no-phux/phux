@@ -22,6 +22,7 @@ priv struct Pending {
     loops: u32,
     current: u32,
 }
+@derive(Copy)
 priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
 
 /// The same, its place in the store, and how much of it is here. It stays when its pixels have come:
@@ -65,7 +66,7 @@ priv fn depth_of(format: u8) -> u64 { match format { 0 => 3, 1 => 4, 3 => 2, 4 =
 
 /// One announced picture. None when it is not a possible one. The parts of this file that read
 /// bytes are the engine's own.
-priv fn read_image(mut r: SnapIn, alternate: bool) -> Option<Pending> fails { SnapError } {
+priv fn read_image(mut r: Payload, alternate: bool) -> Option<Pending> fails { Error } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let format = r.r8()?
     let _ = r.r8()?
@@ -90,7 +91,7 @@ priv fn read_image(mut r: SnapIn, alternate: bool) -> Option<Pending> fails { Sn
 
 /// Reads one screen's pictures and where they are shown. `heights` has the rows of each page of that
 /// screen that came before READY.
-pub fn Pictures.announce(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal, alternate: bool, heights: Vec<u64>) fails { SnapError } {
+pub fn Pictures.announce(mut all: Pictures, mut r: Payload, mut term: vt.Terminal, alternate: bool, heights: Vec<u64>) fails { Error } {
     let _ = r.skip(8)?
     let (images, places) = (r.r32()?, r.r32()?)
     let loading = r.r8()? != 0
@@ -151,13 +152,13 @@ priv fn command(mut term: vt.Terminal, control: str, data: [u8]) {
 priv struct WirePlacement { valid: bool, image: u32, id: u32, location: u8, page: u16, y: u64, x: u32, parent: u32, parent_id: u32, right: i32, down: i32, numbers: Vec<u32>, z: i32 }
 
 /// An image and a placement on it: 0 for one the terminal named itself, `None` for a bad name.
-priv fn read_placement_key(mut r: SnapIn) -> (u32, Option<u32>) fails { SnapError } {
+priv fn read_placement_key(mut r: Payload) -> (u32, Option<u32>) fails { Error } {
     let (image, tag, id) = (r.r32()?, r.r8()?, r.r32()?)
     (image, match tag { 0 => .Some(0), 1 => if id == 0 { .None } else { .Some(id) }, _ => .None })
 }
 
 /// `valid` is false for a placement that is read but not kept.
-priv fn read_placement(mut r: SnapIn, paged: bool) -> WirePlacement fails { SnapError } {
+priv fn read_placement(mut r: Payload, paged: bool) -> WirePlacement fails { Error } {
     let (image, own) = read_placement_key(mut r)?
     let p = WirePlacement {
         valid: own is .Some(_), image, id: own ?? 0, location: r.r8()?, page: 0, y: 0, x: 0, parent: 0, parent_id: 0,
@@ -211,7 +212,7 @@ pub fn Pictures.show(all: Pictures, mut term: vt.Terminal, alternate: bool, p: W
 }
 
 /// The places on a page of older rows, of whose `height` rows the last `rows` were kept.
-pub fn Pictures.show_page(all: Pictures, mut r: SnapIn, mut term: vt.Terminal, rows: u64, height: u64) fails { SnapError } {
+pub fn Pictures.show_page(all: Pictures, mut r: Payload, mut term: vt.Terminal, rows: u64, height: u64) fails { Error } {
     let alternate = r.r16()? == 1
     let lost = height - rows
     for _ in 0..r.r32()? {
@@ -223,7 +224,7 @@ pub fn Pictures.show_page(all: Pictures, mut r: SnapIn, mut term: vt.Terminal, r
 // ---- Their pixels ----
 
 /// Takes the pixels of a picture or of one frame.
-pub fn Pictures.fill(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
+pub fn Pictures.fill(mut all: Pictures, mut r: Payload, mut term: vt.Terminal) fails { Error } {
     let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?.to_u64(), r.r64()?)
     let .Some(k) = all.find(key == 1, id) else { return }
     let c = all.coming[k].clone()
@@ -274,10 +275,10 @@ priv fn colored(b: [u8], step: u64) -> std.bytes.Bytes {
 
 priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
 
-priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${snap_signed(value)}" } }
+priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${signed(value)}" } }
 
 /// Starts a transmission again whose first pieces the server has, so that the program's next ones end it.
-priv fn resume_loading(mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
+priv fn resume_loading(mut r: Payload, mut term: vt.Terminal) fails { Error } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let (format, compression, _, quiet) = (r.r8()?, r.r8()?, r.r8()?, r.r8()?)
     let valid = format <= 2 && compression <= 1 && quiet <= 2

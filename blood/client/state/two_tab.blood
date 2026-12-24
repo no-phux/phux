@@ -3,6 +3,7 @@
 namespace bphux.state
 
 /// Tabs are on their way, for `most` in all. `index`: the one that was chosen and is not here yet.
+@derive(Copy)
 priv struct Coming { until_ns: u64, most: u64, index: Option<u64> = .None }
 
 /// So many tabs were asked for. From now on one of them may be chosen.

@@ -6,7 +6,7 @@ namespace bphux.screen
 pub enum Depth { True, Palette256, Named16, Mono }
 
 /// What is known about the terminal this is drawn on.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct Outer {
     pub depth: Depth = .True,
     /// Marks from ASCII, for locales where the round ones may take two columns.
@@ -20,13 +20,17 @@ pub struct Outer {
     pub theme: Option<Palette> = .None,
 }
 
-/// Reads the terminal's kind from its environment; pass "" for a variable that is not set.
-/// `locale` is the first of `LC_ALL`, `LC_CTYPE` and `LANG` that is.
-pub fn Outer.from_env(no_color: str, term: str, colorterm: str, locale: str, colorfgbg: str) -> Outer {
+/// The variables that tell of a terminal, "" for one that is not set. `locale` is the first of
+/// `LC_ALL`, `LC_CTYPE` and `LANG` that is.
+@derive(Eq, Show)
+pub struct Vars { pub no_color: str = "", pub term: str = "", pub colorterm: str = "", pub locale: str = "", pub colorfgbg: str = "" }
+
+/// Reads the terminal's kind from its environment.
+pub fn Outer.from_vars(v: Vars) -> Outer {
     Outer {
-        depth: depth_of(no_color, std.text.ascii_lower_str(term), std.text.ascii_lower_str(colorterm)),
-        ascii: is_ascii_locale(std.text.ascii_lower_str(locale)),
-        light: is_light(colorfgbg),
+        depth: depth_of(v.no_color, std.text.ascii_lower_str(v.term), std.text.ascii_lower_str(v.colorterm)),
+        ascii: is_ascii_locale(std.text.ascii_lower_str(v.locale)),
+        light: is_light(v.colorfgbg),
     }
 }
 
@@ -59,7 +63,6 @@ priv fn number(s: str) -> Option<u64> {
 }
 
 /// The themed slots, in the order of `SLOTS`.
-@derive(Copy)
 pub struct Theme {
     pub slots: [vt.PackedColor; 24],
     pub depth: Depth,

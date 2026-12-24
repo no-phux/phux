@@ -105,7 +105,7 @@ priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
 }
 
 priv fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let none = "No prefix bindings configured."
     let l = if keys.is_empty() { Legend { columns: [], key_w: 0, label_w: 0 } } else { legend_of(keys, area) }
     let cell = l.key_w + 2 + l.label_w

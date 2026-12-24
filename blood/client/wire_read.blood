@@ -63,6 +63,7 @@ pub fn pane_field(body: [u8], id: u64) -> Option<bphux.state.PaneId> {
 
 /// One tagged field of a body and where the next one starts. `.None` at the end or at bytes that are
 /// no field.
+@derive(Copy)
 pub struct Field { pub id: u64, pub from: u64, pub to: u64 }
 
 pub fn next_field(body: [u8], mut at: u64) -> Option<Field> {

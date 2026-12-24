@@ -104,8 +104,8 @@ test "each terminal is told in its own words" {
     std.test.assert_eq("99", bytes(Alert { title: "hi", body: "yo" }, Settings { dialect: .Some(.Osc99) }, Outer {}), "\x1b]99;i=phux7:d=0:p=title:e=1;aGk=\x1b\\\x1b]99;i=phux7:d=1:p=body:e=1;eW8=\x1b\\")
     std.test.assert_eq("tmux", bytes(a, Settings { sound: true }, Outer { tmux: true }), "\x1bPtmux;\x1b\x1b]9;t: b\x1b\x1b\\\x1b\\\x07")
     std.test.assert_eq("bell", bytes(a, Settings { mode: .Bell }, Outer {}), "\x07")
-    assert outer_of("xterm-kitty", "", "", "").dialect == .Osc99 && outer_of("xterm", "WezTerm", "", "").dialect == .Osc777
-    assert outer_of("foot", "", "", "").dialect == .Osc777 && outer_of("xterm", "iTerm.app", "", "x").tmux && outer_of("xterm", "", "", "").dialect == .Osc9
+    assert read_outer(Vars { term: "xterm-kitty" }).dialect == .Osc99 && read_outer(Vars { term: "xterm", program: "WezTerm" }).dialect == .Osc777
+    assert read_outer(Vars { term: "foot" }).dialect == .Osc777 && read_outer(Vars { term: "xterm", program: "iTerm.app", tmux: "x" }).tmux && read_outer(Vars { term: "xterm" }).dialect == .Osc9
 }
 
 test "a name cannot end the sequence it is in, nor pass for an option" {

@@ -52,7 +52,7 @@ test "two panes with a sidebar and the bar on top" {
     let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)
     c.sidebar = true
-    let t = s.look.theme
+    let t = s.look.theme.clone()
     let f = s.frame(c, NOON)
     assert f.row_text(0).starts_with(" Agents          1 │ 0 edit   1 logs  + ")
     assert f.row_text(0).ends_with("work Tue 12:00  + session ")

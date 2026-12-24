@@ -237,7 +237,7 @@ fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
     if !fault.is_empty() { return fault.clone() }
     let mode = mode_of(dest)
     let cut = dest.rfind("/") ?? 0
-    if cut > 0 { bphux.net.make_dirs(dest[..cut]) }
+    if cut > 0 { bphux.net.create_dirs(dest[..cut]) }
     let wrote = try { std.sys.Fs.write_atomic(dest, std.bytes.of_str(text))?; "" } catch { std.sys.IoError { kind, .. } => why_of(kind) }
     if !wrote.is_empty() { return "Could not write ${dest}. ${wrote} The file was left as it was." }
     let kept = try { keep_mode(dest, mode)?; true } catch { std.sys.IoError { .. } => false }

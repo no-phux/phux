@@ -104,21 +104,21 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
             let groups = std.mem.take(mut d.groups)
             for g in move groups {
                 let DocGroup { id, name, root, locked } = move g
-                let .Some(e) = root.find(entry) else { d.groups.push(DocGroup { id, name, root, locked }); continue }
+                let .Some(own) = root.find(entry) else { d.groups.push(DocGroup { id, name, root, locked }); continue }
                 let rest = without(move root, entry)
                 let alone = rest is .None
                 if rest is .Some(r) { d.groups.push(DocGroup { id: id.clone(), name: name.clone(), root: r.clone(), locked }) }
-                d.groups.push(DocGroup { id: if alone { id } else { tab.clone() }, name: if alone { name } else { .None }, root: .Leaf { slot: DocSlot { entries: [e] } }, locked: alone && locked })
+                d.groups.push(DocGroup { id: if alone { id } else { tab.clone() }, name: if alone { name } else { .None }, root: .Leaf { slot: DocSlot { entries: [own] } }, locked: alone && locked })
             }
         },
         .Beside { entry, beside, side } => {
-            let e: Option<DocEntry> = .None
+            let found: Option<DocEntry> = .None
             let there = false
             for g in d.groups {
-                if g.root.find(entry) is .Some(x) { e = .Some(x) }
+                if g.root.find(entry) is .Some(x) { found = .Some(x) }
                 if g.root.has(beside) { there = true }
             }
-            let .Some(moved) = move e else { return }
+            let .Some(moved) = move found else { return }
             if !there || entry == beside { return }
             let groups = std.mem.take(mut d.groups)
             for g in move groups {

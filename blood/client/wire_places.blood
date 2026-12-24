@@ -7,6 +7,7 @@ pub const PATH_QUERY: u8 = 0x56
 pub const PATH_RESULTS: u8 = 0xD4
 
 /// The features of HELLO_OK's server that this client asks about.
+@derive(Copy)
 pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false, pub receipts: bool = false, pub colors: bool = false, pub agent: bool = false, pub reopen: bool = false }
 
 pub fn server_can(hello_ok: [u8]) -> ServerCan {

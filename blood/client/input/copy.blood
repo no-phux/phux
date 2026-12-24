@@ -26,6 +26,7 @@ pub struct CopyKeys {
 }
 
 /// The part of a pane's history on screen.
+@derive(Copy)
 pub struct Eye { history: u64, rows: u64, cols: u64, scroll: u64 }
 
 priv enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }

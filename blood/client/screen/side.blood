@@ -96,13 +96,18 @@ priv fn side_rows(d: SideData, h: u64, share: u64) -> Vec<SideRow> {
             agents = std.num.min(std.num.max(want, 1), core - 1)
         }
         push_agents(mut out, d.agents.len(), agents)
-        while out.len() < agents { out.push(.Blank) }
+        fill_up(mut out, agents)
         for i in 0..fit { push_section(mut out, i, d.sections[i].rows, d.sections[i].entries.len()) }
         push_sessions(mut out, d, core - agents)
-        while out.len() < body { out.push(.Blank) }
+        fill_up(mut out, body)
     }
     if footer { out.push(.NewTab) }
     out
+}
+
+/// Blank rows until there are `rows`.
+priv fn fill_up(mut out: Vec<SideRow>, rows: u64) {
+    if out.len() < rows { out.append_move(Vec.filled<SideRow>(rows - out.len(), .Blank)) }
 }
 
 priv fn push_agents(mut out: Vec<SideRow>, count: u64, budget: u64) {
@@ -131,7 +136,7 @@ priv fn push_section(mut out: Vec<SideRow>, section: u64, rows: u64, count: u64)
     let shown = if count > rows { rows - std.num.min(rows, 1) } else { count }
     for i in 0..shown { out.push(.Entry { section, index: i }) }
     if rows > 0 && count > rows { out.push(.MoreEntries { section }) }
-    while out.len() < end { out.push(.Blank) }
+    fill_up(mut out, end)
 }
 
 priv fn push_sessions(mut out: Vec<SideRow>, d: SideData, budget: u64) {

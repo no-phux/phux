@@ -409,6 +409,7 @@ priv fn Own.settle_fronts(mut o: Own, v: View) {
     if !o.fronts.any({ f => f.block == own.focus }) { o.choose(v, tab, own.focus) }
 }
 
+@derive(Copy)
 priv struct Box4 { x0: f64, x1: f64, y0: f64, y1: f64 }
 
 priv const NEAR: f64 = 0.000000001
@@ -435,7 +436,7 @@ priv fn nearest(l: Layout, block: Key, to: bphux.state.Direction) -> Option<view
 
 priv fn boxes_in(l: Layout, at: Box4, mut out: Vec<Box4>) {
     match l {
-        .Leaf { .. } => out.push(at.clone()),
+        .Leaf { .. } => out.push(at),
         .Split { dir, share, first, second } => {
             let part = share.to_f64() / WHOLE.to_f64()
             if dir is .Horizontal {

@@ -190,11 +190,11 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         },
         "move-tab" => {
             if c.tabs.is_empty() { return .None }
-            let last = (c.tabs.len() - 1).to_i64()
+            let end = (c.tabs.len() - 1).to_i64()
             let to = if a.int_arg("index") is .Some(n) { if n < 0 { return .None } else { n } }
-                else if a.int_arg("delta") is .Some(d) { c.active.to_i64() + std.num.clamp(d, -last, last) }
+                else if a.int_arg("delta") is .Some(d) { c.active.to_i64() + std.num.clamp(d, -end, end) }
                 else { return .Some(unsupported("move-tab without a place")) }
-            .Some(.MoveTab { to: std.num.clamp(to, 0, last).to_u64() })
+            .Some(.MoveTab { to: std.num.clamp(to, 0, end).to_u64() })
         },
         "rename-tab" => {
             let .Some(t) = c.tab() else { return .None }

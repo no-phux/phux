@@ -111,7 +111,7 @@ pub fn Pictures.stop(mut s: Pictures, mut out: std.bytes.Bytes) {
 }
 
 /// The screen was cleared, or something else drew on it.
-pub fn Pictures.forget(mut s: Pictures) { for i in 0..s.held.len() { s.held[i].good = false } }
+pub fn Pictures.forget(mut s: Pictures) { for h in mut s.held { h.good = false } }
 
 // ---- What is wanted ----
 

@@ -129,7 +129,7 @@ priv fn field_cursor(t: Theme) -> vt.Style {
 }
 
 priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str, title: str) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let words = wording(ask)
     let r = prompt_box(look, area, words.1)
     draw_dialog(mut f, t, r, if title.is_empty() { words.0 } else { title })
@@ -164,7 +164,7 @@ priv fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes:
 }
 
 priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let words = confirm_words(yes)
     let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
     let r = confirm_box(look, area, text, words.2, words.1)
@@ -180,7 +180,7 @@ priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str
 
 /// "Use your ssh key?". Refuse is on the right and lit until Left moves off it.
 priv fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.SignAsk) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let r = confirm_box(look, area, s.text, "Sign", "Refuse")
     let lines = wrapped(s.text, r.w - std.num.min(r.w, 4))
     draw_dialog(mut f, t, r, "Use your ssh key?")

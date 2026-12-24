@@ -48,7 +48,7 @@ priv fn write_stage(dir: str, stage: str) -> bool needs { std.sys.Fs } {
 
 /// Whether `text` is now in that file of the folder for what a client remembers.
 priv fn write_state(dir: str, name: str, text: str) -> bool needs { std.sys.Fs } {
-    make_dirs(dir)
+    create_dirs(dir)
     try { std.sys.Fs.write_atomic("${dir}/${name}", std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
 }
 
@@ -80,7 +80,7 @@ priv fn left(dir: str) needs { std.sys.Fs } {
     if stage_of("${dir}/onboarding.json") is .Some(s) { if s == "intro-shown" { let _ = write_stage(dir, "detached-once") } }
 }
 
-pub fn make_dirs(dir: str) needs { std.sys.Fs } {
+pub fn create_dirs(dir: str) needs { std.sys.Fs } {
     for i in 1..dir.len() + 1 {
         if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir(dir[0..i].clone()) ?? {} }
     }

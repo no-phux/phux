@@ -164,18 +164,18 @@ priv fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool
 pub fn Bindings.settle(mut b: Bindings) {
     b.unbound_everywhere = settle_rows(mut b.global)
     b.unbound = settle_rows(mut b.after_prefix)
-    for i in 0..b.modes.len() { let _ = settle_rows(mut b.modes[i].rows) }
+    for m in mut b.modes { let _ = settle_rows(mut m.rows) }
     if !b.defaults {
         let own = binds_palette(b.global) || binds_palette(b.after_prefix)
         for m in b.modes { if binds_palette(m.rows) { own = true } }
         drop_shipped(mut b.global, own)
         drop_shipped(mut b.after_prefix, own)
-        for i in 0..b.modes.len() { drop_shipped(mut b.modes[i].rows, own) }
+        for m in mut b.modes { drop_shipped(mut m.rows, own) }
         b.modes.retain { m => !m.rows.is_empty() }
     }
     by_key(mut b.global)
     by_key(mut b.after_prefix)
-    for i in 0..b.modes.len() { by_key(mut b.modes[i].rows) }
+    for m in mut b.modes { by_key(mut m.rows) }
     b.modes.sort_by { (x: ModeRows, y: ModeRows) -> std.Ordering => x.name.cmp(y.name) }
 }
 

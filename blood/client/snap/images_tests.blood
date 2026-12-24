@@ -72,7 +72,7 @@ priv fn pixels_of(id: u64, len: u64, given: u64) -> Vec<u8> {
     record(9, b.view_of())
 }
 
-priv fn restored(body: [u8]) -> Restored fails { SnapError } { decode(with_images(body), fresh(5, 24))? }
+priv fn restored(body: [u8]) -> Restored fails { Error } { decode(with_images(body), fresh(5, 24))? }
 
 test "a picture in the server's state waits for its pixels and then shows where it was" {
     let r = restored(one(16, 32, 1536).view_of())?
@@ -198,14 +198,18 @@ test "a picture that was half sent is completed by what the program sends next" 
 
 test "no wrong byte in a record of pictures does harm" {
     let whole = one(16, 32, 1536)
+    let taken: u64 = 0
     for at in 0..whole.len() {
         for v in [0u8, 1, 127, 255] {
             let b = whole.view_of().to_vec()
             b[at] = v
             let .Ok(r) = (try restored(b)) else { continue }
+            taken += 1
             let _ = try r.past.add(mut r.term, mut r.pictures, pixels_of(7, 1536, 1536))
             assert r.term.sink.kitty.used_bytes() <= 1536
             for more in LATER { r.term.feed_str(more) }
         }
     }
+    // Some change nothing that is checked, and are taken.
+    assert taken > 0
 }

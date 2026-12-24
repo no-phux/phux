@@ -32,7 +32,7 @@ pub fn Screen.restyle(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = 
 pub fn Screen.reset(mut s: Screen) { s.fresh = true }
 
 pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
-    let w = strip_width(c.cols, s.look.width, s.look.min_pane_cols, c.sidebar, s.look.rail)
+    let w = strip_width(c.cols, s.look, c.sidebar)
     share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
 }
 
@@ -73,7 +73,7 @@ pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut ou
 }
 
 pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
-    let t = s.look.theme
+    let t: view Theme = s.look.theme
     let a = s.areas(c)
     let tiling = s.tiling(c)
     s.next.clear(c.cols, c.rows)
@@ -135,7 +135,7 @@ priv fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
     }
     Bar {
         session: c.session.name.clone(), cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
-        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme, exit, outputs: c.outputs.clone(),
+        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme.clone(), exit, outputs: c.outputs.clone(),
     }
 }
 
@@ -171,7 +171,7 @@ priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
 priv fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
 
 priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let end = r.x + r.w
     // The whole row, so that a frozen screen is never taken for a quiet one.
     let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" } else { look.problem.clone() }
@@ -254,7 +254,7 @@ pub fn Screen.side_stops(s: Screen, c: bphux.state.Client) -> Vec<(u64, Hit)> {
 
 /// Whether the full sidebar has room, shown or not.
 pub fn Screen.side_fits(s: Screen, c: bphux.state.Client) -> bool {
-    strip_width(c.cols, s.look.width, s.look.min_pane_cols, true, s.look.rail) > RAIL_WIDTH
+    strip_width(c.cols, s.look, true) > RAIL_WIDTH
 }
 
 priv fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {

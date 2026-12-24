@@ -16,7 +16,7 @@ priv fn paths_box(look: Look, area: bphux.state.Rect, least: u64, query: str, ch
 }
 
 priv fn draw_paths(mut f: Frame, look: Look, area: bphux.state.Rect, least: u64, home: str, root: str, query: str, cursor: u64, chosen: u64, found: Option<bphux.state.PathsFound>) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let b = paths_box(look, area, least, query, chosen, found)
     let r = b.r
     draw_dialog(mut f, t, r, "Insert path")
@@ -96,7 +96,7 @@ priv fn wait_box(look: Look, area: bphux.state.Rect, text: str) -> bphux.state.R
 }
 
 priv fn draw_wait(mut f: Frame, look: Look, area: bphux.state.Rect, text: str) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let r = wait_box(look, area, text)
     draw_box(mut f, t, r, "New tab in folder", "", "esc")
     if r.w < 5 || r.h < 3 { return }

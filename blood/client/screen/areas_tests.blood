@@ -25,11 +25,13 @@ test "the window is shared out as the Rust client does" {
 }
 
 test "the sidebar gives way to the panes" {
-    assert strip_width(100, 20, 40, true, false) == 20
-    assert strip_width(60, 20, 40, true, false) == 20
-    assert strip_width(59, 20, 40, true, false) == 0
-    assert strip_width(59, 20, 40, true, true) == RAIL_WIDTH
-    assert strip_width(100, 20, 40, false, true) == RAIL_WIDTH
-    assert strip_width(80, 0, 40, true, false) == 28
-    assert strip_width(400, 0, 40, true, false) == 40
+    assert strip_width(100, sidebar(20, false), true) == 20
+    assert strip_width(60, sidebar(20, false), true) == 20
+    assert strip_width(59, sidebar(20, false), true) == 0
+    assert strip_width(59, sidebar(20, true), true) == RAIL_WIDTH
+    assert strip_width(100, sidebar(20, true), false) == RAIL_WIDTH
+    assert strip_width(80, sidebar(0, false), true) == 28
+    assert strip_width(400, sidebar(0, false), true) == 40
 }
+
+priv fn sidebar(width: u64, rail: bool) -> Look { Look { width, rail, min_pane_cols: 40, ..Look.read([], Outer {}) } }

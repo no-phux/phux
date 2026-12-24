@@ -72,7 +72,7 @@ test "a restored terminal is the one the program wrote to, now and later" {
         // The server's engines join characters only for a program that asks (mode 2027).
         ours.modes.grapheme_cluster = false
         ours.feed(m.program)
-        let got = try { decode(m.snapshot, fresh(5, 24))? } catch { SnapError.Corrupt => { assert m.name == "read"; return } }
+        let got = try { decode(m.snapshot, fresh(5, 24))? } catch { Error.Corrupt => { assert m.name == "read"; return } }
         let theirs = move got.term
         assert "${m.name}: ${unlike(ours, theirs)}" == "${m.name}: "
         for more in LATER {

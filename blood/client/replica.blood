@@ -1,6 +1,7 @@
 /// Client state for one attached terminal, with no I/O: frames go in, a screen comes out.
 namespace bphux
 
+@derive(Copy)
 pub enum Phase {
     /// Nothing drawable yet.
     Waiting,

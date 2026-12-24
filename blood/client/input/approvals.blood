@@ -223,9 +223,11 @@ pub fn decision_shown(id: str, approve: bool) -> bphux.state.Overlay {
     told("Approval decided", ["Server accepted ${if approve { "approve" } else { "deny" }} for ${id}.", "This confirms the decision, not completion of the requested action."])
 }
 
-/// The same when phux failed, or did not answer in time.
-pub fn approval_failed(why: str, late: bool, decided: bool) -> bphux.state.Overlay {
-    if late { return told("Approval outcome unknown", ["The control request timed out; a sent decision may have taken effect.", AGAIN]) }
+/// The same when phux did not answer in time.
+pub fn approval_unknown() -> bphux.state.Overlay { told("Approval outcome unknown", ["The control request timed out; a sent decision may have taken effect.", AGAIN]) }
+
+/// The same when phux failed.
+pub fn approval_failed(why: str, decided: bool) -> bphux.state.Overlay {
     told("Approval not confirmed", [if decided { "Decision not confirmed (the request may now be stale): ${why}" } else { why.clone() }, AGAIN])
 }
 

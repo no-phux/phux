@@ -136,7 +136,7 @@ priv fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: v
             rest = rest[1..].clone()
         }
     }
-    for k in 0..out.len() { out[k].hit = .Tab { index: i } }
+    for piece in mut out { piece.hit = .Tab { index: i } }
     out
 }
 

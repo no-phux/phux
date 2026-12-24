@@ -8,9 +8,9 @@ priv fn sheet_bold(t: Theme, slot: u64) -> vt.Style { vt.Style { attrs: vt.ATTR_
 
 /// `outer` scaled to `tenths`, at least `w` by `h`, in the middle of it.
 priv fn centered(outer: bphux.state.Rect, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
-    let w = std.num.min(std.num.max(outer.w * tenths / 10, w), outer.w)
-    let h = std.num.min(std.num.max(outer.h * tenths / 10, h), outer.h)
-    bphux.state.Rect { x: outer.x + (outer.w - w) / 2, y: outer.y + (outer.h - h) / 2, w, h }
+    let wide = std.num.min(std.num.max(outer.w * tenths / 10, w), outer.w)
+    let high = std.num.min(std.num.max(outer.h * tenths / 10, h), outer.h)
+    bphux.state.Rect { x: outer.x + (outer.w - wide) / 2, y: outer.y + (outer.h - high) / 2, w: wide, h: high }
 }
 
 /// The same, but a side with too few cells for a margin is used whole.

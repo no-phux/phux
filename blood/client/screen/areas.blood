@@ -8,7 +8,7 @@ pub enum Edge { Top, Bottom }
 @derive(Copy, Eq, Show)
 pub enum Side { Left, Right }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct Areas {
     /// The rectangle the tab's split tree divides.
     pub content: bphux.state.Rect = bphux.state.Rect {},
@@ -41,11 +41,12 @@ pub fn share_out(cols: u64, rows: u64, edge: Edge, width: u64, side: Side) -> Ar
 /// The collapsed sidebar's width.
 pub const RAIL_WIDTH: u64 = 3
 
-/// The columns the sidebar gets: `width`, or a quarter of the window for 0. It gives way when the
-/// panes would keep fewer than `least` columns, to its rail if that is on and fits.
-pub fn strip_width(cols: u64, width: u64, least: u64, shown: bool, rail: bool) -> u64 {
-    let w = if width == 0 { std.num.min(std.num.max(cols / 4, 28), 40) } else { width }
+/// The columns the sidebar gets of `cols`: its `width`, or a quarter of them for 0. It gives way when
+/// the panes would keep fewer than `min_pane_cols`, to its rail if that is on and fits.
+priv fn strip_width(cols: u64, look: Look, shown: bool) -> u64 {
+    let least = look.min_pane_cols
+    let w = if look.width == 0 { std.num.min(std.num.max(cols / 4, 28), 40) } else { look.width }
     if shown && cols >= w && cols - w >= least { return w }
-    if rail && cols >= RAIL_WIDTH && cols - RAIL_WIDTH >= least { return RAIL_WIDTH }
+    if look.rail && cols >= RAIL_WIDTH && cols - RAIL_WIDTH >= least { return RAIL_WIDTH }
     0
 }

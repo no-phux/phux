@@ -48,7 +48,7 @@ priv fn seats(rows: [bphux.state.SessionRow], current: u64, folded: [str], here:
         }
     }
     // One heading over everything says nothing.
-    if headings < 2 { for i in 0..out.len() { out[i].heading = .None } }
+    if headings < 2 { for seat in mut out { seat.heading = .None } }
     out
 }
 

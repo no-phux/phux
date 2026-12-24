@@ -30,7 +30,7 @@ priv fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms
     let rx = std.bytes.Bytes.with_capacity(READ)
     let tx = std.bytes.Bytes.new()
     let r = Replica.new(cols.to_u64(), rows.to_u64())
-    hello(mut tx, "bphux/0.1.0", false, false, [], false)
+    hello(mut tx, "bphux/0.1.0", Offer {}, [])
     attach(mut tx, session, cols, rows, 1)
     std.os.write_all(fd, tx)?
     let tries: u64 = 0
@@ -82,7 +82,7 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
         i += 2
     }
     if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size] [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]") }
-    bphux.net.attach(a[1], target, role, locked, recorded, move far)
+    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded }, move far)
 }
 
 priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {

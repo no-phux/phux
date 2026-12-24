@@ -56,6 +56,7 @@ pub linear struct Ui {
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
 /// `First`: they are not known at all yet. `since_ns` is when the wait for them began.
+@derive(Copy)
 priv enum Renew { No, First, Asked, Due }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
@@ -177,7 +178,7 @@ priv const PLAIN: str = "this server's panes are in a form this client cannot re
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
 /// ahead of the plugins, which may be about them.
-pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.os.Libc } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.

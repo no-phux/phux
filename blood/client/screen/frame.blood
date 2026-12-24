@@ -87,6 +87,7 @@ pub fn width(s: str) -> u64 {
 
 /// Finds the characters that belong to the one before: a mark, a skin tone, and whatever follows a
 /// zero-width joiner. Terminals draw those as one.
+@derive(Copy)
 pub struct Joining { begun: bool = false, joined: bool = false }
 
 /// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.

@@ -63,7 +63,7 @@ pub fn Core.peer_asked(mut c: Core, id: PaneId, question: str) {
 }
 
 pub fn Core.count_peers(mut c: Core) {
-    for i in 0..c.client.sessions.len() { c.client.sessions[i].blocked = 0; c.client.sessions[i].finished = 0 }
+    for s in mut c.client.sessions { s.blocked = 0; s.finished = 0 }
     c.client.waiting.clear()
     c.client.far_agents.clear()
     for i in 0..c.client.sessions.len() {

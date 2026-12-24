@@ -3,6 +3,7 @@
 namespace bphux.two
 
 /// Where a block goes.
+@derive(Copy)
 priv enum Put { NewTab, Beside { block: Key, side: bphux.state.Direction }, With { block: Key }, Nowhere, ShownWith { block: Key }, Popup { client: u64 } }
 
 pub struct Host { now: Read, sent: Vec<Update> = [], made: u64 = 0, answers: Vec<(u32, Option<Applied>)> = [] }
@@ -109,6 +110,7 @@ pub fn Host.tab(h: Host, block: Key) -> Key {
     Key {}
 }
 
+@derive(Copy)
 priv enum Edit { Forward { block: Key }, Swap { a: Key, b: Key }, Beside { by: Key, block: Key, side: bphux.state.Direction }, After { by: Key, block: Key } }
 
 pub fn Host.edit(mut h: Host, e: Edit) {

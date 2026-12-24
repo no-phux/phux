@@ -72,15 +72,23 @@ pub fn be(value: u64, width: u64) -> std.bytes.Bytes {
     b
 }
 
+/// What a client can do beyond the least.
+@derive(Copy, Eq, Show)
+pub struct Offer {
+    /// A link opened here reaches the person.
+    pub opens: bool = false,
+    /// Takes the server's own state of a terminal as well as a replay of its screen.
+    pub native: bool = false,
+    /// The server may compress what it sends, which only a slow link is worth.
+    pub packs: bool = false,
+}
+
+/// `resumes` is the connection before, whose typed input the server is to account for, or empty.
 /// Offers one Terminal profile: a synthesized-VT bootstrap, then the program's own bytes.
-/// `opens`: a link opened here reaches the person.
-/// `resumes`: the connection before, whose typed input the server is to account for, or empty.
-/// `native` takes the server's own state of a terminal as well as a replay of its screen.
-/// `packs`: the server may compress what it sends, which only a slow link is worth.
-pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool, resumes: [u8], packs: bool) {
-    let body = hello_body(name, native)
-    if packs { put_field(mut body, 6, [DEFLATE]) }
-    if opens { put_field(mut body, 14, [1]) }
+pub fn hello(mut out: std.bytes.Bytes, name: str, offer: Offer, resumes: [u8]) {
+    let body = hello_body(name, offer.native)
+    if offer.packs { put_field(mut body, 6, [DEFLATE]) }
+    if offer.opens { put_field(mut body, 14, [1]) }
     // This client reaches the clipboard of the person at it.
     put_field(mut body, 15, [1])
     if !resumes.is_empty() { put_field(mut body, 16, resumes) }

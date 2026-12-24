@@ -20,7 +20,7 @@ pub fn Release.begin(id: str, mut out: std.bytes.Bytes) -> Release {
     Release { id: id.clone() }
 }
 
-pub fn Release.failed(r: Release, why: str) -> bphux.state.Overlay { bphux.input.approval_failed(why, false, r.sent) }
+pub fn Release.failed(r: Release, why: str) -> bphux.state.Overlay { bphux.input.approval_failed(why, r.sent) }
 
 /// Takes in one frame. Answers what to show once it is over.
 pub fn Release.hear(mut r: Release, kind: u8, body: [u8], mut out: std.bytes.Bytes) -> Option<bphux.state.Overlay> {
@@ -72,7 +72,7 @@ priv fn exchange(server: std.os.Fd, mut r: Release, mut out: std.bytes.Bytes) ->
     loop {
         if out.len() > 0 { std.os.write_all(server, out)?; out.clear() }
         let now = std.sys.Clock.now()
-        if now >= until { return bphux.input.approval_failed("", true, r.sent) }
+        if now >= until { return bphux.input.approval_unknown() }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(until - now))?
         if ready.is_empty() { continue }
         if rx.read_from_fd(server, READ)? == 0 { return r.failed("the server went away") }

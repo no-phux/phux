@@ -45,7 +45,7 @@ priv fn run_line(r: Run, at_ms: i64) -> str {
 /// Adds the run to the log. A run is no worse for a log that cannot be written, or that another
 /// phux holds for longer than the person should wait.
 priv fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
-    make_dirs(dir)
+    create_dirs(dir)
     let path = "${dir}/plugin-runs.jsonl"
     let line = std.bytes.of_str(run_line(r, std.sys.Clock.wall().ns / 1000000))
     for _ in 0..5 {

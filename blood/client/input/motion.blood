@@ -2,6 +2,7 @@
 /// (crates/phux-client-core/src/motion.rs).
 namespace bphux.input
 
+@derive(Copy)
 priv enum Motion { WordForward, WordBack, WordEnd, LineEnd, FirstText }
 
 /// 0 blank, 1 word, 2 punctuation.

@@ -23,7 +23,7 @@ pub struct Session { pub key: Key, pub name: str, pub tabs: Vec<Key> = [], pub d
 pub struct Tab { pub key: Key, pub session: Key, pub name: str = "", pub locked: bool = false, pub layout: Layout, pub revision: u64 = 0 }
 
 /// Where a block runs.
-@derive(Eq, Show)
+@derive(Eq, Show, Copy)
 pub enum Home { Here, On { host: Key }, Unmatched }
 
 /// Why a block is in no tab.

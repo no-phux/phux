@@ -29,7 +29,7 @@ priv fn help_box(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) -> bphux
 
 /// Every key, one to a line. The Rust client lists them in its palette.
 priv fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
-    let t = look.theme
+    let t: view Theme = look.theme
     // A header above each group: `.None` stands for it.
     let lines: Vec<(u64, bool)> = []
     let key_w: u64 = 0
@@ -85,7 +85,7 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
 }
 
 priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str) {
-    let t = look.theme
+    let t: view Theme = look.theme
     let r = list_panel(area, look, rows.len(), 4)
     if r.w < 4 || r.h < 3 { return }
     let found = bphux.input.matching(rows, filter)
@@ -146,6 +146,12 @@ priv fn scalars(s: str) -> Vec<u32> {
     out
 }
 
+/// Whether `want` is in `all` from `from` on, which leaves room for it.
+priv fn stands_at(all: [u32], from: u64, want: [u32]) -> bool {
+    for j in 0..want.len() { if all[from + j] != want[j] { return false } }
+    true
+}
+
 /// Which characters of `label` the words typed in a filter are found at.
 priv fn letters_hit(label: str, filter: str) -> Vec<bool> {
     let low = scalars(std.text.ascii_lower_str(label))
@@ -155,9 +161,7 @@ priv fn letters_hit(label: str, filter: str) -> Vec<bool> {
         let whole: Option<u64> = .None
         for i in 0..low.len() {
             if want.len() > low.len() - i { break }
-            let same = true
-            for j in 0..want.len() { if low[i + j] != want[j] { same = false; break } }
-            if !same { continue }
+            if !stands_at(low, i, want) { continue }
             // The start of a word is the better place.
             if whole is .None || i == 0 || low[i - 1] == ' ' { whole = .Some(i) }
             if i == 0 || low[i - 1] == ' ' { break }
