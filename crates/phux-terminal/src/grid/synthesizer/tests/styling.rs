@@ -71,6 +71,27 @@ fn snapshot_preserves_blank_cell_background() {
     assert_eq!(cells[1].2, cells[2].2, "the whole blue run shares one bg");
 }
 
+/// Erasing under a colored pen stores the color on the blank cells
+/// themselves (as a line scrolled in under a colored wrap does); a snapshot
+/// and a diff both carry it.
+#[test]
+fn erased_cells_keep_their_background() -> Result<(), SynthesisError> {
+    let vt = b"X\x1b[44m\x1b[K\x1b[0m";
+    let mut source = fresh(40, 4);
+    let mut synth = SnapshotSynthesizer::new()?;
+    let mut reference = ConsumerReference::new();
+    synth.prime_reference(&source, &mut reference)?;
+    source.vt_write(vt);
+    let diff = synth.synthesize_against_reference(&source, &mut reference)?;
+    let mut by_diff = fresh(40, 4);
+    by_diff.vt_write(&diff.bytes);
+    let want = row0_styled(&source);
+    assert!(want[5].2.is_some(), "the fixture erases under a color");
+    assert_eq!(round_trip_row0(vt), want, "snapshot");
+    assert_eq!(row0_styled(&by_diff), want, "diff");
+    Ok(())
+}
+
 /// Underline and overline must survive the snapshot — both emitters used
 /// to drop them, flattening neovim undercurls and p10k underlined segments.
 #[test]
@@ -81,4 +102,16 @@ fn snapshot_preserves_underline_and_overline() {
     assert!(u.3, "underline must reconstruct");
     let o = cells.iter().find(|x| x.0 == 'O').expect("O cell");
     assert!(o.4, "overline must reconstruct");
+}
+
+/// Palette colors stay indexed, so a client draws them in its own theme; a
+/// truecolor run stays truecolor.
+#[test]
+fn snapshot_keeps_palette_indexes() {
+    let mut source = fresh(40, 4);
+    source.vt_write(b"\x1b[31;44mA\x1b[38;2;1;2;3mB\x1b[0m");
+    let bytes = synthesize(&source)
+        .map_or_default(|snap| String::from_utf8_lossy(&snap.bytes).into_owned());
+    assert!(bytes.contains("38;5;1;48;5;4m"), "{bytes:?}");
+    assert!(bytes.contains("38;2;1;2;3"), "{bytes:?}");
 }

@@ -3,7 +3,7 @@
 //! These tests verify that installing the handler does not interfere with
 //! tokio's own signal handling, that a
 //! fatal signal still kills the process with that signal after the handler
-//! runs, and that the terminal restore bytes reach stderr only while armed.
+//! runs, and that the terminal gets the restore bytes, only while armed.
 //!
 //! Tests that send fatal signals use subprocess isolation: the test process
 //! re-executes itself with an env var that selects the crash scenario, so
@@ -13,16 +13,21 @@
 
 use std::process::Command;
 
-/// Re-invoke the current test binary as a subprocess with the given scenario.
-/// Returns (exit status, stdout, stderr).
+/// The current test binary as a subprocess with the given scenario.
+fn scenario_command(scenario: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().expect("current_exe"));
+    command.env("CRASH_TEST_SCENARIO", scenario).args([
+        "--ignored",
+        "--exact",
+        "--nocapture",
+        "subprocess_entry",
+    ]);
+    command
+}
+
+/// Run the given scenario. Returns (exit status, stdout, stderr).
 fn run_scenario(scenario: &str) -> (std::process::ExitStatus, String, String) {
-    let exe = std::env::current_exe().expect("current_exe");
-    let output = Command::new(exe)
-        .env("CRASH_TEST_SCENARIO", scenario)
-        .arg("--ignored")
-        .arg("--exact")
-        .arg("--nocapture")
-        .arg("subprocess_entry")
+    let output = scenario_command(scenario)
         .output()
         .expect("failed to spawn subprocess");
     (
@@ -77,6 +82,46 @@ fn subprocess_entry() {
             phux_crash::disable_terminal_escape_restore();
             // SAFETY: raising a signal has no memory-safety preconditions.
             unsafe { libc::raise(libc::SIGSEGV) };
+        }
+
+        // Scenario 4d (ADDED FOR PHUX): asked to end while the TUI is up and
+        // before, after, or although the client has its own say about it.
+        "sigterm_tui" => {
+            phux_crash::enable_terminal_escape_restore();
+            // SAFETY: raising a signal has no memory-safety preconditions.
+            unsafe { libc::raise(libc::SIGTERM) };
+        }
+        "sigterm_after_disable" => {
+            phux_crash::enable_terminal_escape_restore();
+            phux_crash::disable_terminal_escape_restore();
+            // SAFETY: raising a signal has no memory-safety preconditions.
+            unsafe { libc::raise(libc::SIGTERM) };
+        }
+        // Tokio's handler calls the one it replaced, which must let it be.
+        "sigterm_handled" => {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("tokio runtime");
+            rt.block_on(async {
+                use tokio::signal::unix::{SignalKind, signal};
+                phux_crash::enable_terminal_escape_restore();
+                let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
+                phux_crash::ending_signals_are_handled();
+                // SAFETY: raising a signal has no memory-safety preconditions.
+                unsafe { libc::raise(libc::SIGTERM) };
+                tokio::time::timeout(std::time::Duration::from_secs(2), term.recv())
+                    .await
+                    .expect("SIGTERM should arrive within 2s");
+            });
+        }
+        "sigterm_ignored" => {
+            // SAFETY: neither call has memory-safety preconditions.
+            unsafe {
+                libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                phux_crash::enable_terminal_escape_restore();
+                libc::raise(libc::SIGTERM);
+            }
         }
 
         // Scenario 6: install handler, abort. This is the path every Rust
@@ -158,6 +203,63 @@ fn fatal_signal_writes_restore_sequence_to_stderr() {
         "a fatal signal with escape restore armed must emit the full restore \
          sequence to stderr; got {stderr:?}"
     );
+}
+
+/// ADDED FOR PHUX. A client enters the alt screen before it handles SIGTERM
+/// itself, and one that comes in between must not leave the terminal raw.
+#[test]
+fn a_signal_to_end_restores_the_terminal_until_it_is_handled() {
+    use std::os::unix::process::ExitStatusExt;
+
+    for (scenario, ended_by, restores) in [
+        ("sigterm_tui", Some(libc::SIGTERM), true),
+        ("sigterm_after_disable", Some(libc::SIGTERM), false),
+        ("sigterm_handled", None, false),
+        ("sigterm_ignored", None, false),
+    ] {
+        let (status, _stdout, stderr) = run_scenario(scenario);
+        assert_eq!(status.signal(), ended_by, "{scenario}: {status:?}");
+        assert_eq!(stderr.contains("\x1b[?1049l"), restores, "{scenario}");
+    }
+}
+
+/// ADDED FOR PHUX. With `2>log` the terminal is still the one to restore.
+#[test]
+fn a_crash_restores_the_terminal_when_stderr_is_elsewhere() {
+    use std::io::Read;
+    use std::os::fd::{FromRawFd, OwnedFd};
+
+    let (mut master, mut slave) = (-1, -1);
+    // SAFETY: the two out-pointers are valid, and the rest may be null.
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
+    // SAFETY: `openpty` just made both, and nothing else owns them.
+    let (mut master, slave) = unsafe {
+        (
+            std::fs::File::from_raw_fd(master),
+            OwnedFd::from_raw_fd(slave),
+        )
+    };
+
+    let mut child = scenario_command("sigsegv_tui");
+    child.stdout(slave);
+    let output = child.output().expect("failed to spawn subprocess");
+    drop(child);
+    let mut painted = Vec::new();
+    // Linux ends a terminal that nobody holds with an error.
+    let _ = master.read_to_end(&mut painted);
+    let restore = phux_crash::terminal::RESTORE_SEQ;
+    let holds = |bytes: &[u8]| bytes.windows(restore.len()).any(|part| part == restore);
+    assert!(holds(&painted), "{:?}", String::from_utf8_lossy(&painted));
+    assert!(!holds(&output.stderr));
 }
 
 /// ADDED FOR PHUX. The mirror of the above: after `RawModeGuard::drop` has

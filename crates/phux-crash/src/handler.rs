@@ -202,7 +202,7 @@ mod imp {
             sa.sa_sigaction = interrupt_leave_handler as *const () as usize;
             sa.sa_flags = libc::SA_SIGINFO;
             libc::sigemptyset(&mut sa.sa_mask);
-            for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            for sig in ENDING {
                 libc::sigaction(sig, &sa, std::ptr::null_mut());
             }
         }
@@ -226,11 +226,69 @@ mod imp {
         unsafe { register_crash_signals(terminal_restore_handler_basic) };
     }
 
+    /// The signals that ask a process to end.
+    const ENDING: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+    /// Whether [`ending_handler`] ends the process.
+    static ENDING_IS_OURS: AtomicBool = AtomicBool::new(false);
+
+    /// Restore the terminal and die by `sig`, before anything was painted.
+    unsafe extern "C" fn ending_handler(
+        sig: libc::c_int,
+        _info: *mut libc::siginfo_t,
+        _ctx: *mut libc::c_void,
+    ) {
+        if ENDING_IS_OURS.load(Ordering::Acquire) {
+            terminal::restore_unpainted_in_signal_handler();
+            // SAFETY: only ever invoked by the kernel as a signal handler.
+            unsafe { restore_termios_and_reraise(sig) };
+        }
+    }
+
+    /// Set what `sig` does to `then`, where it does one of `now`. Answers
+    /// whether it did.
+    fn replace_action(sig: libc::c_int, now: &[usize], then: usize) -> bool {
+        // SAFETY: both structs are valid when zeroed, and `then` is `SIG_DFL`
+        // or a handler with the SA_SIGINFO signature.
+        unsafe {
+            let mut current: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(sig, std::ptr::null(), &mut current) != 0
+                || !now.contains(&current.sa_sigaction)
+            {
+                return false;
+            }
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = then;
+            if then != libc::SIG_DFL {
+                sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            }
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(sig, &sa, std::ptr::null_mut()) == 0
+        }
+    }
+
     /// Upgrade SIGSEGV/SIGBUS/SIGABRT handlers to include terminal escape
     /// code restoration. Call when TUI modes are enabled.
+    ///
+    /// SIGINT, SIGTERM and SIGHUP restore the terminal too, until
+    /// [`ending_signals_are_handled`]: the client has no handlers of its own
+    /// before it is attached. One that is ignored or handled already stays so.
     pub fn enable_terminal_escape_restore() {
+        terminal::find_terminal();
         // SAFETY: `terminal_restore_handler` has the SA_SIGINFO signature.
         unsafe { register_crash_signals(terminal_restore_handler) };
+        let unhandled = [libc::SIG_DFL, interrupt_leave_handler as *const () as usize];
+        for sig in ENDING {
+            if replace_action(sig, &unhandled, ending_handler as *const () as usize) {
+                ENDING_IS_OURS.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    /// From here on the client's own handlers end it. Tokio's call the ones
+    /// they replaced as well, so those must do nothing from now on.
+    pub fn ending_signals_are_handled() {
+        ENDING_IS_OURS.store(false, Ordering::Release);
     }
 
     /// Downgrade SIGSEGV/SIGBUS/SIGABRT handlers to termios-only restoration.
@@ -238,14 +296,20 @@ mod imp {
     pub fn disable_terminal_escape_restore() {
         // SAFETY: `terminal_restore_handler_basic` has the SA_SIGINFO signature.
         unsafe { register_crash_signals(terminal_restore_handler_basic) };
+        for sig in ENDING {
+            replace_action(sig, &[ending_handler as *const () as usize], libc::SIG_DFL);
+        }
     }
 }
 
 #[cfg(unix)]
 pub use imp::{
     arm_interrupt_leave, disable_terminal_escape_restore, disarm_interrupt_leave,
-    enable_terminal_escape_restore, install_terminal_restore_only,
+    enable_terminal_escape_restore, ending_signals_are_handled, install_terminal_restore_only,
 };
+
+#[cfg(not(unix))]
+pub fn ending_signals_are_handled() {}
 
 #[cfg(not(unix))]
 pub fn arm_interrupt_leave(_leave: &'static [u8]) {}

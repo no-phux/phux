@@ -41,6 +41,9 @@ char *phux_rune_ios_enrollment_validate(const char *configuration);
 // BLOCKING: call off the main thread. Returns owned JSON {"chain_pem":...}.
 // A one-use ticket is borrowed for this call only and never stored or logged.
 char *phux_rune_ios_enroll(const char *configuration, const char *ticket, void *identity);
+// Returns owned JSON {"code":"123456"}: the code `phux pair --confirm` shows for
+// this ticket and key (docs/remote.md#confirming-a-pairing). No network.
+char *phux_rune_ios_pairing_code(const char *ticket, void *identity);
 void phux_rune_ios_destroy(void *host);
 void phux_rune_ios_resize(void *host, double width, double height, double scale);
 // Report the display's maximum refresh rate in Hz (e.g. 120 Hz on ProMotion).

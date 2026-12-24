@@ -149,6 +149,9 @@ impl OutputPumpContext {
         if !generation.takes_resync(audience, self.resync_target(generation)) {
             return ControlFlow::Continue(());
         }
+        if generation.in_screens() {
+            return self.leave_screens(generation, output_rx).await;
+        }
         self.republish_generation(generation, output_rx, resync)
             .await
     }
@@ -195,7 +198,8 @@ impl OutputPumpContext {
     }
 
     /// Forward one live PTY chunk, dropping anything a tombstone voided or the
-    /// published bootstrap already covered. A full mailbox is a gap: fence and
+    /// published bootstrap already covered. A full mailbox is a gap, but for a
+    /// moment after a resize ([`PumpGeneration::room_until`]): fence and
     /// skip to a fresh screen rather than park off the broadcast.
     pub(super) async fn forward_live(
         &self,
@@ -207,7 +211,7 @@ impl OutputPumpContext {
             return ControlFlow::Continue(());
         }
         let frame = self.output_frame(generation, seq, bytes);
-        match pump::try_send_frame(&self.out_tx, frame) {
+        match pump::send_frame(&self.out_tx, frame, generation.room_until()).await {
             pump::MailboxForward::Sent => {
                 crate::perf::PUMP_FRAMES.incr();
                 crate::perf::PUMP_BYTES.add_len(bytes.len());

@@ -30,6 +30,21 @@ pub(super) fn tab_click_action(index: usize) -> Option<phux_config::keybind::Res
     Some(action)
 }
 
+/// Map a press on the status-bar row to its action: a tab commits
+/// `select-tab`, the `switch` chip the fleet, a navigation hint its
+/// action. The hit test lives with the painter, so targets match the paint.
+pub(in crate::attach) fn bar_click_action(
+    painter: Option<&crate::render::chrome::status_bar::StatusBarPainter>,
+    x: u16,
+) -> Option<phux_config::keybind::ResolvedAction> {
+    use crate::render::chrome::status_bar::widgets::CellHit;
+    match painter?.hit_at(x)? {
+        CellHit::Window(index) => tab_click_action(index),
+        CellHit::Switch => Some(bare_action("agent-fleet")),
+        CellHit::Action(action) => Some(bare_action(action)),
+    }
+}
+
 /// `focus-pane { tab, pane }`: the pane at DFS leaf ordinal `pane` of
 /// tab `window`.
 pub(super) fn focus_pane_action(
@@ -76,7 +91,9 @@ pub(super) fn focus_terminal(workspace: &mut ArrangementDoc, window: usize, targ
 
 /// Pull a `Direction` out of a [`phux_config::keybind::ResolvedAction`]'s `direction = "..."`
 /// arg.
-pub(super) fn direction_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<Direction> {
+pub(in crate::attach) fn direction_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<Direction> {
     let s = resolved.args.get("direction")?.as_str()?;
     match s {
         "up" => Some(Direction::Up),
@@ -89,17 +106,32 @@ pub(super) fn direction_arg(resolved: &phux_config::keybind::ResolvedAction) -> 
     }
 }
 
+/// `from` moved `delta` slots, clamped to `0..len`.
+pub(in crate::attach) fn offset_index(from: usize, delta: i64, len: usize) -> usize {
+    let last = len.saturating_sub(1);
+    let magnitude = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+    if delta < 0 {
+        from.saturating_sub(magnitude)
+    } else {
+        from.saturating_add(magnitude).min(last)
+    }
+}
+
 /// The `amount = N` arg, clamped to `i16` (an absurd amount then fails the
 /// resize underflow guard).
 #[allow(clippy::cast_possible_truncation)]
-pub(super) fn amount_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<i16> {
+pub(in crate::attach) fn amount_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<i16> {
     let v = resolved.args.get("amount")?.as_integer()?;
     Some(v.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16)
 }
 
 /// Pull a window index out of a [`phux_config::keybind::ResolvedAction`]'s `index = N` arg.
 /// Negative or non-integer values yield `None` (the caller bells).
-pub(super) fn index_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<usize> {
+pub(in crate::attach) fn index_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<usize> {
     usize_arg(resolved, "index")
 }
 
@@ -123,7 +155,9 @@ pub(super) fn usize_arg(
     usize::try_from(v).ok()
 }
 
-pub(super) fn name_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<String> {
+pub(in crate::attach) fn name_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<String> {
     resolved.args.get("name")?.as_str().map(ToOwned::to_owned)
 }
 
@@ -175,7 +209,7 @@ pub(super) fn switch_host_action(
 /// Pull an arbitrary string arg out of a
 /// [`phux_config::keybind::ResolvedAction`] (phux-r82.5: `plugin` /
 /// `action` on `plugin-action`).
-pub(super) fn str_arg(
+pub(in crate::attach) fn str_arg(
     resolved: &phux_config::keybind::ResolvedAction,
     key: &str,
 ) -> Option<String> {
@@ -214,7 +248,9 @@ pub(super) fn mouse_arg(resolved: &phux_config::keybind::ResolvedAction) -> Opti
 /// The `split-pane` `direction` arg. It names the DIVIDER (tmux wording):
 /// `vertical` means side-by-side panes, which is `SplitDir::Horizontal`;
 /// `horizontal` means stacked, `SplitDir::Vertical`.
-pub(super) fn split_dir_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<SplitDir> {
+pub(in crate::attach) fn split_dir_arg(
+    resolved: &phux_config::keybind::ResolvedAction,
+) -> Option<SplitDir> {
     let s = resolved.args.get("direction")?.as_str()?;
     match s {
         "horizontal" => Some(SplitDir::Vertical),

@@ -26,8 +26,13 @@ impl Waiting {
     }
 
     fn types(&self) -> Result<(), Failed> {
+        self.types_at(Turn::now())
+    }
+
+    /// What came in at `turn`, and was kept elsewhere until now.
+    fn types_at(&self, turn: Turn) -> Result<(), Failed> {
         let input = &self.bundle.handle.terminal()?.ordered_input;
-        let credit = input.credits().try_take().ok_or("a credit")?;
+        let credit = input.credits().try_take().ok_or("a credit")?.since(turn);
         let request = EncodedInputRequest::legacy(b"typed\n".to_vec()).with_credit(credit);
         input.submit(request)?;
         Ok(())
@@ -118,6 +123,22 @@ async fn a_direct_key_does_not_pass_a_size() -> Result<(), Failed> {
         assert!(actor.wakes()?);
         assert_eq!(actor.size(), (120, 40));
         until_direct(&actor).await?;
+        actor.stops().await;
+        Ok(())
+    })
+    .await
+}
+
+/// Keys can wait for room before they get here. They still came first.
+#[tokio::test(flavor = "current_thread")]
+async fn keys_that_waited_see_the_size_of_when_they_came() -> Result<(), Failed> {
+    on_local!(async {
+        let mut actor = Waiting::new()?;
+        let came = Turn::now();
+        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        actor.types_at(came)?;
+        assert!(!actor.wakes()?);
+        assert_eq!(actor.size(), (80, 24));
         actor.stops().await;
         Ok(())
     })

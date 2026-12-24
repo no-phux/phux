@@ -51,6 +51,7 @@ pub(super) fn ask(d: &mut Desk, terminal: &ResourceId) {
 pub(super) fn update(d: &mut Desk) {
     d.updater.install = Ok("/not-an-installed-app".into());
     d.updater.staged = Some("999.0.0".into());
+    d.updater.reopen();
 }
 
 /// `[x, y, w, h]` of the live element keyed `key`.

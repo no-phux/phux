@@ -44,7 +44,7 @@ impl Desk {
             | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
-        let updated = updated | crate::features::before_poll(self);
+        let updated = updated | crate::features::before_poll(self) | self.demo_settle();
         // Before the client check: keys waiting on a link that lost its
         // client are refused out loud, not kept.
         let updated = updated | self.tend_waiting(tx);
@@ -104,7 +104,7 @@ impl Desk {
         changed |= self.take_changes(&client, tx);
         let alerts = self.sync_alerts();
         self.speak(tx);
-        changed |= alerts | self.tick_inbox(tx);
+        changed |= alerts | self.tick_inbox(tx) | self.tick_held(tx);
         arrived |= alerts;
         self.animate_arrivals(arrived, self.connection.view_epoch != epoch, tx);
         changed |= self.tick_open_url(tx);

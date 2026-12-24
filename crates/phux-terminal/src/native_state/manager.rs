@@ -131,15 +131,21 @@ impl NativeTerminalManager {
             .checked_add(1)
             .ok_or(NativeStateError::LimitExceeded)?;
         let mut terminal = self.terminal.take().ok_or(NativeStateError::InvalidState)?;
-        let snapshot = match EncodedSnapshot::capture(
-            &mut terminal,
-            SnapshotCaptureLimits {
-                max_bytes: bounds.max_total_bytes,
-                max_record_bytes: bounds.max_record_bytes,
-                max_records: bounds.max_records,
-                max_rows: bounds.max_rows,
-            },
-        ) {
+        let limits = SnapshotCaptureLimits {
+            max_bytes: bounds.max_total_bytes,
+            max_record_bytes: bounds.max_record_bytes,
+            max_records: bounds.max_records,
+            // A record of a very narrow terminal can hold more rows than a
+            // history page may. Its history then ends there; the screen,
+            // and with it the attach, does not depend on that.
+            max_rows: usize::MAX,
+        };
+        let captured = EncodedSnapshot::capture(&mut terminal, limits).or_else(|error| {
+            let screen = super::screen_only::capture(&terminal, limits).ok_or(error)?;
+            tracing::warn!("a pane is captured without its history, which could not be encoded");
+            Ok::<_, super::SnapshotCaptureError>(screen)
+        });
+        let snapshot = match captured {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 self.terminal = Some(terminal);

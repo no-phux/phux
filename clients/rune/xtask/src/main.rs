@@ -22,6 +22,9 @@ mod paths;
 mod process;
 mod qualify;
 mod release;
+#[cfg(test)]
+#[path = "../../src/test_support/script.rs"]
+mod script;
 mod tmd;
 mod wayland;
 

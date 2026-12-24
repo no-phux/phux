@@ -33,15 +33,24 @@ pub(super) enum MailboxForward {
     Full,
 }
 
-/// Offer `frame` to `out_tx` without waiting for capacity.
-pub(super) fn try_send_frame(
+/// Offer `frame` to `out_tx`, waiting for capacity until `room_until` at most.
+pub(super) async fn send_frame(
     out_tx: &tokio::sync::mpsc::Sender<Outbound>,
     frame: FrameKind,
+    room_until: Option<std::time::Instant>,
 ) -> MailboxForward {
-    match out_tx.try_send(Outbound::Frame(frame)) {
-        Ok(()) => MailboxForward::Sent,
-        Err(TrySendError::Closed(_)) => MailboxForward::Closed,
-        Err(TrySendError::Full(_)) => MailboxForward::Full,
+    let frame = match out_tx.try_send(Outbound::Frame(frame)) {
+        Ok(()) => return MailboxForward::Sent,
+        Err(TrySendError::Closed(_)) => return MailboxForward::Closed,
+        Err(TrySendError::Full(frame)) => frame,
+    };
+    let Some(until) = room_until else {
+        return MailboxForward::Full;
+    };
+    match tokio::time::timeout_at(until.into(), out_tx.send(frame)).await {
+        Ok(Ok(())) => MailboxForward::Sent,
+        Ok(Err(_)) => MailboxForward::Closed,
+        Err(_) => MailboxForward::Full,
     }
 }
 
@@ -85,6 +94,35 @@ pub(super) const STALE_OUTPUT_BUDGET: Duration = Duration::from_millis(250);
 /// Has a chunk read `age` ago fallen past [`STALE_OUTPUT_BUDGET`]?
 pub(super) fn is_stale(age: Duration) -> bool {
     age > STALE_OUTPUT_BUDGET
+}
+
+/// How long a pane in screen mode must print nothing before its stream goes
+/// native again.
+const SCREENS_QUIET: Duration = Duration::from_millis(300);
+
+/// Shortest stay in screen mode, so a bursty pane does not flap.
+const SCREENS_MIN_STAY: Duration = Duration::from_secs(1);
+
+/// Output in one [`FLOOD_WINDOW`] past which a `LAG_SCREENS` stream switches
+/// to row diffs before its client falls behind: a full mailbox is noticed only
+/// once the transport's send buffer already holds a second or more.
+const FLOOD_BYTES: usize = 32 * 1024;
+
+/// The window [`FLOOD_BYTES`] is counted over (320 KB/s).
+const FLOOD_WINDOW: Duration = Duration::from_millis(100);
+
+/// A stream showing row diffs while its client lags (`HELLO.LAG_SCREENS`).
+#[derive(Debug, Clone, Copy)]
+struct Screens {
+    entered: tokio::time::Instant,
+    last_output: tokio::time::Instant,
+}
+
+impl Screens {
+    /// When the stream may go native again, if the pane stays quiet.
+    fn end(self) -> tokio::time::Instant {
+        (self.entered + SCREENS_MIN_STAY).max(self.last_output + SCREENS_QUIET)
+    }
 }
 
 /// An unanswered gap: the fence and its resync retry budget, which exist
@@ -165,6 +203,14 @@ pub(super) struct PumpGeneration {
     /// When the current generation was published (opened or republished):
     /// the earliest instant [`Self::chunk_age`] measures from.
     published_at: std::time::Instant,
+    /// Set while the stream shows row diffs from the pane's actor instead of
+    /// raw output; the generation itself stays retired for raw output.
+    screens: Option<Screens>,
+    /// Output bytes since the start of the current [`FLOOD_WINDOW`].
+    burst: (std::time::Instant, usize),
+    /// The generation replaced one that had no gap: the pane has another size,
+    /// and the client did not fall behind.
+    resized: bool,
 }
 
 impl PumpGeneration {
@@ -177,7 +223,56 @@ impl PumpGeneration {
             generation_active: true,
             gap: None,
             published_at: std::time::Instant::now(),
+            screens: None,
+            burst: (std::time::Instant::now(), 0),
+            resized: false,
         }
+    }
+
+    /// Count `bytes` of pane output; `true` once a window holds a flood.
+    pub(super) fn floods(&mut self, bytes: usize) -> bool {
+        let now = std::time::Instant::now();
+        if now.duration_since(self.burst.0) > FLOOD_WINDOW {
+            self.burst = (now, 0);
+        }
+        self.burst.1 = self.burst.1.saturating_add(bytes);
+        self.burst.1 > FLOOD_BYTES
+    }
+
+    /// The stream now shows row diffs.
+    pub(super) fn enter_screens(&mut self) {
+        let now = tokio::time::Instant::now();
+        self.screens = Some(Screens {
+            entered: now,
+            last_output: now,
+        });
+    }
+
+    /// Is the stream showing row diffs?
+    pub(super) const fn in_screens(&self) -> bool {
+        self.screens.is_some()
+    }
+
+    /// The pane printed: screen mode lasts until it has been quiet a while.
+    pub(super) fn note_output(&mut self) {
+        if let Some(screens) = &mut self.screens {
+            screens.last_output = tokio::time::Instant::now();
+        }
+    }
+
+    /// The stream is back on raw output.
+    pub(super) const fn leave_screens(&mut self) {
+        self.screens = None;
+    }
+
+    /// Until when a full mailbox is no gap. A window of another size gives
+    /// every pane a new screen at once, more than the mailbox holds: its
+    /// being full then says nothing of the client, and a pane that printed
+    /// meanwhile would be drawn twice.
+    pub(super) fn room_until(&self) -> Option<std::time::Instant> {
+        self.resized
+            .then(|| self.published_at + STALE_OUTPUT_BUDGET)
+            .filter(|until| *until > std::time::Instant::now())
     }
 
     /// How stale a chunk read at `read_at` is: the time since the later of
@@ -297,7 +392,7 @@ impl PumpGeneration {
         self.published_cut = base_seq;
         self.last_forwarded_seq = base_seq;
         self.generation_active = true;
-        self.gap = None;
+        self.resized = self.gap.take().is_none();
         self.published_at = std::time::Instant::now();
     }
 }
@@ -313,6 +408,8 @@ pub(super) enum PumpWait {
     RetryResync,
     /// The gap spent its whole request budget without an answer.
     GapUnrecoverable,
+    /// The pane went quiet in screen mode: go native again.
+    LeaveScreens,
 }
 
 /// The next broadcast event for a pump; a fenced pump's wait is bounded by
@@ -321,6 +418,15 @@ pub(super) async fn next_event(
     generation: &PumpGeneration,
     output_rx: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
 ) -> PumpWait {
+    if let Some(screens) = generation.screens {
+        let end = screens.end();
+        if tokio::time::Instant::now() >= end {
+            return PumpWait::LeaveScreens;
+        }
+        return tokio::time::timeout_at(end, output_rx.recv())
+            .await
+            .map_or(PumpWait::LeaveScreens, PumpWait::Event);
+    }
     let Some(gap) = &generation.gap else {
         return PumpWait::Event(output_rx.recv().await);
     };

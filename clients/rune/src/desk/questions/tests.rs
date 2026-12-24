@@ -283,3 +283,30 @@ fn a_question_raised_before_connecting_asks_from_the_sessions_view() {
         .insert(terminal.clone(), (ResourceId::local(2), view(vec![], true)));
     assert!(questions.ask(&terminal).is_none());
 }
+
+#[test]
+fn a_held_answer_reaches_the_agent_path_only_once_its_hold_is_up() {
+    let id = "acp-question:1";
+    let (mut desk, terminal) = asking_desk(true);
+    desk.file.answer_hold_ms = Some(1500);
+    let owner = desk.inbox.questions.owner(&terminal, id).unwrap().clone();
+    // A draft that can't be sent says so at once, never after the hold.
+    desk.answer_question(&owner, None);
+    assert!(desk.inbox.held.is_none());
+    assert!(desk.inbox.questions.error.contains_key(&owner));
+    desk.inbox.questions.error.clear();
+    desk.answer_question(&owner, Some(json!({"confirmed": true})));
+    assert!(desk.inbox.held.is_some());
+    assert!(desk.inbox.questions.error.is_empty() && desk.inbox.questions.status.is_empty());
+    assert!(desk.undo_held_answer());
+    desk.send_held_answer();
+    assert!(desk.inbox.questions.error.is_empty(), "undone: never tried");
+    desk.answer_question(&owner, Some(json!({"confirmed": true})));
+    desk.send_held_answer();
+    // This embedded runtime lists no agent session, so the path refuses it.
+    assert!(desk.inbox.held.is_none());
+    assert!(
+        desk.inbox.questions.error.contains_key(&owner),
+        "it was tried"
+    );
+}

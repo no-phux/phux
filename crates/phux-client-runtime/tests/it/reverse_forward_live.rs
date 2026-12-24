@@ -10,7 +10,7 @@ use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards, Revers
 use phux_protocol::forward::ForwardSpec;
 use phux_server_testkit::{SpawnedServer, run_local};
 
-use super::forward_support::{connected, events_until_stopped, free_port, wait_for};
+use super::forward_support::{connected, events_until_stopped, free_port, free_ports, wait_for};
 
 fn spec(listen_port: u16) -> ForwardSpec {
     ForwardSpec {
@@ -37,7 +37,7 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
     run_local(async {
         let server = SpawnedServer::builder().session("main").start();
         let owner = connected(&server.socket, "phux-forward").await;
-        let (lost_port, kept_port) = (free_port(), free_port());
+        let [lost_port, kept_port] = free_ports();
         let mut reverses =
             ReverseForwards::new(owner.clone(), vec![reverse(lost_port), reverse(kept_port)]);
         reverses.start().await.unwrap();
