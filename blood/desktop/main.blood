@@ -36,7 +36,7 @@ pub fn main() -> u8 needs { Io } {
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
         let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
         if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
-        else if desk.settings.wants_home(config_text()) { a.open_window("", .Create { name: "shell" }) }
+        else if desk.settings.wants_home(desk_text()) { a.open_window("", .Create { name: "shell" }) }
         else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
         let looked: u64 = 0
@@ -62,7 +62,7 @@ pub fn main() -> u8 needs { Io } {
                 }
                 for to in std.mem.take(mut edge.pasting) {
                     let text = ui.engine.host_clipboard_read(r.window_handle(win))
-                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text, fault: "" } })
                 }
                 if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
@@ -80,7 +80,7 @@ pub fn main() -> u8 needs { Io } {
             for l in mut a.lines { l.send() }
             if !state.is_empty() && !scripted && now >= looked + LOOK_NS { looked = now; place(mut r, mut a) }
             let keep = if state.is_empty() { "" } else { a.kept() }
-            if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
+            if !keep.is_empty() && keep != kept { kept = keep.clone(); let fault = desk.edge.save(state, keep); if !fault.is_empty() { say(fault) } }
             if changed { r.invalidate_all() }
             let wake = edge.wake(now)
             if !a.effects.is_empty() || a.opened is .Some(_) { wake = .Some(now) }
@@ -134,11 +134,11 @@ fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> 
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
-/// The same file phux reads. A missing file is not an error.
-fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
+/// The desktop app's own file, beside config.toml. A missing file is not an error.
+fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
-    std.sys.Fs.read_text("${base}/phux/config.toml") ?? ""
+    std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
 }
 
 /// Writes to a file, or to standard output for `-`.

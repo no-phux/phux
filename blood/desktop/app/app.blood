@@ -35,7 +35,7 @@ pub enum Effect {
     Link { url: str },
     Exec { to: Asker, args: Vec<str>, cwd: str },
     Load { to: Asker, path: str },
-    Save { path: str, text: str },
+    Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
     After { to: Asker, ms: u64 },
 }
 
@@ -143,7 +143,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Link { url } => a.effects.push(.Link { url }),
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
-            .Save { path, text } => a.effects.push(.Save { path, text }),
+            .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
             .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },

@@ -51,14 +51,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         match x {
             .Dial { n, computer, target } => a.lines.push(desk.line.Line.open(n, computer, e.socket, target.clone())),
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
-            .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()) } }) } else { e.pasting.push(to.clone()) },
+            .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()), fault: "" } }) } else { e.pasting.push(to.clone()) },
             .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
             .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
-            .Load { to, path } => {
-                let text: Option<str> = try std.sys.Fs.read_text(path)
-                out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+            .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
+            .Save { to, path, edits } => {
+                let (text, fault) = commit(path, edits)
+                out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
-            .Save { path, text } => save(path, text),
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
         }
     }
@@ -80,8 +80,111 @@ fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u6
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
 
-pub fn save(path: str, text: str) needs { std.sys.Fs } {
-    let cut = path.rfind("/") ?? 0
-    bphux.net.make_dirs(path[..cut])
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? {}
+/// Writes `text` through a symbolic link, so the link stays and its target changes.
+/// An empty answer means it was written. The owner's mode is put back; a new file is `0600`.
+pub fn save(path: str, text: str) -> str needs { std.sys.Fs } { put_text(path, text) }
+
+/// Reads `path` now, applies `edits` to that text, and writes. A file that could not be
+/// read, or that does not parse, is left as it was. The answer is the text written, and why not.
+pub fn commit(path: str, edits: [desk.base.Edit]) -> (str, str) needs { std.sys.Fs } {
+    let (text, fault) = read_for_write(path)
+    if !fault.is_empty() { return (text, fault.clone()) }
+    if !text.trim().is_empty() {
+        let bad = try { toml.parse(text)?; "" } catch {
+            toml.Error { line, msg, .. } => "Line ${line} of ${path}: ${msg}. Fix that line. Nothing was written.",
+        }
+        if !bad.is_empty() { return (text.clone(), bad) }
+    }
+    let next = desk.settings.patch(text, edits)
+    let wrote = put_text(path, next)
+    if !wrote.is_empty() { return (text.clone(), wrote) }
+    (next, "")
 }
+
+fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
+    let (text, fault) = read_known(path)
+    if !fault.is_empty() { return .Loaded { what: what.clone(), text: .None, fault } }
+    if text.is_empty() && missing(path) { return .Loaded { what: what.clone(), text: .None, fault: "" } }
+    .Loaded { what: what.clone(), text: .Some(text), fault: "" }
+}
+
+/// An empty fault means the file may be written. A missing file is an empty text.
+fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
+    let (text, fault) = read_known(path)
+    if !fault.is_empty() { return ("", "Could not read ${path}. ${fault} The file was left as it was.") }
+    (text, "")
+}
+
+fn read_known(path: str) -> (str, str) needs { std.sys.Fs } {
+    try { (std.sys.Fs.read_text(path)?, "") } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { ("", "") } else { ("", why_of(kind)) },
+        _ => ("", "it is not text"),
+    }
+}
+
+fn missing(path: str) -> bool needs { std.sys.Fs } {
+    let there = try { std.sys.Fs.exists(path)? } catch { _ => return false }
+    !there
+}
+
+fn why_of(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "it is not there",
+        .Denied => "permission denied",
+        .IsDir => "it is a directory",
+        .NotDir => "a folder on the way is not a folder",
+        other => "${other}",
+    }
+}
+
+fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
+    let (dest, fault) = destination(path, 8)
+    if !fault.is_empty() { return fault.clone() }
+    let mode = mode_of(dest)
+    let cut = dest.rfind("/") ?? 0
+    if cut > 0 { bphux.net.make_dirs(dest[..cut]) }
+    let wrote = try { std.sys.Fs.write_atomic(dest, std.bytes.of_str(text))?; "" } catch { std.sys.IoError { kind, .. } => why_of(kind) }
+    if !wrote.is_empty() { return "Could not write ${dest}. ${wrote} The file was left as it was." }
+    let kept = try { keep_mode(dest, mode)?; true } catch { std.sys.IoError { .. } => false }
+    if !kept { return "Wrote ${dest}, but could not keep its mode. Set it back, then try again." }
+    ""
+}
+
+/// The file whose bytes should change. A symbolic link stays; the write goes to its target.
+fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
+    if left == 0 { return (path.clone(), "Could not follow ${path}. The link repeats. The file was left as it was.") }
+    let st = try { std.sys.Fs.lstat(path)? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { return (path.clone(), "") }
+            return (path.clone(), "Could not read ${path}. ${why_of(kind)} The file was left as it was.")
+        },
+    }
+    if !(st.kind is .Symlink) { return (path.clone(), "") }
+    let to = try { std.sys.Fs.read_link(path)? } catch {
+        std.sys.IoError { kind, .. } => return (path.clone(), "Could not follow ${path}. ${why_of(kind)} The link was left as it was."),
+    }
+    let dir = parent_of(path)
+    let next = if to.starts_with("/") { to.clone() } else if dir.is_empty() { to.clone() } else { "${dir}/${to}" }
+    destination(next, left - 1)
+}
+
+fn parent_of(path: str) -> str {
+    let cut = path.rfind("/") ?? 0
+    if cut == 0 { "" } else { path[..cut].clone() }
+}
+
+/// The permission bits to put back, or `0600` for a file that is not there yet.
+fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { _ => return 0o600 }
+    let bits = (st.mode & 0o777).to_u32()
+    if bits == 0 { 0o600 } else { bits }
+}
+
+fn keep_mode(path: str, mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadWrite)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.set_file_mode(fd, mode)?
+    true
+}
+
+
