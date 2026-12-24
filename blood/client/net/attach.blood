@@ -66,11 +66,16 @@ pub fn attach(path: str, move target: bphux.Target, role: u8, locked: bool, reco
     1
 }
 
+fn window(recorded: bool, input: std.os.Fd, output: std.os.Fd) -> std.sys.Winsize needs { std.sys.Tty } fails { std.sys.IoError } {
+    if recorded { return std.sys.Tty.winsize(input)? }
+    std.sys.Tty.winsize(output)?
+}
+
 fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os.Fd, path: str, move target: bphux.Target, role: u8, locked: bool, recorded: bool, move far: Far) -> str needs { Io } fails { std.sys.IoError, std.os.Errno } {
     // Asked before the terminal changes, so a missing server is said on an untouched one.
     let first = dial(path)
     let .Ok(server) = move first else { return "no phux server at ${path}" }
-    let size = std.sys.Tty.winsize(if recorded { input } else { output }) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
+    let size = window(recorded, input, output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
     let ui = Ui.open()
     ui.moment = moment(ui.state)
@@ -308,7 +313,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
 
-        if (try std.sys.Tty.winsize(if core.client.recorded { input } else { output })) is .Ok(s) {
+        if (try window(core.client.recorded, input, output)) is .Ok(s) {
             if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
                 core.resize_window(s.cols.to_u64(), s.rows.to_u64())
                 ui.dirty = true

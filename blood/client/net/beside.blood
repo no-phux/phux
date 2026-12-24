@@ -135,7 +135,10 @@ fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) 
     ui.actions += 1
     let tag = ERRANDS + ui.actions
     let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
-    if ui.jobs.start(Task { tag, argv, limit_ns, errors: true }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: true, listens: !e.input.is_empty() }, core.now_ns) {
+        if !e.input.is_empty() { ui.jobs.tell(tag, e.input, true) }
+        ui.out.push((tag, e.clone()))
+    }
     else {
         if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
         core.say(.Failure, reason(e.failed, "phux could not be started"))
@@ -164,6 +167,20 @@ fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
     }
 }
 
+fn report(c: bphux.state.Client, note: str) -> bphux.state.Errand {
+    let args: Vec<str> = ["report", "new", "--stdin"]
+    if !note.trim().is_empty() { args.push("--"); args.push(note.clone()) }
+    bphux.state.Errand { args, failed: "Bug report failed", then: .Reported, input: bphux.input.live_view(c) }
+}
+
+/// The path is shown as well: a terminal that takes no copies drops it, and it is the way back.
+fn reported(path: str, mut core: bphux.state.Core) {
+    core.act(.CopyText { text: path.clone() })
+    let home = core.client.home
+    let shown = if !home.is_empty() && path.starts_with("${home}/") { "~${path[home.len()..]}" } else { path.clone() }
+    core.act(.Show { overlay: .Toast { title: "Bug report", lines: ["Saved; path copied:", shown] } })
+}
+
 fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
 
 fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
@@ -178,6 +195,7 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
     }
     match e.then {
         .Nothing => {},
+        .Reported => reported(last, mut core),
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
         .Approvals | .Review { .. } | .Decided { .. } => {},

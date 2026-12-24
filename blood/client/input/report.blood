@@ -1,0 +1,20 @@
+namespace bphux.input
+
+/// What `phux report new --stdin` is told of the session and of the pane in use.
+pub fn live_view(c: bphux.state.Client) -> str {
+    let j = std.json.Writer.new()
+    j.begin_object()
+    j.field_str("session", c.session.name)
+    j.field_u64("window", c.active)
+    j.field_array("viewport", { mut w => w.u64(c.cols); w.u64(c.rows) })
+    if c.focus() is .Some(id) {
+        j.field_str("pane", pane_label(id.to_owned()))
+        if c.pane(id) is .Some(p) {
+            j.field_bool("alt_screen", p.replica.screen.is_alt_screen())
+            j.field_bool("mouse_tracking", wants_mouse(p))
+            j.field_str("screen", all_text(p.replica.screen))
+        }
+    }
+    j.end_object()
+    j.finish()
+}

@@ -174,7 +174,7 @@ const PLAIN: str = "this server's panes are in a form this client cannot read; c
 /// ahead of the plugins, which may be about them.
 fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
-    if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
+    if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
     if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
@@ -194,6 +194,8 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
         if changes { ui.dirty = true; ui.pace.changed() }
         if core.reload { break }
     }
+    if std.mem.take(mut core.welcome) { welcome(ui.look, mut core); ui.dirty = true }
+    if std.mem.take(mut core.reporting) is .Some(note) { core.errands.push(report(core.client, note)) }
     if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
     if std.mem.take(mut core.filtered) { ui.filter = AgentFilter { scope: core.client.agents_shown, on: core.client.agents_on.clone() }; write_filter(ui.state, ui.filter) }
 }

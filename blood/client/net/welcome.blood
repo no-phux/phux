@@ -59,14 +59,18 @@ fn moment(dir: str) -> Moment needs { std.sys.Fs } {
 }
 
 /// Says it, and records that it was said.
-fn greet(mut m: Moment, dir: str, ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs } {
+fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) needs { std.sys.Fs } {
     let now = std.mem.replace(mut m, Moment.None)
     if now == .First {
         if core.client.overlay is .Some(_) || !write_stage(dir, "intro-shown") { return }
-        core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: ui.look.screen.welcome(core.client.sidebar) } })
+        welcome(look, mut core)
     } else if now == .Return {
         if write_stage(dir, "complete") { core.say(.Info, BACK) }
     }
+}
+
+fn welcome(look: Look, mut core: bphux.state.Core) {
+    core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar) } })
 }
 
 /// The person left a session running for the first time.

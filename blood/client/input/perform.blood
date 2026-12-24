@@ -232,6 +232,10 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "toggle-project-group" => .Some(if a.str_arg("project") is .Some(key) { .FoldProject { key } } else { unsupported("toggle-project-group without a project") }),
         // Into every recording on this machine, as the Rust client does.
         "rec-mark" => .Some(.RunPhux { args: ["rec", "mark", "--", a.str_arg("label") ?? ""], starting: "", failed: "", then: .Nothing }),
+        "getting-started" => .Some(.Welcome),
+        // Those of this machine, whose programs this client runs.
+        "extension-health" => .Some(.RunPhux { args: ["plugin", "list"], starting: "", failed: "", then: .ShowAll }),
+        "report-bug" => .Some(.ReportBug { note: a.str_arg("note") ?? "" }),
         "reload-config" => .Some(.ReloadConfig),
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
         "command-palette" => .Some(palette(c, focus, map, last)),

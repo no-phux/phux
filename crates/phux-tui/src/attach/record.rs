@@ -713,7 +713,7 @@ mod tests {
             "the user's terminal keeps receiving every byte"
         );
         assert!(
-            rec.borrow().failed,
+            rec.borrow().failure().is_some(),
             "the failure latch fires so the warn is emitted exactly once"
         );
         Rc::try_unwrap(rec)

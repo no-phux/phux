@@ -40,7 +40,13 @@ enum Why {
 }
 
 /// One run of phux without a terminal: `RunPhux`.
-pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
+pub struct Errand {
+    pub args: Vec<str>,
+    pub failed: str,
+    pub then: Then,
+    /// What it reads on its standard input.
+    pub input: str = "",
+}
 
 struct Waiting { request: u32, why: Why }
 
@@ -83,6 +89,9 @@ pub struct Core {
     pub errands: Vec<Errand> = [],
     /// The credential request to approve over a connection of its own.
     pub releasing: Option<str> = .None,
+    /// The welcome is asked for, and a report with this note.
+    pub welcome: bool = false,
+    pub reporting: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,

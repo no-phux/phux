@@ -177,7 +177,6 @@ async fn relay(mut from: ChildStdout, mut tap: Tap, reading: Arc<AtomicBool>) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read as _;
     use std::time::{Duration, Instant};
 
     use phux_record::cast::read_cast;
@@ -230,7 +229,7 @@ mod tests {
         let reader = std::thread::spawn(move || {
             let mut pipe = std::fs::File::open(from).expect("open");
             let _ = wait.recv();
-            std::io::copy(&mut pipe.by_ref(), &mut std::io::sink())
+            std::io::copy(&mut pipe, &mut std::io::sink())
         });
         let (mut tap, recording) = start_with(&path, 1 << 20).expect("start");
         let began = Instant::now();
