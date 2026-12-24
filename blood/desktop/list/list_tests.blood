@@ -90,6 +90,23 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
     assert out.asks.len() == 1
 }
 
+test "two hundred panes still list, and the current one is brought into view" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..200 { panes.push(pane_row(line, (i + 1).to_u32())) }
+    f.focus = .Some(panes[150].pane.clone())
+    let tab = desk.base.Tab { index: 0, name: "many", panes }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [move tab] }] }]
+    let all = rows(f)
+    let here: u64 = 0
+    for i in 0..all.len() { if all[i].here { here = i } }
+    // Computer, session, the tab, and the two hundred panes.
+    assert all.len() == 203
+    let start = shown_from(0, 8, here, all.len(), true)
+    assert start <= here && here < start + 8
+}
+
 test "a pane kept running is dimmed, and going to it shows that pane" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
