@@ -110,7 +110,7 @@ jobs:
       - name: Install what the window kit is built with
         run: |
           sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev
+            libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev
       - name: Build
         run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood"
       - name: Bundle and pack

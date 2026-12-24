@@ -22,11 +22,11 @@ legal() {
   cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-NOTICES.md" "$into/"
 }
 
-# Every Mac that runs macOS 14 has what the program links.
+# Every Mac that runs macOS 14.4 has what the program links.
 fits_mac() {
   local oldest
   oldest="$(otool -l "$1" | awk '$1 == "minos" { print $2; exit }')"
-  [ "$oldest" = 14.0 ] || die "built for macOS $oldest, not 14.0"
+  [ "$oldest" = 14.4 ] || die "built for macOS $oldest, not 14.4"
   if otool -L "$1" | tail -n +2 | grep -vE '^[[:space:]]*(/usr/lib/|/System/)' >&2; then die "links a library that macOS lacks"; fi
 }
 
@@ -37,7 +37,7 @@ fits_linux() {
     case "$name" in
       libc.so.6 | libm.so.6 | libgcc_s.so.1 | libdl.so.2 | libpthread.so.0 | librt.so.1 | ld-linux-*) ;;
       libwayland-client.so.0 | libxkbcommon.so.0 | libxkbcommon-x11.so.0 | libxcb.so.1 | libxcb-*.so.*) ;;
-      libharfbuzz.so.0 | libfontconfig.so.1 | libfreetype.so.6) ;;
+      libharfbuzz.so.0 | libfontconfig.so.1 | libfreetype.so.6 | libdbus-1.so.3) ;;
       libwgpu_native.so) ;;
       *) die "$(basename "$file") needs $name" ;;
     esac
@@ -48,8 +48,10 @@ fits_linux() {
 
 # The window kit leaves out what it finds no headers for, and says nothing.
 whole_linux() {
-  local program=$1 name
-  for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native; do
+  local program=$1 name bus=()
+  # Notifications and file dialogs, once the app uses that package.
+  ! grep -q '"native"' "$root/blood/desktop/package.blood" || bus=(dbus-1)
+  for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native "${bus[@]}"; do
     readelf -d "$program" | grep -qE "NEEDED.*\[lib$name\.so" || die "built without lib$name"
   done
   # Input methods: opened by name when it runs on X11, and a protocol on Wayland.

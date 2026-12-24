@@ -25,7 +25,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>14.4</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>A program running in a phux terminal wants to control another app with AppleScript. phux does not send these commands itself.</string>
 	<key>NSAudioCaptureUsageDescription</key>

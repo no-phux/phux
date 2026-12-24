@@ -13,7 +13,8 @@ mkdir -p "$(dirname "$1")"
 out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 : "${BLOOD:?names the compiler}"
 case "$(uname -s)" in
-  Darwin) export MACOSX_DEPLOYMENT_TARGET=14.0 ;;
+  # The oldest that Blood can build for. It takes 15.0, and does not say so, when asked for an older one.
+  Darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;
   Linux) BLOOD_CC="$(bash "$here/wgpu.sh" "$out-wgpu")" && export BLOOD_CC ;;
 esac
 cd "$root"
