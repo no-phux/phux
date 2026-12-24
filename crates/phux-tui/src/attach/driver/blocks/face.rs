@@ -426,6 +426,9 @@ impl Face {
 
     async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
         for event in events {
+            if let InputEvent::Focus(focus) = &event {
+                self.person.says.focus(*focus);
+            }
             if let Some(opens) = &mut self.opens {
                 opens.hold(event);
                 continue;

@@ -74,8 +74,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_config::loader;
 use phux_config::shell::resolve_shell;
+use phux_config::{FromPrograms, loader};
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -92,7 +92,9 @@ use rest::Rest;
 use terminal::Terminals;
 
 pub use place::SOCKET;
-pub use terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, SHELL, TYPED, VT};
+pub use terminal::{
+    BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+};
 
 /// What a 2.0 server is started with.
 #[derive(Debug)]
@@ -106,6 +108,8 @@ pub struct Config {
     pub engine: Arc<dyn TerminalEngineFactory>,
     /// What runs in a terminal that was opened with nothing to run.
     pub shell: String,
+    /// Whether what a program notifies of (OSC 9 and 777) is for the person.
+    pub notes: bool,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -162,7 +166,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     before::settle(&host).await;
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
-    let terminals = Arc::new(Terminals::new(config.engine, config.shell));
+    let terminals = Arc::new(Terminals::new(config.engine, config.shell, config.notes));
     let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
     let creator = host.with(|server, _| {
         let name = Terminals::name();
@@ -240,6 +244,7 @@ pub fn run(
         name,
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
+        notes: theirs.notifications.from_programs == FromPrograms::Notes,
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {

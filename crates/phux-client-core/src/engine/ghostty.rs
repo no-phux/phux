@@ -51,6 +51,7 @@ mod projection;
 mod replica;
 pub use phux_vt::snapshot;
 
+pub use native::clipboard_text;
 use native::{
     PendingEffects, finish_native, install_effect_hooks, push_history, push_native, start_native,
 };

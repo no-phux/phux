@@ -1,5 +1,6 @@
 //! One block on screen: its view, and the terminal that draws it.
 
+use phux_client_core::engine::ClipboardText;
 use phux_core::block::RunId;
 use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
@@ -71,6 +72,8 @@ pub(super) struct Pane {
     pub(super) trouble: Option<String>,
     /// Why something that was typed did not arrive, until more is typed.
     pub(super) lost: Option<String>,
+    /// It copied something that was refused, and the person was told.
+    pub(super) was_refused: bool,
     /// What a person should know, on top of what it shows.
     pub(super) note: Option<String>,
     /// Something was drawn on top of it the last time.
@@ -123,6 +126,7 @@ impl Pane {
             doing: None,
             trouble: None,
             lost: None,
+            was_refused: false,
             note: None,
             covered: false,
             waiting: Vec::new(),
@@ -234,6 +238,11 @@ impl Pane {
         if let Some(shown) = &mut self.shown {
             shown.terminal.vt_write(bytes);
         }
+    }
+
+    /// What its program copied since the last call.
+    pub(super) fn copied(&self) -> Option<ClipboardText> {
+        self.shown.as_ref()?.copied.take()
     }
 
     /// What is to be drawn.
