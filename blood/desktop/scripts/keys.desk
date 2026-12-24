@@ -3,6 +3,6 @@ focus
 key ctrl-shift-/
 wait Keys
 wait Split
-shot /tmp/opencode/keys.png
+shot keys.png
 key escape
 gone Keys

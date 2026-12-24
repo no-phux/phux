@@ -1,0 +1,13 @@
+# Light finder. The menu is opened by name, not by a point.
+focus
+key ctrl-shift-,
+wait Settings
+click Theme
+wait Return keeps it
+click Light
+wait Settings
+key escape
+key ctrl-shift-k
+wait Sessions
+shot finder-light.png
+key escape
