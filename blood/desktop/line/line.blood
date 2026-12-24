@@ -34,11 +34,18 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let dials = l.server.dials
     let changed = l.server.turn(mut l.core)
     if l.server.dials != dials { l.id.gen += 1 }
+    l.keep_failures()
     if l.core.placed {
         if changed { l.look_for_new() }
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
     }
     changed
+}
+
+/// What could not be done is said above the panes until it is read. The rest of what the core says is for a
+/// client without room for it.
+fn Line.keep_failures(mut l: Line) {
+    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning { l.note = n.text.clone() } }
 }
 
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
@@ -74,7 +81,9 @@ pub fn Line.lasting_focus(l: Line) -> str { if l.core.client.focus() is .Some(p)
 pub fn Line.go(mut l: Line, to: desk.base.Place) {
     if !l.core.placed { l.goal = .Some(to.clone()); return }
     if to.tab is .Some(index) { l.core.act(.SelectTab { index }) }
-    if to.pane is .Some(p) { l.core.go_to_pane(p) }
+    if to.pane is .Some(p) {
+        if l.core.hidden().any({ h => h.0 == p }) { l.core.act(.ShowPane { pane: p.clone() }) } else { l.core.go_to_pane(p) }
+    }
 }
 
 /// The program that is the way to its computer ended without a word, or never started.

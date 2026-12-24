@@ -2,7 +2,17 @@
 /// Some splits are the server's and some this window's. Nothing here lets a person see which.
 namespace desk.splits
 
-pub struct State {}
+pub struct State {
+    /// The pane that is dragged by its header, and where it would land.
+    carried: Option<desk.base.PaneRef> = .None,
+    landing: Option<Landing> = .None,
+}
+
+/// `at` is the half that the pane would take.
+pub struct Landing { pub beside: desk.base.PaneRef, pub side: bphux.state.Direction, pub at: ui.Rect }
+
+/// Less than this is a click that slipped.
+priv const SLIP: f32 = 6.0
 
 pub enum Msg {
     Divide { of: desk.base.Edge, ratio: f32 },
@@ -17,6 +27,10 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "focus-right", title: "Pane on the Right", group: .Pane, mac: "cmd-alt-right", linux: "ctrl-alt-right", needs: .Split },
         desk.base.Command { name: "focus-up", title: "Pane Above", group: .Pane, mac: "cmd-alt-up", linux: "ctrl-alt-up", needs: .Split },
         desk.base.Command { name: "focus-down", title: "Pane Below", group: .Pane, mac: "cmd-alt-down", linux: "ctrl-alt-down", needs: .Split },
+        desk.base.Command { name: "move-left", title: "Move Pane Left", group: .Pane, needs: .Split },
+        desk.base.Command { name: "move-right", title: "Move Pane Right", group: .Pane, needs: .Split },
+        desk.base.Command { name: "move-up", title: "Move Pane Up", group: .Pane, needs: .Split },
+        desk.base.Command { name: "move-down", title: "Move Pane Down", group: .Pane, needs: .Split },
         desk.base.Command { name: "resize-left", title: "Move the Divider Left", group: .Pane, mac: "cmd-ctrl-left", linux: "ctrl-alt-shift-left", needs: .Split },
         desk.base.Command { name: "resize-right", title: "Move the Divider Right", group: .Pane, mac: "cmd-ctrl-right", linux: "ctrl-alt-shift-right", needs: .Split },
         desk.base.Command { name: "resize-up", title: "Move the Divider Up", group: .Pane, mac: "cmd-ctrl-up", linux: "ctrl-alt-shift-up", needs: .Split },
@@ -27,11 +41,13 @@ pub fn commands() -> Vec<desk.base.Command> {
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let from = on ?? { return }
-    let moves = act.name.starts_with("resize-")
     let cut = act.name.find("-") ?? { return }
+    let verb = act.name[..cut]
     let way = act.name[cut + 1..]
     let to: bphux.state.Direction = if way == "left" { .Left } else if way == "right" { .Right } else if way == "up" { .Up } else { .Down }
-    if moves { push_divider(f, from, to, mut out) } else if f.beside(from, to) is .Some(p) { out.asks.push(.Focus { on: p }) }
+    if verb == "resize" { push_divider(f, from, to, mut out); return }
+    let .Some(p) = f.beside(from, to) else { return }
+    if verb == "move" { out.asks.push(.Move { on: from.clone(), beside: p, side: to }) } else { out.asks.push(.Focus { on: p }) }
 }
 
 /// Moves the divider after a pane, or the one before it where none is after it, by about a column or a row.
@@ -72,4 +88,50 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
 
 /// A pane is dragged by its header.
-pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {}
+pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
+    let far = drag.dx.abs() + drag.dy.abs() > SLIP
+    let landing: Option<Landing> = if far && !(drag.kind is .Cancel) { land(f, on, drag.x, drag.y) } else { .None }
+    if drag.kind is .End { if landing is .Some(l) { out.asks.push(.Move { on: on.clone(), beside: l.beside.clone(), side: l.side }) } }
+    let over = drag.kind is .End | .Cancel
+    s.carried = if far && !over { .Some(on.clone()) } else { .None }
+    s.landing = if over { .None } else { move landing }
+}
+
+/// Where a pane lands that is let go at this point: on the nearest side of the pane there.
+pub fn land(f: desk.base.Facts, on: desk.base.PaneRef, x: f32, y: f32) -> Option<Landing> {
+    for i in 0..f.frames.len() { for t in f.frames[i].tiles {
+        // With the name above it.
+        let top = std.num.min(t.head.y, t.at.y)
+        let end = t.at.y + t.at.h
+        if x < t.at.x || x >= t.at.x + t.at.w || y < top || y >= end { continue }
+        if t.pane == on { return .None }
+        let (across, down) = ((x - t.at.x) / t.at.w - 0.5, (y - top) / (end - top) - 0.5)
+        let side: bphux.state.Direction = if across.abs() > down.abs() { if across < 0.0 { .Left } else { .Right } } else if down < 0.0 { .Up } else { .Down }
+        let place = if one_computer(f, on, i) { t.at } else { outer(f, i, side) }
+        return .Some(Landing { beside: t.pane.clone(), side, at: half(place, side) })
+    } }
+    .None
+}
+
+fn one_computer(f: desk.base.Facts, on: desk.base.PaneRef, i: u64) -> bool {
+    for x in f.frames { if x.line == on.line { return x.computer == f.frames[i].computer } }
+    true
+}
+
+/// A pane of another computer goes beside all that is above and below that session, or above or below all of it.
+fn outer(f: desk.base.Facts, i: u64, side: bphux.state.Direction) -> ui.Rect {
+    let b = f.frames[i].body
+    if side is .Up | .Down { return b }
+    let (top, end) = (b.y, b.y + b.h)
+    for x in f.frames { if x.body.x == b.x { top = std.num.min(top, x.body.y); end = std.num.max(end, x.body.y + x.body.h) } }
+    ui.Rect.new(b.x, top, b.w, end - top)
+}
+
+fn half(r: ui.Rect, side: bphux.state.Direction) -> ui.Rect {
+    match side {
+        .Left => ui.Rect.new(r.x, r.y, r.w / 2.0, r.h),
+        .Right => ui.Rect.new(r.x + r.w / 2.0, r.y, r.w / 2.0, r.h),
+        .Up => ui.Rect.new(r.x, r.y, r.w, r.h / 2.0),
+        .Down => ui.Rect.new(r.x, r.y + r.h / 2.0, r.w, r.h / 2.0),
+    }
+}

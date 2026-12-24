@@ -14,6 +14,16 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
+/// Where a dragged pane would land. The pane itself is dimmed.
+pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if s.carried is .Some(p) { if f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } } }
+    if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.25), f.look.accent, mut v) } }
+}
+
+fn wash(r: ui.Rect, fill: ui.Color, edge: ui.Color, mut v: ui.View<Msg>) {
+    v.stack("wash", ui.Box.fixed(r.w, r.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill, radius: 4.0, border_w: 1.0, border_color: edge }) }
+}
+
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
 

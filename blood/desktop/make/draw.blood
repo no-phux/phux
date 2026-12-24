@@ -1,4 +1,120 @@
 namespace desk.make
 
+priv const FIELD_W: f32 = 260.0
+priv const ASK_W: f32 = 380.0
+
+fn font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+
+/// A box at that place of the window.
+fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    v.col(name, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
+}
+
+/// In the corner for a while: what was closed, and how to have it back.
+pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if s.said is .None || !f.undo.starts_with("Closed") { return }
+    let end = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+    v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: end }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.row("said", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, style: box }) { mut v =>
+            v.text("what", f.undo, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+            answer(f, "undo", "Undo  ${f.keys_of("undo")}", true, .Undo, mut v)
+        }
+    }
+}
+
 /// What this area has open over the window.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    if o.what == "close-pane" { question(s, f, o, mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else { name(s, f, o, mut v) }
+}
+
+/// The name of a pane is typed where it stands. That of a session is in the middle, since it stands in several places.
+fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let x = (f.window.w - FIELD_W) / 2.0
+    let y = f.window.h / 4.0
+    if o.what == "rename-pane" && o.on is .Some(on) { if f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) } }
+    x = std.num.max(std.num.min(x, f.window.w - FIELD_W - 4.0), 4.0)
+    at(mut v, "keys", x, y) { mut v =>
+        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), border_w: 1.0, border: .Some(f.look.accent), font: font(), color: .Some(f.look.text), blocks_input: true })
+        let label = if o.what == "rename-pane" { "Name of the pane" } else { "Name of the session" }
+        v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: FIELD_W }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
+    }
+    v.key(.Enter, ui.Mods {}, .Named)
+}
+
+fn question(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let .Some(on) = o.on else { return }
+    let runs = runs_in(f, on)
+    let called = name_of(f, on)
+    at(mut v, "keys", (f.window.w - ASK_W) / 2.0, f.window.h / 4.0) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(18.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: ASK_W }, h: .Hug, gap: 16.0, style: box }) { mut v =>
+            let text = if runs.is_empty() || runs == called { "${called} is still running." } else { "${runs} is still running in ${called}." }
+            v.text_box("text", text, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+            v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                answer(f, "end", "End it", s.ends, .Answer { ends: .Some(true) }, mut v)
+                answer(f, "keep", "Keep it running", !s.ends, .Answer { ends: .Some(false) }, mut v)
+            }
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key: .Left, .. } => .Send(.Pick { ends: true }),
+        .Key { key: .Right, .. } => .Send(.Pick { ends: false }),
+        .Key { key: .Tab, .. } => .Send(.Pick { ends: !s.ends }),
+        _ => .Pass,
+    } }
+    v.key(.Enter, ui.Mods {}, .Answer { ends: .None })
+}
+
+fn answer(f: desk.base.Facts, key: str, label: str, picked: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: font(), color: .Some(f.look.text), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(if picked { f.look.accent } else { f.look.line }) })
+    v.button_styled(key, label, style, move msg)
+}
+
+priv const FORM_W: f32 = 500.0
+priv const LABEL_W: f32 = 80.0
+priv const ROW: f32 = 28.0
+priv const PROPOSAL: f32 = 25.0
+
+/// The proposals have room of their own, so that nothing moves as one types.
+fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let wide = std.num.min(FORM_W, f.window.w - 16.0)
+    at(mut v, "keys", (f.window.w - wide) / 2.0, std.num.max(std.num.min(f.window.h / 8.0, f.window.h - 400.0), 4.0)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
+            let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
+            for i in 0..labels.len() { field(s, f, i, labels[i].0, labels[i].1, mut v) }
+            let indent = v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } })
+            v.col("proposals", ui.Box { w: .Fill, h: .Fixed { pt: rows_in(f).to_f32() * PROPOSAL }, style: indent }) { mut v => all_proposals(s, f, mut v) }
+            v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                let why = wrong(s, f)
+                v.text_box("wrong", why, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
+                answer(f, "open", "Open Pane", why.is_empty(), .Open, mut v)
+            }
+        }
+    }
+    v.key(.Enter, ui.Mods {}, .Enter)
+    v.key(.Tab, ui.Mods {}, .Step { back: false })
+    v.key(.Tab, ui.Mods { shift: true }, .Step { back: true })
+    v.key(.Down, ui.Mods {}, .Look { back: false })
+    v.key(.Up, ui.Mods {}, .Look { back: true })
+}
+
+fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
+    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: ROW }, align: .Center }) { mut v =>
+        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
+        let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(if i == s.form.at { f.look.accent } else { f.look.line }), font: font(), color: .Some(if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }) })
+        v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: ROW }, style: look }) { move change => .Filled { at: i, change: move change } }
+    }
+}
+
+fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let all = proposals(s, f)
+    for i in 0..all.len() {
+        v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: PROPOSAL } }) { mut v =>
+            let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: font(), color: .Some(f.look.text), bg: .Some(if s.form.pick == .Some(i) { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
+            v.button_box("take", all[i].0, .Fill, .Fill, look, .Take { row: i })
+        }
+    }
+}

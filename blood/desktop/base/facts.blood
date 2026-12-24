@@ -33,6 +33,8 @@ pub struct Facts {
     pub list: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
     pub over: Vec<Over> = [],
+    /// What Undo would undo, as a sentence. Empty: nothing.
+    pub undo: str = "",
     pub commands: Vec<Command> = [],
     pub keys: Vec<(Chord, str)> = [],
     pub look: Look,
@@ -72,6 +74,9 @@ pub struct Tile {
     pub name: str = "",
     pub agent: str = "",
     pub state: str = "",
+    /// What runs in it, or empty at an idle prompt.
+    pub runs: str = "",
+    pub folder: str = "",
     /// The program wants the mouse for itself.
     pub mouse: bool = false,
     /// Also where it moves with no button down.
@@ -143,6 +148,12 @@ pub struct Computer {
     pub why: str = "",
     /// While it is lost, these are the ones it had.
     pub sessions: Vec<Session> = [],
+    /// A connection to it, for what is not about one session.
+    pub line: LineId = LineId { n: 0, gen: 0 },
+    /// The home directory there, once it has been asked for.
+    pub home: str = "",
+    /// The answer to the last `Browse`, and what was asked for.
+    pub folder: Option<(str, bphux.state.Folder)> = .None,
 }
 
 /// Where a session stands when the stored order does not name it. Those follow the ones it does.
@@ -154,6 +165,8 @@ pub struct Session {
     pub line: LineId,
     /// Empty while they are not known.
     pub tabs: Vec<Tab> = [],
+    /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
+    pub hidden: Vec<PaneRow> = [],
     pub in_view: bool = false,
     /// Its key in the stored order, or empty until the server has said it.
     pub key: str = "",
@@ -175,6 +188,8 @@ pub struct PaneRow {
     pub folder: str = "",
     /// A person gave this pane its name. Twins of those are not rewritten.
     pub given: bool = false,
+    /// What runs in it, or empty at an idle prompt.
+    pub runs: str = "",
 }
 
 /// Text that is looked for in what every pane shows and has shown. `read` of `of` panes were looked
@@ -237,6 +252,16 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     for i in 0..f.frames.len() {
         for k in 0..f.frames[i].tiles.len() { if f.frames[i].tiles[k].pane == pane { return .Some(f.frames[i].tiles[k]) } }
     }
+    .None
+}
+
+/// What the list knows of a pane, whether it is in view or not.
+pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
+    for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
+        let x: view Session = f.computers[c].sessions[s]
+        for h in 0..x.hidden.len() { if x.hidden[h].pane == pane { return .Some(f.computers[c].sessions[s].hidden[h]) } }
+        for t in 0..x.tabs.len() { for p in 0..x.tabs[t].panes.len() { if x.tabs[t].panes[p].pane == pane { return .Some(f.computers[c].sessions[s].tabs[t].panes[p]) } } }
+    } }
     .None
 }
 
