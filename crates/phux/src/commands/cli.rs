@@ -351,6 +351,14 @@ pub(crate) enum Command {
     #[usage(name = "agent-pipe", hide)]
     AgentPipe(AgentPipeArgs),
 
+    /// Carry one connection to a registered machine's server.
+    ///
+    /// Calls at a socket that the client listens on, says there in one line
+    /// whether it reached the server, and then passes on the frames.
+    // Hidden: the Blood desktop app runs one for each connection.
+    #[usage(name = "host-pipe", hide)]
+    HostPipe(HostPipeArgs),
+
     // Hidden: `phux attach --ssh` runs it over ssh.
     #[usage(name = "bootstrap", hide)]
     Bootstrap(BootstrapArgs),

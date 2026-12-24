@@ -21,6 +21,8 @@ linear struct Job {
     hangs_up: bool = false,
     /// It has nothing more to say, and is looked at now and then only to see that it runs.
     rests: bool = false,
+    /// Nobody waits for it: it is looked at when something else happens.
+    still: bool = false,
 }
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
@@ -65,6 +67,7 @@ fn Jobs.busy(j: Jobs, tag: u64) -> bool { j.all.any { x => x.tag == tag } }
 pub fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
     let at: Option<u64> = .None
     for x in j.all {
+        if x.still { continue }
         let next = now_ns + (if x.rests { SELDOM_NS } else if now_ns < x.started_ns + 1000000000 { SOON_NS } else { LATER_NS })
         at = .Some(std.num.min(at ?? next, next))
     }
@@ -121,6 +124,13 @@ fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
 fn Jobs.keep(mut j: Jobs, tag: u64) {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { j.all[i].limit_ns = 1 << 62; j.all[i].rests = true }
+}
+
+/// The same, for one whose end is told in another way: it wakes nobody.
+pub fn Jobs.leave(mut j: Jobs, tag: u64) {
+    j.keep(tag)
+    let at = j.all.find_index { x => x.tag == tag }
+    if at is .Some(i) { j.all[i].still = true }
 }
 
 fn Jobs.rest(mut j: Jobs, tag: u64, rests: bool) {

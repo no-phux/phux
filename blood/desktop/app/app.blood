@@ -15,13 +15,19 @@ pub struct App {
     pub effects: Vec<Effect> = [],
     /// Where to go in the connections that are still to be made.
     goals: Vec<(u32, desk.base.Place)> = [],
+    hosts: Vec<Host> = [],
+    seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     seek: Vec<(u32, str)> = [],
     /// Panes to open in connections that are still to be made.
     births: Vec<Birth> = [],
     /// What was closed and moved, the newest last.
     undo: Vec<Undo> = [],
+    /// There is work left for the next turn, which is to come at once.
+    pub busy: bool = false,
     pub quit: bool = false,
+    /// The app is to be started once more when it has ended.
+    pub again: bool = false,
     /// Copy a selection when the button comes up.
     copy_select: bool = false,
     /// The window where something was opened though the person did nothing just then.
@@ -38,6 +44,8 @@ pub enum Effect {
     Paste { to: Asker },
     Link { url: str },
     Exec { to: Asker, args: Vec<str>, cwd: str },
+    /// Line `n` is of no more use.
+    Leave { n: u32 },
     Load { to: Asker, path: str },
     Save { path: str, text: str },
     After { to: Asker, ms: u64 },
@@ -60,7 +68,9 @@ pub enum Event {
 pub fn App.new(mac: bool) -> App {
     let panes = desk.pane.Panes.new()
     let look = panes.themed(.Dark, 13.0)
-    App { panes, look, mac, shared: bphux.input.Keymap.read([]) }
+    let a = App { panes, look, mac, shared: bphux.input.Keymap.read([]) }
+    a.ask_hosts()
+    a
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
@@ -68,14 +78,17 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Wake => {},
         .Quit => { a.quit = true },
         .Heard { to, news } => {
-            let top = a.over_of(to.win)
-            a.heard(to, move news)
-            // What came may have opened something. It can have the keyboard once it is drawn.
-            let now = a.over_of(to.win)
-            if now is .Some(_) && now != top { a.opened = .Some(to.win) }
+            if to.area == HOSTS { a.hosts_said(news); return }
+            if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
+            let w = a.window(to.win) ?? { return }
+            let top = a.windows[w].top()
+            a.heard(w, to, move news)
+            // What came may have opened or closed something. The keyboard follows once it is drawn.
+            if a.windows[w].top() != top { a.opened = .Some(to.win) }
         },
         .Focus { win } => {
-            if a.over_of(win) is .Some(o) { cmds.focus(over_keys(o)) }
+            let w = a.window(win) ?? { return }
+            if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)) } else { cmds.focus(keyboard()) }
         },
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
@@ -83,21 +96,24 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             // A press on the pane under an open search took the keyboard away from it.
             let aside = msg is .Pane(.Mouse { .. })
             a.told(w, move msg)
-            // A press gives the keyboard to what it hit. While nothing is open over the panes they share one node.
-            if a.windows[w].closed { return }
-            let now = a.windows[w].top()
-            if now is .None { cmds.focus(keyboard()) }
-            if now is .Some(o) { if now != top || aside { cmds.focus(over_keys(o)) } }
+            a.give_keys(w, if aside { .None } else { top }, mut cmds)
         },
     }
     if a.quit { cmds.quit() }
 }
 
+/// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
+/// open over the panes they share one node.
+fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
+    if a.windows[w].closed { return }
+    let now = a.windows[w].top()
+    if now is .None { cmds.focus(keyboard()) }
+    if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } }
+}
+
 fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
-fn App.heard(mut a: App, to: Asker, move news: desk.base.News) {
-    if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
-    let w = a.window(to.win) ?? { return }
+fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
     let out = desk.base.Out {}
     a.windows[w].heard(to.area, move news, mut out)
     a.carry_out(w, mut out)
@@ -110,22 +126,13 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].facts.window = info
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
+        .Bar { clicks } => a.windows[w].barred = clicks,
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
         other => a.windows[w].update(move other, mut out),
     }
     a.carry_out(w, mut out)
-}
-
-/// Runs a command in the window that has the focus, as a key would.
-pub fn App.command(mut a: App, name: str) {
-    let out = desk.base.Out {}
-    out.run(name)
-    let w = a.front() ?? { return }
-    let top = a.windows[w].top()
-    a.carry_out(w, mut out)
-    if a.windows[w].top() is .Some(o) { if top != .Some(o.clone()) { a.opened = .Some(a.windows[w].id) } }
 }
 
 /// Does what an area asked for, and what that asks for in turn.
@@ -163,6 +170,9 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { path, text } => a.effects.push(.Save { path, text }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
+            .Search { text } => a.search(w, text),
+            .Connect { computer } => a.connect(computer),
+            .Computers => a.ask_hosts(),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
             .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },

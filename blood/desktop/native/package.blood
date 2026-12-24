@@ -10,7 +10,7 @@ Package {
         symbols: ["phux_native_*"]
         common: Link { include_dirs: ["."] }
         macos: Link {
-            c_sources: ["mac/app_mac.m", "mac/ask_mac.m"]
+            c_sources: ["mac/app_mac.m", "mac/ask_mac.m", "mac/title_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
             frameworks: ["AppKit", "Foundation", "UniformTypeIdentifiers", "UserNotifications"]
         }

@@ -11,16 +11,21 @@ fn App.look_everywhere(mut a: App) {
     }
 }
 
-/// The computers that there are connections to, with their sessions. A session that a connection is to
-/// has its tabs from there, since what the person does shows there at once.
+/// The computers, this one first, with their sessions. A session that a connection is to has its tabs from
+/// there, since what the person does shows there at once.
 fn App.computers(a: App) -> Vec<desk.base.Computer> {
-    let out: Vec<desk.base.Computer> = []
+    let out: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: false }]
+    for h in a.hosts { out.push(desk.base.Computer { name: h.name.clone(), up: false, stands: if h.paused { .Paused } else { .Trying } }) }
     for l in a.lines {
+        if l.server.left { continue }
         let at = out.find_index({ c => c.name == l.computer }) ?? {
             out.push(desk.base.Computer { name: l.computer.clone(), up: false, line: l.id })
             out.len() - 1
         }
-        if l.core.client.connection is .Attached { if !out[at].up { out[at].line = l.id }; out[at].up = true }
+        if l.core.client.connection is .Attached {
+            if !out[at].up { out[at].line = l.id }
+            out[at].up = true; out[at].stands = .Here; out[at].why = ""
+        } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = l.why() }
         if out[at].home.is_empty() { out[at].home = l.core.client.home.clone() }
         if l.id == out[at].line { out[at].folder = l.core.browsed.clone() }
         for s in l.core.client.sessions {

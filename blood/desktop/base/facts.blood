@@ -40,6 +40,8 @@ pub struct Facts {
     pub look: Look,
     pub mac: bool = false,
     pub window: ui.WindowInfo = ui.WindowInfo {},
+    /// None until `Search` was asked for.
+    pub search: Option<Search> = .None,
 }
 
 /// One tab of one session, with its splits. All places are points within the window.
@@ -122,9 +124,29 @@ pub struct Divider {
     pub area: ui.Rect,
 }
 
+/// How it stands with a computer's server.
+@derive(Copy, Eq, Show)
+pub enum Stands {
+    Trying,
+    Here,
+    /// Tried again by itself.
+    Lost,
+    /// Only a person can go on: with a password, a key to touch or a host key to accept.
+    Login,
+    /// It will not have this computer.
+    Refused,
+    /// The person has put it aside; nothing tries to reach it.
+    Paused,
+}
+
 pub struct Computer {
+    /// Empty for this one.
     pub name: str,
     pub up: bool,
+    pub stands: Stands = .Trying,
+    /// Why it is not here, in words for the person.
+    pub why: str = "",
+    /// While it is lost, these are the ones it had.
     pub sessions: Vec<Session> = [],
     /// A connection to it, for what is not about one session.
     pub line: LineId = LineId { n: 0, gen: 0 },
@@ -169,6 +191,22 @@ pub struct PaneRow {
     /// What runs in it, or empty at an idle prompt.
     pub runs: str = "",
 }
+
+/// Text that is looked for in what every pane shows and has shown. `read` of `of` panes were looked
+/// through, each `rows` lines back; `cut` of them have more than that.
+pub struct Search {
+    pub text: str,
+    pub hits: Vec<Hit> = [],
+    pub read: u64 = 0,
+    pub of: u64 = 0,
+    pub rows: u64 = 0,
+    pub cut: u64 = 0,
+    /// There is more than is shown.
+    pub full: bool = false,
+}
+
+/// One line that has it, at the byte `from`. `back` counts the lines after it.
+pub struct Hit { pub place: Place, pub computer: str, pub name: str, pub text: str, pub from: u64, pub back: u64 }
 
 /// A question that a program put to the person.
 pub struct Waiting {
