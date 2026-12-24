@@ -193,108 +193,113 @@ mod tests {
 
     use super::{Recording, Relay, start, start_with};
 
+    type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
     #[test]
-    fn a_recording_holds_what_was_put_out() {
-        let dir = tempfile::tempdir().expect("directory");
+    fn a_recording_holds_what_was_put_out() -> Outcome {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("a.cast");
-        let (mut tap, recording) = start(&path).expect("start");
+        let (mut tap, recording) = start(&path)?;
         for word in ["one ", "two"] {
             tap.output(word.as_bytes());
         }
         drop(tap);
         assert_eq!(recording.finish(), None);
-        let file = std::fs::File::open(&path).expect("open");
-        let (_, events) = read_cast(std::io::BufReader::new(file)).expect("a cast");
+        let file = std::fs::File::open(&path)?;
+        let (_, events) = read_cast(std::io::BufReader::new(file))?;
         let text: String = events.iter().map(|event| event.data.as_str()).collect();
         assert_eq!(text, "one two");
+        Ok(())
     }
 
     #[test]
-    fn a_place_that_cannot_be_written_is_refused_at_the_start() {
-        let dir = tempfile::tempdir().expect("directory");
+    fn a_place_that_cannot_be_written_is_refused_at_the_start() -> Outcome {
+        let dir = tempfile::tempdir()?;
         assert!(start(&dir.path().join("none/a.cast")).is_err());
+        Ok(())
     }
 
     #[test]
-    fn a_write_that_fails_ends_the_recording_and_not_the_output() {
-        let dir = tempfile::tempdir().expect("directory");
-        let path = pipe_in(dir.path());
+    fn a_write_that_fails_ends_the_recording_and_not_the_output() -> Outcome {
+        let dir = tempfile::tempdir()?;
+        let path = pipe_in(dir.path())?;
         // It takes the header, and nothing after it.
         let from = path.clone();
         let reader = std::thread::spawn(move || {
-            let pipe = std::fs::File::open(from).expect("open");
+            let pipe = std::fs::File::open(from)?;
             let mut header = String::new();
             std::io::BufReader::new(pipe).read_line(&mut header)
         });
-        let (mut tap, recording) = start(&path).expect("start");
-        reader.join().expect("reader").expect("a header");
+        let (mut tap, recording) = start(&path)?;
+        reader.join().map_err(|_| "the reader failed")??;
         for _ in 0..100 {
             tap.output(&[b'a'; 4096]);
         }
         drop(tap);
-        let why = recording.finish().expect("a reason");
+        let why = recording.finish().ok_or("no reason")?;
         assert!(why.contains("Broken pipe"), "{why}");
+        Ok(())
     }
 
     /// Runs `script` as the client, on a terminal that takes 64 bytes at a
     /// time, and waits for its end before the rest is read.
-    async fn relayed(script: &str) -> (Vec<u8>, Duration, Recording) {
-        let dir = tempfile::tempdir().expect("directory");
-        let (tap, recording) = start(&dir.path().join("a.cast")).expect("start");
+    async fn relayed(script: &str) -> Outcome<(Vec<u8>, Duration, Recording)> {
+        let dir = tempfile::tempdir()?;
+        let (tap, recording) = start(&dir.path().join("a.cast"))?;
         let mut client = tokio::process::Command::new("/bin/sh")
             .args(["-c", script])
             .stdout(std::process::Stdio::piped())
-            .spawn()
-            .expect("run sh");
+            .spawn()?;
         let (terminal, mut screen) = tokio::io::duplex(64);
-        let relay = Relay::to(terminal, client.stdout.take().expect("pipe"), tap);
+        let relay = Relay::to(terminal, client.stdout.take().ok_or("no pipe")?, tap);
         let shown = tokio::spawn(async move {
             let mut all = Vec::new();
-            screen.read_to_end(&mut all).await.expect("read");
-            all
+            screen.read_to_end(&mut all).await.map(|_| all)
         });
-        client.wait().await.expect("wait");
+        client.wait().await?;
         let ended = Instant::now();
         relay.rest().await;
-        (shown.await.expect("screen"), ended.elapsed(), recording)
+        Ok((shown.await??, ended.elapsed(), recording))
     }
 
     #[tokio::test]
-    async fn what_an_ended_client_left_in_the_pipe_is_shown() {
+    async fn what_an_ended_client_left_in_the_pipe_is_shown() -> Outcome {
         let script = "head -c 60000 /dev/zero | tr '\\0' a; printf '[end]'";
-        let (shown, _, recording) = relayed(script).await;
+        let (shown, _, recording) = relayed(script).await?;
         assert_eq!(shown.len(), 60005);
         assert!(shown.ends_with(b"[end]"));
         assert_eq!(recording.finish(), None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_program_the_client_left_behind_is_not_waited_for() {
-        let (shown, took, _) = relayed("sleep 20 & echo bye").await;
+    async fn a_program_the_client_left_behind_is_not_waited_for() -> Outcome {
+        let (shown, took, _) = relayed("sleep 20 & echo bye").await?;
         assert_eq!(shown, b"bye\n");
         assert!(took < Duration::from_secs(10), "{took:?}");
+        Ok(())
     }
 
-    fn pipe_in(dir: &std::path::Path) -> std::path::PathBuf {
+    fn pipe_in(dir: &std::path::Path) -> Outcome<std::path::PathBuf> {
         let path = dir.join("pipe");
         let made = std::process::Command::new("mkfifo").arg(&path).status();
-        assert!(made.expect("run mkfifo").success());
-        path
+        assert!(made?.success());
+        Ok(path)
     }
 
     #[test]
-    fn a_disk_that_does_not_keep_up_holds_nothing_up() {
-        let dir = tempfile::tempdir().expect("directory");
-        let path = pipe_in(dir.path());
+    fn a_disk_that_does_not_keep_up_holds_nothing_up() -> Outcome {
+        let dir = tempfile::tempdir()?;
+        let path = pipe_in(dir.path())?;
         // It is opened, and not read until the output is over.
         let from = path.clone();
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let reader = std::thread::spawn(move || {
-            let mut pipe = std::fs::File::open(from).expect("open");
+            let mut pipe = std::fs::File::open(from)?;
             let _ = wait.recv();
             std::io::copy(&mut pipe, &mut std::io::sink())
         });
-        let (mut tap, recording) = start_with(&path, 1 << 20).expect("start");
+        let (mut tap, recording) = start_with(&path, 1 << 20)?;
         let began = Instant::now();
         for _ in 0..1000 {
             tap.output(&[b'a'; 4096]);
@@ -304,6 +309,7 @@ mod tests {
         drop(tap);
         let _ = go.send(());
         assert_eq!(recording.finish().as_deref(), Some("the disk was too slow"));
-        reader.join().expect("reader").expect("read");
+        reader.join().map_err(|_| "the reader failed")??;
+        Ok(())
     }
 }

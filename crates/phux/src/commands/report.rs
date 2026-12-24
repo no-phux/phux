@@ -219,10 +219,10 @@ mod tests {
     use super::LiveView;
 
     #[test]
-    fn a_view_is_read_from_one_json_object() {
+    fn a_view_is_read_from_one_json_object() -> serde_json::Result<()> {
         let all = r#"{"session":"work","window":1,"viewport":[80,24],"pane":"@7",
             "alt_screen":false,"mouse_tracking":true,"screen":"$ ls\n","later":1}"#;
-        let view = LiveView::read(all.as_bytes()).expect("a view");
+        let view = LiveView::read(all.as_bytes())?;
         assert_eq!(view.session.as_deref(), Some("work"));
         assert_eq!((view.window, view.viewport), (Some(1), Some((80, 24))));
         assert_eq!(view.pane.as_deref(), Some("@7"));
@@ -231,10 +231,11 @@ mod tests {
             (Some(false), Some(true))
         );
         assert_eq!(view.screen.as_deref(), Some("$ ls\n"));
-        let bare = LiveView::read(&b"{}"[..]).expect("an empty view");
+        let bare = LiveView::read(&b"{}"[..])?;
         assert!(bare.pane.is_none() && bare.screen.is_none());
         for bad in ["", "[1]", "{\"window\":-1}"] {
             assert!(LiveView::read(bad.as_bytes()).is_err(), "{bad}");
         }
+        Ok(())
     }
 }

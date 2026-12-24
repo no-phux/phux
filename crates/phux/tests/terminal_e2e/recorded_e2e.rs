@@ -62,7 +62,9 @@ impl Recorded {
         self.dir.path().join("a.cast")
     }
 
-    /// Have the shell print `word`, which is not typed in one piece.
+    /// Have the shell print `word`, which is not typed in one piece. A client
+    /// writes only the cells that change, so no two words may share a letter
+    /// in one place.
     fn types(&mut self, word: &str) {
         let line = format!("echo {}''{}\r", &word[..1], &word[1..]);
         self.client.send(line.as_bytes());
@@ -108,16 +110,21 @@ pub(crate) fn output(cast: &Path) -> String {
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn a_recording_is_what_the_terminal_showed() {
     let mut attach = Recorded::start("rec-whole", None);
-    attach.types("shown");
+    attach.types("JUMPY");
     attach.client.resize(90, 25);
-    attach.types("smaller");
+    attach.types("BRICK");
     attach.detach();
-    let shown = String::from_utf8_lossy(&attach.client.transcript()).into_owned();
     let kept = output(&attach.cast());
-    assert!(kept.contains("smaller") && kept.contains(LEAVE), "{kept:?}");
+    assert!(kept.contains("BRICK") && kept.contains(LEAVE), "{kept:?}");
     // The built-in client asks the terminal some things past its recorder.
     if with_blood() {
-        assert!(shown.contains(&kept), "kept {kept:?}\nof {shown:?}");
+        // The last of it may still be on its way through the terminal.
+        common::await_value(
+            "the terminal to have shown what was kept",
+            DEADLINE,
+            || String::from_utf8_lossy(&attach.client.transcript()).into_owned(),
+            |shown| shown.contains(&kept),
+        );
     }
     let sizes = events(&attach.cast());
     let resized = sizes.iter().any(|event| event.data == "90x25");
@@ -146,7 +153,7 @@ fn a_key_marks_the_recording() {
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn a_full_disk_ends_the_recording_and_not_the_attach() {
     let mut attach = Recorded::start("rec-full", Some("trap '' XFSZ; ulimit -f 4"));
-    for word in ["first", "second", "third"] {
+    for word in ["JUMPY", "BRICK", "WALTZ"] {
         attach.client.send(b"seq 2000\r");
         attach.types(word);
     }
