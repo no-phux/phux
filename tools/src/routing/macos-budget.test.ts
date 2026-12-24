@@ -25,7 +25,9 @@ const MACOS_BUDGET = [
   "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
-  "desk-mac-proof.yml build → desk-build.yml mac on macos-26 | push branches blooddesk/pack",
+  // `only` skips this one; the budget does not read conditions.
+  "desk-mac-proof.yml build-linux → desk-build.yml mac on macos-26 | push branches blooddesk/pack",
+  "desk-mac-proof.yml build-mac → desk-build.yml mac on macos-26 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-15 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-26 | push branches blooddesk/pack",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",

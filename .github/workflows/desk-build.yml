@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: ""
+      only:
+        description: Empty for every system, or `mac` or `linux`.
+        required: false
+        type: string
+        default: ""
     secrets:
       APPLE_DEVELOPER_ID_P12:
         required: false
@@ -42,6 +47,7 @@ permissions:
 
 jobs:
   mac:
+    if: inputs.only != 'linux'
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -88,6 +94,7 @@ jobs:
           retention-days: 14
 
   linux:
+    if: inputs.only != 'mac'
     strategy:
       fail-fast: false
       matrix:

@@ -19,17 +19,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Apart, as a Mac may be long in coming.
+  build-linux:
     if: github.repository == 'no-phux/phux'
     uses: ./.github/workflows/desk-build.yml
     with:
       ref: ${{ github.sha }}
       channel: blood
       program: bterm
+      only: linux
+
+  build-mac:
+    if: github.repository == 'no-phux/phux'
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      program: bterm
+      only: mac
 
   mac:
-    needs: build
-    if: ${{ !cancelled() }}
+    needs: build-mac
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -79,8 +89,7 @@ jobs:
           retention-days: 14
 
   linux:
-    needs: build
-    if: ${{ !cancelled() }}
+    needs: build-linux
     strategy:
       fail-fast: false
       matrix:
