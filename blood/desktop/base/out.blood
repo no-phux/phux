@@ -29,11 +29,16 @@ pub enum Touch {
 /// One change applied to a file at the moment it is written, not to a copy read earlier.
 pub struct Edit {
     pub key: str,
-    pub value: str = "",
-    /// A quoted string, rather than a bare value such as `14` or `true`.
-    pub as_string: bool = false,
-    /// Take the key out. A missing key is left missing.
-    pub drop: bool = false,
+    pub to: To,
+}
+
+pub enum To {
+    /// Written in quotes.
+    Text { value: str },
+    /// Written as it is, such as `14` or `true`.
+    Bare { value: str },
+    /// The key is taken out. A missing key is left missing.
+    Gone,
 }
 
 pub enum Ask {
@@ -107,8 +112,8 @@ pub enum Ask {
     Paint { ink: Ink },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
-    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
-    Cursor { shape: str },
+    /// The cursor where a program did not choose one.
+    Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)> },
 }
 
