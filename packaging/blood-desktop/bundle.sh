@@ -48,14 +48,12 @@ fits_linux() {
 
 # The window kit leaves out what it finds no headers for, and says nothing.
 whole_linux() {
-  local program=$1 name bus=()
-  # Notifications and file dialogs, once the app uses that package.
-  ! grep -q '"native"' "$root/blood/desktop/package.blood" || bus=(dbus-1)
-  for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native "${bus[@]}"; do
+  local program=$1 name
+  for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native; do
     readelf -d "$program" | grep -qE "NEEDED.*\[lib$name\.so" || die "built without lib$name"
   done
-  # Input methods: opened by name when it runs on X11, and a protocol on Wayland.
-  for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3; do
+  # Input methods, by a library on X11 and a protocol on Wayland; notifications and file dialogs.
+  for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3 libdbus-1.so.3; do
     LC_ALL=C grep -aqF "$name" "$program" || die "built without $name"
   done
 }

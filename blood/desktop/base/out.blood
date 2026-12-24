@@ -62,6 +62,13 @@ pub enum Ask {
     Save { path: str, text: str },
     /// `heard` gets `Due` after that time.
     After { area: str, what: str, ms: u64 },
+    /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
+    /// does closing the finder.
+    Search { text: str },
+    /// Tries to reach a computer again, now.
+    Connect { computer: str },
+    /// The registry of computers was changed.
+    Computers,
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.

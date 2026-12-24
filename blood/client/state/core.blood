@@ -31,6 +31,8 @@ enum Why {
     /// The panes a search will read, and then one of them.
     FindPanes { run: u64 },
     FindText { run: u64 },
+    /// The text of a pane, for `reads`.
+    ReadPane { pane: PaneId },
     /// What the linked machines run.
     Machines,
     /// What events that were lost would have said.
@@ -140,6 +142,8 @@ pub struct Core {
     loose: bool = false,
     peers: Vec<Peer> = [],
     elsewhere: Elsewhere = Elsewhere {},
+    /// Panes that were read, for the loop to take: `Core.read_pane`.
+    pub reads_done: Vec<PaneText> = [],
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
     /// What each session's record says of it, by its live number, and the one stored label.

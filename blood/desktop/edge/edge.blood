@@ -5,7 +5,7 @@ namespace desk.edge
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
 /// A program that an area starts may run this long and say this much.
-priv const LIMIT_NS: u64 = 60000000000
+priv const LIMIT_NS: u64 = 600000000000
 priv const MOST: u64 = 4194304
 
 pub linear struct Edge {
@@ -14,8 +14,12 @@ pub linear struct Edge {
     asked: Vec<desk.app.Asker>,
     /// What is due, and when.
     timers: Vec<(u64, desk.app.Asker)>,
+    /// The programs that are the way to another computer, by tag, and the line each is for.
+    ways: Vec<(u64, u32)>,
     /// The server of this computer.
     socket: str,
+    /// Where phux itself is.
+    phux: str,
     /// Runs under a script: nothing is copied or opened, and it is said instead.
     dry: bool,
     /// For the clipboard, which only a window can write.
@@ -28,7 +32,7 @@ pub linear struct Edge {
     said: str,
 }
 
-pub fn Edge.new(socket: str, dry: bool) -> Edge { Edge { jobs: bphux.net.Jobs.new(), asked: [], timers: [], socket: socket.clone(), dry, copied: .None, said: "" } }
+pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
 
 pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
     let Edge { jobs, .. } = move e
@@ -54,6 +58,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()) } }) } else { e.pasting.push(to.clone()) },
             .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
             .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
+            .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => {
                 let text: Option<str> = try std.sys.Fs.read_text(path)
                 out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
@@ -64,7 +69,25 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     }
     for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
     e.timers.retain { t => t.0 > now_ns }
+    for l in mut a.lines {
+        let .Some((host, door)) = std.mem.take(mut l.server.calls) else { continue }
+        let tag = e.asked.len()
+        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
+        if !e.jobs.start(task, now_ns) { l.never_called(""); continue }
+        e.jobs.leave(tag)
+        e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+        e.ways.push((tag, l.id.n))
+    }
     for d in e.jobs.look(now_ns) {
+        if e.ways.find_index({ w => w.0 == d.tag }) is .Some(i) {
+            let n = e.ways[i].1
+            let _ = try e.ways.remove(i)
+            // It did call, and what it said may still have to be read.
+            if d.status == .Some(0) { continue }
+            let said = first_line(d.err)
+            for l in mut a.lines { if l.id.n == n { l.never_called(said) } }
+            continue
+        }
         let to = e.asked[d.tag].clone()
         if e.dry && to.area.is_empty() { e.said.push(if d.status is .Some(n) { "ended ${n}: ${d.out}${d.err}\n" } else { "ended badly\n" }); continue }
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
@@ -72,12 +95,39 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     out
 }
 
+fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }
+
+/// Where phux is. An app that the Dock or a menu starts has a short PATH.
+fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
+    let given = std.sys.Env.var("PHUX_BIN") ?? ""
+    if !given.is_empty() { return given }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let places = std.text.split(std.sys.Env.var("PATH") ?? "", ":")
+    for more in ["${home}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "${home}/.cargo/bin"] { places.push(more.clone()) }
+    for dir in places { if !dir.is_empty() && (std.sys.Fs.exists("${dir}/phux") ?? false) { return "${dir}/phux" } }
+    "phux"
+}
+
 fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
 
 fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process } {
-    let task = bphux.net.Task { tag: e.asked.len(), argv: args.to_vec(), cwd: cwd.clone(), limit_ns: LIMIT_NS, errors: true, most: MOST }
+    let argv = args.to_vec()
+    // phux refuses the option where it speaks to no server.
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update"
+    if argv[0] == "phux" { argv[0] = e.phux.clone() }
+    if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
+    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: cwd.clone(), limit_ns: LIMIT_NS, errors: true, most: MOST }
     if e.jobs.start(task, now_ns) { e.asked.push(to.clone()) }
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
+}
+
+/// The same program with the same arguments, on its own from here on.
+pub fn start_again(args: [str]) needs { std.sys.Process } {
+    let rest: Vec<str> = []
+    for i in 1..args.len() { rest.push(args[i].clone()) }
+    let cmd = std.sys.Command { program: args[0].clone(), args: rest, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let _ = try { let c = std.sys.spawn_io(cmd, opts)?; match move c.detach() { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() } } } catch { std.sys.IoError { .. } => {} }
 }
 
 pub fn save(path: str, text: str) needs { std.sys.Fs } {

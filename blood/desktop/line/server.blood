@@ -1,4 +1,7 @@
 /// The way to one server. The window's own thread reads and writes it, and never waits for it.
+///
+/// A server on another computer is reached by `phux host-pipe`, which knows routes, keys and pins. The app
+/// opens a socket for it, waits until it calls there, and then speaks over that as it does to its own server.
 namespace desk.line
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env }
@@ -11,8 +14,26 @@ priv const LONGEST_RETRY_NS: u64 = 8000000000
 /// When a server that had no room is offered the rest again.
 priv const FULL_NS: u64 = 2000000
 
+/// How long the way to another computer may take.
+priv const OPENS_NS: u64 = 60000000000
+/// While it is waited for, whether it still runs is looked at this often.
+priv const LOOK_NS: u64 = 200000000
+
 pub struct Server {
     path: str,
+    /// The computer it is on, or empty for this one.
+    host: str,
+    pub stands: desk.base.Stands = .Trying,
+    /// Where `phux host-pipe` is to call, until it did.
+    door: i32 = -1,
+    door_path: str = "",
+    /// It called, and has not yet said whether it reached the server.
+    asking: bool = false,
+    /// It said that it did, but nothing came from there yet.
+    unheard: bool = false,
+    opened_ns: u64 = 0,
+    /// The program to start: the computer, and where it calls. The edge takes it.
+    pub calls: Option<(str, str)> = .None,
     target: bphux.Target,
     /// The socket, or -1 while there is none.
     fd: i32 = -1,
@@ -30,20 +51,23 @@ pub struct Server {
     more: bool = false,
     /// The person left the session: there is no next connection.
     pub left: bool = false,
+    /// It was left because its computer was paused or removed, and may come back.
+    pub away: bool = false,
 }
 
-pub fn Server.at(path: str, move target: bphux.Target) -> Server {
-    Server { path: path.clone(), target, rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
+pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
+    Server { path: path.clone(), host: host.clone(), target, rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
 }
 
 /// What wakes the window when the server says something.
-pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { .Some(s.fd) } else { .None } }
+pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { .Some(s.fd) } else if s.door >= 0 { .Some(s.door) } else { .None } }
 
 /// When there is something to do though nothing came.
 pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.left { return .None }
     if s.more { return .Some(now_ns) }
-    if s.fd < 0 { return .Some(s.retry_ns) }
+    if s.door >= 0 { return .Some(now_ns + LOOK_NS) }
+    if s.fd < 0 { return if s.stands is .Login | .Refused { .None } else { .Some(s.retry_ns) } }
     if s.tx.len() > 0 { .Some(now_ns + FULL_NS) } else { .None }
 }
 
@@ -51,7 +75,9 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
 pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if s.left { return false }
     core.now_ns = std.sys.Clock.now()
-    if s.fd < 0 { return if core.now_ns < s.retry_ns { false } else { s.dial(mut core) } }
+    if s.door >= 0 { return s.wait_at_door(mut core) }
+    if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused { false } else { s.dial(mut core) } }
+    if s.asking { return s.hear_way(mut core) }
     let heard = s.read(mut core)
     core.settle()
     s.send(mut core)
@@ -59,6 +85,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 }
 
 fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    if !s.host.is_empty() { return s.open_door(mut core) }
     let got = try std.os.unix_connect(s.path)
     match move got {
         .Ok(fd) => {
@@ -68,11 +95,17 @@ fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
         .Err(_) => {
             let first = s.tries == 0
             s.wait(core.now_ns)
+            s.stands = .Lost
             core.client.connection = .Lost { why: "no phux server answers at ${s.path}", tries: s.tries }
             return first
         },
     }
     s.rx.clear()
+    s.greet(mut core)
+}
+
+/// Says who this is and which session it wants, over a way that is open.
+fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.tx.clear()
     let two = std.mem.take(mut core.two)
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
@@ -85,7 +118,8 @@ fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
 }
 
 fn Server.wait(mut s: Server, now_ns: u64) {
-    s.retry_ns = now_ns + std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS)
+    // Each try to another computer costs a program and a good deal of network.
+    s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 8) }
     s.tries += 1
 }
 
@@ -93,6 +127,8 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     if s.fd >= 0 { std.os.close_quiet(std.os.from_raw(s.fd)) }
     s.fd = -1
     s.more = false
+    s.asking = false
+    s.shut_door()
 }
 
 fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc, std.sys.Clock } {
@@ -108,9 +144,10 @@ fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os
             .Ok(read) => { n = read },
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
-        if n == 0 { s.lose(mut core, "the server went away"); return true }
+        if n == 0 { return s.late_word(mut core) || s.lose(mut core, "the server went away") }
         heard = true
-        if (try frames(mut s.rx, mut core)) is .Err(_) { s.lose(mut core, "the server sent something this app cannot read"); return true }
+        if (try frames(mut s.rx, mut core)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
+        if s.rx.len() == 0 { s.unheard = false }
         if std.sys.Clock.now() >= until { s.more = true; return true }
     }
 }
@@ -125,15 +162,17 @@ fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malfo
     rx.consume(at)
 }
 
-fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) needs { std.os.Libc } {
+fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()
     // One that ends the attach as it should said so first. The socket may close in the same read.
     if core.stopping { core.client.connection = .Attached }
-    if core.client.connection is .Ended { .. } { return }
+    if core.client.connection is .Ended { .. } { return true }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
+    s.stands = .Lost
     s.wait(core.now_ns)
     core.client.connection = .Lost { why: why.clone(), tries: s.tries }
+    true
 }
 
 pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
@@ -153,12 +192,11 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed { s.refused = false }
+    if core.placed { s.refused = false; s.stands = .Here }
     if core.other_version {
         if s.refused {
             core.other_version = false
-            s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
-            return true
+            return s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
         }
         s.refused = true
         let had = std.mem.take(mut core.two)
@@ -173,7 +211,7 @@ fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io }
         return s.again(mut core)
     }
     if core.retry { core.retry = false; return s.again(mut core) }
-    if core.stopping { s.lose(mut core, "the server has stopped"); return true }
+    if core.stopping { return s.lose(mut core, "the server has stopped") }
     if core.client.connection is .Ended { .. } { s.close(); s.left = true; return true }
     false
 }

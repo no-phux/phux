@@ -1,0 +1,18 @@
+/// The title bar of a window of `ui`, which draws under it on macOS.
+namespace native
+
+/// The room that the window's own buttons take in its top left corner, in points: how wide, and how high the
+/// title bar is. Nothing in full screen and where the system has no such buttons. `window` is `ui`'s handle.
+pub fn title_room(window: u64) -> (f32, f32) needs { AppSys } {
+    if !(std.os.target() is .MacOs) { return (0.0, 0.0) }
+    let wide: u32 = 0
+    let high: u32 = 0
+    if AppSys.title_room(window, mut wide, mut high) != 0i32 { return (0.0, 0.0) }
+    (wide.to_f32(), high.to_f32())
+}
+
+/// Does what a press on the title bar does: moves the window with the pointer, or what the person chose for a
+/// double-click. To be called before the next event is taken.
+pub fn title_press(window: u64, clicks: u32) needs { AppSys } {
+    if std.os.target() is .MacOs { let _ = AppSys.title_press(window, clicks) }
+}

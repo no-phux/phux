@@ -1,0 +1,116 @@
+/// Text in what every pane shows and has shown. The server cannot search, so the app reads the panes and
+/// looks itself: the pane with the keyboard first, then those in view, then the others. `App.search` is the
+/// only way in, so that a server that searches can take its place.
+namespace desk.app
+
+/// The rows of history that are read of the first pane, and of each other one.
+priv const FAR: u32 = 10000
+priv const NEAR: u32 = 2000
+/// What is found in one pane, and in all.
+priv const IN_ONE: u64 = 20
+priv const IN_ALL: u64 = 200
+/// The lines looked at in one turn, so that keys are answered in between.
+priv const AT_ONCE: u64 = 20000
+
+struct Search {
+    text: str,
+    /// The panes in the order they are looked at.
+    all: Vec<Sought>,
+    /// The first pane that this text was not yet looked for in.
+    at: u64 = 0,
+    hits: Vec<desk.base.Hit> = [],
+}
+
+struct Sought {
+    place: desk.base.Place,
+    computer: str,
+    name: str,
+    rows: u32,
+    asked: bool = false,
+    read: bool = false,
+    lines: Vec<str> = [],
+}
+
+/// Looks for `text`. Panes that were read for the last text are not read again. Empty ends it.
+fn App.search(mut a: App, w: u64, text: str) {
+    let wanted = text.trim()
+    if wanted.is_empty() { a.seeking = .None; return }
+    let old = std.mem.take(mut a.seeking)
+    let all = if move old is .Some(s) { s.all } else { a.sought(w) }
+    a.seeking = .Some(Search { text: wanted, all })
+}
+
+fn App.sought(a: App, w: u64) -> Vec<Sought> {
+    let first: Vec<Sought> = []
+    let near: Vec<Sought> = []
+    let rest: Vec<Sought> = []
+    for c in a.windows[w].facts.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
+        let place = desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+        let one = Sought { place, computer: c.name.clone(), name: p.name.clone(), rows: NEAR }
+        if a.windows[w].facts.focus == .Some(p.pane.clone()) { first.push(Sought { rows: FAR, ..one }) }
+        else if s.in_view && t.in_view { near.push(move one) }
+        else { rest.push(move one) }
+    } } } }
+    first.append_move(move near)
+    first.append_move(move rest)
+    first
+}
+
+/// Asks for the next pane of each computer, takes what came, and looks through some of it. True while there
+/// is more to look through.
+fn App.seek_on(mut a: App) -> bool {
+    let .Some(s) = std.mem.take(mut a.seeking) else { return false }
+    // It ends with the finder, however that went away.
+    if !a.windows.any({ w => w.facts.over.any({ o => o.area == "finder" }) }) {
+        for l in mut a.lines { l.core.reads_done.clear() }
+        return false
+    }
+    for l in mut a.lines { for t in std.mem.take(mut l.core.reads_done) { s.take(l.id, t) } }
+    a.ask_next(mut s)
+    let looked: u64 = 0
+    while s.at < s.all.len() && s.all[s.at].read && looked < AT_ONCE { looked += s.all[s.at].lines.len(); s.look_at() }
+    let more = s.at < s.all.len() && s.all[s.at].read
+    a.seeking = .Some(move s)
+    more
+}
+
+fn Search.take(mut s: Search, line: desk.base.LineId, t: bphux.state.PaneText) {
+    for x in mut s.all { if x.place.line == line && x.place.pane == .Some(t.pane.clone()) { x.lines = t.lines.clone(); x.read = true } }
+}
+
+/// One pane at a time for each connection.
+fn App.ask_next(mut a: App, mut s: Search) {
+    for l in mut a.lines {
+        if s.all.any({ x => x.asked && !x.read && x.place.line == l.id }) { continue }
+        let .Some(i) = s.all.find_index({ x => !x.asked && x.place.line == l.id }) else { continue }
+        s.all[i].asked = true
+        if s.all[i].place.pane is .Some(p) { if !l.core.read_pane(p, s.all[i].rows) { s.all[i].read = true } }
+    }
+    // A connection that was lost answers nothing.
+    for x in mut s.all { if !x.read && !a.lines.any({ l => l.id == x.place.line }) { x.read = true } }
+}
+
+/// Looks through the next pane, its newest line first.
+fn Search.look_at(mut s: Search) {
+    let any_case = s.text.lower() == s.text
+    let here: u64 = 0
+    let n = s.all[s.at].lines.len()
+    for back in 0..n {
+        if here >= IN_ONE || s.hits.len() >= IN_ALL { break }
+        let line = s.all[s.at].lines[n - 1 - back].clone()
+        let at: Option<u64> = if any_case { try line.lower().find(s.text) } else { try line.find(s.text) }
+        let .Some(from) = at else { continue }
+        here += 1
+        s.hits.push(desk.base.Hit { place: s.all[s.at].place.clone(), computer: s.all[s.at].computer.clone(), name: s.all[s.at].name.clone(), text: line, from, back })
+    }
+    s.at += 1
+}
+
+/// What the finder is told.
+fn App.found(a: App) -> Option<desk.base.Search> {
+    let s = a.seeking?
+    .Some(desk.base.Search {
+        text: s.text.clone(), hits: s.hits.clone(), read: s.at, of: s.all.len(), full: s.hits.len() >= IN_ALL
+        cut: s.all.count({ x => x.read && x.lines.len() >= x.rows.to_u64() }), rows: NEAR.to_u64()
+    })
+}

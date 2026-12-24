@@ -90,13 +90,40 @@ check "picture at the new size" picture 4-small
 "$probe" windows "$pid" | tee "$out/windows-small.txt"
 check "the window has the new size" grep -q " 700 420$" "$out/windows-small.txt"
 
+# The top of the window. AppKit and the app both know of a double-click there, and two zooms are none.
+bounds() { "$probe" windows "$pid" | head -1 | cut -d' ' -f2-; }
+moved() { # COMMAND...: the window is elsewhere or has another size afterwards, for good
+  local before
+  before="$(bounds)"
+  "$@" || return 1
+  sleep 2
+  echo "$before, then $(bounds)"
+  [ "$(bounds)" != "$before" ]
+}
+check "nothing under the window's buttons" "$probe" clear "$pid"
+check "drag the window by the top of the list" moved "$probe" drag "$pid" 150 12 60 40
+check "zoom it with a double-click there" moved "$probe" double "$pid" 150 12
+check "picture of the zoomed window" picture 5-zoomed
+check "and back with another" moved "$probe" double "$pid" 150 12
+check "hide the list" "$probe" key "$pid" b cmd
+check "picture without the list" picture 6-no-list
+check "nothing under the buttons without the list" "$probe" clear "$pid"
+check "show the list" "$probe" key "$pid" b cmd
+check "full screen" "$probe" fullscreen "$pid" on
+sleep 2
+check "picture in full screen" picture 7-full
+check "nothing under the buttons in full screen" "$probe" clear "$pid"
+check "out of full screen" "$probe" fullscreen "$pid" off
+sleep 2
+check "nothing under the buttons after it" "$probe" clear "$pid"
+
 ps -o rss=,pcpu=,time= -p "$pid" | sed 's/^/      memory in KiB, CPU, CPU time: /' | tee -a "$results"
 check "still running" kill -0 "$pid"
 gone() { ! kill -0 "$pid" 2>/dev/null; }
 check "Cmd-Q" "$probe" key "$pid" q cmd
 # The app may ask first, as shells are running.
 if ! within 3 gone; then
-  check "picture after Cmd-Q" picture 5-quit
+  check "picture after Cmd-Q" picture 8-quit
   check "accessibility tree after Cmd-Q" tree tree-quit
   "$probe" press "$pid" Quit || "$probe" key "$pid" return
 fi

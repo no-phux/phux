@@ -1,0 +1,87 @@
+/// What the panel says and offers.
+namespace desk.places
+
+pub struct Row {
+    pub title: str,
+    pub detail: str = "",
+    pub run: Option<bphux.input.Named> = .None,
+    /// The panel goes when it is taken.
+    pub leaves: bool = false,
+    pub warns: bool = false,
+}
+
+fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
+    let act = desk.base.named(name)
+    act.args.push(toml.Entry { key: key.clone(), value: .Str(value.clone()) })
+    .Some(act)
+}
+
+pub fn title(what: str) -> str {
+    if what == "computers" { return "Computers" }
+    if what == "update" { return "New Version" }
+    what[what.find(" ") ?? 0..].trim()
+}
+
+/// How a computer stands, in a word or two.
+pub fn state_of(c: desk.base.Computer) -> str {
+    if c.up { return if c.sessions.is_empty() { "connected" } else { "${c.sessions.len()} ${if c.sessions.len() == 1 { "session" } else { "sessions" }}" } }
+    match c.stands {
+        .Trying | .Here => "connecting",
+        .Lost => "not reached",
+        .Login => "wants you to sign in",
+        .Refused => "does not let this computer in",
+        .Paused => "paused",
+    }
+}
+
+pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
+    if what == "computers" { return all_computers(s, f) }
+    if what == "update" { return update_rows(s) }
+    for c in f.computers { if "computer ${c.name}" == what { return one_computer(c) } }
+    []
+}
+
+fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let typed = s.typed.trim()
+    if !typed.is_empty() { out.push(Row { title: "Add ${typed}", detail: "over ssh", run: with("add-computer", "address", typed) }) }
+    for c in f.computers {
+        // This one has nothing to choose, but is told of.
+        if c.name.is_empty() { out.push(Row { title: "This computer", detail: state_of(c), run: if c.up { .None } else { with("reconnect-one", "name", "") } }); continue }
+        out.push(Row { title: c.name.clone(), detail: state_of(c), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Login | .Refused })
+    }
+    out
+}
+
+fn one_computer(c: desk.base.Computer) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let paused = c.stands == .Paused
+    if !c.up && c.stands is .Login { out.push(Row { title: "Sign In", detail: "in a new tab", run: with("sign-in", "name", c.name) }) }
+    if !c.up && !paused { out.push(Row { title: "Try Again", run: with("reconnect-one", "name", c.name) }) }
+    if paused { out.push(Row { title: "Resume", run: with("resume-computer", "name", c.name) }) }
+    else { out.push(Row { title: "Pause", detail: "stay away until you resume it", run: with("pause-computer", "name", c.name) }) }
+    out.push(Row { title: "Remove", detail: "its sessions go on there", run: with("remove-computer", "name", c.name), leaves: true })
+    out
+}
+
+fn update_rows(s: State) -> Vec<Row> {
+    if !s.doing.is_empty() { return [] }
+    match s.update {
+        .Newer { next, .. } => [Row { title: "Install ${next}", detail: "everything goes on running", run: .Some(desk.base.named("install-update")) }],
+        .Installed => [Row { title: "Open the App Again", detail: "your windows come back", run: .Some(desk.base.named("restart-app")) }],
+        .Current { .. } | .Unknown => [Row { title: "Look Again", run: .Some(desk.base.named("check-update")) }],
+    }
+}
+
+/// What stands under the title.
+pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
+    if what == "computers" { return "Type an address, such as me@host, to add one" }
+    if what == "update" { return match s.update {
+        .Unknown => "",
+        .Current { now } => "phux ${now} is the newest",
+        .Newer { now, .. } => "This is ${now}",
+        .Installed => "phux is up to date. This app is the old one until it is opened again",
+    } }
+    for c in f.computers { if "computer ${c.name}" == what { return if c.why.is_empty() || c.up { state_of(c) } else { "${state_of(c)}: ${c.why}" } } }
+    "It is no longer in the list"
+}

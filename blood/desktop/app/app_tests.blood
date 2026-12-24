@@ -27,6 +27,13 @@ fn sessions(a: App, w: u64) -> str {
     out
 }
 
+/// Runs a command in the window that has the focus, as a key would.
+fn App.command(mut a: App, name: str) {
+    let out = desk.base.Out {}
+    out.run(name)
+    if a.front() is .Some(w) { a.carry_out(w, mut out) }
+}
+
 fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
 
 const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"

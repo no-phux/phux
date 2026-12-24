@@ -2,7 +2,9 @@
 // and keys and clicks that arrive through the system. Only for tests; it needs the Accessibility permission.
 //
 //   mac-probe trusted | windows PID | tree PID | type PID TEXT | key PID KEY [cmd,shift,ctrl,alt] |
-//   press PID TITLE | resize PID WIDTH HEIGHT | retina
+//   press PID TITLE | resize PID WIDTH HEIGHT | drag PID X Y DX DY | double PID X Y |
+//   fullscreen PID on|off | clear PID | retina
+// X and Y count from the top left corner of the window.
 import AppKit
 import ApplicationServices
 
@@ -87,6 +89,26 @@ func windows(_ pid: pid_t) -> [[String: Any]] {
   return all.filter { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }
 }
 
+func mouse(_ kind: CGEventType, _ at: CGPoint, _ clicks: Int64 = 1) {
+  let source = CGEventSource(stateID: .hidSystemState)
+  guard let event = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: at, mouseButton: .left) else { fail("no mouse event") }
+  event.setIntegerValueField(.mouseEventClickState, value: clicks)
+  event.post(tap: .cghidEventTap)
+  usleep(30_000)
+}
+
+func firstWindow(_ app: AXUIElement) -> AXUIElement {
+  guard let window = (value(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("no window") }
+  return window
+}
+
+func numbers(_ texts: ArraySlice<String>) -> [Double] {
+  texts.map { text in
+    guard let number = Double(text) else { fail("not a number: \(text)") }
+    return number
+  }
+}
+
 func front(_ pid: pid_t) {
   guard let app = NSRunningApplication(processIdentifier: pid) else { fail("no app \(pid)") }
   app.activate()
@@ -148,10 +170,53 @@ case "press" where args.count == 4:
   }
   if !done { fail("nothing named \"\(args[3])\" can be pressed") }
 case "resize" where args.count == 5:
-  guard let window = (value(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("no window") }
+  let window = firstWindow(app)
   var size = CGSize(width: Double(args[3]) ?? 0, height: Double(args[4]) ?? 0)
   guard let wanted = AXValueCreate(.cgSize, &size) else { fail("no size") }
   if AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, wanted) != .success { fail("the window keeps its size") }
+case "drag" where args.count == 7:
+  front(pid)
+  let n = numbers(args[3...])
+  let corner = frame(firstWindow(app)).origin
+  let from = CGPoint(x: corner.x + n[0], y: corner.y + n[1])
+  mouse(.mouseMoved, from)
+  mouse(.leftMouseDown, from)
+  for step in 1...20 {
+    let part = Double(step) / 20
+    mouse(.leftMouseDragged, CGPoint(x: from.x + n[2] * part, y: from.y + n[3] * part))
+  }
+  mouse(.leftMouseUp, CGPoint(x: from.x + n[2], y: from.y + n[3]))
+case "double" where args.count == 5:
+  front(pid)
+  let n = numbers(args[3...])
+  let corner = frame(firstWindow(app)).origin
+  let at = CGPoint(x: corner.x + n[0], y: corner.y + n[1])
+  mouse(.mouseMoved, at)
+  for click in 1...2 {
+    mouse(.leftMouseDown, at, Int64(click))
+    mouse(.leftMouseUp, at, Int64(click))
+  }
+case "fullscreen" where args.count == 4:
+  let window = firstWindow(app)
+  if AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, (args[3] == "on") as CFBoolean) != .success { fail("the window refuses") }
+  for _ in 0..<50 where value(window, "AXFullScreen") as? Bool != (args[3] == "on") { usleep(100_000) }
+  if value(window, "AXFullScreen") as? Bool != (args[3] == "on") { fail("nothing happened") }
+case "clear":
+  // Whether anything with a name lies under the window's own buttons.
+  var buttons = CGRect.null
+  var others: [(CGRect, String)] = []
+  walk(firstWindow(app)) { element, depth in
+    let kind = value(element, kAXSubroleAttribute) as? String ?? ""
+    if ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(kind) {
+      buttons = buttons.union(frame(element))
+    } else if [kAXStaticTextRole, kAXButtonRole].contains(value(element, kAXRoleAttribute) as? String ?? "") {
+      others.append((frame(element), describe(element, 0)))
+    }
+    return true
+  }
+  if buttons.isNull { print("the window shows no buttons"); exit(0) }
+  let under = others.filter { $0.0.intersects(buttons) }
+  if !under.isEmpty { fail("under the buttons at \(buttons): " + under.map { $0.1 }.joined(separator: "; ")) }
 default:
   fail("unknown command \(args[1])")
 }
