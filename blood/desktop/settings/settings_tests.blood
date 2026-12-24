@@ -8,24 +8,32 @@ fn facts() -> desk.base.Facts {
     f
 }
 
+fn loaded(config: str, desk: str) -> State {
+    let s = State { path: "/tmp/opencode/desk-settings/config.toml", desk_path: "/tmp/opencode/desk-settings/desktop.toml" }
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some(config.clone()), fault: "" }, mut out)
+    heard(mut s, facts(), .Loaded { what: "desk", text: .Some(desk.clone()), fault: "" }, mut out)
+    s
+}
+
 test "a comment stays, and only the line that changed is written" {
-    let text = "# keep me\n[desktop]\ntext-size = 13\n"
-    let s = State { text: text.clone(), path: "/tmp/config.toml" }
+    let text = "# keep me\n[rune]\nfont-size = 13\n"
+    let s = loaded(text, "")
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
-    assert s.text.contains("# keep me")
-    assert s.text.contains("text-size = 14")
-    assert !s.text.contains("text-size = 13")
+    let saved = saved_text(text, out)
+    assert saved.contains("# keep me")
+    assert saved.contains("font-size = 14")
+    assert !saved.contains("font-size = 13")
+    assert !saved.contains("[desktop]")
     assert out.asks.any({ a => a is .Save { .. } })
-    assert out.asks.any({ a => a is .Restyle { size, .. } && size == 14.0 })
 }
 
 test "a wrong line is named and does not throw away the rest" {
-    let bad = read_of("text-size = [\n")
+    let bad = read_of("font-size = [\n", "")
     assert bad.fault.contains("Line ")
-    assert bad.fault.contains("array")
     assert bad.size == 13
-    let odd = read_of("[desktop]\ntext-size = \"big\"\nfont = \"Menlo\"\n")
+    let odd = read_of("[rune]\nfont-size = \"big\"\nfont-family = \"Menlo\"\n", "")
     assert odd.fault.contains("Line ")
     assert odd.fault.contains("text size")
     assert odd.font == "Menlo"
@@ -33,9 +41,9 @@ test "a wrong line is named and does not throw away the rest" {
 }
 
 test "a missing file is the usual settings, and home is a choice" {
-    assert read_of("").size == 13
+    assert read_of("", "").size == 13
     assert !wants_home("")
-    assert wants_home("[desktop]\nstart = \"home\"\n")
+    assert wants_home("start = \"home\"\n")
     assert !wants_home("start = [\n")
 }
 
@@ -57,10 +65,186 @@ fn house_for_test() -> Vec<Theme> {
 }
 
 test "text size stays between 8 and 32" {
-    let s = State { text: "[desktop]\ntext-size = 32\n" }
+    let s = loaded("[rune]\nfont-size = 32\n", "")
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
-    assert read_of(s.text).size == 32
+    assert read_of(text_of(s), "").size == 32
     command(mut s, facts(), desk.base.named("text-size"), .None, mut out)
-    assert read_of(s.text).size == 13
+    let saved = saved_text("[rune]\nfont-size = 32\n", out)
+    assert saved.contains("font-size = 13")
+}
+
+test "a change before the file is read writes nothing" {
+    let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
+    let out = desk.base.Out {}
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    assert !out.asks.any({ a => a is .Save { .. } })
+    assert fault_of(s).contains("loaded")
+}
+
+test "a file that cannot be read is not replaced by an empty one" {
+    let s = loaded("# real\n[rune]\nfont-family = \"Menlo\"\n", "")
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
+    assert text_of(s).contains("# real")
+    let again = desk.base.Out {}
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut again)
+    assert !again.asks.any({ a => a is .Save { .. } })
+    assert fault_of(s).contains("read")
+}
+
+test "a desktop table is taken out of the file phux reads" {
+    let had = "# keep\n[desktop]\nstart = \"home\"\n\n[desktop.keys]\nfind = \"ctrl-shift-k\"\n"
+    let s = State { path: "/tmp/opencode/desk-settings/config.toml", desk_path: "/tmp/opencode/desk-settings/desktop.toml" }
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "desk", text: .None, fault: "" }, mut out)
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some(had.clone()), fault: "" }, mut out)
+    let config = ""
+    let own = ""
+    for a in out.asks {
+        if a is .Save { what, edits, .. } {
+            if what == "file" { config = patch(had.clone(), edits) }
+            if what == "desk" { own = patch("", edits) }
+        }
+    }
+    assert !config.contains("[desktop]")
+    assert own.contains("home")
+    assert own.contains("find")
+}
+
+test "a file that is not there may be created" {
+    let s = State { path: "/tmp/opencode/desk-missing/config.toml", desk_path: "/tmp/opencode/desk-missing/desktop.toml" }
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "" }, mut out)
+    heard(mut s, facts(), .Loaded { what: "desk", text: .None, fault: "" }, mut out)
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    assert out.asks.any({ a => a is .Save { .. } })
+}
+
+/// Every setting the sheet can change, written the way the app writes it, must pass `phux config check`.
+test "phux accepts the file after every setting" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("desk-cfg")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let path = "${root}/config.toml"
+        let desk = "${root}/desktop.toml"
+        let colors = "${root}/colors.toml"
+        std.sys.Fs.write_atomic(colors, std.bytes.of_str("background = \"#0b0e14\"\nforeground = \"#c9d1d9\"\nred = \"#ff6b6b\"\ngreen = \"#7ee787\"\nyellow = \"#f2cc60\"\nblue = \"#5e9cff\"\nmagenta = \"#d2a8ff\"\ncyan = \"#56d4dd\"\n"))?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
+        let out = drive_all(path, desk.clone(), colors)
+        apply_saves(out)
+        let said = sh("phux config check '${path}'; printf ' EXIT:%s' $?")
+        let wrote = std.sys.Fs.read_text(path)?
+        assert !wrote.contains("[desktop]")
+        assert !wrote.contains("text-size")
+        assert wrote.contains("font-size")
+        assert wrote.contains("font-family")
+        assert wrote.contains("cursor-style")
+        assert wrote.contains("copy-on-select")
+        assert wrote.contains("history-limit")
+        assert wrote.contains("theme.file") || wrote.contains("file =")
+        assert said.contains("EXIT:0")
+        let own = std.sys.Fs.read_text(desk) ?? ""
+        assert own.contains("start")
+        assert !wrote.contains("start =")
+    }
+}
+
+test "a change from outside is kept, and a file that does not parse is not written" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("desk-race")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/config.toml"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\n"))?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\noutside = 2\n"))?
+        let (text, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "14" }, desk.base.Edit { key: "desktop", drop: true }])
+        assert fault.is_empty()
+        assert text.contains("outside = 2")
+        assert text.contains("extra = 1")
+        assert text.contains("# keep")
+        assert text.contains("font-size = 14")
+        let bad = "${dir.path()}/bad.toml"
+        std.sys.Fs.write_atomic(bad, std.bytes.of_str("not = [\n"))?
+        let (left, why) = desk.edge.commit(bad, [desk.base.Edit { key: "rune.font-size", value: "14" }])
+        assert !why.is_empty()
+        assert std.sys.Fs.read_text(bad)? == "not = [\n"
+        assert left == "not = [\n"
+    }
+}
+
+test "a symbolic link stays, and its target keeps its owner and mode" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("desk-link")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let target = "${root}/real.toml"
+        let link = "${root}/config.toml"
+        std.sys.Fs.write_atomic(target, std.bytes.of_str("# keep\nold = 1\n"))?
+        let _ = sh("chmod 0600 '${target}'")
+        let owner = sh("stat -c %u '${target}'").trim()
+        std.sys.Fs.symlink(target, link)?
+        let fault = desk.edge.save(link, "# keep\nold = 1\nnew = 2\n")
+        assert fault.is_empty()
+        let still = std.sys.Fs.read_link(link) ?? ""
+        assert still == target || still == "real.toml"
+        assert std.sys.Fs.read_text(target)? == "# keep\nold = 1\nnew = 2\n"
+        assert sh("stat -c %a '${target}'").trim() == "600"
+        assert sh("stat -c %u '${target}'").trim() == owner
+        assert sh("stat -c %F '${link}'").trim() == "symbolic link"
+    }
+}
+
+fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
+    let s = State { path: path.clone(), desk_path: own.clone() }
+    let f = facts()
+    let out = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "file", text: .Some("# keep\n"), fault: "" }, mut out)
+    heard(mut s, f, .Loaded { what: "desk", text: .None, fault: "" }, mut out)
+    command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
+    press(mut s, f, "font", mut out)
+    press(mut s, f, "cursor", mut out)
+    press(mut s, f, "scrollback", mut out)
+    press(mut s, f, "copy", mut out)
+    press(mut s, f, "notes", mut out)
+    press(mut s, f, "start", mut out)
+    let themes: Vec<Theme> = []
+    themes.push(Theme { title: "Night", kind: "file", id: colors.clone(), dark: true })
+    s.themes = themes
+    s.pick = 0
+    f.over = [desk.base.Over { area: "settings", what: "themes" }]
+    update(mut s, f, .Take, mut out)
+    out
+}
+
+fn press(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    let rows = sheet()
+    for i in 0..rows.len() { if rows[i] == name { s.at = i } }
+    update(mut s, f, .Take, mut out)
+}
+
+fn saved_text(start: str, out: desk.base.Out) -> str {
+    let text = start.clone()
+    for a in out.asks {
+        if a is .Save { edits, .. } { text = patch(text, edits) }
+    }
+    text
+}
+
+fn apply_saves(out: desk.base.Out) needs { std.sys.Fs } {
+    for a in out.asks {
+        if a is .Save { path, edits, .. } { let _ = desk.edge.commit(path, edits) }
+    }
+}
+
+fn sh(text: str) -> str needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    std.sys.arg(mut c, "-c")
+    std.sys.arg(mut c, text)
+    let ran: Option<std.sys.Output> = try { .Some(std.sys.Process.run(c)?) } catch {
+        std.sys.Nonzero { output } => .Some(output),
+        _ => .None,
+    }
+    let .Some(out) = ran else { return "" }
+    "${out.stdout}${out.stderr}"
 }

@@ -93,12 +93,17 @@ screencapture -x "$out/dialog.png"
 act key return plain
 check "a file picked in it" "/tmp/aaa-probe.txt"
 sleep 1
+# GitHub's runners have what shows notices switched off.
+if ! pgrep -x NotificationCenter >/dev/null; then
+  launchctl enable "gui/$(id -u)/com.apple.notificationcenterui.agent"
+  launchctl bootstrap "gui/$(id -u)" /System/Library/LaunchAgents/com.apple.notificationcenterui.plist
+  sleep 3
+fi
 # The system asks the person first.
 act key n plain
 check "a notice is handed to the system" "asked ok=true"
 sleep 3
 screencapture -x "$out/notice-asks.png"
-act notices
 act notice Allow
 sleep 3
 screencapture -x "$out/notice.png"

@@ -47,7 +47,7 @@ pub enum Effect {
     /// Line `n` is of no more use.
     Leave { n: u32 },
     Load { to: Asker, path: str },
-    Save { path: str, text: str },
+    Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
     After { to: Asker, ms: u64 },
 }
 
@@ -168,7 +168,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Link { url } => a.effects.push(.Link { url }),
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
-            .Save { path, text } => a.effects.push(.Save { path, text }),
+            .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
