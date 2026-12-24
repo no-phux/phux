@@ -18,7 +18,7 @@ use ratcn::Button;
 use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, KeyCode};
 
 use super::dialog::{
-    CHROME_ROWS, DialogSurface, dialog, dialog_lifecycle, dialog_width, fit_description,
+    CHROME_ROWS, DialogSurface, Shown, dialog, dialog_lifecycle, dialog_width, fit_description,
 };
 use super::widgets::{dialog_actions, stack_dialog_actions};
 use super::{OverlayCommand, RenderOverlay};
@@ -68,6 +68,8 @@ pub(crate) struct ConfirmOverlay {
     lines: Vec<String>,
     buttons: Buttons,
     on_yes: OverlayCommand,
+    /// Set for a question that a program raised, while the person may type.
+    shown: Option<Shown>,
     focus: FocusState,
     ui: DialogSurface<FocusState, Msg>,
 }
@@ -94,6 +96,7 @@ impl Clone for ConfirmOverlay {
             self.on_yes.clone(),
             &self.ui.theme,
         );
+        out.shown = self.shown;
         out.ui.breakpoints = self.ui.breakpoints;
         out
     }
@@ -112,6 +115,7 @@ impl ConfirmOverlay {
             lines,
             buttons,
             on_yes,
+            shown: None,
             focus: FocusState::intent([DIALOG, NO]),
             ui: DialogSurface::new(theme, |focus| focus, Msg::Focus),
         }
@@ -138,6 +142,7 @@ impl ConfirmOverlay {
     }
 
     /// Ask before `source` (a pane label) sets the clipboard to `text`.
+    /// Allowing waits for [`Shown::can_allow`].
     #[must_use]
     pub(crate) fn clipboard(source: &str, text: ClipboardText, theme: &Theme) -> Self {
         let message = format!(
@@ -150,7 +155,10 @@ impl ConfirmOverlay {
             no: "Deny",
             destructive: false,
         };
-        Self::new("Clipboard?", vec![message], buttons, on_yes, theme)
+        Self {
+            shown: Some(Shown::now()),
+            ..Self::new("Clipboard?", vec![message], buttons, on_yes, theme)
+        }
     }
 
     /// Ask before terminating `targets`, the terminals of window `window`;
@@ -288,6 +296,15 @@ impl ConfirmOverlay {
         }
     }
 
+    /// The held command, unless it is too early to allow it.
+    fn yes(&self) -> OverlayCommand {
+        if self.shown.is_none_or(Shown::can_allow) {
+            self.on_yes.clone()
+        } else {
+            OverlayCommand::Stay
+        }
+    }
+
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
         let area = self.modal_area(self.ui.viewport());
@@ -297,7 +314,7 @@ impl ConfirmOverlay {
                 self.focus = focus;
                 OverlayCommand::Stay
             }
-            EventResult::Emit(Msg::Yes) => self.on_yes.clone(),
+            EventResult::Emit(Msg::Yes) => self.yes(),
             EventResult::Emit(Msg::No) => OverlayCommand::Dismiss,
             EventResult::Consumed | EventResult::Ignored => OverlayCommand::Stay,
         }
@@ -335,7 +352,7 @@ impl RenderOverlay for ConfirmOverlay {
                 OverlayCommand::Stay
             }
             // Recognize the typed letter rather than the keyboard position.
-            KeyCode::Char('y' | 'Y') => self.on_yes.clone(),
+            KeyCode::Char('y' | 'Y') => self.yes(),
             KeyCode::Char('n' | 'N') => OverlayCommand::Dismiss,
             // Stray spaces must not operate a button in a held paste.
             KeyCode::Char(' ') => OverlayCommand::Stay,
@@ -381,9 +398,16 @@ mod tests {
         }
     }
 
-    fn clipboard() -> ConfirmOverlay {
+    fn new_clipboard() -> ConfirmOverlay {
         let text = ClipboardText("secret".to_owned());
         ConfirmOverlay::clipboard("pane 3", text, &Theme::default())
+    }
+
+    /// The same after the pause.
+    fn clipboard() -> ConfirmOverlay {
+        let mut overlay = new_clipboard();
+        overlay.shown = overlay.shown.map(Shown::armed);
+        overlay
     }
 
     fn kill_window(shared: &[SharedTarget]) -> ConfirmOverlay {

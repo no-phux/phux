@@ -338,6 +338,7 @@ impl Face {
     }
 
     async fn settled(&mut self) -> Result<Option<Left>, Fault> {
+        self.ask_to_copy();
         Ok((!self.settle().await?).then_some(Left::Empty))
     }
 
