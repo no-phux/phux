@@ -211,6 +211,29 @@ impl Waiting {
         });
     }
 
+    /// Drop what waits of a stream and a picture after `after` replaces. The
+    /// changes that lead up to it without a gap stay: it has what they did,
+    /// but not what they asked for, such as a copy.
+    fn clear_before(&mut self, key: &StreamKey, after: u64) {
+        let (mut next, mut chunks, mut bytes) = (Some(after), 0, 0);
+        let mut kept = VecDeque::with_capacity(self.messages.len());
+        while let Some(entry) = self.messages.pop_back() {
+            if entry.stream.as_ref() == Some(key) {
+                if next.is_none() || chunk_of(&entry.message) != next {
+                    continue;
+                }
+                next = next.and_then(|seq| seq.checked_sub(1));
+                chunks += 1;
+                bytes += entry.size;
+            }
+            kept.push_front(entry);
+        }
+        self.messages = kept;
+        if let Some(stream) = self.streams.get_mut(key) {
+            (stream.chunks, stream.bytes) = (chunks, bytes);
+        }
+    }
+
     /// Drop what waits of a stream.
     fn clear(&mut self, key: &StreamKey) {
         self.messages
@@ -274,11 +297,11 @@ impl Queue {
     }
 
     /// A new picture the creator gives by itself. It is newer than anything
-    /// that waits.
+    /// that waits, and replaces an older picture.
     pub(super) fn add_cut(&self, at: RunAt, output: &Tag, why: CutWhy, cut: Cut) {
         let key = (at.block, at.run, output.clone());
         let mut waiting = self.lock();
-        waiting.clear(&key);
+        waiting.clear_before(&key, cut.after);
         if let Some(stream) = waiting.streams.get_mut(&key) {
             stream.blank = None;
         }
@@ -354,6 +377,21 @@ impl Queue {
             }
             taken.await;
         }
+    }
+}
+
+/// The number of a change.
+const fn chunk_of(message: &ToCore) -> Option<u64> {
+    match message {
+        ToCore::Reported(Reported {
+            report:
+                Report::BlockOutput {
+                    item: Item::Chunk { seq, .. },
+                    ..
+                },
+            ..
+        }) => Some(*seq),
+        _ => None,
     }
 }
 
@@ -493,6 +531,28 @@ mod tests {
         assert_eq!(waiting(&queue), expected);
         queue.add_chunk(AT, &screen, LAST + 4, Body::default());
         assert_eq!(waiting(&queue), [(false, LAST + 4)]);
+    }
+
+    /// Only the newest picture waits, after every change that leads up to it.
+    #[test]
+    fn what_a_picture_stands_for_is_still_heard_before_it() {
+        let queue = Queue::default();
+        let screen = tag("screen");
+        for seq in 1..=2 {
+            queue.add_chunk(AT, &screen, seq, Body::default());
+        }
+        queue.add_cut(AT, &screen, CutWhy::Resized, cut(2));
+        queue.add_chunk(AT, &screen, 3, Body::default());
+        queue.add_cut(AT, &screen, CutWhy::Resized, cut(3));
+        queue.add_chunk(AT, &screen, 4, Body::default());
+        let expected = [(false, 1), (false, 2), (false, 3), (true, 3), (false, 4)];
+        assert_eq!(waiting(&queue), expected);
+        assert!(queue.lock().streams.is_empty());
+
+        // Something is missing between these and the picture.
+        queue.add_chunk(AT, &screen, 5, Body::default());
+        queue.add_cut(AT, &screen, CutWhy::Restarted, cut(7));
+        assert_eq!(waiting(&queue), [(true, 7)]);
     }
 
     fn about(block: u8, report: Report) -> ToCore {

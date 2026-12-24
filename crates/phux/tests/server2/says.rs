@@ -199,6 +199,44 @@ fn a_picture_in_place_of_what_was_missed_copies_nothing() -> Tested {
     Ok(())
 }
 
+/// A resize gives everyone a new picture, which may stand for a copy that
+/// nobody was sent yet. It is heard all the same, and once.
+#[test]
+fn every_copy_is_heard_once_while_the_size_changes() {
+    const COPIES: usize = 4000;
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let script = format!(
+        "printf ready; read go; i=0; while [ $i -lt {COPIES} ]; do i=$((i+1)); \
+         printf '\\033]52;c;%s\\007' $i; done; printf all-of-it; exec cat"
+    );
+    let block = OpenTab::of(quiet(&script));
+    let block = made(&client.done(&Request::open_tab(session, None, &block)));
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "ready");
+    client.type_in(view, "\n");
+    let first = client.views[&view].cuts;
+    let mut asked = first;
+    while !client.views[&view].text().contains("all-of-it") {
+        let cuts = client.views[&view].cuts;
+        if cuts >= asked {
+            asked = cuts + 1;
+            client.resize(view, 80 + cuts % 2, 24);
+        }
+        client.hear();
+    }
+    assert!(
+        client.views[&view].cuts > first,
+        "no picture came meanwhile"
+    );
+    let output = String::from_utf8_lossy(&client.output);
+    let heard = output.split("\x1b]52;c;").skip(1);
+    let heard: Vec<&str> = heard.filter_map(|copy| copy.split('\x07').next()).collect();
+    let all: Vec<String> = (1..=COPIES).map(|copy| copy.to_string()).collect();
+    assert_eq!(heard, all);
+}
+
 /// Two people on one session: each has their own clipboard, and it follows
 /// their own keyboard. With both in one pane, both get what it copies.
 #[test]
