@@ -76,11 +76,11 @@
           aarch64-linux = "bun-linux-aarch64";
         };
         bunDigests = {
-          "1.4.4" = {
-            aarch64-darwin = "sha256-wkDX8My5DCY6hJ/NsJt+5iYw2SE0jtaq/ahrnVd7xRA=";
-            x86_64-darwin = "sha256-1KFVrfv9CRVes7oFyeOlRPOSl9emhhbTx3WfZ6tcR9w=";
-            x86_64-linux = "sha256-v4zL+ysLgBWeD5ptFcVTF63YB3U028YTCj7bUvzLOVw=";
-            aarch64-linux = "sha256-uqa7NvUdblhWHgK76oJQOKnfRU9nPW13bou/hvjHhQ4=";
+          "1.5.0" = {
+            aarch64-darwin = "sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc=";
+            x86_64-darwin = "sha256-SmgMZ8JTTq1GRUbvMvVBp03mVZeQ/5h24CnpN9DfxOw=";
+            x86_64-linux = "sha256-qIJw1DASw90L9B8Zd691OFHDg7F5yImuHbqCLENTO44=";
+            aarch64-linux = "sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=";
           };
         };
         bunPinned =
@@ -118,11 +118,11 @@
           aarch64-linux = "usage-aarch64-unknown-linux-musl.tar.gz";
         };
         usageDigests = {
-          "7.5.0" = {
-            aarch64-darwin = "sha256-8mjMxEr7WF/0UjXhTywa2+dM7A0G/M39wSvmDGz7cPA=";
-            x86_64-darwin = "sha256-8mjMxEr7WF/0UjXhTywa2+dM7A0G/M39wSvmDGz7cPA=";
-            x86_64-linux = "sha256-RV4VGFoHH7S/fqRdk5asKy6Lshqv6ez/+3PAGQMj53w=";
-            aarch64-linux = "sha256-8aMzXuoEDmMxp7vSgOVLFaA6hO3TefjS7Q9OTpNls08=";
+          "7.7.0" = {
+            aarch64-darwin = "sha256-sY4nFq3q46LOBCL+8AtazDBO8dlj8COVSMg7zlXiUUc=";
+            x86_64-darwin = "sha256-sY4nFq3q46LOBCL+8AtazDBO8dlj8COVSMg7zlXiUUc=";
+            x86_64-linux = "sha256-IshqJ4ANlJFNAY2CYr8x71oDv9i8I6X4MH0VWhyRLeE=";
+            aarch64-linux = "sha256-YmCH1gaN9thuDS61sptzPMaNUSHDB4J+8bxdv9AvZEM=";
           };
         };
         usagePinned =
