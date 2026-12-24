@@ -79,6 +79,8 @@ pub struct Row {
     /// A session row can be dragged. A pane row can be named, in place.
     pub drag: bool = false,
     pub names: bool = false,
+    /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
+    pub dim: bool = false,
 }
 
 /// The rows from top to bottom. A tab with one pane is one row.
@@ -90,12 +92,23 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
         for s in c.sessions {
             out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
+            for h in s.hidden { push_hidden(s, h, mut out) }
         }
     }
     out
 }
 
 fn computer_name(name: str) -> str { if name.is_empty() { "This computer" } else { name.clone() } }
+
+/// A pane that was closed with "Keep it running". A visit shows it again.
+fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, mut out: Vec<Row>) {
+    let name = if p.name.is_empty() { "Running" } else { p.name.clone() }
+    out.push(Row {
+        text: name, depth: 2, dim: true, names: true,
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
+        line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
+    })
+}
 
 fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut out: Vec<Row>) {
     let several = t.panes.len() >= 2

@@ -90,6 +90,23 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
     assert out.asks.len() == 1
 }
 
+test "a pane kept running is dimmed, and going to it shows that pane" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 9 } }
+    let hidden = desk.base.PaneRow { pane: pane.clone(), name: "vim" }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, hidden: [hidden] }] }]
+    let all = rows(f)
+    let i = all.find_index({ r => r.dim }) ?? 99
+    assert i < all.len() && all[i].text == "vim" && all[i].dim
+    let place = all[i].to.clone() ?? desk.base.Place { line }
+    assert place.pane is .Some(p) && p.id == 9
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Go { to: place, put: .Here }, mut out)
+    assert out.asks[0] is .Show { place: to, .. } && to.pane is .Some(p) && p.id == 9
+}
+
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
     assert shown_from(0, 4, 10, 20, true) == 7
     assert shown_from(2, 4, 3, 20, true) == 2
