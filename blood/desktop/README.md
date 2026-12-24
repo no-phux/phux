@@ -71,7 +71,14 @@ From the root of the repo. The first build takes some minutes, later ones second
 bun tools/main.ts desk check                 # types, all of it
 bun tools/main.ts desk test .                # the tests of this package
 bun tools/main.ts desk run SCRIPT [CONFIG]   # builds, and drives the app
+bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the client and the engine too
 ```
+
+Every finding of the linter fails, advice too, and so does an item without `pub` or `priv`. Lint a file before you
+go on to the next one. `desk check` and `desk test` lint the files that differ from `origin/blooddesk/main`, and CI
+lints all. Fix the cause. `blood-lint.json` turns on the rules for names and allows nothing: `allow` is for a rule that
+is wrong for all of our code, with the reason here. The findings from before the gate are counts in
+`blood/lint-known.json`. The command lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
