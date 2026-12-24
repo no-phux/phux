@@ -121,6 +121,9 @@ nix = { version = "0.31", default-features = false, features = ["process", "sign
 phux-frozen.workspace = true
 # `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.
 phux-server = { path = "../phux-server", default-features = false, features = ["testing"] }
+# Creators to ask and to be asked, for the 2.0 server's tests.
+phux-creator-kit = { path = "../phux-creator-kit" }
+tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 # The one scripted server (`phux_client::testkit`); dev-only.
 phux-client = { workspace = true, features = ["testkit"] }
 # The cell-projection conformance test drives `ReplicaWalk` through its test seam.

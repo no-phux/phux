@@ -1,0 +1,431 @@
+//! Answers to what a block asks, with a creator that asks. The server runs in
+//! this process, because the program has no such creator yet.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
+use phux_core::{OperationId, PrincipalId, SessionKey};
+use phux_creator_kit::toy::Echo;
+use phux_protocol::v2::client::{AskAnswer, FromClient};
+use phux_protocol::v2::server::{Answered, Failed, ToClient};
+use phux_protocol::v2::{BlockRef, Open, Private, Reply as Says, Verdict};
+use phux_resource::creator::{
+    Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort, Call, CallFailed, Creator,
+    CreatorPort, Declaration, Gone, Input, InputVerdict, Local, OpenView, Refused, Reply, Resume,
+    Review, Size, Start, StartFailed, Started, Stop, ViewFailed, ViewStart,
+};
+use phux_server::server2::{Config, SOCKET, serve};
+use tempfile::TempDir;
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+
+use crate::client::{Client, rand_bytes, same};
+use crate::life::{made, session};
+use crate::server::until;
+
+const QUESTION: &str = "word";
+
+/// What the creator got, and what holds back its verdict on "later".
+#[derive(Debug, Default)]
+struct Heard {
+    answers: Mutex<Vec<Answer>>,
+    goes_on: Notify,
+}
+
+impl Heard {
+    fn count(&self) -> usize {
+        self.answers.lock().unwrap().len()
+    }
+}
+
+/// `toy.echo`, whose blocks ask for a word.
+#[derive(Debug)]
+struct Asker {
+    echo: Echo,
+    heard: Arc<Heard>,
+}
+
+fn question(revision: u64) -> Ask {
+    Ask {
+        id: QUESTION.parse().unwrap(),
+        revision,
+        title: "Which word?".to_owned(),
+        body: None,
+        form: AskForm::Text { multiline: false }.into(),
+        open_in: None,
+        answerable: true,
+        answer_by: AnswerBy::Person,
+        until: None,
+        exact: true,
+    }
+}
+
+impl Creator for Asker {
+    fn declare(&self) -> Declaration {
+        let mut declaration = self.echo.declare();
+        for flavor in &mut declaration.flavors {
+            flavor.facts.converses = true;
+        }
+        declaration
+    }
+
+    fn registered(&self, core: CreatorPort) {
+        self.echo.registered(core);
+    }
+
+    fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>> {
+        let started = self.echo.start(start, core.clone());
+        let heard = self.heard.clone();
+        Box::pin(async move {
+            let mut started = started.await?;
+            core.ask(question(1));
+            let echo = started.io;
+            started.io = Arc::new(Asks { echo, core, heard });
+            Ok(started)
+        })
+    }
+
+    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+        self.echo.review(flavor, saved)
+    }
+
+    fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
+        self.echo.resume(resume, core)
+    }
+
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        self.echo.call(call)
+    }
+}
+
+#[derive(Debug)]
+struct Asks {
+    echo: Arc<dyn BlockIo>,
+    core: BlockPort,
+    heard: Arc<Heard>,
+}
+
+impl BlockIo for Asks {
+    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
+        let word = match answer.reply.known() {
+            Some(Reply::Text(word)) => word.clone(),
+            other => panic!("that is no word: {other:?}"),
+        };
+        let heard = self.heard.clone();
+        heard.answers.lock().unwrap().push(answer);
+        if word == "another" {
+            self.core.ask(question(2));
+        }
+        Box::pin(async move {
+            match word.as_str() {
+                "later" => heard.goes_on.notified().await,
+                "lost" => return AnswerVerdict::Unknown,
+                "wrong" | "another" => {
+                    let why = "not that one".to_owned();
+                    return AnswerVerdict::Refused { why };
+                }
+                _ => {}
+            }
+            AnswerVerdict::Taken
+        })
+    }
+
+    fn input(&self, input: Input) -> Option<InputVerdict> {
+        self.echo.input(input)
+    }
+
+    fn resize(&self, size: Size) -> Result<(), Refused> {
+        self.echo.resize(size)
+    }
+
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        self.echo.call(call)
+    }
+
+    fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
+        self.echo.save()
+    }
+
+    fn stop(&self, how: Stop) {
+        self.echo.stop(how);
+    }
+
+    fn closed(&self, gone: Gone) {
+        self.echo.closed(gone);
+    }
+
+    fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
+        self.echo.view(open)
+    }
+}
+
+/// A server with that creator, one block of it, and who watches.
+struct Here {
+    home: TempDir,
+    heard: Arc<Heard>,
+    stop: CancellationToken,
+    thread: Option<JoinHandle<()>>,
+    host: HostKey,
+    session: SessionKey,
+    block: BlockKey,
+}
+
+impl Here {
+    fn new() -> (Self, Client) {
+        let home = tempfile::tempdir().unwrap();
+        let (heard, stop) = (Arc::new(Heard::default()), CancellationToken::new());
+        let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
+        let thread = std::thread::spawn(move || run(dir, theirs, stops));
+        let socket = home.path().join("two").join(SOCKET);
+        until("a socket", || socket.exists().then_some(()));
+        let mut client = Client::new(&socket);
+        let session = session(&mut client, "work");
+        let flavor = FlavorRef {
+            creator: "toy.echo".parse().unwrap(),
+            flavor: Echo::flavor(),
+            from: None,
+            base: None,
+        };
+        let opening = Opening::new(flavor, Echo::options("hello"));
+        let open = Request::open_tab(session, None, &OpenTab::of(opening));
+        let here = Self {
+            home,
+            heard,
+            stop,
+            thread: Some(thread),
+            host: client.host,
+            session,
+            block: made(&client.done(&open)),
+        };
+        here.asks(&mut client, Some(1));
+        (here, client)
+    }
+
+    fn joined(&self) -> Client {
+        let mut client = Client::new(&self.home.path().join("two").join(SOCKET));
+        client.watch(self.session);
+        client
+    }
+
+    /// Wait until the question has this revision for a client, or is over.
+    fn asks(&self, client: &mut Client, revision: Option<u64>) {
+        client.until(&format!("the question at {revision:?}"), |client| {
+            let live = client
+                .mirror
+                .view()
+                .and_then(|view| view.live_of(self.block));
+            let asked = live.and_then(|live| live.asks.first());
+            asked.map(|ask| ask.revision) == revision
+        });
+    }
+
+    fn message(&self, id: OperationId, revision: u64, word: &str, request_id: u32) -> FromClient {
+        let answer = AskAnswer {
+            request_id,
+            caller: None,
+            block: BlockRef {
+                host: same(&self.host),
+                block: same(&self.block),
+            },
+            ask: same(&QUESTION),
+            revision,
+            operation: same(&id),
+            reply: Box::new(Private(Open::Known(Says::Text(word.to_owned())))),
+            asked_by: None,
+        };
+        answer.into()
+    }
+
+    fn says(
+        &self,
+        client: &mut Client,
+        id: OperationId,
+        revision: u64,
+        word: &str,
+    ) -> Result<Answered, Box<Failed>> {
+        match client.ask(|request| self.message(id, revision, word, request)) {
+            Ok(ToClient::Answered(answered)) => {
+                assert_eq!(answered.operation, Some(same(&id)));
+                Ok(answered)
+            }
+            Ok(other) => panic!("that is no answer: {other:?}"),
+            Err(failed) => Err(Box::new(failed)),
+        }
+    }
+
+    fn verdict(&self, client: &mut Client, id: OperationId, revision: u64, word: &str) -> Verdict {
+        self.says(client, id, revision, word).unwrap().verdict
+    }
+
+    fn end(&mut self) {
+        self.stop.cancel();
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+impl Drop for Here {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let echo = Echo::default();
+    let config = Config {
+        dir,
+        name: "here".to_owned(),
+        engine: Arc::new(phux_terminal::TerminalEngine),
+        shell: "/bin/sh".to_owned(),
+        notes: false,
+        creators: vec![Arc::new(Asker { echo, heard })],
+        stop,
+    };
+    let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
+    served.unwrap();
+}
+
+fn new_id() -> OperationId {
+    OperationId::from_bytes(rand_bytes())
+}
+
+#[test]
+fn an_answer_closes_the_question_for_everyone() {
+    let (here, mut client) = Here::new();
+    let mut other = here.joined();
+    here.asks(&mut other, Some(1));
+
+    let refused = here.says(&mut client, new_id(), 1, "wrong").unwrap();
+    assert_eq!(refused.verdict, Verdict::Refused);
+    assert_eq!(refused.why.as_deref(), Some("not that one"));
+
+    // It asks something else now, and an answer to the first is too late.
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "another"),
+        Verdict::Refused
+    );
+    here.asks(&mut client, Some(2));
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "old"),
+        Verdict::TooLate
+    );
+    assert_eq!(here.heard.count(), 2, "the late one went to the creator");
+
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 2, "good"),
+        Verdict::Taken
+    );
+    here.asks(&mut client, None);
+    here.asks(&mut other, None);
+    assert_eq!(
+        here.verdict(&mut other, new_id(), 2, "mine"),
+        Verdict::TooLate
+    );
+    let answers = here.heard.answers.lock().unwrap().clone();
+    assert_eq!(answers.len(), 3);
+    let by = &answers[2].by;
+    let owner = Party::Principal(PrincipalId::Owner.into());
+    assert_eq!(by.party.known(), Some(&owner));
+    assert_eq!(by.evidence.known(), Some(&Evidence::Issued));
+}
+
+#[test]
+fn the_same_answer_twice_is_given_once() {
+    let (here, mut client) = Here::new();
+    let id = new_id();
+    client.send(here.message(id, 1, "later", 7_001));
+    until("the creator has it", || {
+        (here.heard.count() == 1).then_some(())
+    });
+
+    // Someone else is not heard meanwhile. Its sender, back on another
+    // connection, waits for the first verdict.
+    let mut other = here.joined();
+    let refused = here.says(&mut other, new_id(), 1, "mine").unwrap();
+    assert_eq!(refused.verdict, Verdict::Refused);
+    let why = "another answer to this is on its way";
+    assert_eq!(refused.why.as_deref(), Some(why));
+    other.send(here.message(id, 1, "later", 7_002));
+    // Heard after that one, so that one waits by now.
+    other.host_view();
+    here.heard.goes_on.notify_one();
+    for (client, request) in [(&mut client, 7_001), (&mut other, 7_002)] {
+        let answered = loop {
+            if let ToClient::Answered(answered) = client.hear() {
+                break answered;
+            }
+        };
+        let was = (answered.request_id, answered.verdict);
+        assert_eq!(was, (request, Verdict::Taken));
+    }
+
+    // Also when it is over, and never for another question.
+    let mut again = here.joined();
+    assert_eq!(here.verdict(&mut again, id, 1, "later"), Verdict::Taken);
+    let failed = here.says(&mut again, id, 2, "later").unwrap_err();
+    assert_eq!(failed.message, "another answer had this id");
+    assert_eq!(here.heard.count(), 1);
+}
+
+#[test]
+fn an_answer_nobody_can_tell_of_is_not_given_again() {
+    let (here, mut client) = Here::new();
+    let id = new_id();
+    for _ in 0..2 {
+        assert_eq!(here.verdict(&mut client, id, 1, "lost"), Verdict::Unknown);
+    }
+    assert_eq!(here.heard.count(), 1);
+    // The question is still there, for a new answer.
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "good"),
+        Verdict::Taken
+    );
+}
+
+/// No client hears it either, not even in an event.
+#[test]
+fn what_an_answer_says_is_kept_nowhere() {
+    const SECRET: &str = "swordfish-7f3a";
+    let (mut here, mut client) = Here::new();
+    let mut other = here.joined();
+    here.asks(&mut other, Some(1));
+    client.send(here.message(new_id(), 1, SECRET, 7_001));
+    for client in [&mut client, &mut other] {
+        here.asks(client, None);
+        let view = format!("{:?}", client.mirror.view());
+        assert!(!view.contains(SECRET), "{view}");
+    }
+    here.end();
+    let files = files_in(here.home.path());
+    assert!(files.iter().any(|file| file.ends_with("v2.sqlite3")));
+    for file in files {
+        let bytes = std::fs::read(&file).unwrap_or_default();
+        let has = |bytes: &[u8]| {
+            bytes
+                .windows(SECRET.len())
+                .any(|at| at == SECRET.as_bytes())
+        };
+        assert!(!has(&bytes), "{}", file.display());
+    }
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_in(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}

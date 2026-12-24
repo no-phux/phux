@@ -73,6 +73,8 @@ pub struct Client {
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
+    /// All output of every view, without the pictures.
+    pub output: Vec<u8>,
 }
 
 impl Client {
@@ -92,6 +94,7 @@ impl Client {
             views: BTreeMap::new(),
             said: Vec::new(),
             refused: Vec::new(),
+            output: Vec::new(),
         };
         client.send(ask::Hello::new("a test"));
         let ToClient::HelloOk(hello) = client.hear() else {
@@ -169,6 +172,7 @@ impl Client {
                 assert!(view.ready, "output in the middle of a picture");
                 assert_eq!((output.cut, output.seq), (view.cuts, view.last + 1));
                 view.last = output.seq;
+                self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
@@ -231,6 +235,7 @@ impl Client {
                 ToClient::HostViewed(ok) => ok.request_id,
                 ToClient::SessionViewed(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
+                ToClient::Answered(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
@@ -466,7 +471,6 @@ fn cells((width, height): (u32, u32)) -> wire::Size {
 }
 
 fn block(view: &wire::BlockView) -> BlockRead {
-    assert_eq!(view.asks, [], "a terminal asks nothing");
     BlockRead {
         block: same(&view.block),
         live: Live {
@@ -474,7 +478,7 @@ fn block(view: &wire::BlockView) -> BlockRead {
             status: same(&view.status),
             size: same(&view.size),
             lease: same(&view.lease),
-            asks: Vec::new(),
+            asks: same(&view.asks),
             finished: same(&view.finished),
             unseen: same(&view.unseen),
         },
@@ -503,6 +507,8 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Finished { block, at } => Change::Finished(same(block), same(at)),
         Told::Size { block, size } => Change::Size(same(block), Some(same(size))),
         Told::Lease { block, lease } => Change::Lease(same(block), same(lease)),
+        Told::Ask { block, ask } => Change::Ask(same(block), Box::new(same(ask))),
+        Told::AskOver { block, ask } => Change::AskOver(same(block), same(ask)),
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other

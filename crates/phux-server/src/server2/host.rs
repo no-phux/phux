@@ -9,6 +9,7 @@ use phux_core::block::{Caller, Model, YOUNG_MS, Young};
 use phux_core::{Actor, InstanceId, OperationId, Stamp};
 use tokio::sync::Notify;
 
+use super::answers::Answers;
 use super::client::Client;
 use super::keep::Stored;
 use super::lease::Leases;
@@ -45,6 +46,7 @@ pub(super) struct Server {
     pub(super) young: Young,
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
+    pub(super) answers: Answers,
     pub(super) last_client: u32,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
@@ -76,6 +78,7 @@ impl Host {
                 leases: Leases::default(),
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
+                answers: Answers::default(),
                 last_client: 0,
                 me: me.clone(),
                 waits: waits.clone(),

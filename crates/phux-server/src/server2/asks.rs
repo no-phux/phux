@@ -96,6 +96,7 @@ impl Server {
                 self.done(client, ask.request_id);
                 Ok(())
             }
+            FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
             _ => Err(not_yet(name)),
         };
         if let Err(no) = answer {

@@ -93,6 +93,10 @@ impl Server {
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);
         self.announce(&news);
+        let asks = self.registry.asks(block);
+        let asks = asks.iter().filter_map(same::record).collect();
+        let news = self.live.asks(&self.known, block, asks);
+        self.announce(&news);
     }
 
     /// A creator says something of its own. Whoever listens to the session is
