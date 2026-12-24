@@ -1,0 +1,6 @@
+focus
+wait $
+type echo HI_$((40+2))
+key enter
+wait HI_42
+shot typed.png

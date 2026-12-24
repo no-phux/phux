@@ -63,6 +63,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
           bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
+      - uses: ./.github/actions/setup-bun
+        if: ${{ !cancelled() }}
+      - name: Run the scripts of the app
+        if: ${{ !cancelled() }}
+        env:
+          PHUX: ${{ runner.temp }}/server/bin/phux
+        run: bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/proof/scripts"
       # In a window 48 columns wide the cursor stood columns too far right of a prompt longer than that
       # (run 51637378589). This is what the shell itself writes there.
       - name: Record what macOS's bash writes after a long prompt
@@ -133,6 +140,13 @@ jobs:
           if ldconfig -p | grep xcb-imdkit; then exit 1; fi
           bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
           bash packaging/blood-desktop/linux-proof.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
+      - uses: ./.github/actions/setup-bun
+        if: ${{ !cancelled() }}
+      - name: Run the scripts of the app
+        if: ${{ !cancelled() }}
+        env:
+          PHUX: ${{ runner.temp }}/server/bin/phux
+        run: bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof/scripts"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

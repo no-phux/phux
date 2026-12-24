@@ -84,5 +84,8 @@ A script has one step a line. `#` starts a comment.
 | `shot FILE` | A picture. Look at it. |
 | `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |
 
+`DESK` names a built app to use instead of building one. The packages of the app are tested so, with every
+`scripts/NAME.desk` here and the CONFIG `NAME.toml` beside it, if there is one.
+
 It exits with 1 when a wait fails, and prints what was there. Nothing is copied to the clipboard or opened under a
 script: `copied: TEXT` and `link: URL` can be waited for instead.

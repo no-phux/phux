@@ -10,16 +10,24 @@ import { Server } from "./rig.ts";
 /** The app must be done by then, or it hangs. */
 const LIMIT_MS = 60_000;
 
-/** `SCRIPT [CONFIG]`: builds the app if anything changed, and answers what it exits with. */
+/** The app that DESK names, or else a new build if anything changed. */
+function app(): string | number {
+  const given = process.env["DESK"];
+  if (given !== undefined) return resolve(given);
+  const program = join(ROOT, "blood/.work/desk/desk");
+  const built = desk(["build", "desk.main", "-o", program]);
+  return built === 0 ? program : built;
+}
+
+/** `SCRIPT [CONFIG]`: answers what the app exits with. */
 export async function deskRun(args: readonly string[]): Promise<number> {
   const [script, config, ...rest] = args;
   if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
   const path = resolve(required(script, "SCRIPT"));
   const phux = process.env["PHUX"] ?? Bun.which("phux");
   if (phux === null) throw new Failure("no phux to run a server with; set PHUX");
-  const program = join(ROOT, "blood/.work/desk/desk");
-  const built = desk(["build", "desk.main", "-o", program]);
-  if (built !== 0) return built;
+  const program = app();
+  if (typeof program === "number") return program;
   const extra = config === undefined ? "" : await Bun.file(resolve(config)).text();
   // phux takes no socket in a folder that others may write to.
   const mask = process.umask(0o022);
