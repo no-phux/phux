@@ -55,7 +55,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
-          "$BLOOD" test apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+          "$BLOOD" test apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
