@@ -33,7 +33,6 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands. The same key closes it.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = on
     let what = if act.name == "keys" { "keys" } else { "all" }
     if !f.over.is_empty() {
         let top: view desk.base.Over = f.over[f.over.len() - 1]
@@ -69,27 +68,36 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     }
 }
 
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
-    let _ = s
-    let _ = f
-    let _ = news
-    let _ = out
-}
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
 
 fn bind(mut s: State, f: desk.base.Facts, chord: desk.base.Chord, mut out: desk.base.Out) {
     let name = s.arm.clone()
     if name.is_empty() { return }
+    if bare_backspace(chord) { keep_key(mut s, name, "usual", mut out); return }
     let spell = spell_of(chord, f.mac)
     if f.bound(chord) is .Some(other) && other != name {
-        s.fault = "${spell} is ${other}"
+        s.fault = "${chord.shown(f.mac)} is ${title_of(f, other)}"
         return
     }
     let shipped = shipped_of(f, name)
     let write = if spell == shipped { "usual" } else { spell.clone() }
+    keep_key(mut s, name, write, mut out)
+}
+
+fn bare_backspace(c: desk.base.Chord) -> bool {
+    c.key is .Backspace && !c.mods.cmd && !c.mods.ctrl && !c.mods.shift && !c.mods.opt
+}
+
+fn keep_key(mut s: State, name: str, spell: str, mut out: desk.base.Out) {
     s.arm = ""
     s.fault = ""
-    let act = bphux.input.Named { name: "bind-key", args: [toml.Entry { key: "command", value: .Str(name) }, toml.Entry { key: "chord", value: .Str(write) }] }
+    let act = bphux.input.Named { name: "bind-key", args: [toml.Entry { key: "command", value: .Str(name.clone()) }, toml.Entry { key: "chord", value: .Str(spell.clone()) }] }
     out.asks.push(.Run { act, on: .None })
+}
+
+fn title_of(f: desk.base.Facts, name: str) -> str {
+    for c in f.commands { if c.name == name { return c.title.clone() } }
+    name.clone()
 }
 
 fn shipped_of(f: desk.base.Facts, name: str) -> str {

@@ -84,8 +84,7 @@ pub fn glance(mut s: State, focused: bool, mut out: desk.base.Out) {
 }
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = on
-    if act.name == "bind-key" { bind_key(mut s, act, mut out); return }
+    if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
             let top: view desk.base.Over = f.over[f.over.len() - 1]
@@ -99,7 +98,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     let next = if act.name == "bigger-text" { now + 1 } else if act.name == "smaller-text" { now - 1 } else { SIZE_USUAL }
     let held = std.num.max(std.num.min(next, SIZE_MOST), SIZE_LEAST)
     if held == now { return }
-    write_config(mut s, [set_value("rune.font-size", "${held}")], mut out)
+    write_config(mut s, f, [set_value("rune.font-size", "${held}")], mut out)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -126,7 +125,7 @@ fn step_of(from: u64, n: u64, by: i64) -> u64 {
 
 fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
     if o.what == "themes" { keep_theme(mut s, f, mut out); return }
-    if o.what == "cursors" { keep_cursor(mut s, mut out); return }
+    if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
     let rows = sheet()
     if s.at >= rows.len() { return }
     let read = read_now(s)
@@ -134,9 +133,9 @@ fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.
         "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "scrollback" | "size" => {},
-        "copy" => write_config(mut s, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
-        "notes" => write_config(mut s, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
-        "start" => write_desk(mut s, [set_string("start", if read.start == "home" { "last" } else { "home" })], mut out),
+        "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
+        "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
+        "start" => write_desk(mut s, f, [set_string("start", if read.start == "home" { "last" } else { "home" })], mut out),
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
         _ => {},
     }
@@ -156,10 +155,10 @@ fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         edits.push(drop_key("theme.name"))
         edits.push(drop_key("theme.file"))
     }
-    write_config(mut s, edits, mut out)
+    write_config(mut s, f, edits, mut out)
     let look = if t.kind == "dark" { "dark" } else if t.kind == "light" { "light" } else if t.kind == "system" { "system" } else { "" }
-    if !look.is_empty() { write_desk(mut s, [set_string("appearance", look)], mut out) }
-    else { write_desk(mut s, [drop_key("appearance")], mut out) }
+    if !look.is_empty() { write_desk(mut s, f, [set_string("appearance", look)], mut out) }
+    else { write_desk(mut s, f, [drop_key("appearance")], mut out) }
     let kind: ui.terminal.ThemeKind = if t.dark { .Dark } else { .Light }
     out.asks.push(.Restyle { kind, size: f.look.size })
     if t.kind == "name" || t.kind == "file" {
@@ -172,57 +171,58 @@ fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
     if s.at >= sheet().len() { return }
     match sheet()[s.at] {
         "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
-        "scrollback" => step_scroll(mut s, by, mut out),
+        "scrollback" => step_scroll(mut s, f, by, mut out),
         _ => {},
     }
 }
 
 const SCROLLS: [i64; 4] = [2000, 10000, 50000, 100000]
 
-fn step_scroll(mut s: State, by: i64, mut out: desk.base.Out) {
+fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
     let now = read_now(s).scrollback
     let i: u64 = 0
     for k in 0..SCROLLS.len() { if SCROLLS[k] <= now { i = k } }
     let next = if by < 0 { if i == 0 { 0 } else { i - 1 } } else { std.num.min(i + 1, SCROLLS.len() - 1) }
     if SCROLLS[next] == now { return }
-    write_config(mut s, [set_value("defaults.history-limit", "${SCROLLS[next]}")], mut out)
+    write_config(mut s, f, [set_value("defaults.history-limit", "${SCROLLS[next]}")], mut out)
 }
 
-fn keep_cursor(mut s: State, mut out: desk.base.Out) {
+fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let shapes = ["block", "bar", "underline"]
     if s.pick >= shapes.len() { return }
     let next = shapes[s.pick].clone()
-    write_config(mut s, [set_string("rune.cursor-style", next)], mut out)
+    write_config(mut s, f, [set_string("rune.cursor-style", next)], mut out)
     out.asks.push(.Cursor { shape: next.clone() })
     out.asks.push(.Close)
 }
 
 fn cursor_at(name: str) -> u64 { if name == "bar" { 1 } else if name == "underline" { 2 } else { 0 } }
 
-fn bind_key(mut s: State, act: bphux.input.Named, mut out: desk.base.Out) {
+fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
     let name = desk.base.argument(act, "command")
     let spell = desk.base.argument(act, "chord")
     if name.is_empty() { return }
-    if spell == "usual" || spell.is_empty() { write_desk(mut s, [drop_key("keys.${name}")], mut out); return }
-    write_desk(mut s, [set_string("keys.${name}", spell)], mut out)
+    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key("keys.${name}")], mut out); return }
+    write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
 }
 
-fn write_config(mut s: State, edits: [desk.base.Edit], mut out: desk.base.Out) {
+fn write_config(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
     let all = edits.to_vec()
     all.push(drop_key("desktop"))
-    ask_save(mut s, "file", all, mut out)
+    ask_save(mut s, f, "file", all, mut out)
 }
 
-fn write_desk(mut s: State, edits: [desk.base.Edit], mut out: desk.base.Out) {
-    ask_save(mut s, "desk", edits.to_vec(), mut out)
+fn write_desk(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
+    ask_save(mut s, f, "desk", edits.to_vec(), mut out)
 }
 
-fn ask_save(mut s: State, what: str, edits: Vec<desk.base.Edit>, mut out: desk.base.Out) {
+fn ask_save(mut s: State, f: desk.base.Facts, what: str, edits: Vec<desk.base.Edit>, mut out: desk.base.Out) {
     let config = what == "file"
     let path = if config { s.path.clone() } else { s.desk_path.clone() }
     let why = if config { blocked(s.config_how.clone(), s.config_why.clone()) } else { blocked(s.own_how.clone(), s.own_why.clone()) }
     if path.is_empty() || !why.is_empty() {
         s.fault = if path.is_empty() { "The settings file is not loaded yet. Wait a moment and try again." } else { why.clone() }
+        tell(f, s.fault.clone(), mut out)
         return
     }
     out.asks.push(.Save { area: "settings", what: what.clone(), path, edits: edits.clone() })
@@ -279,7 +279,7 @@ fn got_file(mut s: State, f: desk.base.Facts, what: str, text: Option<str>, faul
         if fault.is_empty() {
             if config { s.config_how = "missing"; s.config_text = ""; s.config_why = "" }
             else { s.own_how = "missing"; s.own_text = ""; s.own_why = "" }
-            flush_moved(mut s, mut out)
+            flush_moved(mut s, f, mut out)
             return
         }
         let path = if config { s.path.clone() } else { s.desk_path.clone() }
@@ -296,13 +296,13 @@ fn got_file(mut s: State, f: desk.base.Facts, what: str, text: Option<str>, faul
         s.config_text = body.clone()
         s.config_why = ""
         s.seen_config = body.clone()
-        mend_desktop(mut s, body, mut out)
+        mend_desktop(mut s, f, body, mut out)
     } else {
         s.own_how = "held"
         s.own_text = body.clone()
         s.own_why = ""
         s.seen_own = body.clone()
-        flush_moved(mut s, mut out)
+        flush_moved(mut s, f, mut out)
     }
     show(mut s, f, mut out)
 }
@@ -329,20 +329,20 @@ fn got_save(mut s: State, f: desk.base.Facts, what: str, text: str, fault: str, 
 }
 
 /// A `[desktop]` table makes every installed phux reject the file. Take it out, and keep its keys.
-fn mend_desktop(mut s: State, text: str, mut out: desk.base.Out) {
+fn mend_desktop(mut s: State, f: desk.base.Facts, text: str, mut out: desk.base.Out) {
     if !has_desktop(text) { return }
     let keys = carried(text)
     if !keys.is_empty() { s.moved = keys }
-    write_config(mut s, [], mut out)
-    flush_moved(mut s, mut out)
+    write_config(mut s, f, [], mut out)
+    flush_moved(mut s, f, mut out)
 }
 
-fn flush_moved(mut s: State, mut out: desk.base.Out) {
+fn flush_moved(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.moved.is_empty() { return }
     if s.own_how != "missing" && s.own_how != "held" { return }
     let edits = s.moved.clone()
     s.moved = []
-    write_desk(mut s, edits, mut out)
+    write_desk(mut s, f, edits, mut out)
 }
 
 fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
