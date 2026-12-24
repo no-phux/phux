@@ -41,12 +41,14 @@ fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let back = undo && a.lines[n].core.can_reopen()
     if back { a.remember(w, n, on.pane, .Closed) }
     a.lines[n].core.act(.ClosePanes { panes: [on.pane.clone()], undo: back })
+    a.go_on_from(w, on)
 }
 
 fn App.keep_running(mut a: App, w: u64, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
     a.remember(w, n, on.pane, .Hidden { by: a.lines[n].core.neighbour_of(on.pane) })
     a.lines[n].core.act(.HidePane { pane: on.pane.clone() })
+    a.go_on_from(w, on)
 }
 
 fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {

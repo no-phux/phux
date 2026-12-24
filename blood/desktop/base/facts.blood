@@ -49,6 +49,8 @@ pub struct Frame {
     pub line: LineId,
     pub computer: str = "",
     pub session: str = "",
+    /// The session that takes its place once it is here, or empty.
+    pub going: str = "",
     /// The strip above the panes, for the name and for messages.
     pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     /// Where the panes are.
