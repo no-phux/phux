@@ -10,7 +10,7 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-129 of 129 probes pass; the Rust UI passes all of them.
+135 of 135 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
@@ -21,19 +21,19 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 |---|---|---|---|
 | daily | 50 | 0 | 0 |
 | weekly | 77 | 1 | 1 |
-| seldom | 30 | 40 | 40 |
+| seldom | 34 | 36 | 36 |
 
 **weekly, no probe yet:** `frame:RESOURCE_MOVED`.
 
 `frame:RESOURCE_MOVED` has none because it only answers a request that phux's terminal UI never makes.
 
-**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:chrome.dim-unfocused`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
+**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:settings`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:chrome.dim-unfocused`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
 
 `frame:BELL` has none because no server sends it; a hub only passes on one from another machine.
 
 ## phux's own end-to-end tests
 
-35 of 35 pass with the Blood client in the Rust UI's place, unchanged.
+40 of 40 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -49,6 +49,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
 | `ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back` | pass |
 | `far_host_e2e::a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind` | pass |
+| `far_host_e2e::a_recording_goes_on_over_a_broken_link` | pass |
 | `far_host_e2e::keys_lost_with_the_link_are_reported_and_not_sent_again` | pass |
 | `far_host_e2e::a_revoked_token_ends_the_reconnect_at_once` | pass |
 | `far_host_e2e::another_certificate_ends_the_reconnect_at_once` | pass |
@@ -68,6 +69,10 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection` | pass |
 | `plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui` | pass |
 | `quic_restore_e2e::quic_attach_survives_a_layout_naming_a_dead_pane` | pass |
+| `recorded_e2e::a_recording_is_what_the_terminal_showed` | pass |
+| `recorded_e2e::a_key_marks_the_recording` | pass |
+| `recorded_e2e::a_full_disk_ends_the_recording_and_not_the_attach` | pass |
+| `recorded_e2e::a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording` | pass |
 | `resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar` | pass |
 | `spatial_e2e::spatial_cli_persists_topology_and_preserves_attached_focus` | pass |
 | `spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell` | pass |
