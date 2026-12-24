@@ -2,7 +2,7 @@
 namespace desk.app
 
 /// A pane that has a twin keeps its number for as long as it lives and is called the same.
-pub struct Number { pane: str, stem: str, n: u64 }
+pub struct Number { pub pane: str, priv stem: str, pub n: u64 }
 
 /// One pane to be named. `path` is the whole folder it is in.
 pub struct Called { pub pane: str, pub name: str, pub path: str, pub given: bool }

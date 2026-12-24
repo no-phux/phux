@@ -4,13 +4,13 @@ namespace desk.finder
 
 pub struct State {
     /// What was typed.
-    query: str = "",
+    pub query: str = "",
     /// The row that Return takes.
-    at: u64 = 0,
+    pub at: u64 = 0,
     /// A key row waiting for its new key. Empty when not.
-    arm: str = "",
+    pub arm: str = "",
     /// Why the last key was not taken.
-    fault: str = "",
+    pub fault: str = "",
 }
 
 pub enum Msg {

@@ -9,36 +9,36 @@ priv const LIMIT_NS: u64 = 600000000000
 priv const MOST: u64 = 4194304
 
 pub linear struct Edge {
-    jobs: bphux.net.Jobs,
+    priv jobs: bphux.net.Jobs,
     /// Who asked for each program that runs. Its place is the tag.
-    asked: Vec<desk.app.Asker>,
+    pub asked: Vec<desk.app.Asker>,
     /// What is due, and when.
-    timers: Vec<(u64, desk.app.Asker)>,
+    priv timers: Vec<(u64, desk.app.Asker)>,
     /// Files that are looked at every second while a window is in front, and how they were then.
-    watched: Vec<Watched> = [],
-    looked: u64 = 0,
-    front: bool = false,
+    priv watched: Vec<Watched> = [],
+    priv looked: u64 = 0,
+    pub front: bool = false,
     /// The programs that are the way to another computer, by tag, and the line each is for.
-    ways: Vec<(u64, u32)>,
+    priv ways: Vec<(u64, u32)>,
     /// The server of this computer.
-    socket: str,
+    priv socket: str,
     /// Where phux itself is.
-    phux: str,
+    pub phux: str,
     /// Runs under a script: nothing is copied or opened, and it is said instead.
-    dry: bool,
+    priv dry: bool,
     /// For the clipboard, which only a window can write.
     pub copied: Option<str>,
     /// Who waits for what is on it.
     pub pasting: Vec<desk.app.Asker> = [],
     /// What a dry run copied last.
-    clip: str = "",
+    priv clip: str = "",
     /// What a dry run would have done, for the script to look at.
-    said: str,
+    pub said: str,
 }
 
-struct Watched { to: desk.app.Asker, path: str, stamp: Option<str> = .None }
+pub struct Watched { pub to: desk.app.Asker, pub path: str, priv stamp: Option<str> = .None }
 
-const WATCH_NS: u64 = 1000000000
+priv const WATCH_NS: u64 = 1000000000
 
 pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
 
@@ -110,7 +110,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
 }
 
 /// Says so of each file that has something else in it than it had.
-fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Fs } {
+priv fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Fs } {
     // The first look does not wait for a window to be in front.
     let known = !e.watched.any({ f => f.stamp is .None })
     if known && (!e.front || now_ns < e.looked + WATCH_NS) { return }
@@ -123,10 +123,10 @@ fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) ne
     }
 }
 
-fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }
+priv fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }
 
 /// Where phux is. An app that the Dock or a menu starts has a short PATH.
-fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     let given = std.sys.Env.var("PHUX_BIN") ?? ""
     if !given.is_empty() { return given }
     let home = std.sys.Env.var("HOME") ?? ""
@@ -136,19 +136,19 @@ fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     "phux"
 }
 
-fn Edge.notice(mut e: Edge, id: str, title: str, body: str) needs { native.AppHost } {
+pub fn Edge.notice(mut e: Edge, id: str, title: str, body: str) needs { native.AppHost } {
     if e.dry { e.said.push("notice: ${id} ${title}\n"); return }
     let _ = try native.AppHost.show_notice(native.Notice { id: id.clone(), title: title.clone(), body: body.clone() })
 }
 
-fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
+priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
     if e.dry { e.said.push("withdraw: ${id}\n"); return }
     let _ = try native.AppHost.withdraw_notice(id)
 }
 
-fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
+priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
 
-fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
     let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config"
@@ -190,13 +190,13 @@ pub fn commit(path: str, edits: [desk.base.Edit]) -> (str, str) needs { std.sys.
 }
 
 /// Size and time. `missing` when the file is not there, empty when it could not be looked at.
-fn stamp_of(path: str) -> str needs { std.sys.Fs } {
+priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
     try { let st = std.sys.Fs.stat(path)?; "${st.len}:${st.modified}" } catch {
         std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "" },
     }
 }
 
-fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
+priv fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
     let (text, fault) = read_known(path)
     if !fault.is_empty() { return .Loaded { what: what.clone(), text: .None, fault } }
     if text.is_empty() && missing(path) { return .Loaded { what: what.clone(), text: .None, fault: "" } }
@@ -204,25 +204,25 @@ fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
 }
 
 /// An empty fault means the file may be written. A missing file is an empty text.
-fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
+priv fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
     let (text, fault) = read_known(path)
     if !fault.is_empty() { return ("", "Could not read ${path}. ${fault} The file was left as it was.") }
     (text, "")
 }
 
-fn read_known(path: str) -> (str, str) needs { std.sys.Fs } {
+priv fn read_known(path: str) -> (str, str) needs { std.sys.Fs } {
     try { (std.sys.Fs.read_text(path)?, "") } catch {
         std.sys.IoError { kind, .. } => if kind is .NotFound { ("", "") } else { ("", why_of(kind)) },
         _ => ("", "it is not text"),
     }
 }
 
-fn missing(path: str) -> bool needs { std.sys.Fs } {
+priv fn missing(path: str) -> bool needs { std.sys.Fs } {
     let there = try { std.sys.Fs.exists(path)? } catch { _ => return false }
     !there
 }
 
-fn why_of(kind: std.sys.IoKind) -> str {
+priv fn why_of(kind: std.sys.IoKind) -> str {
     match kind {
         .NotFound => "it is not there",
         .Denied => "permission denied",
@@ -232,7 +232,7 @@ fn why_of(kind: std.sys.IoKind) -> str {
     }
 }
 
-fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
+priv fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
     let (dest, fault) = destination(path, 8)
     if !fault.is_empty() { return fault.clone() }
     let mode = mode_of(dest)
@@ -246,7 +246,7 @@ fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
 }
 
 /// The file whose bytes should change. A symbolic link stays; the write goes to its target.
-fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
+priv fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
     if left == 0 { return (path.clone(), "Could not follow ${path}. The link repeats. The file was left as it was.") }
     let st = try { std.sys.Fs.lstat(path)? } catch {
         std.sys.IoError { kind, .. } => {
@@ -263,19 +263,19 @@ fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
     destination(next, left - 1)
 }
 
-fn parent_of(path: str) -> str {
+priv fn parent_of(path: str) -> str {
     let cut = path.rfind("/") ?? 0
     if cut == 0 { "" } else { path[..cut].clone() }
 }
 
 /// The permission bits to put back, or `0600` for a file that is not there yet.
-fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
+priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
     let st = try { std.sys.Fs.stat(path)? } catch { _ => return 0o600 }
     let bits = (st.mode & 0o777).to_u32()
     if bits == 0 { 0o600 } else { bits }
 }
 
-fn keep_mode(path: str, mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn keep_mode(path: str, mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .ReadWrite)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.set_file_mode(fd, mode)?

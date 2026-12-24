@@ -12,22 +12,22 @@ priv const GAP: f32 = 8.0
 
 /// What the window's own buttons take in the top left corner: how wide, and how high the title bar is. Zero
 /// where there are none.
-struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
+pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 /// The list on the left, then the frames beside each other.
-struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+priv struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
 /// What `n` columns share.
-fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
+priv fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
     let left = if list is .Some(wide) { std.num.min(wide, w.w / 2.0).floor() + GAP } else { 0.0 }
     std.num.max(w.w - left - GAP * (std.num.max(n, 1) - 1).to_f32(), 0.0)
 }
 
 /// What a column has beside its panes: its edges, and a cell between two panes.
-fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
+priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
 
 /// The frames in columns beside each other, and those of a column below each other.
-fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) -> Plan {
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) -> Plan {
     let out = Plan {}
     let left: f32 = 0.0
     if list is .Some(wide) {
@@ -64,7 +64,7 @@ fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) -> Pl
 }
 
 /// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
-fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32, top: f32) {
+priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32, top: f32) {
     let all: f32 = 0.0
     for i in from..end { all += held[i].tall }
     let y: f32 = 0.0
@@ -81,7 +81,7 @@ fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, h
 }
 
 /// The strip at the top that moves the window. What lies on it takes its own presses.
-fn bar(w: Window, mut v: ui.View<Msg>) {
+priv fn bar(w: Window, mut v: ui.View<Msg>) {
     if w.corner.h == 0.0 { return }
     v.stack("bar", ui.Box.fixed(w.facts.window.w, std.num.max(HEAD, w.corner.h))) { mut v => }
     v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } }
@@ -105,7 +105,7 @@ pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
 }
 
-fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
     v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>

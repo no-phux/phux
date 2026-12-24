@@ -12,16 +12,16 @@ pub struct Line {
     /// A message that stays until the person puts it away.
     pub note: str = "",
     /// Where to go once it is attached.
-    goal: Option<desk.base.Place> = .None,
-    runs: Vec<Run> = [],
-    last: Option<Keyed> = .None,
+    priv goal: Option<desk.base.Place> = .None,
+    pub runs: Vec<Run> = [],
+    pub last: Option<Keyed> = .None,
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
 pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
 
 /// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
-struct Run { pane: bphux.state.PaneId, instance: Vec<u8>, activation: u64 }
+pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activation: u64 }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -54,12 +54,12 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
 /// client without room for it.
-fn Line.keep_failures(mut l: Line) {
+priv fn Line.keep_failures(mut l: Line) {
     for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning { l.say(n.text) } }
 }
 
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
-fn Line.look_for_new(mut l: Line) {
+priv fn Line.look_for_new(mut l: Line) {
     let n: u64 = 0
     let name = ""
     for p in l.core.client.panes {
@@ -77,7 +77,7 @@ fn Line.look_for_new(mut l: Line) {
     if n > 0 { l.say(started_again(n, name)) }
 }
 
-fn started_again(n: u64, name: str) -> str {
+priv fn started_again(n: u64, name: str) -> str {
     if n == 1 { "${name} was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
 }
 

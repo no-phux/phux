@@ -9,10 +9,10 @@ priv const TOP: f32 = 38.0
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
-    anchor: u64 = 0,
+    pub anchor: u64 = 0,
     /// The pane that had the keyboard when they last scrolled. A different one is brought into view.
-    seen: Option<desk.base.PaneRef> = .None,
-    fault: str = "",
+    pub seen: Option<desk.base.PaneRef> = .None,
+    pub fault: str = "",
 }
 
 pub enum Msg {

@@ -173,7 +173,7 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     // A question about a paste is open. What was typed after it comes after it.
     if a.asks_about_paste(e) { return .Wait }
     let p = a.pane_of(n, e.to) ?? { return wait }
-    if e.to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) { if now != had { return .LeaveAllOut } } }
+    if e.to is .That { run: .Some(had), .. } { if a.lines[n].core.run_of(p) is .Some(now) && now != had { return .LeaveAllOut } }
     if e.what is .Text { text } {
         // Whether it is safe depends on what the program there has asked for.
         if text is .None || !a.is_drawn(n, p) { return wait }
@@ -254,7 +254,7 @@ pub fn App.early_wake(a: App) -> Option<u64> {
         seen.push(e.line)
         if a.asks_about_paste(e) { continue }
         let at = e.since + (if e.to is .First { REACH_NS } else { BACK_NS })
-        if a.numbered(e.line) is .Some(n) { if a.lines[n].core.awaits() is .Some(t) { at = t } }
+        if a.numbered(e.line) is .Some(n) && a.lines[n].core.awaits() is .Some(t) { at = t }
         first = .Some(std.num.min(first ?? at, at))
     }
     first
