@@ -1,0 +1,89 @@
+/// New terminals that run a program other than the person's shell.
+namespace bphux.two
+
+/// Runs `what` in a tab of its own, last in the session.
+pub fn run_in_tab(session: Key, what: bphux.Launch, title: str) -> Request {
+    let options = launch_options(what)
+    let w = begun("tab_open")
+    w.field_str("session", session.text())
+    w.key("tab")
+    w.begin_object()
+    if !title.is_empty() { w.field_str("name", name_of(title)) }
+    w.field_bool("locked", false)
+    w.key("layout")
+    w.begin_object()
+    w.key("leaf")
+    w.begin_object()
+    w.key("blocks")
+    w.begin_array()
+    put_program(mut w, title, options, false)
+    w.end_array()
+    w.field_u64("front", 0)
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    with_options(move w, options)
+}
+
+/// Runs `what` beside a block's whole spot.
+pub fn run_beside(block: Key, side: str, what: bphux.Launch, title: str) -> Request {
+    let options = launch_options(what)
+    let w = begun("open")
+    w.key("block")
+    put_program(mut w, title, options, false)
+    put_beside(mut w, block, side)
+    with_options(move w, options)
+}
+
+/// Runs `what` in a box of `client`'s. With `keep` it stays when the program ends, so that the person
+/// can read why.
+pub fn run_in_box(session: Key, client: u64, what: bphux.Launch, title: str, keep: bool) -> Request {
+    let options = launch_options(what)
+    let w = begun("open")
+    w.key("block")
+    put_program(mut w, title, options, keep)
+    w.key("at")
+    w.begin_object()
+    w.key("detached")
+    w.begin_object()
+    w.field_str("session", session.text())
+    w.key("why")
+    w.begin_object()
+    w.key("popup")
+    w.begin_object()
+    w.field_str("client", "${client}")
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    with_options(move w, options)
+}
+
+fn put_program(mut w: std.json.Writer, title: str, options: [u8], keep: bool) { put_new(mut w, Made { flavor: COMMAND, name: name_of(title), keep }, options) }
+
+fn with_options(move w: std.json.Writer, options: [u8]) -> Request {
+    let r = done(move w)
+    r.options = [options.to_vec()]
+    r
+}
+
+fn launch_options(what: bphux.Launch) -> Vec<u8> {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("terminal")
+    w.begin_object()
+    w.key("argv")
+    w.begin_array()
+    for a in what.argv { w.str(a) }
+    w.end_array()
+    if !what.cwd.is_empty() { w.field_str("cwd", what.cwd) }
+    if !what.env.is_empty() {
+        w.key("env")
+        w.begin_array()
+        for e in what.env { w.begin_array(); w.str(e.0); w.str(e.1); w.end_array() }
+        w.end_array()
+    }
+    w.end_object()
+    w.end_object()
+    w.view_of().to_vec()
+}

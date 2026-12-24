@@ -4,46 +4,6 @@ namespace bphux.two
 /// The longest name a block may have, in bytes.
 const MOST_NAME: u64 = 256
 
-/// A command in a box of `client`'s. It stays when the command ends, so that the person can read why.
-pub fn open_popup(session: Key, client: u64, command: str, cwd: str) -> Request {
-    let options = command_options(["/bin/sh", "-c", command.clone()], cwd)
-    let w = begun("open")
-    w.key("block")
-    put_new(mut w, Made { flavor: COMMAND, name: name_of(command), keep: true }, options)
-    w.key("at")
-    w.begin_object()
-    w.key("detached")
-    w.begin_object()
-    w.field_str("session", session.text())
-    w.key("why")
-    w.begin_object()
-    w.key("popup")
-    w.begin_object()
-    w.field_str("client", "${client}")
-    w.end_object()
-    w.end_object()
-    w.end_object()
-    w.end_object()
-    let r = done(move w)
-    r.options = [options]
-    r
-}
-
-fn command_options(argv: [str], cwd: str) -> Vec<u8> {
-    let w = std.json.Writer.new()
-    w.begin_object()
-    w.key("terminal")
-    w.begin_object()
-    w.key("argv")
-    w.begin_array()
-    for a in argv { w.str(a) }
-    w.end_array()
-    if !cwd.is_empty() { w.field_str("cwd", cwd) }
-    w.end_object()
-    w.end_object()
-    w.view_of().to_vec()
-}
-
 /// A command as a name: one line, and no longer than the server takes.
 fn name_of(command: str) -> str {
     let out = ""

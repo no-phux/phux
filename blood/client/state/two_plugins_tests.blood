@@ -1,0 +1,21 @@
+namespace bphux.state
+
+fn view_at(id: str, place: PluginPlace) -> PluginPane { PluginPane { id: id.clone(), title: "View", place, command: ["sh", "x"] } }
+
+test "a plugin's pane opens where the plugin says, with what it is told" {
+    let c = met()?
+    open_first(mut c)?
+    c.state_dir = "/s"
+    c.client.plugins.push(Plugin { id: "a", name: "A", root: "/p", panes: [view_at("tab", .Tab), view_at("side", .Split), view_at("box", .Overlay)] })
+    let _ = gone_out(mut c)
+    for (pane, want) in [("tab", "{\"tab_open\""), ("side", "\"side\":\"right\""), ("box", "\"popup\":{\"client\":\"4\"}")] {
+        c.act(.OpenPluginPane { plugin: "a", pane: pane.clone() })
+        let out = gone_out(mut c)
+        let n = out.find_index({ f => f.0 == bphux.two.APPLY }) ?? 99
+        assert text_of(out[n].1, 5).contains(want)
+        let options = text_of(out[n].1, 6)
+        assert options.contains("\"argv\":[\"sh\",\"x\"],\"cwd\":\"/p\"") && options.contains("[\"PHUX_PLUGIN_STATE\",\"/s/plugin-state/id-61\"]")
+    }
+    c.act(.OpenPluginPane { plugin: "a", pane: "none" })
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.APPLY })
+}

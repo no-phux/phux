@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
-import { sizes } from "./live-two-more.ts";
+import { PLUGIN, plugins, sizes } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -66,7 +66,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(two.client)} attach ${socket} --name ${WORK}'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} --name ${WORK}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
@@ -325,10 +325,17 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       join(desk.dir, "CONFIG/phux/config.toml"),
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
         'L = "lock-size"\nU = "unlock-size"\n' +
+        'T = { action = "plugin-pane", plugin = "live.two", pane = "tab" }\n' +
+        'Y = { action = "plugin-pane", plugin = "live.two", pane = "zoomed" }\n' +
+        'W = { action = "plugin-pane", plugin = "live.two", pane = "overlay" }\n' +
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
         `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n` +
-        'Q = { action = "kill-session", name = "side" }\n',
+        'Q = { action = "kill-session", name = "side" }\n' +
+        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n',
     );
+    const plugin = join(desk.dir, "CONFIG/phux/plugin");
+    mkdirSync(plugin);
+    writeFileSync(join(plugin, "phux-plugin.toml"), PLUGIN);
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
     keys("tty", "Enter");
@@ -394,6 +401,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await pictures();
     await tells();
     await boxes();
+    await plugins({ keys, step }, text, divided);
     await switches();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));

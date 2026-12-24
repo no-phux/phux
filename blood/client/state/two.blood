@@ -303,6 +303,7 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
         .LockSize { locked } => c.lock_size_two(locked),
+        .OpenPluginPane { plugin, pane } => c.open_plugin_pane_two(plugin, pane),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client for a 2.0 server yet"),
         _ => { if !c.change_two(a) { c.say(.Warning, "that is not in this client for a 2.0 server yet") } },
     }
