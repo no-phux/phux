@@ -109,7 +109,7 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
         .MovePane { pane, beside, side } => {
             let .Some(block) = c.spot_two(pane) else { return true }
             let .Some(to) = c.spot_two(beside) else { return true }
-            c.ask_two(bphux.two.place_beside(block, to, match side { .Left => bphux.two.LEFT, .Right => bphux.two.RIGHT, .Up => bphux.two.ABOVE, .Down => bphux.two.BELOW }))
+            c.ask_two(bphux.two.place_beside(block, to, two_side(side)))
             let _ = c.focus_two(pane)
         },
         .HidePane { pane } => {
@@ -117,10 +117,26 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
             if c.spot_two(pane) is .Some(k) { c.ask_two(bphux.two.hide(k, s)) }
         },
         .EvenOut => c.even_two(),
+        // The session that takes it asks for all of the move.
+        .SendPane { .. } => {},
+        .TakePane { key, beside, side, .. } => {
+            let .Some(block) = key_two(key) else { return true }
+            let .Some(s) = c.session_two() else { return true }
+            let to: Option<bphux.two.Key> = if beside is .Some(b) { c.spot_two(b) } else { .None }
+            c.ask_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) })
+        },
         _ => return c.change_tabs(a),
     }
     true
 }
+
+/// Says so when a program is asked for that this client cannot start on a 2.0 server.
+fn Core.only_shell_two(mut c: Core, argv: [str]) -> bool {
+    if !argv.is_empty() { c.say(.Failure, "Only your shell can be started on this server from here") }
+    argv.is_empty()
+}
+
+fn two_side(side: Direction) -> str { match side { .Left => bphux.two.LEFT, .Right => bphux.two.RIGHT, .Up => bphux.two.ABOVE, .Down => bphux.two.BELOW } }
 
 /// Every divider of the tab, from the outermost in.
 fn Core.even_two(mut c: Core) {
@@ -151,6 +167,15 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             c.expect_tabs(1)
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.two.Shell {} }
             c.open_two(bphux.two.open_tab(s, c.next_two(), shell))
+        },
+        .NewPaneIn { cwd, argv } => {
+            if !c.only_shell_two(argv) { return true }
+            c.expect_tabs(1)
+            c.open_two(bphux.two.open_tab(s, c.next_two(), bphux.two.Shell { cwd: cwd.clone() }))
+        },
+        .NewPaneBeside { pane, side, cwd, argv } => {
+            if !c.only_shell_two(argv) { return true }
+            if c.spot_two(pane) is .Some(spot) { c.open_two(bphux.two.open_beside(spot, two_side(side), bphux.two.Shell { cwd: cwd.clone() })) }
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }

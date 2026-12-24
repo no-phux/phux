@@ -44,5 +44,5 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
 
 /// The name that a 2.0 session is asked for by. One is made when there is none.
 pub fn named(t: bphux.Target) -> str {
-    match t { .Name { name } => name.clone(), .Create { name } => name.clone(), .Last | .Id { .. } => "main" }
+    match t { .Name { name } => name.clone(), .Create { name, .. } => name.clone(), .Last | .Id { .. } => "main" }
 }

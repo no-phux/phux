@@ -43,6 +43,15 @@ pub enum Ask {
     Say { line: LineId, text: str },
     /// The header of a pane is dragged. `splits` marks where the pane would land, and moves it there.
     Carry { on: PaneRef, drag: ui.DragEvent },
+    /// Opens a pane in a session of a computer, which is made when there is none of that name, and goes
+    /// there. Without `argv` it runs the shell.
+    Make { computer: str, session: str, cwd: str, argv: Vec<str> },
+    /// Puts a pane on that side of another, whatever session or computer each is on.
+    Move { on: PaneRef, beside: PaneRef, side: bphux.state.Direction },
+    /// Ends a pane. With `undo` it can be brought back for a while, where the server can do that.
+    Shut { on: PaneRef, undo: bool },
+    /// Takes a pane off the screen. It goes on running.
+    Hide { on: PaneRef },
     /// A divider was dragged: the part of its `area` that is before it.
     Divide { of: Edge, ratio: f32 },
     /// The sessions of that computer, first on top, as the person dragged them.

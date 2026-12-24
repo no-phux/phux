@@ -298,6 +298,7 @@ fn marks_of(title: str, words: [str]) -> Vec<(u64, u64)> {
 fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     match c.needs {
         .Nothing => true,
+        .Undo => !f.undo.is_empty(),
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Split => f.panes_shown() > 1,
         .Selection => {

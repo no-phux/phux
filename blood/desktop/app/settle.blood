@@ -9,6 +9,7 @@ pub fn App.settle(mut a: App) -> bool {
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     a.reach_hosts()
     a.find_kept()
+    a.bear()
     a.look_everywhere()
     let changed = false
     for w in 0..a.windows.len() {
@@ -23,9 +24,11 @@ pub fn App.settle(mut a: App) -> bool {
     let found = a.found()
     let computers = a.computers()
     let waiting = a.waiting()
+    let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
         w.facts.look = a.look
         w.facts.waiting = waiting.clone()
+        w.facts.undo = undo.clone()
         w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.selection = selection_in(a.panes, w.facts.frames)
@@ -88,8 +91,31 @@ fn App.arrive(mut a: App, w: u64) {
             if ready { a.windows[w].frames[i] = a.windows[w].frames[i].with(next) }
         }
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
-        if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i) } else { i += 1 }
+        if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
+        if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
+        i += 1
     }
+}
+
+/// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
+/// empty session with nothing beside it stays, and offers a new pane. One that is gone gives way to another.
+fn App.leave_ended(mut a: App, w: u64) {
+    if a.go_back(w) { return }
+    let n = a.showing(w) ?? { return }
+    let computer = a.lines[n].computer.clone()
+    let ended = a.lines[n].core.client.session.name.clone()
+    let line = a.lines[n].id
+    if session_with_panes(a.windows[w].facts.computers, computer, ended) is .Some(name) {
+        a.visit(w, computer, name, .Some(desk.base.Place { line, session: name.clone(), tab: .Some(0) }), .Here)
+    } else if a.lines[n].server.left {
+        let at = a.windows[w].facts.at
+        a.windows[w].frames[at].coming = .Some(a.dial(computer, .Last))
+    }
+}
+
+fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -> Option<str> {
+    for c in all { if c.name == computer { for s in c.sessions { if s.name != but && !s.tabs.is_empty() { return .Some(s.name.clone()) } } } }
+    .None
 }
 
 /// Lays one window out. True when a pane has to be drawn again.
@@ -162,6 +188,8 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.name = bphux.screen.pane_name(p)
             tile.agent = p.agent.clone()
             tile.state = p.agent_state.clone()
+            tile.runs = p.runs()
+            tile.folder = p.cwd.clone()
             let modes = p.replica.screen.modes()
             tile.mouse = !(modes.mouse_tracking is .None)
             tile.whole = modes.bracketed_paste
