@@ -346,6 +346,31 @@ async fn replies_to_a_buffered_burst_share_one_write() {
     assert_eq!(burst_batches(true).await, [3]);
 }
 
+/// A held writer still empties the mailbox. A pane's output finds it full
+/// otherwise, takes the client for a slow one and sends it a new screen.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_held_writer_never_lets_the_mailbox_fill() {
+    crate::runtime::test_support::local(async {
+        let recorder = Recorder::default();
+        let (tx, rx) = mpsc::channel(4);
+        let (_close_tx, close_rx) = tokio::sync::watch::channel(false);
+        let (_cork, cork_rx) = tokio::sync::watch::channel(true);
+        let task =
+            tokio::task::spawn_local(corked_writer(recorder.clone(), rx, close_rx, Some(cork_rx)));
+        // The clock stands still until nothing else can run.
+        let began = tokio::time::Instant::now();
+        for nonce in 0..100 {
+            assert!(tx.try_send(pong(nonce)).is_ok(), "no room for {nonce}");
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(began.elapsed(), std::time::Duration::ZERO);
+        drop(tx);
+        assert!(task.await.is_ok());
+        assert_eq!(recorder.batches().iter().sum::<usize>(), 100);
+    })
+    .await;
+}
+
 /// A cork whose reader blocks mid-burst holds a reply only briefly.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_stuck_cork_delays_a_reply_only_briefly() {
