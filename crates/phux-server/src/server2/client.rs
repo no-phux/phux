@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
+use phux_core::actor::PrincipalKind;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EventSent, ToClient};
 use tokio::sync::{Notify, mpsc};
@@ -25,6 +26,8 @@ pub(super) struct Client {
     pub(super) name: String,
     pub(super) platform: Option<String>,
     pub(super) sees: Viewer<'static>,
+    /// Whether a person is at it, which decides who takes a lease from whom.
+    pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.
     pub(super) chunk: usize,
     pub(super) wants: wire::Subscription,

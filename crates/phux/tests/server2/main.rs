@@ -20,6 +20,7 @@ mod copy;
 mod desk;
 mod history;
 mod input;
+mod lease;
 mod life;
 mod open;
 mod person;

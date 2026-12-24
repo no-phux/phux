@@ -4,7 +4,7 @@ use std::io;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use phux_core::block::Caller;
+use phux_core::actor::PrincipalKind;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello};
 use phux_protocol::v2::server::{Detached, HelloOk};
@@ -15,6 +15,7 @@ use tokio::net::{UnixListener, UnixStream};
 
 use super::client::{Client, Out, Written};
 use super::host::{Host, owner};
+use super::same;
 use crate::edge2::Viewer;
 
 /// Most bytes of a picture in one message.
@@ -195,10 +196,6 @@ impl super::host::Server {
         let id = self.last_client;
         let chunk = hello.max_chunk_bytes.unwrap_or(CHUNK_BYTES);
         let chunk = chunk.clamp(LEAST_CHUNK, CHUNK_BYTES);
-        let you = |caller: &Caller| {
-            let you = serde_json::to_value(caller.attribution()).ok()?;
-            serde_json::from_value(you).ok()
-        };
         out.say(HelloOk {
             major: wire::VERSION.major,
             minor: wire::VERSION.minor,
@@ -210,7 +207,7 @@ impl super::host::Server {
             typed_resumed: None,
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
-            you: you(&owner()),
+            you: same::attribution(&owner()).map(Box::new),
             features: None,
             program: concat!("phux2-server ", env!("CARGO_PKG_VERSION")).to_owned(),
         });
@@ -220,6 +217,7 @@ impl super::host::Server {
             platform: hello.platform.clone(),
             // Everyone here is the owner, until there are others.
             sees: Viewer::owner(),
+            kind: PrincipalKind::Human,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             streams: 0,
@@ -241,6 +239,7 @@ impl super::host::Server {
 
     /// A client is gone, and so is all it had open.
     fn leave(&mut self, id: u32) {
+        self.end_leases_of(id);
         self.clients.remove(&id);
         for view in self.views.of_client(id) {
             self.end_view(view, wire::EndWhy::Asked, None);
