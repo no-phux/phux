@@ -182,7 +182,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "last-tab" => .Some(.LastTab),
         "select-tab" => {
             let n = a.int_arg("index") ?? { return .Some(unsupported("select-tab without an index")) }
-            if n < 0 || n.to_u64() >= c.tabs.len() { return .None }
+            if n < 0 { return .None }
             if n.to_u64() == c.active && a.bool_arg("toggle") == .Some(true) { return .Some(.LastTab) }
             .Some(.SelectTab { index: n.to_u64() })
         },

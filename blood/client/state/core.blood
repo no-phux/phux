@@ -166,6 +166,7 @@ pub struct Core {
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     ahead: Option<Ahead> = .None,
+    coming: Option<Coming> = .None,
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }

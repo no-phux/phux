@@ -39,7 +39,7 @@ fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What was ty
 
 /// After the session changed: hands over what was typed ahead, or drops it when its pane never came.
 fn Core.land_two(mut c: Core) {
-    if c.ahead is .None { return }
+    if c.ahead is .None || c.waits_for_tab() && !c.is_opening() { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let how = l.landing()
     c.two = .Some(move l)
@@ -148,16 +148,18 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
     match a {
         .NewTab => {
+            c.expect_tabs(1)
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.two.Shell {} }
             c.open_two(bphux.two.open_tab(s, .None, shell))
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }
+            c.expect_tabs(1)
             c.open_two(bphux.two.open_tab(s, .None, bphux.two.Shell { cwd: cwd.clone() }))
         },
         .ShowHidden => {
             let hidden = c.hidden_two()
-            if hidden.is_empty() { c.say(.Info, "no hidden panes") }
+            if hidden.is_empty() { c.say(.Info, "no hidden panes") } else { c.expect_tabs(hidden.len()) }
             for k in hidden { c.ask_two(bphux.two.place_in_tab(k, s)) }
         },
         .CloseTab { index } => {
