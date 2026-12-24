@@ -1,0 +1,53 @@
+/// Looking back in a pane of a 2.0 server: what is older comes when someone gets to the top of what is
+/// here, and what they read stays where it is.
+namespace bphux.state
+
+/// Asks for the older lines of every pane whose reader is at the top of what is here.
+fn Core.settle_older(mut c: Core) {
+    for i in 0..c.client.panes.len() {
+        let p: view Pane = c.client.panes[i]
+        if !p.replica.left_out || p.replica.asked_older || !c.wants_older(p) { continue }
+        let .Some(k) = c.block_of(p.id) else { continue }
+        let .Some(l) = std.mem.take(mut c.two) else { return }
+        // No more than a pane keeps.
+        let asked = l.older(mut c.out, k, bphux.HISTORY_ROWS)
+        c.two = .Some(move l)
+        c.client.panes[i].replica.asked_older = asked
+    }
+}
+
+fn Core.wants_older(c: Core, p: Pane) -> bool {
+    if p.replica.screen.modes.screen is .Alternate { return false }
+    let above = p.replica.screen.scrollback_len()
+    if above > 0 && p.replica.screen.viewport_offset() >= above { return true }
+    // A search looks through all of it.
+    if c.client.copy is .Some(k) { return k.pane == p.id && (k.cursor.row == 0 || k.typing || !k.search.is_empty()) }
+    false
+}
+
+/// What someone reads or selects in a pane that is about to be drawn anew.
+struct LookingBack { place: bphux.Rows, had: u64 }
+
+fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
+    let p: view Pane = c.client.panes[i]
+    let copies = if c.client.copy is .Some(k) { k.pane == p.id } else { false }
+    if !copies && p.replica.screen.viewport_offset() == 0 { return .None }
+    .Some(LookingBack { place: p.replica.place(), had: p.replica.screen.scrollback_len() })
+}
+
+/// Goes on where they were in the new picture. When that is not there any more, it is as if they had
+/// not looked back.
+fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
+    c.client.panes[i].scroll = 0
+    let .Some(r) = was else { return }
+    let down = c.client.panes[i].replica.go_where(r.place, r.had)
+    c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
+    if down is .Some(n) { if n >= 0 { if n > 0 { c.moved_down(i, n.to_u64()) }; return } }
+    let .Some(k) = std.mem.take(mut c.client.copy) else { return }
+    if k.pane == c.client.panes[i].id {
+        // The selection's text is elsewhere or gone.
+        k.anchor = .None
+        k.cursor.row = std.num.min(k.cursor.row, c.client.panes[i].replica.screen.total_rows() - 1)
+    }
+    c.client.copy = .Some(move k)
+}

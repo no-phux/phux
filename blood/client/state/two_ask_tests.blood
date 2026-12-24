@@ -83,3 +83,17 @@ test "a split waits for its pane, which gets the keyboard and what was typed for
     for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { if (bphux.field(f.1, 7) ?? b"").starts_with(b"\x00") { typed += 1 } } }
     assert typed == 2
 }
+
+test "the keys go round the blocks of one spot" {
+    let c = met()?
+    let stack = "{\"leaf\":{\"blocks\":[\"${B.text()}\",\"${NEW.text()}\"],\"front\":0}}"
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(5, stack, ",${block_json(NEW, 3)}")))]))?
+    c.act(.FocusDirection { to: .Right })
+    assert c.client.tabs[0].focus == PaneId.local(2)
+    c.act(.NextSplitTab)
+    assert c.client.tabs[0].focus == PaneId.local(3)
+    let slots = c.client.tabs[0].root.slots()
+    assert slots.len() == 2 && slots[1].pane() == PaneId.local(3)
+    c.act(.PreviousSplitTab)
+    assert c.client.tabs[0].focus == PaneId.local(2)
+}

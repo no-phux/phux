@@ -55,6 +55,7 @@ const VERSION_REFUSED: u64 = 1
 fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     let .Some(i) = c.pane_of(block) else { return }
     c.client.panes[i].printed_ns = c.now_ns
+    let was: Option<LookingBack> = if kind == bphux.two.CUT_READY { c.reading(i) } else { .None }
     if !c.client.panes[i].replica.view_frame(kind, body) {
         let .Some(l) = std.mem.take(mut c.two) else { return }
         l.look_again(mut c.out, block)
@@ -62,7 +63,7 @@ fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
         return
     }
     if kind == bphux.two.CUT_READY {
-        c.client.panes[i].scroll = 0
+        c.read_on(i, was)
         c.loose = true
         if !c.client.panes[i].stopped.is_empty() { let text = c.client.panes[i].stopped.clone(); c.client.panes[i].replica.add_note(text) }
     }
@@ -222,6 +223,7 @@ fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
 
 /// After any change: which program has the focus, and what the person sees.
 fn Core.settle_two(mut c: Core) {
+    c.settle_older()
     c.pack_history()
     c.fit_popup()
     let focus: Option<PaneId> = if c.client.focused { c.focused() } else { .None }

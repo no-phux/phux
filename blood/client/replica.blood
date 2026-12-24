@@ -51,6 +51,11 @@ pub struct Replica {
     /// The server's state or a page of its history could not be read. The screen is as it was before.
     pub unreadable: bool = false,
     pub older: Option<Older> = .None,
+    /// Of a 2.0 view: what its picture says of older lines, whether they are not here, and whether they
+    /// were asked for.
+    priv cut: Vec<u8> = [],
+    pub left_out: bool = false,
+    pub asked_older: bool = false,
     pub closed: bool,
     pub stale_frames: u64,
 }
@@ -102,7 +107,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
         if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
         // Publish only a complete screen.
         let sent = std.mem.take(mut r.sent)
-        if r.native { r.restore(sent, field(body, 4)) } else { r.replay(unpadded(sent, r.size.1)) }
+        if r.native { r.restore(sent, field(body, 4)) } else { let _ = r.replay(unpadded(sent, r.size.1)) }
         if r.unreadable { r.phase = .Waiting; return }
         r.published()
     } else if kind == RESOURCE_OUTPUT {
@@ -146,16 +151,18 @@ fn Replica.drop_replies(mut r: Replica) {
     r.screen.drain_events(mut dropped)
 }
 
-/// Shows the screen that `sent` draws.
-fn Replica.replay(mut r: Replica, sent: [u8]) {
+/// Shows the screen that `sent` draws. True when older rows were kept from before.
+fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     let next = blank(r.size.0, r.size.1)
     next.feed(sent)
     if next.modes.screen is .Primary {
         let whole = keep_history(mut r.screen, next, sent)
+        let kept = whole is .Some(_)
         r.screen = if move whole is .Some(t) { move t } else { move next }
-    } else {
-        cover(mut r.screen, next.rows(), next.cols(), sent)
+        return kept
     }
+    cover(mut r.screen, next.rows(), next.cols(), sent)
+    true
 }
 
 /// Shows the terminal whose state `sent` is, or marks it unreadable. `cursor` is where its older rows

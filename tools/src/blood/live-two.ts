@@ -1,14 +1,23 @@
 // Drives the Blood client against a throwaway server of protocol 2.0. Its splits are made by the
 // Rust client of 2.0, and what both draw of a pane is compared.
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
+import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
 const RUST = "rust";
+const WORK = "work";
 
 /** The three programs of 2.0 that this is about. */
 export interface Two {
@@ -55,7 +64,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(two.client)} attach ${socket} --name work'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(two.client)} attach ${socket} --name ${WORK}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
@@ -104,11 +113,111 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("y");
     await step("and leaves the other one", () => !text().includes("extra") && divided());
   };
+  /** What only the keys of a config do, and what is older than a picture has. */
+  const further = async (): Promise<void> => {
+    keys("seq 1 8000", "Enter");
+    await step("many lines", () => right().some((line) => line.trim() === "8000"));
+    keys("C-a", "V");
+    await step(
+      "a hidden pane leaves both clients",
+      () => !divided() && !text(RUST).includes("8000"),
+    );
+    keys("C-a", "E");
+    await step("it comes back in a tab of its own", () => /│ 0 .*1 /.test(text()));
+    keys("C-a", "1");
+    await step("with what it showed", () => text().includes("8000"));
+    keys("C-a", "M");
+    await step("where to move it is asked", () => /pane 1/i.test(text()));
+    keys("Enter");
+    await step(
+      "and it is beside the other one again",
+      () => divided() && right().join("\n").includes("8000"),
+    );
+
+    keys("C-a", "d");
+    await step("detached with exit 0", () => left(0));
+    start();
+    await step("attached to look back", () => divided() && text().includes("8000"));
+    keys("C-a", "l");
+    keys("C-a", "[");
+    keys("g");
+    await step("lines that its picture left out come", () =>
+      right().some((line) => line.trim() === "3"),
+    );
+    keys("q");
+    await step("and the newest are back", () => right().some((line) => line.trim() === "8000"));
+  };
+
+  /** What is copied goes to the terminal that the client runs in, so this one is read directly. */
+  const copies = async (): Promise<void> => {
+    const wrote: Uint8Array[] = [];
+    const sent = (): string => Buffer.concat(wrote).toString();
+    const child = Bun.spawn([resolve(two.client), "attach", socket, "--name", WORK], {
+      env: { ...desk.env, TERM: "xterm-256color" },
+      terminal: { cols: 80, rows: 24, data: (_, bytes) => void wrote.push(bytes.slice()) },
+    });
+    try {
+      await until("a second client", () => sent().includes("+ session") && sent().includes("left"));
+      for (const key of ["\x01[", "k", "0", "v", "$", "y"]) child.terminal?.write(key);
+      const copy = Buffer.from("left").toString("base64");
+      await step("a selected line is copied", () => sent().includes(`\x1b]52;c;${copy}\x07`));
+    } finally {
+      child.kill("SIGTERM");
+      await child.exited;
+    }
+  };
+
+  /** What no client here can ask for yet, asked for by a third one. */
+  const asked = async (): Promise<void> => {
+    const { peer, number } = await Peer.greet(socket);
+    try {
+      const layout = { leaf: { blocks: [shell], front: 0 } };
+      const name = {
+        name: WORK,
+        lifetime: "persistent",
+        attrs: {},
+        tabs: [{ locked: false, layout }],
+      };
+      const { session } = await peer.apply({ session_ensure: name }, true);
+      if (session === undefined) throw new Failure("the server named no session");
+      const blocks = (await peer.view(session)).blocks.map((row) => row.block);
+      const [first, second] = blocks.sort((a, b) => a.alias - b.alias);
+      if (first === undefined || second === undefined) throw new Failure("two blocks were there");
+      await peer.apply({ place: { block: second.key, at: { stack: { with: first.key } } } });
+      await step("two blocks in one spot are one pane", () => !divided());
+      const many = (): boolean => /^.*│\s*8000\s*$/m.test(text());
+      await step("the one with the keyboard is in front", many);
+      keys("C-a", "}");
+      await step("the keys show the other one", () => !many() && text().includes("left"));
+      keys("C-a", "{");
+      await step("and the first again", many);
+      await peer.apply({
+        place: { block: second.key, at: { beside: { block: first.key, side: "right" } } },
+      });
+      await step("unstacked, both are drawn", () => divided());
+
+      const why = { popup: { client: String(number - 1) } };
+      await peer.apply({ open: { block: shell, at: { detached: { session, why } } } }, true);
+      await step("a popup opens over them", () => /[╭┌].*[╮┐]/.test(text()));
+      keys("echo po''pped", "Enter");
+      await step("it has the keyboard", () => text().includes("popped"));
+      await step("it is not on the other client", () => !text(RUST).includes("popped"));
+      keys("C-a", "x");
+      await step("and is closed", () => !text().includes("popped") && divided());
+    } finally {
+      peer.close();
+    }
+  };
   try {
     // The server takes the shell from the account. Whichever it is asks nothing and says "$ ".
     for (const file of [".zshrc", ".bashrc"]) {
       writeFileSync(join(desk.dir, "home", file), "PS1='$ '\n");
     }
+    // What has no key of its own by default.
+    appendFileSync(
+      join(desk.dir, "CONFIG/phux/config.toml"),
+      '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n',
+    );
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
     keys("tty", "Enter");
@@ -157,6 +266,10 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "z");
     await step("and gives it back", () => divided());
     await changes();
+    await further();
+    // It takes the client that came last for ours.
+    await asked();
+    await copies();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
     keys("stty -a", "Enter");
