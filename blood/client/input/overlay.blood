@@ -54,7 +54,7 @@ fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay
                     .RenameSession => .RenameSession { name },
                     .RenamePane => .RenamePane { name },
                     .NewWorktree => new_worktree(c, focus_of(c), name),
-                    .Popup => .Popup { command: text.clone(), cwd: "" },
+                    .Popup => .Popup { command: text.clone(), cwd: "", host: "" },
                     .NewSession | .FindInPanes | .Plugin | .Reply => .NewSession { name },
                 })
                 return

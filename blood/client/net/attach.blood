@@ -25,6 +25,9 @@ pub struct Far {
     pub transport: str = "uds",
     /// What the launcher has to say to the person.
     pub notice: str = "",
+    /// The file in which the launcher looks for another machine's session to go to, once this client
+    /// has ended. Empty when there is no launcher.
+    pub handoff: str = "",
 }
 
 /// Why the loop over one connection stopped.
@@ -291,6 +294,11 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         send(server, mut core, mut ui.typing)
         if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
+        if std.mem.take(mut core.leave_for) is .Some(to) {
+            if ui.hand_off(to.0, to.1) { return .Over { why: "" } }
+            core.say(.Warning, "cannot go to ${to.0}: ${if ui.far.handoff.is_empty() { "only `phux attach` can" } else { "its name could not be passed on" }}")
+            continue
+        }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
         if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }

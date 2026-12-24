@@ -291,6 +291,7 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         .TypedReply { text } => c.typed_reply(text),
         .Answer { pane, id, text: .None } => c.put_away_question(pane, id),
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
         // The two that are asked for by themselves need no word about it.
         .ListFolder { .. } | .FindPaths { .. } => {},

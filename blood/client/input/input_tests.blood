@@ -61,10 +61,19 @@ test "a key mode shows its name and leaves on escape" {
     assert r.core.client.mode == ""
 }
 
+test "another machine is a host to switch to, and this one is not" {
+    for (away, here) in [("", true), ("mini", false)] {
+        let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\", host = \"local\", name = \"work\" }")
+        r.core.client.away = away.clone()
+        r.send("\x1b[15~")
+        assert r.did.any({ a => if here { if a is .SwitchSession { name } { name == "work" } else { false } } else { if a is .SwitchHost { host, name } { host == "local" && name == "work" } else { false } } })
+    }
+}
+
 test "an action this client lacks is named" {
     let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\" }")
     r.send("\x1b[15~")
-    assert r.did.any({ a => if a is .Unsupported { name } { name == "switch-host" } else { false } })
+    assert r.did.any({ a => if a is .Unsupported { name } { name == "switch-host without a host" } else { false } })
     assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("switch-host")
 }
 

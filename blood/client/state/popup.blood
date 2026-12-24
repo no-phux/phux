@@ -16,24 +16,24 @@ pub fn popup_box(area: Rect) -> (Rect, Rect) {
 
 fn Core.is_popup(c: Core, id: PaneId) -> bool { if c.client.popup is .Some(p) { p.pane == id } else { false } }
 
-/// Runs `command` in a new box, in `cwd` or where the focused pane is.
-fn Core.open_popup(mut c: Core, command: str, cwd: str) {
-    let dir = cwd.clone()
-    if dir.is_empty() { if c.client.focus() is .Some(id) {
-        // The box opens on this server's machine, and a command must not run on another than it seems to.
-        if !id.host.is_empty() { c.say(.Warning, "a popup cannot open over a pane of ${id.host}"); return }
-        if c.client.pane(id) is .Some(p) { dir = p.cwd.clone() }
-    } }
-    c.open_box(bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true)
+/// Runs `command` in a new box, on `host` and in `cwd` or where the focused pane is.
+fn Core.open_popup(mut c: Core, command: str, cwd: str, host: str) {
+    let there = ""
+    let dir = ""
+    if c.client.focus() is .Some(id) { there = id.host.clone(); if c.client.pane(id) is .Some(p) { dir = p.cwd.clone() } }
+    if !host.is_empty() && host != there { there = host.clone(); dir = "" }
+    if !cwd.is_empty() { dir = cwd.clone() }
+    c.open_box(bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true, there)
 }
 
-fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool) {
+fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool, host: str) {
     c.close_popup()
     // What ended before this box was asked for is not its own.
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
     let inner = popup_box(c.area).1
-    let n = c.ask(.Popup { title: title.clone(), hold })
-    bphux.spawn_command(mut c.out, n, what, inner.w.to_u16(), inner.h.to_u16())
+    let n = c.ask(.Popup { title: title.clone(), hold, host: host.clone() })
+    let kept = bphux.Launch { argv: what.argv.clone(), cwd: what.cwd.clone(), env: what.env.clone(), stays: true }
+    bphux.spawn_on(mut c.out, n, kept, inner.w.to_u16(), inner.h.to_u16(), host)
 }
 
 /// The server's answer to that: a terminal, or why there is none.
@@ -50,17 +50,17 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         c.spawned_far(host, berth.clone(), .None, said)
         return
     }
-    let .Popup { title, hold } = w.why else { return }
+    let .Popup { title, hold, host } = w.why else { return }
     if r.len() == 0 || r[0] != 0 {
         // Only a spawn that failed says more than its kind.
         let why = "the server refused"
         if r.len() > 2 && r[0] == 1 && r[1] == 1 { from = 2; why = bphux.read_text(r, mut from)? }
         c.talk_opened(n, .None, why)
-        c.say(.Warning, "could not open ${title}: ${why}")
+        c.say(.Warning, "could not open ${title}${if host.is_empty() { "" } else { " on ${one_line(host)}" }}: ${why}")
         return
     }
     let id = bphux.read_pane(r, mut from)?
-    if c.client.popup is .Some(_) || !id.host.is_empty() {
+    if c.client.popup is .Some(_) || id.host != host {
         let k = c.ask(.Gone)
         bphux.kill_pane(mut c.out, k, id)
         return
@@ -72,8 +72,9 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         c.talk_opened(n, .Some(id.clone()), "")
         return
     } }
-    if c.pane_at(id) is .None { c.adopt(id) }
     c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
+    // Another machine may still not show it.
+    if !host.is_empty() { c.berth_pane(id, Berth { name: title.clone(), spawned: true }) } else if c.pane_at(id) is .None { c.adopt(id) }
     c.talk_opened(n, .Some(id.clone()), "")
     if early is .Some(e) { c.popup_ended(e.status, e.signal) }
 }

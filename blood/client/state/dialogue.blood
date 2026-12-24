@@ -293,7 +293,7 @@ fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
     launch.env.push(("PHUX_PLUGIN_INVOCATION", c.talking.place.clone()))
     let was = c.request
     match place {
-        .Overlay => c.open_box(launch, entry.title, false),
+        .Overlay => c.open_box(launch, entry.title, false, ""),
         .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
         .Split | .Zoomed => { c.select(tab); c.split(from, .Horizontal, launch, place is .Zoomed) },
     }

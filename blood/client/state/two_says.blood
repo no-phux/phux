@@ -39,7 +39,8 @@ fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
 }
 
 /// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
-fn Core.open_box_two(mut c: Core, command: str, cwd: str) {
+fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
+    if !host.is_empty() { c.say(.Warning, "a 2.0 server opens no popup on another machine yet"); return }
     let .Some(s) = c.session_two() else { return }
     let us = match c.two { .Some(l) => l.own.us ?? 0, .None => return }
     let dir = cwd.clone()

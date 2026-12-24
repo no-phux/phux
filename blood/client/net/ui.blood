@@ -215,6 +215,12 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
     }
 }
 
+/// Leaves word for the launcher, which attaches there once this client has ended.
+fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
+    if ui.far.handoff.is_empty() { return false }
+    try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
 /// `rgb:ffff/8080/0000`, with one to four digits a part.
 fn rgb_of(value: [u8]) -> Option<bphux.screen.Rgb> {
     let t = std.text.from_utf8_lossy(value)

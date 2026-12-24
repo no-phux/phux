@@ -226,7 +226,8 @@ pub enum Place {
 }
 
 /// What a new terminal runs: the person's shell when `argv` is empty.
-pub struct Launch { pub argv: Vec<str> = [], pub cwd: str = "", pub env: Vec<(str, str)> = [] }
+/// `stays`: the server keeps the terminal for a while after the program ends.
+pub struct Launch { pub argv: Vec<str> = [], pub cwd: str = "", pub env: Vec<(str, str)> = [], pub stays: bool = false }
 
 pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], session: [u8], what: Launch, cols: u16, rows: u16, place: Place) {
     let c = org_change(DO_RESOURCE_CREATE, operation)
@@ -260,12 +261,8 @@ pub fn create_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], sess
     command(mut out, request, c)
 }
 
-/// Runs `what` in a terminal that no session's layout takes in, answered by RESOURCE_SPAWNED. The
-/// server keeps the terminal for a while after the program ends.
-pub fn spawn_command(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16) { spawn_on(mut out, request, what, cols, rows, "") }
-
-/// A pane on the satellite `host`, where an empty command is the person's shell. It goes when its
-/// program ends, as a pane here does.
+/// Runs `what` in a terminal that no session's layout takes in, answered by RESOURCE_SPAWNED. An
+/// empty command is the person's shell, and an empty `host` the server's own machine.
 pub fn spawn_on(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16, rows: u16, host: str) {
     let words = std.bytes.Bytes.new()
     words.push_u32_be(what.argv.len().to_u32())
@@ -287,7 +284,7 @@ pub fn spawn_on(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16,
     }
     if !host.is_empty() { put_field(mut b, 7, std.bytes.of_str(host)) }
     if cols > 0 && rows > 0 { put_field(mut b, 10, size) }
-    if host.is_empty() { put_field(mut b, 16, be(0, 4)) }
+    if what.stays { put_field(mut b, 16, be(0, 4)) }
     put_frame(mut out, SPAWN_RESOURCE, b)
 }
 

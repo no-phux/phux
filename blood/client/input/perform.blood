@@ -124,10 +124,9 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
         "popup" => {
-            if a.args.any({ e => e.key == "host" }) { return .Some(unsupported("popup on another machine")) }
             let command = a.str_arg("command") ?? ""
             if command.trim().is_empty() { return .Some(prompt(.Popup, "")) }
-            .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "" })
+            .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "", host: a.str_arg("host") ?? "" })
         },
         "plugin-action" => {
             let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-action without a plugin")) }
@@ -206,6 +205,11 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
             let name = a.str_arg("name") ?? { return .Some(unsupported("switch-session without a name")) }
             if a.str_arg("host") is .Some(host) { return .Some(far_session(c, host, name)) }
             .Some(.SwitchSession { name })
+        },
+        "switch-host" => {
+            let .Some(host) = a.str_arg("host") else { return .Some(unsupported("switch-host without a host")) }
+            let .Some(name) = a.str_arg("name") else { return .Some(unsupported("switch-host without a name")) }
+            .Some(if host == (if c.away.is_empty() { "local" } else { c.away }) { .SwitchSession { name } } else { .SwitchHost { host, name } })
         },
         "last-session" => if last is .Some(name) { .Some(.SwitchSession { name: name.clone() }) } else { .None },
         "next-session" => if session_along(c, true) is .Some(name) { .Some(.SwitchSession { name }) } else { .None },
