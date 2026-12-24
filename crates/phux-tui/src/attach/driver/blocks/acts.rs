@@ -35,8 +35,24 @@ pub(super) enum Does {
     Copy,
     /// Choose from everything that can be done.
     Commands,
+    /// Show another session.
+    Go(Go),
     /// It has a meaning in 1.x, and none here yet.
     NotYet(String),
+}
+
+/// Which session to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Go {
+    /// The one so many further by name, round the end.
+    Further(isize),
+    /// The one that was on screen before.
+    Last,
+    /// The one the person chooses from a list.
+    Choose,
+    Named(String),
+    /// A new one of this name, or first ask for a name.
+    New(Option<String>),
 }
 
 /// What ends.
@@ -44,6 +60,7 @@ pub(super) enum Does {
 pub(super) enum What {
     Pane,
     Tab,
+    Session,
 }
 
 /// What has a name.
@@ -125,6 +142,15 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "kill-pane" => Does::Close(What::Pane),
         "close-tab" => Does::Close(What::Tab),
         "rename-tab" => Does::Rename(Called::Tab, name_arg(action)),
+        "session-picker" => Does::Go(Go::Choose),
+        "next-session" => Does::Go(Go::Further(1)),
+        "previous-session" => Does::Go(Go::Further(-1)),
+        "last-session" => Does::Go(Go::Last),
+        "switch-session" if !elsewhere => Does::Go(Go::Named(name_arg(action)?)),
+        "new-session" if !elsewhere && !action.args.contains_key("cwd") => {
+            Does::Go(Go::New(name_arg(action)))
+        }
+        "kill-session" if action.args.is_empty() => Does::Close(What::Session),
         "rename-session" => Does::Rename(Called::Session, name_arg(action)),
         "next-pane" => Does::Look(To::Block(1)),
         "previous-pane" => Does::Look(To::Block(-1)),

@@ -28,5 +28,6 @@ mod pictures;
 mod place;
 mod says;
 mod server;
+mod sessions;
 mod signals;
 mod watch;
