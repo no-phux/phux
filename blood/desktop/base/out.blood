@@ -43,6 +43,8 @@ pub enum Ask {
     Open { over: Over },
     Close,
     Copy { text: str },
+    /// Reads the clipboard. `heard` gets it as `Loaded`.
+    Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`.

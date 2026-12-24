@@ -98,3 +98,44 @@ test "whoever types is done with what they selected" {
     assert out.asks[0] is .Touch { touch: .Deselect, .. }
     assert out.asks[1] is .Input { .. }
 }
+
+fn pasted(whole: bool, text: str) -> desk.base.Out {
+    let s = State {}
+    let t = tile_of()
+    t.whole = whole
+    let out = desk.base.Out {}
+    paste(mut s, facts(t), on(), text, mut out)
+    out
+}
+
+test "a paste asks only when the program would run it" {
+    assert pasted(false, "ls\nls\n").asks[0] is .Open { .. }
+    assert !(pasted(true, "ls\nls\n").asks[0] is .Open { .. })
+    // One line waits for Return, as if it was typed.
+    assert !(pasted(false, "ls\n").asks[0] is .Open { .. })
+    // The mark that ends a paste would let the rest of it act as keys.
+    assert pasted(true, "a\x1b[201~b").asks[0] is .Open { .. }
+    assert pasted(false, "\n").asks.is_empty()
+}
+
+fn followed(target: ui.terminal.LinkTarget) -> Link {
+    let s = State {}
+    let t = tile_of()
+    t.cwd = "/work"
+    let out = desk.base.Out {}
+    follow(mut s, facts(t), on(), target, mut out)
+    (move s.link) ?? Link { on: on(), shown: "", opens: false }
+}
+
+test "only links of the web open, and a file is shown with its folder" {
+    assert followed(.Url("https://example.com/a")).opens
+    assert !followed(.Url("javascript:alert(1)")).opens
+    assert !followed(.Url("file:///etc/passwd")).opens
+    let l = followed(.File { path: "src/a.rs", line: .Some(3), col: .None })
+    assert l.shown == "/work/src/a.rs" && l.line == .Some(3)
+}
+
+test "what shows nothing is written out" {
+    assert visible("a\x1bb") == "a^[b"
+    assert visible("a\u{202e}b") == "a?b"
+}

@@ -18,6 +18,8 @@ pub struct App {
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     seek: Vec<(u32, str)> = [],
     pub quit: bool = false,
+    /// The window where something was opened though the person did nothing just then.
+    pub opened: Option<u32> = .None,
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -27,6 +29,7 @@ pub enum Effect {
     /// Connect to a session of a computer, as line `n`.
     Dial { n: u32, computer: str, target: bphux.Target },
     Copy { text: str },
+    Paste { to: Asker },
     Link { url: str },
     Exec { to: Asker, args: Vec<str>, cwd: str },
     Load { to: Asker, path: str },
@@ -43,6 +46,8 @@ pub enum Event {
     /// A server said something, or a time came.
     Wake,
     Heard { to: Asker, news: desk.base.News },
+    /// Gives the keyboard to what was opened there, now that it is drawn.
+    Focus { win: u32 },
     Quit,
 }
 
@@ -56,7 +61,16 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     match move e {
         .Wake => {},
         .Quit => { a.quit = true },
-        .Heard { to, news } => a.heard(to, move news),
+        .Heard { to, news } => {
+            let top = a.over_of(to.win)
+            a.heard(to, move news)
+            // What came may have opened something. It can have the keyboard once it is drawn.
+            let now = a.over_of(to.win)
+            if now is .Some(_) && now != top { a.opened = .Some(to.win) }
+        },
+        .Focus { win } => {
+            if a.over_of(win) is .Some(_) { cmds.focus(over_keys()) }
+        },
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
             let top = a.windows[w].top()
@@ -70,8 +84,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     if a.quit { cmds.quit() }
 }
 
-/// What `main` has for an area.
-pub fn App.hear(mut a: App, e: Event) { if e is .Heard { to, news } { a.heard(to, news.clone()) } }
+fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
 fn App.heard(mut a: App, to: Asker, move news: desk.base.News) {
     let w = a.window(to.win) ?? { return }
@@ -124,6 +137,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
             .Close => { let _ = try a.windows[w].facts.over.pop() },
             .Copy { text } => a.effects.push(.Copy { text }),
+            .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),

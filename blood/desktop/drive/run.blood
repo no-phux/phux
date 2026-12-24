@@ -55,10 +55,15 @@ pub fn Script.next(mut s: Script, seen: str, now: u64) -> Do {
 
 /// The middle of the first node of the tree whose line has `name` in it.
 fn place(tree: str, name: str) -> Option<(i32, i32)> {
+    if placed(tree, name, true) is .Some(p) { .Some(p) } else { placed(tree, name, false) }
+}
+
+fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
     for line in tree.split("\n") {
         let end: Option<u64> = try line.find(" @ ")
         let .Some(end) = end else { continue }
-        if !line[..end].contains(name) { continue }
+        let called = line[..end].trim()
+        if exact && called != name && !called.starts_with("${name}, ") || !called.contains(name) { continue }
         let at = line[end + 3..].clone()
         let n = numbers(at.replace(",", " ").replace("x", " "))
         if n.len() == 4 { return .Some((n[0] + n[2] / 2, n[1] + n[3] / 2)) }
