@@ -42,7 +42,7 @@ check() { # NAME TEXT...
   for text in "$@"; do said "$text" || { echo "FAIL  $name: no '$text'"; failed=1; return; }; done
   echo "ok    $name"
 }
-act() { echo "-- $*" >>"$log"; "$out/mac" "$1" "$pid" "${@:2}" 2>&1 | tail -20; }
+act() { echo "-- $*" >>"$log"; "$out/mac" "$1" "$pid" "${@:2}" 2>&1 | tee -a "$log" | tail -40; }
 
 # A link starts the app: it must hear of it although no window was there yet.
 open --stdout "$log" --stderr "$log" -a "$app" "phux://at-launch/1"
@@ -71,17 +71,37 @@ act drag "some text"
 check "text dropped" "dropped text some text"
 act service "New phux Tab at Folder" "$out/a folder"
 check "a Services entry" "tab-at-folder"
+act tree
+check "a button in groups that carry nothing" "found AXButton 'Press me' alone=false"
+check "groups without a name that carry something" "found AXStaticText 'in a chosen group' alone=true in AXGroup" \
+  "found AXStaticText 'takes input' alone=true in AXGroup"
 act press "Press me"
 check "a button pressed by a screen reader" "pressed 1"
-# The system asks the person first, which nobody answers here: only that it is asked.
-act key n plain
-check "a notice is handed to the system" "asked ok=true"
-screencapture -x "$out/notice.png"
 act key o plain
 sleep 2
-screencapture -x "$out/dialog.png"
 act key escape plain
 check "a file dialog, closed" "AppEvent.Chosen { request: pick, items: [] }"
+touch /tmp/aaa-probe.txt # the first in the folder
+act key o plain
+sleep 2
+act key right plain
+sleep 1
+screencapture -x "$out/dialog.png"
+act key return plain
+check "a file picked in it" "/tmp/aaa-probe.txt"
+# The system asks the person first.
+act key n plain
+check "a notice is handed to the system" "asked ok=true"
+sleep 3
+screencapture -x "$out/notice-asks.png"
+act notices
+act notice Allow
+sleep 3
+screencapture -x "$out/notice.png"
+act notices
+check "a notice is shown" "Approve <it>?"
+act notice Approve
+check "a button of it, pressed" "button: yes"
 screencapture -x "$out/screen.png"
 kill "$pid"
 echo "--- the probe said"
