@@ -44,7 +44,8 @@ export const commands: Record<string, Command> = {
     },
   },
   "install-blood": {
-    summary: "Build the pinned Blood compiler under DIRECTORY; prints only its directory.",
+    summary:
+      "Take the pinned Blood compiler from our CI, or build it, under DIRECTORY; prints only its directory.",
     usage: "DIRECTORY",
     run(args) {
       const [directory, ...rest] = args;

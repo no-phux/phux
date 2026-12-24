@@ -2,6 +2,7 @@
 // gate stand in `blood/lint-known.json` as counts, which only go down.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { objectsOf } from "../dev/blood-stores.ts";
 import { output, sh } from "../dev/shell.ts";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
@@ -185,7 +186,7 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
   const paths = files.map((file) =>
     relative(place.cwd, join(place.root, relative(place.from, file))),
   );
-  if (limit !== undefined && !existsSync(join(place.cwd, ".blood/store-main")))
+  if (limit !== undefined && objectsOf(place.cwd).length === 0)
     throw new Late("nothing is built here yet");
   const nice = limit === undefined ? ["nice", "-n", "10"] : [];
   const ran = sh([...nice, compilerPath(), "lint", "--json", ...paths], {
