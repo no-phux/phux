@@ -1,6 +1,8 @@
-/// The one settings file, `config.toml`, the same one phux reads. A change writes only the line that
-/// changed and keeps the comments. A change from outside shows in every window. A line that does not
-/// parse is shown with its number and does not stop the app.
+/// Settings live in two files in one folder. `config.toml` is the file phux reads, and only keys it
+/// already has are written there: theme, notifications, scrollback, and the `[rune]` keys that mean
+/// the same thing. Everything else is `desktop.toml`. A file that was not read, or that could not be
+/// read, is never written. A write reads the file again, changes that text, and writes; a text that
+/// does not parse is left as it was.
 namespace desk.settings
 
 const SIZE_LEAST: i64 = 8
@@ -10,15 +12,25 @@ const SCROLL_USUAL: i64 = 50000
 
 pub struct State {
     path: str = "",
-    text: str = "",
+    desk_path: str = "",
+    /// `waiting`, `missing`, `held` or `broken`. A write is allowed only for `missing` and `held`.
+    config_how: str = "waiting",
+    config_text: str = "",
+    config_why: str = "",
+    own_how: str = "waiting",
+    own_text: str = "",
+    own_why: str = "",
     /// The text last applied, so a save of our own is not taken for a change from outside.
-    seen: str = "",
+    seen_config: str = "",
+    seen_own: str = "",
     fault: str = "",
     at: u64 = 0,
     /// The theme the picker is on. Moving it does not change the window.
     pick: u64 = 0,
     themes: Vec<Theme> = [],
     watching: bool = false,
+    /// Keys found in a `[desktop]` table, kept until `desktop.toml` can take them.
+    moved: Vec<desk.base.Edit> = [],
 }
 
 pub struct Theme {
@@ -49,7 +61,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     ]
 }
 
-/// Starts reading the file. Called once when a window opens, and safe to call again.
+/// Starts reading the files. Called once when a window opens, and safe to call again.
 pub fn begin(mut s: State, mut out: desk.base.Out) {
     if s.watching { return }
     s.watching = true
@@ -69,12 +81,11 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
     }
-    let now = read_of(s.text).size
+    let now = read_now(s).size
     let next = if act.name == "bigger-text" { now + 1 } else if act.name == "smaller-text" { now - 1 } else { SIZE_USUAL }
     let held = std.num.max(std.num.min(next, SIZE_MOST), SIZE_LEAST)
     if held == now { return }
-    write_key(mut s, "desktop.text-size", "${held}", false, mut out)
-    out.asks.push(.Restyle { kind: f.look.kind, size: held.to_f32() })
+    write_config(mut s, [set_value("rune.font-size", "${held}")], mut out)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -85,11 +96,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Step { by } => {
             let n = if o.what == "themes" { s.themes.len() } else { sheet().len() }
             if n == 0 { return }
-            let i = s.at
-            s.at = if o.what == "themes" { s.pick } else { s.at }
             let next = step_of(if o.what == "themes" { s.pick } else { s.at }, n, by)
             if o.what == "themes" { s.pick = next } else { s.at = next }
-            let _ = i
         },
         .Pick { row } => { if o.what == "themes" { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
@@ -98,23 +106,23 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 
 fn step_of(from: u64, n: u64, by: i64) -> u64 {
     if n == 0 { return 0 }
-    let i = from
-    if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
+    if by < 0 { (from + n - 1) % n } else { (from + 1) % n }
 }
 
 fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
     if o.what == "themes" { keep_theme(mut s, f, mut out); return }
     let rows = sheet()
     if s.at >= rows.len() { return }
+    let read = read_now(s)
     match rows[s.at] {
-        "theme" => { s.pick = picked_theme(s, read_of(s.text)); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
+        "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
         "font" => cycle_font(mut s, mut out),
         "size" => command(mut s, f, desk.base.named("bigger-text"), .None, mut out),
         "cursor" => cycle_cursor(mut s, mut out),
         "scrollback" => cycle_scroll(mut s, mut out),
-        "copy" => toggle(mut s, "desktop.copy-on-select", !read_of(s.text).copy, mut out),
-        "notes" => write_key(mut s, "notifications.mode", if read_of(s.text).notes { "off" } else { "system" }, true, mut out),
-        "start" => write_key(mut s, "desktop.start", if read_of(s.text).start == "home" { "last" } else { "home" }, true, mut out),
+        "copy" => write_config(mut s, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
+        "notes" => write_config(mut s, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
+        "start" => write_desk(mut s, [set_string("start", if read.start == "home" { "last" } else { "home" })], mut out),
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
         _ => {},
     }
@@ -123,16 +131,18 @@ fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.
 fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.themes.is_empty() || s.pick >= s.themes.len() { return }
     let t = s.themes[s.pick].clone()
-    if t.kind == "system" {
-        s.text = drop_key(drop_key(s.text, "theme.name"), "theme.file")
-    } else if t.kind == "file" {
-        s.text = drop_key(set_string(s.text, "theme.file", t.id), "theme.name")
+    let edits: Vec<desk.base.Edit> = []
+    if t.kind == "file" {
+        edits.push(set_string("theme.file", t.id))
+        edits.push(drop_key("theme.name"))
     } else if t.kind == "name" {
-        s.text = drop_key(set_string(s.text, "theme.name", t.id), "theme.file")
+        edits.push(set_string("theme.name", t.id))
+        edits.push(drop_key("theme.file"))
     } else {
-        s.text = drop_key(drop_key(s.text, "theme.name"), "theme.file")
+        edits.push(drop_key("theme.name"))
+        edits.push(drop_key("theme.file"))
     }
-    save(mut s, mut out)
+    write_config(mut s, edits, mut out)
     let kind: ui.terminal.ThemeKind = if t.dark { .Dark } else { .Light }
     out.asks.push(.Restyle { kind, size: f.look.size })
     if t.kind == "name" || t.kind == "file" {
@@ -143,43 +153,51 @@ fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 
 fn cycle_font(mut s: State, mut out: desk.base.Out) {
     let faces = ["", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono"]
-    let now = read_of(s.text).font
+    let now = read_now(s).font
     let i: u64 = 0
     for k in 0..faces.len() { if faces[k] == now { i = k } }
-    write_key(mut s, "desktop.font", faces[(i + 1) % faces.len()], true, mut out)
+    write_config(mut s, [set_string("rune.font-family", faces[(i + 1) % faces.len()])], mut out)
 }
 
 fn cycle_cursor(mut s: State, mut out: desk.base.Out) {
-    let now = read_of(s.text).cursor
+    let now = read_now(s).cursor
     let next = if now == "block" { "bar" } else if now == "bar" { "underline" } else { "block" }
-    write_key(mut s, "desktop.cursor", next, true, mut out)
+    write_config(mut s, [set_string("rune.cursor-style", next)], mut out)
     out.asks.push(.Cursor { shape: next.clone() })
 }
 
 fn cycle_scroll(mut s: State, mut out: desk.base.Out) {
-    let now = read_of(s.text).scrollback
+    let now = read_now(s).scrollback
     let next: i64 = if now < 10000 { 10000 } else if now < 50000 { 50000 } else if now < 100000 { 100000 } else { 2000 }
-    write_key(mut s, "defaults.history-limit", "${next}", false, mut out)
+    write_config(mut s, [set_value("defaults.history-limit", "${next}")], mut out)
 }
 
-fn toggle(mut s: State, key: str, on: bool, mut out: desk.base.Out) {
-    write_key(mut s, key, if on { "true" } else { "false" }, false, mut out)
-    if key == "desktop.copy-on-select" { out.asks.push(.CopySelect { on }) }
+fn write_config(mut s: State, edits: [desk.base.Edit], mut out: desk.base.Out) {
+    let all = edits.to_vec()
+    all.push(drop_key("desktop"))
+    ask_save(mut s, "file", all, mut out)
 }
 
-fn write_key(mut s: State, key: str, value: str, as_string: bool, mut out: desk.base.Out) {
-    let next = if as_string { set_string(s.text, key, value) } else { set_value(s.text, key, value) }
-    if next == s.text && !s.text.is_empty() {
-        s.fault = "Could not write ${key}. The file was left as it was."
+fn write_desk(mut s: State, edits: [desk.base.Edit], mut out: desk.base.Out) {
+    ask_save(mut s, "desk", edits.to_vec(), mut out)
+}
+
+fn ask_save(mut s: State, what: str, edits: Vec<desk.base.Edit>, mut out: desk.base.Out) {
+    let config = what == "file"
+    let path = if config { s.path.clone() } else { s.desk_path.clone() }
+    let why = if config { blocked(s.config_how.clone(), s.config_why.clone()) } else { blocked(s.own_how.clone(), s.own_why.clone()) }
+    if path.is_empty() || !why.is_empty() {
+        s.fault = if path.is_empty() { "The settings file is not loaded yet. Wait a moment and try again." } else { why.clone() }
         return
     }
-    s.text = next
-    save(mut s, mut out)
+    out.asks.push(.Save { area: "settings", what: what.clone(), path, edits: edits.clone() })
 }
 
-fn save(mut s: State, mut out: desk.base.Out) {
-    s.seen = s.text.clone()
-    if !s.path.is_empty() { out.asks.push(.Save { path: s.path.clone(), text: s.text.clone() }) }
+/// Why this file must not be written, or empty when a write is safe.
+fn blocked(how: str, why: str) -> str {
+    if how == "waiting" { "The settings file is not loaded yet. Wait a moment and try again." }
+    else if how == "broken" { why.clone() }
+    else { "" }
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
@@ -191,37 +209,112 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                     s.fault = "Could not find the settings file. ${err} Run `phux config path` and try again."
                     return
                 }
-                s.path = path
+                s.path = path.clone()
+                s.desk_path = beside(path, "desktop.toml")
                 out.asks.push(.Load { area: "settings", what: "file", path: s.path.clone() })
+                out.asks.push(.Load { area: "settings", what: "desk", path: s.desk_path.clone() })
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
         },
-        .Loaded { what, text } => {
-            if what == "file" { got_file(mut s, f, text ?? "", mut out) }
+        .Loaded { what, text, fault } => {
+            if what == "file" || what == "desk" { got_file(mut s, f, what, text, fault, mut out) }
             else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "") }
         },
+        .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
+        .Shut { .. } => {},
         .Due { what } => {
             if what == "again" {
                 if !s.path.is_empty() { out.asks.push(.Load { area: "settings", what: "file", path: s.path.clone() }) }
+                if !s.desk_path.is_empty() { out.asks.push(.Load { area: "settings", what: "desk", path: s.desk_path.clone() }) }
                 out.asks.push(.After { area: "settings", what: "again", ms: 1000 })
             }
         },
-        .Shut { .. } => {},
     }
 }
 
-fn got_file(mut s: State, f: desk.base.Facts, text: str, mut out: desk.base.Out) {
-    if text == s.seen && !s.seen.is_empty() { return }
+fn got_file(mut s: State, f: desk.base.Facts, what: str, text: Option<str>, fault: str, mut out: desk.base.Out) {
+    let config = what == "file"
+    let seen = if config { s.seen_config.clone() } else { s.seen_own.clone() }
+    let how = if config { s.config_how.clone() } else { s.own_how.clone() }
+    if text is .Some(body) && body == seen && !seen.is_empty() && how == "held" { return }
+    if text is .None {
+        if fault.is_empty() {
+            if config { s.config_how = "missing"; s.config_text = ""; s.config_why = "" }
+            else { s.own_how = "missing"; s.own_text = ""; s.own_why = "" }
+            flush_moved(mut s, mut out)
+            return
+        }
+        let path = if config { s.path.clone() } else { s.desk_path.clone() }
+        let why = "Could not read ${path}. ${fault} The file was left as it was."
+        if config { s.config_how = "broken"; s.config_why = why.clone() }
+        else { s.own_how = "broken"; s.own_why = why.clone() }
+        s.fault = why.clone()
+        tell(f, why, mut out)
+        return
+    }
+    let body = text ?? ""
+    if config {
+        s.config_how = "held"
+        s.config_text = body.clone()
+        s.config_why = ""
+        s.seen_config = body.clone()
+        mend_desktop(mut s, body, mut out)
+    } else {
+        s.own_how = "held"
+        s.own_text = body.clone()
+        s.own_why = ""
+        s.seen_own = body.clone()
+        flush_moved(mut s, mut out)
+    }
+    show(mut s, f, mut out)
+}
+
+fn got_save(mut s: State, f: desk.base.Facts, what: str, text: str, fault: str, mut out: desk.base.Out) {
+    if !fault.is_empty() {
+        s.fault = fault.clone()
+        tell(f, fault, mut out)
+        return
+    }
+    if what == "file" {
+        s.config_how = "held"
+        s.config_text = text.clone()
+        s.config_why = ""
+        s.seen_config = text.clone()
+    } else if what == "desk" {
+        s.own_how = "held"
+        s.own_text = text.clone()
+        s.own_why = ""
+        s.seen_own = text.clone()
+    }
+    s.fault = ""
+    show(mut s, f, mut out)
+}
+
+/// A `[desktop]` table makes every installed phux reject the file. Take it out, and keep its keys.
+fn mend_desktop(mut s: State, text: str, mut out: desk.base.Out) {
+    if !has_desktop(text) { return }
+    let keys = carried(text)
+    if !keys.is_empty() { s.moved = keys }
+    write_config(mut s, [], mut out)
+    flush_moved(mut s, mut out)
+}
+
+fn flush_moved(mut s: State, mut out: desk.base.Out) {
+    if s.moved.is_empty() { return }
+    if s.own_how != "missing" && s.own_how != "held" { return }
+    let edits = s.moved.clone()
+    s.moved = []
+    write_desk(mut s, edits, mut out)
+}
+
+fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let had = s.fault.clone()
-    s.text = text.clone()
-    s.seen = text.clone()
-    let read = read_of(text)
-    read.keys = keys_of(f, text)
-    s.fault = read.fault.clone()
+    let read = read_now(s)
+    read.keys = keys_of(f, s.own_text.clone())
+    if read.fault != had && !read.fault.is_empty() { s.fault = read.fault.clone(); tell(f, s.fault, mut out) }
     let theme_file = read.theme_file.clone()
     apply(f, read, mut out)
     if !theme_file.is_empty() { out.asks.push(.Load { area: "settings", what: "theme:${theme_file}", path: theme_file.clone() }) }
-    if s.fault != had { tell(f, s.fault, mut out) }
     if s.themes.len() < 3 { s.themes = house() }
 }
 
@@ -232,8 +325,7 @@ fn keys_of(f: desk.base.Facts, text: str) -> Vec<(desk.base.Chord, str)> {
         if desk.base.parse_chord(spell, f.mac) is .Some(k) { out.push((k, c.name.clone())) }
     }
     let doc = try { toml.parse(text)? } catch { toml.Error { .. } => { return out } }
-    let desktop = doc.get_table("desktop") ?? { return out }
-    let table = desktop.get_table("keys") ?? { return out }
+    let table = doc.get_table("keys") ?? { return out }
     let .Table { entries } = table else { return out }
     for e in entries {
         let spell = match e.value { .Str(s) => s.clone(), _ => "" }
@@ -314,9 +406,9 @@ fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
 }
 
 /// Whether a new window should be a shell at home, rather than what was open last.
-pub fn wants_home(text: str) -> bool { read_of(text).start == "home" }
+pub fn wants_home(text: str) -> bool { read_of("", text).start == "home" }
 
-/// What the file says. A bad line is in `fault` and that one setting stays at its usual value.
+/// What the files say. A bad line is in `fault` and that one setting stays at its usual value.
 pub struct Read {
     pub font: str = "",
     pub size: i64 = SIZE_USUAL,
@@ -333,38 +425,47 @@ pub struct Read {
     pub fault: str = "",
 }
 
-pub fn read_of(text: str) -> Read {
+pub fn read_of(config: str, desk: str) -> Read {
     let r = Read {}
-    if text.trim().is_empty() { return r }
-    let doc = try { toml.parse(text)? } catch {
-        toml.Error { line, msg, .. } => {
-            r.fault = "Line ${line}: ${msg}. Fix that line in the file. The app keeps going."
-            return r
-        },
+    if !config.trim().is_empty() {
+        let doc = try { toml.parse(config)? } catch {
+            toml.Error { line, msg, .. } => {
+                r.fault = "Line ${line}: ${msg}. Fix that line in the file. The app keeps going."
+                return r
+            },
+        }
+        let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
+        let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
+        let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
+        let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
+        r.font = rune.get_str("font-family") ?? ""
+        if rune.get("font-size") is .Some(_) {
+            if rune.get_int("font-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
+            else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
+        }
+        let cursor = rune.get_str("cursor-style") ?? "block"
+        if cursor == "block" || cursor == "bar" || cursor == "underline" || cursor == "program" { r.cursor = if cursor == "program" { "block" } else { cursor.clone() } }
+        else { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." }
+        if defaults.get("history-limit") is .Some(_) {
+            if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
+            else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
+        }
+        r.copy = rune.get_bool("copy-on-select") ?? false
+        let mode = notes.get_str("mode") ?? "system"
+        r.notes = mode != "off"
+        r.theme_name = theme.get_str("name") ?? ""
+        r.theme_file = theme.get_str("file") ?? ""
     }
-    let desktop = doc.get_table("desktop") ?? toml.Value.Table { entries: [] }
-    let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
-    let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
-    let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
-    r.font = desktop.get_str("font") ?? ""
-    if desktop.get("text-size") is .Some(_) {
-        if desktop.get_int("text-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
-        else { r.fault = "Line ${line_of(text, "text-size")}: text size must be a number from 8 to 32. The usual size is in use." }
+    if !desk.trim().is_empty() {
+        let doc = try { toml.parse(desk)? } catch {
+            toml.Error { line, msg, .. } => {
+                r.fault = "Line ${line} of desktop.toml: ${msg}. Fix that line. The app keeps going."
+                return r
+            },
+        }
+        let start = doc.get_str("start") ?? "last"
+        r.start = if start == "home" { "home" } else { "last" }
     }
-    let cursor = desktop.get_str("cursor") ?? "block"
-    if cursor == "block" || cursor == "bar" || cursor == "underline" { r.cursor = cursor.clone() }
-    else { r.fault = "Line ${line_of(text, "cursor")}: cursor must be block, bar or underline. Block is in use." }
-    if defaults.get("history-limit") is .Some(_) {
-        if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
-        else { r.fault = "Line ${line_of(text, "history-limit")}: scrollback must be a number. 50000 is in use." }
-    }
-    r.copy = desktop.get_bool("copy-on-select") ?? false
-    let mode = notes.get_str("mode") ?? "system"
-    r.notes = mode != "off"
-    let start = desktop.get_str("start") ?? "last"
-    r.start = if start == "home" { "home" } else { "last" }
-    r.theme_name = theme.get_str("name") ?? ""
-    r.theme_file = theme.get_str("file") ?? ""
     r
 }
 
@@ -377,16 +478,58 @@ fn line_of(text: str, key: str) -> u64 {
     1
 }
 
-fn set_string(text: str, key: str, value: str) -> str {
+/// Applies `edits` to `text`, keeping comments. The edge calls this on the text it just read.
+pub fn patch(text: str, edits: [desk.base.Edit]) -> str {
+    let out = text.clone()
+    for e in edits {
+        if e.drop { out = drop_path(out, e.key) }
+        else if e.as_string { out = set_path(out, e.key, e.value) }
+        else { out = set_bare(out, e.key, e.value) }
+    }
+    out
+}
+
+fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone(), as_string: true } }
+
+fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone() } }
+
+fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), drop: true } }
+
+fn set_path(text: str, key: str, value: str) -> str {
     try { toml.set_string_with(text, key, value, .V1_1)? } catch { _ => text.clone() }
 }
 
-fn set_value(text: str, key: str, value: str) -> str {
+fn set_bare(text: str, key: str, value: str) -> str {
     try { toml.set_value(text, key, value)? } catch { _ => text.clone() }
 }
 
-fn drop_key(text: str, key: str) -> str {
+fn drop_path(text: str, key: str) -> str {
     try { toml.delete_path_with(text, key, true, .V1_1)? } catch { _ => text.clone() }
+}
+
+fn has_desktop(text: str) -> bool {
+    let doc = try { toml.parse(text)? } catch { _ => return false }
+    doc.get_table("desktop") is .Some(_)
+}
+
+/// What a `[desktop]` table held that still means something: its keys, and where a window starts.
+fn carried(text: str) -> Vec<desk.base.Edit> {
+    let out: Vec<desk.base.Edit> = []
+    let doc = try { toml.parse(text)? } catch { _ => return out }
+    let desktop = doc.get_table("desktop") ?? { return out }
+    if desktop.get_str("start") is .Some(start) { out.push(set_string("start", start)) }
+    let table = desktop.get_table("keys") ?? { return out }
+    let .Table { entries } = table else { return out }
+    for e in entries {
+        let spell = match e.value { .Str(s) => s.clone(), _ => "" }
+        out.push(set_string("keys.${e.key}", spell))
+    }
+    out
+}
+
+fn beside(path: str, name: str) -> str {
+    let cut = path.rfind("/") ?? 0
+    if cut == 0 { name.clone() } else { "${path[..cut]}/${name}" }
 }
 
 fn house() -> Vec<Theme> {
@@ -446,4 +589,8 @@ pub fn at_of(s: State) -> u64 { s.at }
 
 pub fn fault_of(s: State) -> str { s.fault.clone() }
 
-pub fn text_of(s: State) -> str { s.text.clone() }
+pub fn text_of(s: State) -> str { s.config_text.clone() }
+
+pub fn desk_of(s: State) -> str { s.own_text.clone() }
+
+fn read_now(s: State) -> Read { read_of(text_of(s), desk_of(s)) }
