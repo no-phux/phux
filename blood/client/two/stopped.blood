@@ -1,0 +1,28 @@
+/// A block that does not run: what a person reads on it, and what Enter does there.
+namespace bphux.two
+
+pub struct Stopped { pub text: str, pub then: Option<Request> = .None }
+
+/// `.None` for one that runs, or that nothing is known of.
+pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
+    let r = v.row(block)?
+    let b: view Block = r.block
+    let .Some(run) = b.run else {
+        return .Some(Stopped { text: "This was not started yet. Press Enter to start it.", then: .Some(run_again(block, b.revision)) })
+    }
+    if run.state == "starting" || run.state == "running" || run.state == "stopping" { return .None }
+    if run.state == "lost" {
+        return .Some(Stopped { text: "The server lost hold of this. It may still be running. Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
+    }
+    let what = if run.how == "not_started" { "This could not be started." }
+        else if run.how == "unobserved" && run.server != v.server { "This ended when the server was restarted." }
+        else if run.signal is .Some(n) { "This was ended by signal ${n}." }
+        else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
+    if !b.can_run_again { return .Some(Stopped { text: what }) }
+    .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)) })
+}
+
+/// Starts a block again as it was. `seen` is its revision as the person saw it.
+fn run_again(block: Key, seen: u64) -> Request { Request { op: "{\"run_again\":{\"block\":\"${block.text()}\",\"expected\":${seen}}}" } }
+
+fn kill_run(block: Key, run: u64) -> Request { Request { op: "{\"stop_run\":{\"block\":\"${block.text()}\",\"run\":${run},\"force\":true}}" } }

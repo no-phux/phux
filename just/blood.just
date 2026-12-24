@@ -40,3 +40,15 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     cargo nextest run --locked -p phux --features phux/blood-tui \
       --test terminal_e2e --test automation_e2e --test lifecycle_e2e --no-run
     bun tools/main.ts blood-tui-compare --phux target/debug/phux --blood target/blood/bphux "$@"
+
+# Drives the Blood client against the unfinished 2.0 server, next to that server's own client.
+[group('test')]
+[doc('Check the Blood terminal client on a server of protocol 2.0.')]
+blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The programs of 2.0 come last: `line2` builds phux's crates again.
+    cargo build --locked -p phux --features phux/blood-tui --bin phux
+    cargo build --locked -p phux --features phux/line2 --bin phux2-server --bin phux2-attach
+    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
+      target/debug/phux2-server target/debug/phux2-attach

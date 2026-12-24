@@ -1,0 +1,332 @@
+/// One session as its server has it: a read, and every change since. A client changes nothing in it
+/// by itself; it asks the server, and sees here when it was done.
+namespace bphux.two
+
+pub struct View {
+    pub host: Key,
+    pub server: Key,
+    /// How many stored changes are in, and how many others.
+    pub view: u64,
+    pub live: u64,
+    pub session: Session,
+    /// These three by key. The tabs' order is the session's.
+    pub tabs: Vec<Tab> = [],
+    pub blocks: Vec<Row> = [],
+    pub closes: Vec<Close> = [],
+    pub left: Vec<Left> = [],
+}
+
+/// What an update did.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    Done,
+    /// It was in already.
+    Old,
+    /// It does not follow from what is here. Nothing changed; the session must be read again.
+    ReadAgain,
+    /// The session is gone. What it was stays.
+    Gone,
+}
+
+/// Blocks bound to each other in a longer row than this are no longer followed.
+const MOST_BOUND: u64 = 64
+pub const MOST_LEFT: u64 = 32
+
+fn before(a: Key, b: Key) -> bool { a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo) }
+
+pub fn View.of(move r: Read) -> View {
+    let v = View { host: r.host, server: r.server, view: r.view, live: r.live, session: r.session.clone(), left: r.left.clone() }
+    for t in r.tabs { v.put_tab(t) }
+    for b in r.blocks { v.put_row(b) }
+    for c in r.closes { v.put_close(c) }
+    v
+}
+
+fn View.drop_tab(mut v: View, key: Key) { v.tabs.retain { t => t.key != key } }
+fn View.drop_row(mut v: View, key: Key) { v.blocks.retain { r => r.block.key != key } }
+fn View.drop_close(mut v: View, key: Key) { v.closes.retain { c => c.key != key } }
+
+fn View.put_tab(mut v: View, tab: Tab) {
+    v.drop_tab(tab.key)
+    v.tabs.insert(v.tabs.count({ t => before(t.key, tab.key) }), tab.clone()) ?? {}
+}
+
+fn View.put_row(mut v: View, row: Row) {
+    v.drop_row(row.block.key)
+    v.blocks.insert(v.blocks.count({ r => before(r.block.key, row.block.key) }), row.clone()) ?? {}
+}
+
+fn View.put_close(mut v: View, close: Close) {
+    v.drop_close(close.key)
+    v.closes.insert(v.closes.count({ c => before(c.key, close.key) }), close) ?? {}
+}
+
+pub fn View.tab(v: View, key: Key) -> Option<view Tab> {
+    let i = v.tabs.find_index({ t => t.key == key })?
+    .Some(v.tabs[i])
+}
+
+fn View.row_at(v: View, key: Key) -> Option<u64> { v.blocks.find_index { r => r.block.key == key } }
+
+/// A block and what is true of it. `.None` also for one in a tab that this client may not see; its
+/// spot is there.
+pub fn View.row(v: View, key: Key) -> Option<view Row> {
+    let i = v.row_at(key)?
+    .Some(v.blocks[i])
+}
+
+/// The tab that holds a block, in front of its stack or not.
+pub fn View.tab_of(v: View, key: Key) -> Option<Key> {
+    let i = v.tabs.find_index({ t => t.layout.holds(key) })?
+    .Some(v.tabs[i].key)
+}
+
+/// The pending close that takes a block along: its own, its tab's, its session's, or one of a block
+/// that it is bound to.
+pub fn View.closing(v: View, key: Key) -> Option<Key> {
+    if v.closes.is_empty() { return .None }
+    let at = key
+    for _ in 0..MOST_BOUND {
+        let tab = v.tab_of(at)
+        for c in v.closes {
+            let hit = match c.target { .Block { key: k } => k == at, .Tab { key: k } => tab == .Some(k), .Session { key: k } => k == v.session.key }
+            if hit { return .Some(c.key) }
+        }
+        let .Some(r) = v.row(at) else { return .None }
+        let .Some(next) = r.block.bound_to else { return .None }
+        at = next
+    }
+    .None
+}
+
+/// A tab as it is drawn: without what is closing, whose spot stays in the record for an undo.
+/// `.None` for a tab that is not here, or when all of it is closing.
+pub fn View.drawn(v: View, tab: Key) -> Option<Layout> {
+    let t = v.tab(tab)?
+    v.open_part(t)
+}
+
+fn View.open_part(v: View, t: Tab) -> Option<Layout> {
+    if v.closes.is_empty() { return .Some(t.layout.clone()) }
+    let gone: Vec<Key> = []
+    for b in t.layout.blocks() { if v.closing(b) is .Some(_) { gone.push(b) } }
+    t.layout.without(gone)
+}
+
+fn shown_with(r: Row) -> Option<Key> { if r.block.detached is .Some(.ShownWith { block }) { .Some(block) } else { .None } }
+
+/// The block in a tab whose spot `key` is drawn in, when it has none of its own.
+pub fn View.drawn_in(v: View, key: Key) -> Option<Key> {
+    let on = shown_with(v.row(key)?)?
+    if v.tab_of(on) is .Some(_) { .Some(on) } else { .None }
+}
+
+/// The tab a block can be seen in: the one that holds it, or whose spot it is drawn in.
+pub fn View.tab_with(v: View, key: Key) -> Option<Key> { v.tab_of(v.drawn_in(key) ?? key) }
+
+/// The blocks that can be drawn in `key`'s spot instead of it, such as the conversation of a
+/// terminal. None that is closing.
+pub fn View.guests_of(v: View, key: Key) -> Vec<Key> {
+    let out: Vec<Key> = []
+    for r in v.blocks { if shown_with(r) == .Some(key) && v.closing(r.block.key) is .None { out.push(r.block.key) } }
+    out
+}
+
+/// The client a block floats over, if it is a popup.
+pub fn View.popup_of(v: View, key: Key) -> Option<u64> {
+    let r = v.row(key)?
+    if r.block.detached is .Some(.Popup { client }) { .Some(client) } else { .None }
+}
+
+/// The popups of one client that are not closing, the oldest first.
+pub fn View.popups_of(v: View, client: u64) -> Vec<Key> {
+    let open: Vec<(u64, Key)> = []
+    for r in v.blocks { if v.popup_of(r.block.key) == .Some(client) && v.closing(r.block.key) is .None { open.push((r.block.alias, r.block.key)) } }
+    open.sort_by_key { o => o.0 }
+    open.map { o => o.1 }
+}
+
+/// What an update touched, to see whether all of it came.
+struct Touched { blocks: Vec<Key> = [], order: bool = false }
+
+/// Takes in what one commit changed, all of it or nothing.
+pub fn View.take(mut v: View, u: Update) -> Step {
+    if u.server != v.server { return .ReadAgain }
+    let (had, new) = match u.at { .View { n } => (v.view, n), .Live { n } => (v.live, n) }
+    if new <= had { return .Old }
+    if new - had > 1 { return .ReadAgain }
+    if u.changes.any({ c => c is .SessionGone }) { return .Gone }
+    let next = v.clone()
+    let touched = Touched {}
+    for c in u.changes { if !next.change(c, mut touched) { return .ReadAgain } }
+    if !next.holds_together(touched) { return .ReadAgain }
+    if u.at is .View { .. } { next.view = new } else { next.live = new }
+    v = move next
+    .Done
+}
+
+/// Makes one change. False when it is about something that is not here.
+fn View.change(mut v: View, c: Change, mut touched: Touched) -> bool {
+    match c {
+        .Session { session } => {
+            if session.key != v.session.key { return false }
+            if session.tabs != v.session.tabs { touched.order = true }
+            v.session = session.clone()
+        },
+        .Tab { tab } => {
+            if tab.session != v.session.key { return false }
+            match v.tab(tab.key) { .Some(old) => touched.blocks.append_copy(old.layout.blocks()), .None => { touched.order = true } }
+            touched.blocks.append_copy(tab.layout.blocks())
+            v.put_tab(tab)
+        },
+        .TabGone { tab } => {
+            if v.tab(tab) is .Some(old) { touched.order = true; touched.blocks.append_copy(old.layout.blocks()) }
+            v.drop_tab(tab)
+        },
+        .Block { block } => {
+            touched.blocks.push(block.key)
+            let live = match v.row(block.key) { .Some(r) => r.live.clone(), .None => Live {} }
+            v.put_row(Row { block: block.clone(), live })
+        },
+        .BlockGone { block } => { touched.blocks.push(block); v.drop_row(block) },
+        .Left { left } => {
+            match v.left.find_index({ l => l.block == left.block && l.at == left.at }) { .Some(i) => { v.left[i] = left.clone() }, .None => v.left.push(left.clone()) }
+            if v.left.len() > MOST_LEFT { v.left.drop_front(v.left.len() - MOST_LEFT) }
+        },
+        .Closing { close } => v.put_close(close),
+        .ClosingOver { close } => v.drop_close(close),
+        .SessionGone | .Unknown => return false,
+        _ => return v.now(c),
+    }
+    true
+}
+
+/// A change of what is stored nowhere.
+fn View.now(mut v: View, c: Change) -> bool {
+    let key = match c {
+        .Status { block, .. } => block,
+        .Ask { block, .. } => block,
+        .AskOver { block, .. } => block,
+        .Unseen { block, .. } => block,
+        .Finished { block, .. } => block,
+        .Size { block, .. } => block,
+        .Lease { block, .. } => block,
+        .Down { block, .. } => block,
+        _ => return false,
+    }
+    let .Some(i) = v.row_at(key) else { return false }
+    match c {
+        .Status { status, .. } => { v.blocks[i].live.status = status.clone() },
+        .Ask { ask, .. } => {
+            match v.blocks[i].live.asks.find_index({ a => a.id == ask.id }) { .Some(k) => { v.blocks[i].live.asks[k] = ask.clone() }, .None => v.blocks[i].live.asks.push(ask.clone()) }
+        },
+        .AskOver { ask, .. } => v.blocks[i].live.asks.retain { a => a.id != ask },
+        .Unseen { unseen, .. } => { v.blocks[i].live.unseen = unseen.clone() },
+        .Finished { at, .. } => { v.blocks[i].live.finished = .Some(at) },
+        .Size { size, .. } => { v.blocks[i].live.size = size.clone() },
+        .Lease { lease, .. } => { v.blocks[i].live.lease = lease.clone() },
+        .Down { down, .. } => { v.blocks[i].live.down = down.clone() },
+        _ => {},
+    }
+    true
+}
+
+/// Whether everything an update touched is in one place. If not, part of it was lost on the way.
+fn View.holds_together(v: View, t: Touched) -> bool {
+    if t.order {
+        if v.session.tabs.len() != v.tabs.len() { return false }
+        for i in 0..v.session.tabs.len() {
+            let key = v.session.tabs[i]
+            if v.tab(key) is .None || v.session.tabs.count({ k => k == key }) != 1 { return false }
+        }
+    }
+    for key in t.blocks {
+        // One without a record may be one this client is not shown.
+        let .Some(r) = v.row(key) else { continue }
+        let places = v.tabs.count({ t => t.layout.holds(key) }) + (if r.block.detached is .Some(_) { 1 } else { 0 })
+        if r.block.session != v.session.key || places != 1 { return false }
+    }
+    true
+}
+
+/// A `View` that says when it has to be read again. Subscribe before the first read: what comes while
+/// a read is on its way is kept, and what is shown stays until then.
+pub struct Mirror {
+    pub view: Option<View> = .None,
+    /// Came since a read was asked for.
+    held: Vec<Update> = [],
+    /// Nothing is known to be missing.
+    pub current: bool = false,
+    pub gone: bool = false,
+}
+
+/// What to do after telling a `Mirror` something.
+@derive(Copy, Eq, Show)
+pub enum Heard {
+    Same,
+    /// Settle what this client keeps for itself, and draw.
+    Changed,
+    /// Ask for the session again. What is here may still be drawn.
+    ReadAgain,
+    Gone,
+}
+
+/// The oldest go first. If a read does not have them, the gap they leave asks for another one.
+const MOST_HELD: u64 = 1024
+
+/// The server says that updates were dropped, or the connection is another one.
+pub fn Mirror.missed(mut m: Mirror) -> Heard {
+    if m.gone { return .Gone }
+    m.held.clear()
+    m.current = false
+    .ReadAgain
+}
+
+/// A read was answered with "no such session".
+pub fn Mirror.end(mut m: Mirror) -> Heard {
+    m.held.clear()
+    m.current = false
+    m.gone = true
+    .Gone
+}
+
+pub fn Mirror.read(mut m: Mirror, move r: Read) -> Heard {
+    if m.gone { return .Gone }
+    if m.view is .Some(old) {
+        if old.server == r.server && (r.view < old.view || r.live < old.live) { return if m.current { .Same } else { .ReadAgain } }
+    }
+    let next = View.of(r)
+    m.current = true
+    for u in std.mem.take(mut m.held) {
+        let step = next.take(u)
+        // The next read has it.
+        if step is .ReadAgain { m.current = false; break }
+        if step is .Gone { m.gone = true; break }
+    }
+    m.view = .Some(next)
+    if m.gone { .Gone } else if m.current { .Changed } else { .ReadAgain }
+}
+
+pub fn Mirror.update(mut m: Mirror, move u: Update) -> Heard {
+    if m.gone { return .Gone }
+    let had = std.mem.take(mut m.view)
+    match move had {
+        .Some(old) if m.current => {
+            let v = move old
+            let step = v.take(u)
+            m.view = .Some(v)
+            match step {
+                .Done => .Changed,
+                .Old => .Same,
+                .ReadAgain => { m.current = false; .ReadAgain },
+                .Gone => { m.gone = true; .Gone },
+            }
+        },
+        other => {
+            m.view = other
+            if m.held.len() == MOST_HELD { m.held.drop_front(1) }
+            m.held.push(u)
+            .Same
+        },
+    }
+}

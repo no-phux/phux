@@ -10,7 +10,7 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-120 of 120 probes pass; the Rust UI passes all of them.
+124 of 124 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
@@ -20,24 +20,20 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | Needed | Works | Missing | Of those, unprobed |
 |---|---|---|---|
 | daily | 50 | 0 | 0 |
-| weekly | 74 | 3 | 3 |
-| seldom | 26 | 44 | 44 |
+| weekly | 76 | 1 | 1 |
+| seldom | 27 | 43 | 43 |
 
-**weekly, no probe yet:** `frame:HISTORY_REJECTED`, `frame:HISTORY_TOMBSTONE`, `frame:RESOURCE_MOVED`.
-
-`frame:HISTORY_REJECTED` has none because only a hub sends it, for a linked machine's pane.
-
-`frame:HISTORY_TOMBSTONE` has none because no way was found to make a local server refuse a page of history when asked.
+**weekly, no probe yet:** `frame:RESOURCE_MOVED`.
 
 `frame:RESOURCE_MOVED` has none because it only answers a request that phux's terminal UI never makes.
 
-**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:toggle-project-group`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
+**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
 
-`frame:BELL` has none because only a hub sends it, for a linked machine's pane.
+`frame:BELL` has none because no server sends it; a hub only passes on one from another machine.
 
 ## phux's own end-to-end tests
 
-21 of 21 pass with the Blood client in the Rust UI's place, unchanged.
+22 of 22 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -51,6 +47,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy` | pass |
 | `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | pass |
 | `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
+| `ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back` | pass |
 | `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | pass |
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
@@ -68,8 +65,8 @@ Not applicable:
 - `automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp`: expects the Rust client's own name; this client says bphux.
 - `lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new`: `phux` refuses before it starts a client.
 - `terminal_e2e::ending_signals_e2e::a_later_signal_leaves_in_order`: expects the questions the Rust client asks the terminal before it leaves.
-- `terminal_e2e::ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back`: not measured with this client yet; it can judge, so the next record should move it up.
 - `terminal_e2e::quic_restore_e2e`: attaches over QUIC; the Blood client only speaks to a local socket.
+- `terminal_e2e::ending_signals_e2e`: waits for the questions the Rust client asks the terminal on its way out; `blood-exits` sends this one the same signals.
 - `terminal_e2e::native_e2e`: `phux native`, a client of its own with no chrome.
 - `terminal_e2e::decision`: approval decisions, behind a feature of their own; not an attach.
 - `credentials_e2e`: `phux credentials`, not an attach.

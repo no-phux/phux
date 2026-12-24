@@ -1,0 +1,19 @@
+namespace bphux
+
+/// The bytes that `crates/phux-protocol/src/v2/terminal.rs` promises.
+test "an event has the bytes 2.0 promises" {
+    let ctrl_a = bphux.state.Key { press: .Down, code: 20, mods: 2, text: "a", unshifted: .Some(97) }
+    assert Typed.Key { key: ctrl_a }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x02\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
+    let press = bphux.state.Mouse { kind: .Down, button: 1, mods: 1, col: 0, row: 1 }
+    // The middle of the cell: 4 by 24.
+    assert Typed.Mouse { mouse: press }.bytes() == b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x40\x10\x00\x00\x00\x00\x00\x00\x40\x38\x00\x00\x00\x00\x00\x00"
+    assert Typed.Paste { text: [104, 105], trusted: true }.bytes() == b"\x03\x00\x00\x00\x00\x02hi"
+    assert Typed.Focus { gained: true }.bytes() == b"\x02\x00"
+}
+
+test "a note goes under what a terminal shows, word by word" {
+    let r = Replica.new(12, 4)
+    r.screen.feed(b"one\r\ntwo\r\nthree")
+    r.add_note("it ended a while ago")
+    assert r.text() == "two\nthree\nit ended a\nwhile ago\n"
+}

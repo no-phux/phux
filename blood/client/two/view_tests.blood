@@ -1,0 +1,193 @@
+/// The cases of `crates/phux-client-core/tests/blocks/follow.rs`.
+namespace bphux.two
+
+test "a session that is followed is the same as one that is read" {
+    let (h, first) = with_shell()
+    let w = watch(h)
+    let second = h.open(.NewTab)
+    let right = h.open(.Beside { block: first, side: .Right })
+    h.rename(first, "log")
+    h.status(first, "make")
+    h.place(right, .With { block: second })
+    h.close(first)
+    h.close_later(.Block { key: right })
+    w.listen(h)
+    assert same(w.view(), View.of(h.now.clone()))
+    assert w.view().tabs.len() == 1
+}
+
+test "a gap asks for a read and keeps what is shown" {
+    let (h, shell) = with_shell()
+    let w = watch(h)
+    let before = w.view()
+    let _ = h.open(.Beside { block: shell, side: .Right })
+    let _ = h.open(.Beside { block: shell, side: .Left })
+    let last = h.sent[h.sent.len() - 1].clone()
+    assert w.mirror.update(last.clone()) is .ReadAgain
+    assert !w.mirror.current && same(w.view(), before)
+    // Until the read arrives everything is kept, not lost and not shown.
+    let read = h.now.clone()
+    h.rename(shell, "late")
+    assert w.mirror.update(h.sent[h.sent.len() - 1].clone()) is .Same
+    assert same(w.view(), before)
+    assert w.mirror.read(read) is .Changed
+    assert w.mirror.current && same(w.view(), View.of(h.now.clone()))
+    // What the read included already changes nothing.
+    assert w.mirror.update(last) is .Same
+}
+
+test "a stale read never overwrites a fresh one" {
+    let (h, shell) = with_shell()
+    let w = watch(h)
+    let stale = h.now.clone()
+    let _ = h.open(.Beside { block: shell, side: .Right })
+    w.listen(h)
+    let fresh = w.view()
+    assert w.mirror.read(stale.clone()) is .Same
+    assert same(w.view(), fresh)
+    assert w.mirror.missed() is .ReadAgain
+    assert w.mirror.read(stale) is .ReadAgain
+    assert same(w.view(), fresh)
+    // Only what is not stored is older.
+    let _ = w.mirror.read(h.now.clone())
+    let older = h.now.clone()
+    h.status(shell, "new")
+    w.listen(h)
+    assert w.mirror.read(older) is .Same
+    let .Some(r) = w.view().row(shell) else { assert false; return }
+    assert r.live.status is .Some(_)
+}
+
+test "a read that still misses something is followed by another" {
+    let (h, shell) = with_shell()
+    let m = Mirror {}
+    let early = h.now.clone()
+    let _ = h.open(.Beside { block: shell, side: .Right })
+    let _ = h.open(.Beside { block: shell, side: .Left })
+    assert m.update(h.sent[h.sent.len() - 1].clone()) is .Same
+    assert m.read(early) is .ReadAgain
+    assert m.view is .Some(_) && !m.current
+    assert m.read(h.now.clone()) is .Changed
+}
+
+test "more updates than are kept ask for another read" {
+    let (h, shell) = with_shell()
+    let early = h.now.clone()
+    let m = Mirror {}
+    for n in 0..1100 {
+        h.rename(shell, "${n}")
+        assert m.update(h.sent[h.sent.len() - 1].clone()) is .Same
+    }
+    assert m.read(early) is .ReadAgain
+    assert m.read(h.now.clone()) is .Changed
+}
+
+test "a new server process counts live changes from the start" {
+    let (h, shell) = with_shell()
+    for title in ["a", "b", "c"] { h.status(shell, title) }
+    let w = watch(h)
+    h.now.server = TWOS
+    h.now.live = 0
+    h.status(shell, "d")
+    assert w.mirror.update(h.sent[h.sent.len() - 1].clone()) is .ReadAgain
+    assert w.mirror.read(h.now.clone()) is .Changed
+    assert w.view().live == 1
+}
+
+test "half a change changes nothing" {
+    let (h, shell) = with_shell()
+    let moved = h.open(.Beside { block: shell, side: .Right })
+    let other = h.open(.NewTab)
+    let v = View.of(h.now.clone())
+    h.place(moved, .Beside { block: other, side: .Right })
+    let first = h.sent[h.sent.len() - 1].clone()
+    assert v.take(first) is .Done
+    assert v.take(first) is .Old
+    h.place(moved, .NewTab)
+    let second = h.sent[h.sent.len() - 1].clone()
+    assert second.changes.len() >= 3
+    // Each part alone would leave the block in two tabs or none, or a tab that is not in the order.
+    for lost in 0..second.changes.len() {
+        let changes: Vec<Change> = []
+        for i in 0..second.changes.len() { if i != lost { changes.push(second.changes[i].clone()) } }
+        let part = v.clone()
+        assert part.take(Update { server: second.server, at: second.at, changes }) is .ReadAgain
+        assert same(part, v)
+    }
+    // Nor does one that says something about a block before it fails.
+    let twice = second.clone()
+    twice.changes.push(.Unknown)
+    let before = v.clone()
+    assert v.take(twice) is .ReadAgain
+    assert same(v, before)
+    assert v.take(second) is .Done
+    assert same(v, View.of(h.now.clone()))
+}
+
+test "an unknown change asks for a read, and so does one about nothing here" {
+    let (h, shell) = with_shell()
+    let v = View.of(h.now.clone())
+    let before = v.clone()
+    let next = v.view + 1
+    let server = h.now.server
+    assert v.take(Update { server, at: .View { n: next }, changes: [.ClosingOver { close: key(1) }, .Unknown] }) is .ReadAgain
+    assert v.take(Update { server, at: .Live { n: 1 }, changes: [.Status { block: key(99), status: .None }] }) is .ReadAgain
+    assert same(v, before)
+    assert v.take(Update { server, at: .Live { n: 1 }, changes: [] }) is .Done
+    assert v.live == 1
+    let gone = Update { server, at: .View { n: next }, changes: [.SessionGone] }
+    assert v.take(gone) is .Gone
+    assert v.row(shell) is .Some(_)
+    let m = Mirror {}
+    let _ = m.read(h.now.clone())
+    assert m.update(gone) is .Gone
+    assert m.update(Update { server, at: .Live { n: 1 }, changes: [] }) is .Gone
+}
+
+test "a session that is not there any more is gone" {
+    let (h, shell) = with_shell()
+    let w = watch(h)
+    assert w.mirror.missed() is .ReadAgain
+    assert w.mirror.end() is .Gone
+    assert w.mirror.gone && !w.mirror.current
+    // Its last picture is still there, and nothing brings it back.
+    assert w.mirror.view is .Some(_)
+    assert w.mirror.read(h.now.clone()) is .Gone
+    h.rename(shell, "x")
+    assert w.mirror.update(h.sent[h.sent.len() - 1].clone()) is .Gone
+    assert w.mirror.missed() is .Gone
+}
+
+test "a closing tab is not drawn and an undo brings it back whole" {
+    let (h, shell) = with_shell()
+    let hidden = h.open(.With { block: shell })
+    let bound = h.open_bound(.Nowhere, .Some(hidden))
+    let w = watch(h)
+    let before = w.screen()
+    let tab = h.tab(shell)
+    h.close_later(.Tab { key: tab })
+    w.listen(h)
+    let v = w.view()
+    assert v.drawn(tab) is .None && v.tab(tab) is .Some(_)
+    let close = h.now.closes[0].key
+    for b in [shell, hidden, bound] { assert v.closing(b) == .Some(close) }
+    h.undo()
+    w.listen(h)
+    assert w.screen() == before
+}
+
+test "a broken read is shown and not refused" {
+    let (h, shell) = with_shell()
+    let hidden = h.open(.Beside { block: shell, side: .Right })
+    // One record this client may not see, and one that is nowhere.
+    let read = h.now.clone()
+    read.blocks.retain { r => r.block.key != hidden }
+    let lost = read.blocks[0].clone()
+    lost.block.key = key(99)
+    read.blocks.push(lost)
+    let v = View.of(read)
+    let own = Own { us: .Some(1) }
+    assert own.focus(v, hidden)
+    let .Some(s) = own.screen(v) else { assert false; return }
+    assert s.drawn() == [shell, hidden]
+}

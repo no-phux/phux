@@ -1,0 +1,254 @@
+/// A server for the tests: one session, and what it tells the clients that watch it. Each change is
+/// told as the difference between two reads.
+namespace bphux.two
+
+/// Where a block goes.
+enum Put { NewTab, Beside { block: Key, side: bphux.state.Direction }, With { block: Key }, Nowhere, ShownWith { block: Key }, Popup { client: u64 } }
+
+struct Host { now: Read, sent: Vec<Update> = [], made: u64 = 0, answers: Vec<(u32, Option<Applied>)> = [] }
+
+fn key(n: u64) -> Key { Key { hi: 7, lo: n } }
+
+fn Host.new() -> Host {
+    Host { now: Read { host: HOST, server: ONES, view: 1, session: Session { key: key(1000), name: "work" } } }
+}
+
+fn Host.next(mut h: Host) -> Key { h.made += 1; key(h.made) }
+
+fn alone(block: Key) -> Layout { .Leaf { stack: Stack { blocks: [block] } } }
+
+/// A session with one shell.
+fn with_shell() -> (Host, Key) {
+    let h = Host.new()
+    let shell = h.open(.NewTab)
+    (h, shell)
+}
+
+fn Host.open(mut h: Host, at: Put) -> Key { h.open_bound(at, .None) }
+
+fn Host.open_bound(mut h: Host, at: Put, bound_to: Option<Key>) -> Key {
+    let was = h.now.clone()
+    let k = h.next()
+    h.now.blocks.push(Row { block: Block { key: k, alias: h.made, session: h.now.session.key, creator: TERMINAL, bound_to } })
+    h.put(k, at)
+    h.tell(was)
+    k
+}
+
+fn Host.place(mut h: Host, block: Key, at: Put) {
+    let was = h.now.clone()
+    h.take_out(block)
+    h.put(block, at)
+    h.tell(was)
+}
+
+fn Host.hide(mut h: Host, block: Key) { h.place(block, .Nowhere) }
+
+/// Ends a block at once.
+fn Host.close(mut h: Host, block: Key) {
+    let was = h.now.clone()
+    h.take_out(block)
+    h.now.blocks.retain { r => r.block.key != block }
+    h.tell(was)
+}
+
+/// Closes with time for an undo.
+fn Host.close_later(mut h: Host, target: Target) {
+    let was = h.now.clone()
+    let k = h.next()
+    h.now.closes.push(Close { key: k, target, until: 9 })
+    h.tell(was)
+}
+
+fn Host.undo(mut h: Host) {
+    let was = h.now.clone()
+    let _ = try h.now.closes.pop()
+    h.tell(was)
+}
+
+fn Host.rename(mut h: Host, block: Key, name: str) {
+    let was = h.now.clone()
+    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].block.name = name.clone() } }
+    h.tell(was)
+}
+
+fn Host.divider(mut h: Host, a: Key, b: Key, share: u64) {
+    let was = h.now.clone()
+    for i in 0..h.now.tabs.len() { h.now.tabs[i].layout.set_divider(a, b, share) }
+    h.tell(was)
+}
+
+/// Puts a block in front of its stack for everyone.
+fn Host.forward(mut h: Host, block: Key) {
+    let was = h.now.clone()
+    h.edit(.Forward { block })
+    h.tell(was)
+}
+
+fn Host.swap(mut h: Host, a: Key, b: Key) {
+    let was = h.now.clone()
+    h.edit(.Swap { a, b })
+    h.tell(was)
+}
+
+/// Something true of a block now, stored nowhere.
+fn Host.status(mut h: Host, block: Key, title: str) {
+    h.now.live += 1
+    let status: Option<Status> = .Some(Status { title: title.clone() })
+    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].live.status = status.clone() } }
+    h.sent.push(Update { server: h.now.server, at: .Live { n: h.now.live }, changes: [Change.Status { block, status }] })
+}
+
+/// Answers a request with what the session is now, or refuses it.
+fn Host.answer(mut h: Host, request: u32, block: Option<Key>, made_tab: bool) {
+    h.answers.push((request, .Some(Applied { request, session: .None, block, made_tab, views: [(h.now.session.key, h.now.view)] })))
+}
+
+fn Host.tab(h: Host, block: Key) -> Key {
+    for t in h.now.tabs { if t.layout.holds(block) { return t.key } }
+    Key {}
+}
+
+enum Edit { Forward { block: Key }, Swap { a: Key, b: Key }, Beside { by: Key, block: Key, side: bphux.state.Direction }, After { by: Key, block: Key } }
+
+fn Host.edit(mut h: Host, e: Edit) {
+    for i in 0..h.now.tabs.len() { h.now.tabs[i].layout = edited(h.now.tabs[i].layout, e) }
+}
+
+fn edited(l: Layout, e: Edit) -> Layout {
+    match l {
+        .Leaf { stack } => edited_stack(stack, e),
+        .Split { dir, share, first, second } => .Split { dir, share, first: edited(first, e), second: edited(second, e) },
+    }
+}
+
+fn edited_stack(s: Stack, e: Edit) -> Layout {
+    let out = s.clone()
+    match e {
+        .Forward { block } => { if s.blocks.find_index({ b => b == block }) is .Some(i) { out.front = i } },
+        .Swap { a, b } => { for i in 0..s.blocks.len() { let k = s.blocks[i]; out.blocks[i] = if k == a { b } else if k == b { a } else { k } } },
+        .Beside { by, block, side } => { if s.holds(by) { return beside(s, block, side) } },
+        .After { by, block } => { if s.holds(by) { out = after(s, by, block) } },
+    }
+    .Leaf { stack: out }
+}
+
+fn Host.set_why(mut h: Host, block: Key, why: Option<Why>) {
+    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].block.detached = why.clone() } }
+}
+
+fn Host.take_out(mut h: Host, block: Key) {
+    let kept: Vec<Tab> = []
+    for t in h.now.tabs {
+        let .Some(layout) = t.layout.without([block]) else { continue }
+        let next = t.clone()
+        next.layout = layout
+        kept.push(next)
+    }
+    h.now.tabs = move kept
+    let left: Vec<Key> = []
+    for k in h.now.session.tabs { if h.now.tabs.any({ t => t.key == k }) { left.push(k) } }
+    h.now.session.tabs = move left
+    h.set_why(block, .None)
+}
+
+fn Host.put(mut h: Host, block: Key, at: Put) {
+    match at {
+        .NewTab => {
+            let k = h.next()
+            h.now.tabs.push(Tab { key: k, session: h.now.session.key, layout: alone(block) })
+            h.now.session.tabs.push(k)
+        },
+        .Beside { block: by, side } => h.edit(.Beside { by, block, side }),
+        .With { block: by } => h.edit(.After { by, block }),
+        .Nowhere => h.set_why(block, .Some(.Other { word: "not_placed" })),
+        .ShownWith { block: by } => h.set_why(block, .Some(.ShownWith { block: by })),
+        .Popup { client } => h.set_why(block, .Some(.Popup { client })),
+    }
+}
+
+fn beside(s: Stack, block: Key, side: bphux.state.Direction) -> Layout {
+    let dir: bphux.state.SplitDir = if side is .Left | .Right { .Horizontal } else { .Vertical }
+    let old: Layout = .Leaf { stack: s.clone() }
+    if side is .Left | .Up { .Split { dir, share: 5000, first: alone(block), second: old } } else { .Split { dir, share: 5000, first: old, second: alone(block) } }
+}
+
+/// The new block comes right after the other. The one in front stays.
+fn after(s: Stack, by: Key, block: Key) -> Stack {
+    let blocks: Vec<Key> = []
+    let front: u64 = 0
+    for i in 0..s.blocks.len() {
+        if i == s.front { front = blocks.len() }
+        blocks.push(s.blocks[i])
+        if s.blocks[i] == by { blocks.push(block) }
+    }
+    Stack { blocks, front }
+}
+
+fn Host.tell(mut h: Host, was: Read) {
+    let changes: Vec<Change> = []
+    if h.now.session != was.session { changes.push(.Session { session: h.now.session.clone() }) }
+    for t in was.tabs { if !h.now.tabs.any({ n => n.key == t.key }) { changes.push(.TabGone { tab: t.key }) } }
+    for t in h.now.tabs { if !was.tabs.any({ o => o == t }) { changes.push(.Tab { tab: t.clone() }) } }
+    for r in was.blocks { if !h.now.blocks.any({ n => n.block.key == r.block.key }) { changes.push(.BlockGone { block: r.block.key }) } }
+    for r in h.now.blocks { if !was.blocks.any({ o => o.block == r.block }) { changes.push(.Block { block: r.block.clone() }) } }
+    for c in was.closes { if !h.now.closes.any({ n => n.key == c.key }) { changes.push(.ClosingOver { close: c.key }) } }
+    for c in h.now.closes { if !was.closes.any({ o => o.key == c.key }) { changes.push(.Closing { close: c }) } }
+    if changes.is_empty() { return }
+    h.now.view += 1
+    h.sent.push(Update { server: h.now.server, at: .View { n: h.now.view }, changes })
+}
+
+/// One client of it.
+struct Watcher { mirror: Mirror = Mirror {}, own: Own = Own { us: .Some(1) }, heard: u64 = 0 }
+
+fn watch(h: Host) -> Watcher {
+    let w = Watcher { heard: h.sent.len() }
+    let _ = w.mirror.read(h.now.clone())
+    w.settle()
+    w
+}
+
+fn Watcher.view(w: Watcher) -> View {
+    match w.mirror.view { .Some(v) => v.clone(), .None => { let h = Host.new(); View.of(h.now.clone()) } }
+}
+
+fn Watcher.settle(mut w: Watcher) { let v = w.view(); w.own.settle(v) }
+
+/// Hears everything that was sent.
+fn Watcher.listen(mut w: Watcher, h: Host) {
+    while w.heard < h.sent.len() {
+        let heard = w.mirror.update(h.sent[w.heard].clone())
+        assert heard is .Changed
+        w.heard += 1
+        w.settle()
+    }
+}
+
+fn Watcher.focus(mut w: Watcher, block: Key) { let v = w.view(); assert w.own.focus(v, block) }
+fn Watcher.zoom(mut w: Watcher, on: bool) -> bool { let v = w.view(); w.own.zoom(v, on) }
+fn Watcher.show(mut w: Watcher, tab: Key) -> bool { let v = w.view(); w.own.show_tab(v, tab) }
+fn Watcher.focused(w: Watcher) -> Option<Key> { w.own.focused(w.view()) }
+fn Watcher.look(w: Watcher, to: bphux.state.Direction) -> Option<Key> { w.own.look(w.view(), to) }
+fn Watcher.screen(w: Watcher) -> Screen { w.own.screen(w.view()) ?? by_itself(Key {}) }
+fn Watcher.drawn(w: Watcher) -> Vec<Key> { w.screen().drawn() }
+fn Watcher.in_tab(w: Watcher, tab: Key) -> Screen { w.own.screen_in(w.view(), tab) ?? by_itself(Key {}) }
+
+/// Where each divider on screen stands.
+fn Watcher.shares(w: Watcher) -> Vec<u64> {
+    let out: Vec<u64> = []
+    shares_in(w.screen().layout, mut out)
+    out
+}
+
+fn shares_in(l: Layout, mut out: Vec<u64>) {
+    if l is .Split { share, first, second, .. } {
+        out.push(share)
+        shares_in(first, mut out)
+        shares_in(second, mut out)
+    }
+}
+
+fn same(a: View, b: View) -> bool {
+    a.view == b.view && a.live == b.live && a.session == b.session && a.tabs == b.tabs && a.blocks == b.blocks && a.closes == b.closes && a.left == b.left
+}

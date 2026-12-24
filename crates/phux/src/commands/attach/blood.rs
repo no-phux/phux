@@ -96,10 +96,11 @@ fn arguments(dial: &Dial, target: &AttachTarget, recording: bool) -> Result<Vec<
 async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
     let stdin = io::stdin();
     let before = tcgetattr(&stdin)?;
-    // Caught before the client starts, so neither ends phux while the client
-    // still has the terminal in raw mode.
+    // Caught before the client starts, so none of them ends phux while the
+    // client still has the terminal in raw mode.
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
     // Which build started it decides where its state is, and it cannot tell.
     // What it has phux do is done by this same binary, and not one on PATH.
     let mut child = tokio::process::Command::new(client)
@@ -112,6 +113,7 @@ async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
             status = child.wait() => break status?,
             _ = terminate.recv() => nix::sys::signal::Signal::SIGTERM,
             _ = hangup.recv() => nix::sys::signal::Signal::SIGHUP,
+            _ = interrupt.recv() => nix::sys::signal::Signal::SIGINT,
         };
         if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
             let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), caught);

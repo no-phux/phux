@@ -10,7 +10,6 @@ async function press(c: Client, text: string): Promise<void> {
   c.type(`\x1b[<0;${place}M\x1b[<0;${place}m`);
 }
 
-/** Parity takes these into its run when it next records. */
 export const PROJECTS: Record<string, Probe> = {
   "fold-a-project": {
     covers: ["action:toggle-project-group"],

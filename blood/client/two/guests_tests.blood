@@ -1,0 +1,245 @@
+/// The cases of `crates/phux-client-core/tests/blocks/guests.rs`.
+namespace bphux.two
+
+test "a conversation is drawn in its terminal's spot" {
+    let (h, terminal) = with_shell()
+    let neighbor = h.open(.Beside { block: terminal, side: .Right })
+    let talk = h.open(.ShownWith { block: terminal })
+    let one = watch(h)
+    let two = watch(h)
+    assert one.screen().spots[0] == Spot { drawn: terminal, member: terminal, strip: [terminal], guests: [talk] }
+    one.focus(talk)
+    let s = one.screen()
+    assert s.tab == .Some(h.tab(terminal)) && s.focus == talk && s.drawn() == [talk, neighbor]
+    assert s.spots[0].member == terminal
+    // Only here.
+    assert two.drawn() == [terminal, neighbor]
+    // It stays drawn there, and the keyboard comes back to it.
+    one.focus(neighbor)
+    assert one.drawn() == [talk, neighbor]
+    assert one.look(.Left) == .Some(talk)
+    one.focus(terminal)
+    assert one.drawn() == [terminal, neighbor]
+    // Zoomed, switching between the two keeps the zoom.
+    assert one.zoom(true)
+    one.focus(talk)
+    assert one.drawn() == [talk] && one.screen().zoomed
+    // Given a spot and put back, it has to be chosen again.
+    one.focus(neighbor)
+    h.place(talk, .NewTab)
+    h.place(talk, .ShownWith { block: terminal })
+    one.listen(h)
+    assert one.drawn() == [terminal, neighbor]
+    one.focus(talk)
+    assert one.zoom(true)
+    // When it goes, its terminal is there again.
+    h.close_later(.Block { key: talk })
+    one.listen(h)
+    let after = one.screen()
+    assert after.focus == terminal && after.zoomed && after.spots[0].guests.is_empty()
+}
+
+test "the keyboard goes with a conversation that gets its own spot" {
+    let (h, terminal) = with_shell()
+    let other = h.open(.NewTab)
+    let talk = h.open(.ShownWith { block: terminal })
+    let w = watch(h)
+    w.focus(talk)
+    assert w.zoom(true)
+    h.place(talk, .Beside { block: other, side: .Down })
+    w.listen(h)
+    let s = w.screen()
+    assert s.tab == .Some(h.tab(other)) && s.focus == talk && s.zoomed
+    let left = w.in_tab(h.tab(terminal))
+    assert left.focus == terminal && !left.zoomed
+    // And back into it.
+    h.place(talk, .ShownWith { block: terminal })
+    w.listen(h)
+    assert w.screen().tab == .Some(h.tab(terminal)) && w.screen().focus == talk
+}
+
+test "a block that was shown by itself leaves the zoom under it" {
+    let (h, left) = with_shell()
+    let other = h.open(.NewTab)
+    let helper = h.open(.Nowhere)
+    let orphan = h.open(.ShownWith { block: helper })
+    let w = watch(h)
+    // What it is shown with is nowhere, so it can't be drawn in it.
+    assert w.view().drawn_in(orphan) is .None
+    assert w.zoom(true)
+    w.focus(helper)
+    h.place(helper, .Beside { block: other, side: .Right })
+    w.listen(h)
+    assert w.focused() == .Some(helper) && !w.screen().zoomed
+    assert w.in_tab(h.tab(left)).zoomed
+}
+
+test "a popup of this client is there for as long as it exists" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let other = h.open(.NewTab)
+    let w = watch(h)
+    w.focus(right)
+    let ours = h.open(.Popup { client: 1 })
+    let _ = h.open(.Popup { client: 22 })
+    w.listen(h)
+    // Nobody has to ask for it, and another's is not shown here.
+    let s = w.screen()
+    assert s.floating == [ours] && s.focus == ours && s.drawn() == [left, right, ours]
+    // Whatever is called up goes under it.
+    w.focus(left)
+    assert w.focused() == .Some(ours)
+    assert w.show(h.tab(other))
+    w.own.focus_when_here(w.view(), right)
+    assert w.screen().tab == .Some(h.tab(right)) && w.screen().focus == ours
+    assert w.look(.Left) is .None
+    assert !w.zoom(true)
+    // Any tab for itself has nothing over it.
+    let tab = w.in_tab(h.tab(left))
+    assert tab.floating.is_empty() && tab.focus == right
+    // It goes when that is asked for, and what is under it is there.
+    h.hide(ours)
+    w.listen(h)
+    assert w.screen().floating.is_empty() && w.screen().focus == right
+    h.place(ours, .Popup { client: 1 })
+    w.listen(h)
+    assert w.focused() == .Some(ours)
+    h.close_later(.Block { key: ours })
+    w.listen(h)
+    assert w.focused() == .Some(right)
+    h.undo()
+    w.listen(h)
+    assert w.focused() == .Some(ours)
+}
+
+test "a popup asked for comes up though the person went elsewhere" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let w = watch(h)
+    let made = h.open(.Popup { client: 1 })
+    h.answer(1, .Some(made), false)
+    w.own.asked_focus(1)
+    w.focus(right)
+    w.listen(h)
+    w.own.answered(w.view(), 1, h.answers[0].1)
+    assert w.screen().floating == [made] && w.screen().focus == made
+}
+
+test "the newest popup is on top until another is raised" {
+    let (h, shell) = with_shell()
+    let first = h.open(.Popup { client: 1 })
+    let second = h.open(.Popup { client: 1 })
+    let third = h.open(.Popup { client: 1 })
+    let w = watch(h)
+    assert w.screen().floating == [first, second, third]
+    w.focus(first)
+    assert w.screen().floating == [second, third, first] && w.focused() == .Some(first)
+    // With no tab under them, one is all there is, and the rest is over it.
+    h.close(shell)
+    w.listen(h)
+    let s = w.screen()
+    assert s.tab is .None && s.drawn().len() == 3 && s.focus == first
+}
+
+test "a block shown by itself that becomes a popup is drawn once" {
+    let (h, shell) = with_shell()
+    let loose = h.open(.Nowhere)
+    let w = watch(h)
+    w.focus(loose)
+    assert w.drawn() == [loose]
+    h.place(loose, .Popup { client: 1 })
+    w.listen(h)
+    assert w.drawn() == [shell, loose] && w.focused() == .Some(loose)
+    // The oldest is the one with the lowest number, whatever its key.
+    let second = h.open(.Popup { client: 1 })
+    let read = h.now.clone()
+    for i in 0..read.blocks.len() { if read.blocks[i].block.key == second { read.blocks[i].block.alias = 0 } }
+    assert View.of(read).popups_of(1) == [second, loose]
+}
+
+test "a popup that gets a spot keeps the keyboard" {
+    let (h, _) = with_shell()
+    let other = h.open(.NewTab)
+    let ours = h.open(.Popup { client: 1 })
+    let w = watch(h)
+    h.place(ours, .Beside { block: other, side: .Right })
+    w.listen(h)
+    assert w.screen().tab == .Some(h.tab(other)) && w.screen().focus == ours
+    assert w.own.last_block(w.view()) is .Some(_)
+}
+
+test "a client with a new number has new popups" {
+    let (h, shell) = with_shell()
+    let old = h.open(.Popup { client: 1 })
+    let new = h.open(.Popup { client: 7 })
+    let w = watch(h)
+    assert w.focused() == .Some(old)
+    w.own.us = .Some(7)
+    w.settle()
+    assert w.focused() == .Some(new)
+    w.own.us = .None
+    w.settle()
+    assert w.focused() == .Some(shell)
+}
+
+test "what a client shows is told with everything that is drawn" {
+    let (h, left) = with_shell()
+    let right = h.open(.Beside { block: left, side: .Right })
+    let _ = h.open(.With { block: right })
+    let w = watch(h)
+    let tab: Option<Key> = .Some(h.tab(left))
+    let first = w.own.showing(w.view(), true)
+    assert first.session == h.now.session.key && first.tab == tab && first.block == .Some(left)
+    assert first.visible == [left, right] && !first.zoomed
+    assert w.zoom(true)
+    let zoomed = w.own.showing(w.view(), true)
+    assert zoomed.visible == [left] && zoomed.zoomed
+    let ours = h.open(.Popup { client: 1 })
+    w.listen(h)
+    let over = w.own.showing(w.view(), true)
+    assert over.block == .Some(ours) && over.visible == [left, ours]
+    // In the background nobody sees any of it.
+    let away = w.own.showing(w.view(), false)
+    assert away.tab == tab && away.visible.is_empty()
+}
+
+test "any tab can be drawn without going there" {
+    let (h, first) = with_shell()
+    let left = h.open(.NewTab)
+    let right = h.open(.Beside { block: left, side: .Right })
+    let w = watch(h)
+    w.focus(right)
+    w.focus(first)
+    let before = w.own.clone()
+    let tab = w.in_tab(h.tab(left))
+    assert tab.focus == right && tab.drawn() == [left, right] && w.own == before
+    h.close_later(.Tab { key: h.tab(left) })
+    w.listen(h)
+    assert w.own.screen_in(w.view(), h.tab(left)) is .None
+}
+
+test "the last tab and block are the ones used before" {
+    let (h, one) = with_shell()
+    let beside = h.open(.Beside { block: one, side: .Right })
+    let two = h.open(.NewTab)
+    let three = h.open(.NewTab)
+    let w = watch(h)
+    assert w.own.last_tab(w.view()) is .None && w.own.last_block(w.view()) is .None
+    w.focus(three)
+    w.focus(one)
+    w.focus(beside)
+    assert w.own.last_tab(w.view()) == .Some(h.tab(three)) && w.own.last_block(w.view()) == .Some(one)
+    w.focus(two)
+    assert w.own.last_tab(w.view()) == .Some(h.tab(one)) && w.own.last_block(w.view()) == .Some(beside)
+    h.close_later(.Tab { key: h.tab(one) })
+    w.listen(h)
+    assert w.own.last_tab(w.view()) == .Some(h.tab(three))
+    h.undo()
+    w.listen(h)
+    // Going back and forth forgets nobody.
+    for _ in 0..200 { w.focus(one); w.focus(two) }
+    h.close_later(.Tab { key: h.tab(one) })
+    assert w.own.last_tab(w.view()) == .Some(h.tab(one))
+    w.listen(h)
+    assert w.own.last_tab(w.view()) == .Some(h.tab(three))
+}

@@ -1,0 +1,56 @@
+/// Requests that go on after they were sent: a block that is opened, and a divider that is dragged.
+namespace bphux.two
+
+/// A block that was asked for and is to get the keyboard.
+@derive(Copy, Eq, Show)
+struct Opening { request: u32, made: Option<Key> = .None }
+
+/// Where the keyboard is, for one who types ahead to a block that was asked for.
+@derive(Copy, Eq, Show)
+pub enum Landing { Waits, Here, Never }
+
+/// A divider this client moves for everyone. One request is out at a time, and the last place it was
+/// dragged to goes out after that.
+@derive(Copy, Eq, Show)
+struct Dragged { request: u32, a: Key, b: Key, next: Option<u64> = .None }
+
+/// Asks for a new block, which gets the keyboard once it is here.
+pub fn Link.open(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) {
+    let request = l.ask(mut out, seed, r)
+    l.own.asked_focus(request)
+    l.opening = .Some(Opening { request })
+}
+
+/// Whether what was opened has the keyboard by now. Asked again, there is nothing to wait for.
+pub fn Link.landing(mut l: Link) -> Landing {
+    let .Some(o) = l.opening else { return .Never }
+    if l.own.wish is .Some(_) { return .Waits }
+    l.opening = .None
+    let .Some(v) = l.mirror.view else { return .Never }
+    if o.made is .Some(_) && l.own.focused(v) == o.made { .Here } else { .Never }
+}
+
+/// Draws a divider at `share` here at once, and asks for it for everyone.
+pub fn Link.drag(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], a: Key, b: Key, share: u64) {
+    if l.mirror.view is .Some(v) { l.own.set_divider(v, a, b, share) }
+    if l.dragged is .Some(d) {
+        // The other one's answer is still to come, and nothing hangs on it here.
+        if d.a == a && d.b == b { l.dragged = .Some(Dragged { request: d.request, a, b, next: .Some(share) }); return }
+    }
+    l.send_divider(mut out, seed, a, b, share)
+}
+
+fn Link.send_divider(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], a: Key, b: Key, share: u64) {
+    let request = l.ask(mut out, seed, move_divider(a, b, share))
+    l.own.asked_divider(request, a, b)
+    l.dragged = .Some(Dragged { request, a, b })
+}
+
+/// A request was answered, whichever way.
+fn Link.went_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, made: Option<Key>) {
+    if l.opening is .Some(o) { if o.request == request { l.opening = .Some(Opening { request, made }) } }
+    let .Some(d) = l.dragged else { return }
+    if d.request != request { return }
+    l.dragged = .None
+    if d.next is .Some(share) { l.send_divider(mut out, seed, d.a, d.b, share) }
+}

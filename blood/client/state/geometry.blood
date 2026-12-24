@@ -136,6 +136,29 @@ fn least(n: Node, dir: SplitDir) -> u64 {
     }
 }
 
+/// The cells of the first of two sides that share `room`.
+fn first_part(first: Node, second: Node, dir: SplitDir, ratio: f64, room: u64) -> u64 {
+    let a = least(first, dir)
+    let b = least(second, dir)
+    let share = std.num.min((room.to_f64() * ratio + 0.5).to_u64(), room)
+    if room >= a + b { std.num.clamp(share, a, room - b) } else { share }
+}
+
+/// Where the divider between the entries `a` and `b` is really drawn, which is no nearer to an edge
+/// than the panes beside it allow.
+pub fn drawn_ratio(n: Node, a: [u8], b: [u8], area: Rect) -> Option<f64> {
+    let .Split { dir, ratio, first, second } = n else { return .None }
+    let wide = dir is .Horizontal
+    let length = if wide { area.w } else { area.h }
+    let room = length - std.num.min(length, 1)
+    let share = first_part(first, second, dir, ratio, room)
+    if any_entry(first) == a && any_entry(second) == b { return .Some(if room == 0 { ratio } else { share.to_f64() / room.to_f64() }) }
+    let one = if wide { Rect { w: share, ..area } } else { Rect { h: share, ..area } }
+    let two = if wide { Rect { w: room - share, ..area } } else { Rect { h: room - share, ..area } }
+    if drawn_ratio(first, a, b, one) is .Some(r) { return .Some(r) }
+    drawn_ratio(second, a, b, two)
+}
+
 fn lay_in(n: Node, area: Rect, mut out: Vec<Spot>) {
     match n {
         .Leaf { slot } => out.push(Spot { pane: slot.pane().to_owned(), rect: area }),
@@ -143,10 +166,7 @@ fn lay_in(n: Node, area: Rect, mut out: Vec<Spot>) {
             let wide = dir is .Horizontal
             let length = if wide { area.w } else { area.h }
             let room = length - std.num.min(length, 1)
-            let a = least(first, dir)
-            let b = least(second, dir)
-            let share = std.num.min((room.to_f64() * ratio + 0.5).to_u64(), room)
-            if room >= a + b { share = std.num.clamp(share, a, room - b) }
+            let share = first_part(first, second, dir, ratio, room)
             let next = length - (room - share)
             if wide {
                 lay_in(first, Rect { w: share, ..area }, mut out)
