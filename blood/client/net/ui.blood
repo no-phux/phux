@@ -43,6 +43,9 @@ linear struct Ui {
     told: u64 = 0,
     /// This attach is for replays only, and the person has not been told why.
     tell_plain: bool = false,
+    /// The machine the server is on, for one that is not this machine's.
+    far: Far = Far {},
+    typing: Typing = Typing {},
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -122,6 +125,8 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
     core.client.home = var("HOME")
+    core.client.away = ui.far.name.clone()
+    core.client.transport = ui.far.transport.clone()
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()

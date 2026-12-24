@@ -1,0 +1,103 @@
+/// Keys that a broken link may have lost. A key gets no answer, so after typing the server is sent a
+/// probe: its answer says that everything before it came. When the link breaks with keys nobody
+/// vouched for, the next connection asks how many the server took on the old one, which from then on
+/// takes none. What is missing is said once and never sent again: by then the person looks at another
+/// screen.
+namespace bphux.net
+
+/// The words of `crates/phux-client-runtime/src/control/typed.rs`.
+const MAY_BE_LOST: str = "Keys typed as the link dropped may not have reached the pane."
+const ARE_LOST: str = "Keys typed as the link dropped didn't reach the pane."
+
+/// A connection that broke with keys nobody vouched for: its name, its server's, and all it was sent.
+struct Broken { token: Vec<u8>, server: Vec<u8>, sent: u64 }
+
+struct Typing {
+    /// Only for a server on another machine. This one's own takes what it is sent.
+    on: bool = false,
+    token: Vec<u8> = [],
+    server: Vec<u8> = [],
+    /// Keys and pastes sent on this connection, and how many of them the server vouched for.
+    sent: u64 = 0,
+    sure: u64 = 0,
+    /// What `sent` was when the probe that is on its way left.
+    probe: Option<u64> = .None,
+    broken: Option<Broken> = .None,
+    /// Typed while there was no server to take it.
+    unsent: u64 = 0,
+    /// What is to be said once the session is on screen.
+    said: str = "",
+}
+
+/// How many of these frames are keys and pastes, which is what the server counts.
+fn typed_in(frames: [u8]) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
+        let kind = frames[at + 4]
+        if kind == bphux.INPUT_KEY || kind == bphux.INPUT_PASTE { n += 1 }
+        at += 4 + len
+    }
+    n
+}
+
+/// Takes note of what is about to be sent, or thrown away when there is no server.
+fn Typing.leaves(mut t: Typing, mut out: std.bytes.Bytes, up: bool) {
+    if !t.on || out.len() == 0 { return }
+    let n = typed_in(out)
+    if n == 0 { return }
+    if !up { t.unsent += n; return }
+    t.sent += n
+    t.ask(mut out)
+}
+
+fn Typing.ask(mut t: Typing, mut out: std.bytes.Bytes) {
+    if t.probe is .Some(_) || t.sent == t.sure { return }
+    t.probe = .Some(t.sent)
+    bphux.ping(mut out, t.sent)
+}
+
+fn Typing.answered(mut t: Typing, nonce: u64, mut out: std.bytes.Bytes) {
+    if t.probe != .Some(nonce) { return }
+    t.sure = nonce
+    t.probe = .None
+    t.ask(mut out)
+}
+
+/// The connection is gone.
+fn Typing.lost(mut t: Typing) {
+    if t.sent > t.sure {
+        // Two in a row: the second never got as far as a name.
+        if t.broken is .Some(_) || t.server.is_empty() { t.unsent += t.sent - t.sure }
+        else { t.broken = .Some(Broken { token: t.token.clone(), server: t.server.clone(), sent: t.sent }) }
+    }
+    t.anew()
+}
+
+/// Another connection, with nothing lost: this client closed the last one itself.
+fn Typing.anew(mut t: Typing) {
+    t.token = []
+    t.server = []
+    t.sent = 0
+    t.sure = 0
+    t.probe = .None
+}
+
+/// What the next connection's greeting names.
+fn Typing.resumes(t: Typing) -> Vec<u8> { match t.broken { .Some(b) => b.token.clone(), .None => [] } }
+
+/// The server's greeting. Only the same run of the same server can say what came on the old
+/// connection.
+fn Typing.greeted(mut t: Typing, body: [u8]) {
+    t.server = (bphux.field(body, 5) ?? b"").to_vec()
+    t.token = (bphux.field(body, 10) ?? b"").to_vec()
+    let missing = std.mem.take(mut t.unsent)
+    let unknown = false
+    if std.mem.take(mut t.broken) is .Some(b) {
+        if bphux.field(body, 11) is .Some(_) && b.server == t.server {
+            let came = bphux.uint(body, 11)
+            missing += b.sent - std.num.min(b.sent, came)
+        } else { unknown = true }
+    }
+    if unknown { t.said = MAY_BE_LOST } else if missing > 0 { t.said = ARE_LOST }
+}

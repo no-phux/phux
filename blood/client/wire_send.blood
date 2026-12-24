@@ -218,6 +218,13 @@ pub fn pong(mut out: std.bytes.Bytes, nonce: u64) {
     put_frame(mut out, PONG, body)
 }
 
+/// Answered with the same `nonce` once everything sent before it was taken in.
+pub fn ping(mut out: std.bytes.Bytes, nonce: u64) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, be(nonce, 8))
+    put_frame(mut out, PING, body)
+}
+
 fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, be(request.to_u64(), 4))

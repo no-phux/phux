@@ -88,3 +88,13 @@ test "a window too small for the site's name cannot agree" {
     c.act(.LinkOpen)
     assert c.opening is .None && c.client.overlay is .Some(_)
 }
+
+test "a link back to the machine it was made on is known" {
+    for there in ["http://localhost:3000/", "http://127.0.0.1:8080/a", "http://[::1]:80/", "http://app.localhost:5173/",
+        "https://id.example/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fback", "https://id.example/a?redirect_uri=http://127.0.0.1:1/"] {
+        assert stays_there(there)
+    }
+    for elsewhere in ["https://id.example/", "http://127.example/", "https://localhost.example/", "https://id.example/a?redirect_uri=https%3A%2F%2Fapp.example%2F"] {
+        assert !stays_there(elsewhere)
+    }
+}

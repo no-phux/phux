@@ -8,6 +8,15 @@ fn opens_here() -> bool needs { std.sys.Env } {
     std.os.macos() || !var("DISPLAY").is_empty() || !var("WAYLAND_DISPLAY").is_empty()
 }
 
+/// Opens what the person agreed to. A link to the pane's own machine would come to this one instead.
+fn Ui.open_for(ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Core) -> bool needs { std.sys.Process } {
+    if !ui.far.name.is_empty() && bphux.state.stays_there(o.url) {
+        core.say(.Warning, "the link is to a port on ${ui.far.name}, and the Blood client does not forward ports yet: phux forward -L PORT --remote ${ui.far.name}")
+        return false
+    }
+    open_link(o.url)
+}
+
 /// Hands `url` to the system's opener as its one argument, without waiting for it.
 fn open_link(url: str) -> bool needs { std.sys.Process } {
     let c = std.sys.command("/bin/sh")
