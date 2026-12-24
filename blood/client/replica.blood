@@ -34,6 +34,8 @@ const MOST_PAGE_BYTES: u64 = 8 * 1024 * 1024
 const MOST_PAGE_ROWS: u64 = 4096
 
 pub struct Replica {
+    /// A program rang the bell since someone last asked.
+    pub rang: bool = false,
     pub screen: vt.Terminal,
     /// The screen being staged: its bytes, rows and columns.
     priv sent: std.bytes.Bytes,
@@ -156,6 +158,7 @@ fn Replica.published(mut r: Replica) {
 fn Replica.drop_replies(mut r: Replica) {
     let dropped: Vec<vt.Event> = []
     r.screen.drain_events(mut dropped)
+    if dropped.any({ e => e is .Bell }) { r.rang = true }
 }
 
 /// Shows the screen that `sent` draws. True when older rows were kept from before.

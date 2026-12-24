@@ -15,6 +15,9 @@
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
 - No input method on X11, and the window class comes from the program's file name.
 - 256 images in a window at most.
+- A pane in two windows keeps its images in one of them.
+- No primary selection on Linux, so a middle click pastes nothing. No system beep.
+- The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
 - One cell size for all windows: on two screens of different scale, one of them is measured for the other.
 - `ui` needs wgpu-native, which a package cannot bring.

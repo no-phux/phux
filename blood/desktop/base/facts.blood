@@ -56,6 +56,10 @@ pub struct Frame {
     pub note: str = "",
 }
 
+/// What a program may do only once the person says so.
+@derive(Eq)
+pub enum Wants { Read, Write { text: str } }
+
 pub struct Tile {
     pub pane: PaneRef,
     pub at: ui.Rect,
@@ -78,6 +82,14 @@ pub struct Tile {
     pub found: Option<(u64, u64)> = .None,
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,
+    /// It rang while nobody looked.
+    pub bell: bool = false,
+    /// What its program wants of the clipboard, and waits for.
+    pub wants: Option<Wants> = .None,
+    /// How its program ended, or why it is out of reach. Empty while it runs.
+    pub over: str = "",
+    /// Nothing went wrong.
+    pub well: bool = false,
     /// The folder it is in.
     pub cwd: str = "",
     /// It asked to be told of keys that are let go.

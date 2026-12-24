@@ -84,6 +84,8 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
+    /// Someone searches it, and so wants every older row.
+    pub searched: bool = false,
     pub bell: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,

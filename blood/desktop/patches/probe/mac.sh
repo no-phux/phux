@@ -31,9 +31,9 @@ codesign --force --sign - "$app"
 /System/Library/CoreServices/pbs -flush
 xcrun swiftc -swift-version 5 -o "$out/mac" "$here/mac.swift" || exit 1
 
-log="$out/probe.log" failed=0 pid=
-said() { # TEXT: in the probe's log within 5 seconds
-  for _ in $(seq 25); do grep -qF -- "$1" "$log" && return; sleep 0.2; done
+log="$out/probe.log" failed=0 pid= since=1
+said() { # TEXT: in the probe's log since the last act, within 5 seconds
+  for _ in $(seq 25); do tail -n "+$since" "$log" | grep -F -- "$1" >/dev/null && return; sleep 0.2; done
   return 1
 }
 check() { # NAME TEXT...
@@ -42,7 +42,7 @@ check() { # NAME TEXT...
   for text in "$@"; do said "$text" || { echo "FAIL  $name: no '$text'"; failed=1; return; }; done
   echo "ok    $name"
 }
-act() { echo "-- $*" >>"$log"; "$out/mac" "$1" "$pid" "${@:2}" 2>&1 | tee -a "$log" | tail -40; }
+act() { since=$(($(wc -l <"$log") + 1)); echo "-- $*" >>"$log"; "$out/mac" "$1" "$pid" "${@:2}" 2>&1 | tee -a "$log" | tail -40; }
 
 # A link starts the app: it must hear of it although no window was there yet.
 open --stdout "$log" --stderr "$log" -a "$app" "phux://at-launch/1"
@@ -81,14 +81,18 @@ act key o plain
 sleep 2
 act key escape plain
 check "a file dialog, closed" "AppEvent.Chosen { request: pick, items: [] }"
+check "the window has the keys again" "focus mods=0"
+sleep 1
 touch /tmp/aaa-probe.txt # the first in the folder
 act key o plain
+check "a second file dialog" "asked ok=true"
 sleep 2
 act key right plain
 sleep 1
 screencapture -x "$out/dialog.png"
 act key return plain
 check "a file picked in it" "/tmp/aaa-probe.txt"
+sleep 1
 # The system asks the person first.
 act key n plain
 check "a notice is handed to the system" "asked ok=true"

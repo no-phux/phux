@@ -21,6 +21,7 @@ fn Core.wants_older(c: Core, p: Pane) -> bool {
     let above = p.replica.screen.scrollback_len()
     if above > 0 && p.replica.screen.viewport_offset() >= above { return true }
     // A search looks through all of it.
+    if p.searched { return true }
     if c.client.copy is .Some(k) { return k.pane == p.id && (k.cursor.row == 0 || k.typing || !k.search.is_empty()) }
     false
 }
