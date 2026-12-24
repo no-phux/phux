@@ -15,7 +15,7 @@ key ctrl-shift-f
 wait Older match
 type 39
 wait 1 of 14
-shot /tmp/desk-find.png
+shot find.png
 key enter
 wait 2 of 14
 key shift-enter
