@@ -48,7 +48,7 @@ test "two clicks at one place come at once, and what is not a click waits for th
     let s = Script.new(steps_of("click cell 1 1\nclick cell 1 1\nmove 5 5\ntype a"))
     let g = Grid { x: 0.0, y: 0.0, cell_w: 10.0, cell_h: 20.0 }
     let n: u64 = 0
-    loop { let _ = s.next("", 0, .Some(g)); n += 1; if !s.goes_on() { break } }
+    loop { let _ = s.next("", 0, .Some(g.clone())); n += 1; if !s.goes_on() { break } }
     // Two lines of three steps each, and the way on.
     assert n == 9
     assert posted(s.steps[s.at]).0 == ui.engine.EV_TEXT
