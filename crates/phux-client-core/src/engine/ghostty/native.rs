@@ -110,7 +110,7 @@ pub(super) fn install_effect_hooks(
 
 /// The UTF-8 `text/plain` representation of a clipboard write.
 ///
-/// `None` for a clear, a non-text write, or one over [`MAX_CLIPBOARD_BYTES`].
+/// `None` for a clear, a non-text write, or one over the limit for a copy.
 /// Every destination (standard, selection, primary) means the host clipboard.
 #[must_use]
 pub fn clipboard_text(write: &ClipboardWrite<'_>) -> Option<String> {
