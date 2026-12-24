@@ -29,7 +29,8 @@ pub struct Older {
 }
 
 /// The largest page worth asking for.
-const MOST_PAGE_BYTES: u64 = 16 * 1024 * 1024
+/// As much as HELLO says.
+const MOST_PAGE_BYTES: u64 = 8 * 1024 * 1024
 const MOST_PAGE_ROWS: u64 = 4096
 
 pub struct Replica {
@@ -58,6 +59,10 @@ pub struct Replica {
     pub asked_older: bool = false,
     pub closed: bool,
     pub stale_frames: u64,
+    /// The pixels of a cell that the server was told last.
+    cell: (u64, u64),
+    /// Those whose pixels are on their way.
+    pictures: bphux.snap.Pictures,
 }
 
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {
@@ -72,6 +77,8 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
         failure: "",
         closed: false,
         stale_frames: 0,
+        cell: (8, 16),
+        pictures: bphux.snap.Pictures.new(),
     }
 }
 
@@ -154,6 +161,7 @@ fn Replica.drop_replies(mut r: Replica) {
 /// Shows the screen that `sent` draws. True when older rows were kept from before.
 fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     let next = blank(r.size.0, r.size.1)
+    next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
     next.feed(sent)
     if next.modes.screen is .Primary {
         let whole = keep_history(mut r.screen, next, sent)
@@ -170,8 +178,10 @@ fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
 fn Replica.restore(mut r: Replica, sent: [u8], cursor: Option<[u8]>) {
     match move (try bphux.snap.decode(sent, blank(r.size.0, r.size.1))) {
         .Ok(got) => {
-            r.screen = move got.term
-            if cursor is .Some(at) { r.older = .Some(Older { past: got.past, cursor: at.to_vec() }) }
+            let bphux.snap.Restored { term, past, pictures } = move got
+            r.screen = move term
+            r.pictures = move pictures
+            if cursor is .Some(at) { r.older = .Some(Older { past, cursor: at.to_vec() }) }
         },
         .Err(_) => r.unreadable = true,
     }
@@ -197,9 +207,10 @@ pub fn Replica.page(mut r: Replica, kind: u8, body: [u8], now: u64) -> u64 {
         return 0
     }
     // Rows that cannot be read end the history there. The screen itself is sound.
-    let added = o.past.add(mut r.screen, field(body, 6) ?? b"") ?? { r.unreadable = true; return 0 }
+    let added = o.past.add(mut r.screen, mut r.pictures, field(body, 6) ?? b"") ?? { r.unreadable = true; return 0 }
     let .Some(next) = field(body, 5) else { return added }
-    if !o.past.fits(r.screen) { return added }
+    // Pictures' pixels come the same way, and are wanted even where the rows no longer fit.
+    if !o.past.fits(r.screen) && !r.pictures.awaits_any(r.screen.sink.kitty) { return added }
     o.cursor = next.to_vec()
     r.older = .Some(move o)
     added
@@ -215,6 +226,23 @@ pub fn Replica.text(r: Replica) -> str {
     }
     out
 }
+
+/// The server was told that a cell has so many pixels.
+pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
+    r.cell = cell
+    r.screen.pixel_size = pixels(r.screen.rows(), r.screen.cols(), cell)
+}
+
+/// Drops the oldest picture there is.
+pub fn Replica.drop_picture(mut r: Replica) {
+    let store: view vt.KittyGraphicsStore = r.screen.sink.kitty
+    if store.images.is_empty() { return }
+    let id = store.images[0].id
+    let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
+}
+
+/// Whether the pixels of a picture are still to come.
+pub fn Replica.awaits(r: Replica, image: u32) -> bool { r.pictures.awaits(r.screen.sink.kitty, image) }
 
 /// Whether `screen` holds something to draw.
 pub fn Replica.drawable(r: Replica) -> bool { r.gen.bootstrap != 0 && !(r.phase is .Waiting) }

@@ -1,0 +1,259 @@
+namespace bphux.screen
+
+/// A picture of `w` by `h` pixels that does not compress, as a program sends it.
+fn sent(id: u32, w: u64, h: u64, more: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let x: u32 = id * 7919 + 1
+    for _ in 0..w * h * 3 { x = (x ^ (x << 7)) & 0xFFFF_FFFF; x = x ^ (x >> 9); x = (x ^ (x << 8)) & 0xFFFF_FFFF; b.push_byte((x & 255).to_u8()) }
+    "\x1b_Ga=T,f=24,s=$w,v=$h,i=$id,q=2$more;${std.enc.base64_str(b.view_of(), std.enc.Base64.Standard)}\x1b\\"
+}
+
+struct Desk { s: Screen, c: bphux.state.Client, outer: vt.Terminal, wrote: str }
+
+/// Panes 1 and 2 side by side at 40 by 20 cells of 8 by 16 pixels, on a terminal that shows pictures.
+fn desk() -> Desk {
+    let s = Screen.new("", Outer {})
+    let outer = vt.Terminal.new(12, 80)
+    outer.pixel_size = .Some(vt.PixelSize.new(640, 192))
+    Desk { s, c: two_panes(80, 12), outer, wrote: "" }
+}
+
+fn Desk.feed(mut d: Desk, pane: u64, text: str) { d.c.panes[pane].replica.screen.feed_str(text) }
+
+/// Draws once, and goes on until all pictures are over.
+fn Desk.draw(mut d: Desk) {
+    let out = std.bytes.Bytes.new()
+    d.s.draw(d.c, NOON, mut out)
+    while d.s.pictures.busy() { d.s.pictures.advance(d.c, mut out) }
+    d.outer.feed(out)
+    d.wrote = std.text.from_utf8_lossy(out)
+}
+
+/// The pictures on the outer terminal: size, cell and the part shown, in the order of their places.
+fn Desk.seen(d: Desk) -> str {
+    let lines: Vec<str> = []
+    for p in d.outer.sink.kitty.placements {
+        let img = d.outer.sink.kitty.images[d.outer.sink.kitty.get_image(p.image_id) ?? { continue }]
+        let at = match p.anchor { .Absolute { abs_row, col, .. } => "$abs_row,$col", _ => "text" }
+        lines.push("${img.width}x${img.height} at $at ${p.cols}x${p.rows} from ${p.src_x},${p.src_y} ${p.src_w}x${p.src_h}")
+    }
+    lines.sort()
+    let all = ""
+    for l in lines { all.push(l); all.push("\n") }
+    all
+}
+
+fn Desk.kept(d: Desk) -> u64 { d.outer.sink.kitty.images.len() }
+
+fn top_of(d: Desk, pane: u64) -> (u64, u64) {
+    for p in d.s.placed(d.c) { if p.pane == d.c.panes[pane].id { return (p.rect.y, p.rect.x) } }
+    (0, 0)
+}
+
+test "a picture is shown where its pane has it, once" {
+    let d = desk()
+    d.feed(1, "\x1b[H\x1b[2J\r\n  ")
+    d.feed(1, sent(5, 16, 32, ",C=1"))
+    d.draw()
+    let (y, x) = top_of(d, 1)
+    assert d.seen() == "16x32 at ${y + 1},${x + 2} 2x2 from 0,0 16x32\n"
+    // The same pixels, and nothing more is said as long as nothing changes.
+    let a = d.outer.sink.kitty.images[0].root
+    let b = d.c.panes[1].replica.screen.sink.kitty.images[0].root
+    if a is .Rgb(m) { if b is .Rgb(n) { assert m.view_of() == n.view_of() } else { assert false } } else { assert false }
+    d.draw()
+    assert d.wrote.is_empty()
+}
+
+test "nothing about pictures is written while there is none" {
+    let d = desk()
+    d.draw()
+    assert !d.wrote.contains("\x1b_G")
+}
+
+test "two panes with the same numbers do not disturb each other" {
+    let d = desk()
+    d.feed(0, sent(5, 8, 16, ",C=1"))
+    d.feed(1, sent(5, 24, 16, ",C=1"))
+    d.draw()
+    assert d.kept() == 2
+    d.feed(0, "\x1b_Ga=d,d=I,i=5\x1b\\")
+    d.draw()
+    assert d.kept() == 1 && d.seen().starts_with("24x16")
+}
+
+test "a picture that scrolls is moved, cut, and in the end removed" {
+    let d = desk()
+    d.feed(1, "\x1b[H\x1b[2J")
+    d.feed(1, sent(5, 16, 64, ",C=1"))
+    d.draw()
+    let (y, x) = top_of(d, 1)
+    assert d.seen() == "16x64 at $y,$x 2x4 from 0,0 16x64\n"
+    d.feed(1, "\x1b[20;1H\n")
+    d.draw()
+    assert d.seen() == "16x64 at $y,$x 2x3 from 0,16 16x48\n"
+    // Not sent again for that.
+    assert !d.wrote.contains("a=t")
+    d.feed(1, "\n\n\n\n")
+    d.draw()
+    assert d.seen().is_empty() && d.kept() == 0
+}
+
+test "a picture that is wider than its pane ends with it" {
+    let d = desk()
+    d.feed(0, "\x1b[H\x1b[2J\x1b[1;30H")
+    d.feed(0, sent(5, 400, 16, ",C=1"))
+    d.draw()
+    let r = d.s.placed(d.c)[0].rect
+    assert d.seen() == "400x16 at ${r.y},${r.x + 29} ${r.w - 29}x1 from 0,0 ${(r.w - 29) * 8}x16\n"
+}
+
+test "a picture leaves with its tab and comes back with it" {
+    let d = desk()
+    d.feed(1, sent(5, 16, 16, ",C=1"))
+    d.draw()
+    assert d.kept() == 1
+    d.c.active = 1
+    d.draw()
+    assert d.kept() == 0
+    d.c.active = 0
+    d.draw()
+    assert d.kept() == 1
+}
+
+test "what lies over a picture takes it away, and the pixels stay" {
+    let d = desk()
+    d.feed(1, "\x1b[H\x1b[2J\x1b[4;1H")
+    d.feed(1, sent(5, 160, 64, ",C=1"))
+    d.draw()
+    let was = d.seen()
+    d.c.overlay = .Some(.Help { scroll: 0 })
+    d.draw()
+    assert d.seen().is_empty() && d.kept() == 1
+    d.c.overlay = .None
+    d.draw()
+    assert d.seen() == was && !d.wrote.contains("a=t")
+}
+
+test "a large picture goes out in pieces, and what comes first is told to be put away" {
+    let d = desk()
+    let out = std.bytes.Bytes.new()
+    d.feed(1, sent(5, 200, 200, ",C=1"))
+    d.s.draw(d.c, NOON, mut out)
+    assert d.s.pictures.busy()
+    let rounds: u64 = 0
+    while d.s.pictures.busy() {
+        let piece = std.bytes.Bytes.new()
+        d.s.pictures.advance(d.c, mut piece)
+        assert piece.len() <= ROUND / 3 * 4 + 600
+        out.push_bytes(piece)
+        rounds += 1
+    }
+    assert rounds >= 12
+    d.outer.feed(out)
+    assert d.kept() == 1 && d.seen().starts_with("200x200")
+    assert d.s.pictures.fresh_ids.len() == 1
+}
+
+test "one that is no longer wanted halfway is given up, and the next one arrives" {
+    let d = desk()
+    let out = std.bytes.Bytes.new()
+    d.feed(1, sent(5, 200, 200, ",C=1"))
+    d.s.draw(d.c, NOON, mut out)
+    assert d.s.pictures.busy()
+    d.feed(1, "\x1b_Ga=d,d=I,i=5\x1b\\")
+    d.feed(1, sent(6, 16, 16, ",C=1"))
+    d.s.draw(d.c, NOON, mut out)
+    while d.s.pictures.busy() { d.s.pictures.advance(d.c, mut out) }
+    d.outer.feed(out)
+    assert d.kept() == 1 && d.seen().starts_with("16x16")
+}
+
+test "leaving takes away what this client showed and nothing else" {
+    let d = desk()
+    d.outer.feed_str(sent(77, 8, 16, ",C=1"))
+    d.feed(0, sent(5, 8, 16, ",C=1"))
+    d.feed(1, sent(5, 8, 16, ",C=1"))
+    d.s.fresh = false
+    d.s.shown = Frame.new(80, 12)
+    d.draw()
+    assert d.kept() == 3
+    let ids = d.s.pictures.fresh_ids.clone()
+    let out = std.bytes.Bytes.new()
+    d.s.pictures.leave(mut out)
+    d.outer.feed(out)
+    assert d.kept() == 1 && d.outer.sink.kitty.images[0].id == 77
+    // The same by what a crash writes, which may cut another command short. Kitty ends one only here.
+    assert erase_late(5).starts_with("\x1b\\")
+    d.draw()
+    assert d.kept() == 3 && d.s.pictures.fresh_ids.len() >= ids.len()
+    d.outer.feed_str("\x1b_Ga=t,i=5,s=9")
+    for id in d.s.pictures.fresh_ids { d.outer.feed_str(erase_late(id)) }
+    assert d.kept() == 1
+}
+
+test "a cleared screen gets its pictures again" {
+    let d = desk()
+    d.feed(1, sent(5, 16, 16, ",C=1"))
+    d.draw()
+    let was = d.seen()
+    d.s.reset()
+    d.draw()
+    assert d.seen() == was && d.kept() == 1 && d.wrote.contains("a=t")
+}
+
+test "the same picture in a terminal that was sent again is not sent again" {
+    let d = desk()
+    d.feed(1, sent(5, 16, 16, ",C=1"))
+    d.draw()
+    let was = d.seen()
+    d.c.panes[1].replica = pane_with(2, 39, 20, sent(5, 16, 16, ",C=1")).replica
+    d.draw()
+    assert !d.wrote.contains("a=t")
+    d.c.panes[1].replica = pane_with(2, 39, 20, sent(5, 16, 16, ",C=1,r=2")).replica
+    d.draw()
+    assert !d.wrote.contains("a=t") && d.seen() != was
+}
+
+test "a picture made of text keeps its cells and gets the number they name" {
+    let d = desk()
+    d.feed(1, "\x1b[H\x1b[2J")
+    d.feed(1, sent(42, 16, 16, ",U=1,c=2,r=1"))
+    d.feed(1, "\x1b[38;5;42m\u{10EEEE}\u{0305}\u{0305}\u{10EEEE}\u{0305}\u{030D}\x1b[0m")
+    d.draw()
+    let id = d.outer.sink.kitty.images[0].id
+    let (y, x) = top_of(d, 1)
+    for i in 0..2 {
+        assert d.outer.style_at(y, x + i).fg.to_color() == vt.Color.Rgb { r: (id >> 16).to_u8(), g: ((id >> 8) & 255).to_u8(), b: (id & 255).to_u8() }
+        assert first_of(d.outer, y, x + i, 80) == PLACEHOLDER
+    }
+    assert d.seen().contains("text")
+}
+
+test "an old picture is sent again without going away first" {
+    let d = desk()
+    d.feed(1, sent(5, 16, 16, ",C=1"))
+    d.s.pictures.now_ns = 1_000_000_000
+    d.draw()
+    assert d.s.pictures.heal_at(true) == .Some(61_000_000_000) && (d.s.pictures.heal_at(false) is .None)
+    assert !d.s.pictures.heal(30_000_000_000, false)
+    assert d.s.pictures.heal(61_000_000_000, false)
+    d.s.pictures.now_ns = 61_000_000_000
+    let was = d.seen()
+    d.draw()
+    assert d.wrote.contains("a=t") && d.seen() == was && d.kept() == 1
+    let shown = std.text.find(d.wrote, "a=p") ?? 0
+    assert shown < (std.text.find(d.wrote, "a=d,d=I") ?? 0)
+}
+
+test "a terminal that ties pictures to text gets both again" {
+    let d = desk()
+    d.s.pictures.ties = true
+    d.feed(1, sent(5, 16, 16, ",C=1"))
+    d.draw()
+    d.feed(1, "\x1b[10;1Hmore")
+    d.draw()
+    assert d.wrote.contains("a=t") && d.kept() == 1
+    d.draw()
+    assert d.wrote.is_empty()
+}

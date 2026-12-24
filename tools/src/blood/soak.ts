@@ -18,14 +18,14 @@ shell = "/bin/sh"
 `;
 const F2 = "\x1bOQ";
 /** Letters that no number and no escape sequence has. */
-const LETTERS = Array.from("éøßñçåüþðæ");
+export const LETTERS = Array.from("éøßñçåüþðæ");
 /** Clock ticks a second, as `/proc/PID/stat` counts processor time. */
 const TICKS = 100;
 /** How long the panes are silent in each minute, for what a client costs that has nothing to do. */
 const QUIET_MS = 10_000;
 
 /** What a client answers a terminal with, and no more of what it draws than the end. */
-class Glass {
+export class Glass {
   readonly #child: Bun.Subprocess;
   #tail = "";
   exited = false;
@@ -73,6 +73,15 @@ class Glass {
     this.#child.terminal?.resize(cols, rows);
   }
 
+  /** Whether it drew `text` since `forget`. */
+  shows(text: string): boolean {
+    return this.#tail.includes(text);
+  }
+
+  forget(): void {
+    this.#tail = "";
+  }
+
   /** Milliseconds until a typed letter is drawn, or nothing when it is not in two seconds. */
   async echo(letter: string): Promise<number | undefined> {
     this.#tail = "";
@@ -114,7 +123,7 @@ interface Sample {
   readonly spent: number;
 }
 
-function sample(pid: number): Sample {
+export function sample(pid: number): Sample {
   const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
   const of = (name: string): number =>
     Number(new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(rollup)?.[1] ?? Number.NaN);

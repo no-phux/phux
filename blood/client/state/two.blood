@@ -214,6 +214,9 @@ fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us ==
 fn Core.fit_two(mut c: Core, spots: [Spot]) {
     let at: Vec<(bphux.two.Key, u64, u64)> = []
     for s in spots { if c.block_of(s.pane) is .Some(k) { at.push((k, s.rect.w, s.rect.h)) } }
+    // Their pictures are the last to go.
+    c.in_view.clear()
+    for s in spots { c.in_view.push(s.pane.clone()) }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.trim(mut c.out)
     for s in at { l.fit(mut c.out, s.0, s.1, s.2) }
@@ -231,6 +234,7 @@ fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
 fn Core.settle_two(mut c: Core) {
     c.settle_older()
     c.pack_history()
+    c.trim_pictures(MOST_PICTURES)
     c.fit_popup()
     let focus: Option<PaneId> = if c.client.focused { c.focused() } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }

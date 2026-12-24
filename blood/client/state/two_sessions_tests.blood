@@ -71,3 +71,10 @@ test "a session of the list is gone to by its key, and another by its name" {
         assert first.0 == (if name == "side" { bphux.two.SUBSCRIBE } else { bphux.two.APPLY })
     }
 }
+
+test "the panes that a 2.0 session draws are the last to lose their pictures" {
+    let c = met()?
+    let first = c.client.panes[0].id.clone()
+    c.fit([Spot { pane: first.clone(), rect: Rect { x: 0, y: 0, w: 40, h: 20 } }])
+    assert c.in_view == [first]
+}
