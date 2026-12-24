@@ -19,7 +19,13 @@ use super::{ReleaseSource, UpdateError};
 
 /// The server bundle asset beside the CLI asset `cli`.
 pub(crate) fn asset_beside(cli: &Asset) -> Asset {
-    let rename = |name: &str| name.replacen("phux-", "phux-server-", 1);
+    beside(cli, "phux-server-")
+}
+
+/// The asset published beside `cli` whose name starts with `prefix` in
+/// place of `phux-`.
+pub(super) fn beside(cli: &Asset, prefix: &str) -> Asset {
+    let rename = |name: &str| name.replacen("phux-", prefix, 1);
     let url = cli.url.rsplit_once('/').map_or_else(
         || rename(&cli.url),
         |(base, _)| format!("{base}/{}", rename(&cli.name)),
@@ -58,12 +64,32 @@ pub(super) fn install(
     })?;
     // Under the root, so the final rename stays on one filesystem.
     let staging = Staging::create(root)?;
-    let archive = staging.path().join(&asset.name);
+    let app = unpack(releases, release_keys, &asset, staging.path(), APP_NAME)?;
+    if !app.join("Contents/MacOS/phux").is_file() {
+        return Err(UpdateError::Archive(format!(
+            "{} has no Contents/MacOS/phux",
+            asset.name
+        )));
+    }
+    publish(root, &app, &release)
+        .map_err(|err| UpdateError::Install(format!("could not install {APP_NAME}: {err}")))
+}
+
+/// Download `asset` into `staging`, verify it, and unpack the one directory
+/// `name` it holds, which may contain only directories and regular files.
+pub(super) fn unpack(
+    releases: &dyn ReleaseSource,
+    release_keys: &[&str],
+    asset: &Asset,
+    staging: &Path,
+    name: &str,
+) -> Result<PathBuf, UpdateError> {
+    let archive = staging.join(&asset.name);
     releases.download(&asset.url, &archive)?;
-    let expected = super::signed_digest(releases, release_keys, &asset, staging.path())?;
+    let expected = super::signed_digest(releases, release_keys, asset, staging)?;
     apply::verify_digest(&archive, &expected, &asset.name)?;
     let listing = apply::tar(&["-tzf", &archive.to_string_lossy()])?;
-    let prefix = format!("{}/{APP_NAME}/", asset.stem);
+    let prefix = format!("{}/{name}/", asset.stem);
     for member in listing.lines().map(str::trim).filter(|m| !m.is_empty()) {
         let inside = member == asset.stem
             || member == format!("{}/", asset.stem)
@@ -81,18 +107,11 @@ pub(super) fn install(
         "-xzf",
         &archive.to_string_lossy(),
         "-C",
-        &staging.path().to_string_lossy(),
+        &staging.to_string_lossy(),
     ])?;
-    let app = staging.path().join(&asset.stem).join(APP_NAME);
+    let app = staging.join(&asset.stem).join(name);
     refuse_links(&app)?;
-    if !app.join("Contents/MacOS/phux").is_file() {
-        return Err(UpdateError::Archive(format!(
-            "{} has no Contents/MacOS/phux",
-            asset.name
-        )));
-    }
-    publish(root, &app, &release)
-        .map_err(|err| UpdateError::Install(format!("could not install {APP_NAME}: {err}")))
+    Ok(app)
 }
 
 /// A bundle from a release archive holds only directories and regular files.

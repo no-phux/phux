@@ -60,10 +60,10 @@ register_desktop_entry() {
   entry="$(mktemp "${entries}/.phux-desktop.XXXXXX")" || return 1
   # The executable is replaced; the field codes after it (`%u`) stay. The
   # name is set here because older archives of Phux still carry the previous one.
-  if PHUX_DESKTOP_ID="$2" PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk '
+  if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk -v id="$2" '
     /^Exec=/ { codes = $0; sub(/^Exec=[^ ]*/, "", codes); print "Exec=" ENVIRON["PHUX_DESKTOP_EXEC"] codes; next }
     /^Icon=/ { print "Icon=" ENVIRON["PHUX_DESKTOP_ICON"]; next }
-    /^Name=/ && ENVIRON["PHUX_DESKTOP_ID"] == "sh.phux.rune" { print "Name=Phux"; next }
+    /^Name=/ && id == "sh.phux.rune" { print "Name=Phux"; next }
     { print }
   ' "$desktop_source" > "$entry" && chmod 644 "$entry" && mv -f "$entry" "${entries}/$2.desktop"; then
     ! grep -q '^MimeType=.*x-scheme-handler/phux' "$desktop_source" || register_scheme_handler "$entries" "$2.desktop"

@@ -172,6 +172,7 @@ fn run_with_bundle(
         install,
         release_keys: &[&release_key],
         server_bundle,
+        desktop: None,
     };
     execute(opts, &env)
 }
@@ -490,5 +491,6 @@ fn a_full_update_installs_verifies_and_hands_off() {
 
 mod bundle;
 mod channels;
+mod desktop;
 mod progress;
 mod releases;

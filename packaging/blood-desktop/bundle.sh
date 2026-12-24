@@ -81,6 +81,7 @@ linux() {
   mkdir -p "$dir/lib"
   install -m 755 "$program" "$dir/phux-blood"
   install -m 755 "$library" "$dir/lib/libwgpu_native.so"
+  cp "$here/wgpu-LICENSE.txt" "$dir/lib/"
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
   legal "$dir"

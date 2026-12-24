@@ -18,6 +18,7 @@
 
 pub(crate) mod apply;
 pub(crate) mod channel;
+mod desktop;
 mod model;
 mod outcome;
 pub(crate) mod progress;
@@ -47,6 +48,17 @@ pub(crate) use outcome::*;
 /// Run one `phux update` against injected effects, so the whole flow is
 /// testable with a fake [`ReleaseSource`] and a scratch bin directory.
 pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
+    let mut outcome = update_cli(opts, env)?;
+    // Also when the CLI is current: the app may have failed the last time.
+    if !matches!(outcome.action, Action::Checked | Action::Planned) {
+        let plan = &outcome.plan;
+        let cli = shared::asset(Product::Phux, &plan.target, plan.host_target);
+        outcome.desktop = desktop::follow(env, &cli, &plan.target);
+    }
+    Ok(outcome)
+}
+
+fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
     let install = env.install.clone();
     let current = release::current_version()?;
     apply::recover_before_update(&install, opts)?;
@@ -72,6 +84,7 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
         binaries: Vec::new(),
         backup: None,
         handoff: None,
+        desktop: None,
     })
 }
 
@@ -183,6 +196,7 @@ fn install_release(
             binaries: would_replace,
             backup: None,
             handoff: None,
+            desktop: None,
         });
     }
 
@@ -213,6 +227,7 @@ fn install_release(
         binaries: replaced.binaries,
         backup: Some(replaced.backup),
         handoff: Some(handoff),
+        desktop: None,
     })
 }
 
@@ -321,6 +336,7 @@ fn rollback(
         binaries: restored.binaries,
         backup: None,
         handoff: Some(handoff),
+        desktop: None,
     })
 }
 
@@ -378,6 +394,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         release_keys: signature::RELEASE_KEYS,
         server_bundle: phux_config::server_bundle::root()
             .filter(|_| !phux_config::instance::is_dev_build()),
+        desktop: desktop::installed().filter(|_| !phux_config::instance::is_dev_build()),
     };
 
     let result = execute(opts, &env);
