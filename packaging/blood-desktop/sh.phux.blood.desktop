@@ -5,5 +5,5 @@ Comment=Your phux sessions and agents in one window
 Exec=phux-blood
 Icon=sh.phux.blood
 Terminal=false
-StartupWMClass=sh.phux.blood
+StartupWMClass=Phux-blood
 Categories=Development;

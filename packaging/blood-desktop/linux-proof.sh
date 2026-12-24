@@ -24,13 +24,18 @@ XDG_RUNTIME_DIR="$(mktemp -d)"
 export XDG_RUNTIME_DIR
 unset WAYLAND_DISPLAY DISPLAY
 
-# NAME LOOK TYPE ARGUMENT...: LOOK takes a picture into a file, TYPE types a line.
+# NAME LOOK TYPE SHOWN ARGUMENT...: LOOK takes a picture into a file, TYPE types a line, and SHOWN says
+# whether there is a window.
 use() {
-  local name=$1 look=$2 type=$3 app typed="$XDG_RUNTIME_DIR/$1-typed"
-  shift 3
+  local name=$1 look=$2 type=$3 shown=$4 app start typed="$XDG_RUNTIME_DIR/$1-typed"
+  shift 4
   "$program" "$@" >"$out/$name.log" 2>&1 &
   app=$!
-  sleep 6
+  start=$SECONDS
+  # The first start on a cold machine took more than 6 s.
+  within 40 "$shown" || say "FAIL  $name: no window"
+  say "      $name: a window after $((SECONDS - start)) s"
+  sleep 2
   if ! kill -0 "$app" 2>/dev/null; then say "FAIL  $name: it stopped: $(tail -3 "$out/$name.log" | tr '\n' ' ')"; return; fi
   "$look" "$out/$name-open.png" || say "FAIL  $name: no picture"
   "$type" "echo TYPED_in_\$((40+2)) | tee $typed"
@@ -44,23 +49,26 @@ use() {
 
 x_look() { import -window root "$1"; }
 x_type() { xdotool type --delay 20 "$1" && xdotool key Return; }
+# The window kit names the class after the program's file. The menu entry finds the window by it.
+x_shown() { xdotool search --onlyvisible --class '^Phux-blood$' >/dev/null 2>&1; }
 Xvfb :77 -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
 helpers+=($!)
 sleep 2
-DISPLAY=:77 use x11 x_look x_type "$@"
+DISPLAY=:77 use x11 x_look x_type x_shown "$@"
 
 w_look() { grim "$1"; }
 # In one call: the keyboard comes and goes with wtype, and there is no other.
 w_type() { wtype -s 500 -d 20 "$1" -k Return -s 500; }
+w_shown() { swaymsg -s "$(cat "$XDG_RUNTIME_DIR/sway-socket")" -t get_tree | grep -q sh.phux.blood; }
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 # shellcheck disable=SC2016
-echo 'exec sh -c "echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"
+echo 'exec sh -c "echo $SWAYSOCK >$XDG_RUNTIME_DIR/sway-socket; echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"
 sway -c "$XDG_RUNTIME_DIR/sway" >"$out/sway.log" 2>&1 &
 helpers+=($!)
 if within 10 test -s "$XDG_RUNTIME_DIR/display"; then
   WAYLAND_DISPLAY="$(cat "$XDG_RUNTIME_DIR/display")"
   export WAYLAND_DISPLAY
-  use wayland w_look w_type "$@"
+  use wayland w_look w_type w_shown "$@"
 else
   say "FAIL  wayland: no compositor: $(tail -1 "$out/sway.log")"
 fi
