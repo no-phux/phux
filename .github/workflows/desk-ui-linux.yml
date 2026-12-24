@@ -1,0 +1,162 @@
+# Runs Blood's own tests of its window kit on Linux, with phux's patches (blood/desktop/patches) and without
+# them, and fails for a test that fails only with them. Apart from desk-ui-proof, whose Mac may be long in
+# coming. No secrets.
+name: desk-ui-linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [blooddesk/ui]
+    paths:
+      - .github/workflows/desk-ui-linux.yml
+      - blood/desktop/native/**
+      - blood/desktop/patches/*.patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-ui-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_CC: clang-20
+  PACKAGES: clang-20 lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev mesa-vulkan-drivers fonts-dejavu-core
+
+jobs:
+  compiler:
+    if: github.repository == 'no-phux/phux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20
+          bun tools/main.ts install-blood "$RUNNER_TEMP/toolchains"
+          tar -cf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desk-ui-compiler
+          path: ${{ runner.temp }}/toolchain.tar
+          retention-days: 3
+
+  tests:
+    needs: compiler
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [patched, plain]
+        suite: [shell, terminal, rest]
+    name: ${{ matrix.suite }} (${{ matrix.tree }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-ui-compiler
+          path: ${{ runner.temp }}
+      - name: Install what the tests use
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $PACKAGES
+          # The tests call it by this name.
+          sudo ln -s "$(command -v clang-20)" /usr/local/bin/clang-23
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
+          sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
+          sudo ldconfig
+          mkdir "$RUNNER_TEMP/toolchains"
+          tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
+      - name: Get Blood
+        env:
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          commit="$(jq -r .commit .config/blood-toolchain.json)"
+          git init -q "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          git checkout -q --detach FETCH_HEAD
+          if [ "$TREE" = patched ]; then git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch; fi
+      - name: Run the tests
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          blood="$(ls "$RUNNER_TEMP"/toolchains/blood-*/blood)"
+          cd "$RUNNER_TEMP/blood"
+          shopt -s nullglob extglob
+          case "$SUITE" in
+            shell) files=(pkg/ui/@(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood pkg/ui/window/*_tests.blood) ;;
+            terminal) files=(pkg/ui/terminal/*_tests.blood) ;;
+            rest) files=(pkg/ui/!(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood) ;;
+          esac
+          "$blood" test "${files[@]}" >"$RUNNER_TEMP/log" 2>&1 || true
+          tail -n 60 "$RUNNER_TEMP/log"
+          # Without this line the run did not get to its end.
+          grep -E '^(ok )?listed=' "$RUNNER_TEMP/log" | grep -v 'picked=0'
+          { sed -nE 's/^ *fail cases=.* failed in ui[^:]*:(.*)#[0-9a-f]+ .*/\1/p; s/^refused ([^:]*):.*/refused \1/p' "$RUNNER_TEMP/log"; } | sort -u >"$RUNNER_TEMP/failures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-ui-${{ matrix.suite }}-${{ matrix.tree }}
+          path: |
+            ${{ runner.temp }}/log
+            ${{ runner.temp }}/failures
+          retention-days: 14
+
+  compare:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desk-ui-*-p*
+          path: runs
+      - run: |
+          set -euo pipefail
+          worse=0
+          for suite in shell terminal rest; do
+            echo "== $suite"
+            for tree in plain patched; do echo "$tree: $(grep -hE '^(ok )?listed=' "runs/desk-ui-$suite-$tree/log")"; done
+            echo "fail in both:"; comm -12 "runs/desk-ui-$suite-plain/failures" "runs/desk-ui-$suite-patched/failures"
+            echo "fail only with the patches:"; comm -13 "runs/desk-ui-$suite-plain/failures" "runs/desk-ui-$suite-patched/failures" | tee only
+            if [ -s only ]; then worse=1; fi
+          done
+          exit "$worse"
+
+  desk:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-ui-compiler
+          path: ${{ runner.temp }}
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $PACKAGES
+          mkdir "$RUNNER_TEMP/toolchains"
+          tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
+          BLOOD="$(ls "$RUNNER_TEMP"/toolchains/blood-*/blood)"
+          export BLOOD
+          bun tools/main.ts desk-patches
+          bun tools/main.ts desk check
+          bun tools/main.ts desk check native
+          bun tools/main.ts desk test native/app_tests.blood
