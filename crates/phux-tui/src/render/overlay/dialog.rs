@@ -2,6 +2,7 @@
 //! contents and input policy.
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -11,6 +12,31 @@ use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, Ratcn};
 use super::widgets::{centered, centered_panel};
 use crate::render::kit::{self, Surface};
 use crate::render::{ChromeBreakpoints, Theme};
+
+/// How long a new prompt ignores what allows, so a word being typed or an
+/// Enter already on its way can't answer a question the person never saw.
+const PROMPT_ARMING: Duration = Duration::from_millis(500);
+
+/// When a prompt that nobody asked for came up. Allowing, by key or by click,
+/// waits out [`PROMPT_ARMING`]; denying does not.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Shown(Instant);
+
+impl Shown {
+    pub(crate) fn now() -> Self {
+        Self(Instant::now())
+    }
+
+    pub(crate) fn can_allow(self) -> bool {
+        self.0.elapsed() >= PROMPT_ARMING
+    }
+
+    /// The same prompt after the pause.
+    #[cfg(test)]
+    pub(crate) fn armed(self) -> Self {
+        Self(self.0.checked_sub(PROMPT_ARMING).unwrap_or(self.0))
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct DialogSurface<S, M> {

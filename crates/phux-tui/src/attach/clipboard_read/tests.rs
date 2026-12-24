@@ -121,7 +121,7 @@ fn the_prompt_allows_once_or_for_the_pane() {
     for key in [PhysicalKey::A, PhysicalKey::Enter, PhysicalKey::Y] {
         assert_eq!(prompt.handle_key(&press(key)), OverlayCommand::Stay);
     }
-    prompt.shown -= PROMPT_ARMING;
+    prompt.shown = prompt.shown.armed();
     assert_eq!(
         prompt.handle_key(&press(PhysicalKey::A)),
         OverlayCommand::Dismiss
@@ -179,7 +179,7 @@ fn prompt_for(shared: &SharedClipboardReads, armed: bool) -> ClipboardReadOverla
     let mut prompt =
         ClipboardReadOverlay::new(pane(1), C, "pane 1", Rc::clone(shared), &Theme::default());
     if armed {
-        prompt.shown -= PROMPT_ARMING;
+        prompt.shown = prompt.shown.armed();
     }
     prompt
 }
@@ -290,7 +290,7 @@ fn clicking_a_button_answers_and_allowing_waits_to_arm() {
     let shared = reads();
     let mut prompt = prompt_for(&shared, false);
     assert_eq!(click(&mut prompt, "Allow pane"), OverlayCommand::Stay);
-    prompt.shown -= PROMPT_ARMING;
+    prompt.shown = prompt.shown.armed();
     assert_eq!(click(&mut prompt, "Allow pane"), OverlayCommand::Dismiss);
     assert!(shared.borrow().granted.contains(&pane(1)));
 

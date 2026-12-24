@@ -18,6 +18,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use libghostty_vt::Terminal;
+use phux_client_core::blocks::title;
 use phux_client_core::engine::ClipboardText;
 use phux_client_core::engine::ghostty::clipboard_text;
 use phux_config::{ClipboardWrite, NotificationsCfg, NotifyMode};
@@ -30,11 +31,13 @@ use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
 use phux_protocol::v2::{self as wire, Change};
 use tokio::time::Instant;
 
+use super::change::{About, plain};
 use super::face::{Face, Fault};
 use super::pane::View;
 use crate::attach::copy::write_host_clipboard;
 use crate::attach::notify::Note;
 use crate::attach::notify::deliver::{self, Delivery, HostEnv};
+use crate::render::overlay::ConfirmOverlay;
 use crate::settings::TuiSettings;
 
 /// How often one block notifies at most, as in 1.x.
@@ -81,6 +84,8 @@ pub(super) struct Says {
     noted: BTreeMap<BlockKey, Instant>,
     notes: u32,
     shown: Option<Shown>,
+    /// The newest copy that the person is to be asked about, and whose it is.
+    waits: Option<(String, ClipboardText)>,
 }
 
 impl Says {
@@ -93,7 +98,13 @@ impl Says {
             noted: BTreeMap::new(),
             notes: 0,
             shown: None,
+            waits: None,
         }
+    }
+
+    /// The person wants none of it.
+    pub(super) fn denied(&mut self) {
+        self.waits = None;
     }
 
     pub(super) const fn focus(&mut self, focus: FocusEvent) {
@@ -131,21 +142,45 @@ impl Face {
             tracing::debug!(block = %key, "a write to the clipboard from a block without the keyboard");
             return Ok(());
         }
-        let why = match self.person.says.clipboard {
+        match self.person.says.clipboard {
             ClipboardWrite::Allow => {
-                return Ok(write_host_clipboard(&mut io::stdout().lock(), &text.0)?);
+                write_host_clipboard(&mut io::stdout().lock(), &text.0)?;
             }
-            ClipboardWrite::Deny => "defaults.clipboard-write is deny",
-            // Until there is a dialog for it.
-            ClipboardWrite::Ask => "this terminal UI can't ask yet",
-        };
-        tracing::info!(block = %key, bytes = text.0.len(), why, "a write to the clipboard was refused");
-        if !std::mem::replace(&mut pane.was_refused, true) {
-            self.say(format!(
-                "A program's copy did not reach the clipboard: {why}."
-            ));
+            ClipboardWrite::Ask => {
+                let view = self.link.mirror().view();
+                let whose = view.map(|view| plain(&title(view, *key)));
+                let whose = whose.unwrap_or_else(|| "A program".to_owned());
+                self.person.says.waits = Some((whose, text));
+            }
+            ClipboardWrite::Deny => {
+                tracing::info!(block = %key, bytes = text.0.len(), "a write to the clipboard was refused");
+                if !std::mem::replace(&mut pane.was_refused, true) {
+                    self.say(
+                        "A program's copy did not reach the clipboard: \
+                         defaults.clipboard-write is deny."
+                            .to_owned(),
+                    );
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Ask about a copy that waits for that, once the person's keys are for
+    /// nothing else.
+    pub(super) fn ask_to_copy(&mut self) {
+        let is_busy = self.dialog.overlays.is_active()
+            || self.copying.is_some()
+            || self.person.keys.is_pending();
+        if is_busy {
+            return;
+        }
+        if let Some((whose, text)) = self.person.says.waits.take() {
+            let dialog = ConfirmOverlay::clipboard(&whose, text, &self.person.theme);
+            self.dialog.about = Some(About::Copy);
+            self.dialog.overlays.push(Box::new(dialog));
+            self.redraw_all();
+        }
     }
 
     /// Something happened on the server. The records know of it already.

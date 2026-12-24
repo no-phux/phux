@@ -25,7 +25,7 @@ use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState};
 use crate::render::Theme;
 use crate::render::kit;
 use crate::render::overlay::dialog::{
-    CHROME_ROWS, DialogSurface, dialog, dialog_lifecycle, dialog_width, fit_description,
+    CHROME_ROWS, DialogSurface, Shown, dialog, dialog_lifecycle, dialog_width, fit_description,
 };
 use crate::render::overlay::{OverlayCommand, RenderOverlay};
 
@@ -283,17 +283,13 @@ impl ClipboardReads {
     }
 }
 
-/// How long a new prompt ignores the keys that allow, so a word being typed
-/// or an Enter already on its way can't answer a read the person never saw.
-pub(in crate::attach) const PROMPT_ARMING: Duration = Duration::from_millis(500);
-
 /// The `ask` prompt, a ratcn [`Dialog`](ratcn::Dialog) with three buttons. Enter presses
 /// the focused one (focus starts on `Allow once`), `y` allows once, `a`
 /// allows this pane for the rest of the attach, Esc or `n` denies. Allowing,
-/// by key or by click, waits out [`PROMPT_ARMING`].
+/// by key or by click, waits for [`Shown::can_allow`].
 pub(in crate::attach) struct ClipboardReadOverlay {
     pane: ResourceId,
-    shown: Instant,
+    shown: Shown,
     selection: ClipboardSelection,
     reads: SharedClipboardReads,
     message: String,
@@ -332,7 +328,7 @@ impl ClipboardReadOverlay {
         };
         Self {
             pane,
-            shown: Instant::now(),
+            shown: Shown::now(),
             selection,
             reads,
             message: format!("{label} wants to read your {what}"),
@@ -386,8 +382,7 @@ impl ClipboardReadOverlay {
 
     /// Record `choice` and close, unless it allows before the prompt armed.
     fn answer(&self, choice: Choice) -> OverlayCommand {
-        let armed = self.shown.elapsed() >= PROMPT_ARMING;
-        if choice != Choice::Deny && !armed {
+        if choice != Choice::Deny && !self.shown.can_allow() {
             return OverlayCommand::Stay;
         }
         self.reads
