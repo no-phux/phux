@@ -1,0 +1,55 @@
+/// What a person can ask of the app. Every key, menu row, button and row of the finder names one of
+/// these, and each area lists its own in `commands()`.
+namespace desk.base
+
+@derive(Copy, Eq, Show)
+pub enum Group { Pane, Session, Window, App }
+
+/// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
+@derive(Copy, Eq, Show)
+pub enum Needs { Nothing, Pane, Split, Selection }
+
+pub struct Command {
+    /// As a config and a script write it: `split-right`.
+    pub name: str,
+    /// As a menu shows it.
+    pub title: str,
+    pub group: Group,
+    /// Its shipped keys, as `parse_chord` reads them. Empty for none.
+    pub mac: str = "",
+    pub linux: str = "",
+    pub needs: Needs = .Nothing,
+    /// The action of phux's shared client that carries it out, such as `split-pane direction=vertical`.
+    /// Empty: `command()` of the area that lists it does.
+    pub does: str = "",
+}
+
+/// The name and arguments in `split-pane direction=vertical`. A number is passed as one.
+pub fn named(text: str) -> bphux.input.Named {
+    let name = ""
+    let args: Vec<toml.Entry> = []
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        if name.is_empty() { name = word.clone(); continue }
+        let at = word.find("=") ?? continue
+        let value = word[at + 1..].clone()
+        let number: Option<i64> = try std.num.parse_i64(value)
+        args.push(toml.Entry { key: word[..at].clone(), value: if number is .Some(n) { .Int(n) } else { .Str(value) } })
+    }
+    bphux.input.Named { name, args }
+}
+
+pub fn find_command(all: [Command], name: str) -> Option<view Command> {
+    for i in 0..all.len() { if all[i].name == name { return .Some(all[i]) } }
+    .None
+}
+
+/// Why it cannot be done now, or empty.
+pub fn why_not(f: Facts, needs: Needs) -> str {
+    match needs {
+        .Nothing => "",
+        .Pane => if f.focus is .Some(_) { "" } else { "no pane has the focus" },
+        .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
+        .Selection => if f.selected { "" } else { "nothing is selected" },
+    }
+}

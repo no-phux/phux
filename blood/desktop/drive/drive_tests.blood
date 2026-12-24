@@ -1,0 +1,49 @@
+namespace desk.drive
+
+fn steps_of(text: str) -> Vec<Step> { match read_script(text, false) { .Ok(s) => s.clone(), .Err(_) => [] } }
+
+fn posted(s: Step) -> (u32, u32, i32, i32) {
+    if s is .Post { kind, mods, a, b } { (kind, mods, a, b) } else { (0, 0, 0, 0) }
+}
+
+fn done(d: Do) -> (u32, u32, i32, i32) { if d is .Now(step) { posted(step) } else { (0, 0, 0, 0) } }
+
+test "a script is read line by line, without its comments" {
+    assert steps_of("# first\n\ntype ab\nsleep 20\n").len() == 3
+    let why = match read_script("sleep 1\nfly away", false) { .Ok(_) => "", .Err(e) => e.clone() }
+    assert why == "line 2: fly away"
+}
+
+test "a letter is typed, and with Control it is a key" {
+    assert posted(steps_of("key a")[0]) == (ui.engine.EV_TEXT, 0, 97, 97)
+    assert posted(steps_of("key ctrl-shift-d")[0]) == (ui.engine.EV_KEY, 3, 100, 0)
+    assert posted(steps_of("key enter")[0]) == (ui.engine.EV_KEY, 0, 13, 0)
+    assert posted(steps_of("type é")[0]) == (ui.engine.EV_TEXT, 0, 0, 0xe9)
+}
+
+test "a click is the way there, a press and a release of its button" {
+    let s = steps_of("right 10 20")
+    assert s.len() == 3
+    assert posted(s[1]) == (ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 160, 320)
+}
+
+test "a click on a name finds the middle of what is called so" {
+    let s = Script.new(steps_of("click New pane\nsleep 5"))
+    let seen = "group, window @ 0,0 100x100\n  New pane, button @ 10,20 40x10\n"
+    assert s.next(seen, 0) is .Later { .. }
+    assert done(s.next(seen, 0)) == (ui.engine.EV_MOVE, 0, 30 * 16, 25 * 16)
+    let _ = s.next(seen, 0)
+    let _ = s.next(seen, 0)
+    let when = if s.next(seen, 7) is .Later { ns } { ns } else { 0 }
+    assert when == 5000007
+}
+
+test "a text that does not come ends the script" {
+    let s = Script.new(steps_of("wait hello\ntype x"))
+    assert s.next("", 0) is .Later { .. }
+    assert s.next("", 5000000000) is .Over
+    assert s.failed == "not there after 5 s: hello"
+    let t = Script.new(steps_of("wait hello\ntype x"))
+    assert t.next("well hello", 0) is .Later { .. }
+    assert t.next("well hello", 0) is .Now(_)
+}

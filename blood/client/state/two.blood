@@ -30,9 +30,7 @@ fn Core.pane_of(c: Core, block: bphux.two.Key) -> Option<u64> {
 fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)); return }
     if kind == bphux.DETACHED {
-        let said = text_of(body, 2)
-        let why = detach_reason(bphux.uint(body, 1))
-        c.finish(if why.is_empty() || said.is_empty() { why } else { "detached: ${one_line(said)}" })
+        c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
     // The older version was refused before; this server knows neither.

@@ -1,0 +1,134 @@
+/// Drives the app from a file, one step a line, with no display. For tests, and to look at one's own work.
+/// `README.md` lists the steps.
+namespace desk.drive
+
+pub enum Step {
+    /// An event as the system would give it: its kind, modifiers and two numbers.
+    Post { kind: u32, mods: u32, a: i32, b: i32 },
+    /// A click with this button on the middle of what is called so.
+    Press { name: str, button: u32 },
+    Size { w: u32, h: u32 },
+    Run { name: str },
+    /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
+    Wait { text: str, gone: bool },
+    Sleep { ms: u64 },
+    Shot { path: str },
+    /// The accessibility tree, or what the panes show. On standard output for `-`.
+    Tree { path: str },
+    Screen { path: str },
+}
+
+priv const BUTTONS: [(str, u32); 3] = [("left", 0), ("right", 1), ("middle", 2)]
+
+/// Reads a whole script. Says which line it could not read.
+pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
+    let out: Vec<Step> = []
+    let at: u64 = 0
+    for line in text.split("\n") {
+        at += 1
+        let line = line.trim()
+        if line.is_empty() || line.byte(0) == '#' { continue }
+        let steps = read_line(line, mac)
+        if steps.is_empty() { return .Err("line ${at}: ${line}") }
+        out.append_move(move steps)
+    }
+    .Ok(out)
+}
+
+/// The steps of one line. None when it cannot be read.
+fn read_line(line: str, mac: bool) -> Vec<Step> {
+    let cut: Option<u64> = try line.find(" ")
+    let verb = if cut is .Some(n) { line[..n].clone() } else { line.clone() }
+    let rest = if cut is .Some(n) { line[n + 1..].trim().clone() } else { "" }
+    let n = numbers(rest)
+    if verb == "type" { return typed(rest) }
+    if verb == "key" { return key_steps(rest, mac) }
+    if verb == "run" { return [.Run { name: rest }] }
+    if verb == "wait" { return [.Wait { text: rest, gone: false }] }
+    if verb == "gone" { return [.Wait { text: rest, gone: true }] }
+    if verb == "shot" { return [.Shot { path: rest }] }
+    if verb == "tree" { return [.Tree { path: rest }] }
+    if verb == "screen" { return [.Screen { path: rest }] }
+    if verb == "sleep" && n.len() == 1 { return [.Sleep { ms: n[0].to_u64() }] }
+    if verb == "size" && n.len() == 2 { return [.Size { w: n[0].to_u32(), h: n[1].to_u32() }] }
+    if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
+    if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
+    if verb == "move" && n.len() == 2 { return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1])] }
+    if verb == "scroll" && n.len() == 3 {
+        return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: n[2] * 16 }]
+    }
+    if verb == "drag" && n.len() == 4 { return dragged(n) }
+    for b in BUTTONS { if (verb == "click" && b.0 == "left") || verb == b.0 { return click(rest, n, b.1) } }
+    []
+}
+
+/// The whole numbers in `text`, or none when there is anything else in it.
+fn numbers(text: str) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        let n: Option<i64> = try std.num.parse_i64(word)
+        let .Some(n) = n else { return [] }
+        out.push(n.to_i32())
+    }
+    out
+}
+
+/// `x` and `y` in points.
+fn pointer(kind: u32, button: u32, x: i32, y: i32) -> Step {
+    .Post { kind, mods: button << ui.engine.BUTTON_SHIFT, a: x * 16, b: y * 16 }
+}
+
+pub fn click_at(button: u32, x: i32, y: i32) -> Vec<Step> {
+    [pointer(ui.engine.EV_MOVE, 0, x, y), pointer(ui.engine.EV_DOWN, button, x, y), pointer(ui.engine.EV_UP, button, x, y)]
+}
+
+fn click(rest: str, n: [i32], button: u32) -> Vec<Step> {
+    if n.len() == 2 { return click_at(button, n[0], n[1]) }
+    if rest.is_empty() { [] } else { [.Press { name: rest.clone(), button }] }
+}
+
+/// With a stop half way, as a hand makes.
+fn dragged(n: [i32]) -> Vec<Step> {
+    [
+        pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), pointer(ui.engine.EV_DOWN, 0, n[0], n[1]),
+        pointer(ui.engine.EV_MOVE, 0, (n[0] + n[2]) / 2, (n[1] + n[3]) / 2),
+        pointer(ui.engine.EV_MOVE, 0, n[2], n[3]), pointer(ui.engine.EV_UP, 0, n[2], n[3]),
+    ]
+}
+
+fn typed(text: str) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for ch in text.chars() { out.push(.Post { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: ch.to_i32() }) }
+    out
+}
+
+fn key_steps(text: str, mac: bool) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for word in text.split(" ") {
+        let chord = desk.base.parse_chord(word, mac) ?? { return [] }
+        let m = chord.mods
+        let bits = (if m.cmd { 1 } else { 0 }) + (if m.shift { 2 } else { 0 }) + (if m.opt { 4 } else { 0 }) + (if m.ctrl { 8 } else { 0 })
+        let code = host_code(chord.key)
+        if code == 0 { return [] }
+        let kind = if code >= 33 && code < 127 && bits < 2 && bits != 1 { ui.engine.EV_TEXT } else { ui.engine.EV_KEY }
+        out.push(.Post { kind, mods: bits, a: code, b: if kind == ui.engine.EV_TEXT { code } else { 0 } })
+    }
+    out
+}
+
+/// The number the system's window kit gives that key.
+fn host_code(key: ui.KeyIn) -> i32 {
+    match key {
+        .Char { ch } => ch.to_i32(),
+        .Space => ui.engine.HOST_KEY_SPACE, .Tab => ui.engine.HOST_KEY_TAB, .Enter => ui.engine.HOST_KEY_ENTER,
+        .Escape => ui.engine.HOST_KEY_ESCAPE, .Backspace => ui.engine.HOST_KEY_BACKSPACE,
+        .Delete => ui.engine.HOST_KEY_DELETE, .Insert => ui.engine.HOST_KEY_INSERT,
+        .Home => ui.engine.HOST_KEY_HOME, .End => ui.engine.HOST_KEY_END,
+        .PageUp => ui.engine.HOST_KEY_PAGE_UP, .PageDown => ui.engine.HOST_KEY_PAGE_DOWN,
+        .Left => ui.engine.HOST_KEY_LEFT, .Right => ui.engine.HOST_KEY_RIGHT,
+        .Up => ui.engine.HOST_KEY_UP, .Down => ui.engine.HOST_KEY_DOWN,
+        .F { n } => ui.engine.HOST_KEY_F1 + n.to_i32() - 1,
+        .Hotkey { .. } => 0,
+    }
+}

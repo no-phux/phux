@@ -1,0 +1,24 @@
+/// What an area asks for. An area changes its own state and nothing else. The app carries these out in
+/// order, before the next frame, so what the person did shows in it.
+namespace desk.base
+
+pub enum Ask {
+    /// Does a command, on that pane or the one with the keyboard.
+    Run { act: bphux.input.Named, on: Option<PaneRef> },
+    /// What no command names: a key, the mouse, a divider being dragged. For the connection's server.
+    Input { line: LineId, act: bphux.state.Action },
+    /// The pointer or a search, on a pane's terminal as this window draws it.
+    Point { on: PaneRef, input: ui.terminal.PaneInput },
+    /// Puts something over the window, or takes away what is on top.
+    Open { over: Over },
+    Close,
+    Copy { text: str },
+}
+
+pub struct Out { pub asks: Vec<Ask> = [] }
+
+pub fn Out.run(mut o: Out, name: str) { o.asks.push(.Run { act: named(name), on: .None }) }
+
+pub fn Out.run_on(mut o: Out, name: str, on: PaneRef) { o.asks.push(.Run { act: named(name), on: .Some(on.clone()) }) }
+
+pub fn Out.input(mut o: Out, line: LineId, move act: bphux.state.Action) { o.asks.push(.Input { line, act }) }

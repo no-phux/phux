@@ -17,7 +17,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         // It would take a viewer for someone who may type.
         if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
     }
-    else if kind == bphux.DETACHED { c.finish(detach_reason(bphux.uint(body, 1))) }
+    else if kind == bphux.DETACHED { c.detached(bphux.uint(body, 1), "") }
     else if kind == bphux.EVENT { c.event(body)? }
     else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
     else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
@@ -61,7 +61,14 @@ fn detach_reason(reason: u64) -> str {
     "detached: ${why}"
 }
 
-/// The server's own word that this attach is over, which is not a failure. What came first stands: a
+/// The server's own word that this attach is over, with what it `said` of it, if anything.
+fn Core.detached(mut c: Core, reason: u64, said: str) {
+    c.stopping = reason == 1
+    let why = detach_reason(reason)
+    c.finish(if why.is_empty() || said.is_empty() { why } else { "detached: ${one_line(said)}" })
+}
+
+/// The end of an attach, which is not a failure. What came first stands: a
 /// program that ends its session is reported, then the end of the attach.
 fn Core.finish(mut c: Core, move why: str) {
     if c.client.connection is .Ended { .. } { return }

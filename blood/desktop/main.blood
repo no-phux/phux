@@ -1,23 +1,138 @@
-/// The phux desktop app.
+/// `desk [--socket PATH] [--session NAME] [--script FILE]`: the phux desktop app. With a script it runs
+/// without a display, as `drive` says.
 namespace desk
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } {
-    provide { ui.WindowHost } {
-        let sh = ui.Window.open(800.0, 400.0, "phux", .Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
-        let replica = bphux.Replica.new(80, 24)
-        replica.screen.feed(b"Hello \x1b[31mred\x1b[0m from the replica\r\n$ ")
-        let p = ui.terminal.PaneState.new(24, 80, .Dark)
-        let scene = ui.Scene.open<u8>(512, 800.0, 400.0)
-        std.mem.swap(mut p.term, mut replica.screen)
-        p.snap_dirty = true
-        p.flush_snapshot()
-        std.mem.swap(mut p.term, mut replica.screen)
-        let kind = scene.step_host_with(p, mut sh, |p: ui.terminal.PaneState, mut v: ui.View<u8>| ui.terminal.view_pane(p, mut v))
-        let _ = sh.present_offscreen(mut scene, kind, false)
-        let ok = sh.screenshot(".work-first.png")
-        std.sys.Stdio.eprintln("${p.term.size().cols} ${replica.text()} $ok")
-        scene.close()
-        sh.close()
+@derive(Copy, Eq, Show)
+enum Win { Main }
+
+pub const VERSION: str = "0.1.0"
+
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs }
+
+fn option(args: [str], name: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
+    .None
+}
+
+fn socket() -> str needs { std.sys.Env } {
+    let given = std.sys.Env.var("PHUX_SOCKET") ?? ""
+    if given.is_empty() { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/phux/phux.sock" } else { given }
+}
+
+pub fn main() -> u8 needs { Io } {
+    let args = std.os.args()
+    if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${VERSION}\n") ?? {}; return 0 }
+    let mac = ui.terminal.HostPlatform.current() is .MacOs
+    let script = desk.drive.Script.new([])
+    let scripted = option(args, "--script") is .Some(_)
+    if option(args, "--script") is .Some(path) {
+        match desk.drive.read_script(std.sys.Fs.read_text(path) ?? "", mac) {
+            .Ok(steps) => { script = desk.drive.Script.new(steps.clone()) },
+            .Err(why) => { say("${path}, ${why}"); return 2 },
+        }
     }
-    0
+    let status: u8 = 0
+    provide { ui.WindowHost } {
+        let r = if scripted { ui.app.Runner.open_headless<Win, desk.app.Msg>() } else { ui.app.Runner.open<Win, desk.app.Msg>() }
+        let a = desk.app.App.new(mac)
+        let target: bphux.Target = if option(args, "--session") is .Some(name) { .Name { name } } else { .Last }
+        a.lines.push(desk.line.Line.open(1, "", option(args, "--socket") ?? socket(), move target))
+        a.shown.push(1)
+        let measured: f32 = 0.0
+        loop {
+            // The servers are read between turns; the window draws and waits inside one. None is called before
+            // there is a window to show it in.
+            let changed = false
+            if r.is_open(.Main) { for l in mut a.lines { if l.turn() { changed = true } } }
+            if a.facts.window.scale != measured && r.is_open(.Main) {
+                measured = a.facts.window.scale
+                let scale = measured
+                let size = a.facts.look.size
+                let got = a.panes.metrics
+                let _ = r.with_window(.Main) { mut w => got = measure(mut w, size, scale) }
+                a.panes.measure(got, size)
+            }
+            if a.settle() { changed = true }
+            // Sizes and what the person did leave at once.
+            for l in mut a.lines { l.send() }
+            if changed { r.invalidate_all() }
+            let now = std.sys.Clock.now()
+            let wake: Option<u64> = .None
+            if scripted {
+                if !r.is_open(.Main) { wake = .Some(now) } else {
+                    let seen = "${r.access_text(.Main)}${a.screens()}"
+                    match script.next(seen, now) {
+                        .Later { ns } => { wake = .Some(ns) },
+                        .Now(step) => { wake = .Some(now); perform(step, mut r, mut a) },
+                        .Over => {
+                            if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
+                            break
+                        },
+                    }
+                }
+            }
+            for l in a.lines { if l.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) } }
+            let host = r.now_ns()
+            let more = r.next(mut a,
+                |a: desk.app.App, mut sh: ui.app.Shell<Win, desk.app.Msg>| shell(a, wake, now, host, mut sh),
+                |_w: Win, a: desk.app.App, mut v: ui.View<desk.app.Msg>| desk.app.draw(a, mut v),
+                |mut a: desk.app.App, move m: desk.app.Msg, mut c: ui.Cmds<desk.app.Msg>| a.update(move m, mut c))
+            if !more { break }
+            if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
+        }
+        for l in mut a.lines { l.server.close() }
+        r.close()
+    }
+    status
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// Writes to a file, or to standard output for `-`.
+fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
+    if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
+}
+
+/// One step of a script.
+fn perform(step: desk.drive.Step, mut r: ui.app.Runner<Win, desk.app.Msg>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+    match step {
+        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(.Main) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
+        .Size { w: x, h: y } => { let _ = r.with_window(.Main) { mut w =>
+            w.set_logical_size(x, y)
+            // The system would say so. The host is silent about a size that the program gave.
+            let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
+        } },
+        .Run { name } => { a.command(name); r.invalidate_all() },
+        .Shot { path } => { let _ = r.with_window(.Main) { mut w => { let _ = w.screenshot(path) } } },
+        .Tree { path } => put(path, r.access_text(.Main)),
+        .Screen { path } => put(path, a.screens()),
+        .Press { .. } | .Wait { .. } | .Sleep { .. } => {},
+    }
+}
+
+/// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.
+fn shell(a: desk.app.App, wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<Win, desk.app.Msg>) {
+    // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
+    sh.window(.Main, if a.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, 1000.0, 640.0)
+    sh.on_change { info => .Window { info } }
+    sh.on_close(.CloseWindow)
+    sh.on_quit(.CloseWindow)
+    for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Wake) } }
+    if wake is .Some(t) { sh.at("wake", host + (if t > now { t - now } else { 0 }), .Wake) }
+}
+
+/// The size of a cell of the font, in points.
+fn measure(mut w: ui.Window, size: f32, scale: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let plain = ui.terminal.CellMetrics.default_mono()
+    let ten = w.measure_text("MMMMMMMMMM", size, ui.FACE_MONO, "")
+    let out = ui.terminal.CellMetrics { pad_x: 0.0, pad_y: 0.0, scale_factor: scale, ..plain }
+    if ten >= 20.0 { out.cell_w = ten / 10.0 }
+    if w.font_metrics(size, ui.FACE_MONO) is .Some(m) {
+        if m.valid() && m.line_h() >= 8.0 {
+            out.cell_h = m.line_h() * 1.12
+            out.ascent = m.ascent
+            out.descent = m.descent
+        }
+    }
+    out
 }

@@ -1,0 +1,98 @@
+/// The panes as this window draws them. A connection owns each terminal. `ui.terminal` draws a copy of its
+/// visible rows, and keeps what only this window knows: the drag of a selection, the search, the link
+/// under the pointer. It borrows the terminal for one call at a time, so nothing is kept twice.
+namespace desk.pane
+
+/// What a pane was when its copy was made.
+@derive(Eq)
+struct Seen { gen: bphux.Generation, seq: u64, scroll: u64, cols: u64, rows: u64 }
+
+pub struct Glass {
+    pub pane: desk.base.PaneRef,
+    pub view: ui.terminal.PaneState,
+    seen: Option<Seen> = .None,
+    /// Its letters have been measured.
+    fitted: bool = false,
+}
+
+pub struct Panes {
+    pub all: Vec<Glass>,
+    pub metrics: ui.terminal.CellMetrics,
+    pub size: f32,
+    /// The faces for bold, italic and both.
+    pub faces: (u8, u8, u8),
+}
+
+pub fn Panes.new() -> Panes {
+    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, faces: (ui.FACE_MONO, ui.FACE_MONO, ui.FACE_MONO) }
+}
+
+pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
+    let i = p.all.find_index({ g => g.pane == pane }) ?? { return .None }
+    p.all.get_view(i)
+}
+
+/// Whether text is selected in the pane.
+pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
+    if p.of(pane) is .Some(g) { g.view.selection is .Some(_) } else { false }
+}
+
+/// Another font or size.
+pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) {
+    p.metrics = metrics
+    p.size = size
+    for g in mut p.all { g.fitted = false }
+}
+
+fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
+    let view = ui.terminal.PaneState.with_scrollback(1, 1, .Dark, 0, ui.terminal.HostPlatform.current())
+    view.cursor_blink_enabled = false
+    view.bold_face = p.faces.0
+    view.italic_face = p.faces.1
+    view.bold_italic_face = p.faces.2
+    Glass { pane: pane.clone(), view }
+}
+
+fn lend(mut g: Glass, mut pane: bphux.state.Pane, body: |mut ui.terminal.PaneState| -> ()) {
+    std.mem.swap(mut g.view.term, mut pane.replica.screen)
+    body(mut g.view)
+    std.mem.swap(mut g.view.term, mut pane.replica.screen)
+}
+
+/// Copies what changed in a pane that is in view. True when it has to be drawn again.
+pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool) -> bool {
+    if !pane.replica.drawable() { return false }
+    let i = p.all.find_index({ g => g.pane == on }) ?? {
+        let g = p.fresh(on)
+        p.all.push(move g)
+        p.all.len() - 1
+    }
+    let changed = p.all[i].view.focused != focused
+    p.all[i].view.focused = focused
+    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
+    let fitted = p.all[i].fitted
+    if fitted && p.all[i].seen == .Some(now.clone()) && !pane.replica.screen.has_dirty() { return changed }
+    let metrics = p.metrics
+    let size = p.size
+    lend(mut p.all[i], mut pane) { mut v =>
+        if !fitted { v.set_metrics(metrics, size) }
+        v.snap_dirty = true
+        v.flush_snapshot()
+    }
+    p.all[i].fitted = true
+    // Its program is in the middle of a drawing: the last whole picture stays.
+    if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
+    true
+}
+
+/// The pointer or a search. What `ui.terminal` would send to the program is dropped: the server writes to
+/// programs, and it encodes what they get.
+pub fn Panes.point(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, input: ui.terminal.PaneInput, now_ns: u64) -> Vec<ui.terminal.PaneAction> {
+    let out: Vec<ui.terminal.PaneAction> = []
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
+    lend(mut p.all[i], mut pane) { mut v => v.handle_input(input, now_ns, mut out) }
+    pane.scroll = pane.replica.screen.viewport_offset()
+    p.all[i].seen = .None
+    out.retain { a => !(a is .SendBytes(_)) }
+    out
+}
