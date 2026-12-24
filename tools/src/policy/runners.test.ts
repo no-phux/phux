@@ -24,6 +24,7 @@ const STANDARD = new Set([
   "windows-2022",
   "windows-2025",
   "xcode-27",
+  "macos-15",
   "macos-26",
 ]);
 const MAIN = "github.ref == 'refs/heads/main'";

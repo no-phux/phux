@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Opens the Linux app on an X server and on a Wayland compositor without screens, types a command and
+# takes a picture. Goes on after a failure; exits 1 if anything did not work.
+#
+# usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app)
+# Needs xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
+set -uo pipefail
+[ "$#" -ge 2 ] || { sed -n '5p' "$0" >&2; exit 2; }
+program=$1 out=$2
+shift 2
+mkdir -p "$out"
+results="$out/results.txt"
+: >"$results"
+say() { echo "$*" | tee -a "$results"; }
+within() { # SECONDS COMMAND...: until it succeeds
+  local end=$((SECONDS + $1))
+  shift
+  until "$@"; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 0.2; done
+}
+helpers=()
+trap 'kill "${helpers[@]}" 2>/dev/null' EXIT
+XDG_RUNTIME_DIR="$(mktemp -d)"
+export XDG_RUNTIME_DIR
+unset WAYLAND_DISPLAY DISPLAY
+
+# NAME LOOK TYPE ARGUMENT...: LOOK takes a picture into a file, TYPE types a line.
+use() {
+  local name=$1 look=$2 type=$3 app typed="$XDG_RUNTIME_DIR/$1-typed"
+  shift 3
+  "$program" "$@" >"$out/$name.log" 2>&1 &
+  app=$!
+  sleep 6
+  if ! kill -0 "$app" 2>/dev/null; then say "FAIL  $name: it stopped: $(tail -3 "$out/$name.log" | tr '\n' ' ')"; return; fi
+  "$look" "$out/$name-open.png" || say "FAIL  $name: no picture"
+  "$type" "echo TYPED_in_\$((40+2)) | tee $typed"
+  if within 10 grep -qsx TYPED_in_42 "$typed"; then say "ok    $name: the shell got what was typed"; else say "FAIL  $name: the shell got nothing"; fi
+  sleep 1
+  "$look" "$out/$name-typed.png"
+  if kill -0 "$app" 2>/dev/null; then say "ok    $name: still running"; else say "FAIL  $name: it stopped"; fi
+  kill "$app" 2>/dev/null
+  wait "$app" 2>/dev/null
+}
+
+x_look() { import -window root "$1"; }
+x_type() { xdotool type --delay 20 "$1" && xdotool key Return; }
+Xvfb :77 -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
+helpers+=($!)
+sleep 2
+DISPLAY=:77 use x11 x_look x_type "$@"
+
+w_look() { grim "$1"; }
+w_type() { wtype -d 20 "$1" && wtype -k Return; }
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
+# shellcheck disable=SC2016
+echo 'exec sh -c "echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"
+sway -c "$XDG_RUNTIME_DIR/sway" >"$out/sway.log" 2>&1 &
+helpers+=($!)
+if within 10 test -s "$XDG_RUNTIME_DIR/display"; then
+  WAYLAND_DISPLAY="$(cat "$XDG_RUNTIME_DIR/display")"
+  export WAYLAND_DISPLAY
+  use wayland w_look w_type "$@"
+else
+  say "FAIL  wayland: no compositor: $(tail -1 "$out/sway.log")"
+fi
+! grep -q '^FAIL' "$results"

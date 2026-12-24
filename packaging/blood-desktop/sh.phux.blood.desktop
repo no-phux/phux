@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Phux Blood
+Comment=Your phux sessions and agents in one window
+Exec=phux-blood
+Icon=sh.phux.blood
+Terminal=false
+StartupWMClass=sh.phux.blood
+Categories=Development;

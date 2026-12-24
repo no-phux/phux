@@ -1,17 +1,16 @@
-# Opens a window of Blood's `ui` package on a Mac and uses it (packaging/blood-desktop/mac-proof.sh).
-# Until blood/desktop runs, the app is Blood's own terminal, apps/bterm, from the pinned commit.
-# No secrets, and nothing is published.
+# Builds the desktop packages as desk-build.yml does for a channel, and uses them on a Mac and on Linux.
+# Until blood/desktop runs, the program in them is Blood's own terminal, apps/bterm, from the pinned
+# commit. No secrets, and nothing is published.
 name: desk-mac-proof
 
 on:
   push:
     branches: [blooddesk/pack]
     paths:
-      - .github/workflows/desk-mac-proof.yml
-      - packaging/blood-desktop/mac-pro*
+      - .github/workflows/desk-*.yml
+      - packaging/blood-desktop/**
 
 permissions:
-  # Finds the Blood compiler an earlier run built.
   actions: read
   contents: read
 
@@ -20,34 +19,83 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  window:
+  build:
     if: github.repository == 'no-phux/phux'
-    runs-on: macos-26
-    timeout-minutes: 60
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      program: bterm
+
+  mac:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # GitHub no longer has a Mac with macOS 14, the oldest the app supports.
+        include:
+          - os: macos-15
+          - os: macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/blood-engine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github-token: ${{ github.token }}
-      - name: Build the app
-        run: |
+          name: desk-aarch64-apple-darwin
+          path: ${{ runner.temp }}/dist
+      - run: |
           set -euo pipefail
-          commit="$(jq -r .commit .config/blood-toolchain.json)"
-          git init -q "$RUNNER_TEMP/blood"
-          cd "$RUNNER_TEMP/blood"
-          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
-          git checkout -q --detach FETCH_HEAD
-          time bash apps/bterm/scripts/package-mac.sh --blood "$BLOOD" --out "$RUNNER_TEMP/app" --id sh.phux.blood.proof
-      - name: Use it
-        run: bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Blood Terminal.app" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+          bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: desk-mac-proof
+          name: proof-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/proof
             !${{ runner.temp }}/proof/mac-probe
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick sway grim wtype mesa-vulkan-drivers fonts-dejavu-core
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+          ldd "$RUNNER_TEMP/app/phux-blood/phux-blood"
+          bash packaging/blood-desktop/linux-proof.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-${{ matrix.target }}
+          path: ${{ runner.temp }}/proof
           if-no-files-found: warn
           retention-days: 14

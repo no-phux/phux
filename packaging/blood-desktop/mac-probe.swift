@@ -2,7 +2,7 @@
 // and keys and clicks that arrive through the system. Only for tests; it needs the Accessibility permission.
 //
 //   mac-probe trusted | windows PID | tree PID | type PID TEXT | key PID KEY [cmd,shift,ctrl,alt] |
-//   press PID TITLE | resize PID WIDTH HEIGHT
+//   press PID TITLE | resize PID WIDTH HEIGHT | retina
 import AppKit
 import ApplicationServices
 
@@ -99,6 +99,21 @@ guard args.count > 1 else { fail("no command") }
 if args[1] == "trusted" {
   print(AXIsProcessTrusted())
   exit(AXIsProcessTrusted() ? 0 : 1)
+}
+if args[1] == "retina" {
+  // A mode with two pixels to a point, as on every Mac that Apple sells.
+  let display = CGMainDisplayID()
+  let all = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+  let modes = CGDisplayCopyAllDisplayModes(display, all) as? [CGDisplayMode] ?? []
+  let dense = modes.filter { $0.pixelWidth == 2 * $0.width && $0.width >= 1000 }
+  guard let mode = dense.max(by: { $0.width < $1.width }) else {
+    fail("none of the display's \(modes.count) modes has two pixels to a point")
+  }
+  guard CGDisplaySetDisplayMode(display, mode, nil) == .success else { fail("the display keeps its mode") }
+  print("\(mode.width)x\(mode.height) points, \(mode.pixelWidth)x\(mode.pixelHeight) pixels")
+  // The mode lasts as long as this program.
+  sleep(UInt32(args.count > 2 ? args[2] : "") ?? 0)
+  exit(0)
 }
 guard args.count > 2, let pid = pid_t(args[2]) else { fail("no process") }
 let app = AXUIElementCreateApplication(pid)
