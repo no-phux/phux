@@ -93,6 +93,23 @@ pub(super) enum ProbeAttempt {
     SignIn(String),
 }
 
+impl ProbeAttempt {
+    /// How the wait ends on this attempt; `None` while another may do better.
+    pub(super) fn ending(self) -> Option<ReconnectOutcome> {
+        match self {
+            Self::Connectable(connection) => Some(ReconnectOutcome::Connectable(connection)),
+            Self::SocketGone => Some(ReconnectOutcome::SocketGone),
+            // No amount of ladder changes a refused token, and the deadline
+            // is the user's attach-wait window, not a grace period for
+            // credentials: end here, with the reason they can act on.
+            Self::Refused(err) => Some(ReconnectOutcome::Refused(err)),
+            Self::HostKey(remedy) => Some(ReconnectOutcome::HostKey(remedy)),
+            Self::SignIn(said) => Some(ReconnectOutcome::SignIn(said)),
+            Self::Unavailable => None,
+        }
+    }
+}
+
 /// Clear the "lost the server connection" / "server is back" pair before
 /// the next attach enters the alt screen.
 pub(super) fn erase_reconnect_banner() {
@@ -203,17 +220,11 @@ pub(super) async fn wait_until_connectable(
     let mut may_sign_in = true;
     loop {
         match tokio::time::timeout_at(end, probe_connectability(dial, &mut may_sign_in)).await {
-            Ok(ProbeAttempt::Connectable(connection)) => {
-                return ReconnectOutcome::Connectable(connection);
+            Ok(attempt) => {
+                if let Some(outcome) = attempt.ending() {
+                    return outcome;
+                }
             }
-            Ok(ProbeAttempt::SocketGone) => return ReconnectOutcome::SocketGone,
-            // No amount of ladder changes a refused token, and the deadline
-            // is the user's attach-wait window, not a grace period for
-            // credentials: end here, with the reason they can act on.
-            Ok(ProbeAttempt::Refused(err)) => return ReconnectOutcome::Refused(err),
-            Ok(ProbeAttempt::HostKey(remedy)) => return ReconnectOutcome::HostKey(remedy),
-            Ok(ProbeAttempt::SignIn(said)) => return ReconnectOutcome::SignIn(said),
-            Ok(ProbeAttempt::Unavailable) => {}
             Err(_) => return ReconnectOutcome::TimedOut,
         }
         if tokio::time::timeout_at(end, tokio::time::sleep(backoff))
@@ -394,19 +405,32 @@ async fn probe_once(dial: &Dial) -> ProbeAttempt {
     // carry the same capabilities and client name as the initial attach.
     match phux_tui::attach::connect_for_attach(dial).await {
         Ok(conn) => ProbeAttempt::Connectable(Some(Box::new(conn))),
-        // ADR-0133: the runtime owns which refusals no retry can
-        // satisfy. A 401/403 on the upgrade or a refused QUIC preamble
-        // ends the wait; everything else — an unanswered dial, a 503, a
-        // half-open lane — may heal and walks the ladder.
-        Err(err) if err.is_fatal_refusal() => ProbeAttempt::Refused(err),
-        // A changed key or a refused sign-in does not heal by waiting, and
-        // saying "it may have crashed" after a minute would hide the one
-        // thing to do.
-        Err(err) => match dial {
-            Dial::Ssh { destination, .. } => ssh_probe_failure(&err.to_string(), destination),
-            _ => ProbeAttempt::Unavailable,
-        },
+        Err(err) => verdict(dial, err),
     }
+}
+
+/// What a failed connection over `dial` says of the next one.
+pub(super) fn verdict(dial: &Dial, err: AttachError) -> ProbeAttempt {
+    // ADR-0133: the runtime owns which refusals no retry can
+    // satisfy. A 401/403 on the upgrade or a refused QUIC preamble
+    // ends the wait; everything else — an unanswered dial, a 503, a
+    // half-open lane — may heal and walks the ladder.
+    if err.is_fatal_refusal() || is_changed_certificate(&err) {
+        return ProbeAttempt::Refused(err);
+    }
+    // A changed key or a refused sign-in does not heal by waiting, and
+    // saying "it may have crashed" after a minute would hide the one
+    // thing to do.
+    match dial {
+        Dial::Ssh { destination, .. } => ssh_probe_failure(&err.to_string(), destination),
+        _ => ProbeAttempt::Unavailable,
+    }
+}
+
+/// The host showed another certificate than the pinned one. The pin stays
+/// what it is, so the same dial fails the same way every time.
+fn is_changed_certificate(err: &AttachError) -> bool {
+    matches!(err, AttachError::Connect(detail) if detail.contains("certificate fingerprint mismatch"))
 }
 
 pub(super) fn ssh_probe_failure(said: &str, destination: &str) -> ProbeAttempt {
