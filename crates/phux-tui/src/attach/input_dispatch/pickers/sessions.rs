@@ -79,7 +79,7 @@ fn attached_session_row(
 
 /// `count` panes that need you, in the vocabulary's plural ("1 needs you",
 /// "2 need you").
-fn needs_you(count: impl TryInto<u64>) -> String {
+pub(in crate::attach) fn needs_you(count: impl TryInto<u64>) -> String {
     let count = count.try_into().unwrap_or(u64::MAX);
     phux_design::plural("count.needs_you", count).unwrap_or_else(|| format!("{count} need you"))
 }

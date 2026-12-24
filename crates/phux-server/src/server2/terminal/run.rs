@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
+use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
-use phux_protocol::wire::frame::AgentEvent;
+use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
     InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
@@ -24,9 +25,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::last::Last;
 use super::says::Says;
+use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
+use super::{FROZEN, Runs, SCREEN, VT, lock, named, ready};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -49,6 +51,7 @@ pub(super) struct Run {
     port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
+    signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -79,6 +82,7 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
+            signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -129,7 +133,8 @@ impl Run {
 }
 
 /// `last`, or what a terminal looks like now with so many lines of history, 0
-/// for all, or with as many as fit.
+/// for all, or with as many as fit. Images go only when no history is left to
+/// leave out.
 async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Option<Cut> {
     if last.is_some() {
         return last;
@@ -139,13 +144,32 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
     }
     .div_ceil(HISTORY_STEP);
+    if let Some(drawn) = draw_most(terminal, steps, ImageProtocolSet::all()).await {
+        return Some(drawn);
+    }
+    let drawn = draw_most(terminal, steps, ImageProtocolSet::new()).await;
+    if drawn.is_some() {
+        tracing::warn!(
+            "the images of a terminal are too large for a picture of it and are left out"
+        );
+    }
+    drawn
+}
+
+/// What it looks like with these images and at most so many steps of history.
+async fn draw_most(terminal: &TerminalHandle, steps: u32, images: ImageProtocolSet) -> Option<Cut> {
     let (mut fits, mut not) = (steps, steps + 1);
+    let mut bare = None;
     let mut best = loop {
         if fits == 0 {
-            return draw_with(terminal, None).await;
+            return bare;
         }
-        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP)).await {
+        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP), images).await {
             break drawn;
+        }
+        if bare.is_none() {
+            // Less history is no help where the screen alone does not fit.
+            bare = Some(draw_with(terminal, None, images).await?);
         }
         not = fits;
         fits /= 2;
@@ -155,7 +179,7 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         if middle == fits {
             break;
         }
-        match draw_with(terminal, Some(middle * HISTORY_STEP)).await {
+        match draw_with(terminal, Some(middle * HISTORY_STEP), images).await {
             Some(drawn) => (best, fits) = (drawn, middle),
             None => not = middle,
         }
@@ -164,11 +188,15 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
 }
 
 /// What it looks like with exactly so many lines of history, if that fits.
-async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut> {
+async fn draw_with(
+    terminal: &TerminalHandle,
+    lines: Option<u32>,
+    images: ImageProtocolSet,
+) -> Option<Cut> {
     let (reply, answer) = oneshot::channel();
     let asked = SnapshotRequest {
         scrollback: lines,
-        image_protocols: phux_protocol::caps::ImageProtocolSet::default(),
+        image_protocols: images,
         max_bytes: PICTURE_BYTES,
         max_frames: usize::MAX,
         chunk_bytes: PICTURE_BYTES,
@@ -320,6 +348,10 @@ impl Follow {
                 self.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::TerminalControl { lifecycle, .. } => {
+                let is_frozen = lifecycle == ResourceLifecycle::Frozen;
+                self.status.note = is_frozen.then(|| FROZEN.to_owned());
+            }
             _ => return,
         }
         self.run.port.status(self.status.clone());
@@ -337,6 +369,9 @@ impl Follow {
     async fn end(mut self, outcome: Option<ExitOutcome>) {
         while let Some(said) = self.events.try_recv() {
             self.event(said.event);
+        }
+        if self.status.note.take().is_some() {
+            self.run.port.status(self.status.clone());
         }
         self.says.rest(&self.run.port);
         self.keep();
@@ -382,7 +417,10 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(no_such_method(&call)))
+        if self.is_over() {
+            return ready(Err(Refused::new("its program is gone").into()));
+        }
+        Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }
 
     fn answer(&self, _: Answer) -> Local<AnswerVerdict> {

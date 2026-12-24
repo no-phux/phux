@@ -21,6 +21,7 @@ mod draw;
 mod face;
 mod keys;
 mod look;
+mod next;
 mod note;
 mod open;
 mod pane;
@@ -29,6 +30,7 @@ mod picture;
 mod point;
 mod run;
 mod says;
+mod sessions;
 mod views;
 
 use std::io::{self, IsTerminal as _};
@@ -61,7 +63,7 @@ pub enum Left {
 
 /// Where the session is, and how long a server that went away is waited for.
 #[derive(Debug, Clone)]
-struct Place {
+pub(super) struct Place {
     socket: PathBuf,
     session: SessionKey,
     patience: Duration,
@@ -95,6 +97,22 @@ fn shell(directory: Option<PathBuf>) -> Result<Opening, AttachError> {
     Ok(Opening::new(flavor, options))
 }
 
+/// Watch a session, and give it this tab if it has none.
+async fn join(link: &mut Link, key: SessionKey, tab: &OpenTab) -> Result<(), LinkError> {
+    link.watch(key).await?;
+    let is_empty = |link: &Link| {
+        let view = link.mirror().view();
+        view.is_none_or(|view| view.tabs().next().is_none())
+    };
+    if is_empty(link) {
+        link.done(&Request::open_tab(key, None, tab)).await?;
+        while is_empty(link) {
+            link.next().await?;
+        }
+    }
+    Ok(())
+}
+
 /// Attach to the session with this name, and make it, with a shell, if there
 /// is none. A server that goes away meanwhile is waited for, `patience` at
 /// most.
@@ -124,18 +142,7 @@ pub async fn run(socket: &Path, session: &str, patience: Duration) -> Result<Lef
         return Err(AttachError::Protocol("no session was made".to_owned()));
     };
     let key = SessionKey::from_bytes(*key.as_bytes());
-    link.watch(key).await.map_err(broken)?;
-    let is_empty = |link: &Link| {
-        let view = link.mirror().view();
-        view.is_none_or(|view| view.tabs().next().is_none())
-    };
-    if is_empty(&link) {
-        let open = Request::open_tab(key, None, &tab);
-        link.done(&open).await.map_err(broken)?;
-        while is_empty(&link) {
-            link.next().await.map_err(broken)?;
-        }
-    }
+    join(&mut link, key, &tab).await.map_err(broken)?;
     let place = Place {
         socket: socket.to_owned(),
         session: key,

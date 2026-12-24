@@ -14,6 +14,8 @@ use super::ctx::DispatchCtx;
 use super::effects::ActionEffects;
 
 mod sessions;
+#[cfg(feature = "line2")]
+pub(in crate::attach) use sessions::needs_you;
 #[cfg(test)]
 pub(super) use sessions::{
     LOCAL_HOST_HEADER, SessionCounts, host_grouped_session_items, session_picker_items,
@@ -260,7 +262,7 @@ pub(super) fn foreign_session_window_rows(
 }
 
 /// The trailing "+ New session" row (opens the name prompt).
-pub(super) fn new_session_item() -> SelectItem {
+pub(in crate::attach) fn new_session_item() -> SelectItem {
     SelectItem::new(
         "+ New session…".to_owned(),
         crate::attach::resolved("new-session", std::collections::BTreeMap::new()),

@@ -29,7 +29,7 @@ use crate::state::OsKeys;
 
 type Answer = Result<(), No>;
 
-fn not_found(what: &str) -> No {
+pub(super) fn not_found(what: &str) -> No {
     No::new(
         ErrorCode::NotFound,
         "not_found",
@@ -37,7 +37,7 @@ fn not_found(what: &str) -> No {
     )
 }
 
-fn not_yet(what: &str) -> No {
+pub(super) fn not_yet(what: &str) -> No {
     let why = format!("this server does not do {what} yet");
     No::new(ErrorCode::Unsupported, "not_yet", why)
 }
@@ -49,6 +49,7 @@ impl Server {
         let (request, is_for_another) = heading(&message);
         let operation = match &message {
             FromClient::Apply(ask) => Some(ask.operation),
+            FromClient::BlockCall(ask) => Some(ask.operation),
             _ => None,
         };
         let name = message.spec().name;
@@ -88,6 +89,8 @@ impl Server {
             }
             FromClient::SizeClaim(ask) => self.size_claim(client, &ask),
             FromClient::LeaseClaim(ask) => self.lease_claim(client, &ask, now),
+            FromClient::BlockRead(ask) => self.use_method(client, ask.into()),
+            FromClient::BlockCall(ask) => self.use_method(client, ask.into()),
             FromClient::Seen(ask) => {
                 if let Some(one) = self.clients.get(&client) {
                     let news = self.live.seen(&self.known, &one.viewer(), &ask.looked, now);
