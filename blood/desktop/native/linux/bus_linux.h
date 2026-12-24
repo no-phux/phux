@@ -11,6 +11,7 @@
 #include <dbus/dbus.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "bus_calls.h"
 
 #define NOTES      "org.freedesktop.Notifications"
 #define NOTES_PATH "/org/freedesktop/Notifications"

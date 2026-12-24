@@ -302,6 +302,10 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
         return
     }
+    if w.why is .ReadPane { pane } {
+        c.reads_done.push(PaneText { pane: pane.clone(), lines: screen_lines(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) })
+        return
+    }
     if w.why is .FindText { run } {
         if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
         return
@@ -319,6 +323,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         },
         .LayoutElsewhere { session } => { if kind == 7 { c.layout_elsewhere(session, bphux.read_layout(v)?) } },
         .Replace { edits, doc } => {
+            c.strangers = 0
             if kind != 8 { return }
             c.doc = doc.clone()
             c.revision = bphux.read_committed(v).revision
@@ -333,7 +338,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
     }
 }
 
@@ -395,6 +400,9 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         .Replace { edits, .. } => {
             // Someone else changed the layout first: read theirs and make the change on it.
             if stale { c.refresh(); return }
+            // The server looks at the panes before it looks at the revision, so a pane that has just left says this.
+            if text.contains("non-member") && c.strangers < 3 { c.strangers += 1; c.refresh(); return }
+            c.strangers = 0
             for _ in 0..edits { let _ = c.edits.remove(0) ?? { return } }
             c.place()
             c.say(.Failure, "Could not change the layout: ${text}")
@@ -406,6 +414,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.finding = .None
             c.say(.Failure, "Find in all panes failed: ${text}")
         },
+        .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
     }

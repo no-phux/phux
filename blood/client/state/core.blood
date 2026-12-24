@@ -31,6 +31,8 @@ enum Why {
     /// The panes a search will read, and then one of them.
     FindPanes { run: u64 },
     FindText { run: u64 },
+    /// The text of a pane, for `reads`.
+    ReadPane { pane: PaneId },
     /// What the linked machines run.
     Machines,
     /// What events that were lost would have said.
@@ -140,6 +142,8 @@ pub struct Core {
     loose: bool = false,
     peers: Vec<Peer> = [],
     elsewhere: Elsewhere = Elsewhere {},
+    /// Panes that were read, for the loop to take: `Core.read_pane`.
+    pub reads_done: Vec<PaneText> = [],
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
     /// What each session's record says of it, by its live number, and the one stored label.
@@ -153,8 +157,15 @@ pub struct Core {
     edits: Vec<Edit> = [],
     sending: Vec<Sending> = [],
     expected: Vec<Expected> = [],
+    /// The directory last asked for with `Browse`, and what is in it.
+    pub browsed: Option<(str, Folder)> = .None,
+    browsing: Option<(u32, str)> = .None,
     /// Panes that were closed here and may come back.
     closed: Vec<PaneId> = [],
+    /// How often in a row a layout was refused for naming a pane that is not here.
+    strangers: u8 = 0,
+    /// Panes that the server is putting back where they were.
+    returning: Vec<PaneId> = [],
     /// At what change each session is, by its key.
     revisions: Vec<(Vec<u8>, u64)> = [],
     /// The pages read so far.
@@ -466,6 +477,8 @@ fn Core.pack_history(mut c: Core) {
 }
 
 fn Core.write_layout(mut c: Core) {
+    c.forget_moved()
+    if c.edits.is_empty() { return }
     let doc = c.doc.clone()
     for e in c.edits { doc.edit(e) }
     if doc == c.doc { c.edits.clear(); return }

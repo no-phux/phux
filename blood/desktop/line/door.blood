@@ -1,0 +1,107 @@
+/// The way to a server on another computer, until it is open.
+namespace desk.line
+
+/// Opens a socket for `phux host-pipe` to call at. It lies beside the socket of this computer's server, in a
+/// directory that no other person can enter.
+fn Server.open_door(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    s.door_path = "${s.path[..s.path.rfind("/") ?? 0]}/d${core.now_ns}"
+    match try std.os.unix_listen(s.door_path, 1) {
+        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; s.door = std.os.into_raw(move fd) },
+        .Err(e) => return s.no_way(mut core, .Lost, "cannot open a socket at ${s.door_path} (${e.code})"),
+    }
+    s.opened_ns = core.now_ns
+    s.calls = .Some((s.host.clone(), s.door_path.clone()))
+    let was = s.stands
+    if s.tries == 0 { s.stands = .Trying }
+    was != s.stands
+}
+
+fn Server.shut_door(mut s: Server) needs { std.os.Libc } {
+    if s.door < 0 { return }
+    std.os.close_quiet(std.os.from_raw(s.door))
+    s.door = -1
+    std.os.unlink(s.door_path) ?? {}
+}
+
+fn Server.wait_at_door(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    let door = std.os.from_raw(s.door)
+    let got = try std.os.unix_accept(door)
+    let _ = std.os.into_raw(move door)
+    match move got {
+        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; s.fd = std.os.into_raw(move fd) },
+        .Err(_) => return if core.now_ns < s.opened_ns + OPENS_NS { false } else { s.no_way(mut core, .Lost, "${s.host} did not answer") },
+    }
+    s.shut_door()
+    s.rx.clear()
+    s.asking = true
+    s.hear_way(mut core)
+}
+
+/// Its first line is empty when the way is open. Else it says how it stands, and why.
+fn Server.hear_way(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    let fd = std.os.from_raw(s.fd)
+    let got = try s.rx.read_from_fd_upto(fd, READ)
+    let _ = std.os.into_raw(move fd)
+    let over = match got { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    let .Some(end) = first_break(s.rx.view_of()) else {
+        return if over { s.no_way(mut core, .Lost, "the way to ${s.host} was lost") } else { core.now_ns >= s.opened_ns + OPENS_NS && s.no_way(mut core, .Lost, "${s.host} did not answer") }
+    }
+    let line = std.text.from_utf8_lossy(s.rx.view_of()[..end])
+    s.rx.consume(end + 1)
+    s.asking = false
+    if line.is_empty() { s.unheard = true; return s.greet(mut core) }
+    let (how, why) = said_of_way(line)
+    s.no_way(mut core, how, why)
+}
+
+/// ssh found out only now that it cannot get there: the reason is in place of the first frame. False when
+/// there is none.
+fn Server.late_word(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
+    if !s.unheard { return false }
+    let .Some(end) = first_break(s.rx.view_of()) else { return false }
+    let line = std.text.from_utf8_lossy(s.rx.view_of()[..end])
+    s.unheard = false
+    if !["lost ", "refused ", "sign-in "].any({ x => line.starts_with(x) }) { return false }
+    let (how, why) = said_of_way(line)
+    let _ = s.no_way(mut core, how, why)
+    true
+}
+
+fn first_break(b: [u8]) -> Option<u64> { for i in 0..b.len { if b[i] == 10 { return .Some(i) } }; .None }
+
+/// `sign-in WHY`, `refused WHY` or `lost WHY`.
+fn said_of_way(line: str) -> (desk.base.Stands, str) {
+    let cut = line.find(" ") ?? line.len
+    let why = line[cut..].trim()
+    if line[..cut] == "sign-in" { (.Login, why) } else if line[..cut] == "refused" { (.Refused, why) } else { (.Lost, why) }
+}
+
+fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.Stands, why: str) -> bool needs { std.os.Libc } {
+    s.close()
+    let same = core.client.connection is .Lost { why: was, .. } && was == why && s.stands == how
+    s.stands = how
+    s.wait(core.now_ns)
+    core.client.connection = .Lost { why: why.clone(), tries: s.tries }
+    !same
+}
+
+/// The program that should have called has ended without doing so.
+fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { std.os.Libc } {
+    if s.door < 0 { return }
+    let _ = s.no_way(mut core, .Refused, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
+}
+
+/// The person asks for another try, now.
+pub fn Server.try_now(mut s: Server) {
+    if s.fd >= 0 || s.door >= 0 || s.left { return }
+    s.stands = .Trying
+    s.tries = 0
+    s.retry_ns = 0
+}
+
+/// There is no next connection, and no more talk over this one.
+pub fn Server.leave(mut s: Server) needs { std.os.Libc } {
+    s.close()
+    s.left = true
+    s.away = true
+}

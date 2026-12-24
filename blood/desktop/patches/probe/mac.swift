@@ -54,7 +54,7 @@ func mouse() {
 }
 
 func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43]
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124]
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
     event.flags = flags
@@ -78,6 +78,41 @@ func press(_ title: String, in element: AXUIElement) -> Bool {
     if press(title, in: child) { return true }
   }
   return false
+}
+/// What a screen reader finds in the window: each thing with what it is in, and whether it is alone there.
+func tree(_ element: AXUIElement) {
+  let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+  for child in children {
+    let said = [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute].compactMap { attribute(child, $0) as? String }
+    let name = said.first { !$0.isEmpty } ?? ""
+    let roles = [child, element].map { attribute($0, kAXRoleAttribute) as? String ?? "?" }
+    print("found \(roles[0]) '\(name)' alone=\(children.count == 1) in \(roles[1])")
+    tree(child)
+  }
+}
+/// Every element of what the system shows as notices, with what can be done to it.
+func notices(_ element: AXUIElement, _ visit: (AXUIElement, String, [String]) -> Bool) -> Bool {
+  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+    var names: CFArray?
+    AXUIElementCopyActionNames(child, &names)
+    let texts = [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute].compactMap { attribute(child, $0) as? String }
+    if visit(child, texts.filter { !$0.isEmpty }.joined(separator: " | "), names as? [String] ?? []) || notices(child, visit) { return true }
+  }
+  return false
+}
+/// Prints them, or does what is called `wanted`: a button, or an action of the notice.
+func notice(_ wanted: String?) -> Bool {
+  guard let shower = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first else { return false }
+  return notices(AXUIElementCreateApplication(shower.processIdentifier)) { element, text, actions in
+    guard let wanted else {
+      print("notice \(text) actions=\(actions.map { $0.replacingOccurrences(of: "\n", with: ";") })")
+      return false
+    }
+    let action = actions.first { $0.hasPrefix("Name:\(wanted)\n") } ?? (text == wanted ? kAXPressAction : nil)
+    guard let action else { return false }
+    print("\(wanted) said \(AXUIElementPerformAction(element, action as CFString).rawValue)")
+    return true
+  }
 }
 func menus(_ element: AXUIElement, _ depth: Int) {
   for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -140,6 +175,9 @@ switch args[1] {
 case "mouse": mouse()
 case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : .maskCommand)
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
+case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
+case "notices": _ = notice(nil)
+case "notice": if !notice(args[3]) { fail("no notice with \(args[3])") }
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
 case "drag": drag(Array(args.dropFirst(3)))
 case "service":

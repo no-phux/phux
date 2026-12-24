@@ -59,7 +59,7 @@ fn chip(color: ui.Color, mut v: ui.View<Msg>) {
 }
 
 fn line(s: State, f: desk.base.Facts, i: u64, here: bool, themes: bool, mut v: ui.View<Msg>) {
-    let read = read_of(text_of(s))
+    let read = read_now(s)
     let (title, value) = if themes {
         let all = themes_of(s)
         (all[i].title.clone(), if all[i].dark { "dark" } else { "light" })

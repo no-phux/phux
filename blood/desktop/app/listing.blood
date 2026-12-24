@@ -11,16 +11,23 @@ fn App.look_everywhere(mut a: App) {
     }
 }
 
-/// The computers that there are connections to, with their sessions. A session that a connection is to
-/// has its tabs from there, since what the person does shows there at once.
+/// The computers, this one first, with their sessions. A session that a connection is to has its tabs from
+/// there, since what the person does shows there at once.
 fn App.computers(a: App) -> Vec<desk.base.Computer> {
-    let out: Vec<desk.base.Computer> = []
+    let out: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: false }]
+    for h in a.hosts { out.push(desk.base.Computer { name: h.name.clone(), up: false, stands: if h.paused { .Paused } else { .Trying } }) }
     for l in a.lines {
+        if l.server.left { continue }
         let at = out.find_index({ c => c.name == l.computer }) ?? {
-            out.push(desk.base.Computer { name: l.computer.clone(), up: false })
+            out.push(desk.base.Computer { name: l.computer.clone(), up: false, line: l.id })
             out.len() - 1
         }
-        if l.core.client.connection is .Attached { out[at].up = true }
+        if l.core.client.connection is .Attached {
+            if !out[at].up { out[at].line = l.id }
+            out[at].up = true; out[at].stands = .Here; out[at].why = ""
+        } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = l.why() }
+        if out[at].home.is_empty() { out[at].home = l.core.client.home.clone() }
+        if l.id == out[at].line { out[at].folder = l.core.browsed.clone() }
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
                 out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: l.core.order_key(s.id), place: s.place })
@@ -42,6 +49,7 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         had.push((c, s))
         out[c].sessions[s].line = l.id
         out[c].sessions[s].tabs = tabs_of(l)
+        out[c].sessions[s].hidden = hidden_of(l)
     }
     for c in mut out { place_sessions(mut c.sessions) }
     out
@@ -57,11 +65,21 @@ fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
             let .Some(p) = l.core.client.pane(id) else { continue }
             tab.panes.push(desk.base.PaneRow {
                 pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(),
-                asks: p.ask is .Some(_), mark: mark_of(p), folder: if p.cwd.trim().is_empty() { "" } else { bphux.screen.folder(p.cwd) }, given: !p.title.trim().is_empty(),
+                asks: p.ask is .Some(_), mark: mark_of(p), folder: if p.cwd.trim().is_empty() { "" } else { bphux.screen.folder(p.cwd) }, given: !p.title.trim().is_empty(), runs: p.runs(),
             })
         } }
         if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
         out.push(move tab)
+    }
+    out
+}
+
+fn hidden_of(l: desk.line.Line) -> Vec<desk.base.PaneRow> {
+    let out: Vec<desk.base.PaneRow> = []
+    for h in l.core.hidden() {
+        let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
+        if l.core.client.pane(h.0) is .Some(p) { row.name = bphux.screen.pane_name(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs() }
+        out.push(move row)
     }
     out
 }

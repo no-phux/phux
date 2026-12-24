@@ -32,6 +32,25 @@ fn Core.find_paths(mut c: Core, root: str, query: str, host: str) {
     bphux.query_paths(mut c.out, n, root, query, host)
 }
 
+/// For a client that has its own list. A server that cannot look gives an answer that says so.
+fn Core.browse(mut c: Core, path: str) {
+    if !c.can.list { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, "this server cannot list folders")) })); return }
+    c.request += 1
+    c.browsing = .Some((c.request, path.clone()))
+    bphux.list_directory(mut c.out, c.request, path, "")
+}
+
+/// Whether this answers `browse`. The home directory is known from then on.
+fn Core.browse_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let .Some(b) = c.browsing.clone() else { return false }
+    if kind != bphux.DIRECTORY_LISTING || bphux.uint(body, 1).to_u32() != b.0 { return false }
+    c.browsing = .None
+    let f = bphux.read_listing(body)?
+    if b.1.is_empty() && f.refused is .None { c.client.home = f.path.clone() }
+    c.browsed = .Some((b.1.clone(), f))
+    true
+}
+
 /// The question this answers, if it is still the newest.
 fn Core.looked(mut c: Core, request: u32) -> Option<Looking> {
     let mine = match c.looking { .Some(l) => l.request == request, .None => false }
@@ -53,6 +72,7 @@ fn Core.found_paths(mut c: Core, move f: PathsFound) {
 }
 
 fn Core.place_frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    if c.browse_said(kind, body)? { return }
     if kind == bphux.PATH_RESULTS && c.talking.waits is .Paths { .. } { if c.talk_found(bphux.uint(body, 1).to_u32(), bphux.read_paths(body)?) { return } }
     let l = c.looked(bphux.uint(body, 1).to_u32()) ?? { return }
     if kind == bphux.PATH_RESULTS { c.found_paths(bphux.read_paths(body)?) } else { c.listed_folder(l, bphux.read_listing(body)?) }

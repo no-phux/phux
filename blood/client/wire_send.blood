@@ -55,7 +55,8 @@ pub enum Target {
     Name { name: str },
     Id { id: u32 },
     /// Named, and created when there is none.
-    Create { name: str },
+    /// The two others are for its first pane.
+    Create { name: str, argv: Vec<str> = [], cwd: str = "" },
 }
 
 pub fn put_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId) {
@@ -88,11 +89,14 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, attach_id: u32, role:
         .Last => t.push_byte(0),
         .Name { name } => { t.push_byte(1); put_text(mut t, name) },
         .Id { id } => { t.push_byte(2); t.push_u32_be(id) },
-        .Create { name } => {
+        .Create { name, argv, cwd } => {
             t.push_byte(3)
             put_text(mut t, name)
-            // No command, no directory.
-            t.push_bytes([0, 0])
+            t.push_byte(if argv.is_empty() { 0 } else { 1 })
+            if !argv.is_empty() { t.push_u32_be(argv.len().to_u32()) }
+            for a in argv { put_text(mut t, a) }
+            t.push_byte(if cwd.is_empty() { 0 } else { 1 })
+            if !cwd.is_empty() { put_text(mut t, cwd) }
         },
     }
     let body = std.bytes.Bytes.new()

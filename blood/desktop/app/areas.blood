@@ -18,6 +18,8 @@ pub enum Msg {
     /// The window opened, or its size, scale or focus changed.
     Window { info: ui.WindowInfo },
     Close,
+    /// A press on the empty part at the top.
+    Bar { clicks: u32 },
     /// A key that a command is bound to.
     Run { name: str },
     /// Takes away what is on top.
@@ -77,7 +79,7 @@ fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.b
         .Make(m) => desk.make.update(mut a.make, f, move m, mut out),
         .Settings(m) => desk.settings.update(mut a.settings, f, move m, mut out),
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
-        .Window { .. } | .Close | .Run { .. } | .Away => {},
+        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away => {},
     }
 }
 
