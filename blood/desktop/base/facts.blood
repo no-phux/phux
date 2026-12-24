@@ -74,8 +74,8 @@ pub enum Edge {
     /// The two sides of a split of the server's, which every client shows. `path` leads to it from the
     /// root, true for each second side.
     Split { line: LineId, path: Vec<bool> },
-    /// This frame and the next one of this window.
-    Frames { left: u64 },
+    /// Two frames of this window, beside or below each other.
+    Frames { before: u64, after: u64 },
     /// The list and what is beside it.
     List,
 }

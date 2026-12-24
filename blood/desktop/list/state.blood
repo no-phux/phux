@@ -3,12 +3,13 @@ namespace desk.list
 
 pub struct State {}
 
-pub enum Msg { Go { to: desk.base.Place, beside: bool } }
+pub enum Msg { Go { to: desk.base.Place, put: desk.base.Put } }
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
         desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
+        desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
     ]
 }
 
@@ -16,12 +17,12 @@ pub fn commands() -> Vec<desk.base.Command> {
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let name = desk.base.argument(act, "session")
     for c in f.computers { for x in c.sessions {
-        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, beside: act.name == "show-beside" }); return }
+        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return }
     } }
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
-    match move msg { .Go { to, beside } => out.asks.push(.Show { place: to, beside }) }
+    match move msg { .Go { to, put } => out.asks.push(.Show { place: to, put }) }
 }
 
 /// One row, as it is drawn.

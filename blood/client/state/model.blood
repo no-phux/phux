@@ -311,8 +311,8 @@ pub enum Action {
     NextSplitTab,
     PreviousSplitTab,
     RenamePane { name: str },
-    /// Puts `pane` to the right of `beside`, in whatever tab that is.
-    MovePane { pane: PaneId, beside: PaneId },
+    /// Puts `pane` to the right of `beside`, or below it, in whatever tab that is.
+    MovePane { pane: PaneId, beside: PaneId, dir: SplitDir = .Horizontal },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.

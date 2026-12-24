@@ -106,10 +106,10 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
         },
         .SetRatio { path, ratio } => { if divider(c.client.tabs[i].root, path, ratio) is .Some(m) { c.divide_two(m) } },
         .RenamePane { name } => { if c.block_of(focus) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
-        .MovePane { pane, beside } => {
+        .MovePane { pane, beside, dir } => {
             let .Some(block) = c.spot_two(pane) else { return true }
             let .Some(to) = c.spot_two(beside) else { return true }
-            c.ask_two(bphux.two.place_beside(block, to, bphux.two.RIGHT))
+            c.ask_two(bphux.two.place_beside(block, to, if dir is .Vertical { bphux.two.DOWN } else { bphux.two.RIGHT }))
             let _ = c.focus_two(pane)
         },
         .HidePane { pane } => {

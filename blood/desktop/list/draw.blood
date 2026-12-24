@@ -20,7 +20,7 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     }
     v.row_at("row", i, ui.Box { h: .Hug }) { mut v =>
         if r.to is .Some(to) {
-            v.button_box("go", r.text, .Fill, .Hug, v.style(ui.Style { bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), ..style }), .Go { to: to.clone(), beside: false })
+            v.button_box("go", r.text, .Fill, .Hug, v.style(ui.Style { bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), ..style }), .Go { to: to.clone(), put: .Here })
         } else { v.text_box("name", r.text, .Fill, .Hug, v.style(style)) }
     }
 }

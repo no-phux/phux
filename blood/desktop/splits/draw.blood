@@ -23,18 +23,19 @@ fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg
     v.col_at(name, i, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
 }
 
-/// The name of each pane that has the strip right above it. The one with the keyboard also says what its
-/// program does and what session it is in.
+/// The name of each pane, above it: at the top in the strip, further down in the row of the line. The one
+/// with the keyboard also says what its program does and what session it is in.
 fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
     let top: f32 = 0.0
     for k in 0..x.tiles.len() { if k == 0 || x.tiles[k].at.y < top { top = x.tiles[k].at.y } }
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
         for k in 0..x.tiles.len() {
             let t: view desk.base.Tile = x.tiles[k]
-            if t.at.y > top { continue }
-            at(mut v, "name", k, ui.Rect.new(t.at.x, x.head.y, t.at.w, x.head.h)) { mut v =>
+            let row = if t.rows == 0 { 0.0 } else { t.at.h / t.rows.to_f32() }
+            let strip = if t.at.y > top { ui.Rect.new(t.at.x, t.at.y - row, t.at.w, row) } else { ui.Rect.new(t.at.x, x.head.y, t.at.w, x.head.h) }
+            at(mut v, "name", k, strip) { mut v =>
                 let here = f.focus == .Some(t.pane.clone())
-                v.row("strip", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: x.head.h }, gap: 10.0, align: .Center }) { mut v =>
+                v.row("strip", ui.Box { w: .Fixed { pt: strip.w }, h: .Fixed { pt: strip.h }, gap: 10.0, align: .Center }) { mut v =>
                     v.text_box("name", t.name, .Fill, .Hug, v.style(small(if here { f.look.text } else { f.look.quiet })))
                     if here {
                         if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
@@ -76,7 +77,7 @@ fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     let ink = f.look.line
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, (d.at.h / 2.0).floor(), d.at.w, 1.0) }
+        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.on_drag { e =>
