@@ -67,7 +67,7 @@ fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     let style = v.style(row_style(f, r.here, r.depth))
     v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
-        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), beside: false }) }
+        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
         let color = if r.here { f.look.text } else { f.look.quiet }

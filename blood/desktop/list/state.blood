@@ -25,7 +25,7 @@ struct Edit {
 }
 
 pub enum Msg {
-    Go { to: desk.base.Place, beside: bool },
+    Go { to: desk.base.Place, put: desk.base.Put },
     Run { name: str },
     Scroll { by: i64 },
     /// Starts a rename of that row.
@@ -41,6 +41,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
         desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
+        desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
         desk.base.Command { name: "rename", title: "Rename", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r" },
         desk.base.Command { name: "list-wider", title: "Wider List", group: .Window },
         desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window },
@@ -53,14 +54,14 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
     let name = desk.base.argument(act, "session")
     for c in f.computers { for x in c.sessions {
-        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, beside: act.name == "show-beside" }); return }
+        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return }
     } }
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     let all = rows(f)
     match move msg {
-        .Go { to, beside } => out.asks.push(.Show { place: to, beside }),
+        .Go { to, put } => out.asks.push(.Show { place: to, put }),
         .Run { name } => out.run(name),
         .Scroll { by } => {
             let (cur, n, vis) = metrics(s, f, all)

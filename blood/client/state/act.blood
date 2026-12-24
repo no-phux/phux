@@ -114,6 +114,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             // With no server to answer, leaving is up to this client.
             if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false }
         },
+        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } => c.act_on_place(a),
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
@@ -197,11 +198,11 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
         },
         .HidePane { pane } => { if c.entry_of(pane) is .Some(entry) { c.edit(.Hide { entry }) } },
-        .MovePane { pane, beside } => {
+        .MovePane { pane, beside, side } => {
             let .Some(entry) = c.entry_of(pane) else { return }
             let .Some(to) = c.entry_of(beside) else { return }
             c.want = .Some(pane.clone())
-            c.edit(.Beside { entry, beside: to })
+            c.edit(.Beside { entry, beside: to, side })
         },
         .NextSplitTab => c.step_split_tab(focus, true),
         .PreviousSplitTab => c.step_split_tab(focus, false),

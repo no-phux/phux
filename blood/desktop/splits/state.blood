@@ -17,14 +17,49 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "focus-right", title: "Pane on the Right", group: .Pane, mac: "cmd-alt-right", linux: "ctrl-alt-right", needs: .Split },
         desk.base.Command { name: "focus-up", title: "Pane Above", group: .Pane, mac: "cmd-alt-up", linux: "ctrl-alt-up", needs: .Split },
         desk.base.Command { name: "focus-down", title: "Pane Below", group: .Pane, mac: "cmd-alt-down", linux: "ctrl-alt-down", needs: .Split },
+        desk.base.Command { name: "resize-left", title: "Move the Divider Left", group: .Pane, mac: "cmd-ctrl-left", linux: "ctrl-alt-shift-left", needs: .Split },
+        desk.base.Command { name: "resize-right", title: "Move the Divider Right", group: .Pane, mac: "cmd-ctrl-right", linux: "ctrl-alt-shift-right", needs: .Split },
+        desk.base.Command { name: "resize-up", title: "Move the Divider Up", group: .Pane, mac: "cmd-ctrl-up", linux: "ctrl-alt-shift-up", needs: .Split },
+        desk.base.Command { name: "resize-down", title: "Move the Divider Down", group: .Pane, mac: "cmd-ctrl-down", linux: "ctrl-alt-shift-down", needs: .Split },
     ]
 }
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let from = on ?? { return }
-    let to: bphux.state.Direction = if act.name == "focus-left" { .Left } else if act.name == "focus-right" { .Right } else if act.name == "focus-up" { .Up } else { .Down }
-    if f.beside(from, to) is .Some(p) { out.asks.push(.Focus { on: p }) }
+    let moves = act.name.starts_with("resize-")
+    let cut = act.name.find("-") ?? { return }
+    let way = act.name[cut + 1..]
+    let to: bphux.state.Direction = if way == "left" { .Left } else if way == "right" { .Right } else if way == "up" { .Up } else { .Down }
+    if moves { push_divider(f, from, to, mut out) } else if f.beside(from, to) is .Some(p) { out.asks.push(.Focus { on: p }) }
+}
+
+/// Moves the divider after a pane, or the one before it where none is after it, by about a column or a row.
+fn push_divider(f: desk.base.Facts, on: desk.base.PaneRef, to: bphux.state.Direction, mut out: desk.base.Out) {
+    let .Some(t) = f.tile(on) else { return }
+    let upright = to is .Left | .Right
+    let step = if upright { t.at.w / std.num.max(t.cols, 1).to_f32() * 2.0 } else { t.at.h / std.num.max(t.rows, 1).to_f32() }
+    let i = divider_by(f, t.at, upright, true) ?? divider_by(f, t.at, upright, false) ?? { return }
+    let d: view desk.base.Divider = f.dividers[i]
+    let by = if to is .Left | .Up { -step } else { step }
+    let ratio = if upright { (d.at.x + d.at.w / 2.0 + by - d.area.x) / d.area.w } else { (d.at.y + d.at.h / 2.0 + by - d.area.y) / d.area.h }
+    out.asks.push(.Divide { of: d.of.clone(), ratio })
+}
+
+/// The divider of the panes nearest to that edge of a pane.
+fn divider_by(f: desk.base.Facts, t: ui.Rect, upright: bool, after: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least: f32 = 0.0
+    for i in 0..f.dividers.len() {
+        let d: view desk.base.Divider = f.dividers[i]
+        if d.upright != upright || d.of is .List { continue }
+        let (at, edge, across) = if upright { (d.at.x + d.at.w / 2.0, if after { t.x + t.w } else { t.x }, d.at.y < t.y + t.h && t.y < d.at.y + d.at.h) }
+            else { (d.at.y + d.at.h / 2.0, if after { t.y + t.h } else { t.y }, d.at.x < t.x + t.w && t.x < d.at.x + d.at.w) }
+        let far = if after { at - edge } else { edge - at }
+        if !across || far < -4.0 || far > 60.0 { continue }
+        if best is .None || far < least { best = .Some(i); least = far }
+    }
+    best
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -35,3 +70,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+
+/// A pane is dragged by its header.
+pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {}

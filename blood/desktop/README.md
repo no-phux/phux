@@ -40,7 +40,7 @@ Rules:
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
   the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
-- Focus moves only when the person asks for it: `Focus`, `Show`.
+- Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
@@ -76,6 +76,8 @@ A script has one step a line. `#` starts a comment.
 | `type TEXT`, `key CHORD...` | `key ctrl-shift-d enter` |
 | `click X Y`, `right`, `middle` | Or a name instead of a place: `click New Pane`. |
 | `move X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y DY` | In points. |
+| `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
+| `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
 | `size W H` | |
 | `run COMMAND` | `run show-beside session=other` |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. |

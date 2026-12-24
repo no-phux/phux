@@ -4,6 +4,8 @@ namespace bphux.two
 /// A side of a block, by its word.
 pub const RIGHT: str = "right"
 pub const BELOW: str = "below"
+pub const LEFT: str = "left"
+pub const ABOVE: str = "above"
 
 fn begun(what: str) -> std.json.Writer {
     let w = std.json.Writer.new()
@@ -93,12 +95,18 @@ pub fn move_divider(a: Key, b: Key, share: u64) -> Request {
 }
 
 /// Closes a block, a tab with everything in it, or a session, at once.
-pub fn close(what: Target) -> Request { close_if(what, false) }
+pub fn close(what: Target) -> Request { close_if(what, false, 0) }
+
+/// The same, but for so long it can be undone.
+pub fn close_for(what: Target, undo_for_ms: u64) -> Request { close_if(what, false, undo_for_ms) }
+
+/// Undoes this person's newest close.
+pub fn undo_close() -> Request { done(begun("undo_close")) }
 
 /// Ends a session, or with `empty` only one that holds nothing.
-pub fn end_session(session: Key, empty: bool) -> Request { close_if(.Session { key: session }, empty) }
+pub fn end_session(session: Key, empty: bool) -> Request { close_if(.Session { key: session }, empty, 0) }
 
-fn close_if(what: Target, empty: bool) -> Request {
+fn close_if(what: Target, empty: bool, undo_for_ms: u64) -> Request {
     let w = begun("close")
     w.key("target")
     w.begin_object()
@@ -108,7 +116,7 @@ fn close_if(what: Target, empty: bool) -> Request {
         .Session { key } => w.field_str("session", key.text()),
     }
     w.end_object()
-    w.field_u64("undo_for_ms", 0)
+    w.field_u64("undo_for_ms", undo_for_ms)
     w.field_bool("only_if_empty", empty)
     w.field_bool("force", false)
     done(move w)

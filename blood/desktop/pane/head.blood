@@ -1,0 +1,43 @@
+/// The strip above a pane: what it is called, what it does and where it is.
+namespace desk.pane
+
+/// The name of each pane, in the row above it. The one with the keyboard also says what its program does
+/// and what session it is in.
+fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
+    // A message of the connection has the strip.
+    let taken = !x.notice.is_empty() || !x.note.is_empty()
+    v.stack_at("names", i, ui.Box.fill()) { mut v =>
+        for k in 0..x.tiles.len() {
+            let t: view desk.base.Tile = x.tiles[k]
+            if taken && t.head.y == x.head.y { continue }
+            at(mut v, "name", k, t.head) { mut v => head(f, x, t, mut v) }
+        }
+    }
+}
+
+fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let here = f.focus == .Some(t.pane.clone())
+    v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
+        name(f, t, here, mut v)
+        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { mut v => }
+        if here {
+            if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
+            v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))
+        }
+    }
+}
+
+/// Only the name takes the pointer. What is beside it in the row is still the line between two panes.
+fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<Msg>) {
+    v.col("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, t.head.w), max_w: t.head.w * 0.7, justify: .Center }) { mut v =>
+        v.text("name", t.name, v.style(small(if here { f.look.text } else { f.look.quiet })))
+    }
+    v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },
+        .Down { button: .Right, .. } => .Send(.Menu { on: t.pane.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }),
+        _ => .Pass,
+    } }
+}
+
+fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }

@@ -6,6 +6,7 @@ namespace bphux.state
 enum Why {
     Page,
     Layout,
+    LayoutElsewhere { session: u32 },
     /// The first `edits` waiting edits, which made `doc`.
     Replace { edits: u64, doc: Doc },
     /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
@@ -37,6 +38,8 @@ enum Why {
     /// A shell on a linked machine, and then a pane that is to go into the layout.
     Spawn { host: str, berth: Berth },
     Open { pane: PaneId, berth: Berth },
+    /// A pane goes to another session.
+    Send,
 }
 
 /// One run of phux without a terminal: `RunPhux`.
@@ -136,6 +139,7 @@ pub struct Core {
     /// Memory was freed and not yet given back.
     loose: bool = false,
     peers: Vec<Peer> = [],
+    elsewhere: Elsewhere = Elsewhere {},
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
     /// What each session's record says of it, by its live number, and the one stored label.
@@ -147,6 +151,12 @@ pub struct Core {
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
+    sending: Vec<Sending> = [],
+    expected: Vec<Expected> = [],
+    /// Panes that were closed here and may come back.
+    closed: Vec<PaneId> = [],
+    /// At what change each session is, by its key.
+    revisions: Vec<(Vec<u8>, u64)> = [],
     /// The pages read so far.
     page: Page,
     waiting: Vec<Waiting> = [],
@@ -421,6 +431,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_far()
     c.settle_machines()
     c.settle_missed()
+    c.settle_expected()
     c.settle_history()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)

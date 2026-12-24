@@ -1,9 +1,10 @@
 namespace desk.pane
 
-/// Draws the panes in view, each at its place.
+/// Draws the panes in view, each at its place, and their names above them.
 pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
     let _ = s
     for i in 0..f.frames.len() {
+        names(f, f.frames[i], i, mut v)
         v.stack_at("frame", i, ui.Box.fill()) { mut v =>
             for k in 0..f.frames[i].tiles.len() {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
@@ -25,14 +26,22 @@ fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg
 fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+        if t.below > 0 { news(f, t, mut v) }
         v.describe(0, t.name)
     }
     v.on_input { move e => match e.kind {
         .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
-        .Leave => .Pass,
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
         _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
     } }
+}
+
+/// Says that there is more below while the person reads further up.
+fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    v.row("news", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+        let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 12.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.line), ..small(f.look.text) })
+        v.button_styled("below", "New output below", style, .Bottom { on: t.pane.clone() })
+    }
 }
 
 /// What a key does while the panes have the keyboard. One that a command is bound to is left to it.
