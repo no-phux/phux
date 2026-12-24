@@ -53,3 +53,15 @@ test "a text that does not come ends the script" {
     assert t.next("well hello", 0) is .Later { .. }
     assert t.next("well hello", 0) is .Now(_)
 }
+
+test "a place in a pane is the middle of its cell, however large that is" {
+    let s = Script.new(steps_of("shift click cell 3 5\nclick cell"))
+    let g = Grid { x: 100.0, y: 30.0, cell_w: 10.0, cell_h: 20.0 }
+    assert s.next("", 0, .Some(g)) is .Later { .. }
+    assert done(s.next("", 0)) == (ui.engine.EV_MOVE, 2, 145 * 16, 80 * 16)
+    assert steps_of("drag cell 3 5").is_empty()
+    assert steps_of("drag cell 3 5 cell 4 10").len() == 1
+    assert steps_of("type click cell 3 5").len() == 14
+    let t = Script.new(steps_of("click cell 1 1"))
+    assert t.next("", 0) is .Over
+}
