@@ -63,6 +63,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
           bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
+      # In a window 48 columns wide the cursor stood columns too far right of a prompt longer than that
+      # (run 51637378589). This is what the shell itself writes there.
+      - name: Record what macOS's bash writes after a long prompt
+        if: ${{ !cancelled() }}
+        run: |
+          export PS1='sat12-bq151-243ea751-f062-41c5-9e19-0a8750fa01fe-0E33D90B1797:/ runner$ '
+          expect -c 'set stty_init {rows 30 cols 48}; log_file -noappend bytes; spawn /bin/bash --norc --noprofile; sleep 1; expect *; send a; sleep 1; expect *; send b; sleep 1; expect *; send \003; send "exit\r"; expect eof'
+          cat -v bytes | tee "$RUNNER_TEMP/proof/bash-bytes.txt"
       - name: Try the installer
         if: ${{ !cancelled() }}
         run: |
