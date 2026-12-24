@@ -1,0 +1,79 @@
+/// The popups of this client: a command in a box that no tab holds, and no other client sees.
+namespace bphux.two
+
+/// The longest name a block may have, in bytes.
+const MOST_NAME: u64 = 256
+
+/// A command in a box of `client`'s. It stays when the command ends, so that the person can read why.
+pub fn open_popup(session: Key, client: u64, command: str, cwd: str) -> Request {
+    let options = command_options(["/bin/sh", "-c", command.clone()], cwd)
+    let w = begun("open")
+    w.key("block")
+    put_new(mut w, Made { flavor: COMMAND, name: name_of(command), keep: true }, options)
+    w.key("at")
+    w.begin_object()
+    w.key("detached")
+    w.begin_object()
+    w.field_str("session", session.text())
+    w.key("why")
+    w.begin_object()
+    w.key("popup")
+    w.begin_object()
+    w.field_str("client", "${client}")
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    let r = done(move w)
+    r.options = [options]
+    r
+}
+
+fn command_options(argv: [str], cwd: str) -> Vec<u8> {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("terminal")
+    w.begin_object()
+    w.key("argv")
+    w.begin_array()
+    for a in argv { w.str(a) }
+    w.end_array()
+    if !cwd.is_empty() { w.field_str("cwd", cwd) }
+    w.end_object()
+    w.end_object()
+    w.view_of().to_vec()
+}
+
+/// A command as a name: one line, and no longer than the server takes.
+fn name_of(command: str) -> str {
+    let out = ""
+    for ch in bphux.state.one_line(command).chars() {
+        if out.len() + 4 > MOST_NAME { break }
+        std.text.push_scalar(mut out, ch)
+    }
+    out
+}
+
+/// Asks for a popup's end. It is off the screen at once, and back if the server refuses.
+pub fn Link.shut_popup(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key) {
+    let request = l.ask(mut out, seed, close(.Block { key: block }))
+    l.own.shut.push((request, block))
+    if l.mirror.view is .Some(v) { l.own.settle(v) }
+}
+
+/// This client's popups, the one with the keyboard last.
+fn Own.popups(o: Own, v: View) -> Vec<Key> {
+    let .Some(us) = o.us else { return [] }
+    let all = v.popups_of(us)
+    all.retain { p => !o.shut.any({ s => s.1 == p }) }
+    if o.raised is .Some(r) { if all.contains(r) { all.retain { p => p != r }; all.push(r) } }
+    all
+}
+
+fn Own.is_our_popup(o: Own, v: View, block: Key) -> bool { o.us is .Some(_) && v.popup_of(block) == o.us }
+
+/// Goes along with the popup that had the keyboard, when it was given a spot.
+fn Own.follow_popup(mut o: Own, v: View) {
+    let .Some(had) = std.mem.take(mut o.popup) else { return }
+    if v.tab_with(had) is .Some(_) { let _ = o.go(v, had) }
+}

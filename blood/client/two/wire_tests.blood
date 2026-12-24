@@ -11,6 +11,8 @@ fn vectors() -> Vec<Vector> needs { std.sys.Fs } {
             if line.is_empty() { continue }
             if !line.starts_with("  ") { out.push(Vector { name: line.clone(), fields: [] }); continue }
             let at = line.trim().split(" ")
+            // Bytes of a format, which is no frame and has no fields.
+            if at.len() < 2 { out[out.len() - 1].fields.push((0, unhex(at[0]))); continue }
             let id = std.num.parse_u64(at[0]) ?? 0
             let value: view str = line[3 + at[0].len()..line.len()]
             let last = out.len() - 1
@@ -92,7 +94,7 @@ test "what a session is asked for with is as on the Rust side" {
         subscribe(mut sub, 8, HOST, ONES)
         assert_like("SUBSCRIBE", sub, SUBSCRIBE, [4])
         let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
-        assert json == b"{\"host\":false,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
+        assert json == b"{\"host\":true,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
         let show = std.bytes.Bytes.new()
         showing(mut show, Showing { session: ONES, tab: .Some(ONES), block: .Some(ONES), zoomed: true, visible: [ONES, TWOS] })
         assert_like("SHOWING", show, SHOWING, [])

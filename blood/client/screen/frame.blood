@@ -31,6 +31,10 @@ pub struct Frame {
     pub clusters: Vec<str>,
     /// `.None` hides it.
     pub cursor: Option<Cursor>,
+    /// What is drawn from now on: 0 the panes, 1 the popup, 2 what lies over both.
+    layer: u8 = 0,
+    /// The layer of each cell, while anybody asks.
+    covered: Vec<u8> = [],
 }
 
 pub fn Frame.new(cols: u64, rows: u64) -> Frame {
@@ -46,6 +50,20 @@ pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
     for _ in 0..cols * rows { f.cells.push(Cell {}) }
     f.clusters.clear()
     f.cursor = .None
+    f.layer = 0
+    f.covered.clear()
+}
+
+/// Has `put` note what it draws over, for `covers`.
+fn Frame.watch(mut f: Frame) { f.covered = Vec.filled<u8>(f.cells.len(), 0) }
+
+/// Whether something above `layer` was drawn in `r`.
+fn Frame.covers(f: Frame, r: bphux.state.Rect, layer: u8) -> bool {
+    if f.covered.is_empty() { return false }
+    for y in r.y..std.num.min(r.y + r.h, f.rows) {
+        for x in r.x..std.num.min(r.x + r.w, f.cols) { if f.covered[y * f.cols + x] > layer { return true } }
+    }
+    false
 }
 
 /// How many columns a character takes, or `.None` for one that must never reach the terminal:
@@ -126,6 +144,7 @@ pub fn Frame.put(mut f: Frame, x: u64, y: u64, glyph: u32, style: vt.Style) {
     if f.cells[at].glyph == TAIL && x > 0 && glyph != TAIL { f.cells[at - 1].glyph = ' ' }
     if x + 1 < f.cols && f.cells[at + 1].glyph == TAIL { f.cells[at + 1].glyph = ' ' }
     f.cells[at] = Cell { glyph, style }
+    if f.layer != 0 && at < f.covered.len() { f.covered[at] = f.layer }
 }
 
 /// Writes `text` from column `x`, stopping before column `end`. A double-width character that would

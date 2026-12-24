@@ -28,10 +28,13 @@ pub(super) enum Does {
     Close(What),
     /// Call it this, or ask for a name.
     Rename(Called, Option<String>),
-    /// Move through what a block showed before.
-    Scroll(By),
-    /// Back to what it shows now.
-    Return,
+    /// Move through what the block showed before, as the action of this name
+    /// does.
+    Scroll(String),
+    /// Select and copy with the keys.
+    Copy,
+    /// Choose from everything that can be done.
+    Commands,
     /// It has a meaning in 1.x, and none here yet.
     NotYet(String),
 }
@@ -76,15 +79,6 @@ pub(super) enum To {
     LastBlock,
     /// Only the block with the keyboard, or all of them again.
     Zoom,
-}
-
-/// How far to move, up when it is less than 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum By {
-    Lines(isize),
-    /// Halves of the block's height.
-    Halves(isize),
-    Top,
 }
 
 /// What an action does. Those that change the keys themselves are
@@ -136,6 +130,14 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "previous-pane" => Does::Look(To::Block(-1)),
         "last-pane" => Does::Look(To::LastBlock),
         "toggle-zoom" => Does::Look(To::Zoom),
+        "copy-mode" => Does::Copy,
+        "command-palette" | "show-help" => Does::Commands,
+        "scroll-page-up"
+        | "scroll-page-down"
+        | "scroll-half-page-up"
+        | "scroll-half-page-down"
+        | "scroll-to-top"
+        | "scroll-to-bottom" => Does::Scroll(action.action.clone()),
         _ => return None,
     })
 }

@@ -40,10 +40,16 @@ pub enum KeyParseError {
     NonCanonical,
 }
 
-/// Encode 16 bytes as 26 lowercase base32 characters.
+/// How many characters so many bytes are.
+const fn text_len(bytes: usize) -> usize {
+    (bytes * 8).div_ceil(5)
+}
+
+/// Encode bytes as lowercase base32: 16 of them are [`KEY_TEXT_LEN`]
+/// characters.
 #[must_use]
-pub fn encode_base32(bytes: &[u8; 16]) -> String {
-    let mut out = String::with_capacity(KEY_TEXT_LEN);
+pub fn encode_base32(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(text_len(bytes.len()));
     let mut acc: u16 = 0;
     let mut bits: u32 = 0;
     for &b in bytes {
@@ -71,18 +77,19 @@ fn symbol_value(c: char) -> Option<u16> {
     }
 }
 
-/// Decode the full 26-character text of a key. Case-insensitive.
+/// Decode the full text of a key, or of as many bytes as are wanted.
+/// Case-insensitive.
 ///
 /// # Errors
 ///
 /// [`KeyParseError`] for a wrong length, a foreign character, or non-zero
 /// trailing padding bits.
-pub fn decode_base32(text: &str) -> Result<[u8; 16], KeyParseError> {
+pub fn decode_base32<const N: usize>(text: &str) -> Result<[u8; N], KeyParseError> {
     let count = text.chars().count();
-    if count != KEY_TEXT_LEN {
+    if count != text_len(N) {
         return Err(KeyParseError::Length(count));
     }
-    let mut out = [0_u8; 16];
+    let mut out = [0_u8; N];
     let mut acc: u16 = 0;
     let mut bits: u32 = 0;
     let mut idx = 0;
@@ -376,18 +383,18 @@ mod tests {
         for bytes in [[0_u8; 16], [0xff; 16], *b"0123456789abcdef"] {
             let text = encode_base32(&bytes);
             assert_eq!(text.len(), KEY_TEXT_LEN);
-            assert_eq!(decode_base32(&text), Ok(bytes));
-            assert_eq!(decode_base32(&text.to_uppercase()), Ok(bytes));
+            assert_eq!(decode_base32::<16>(&text), Ok(bytes));
+            assert_eq!(decode_base32::<16>(&text.to_uppercase()), Ok(bytes));
         }
         assert_eq!(encode_base32(&[0; 16]), "a".repeat(26));
         assert_eq!(encode_base32(&[0xff; 16]), format!("{}4", "7".repeat(25)));
         assert_eq!(
-            decode_base32(&"7".repeat(26)),
+            decode_base32::<16>(&"7".repeat(26)),
             Err(KeyParseError::NonCanonical)
         );
-        assert_eq!(decode_base32("abc"), Err(KeyParseError::Length(3)));
+        assert_eq!(decode_base32::<16>("abc"), Err(KeyParseError::Length(3)));
         assert_eq!(
-            decode_base32(&format!("{}1", "a".repeat(25))),
+            decode_base32::<16>(&format!("{}1", "a".repeat(25))),
             Err(KeyParseError::Character('1'))
         );
     }

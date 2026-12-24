@@ -27,7 +27,7 @@ pub const METADATA_CHANGED: u8 = 208
 pub const METADATA_VALUE: u8 = 209
 
 /// Largest frame either side may send, type byte included.
-pub const MAX_FRAME: u64 = 16777216
+pub const MAX_FRAME: u64 = 8388608
 
 pub const MOD_SHIFT: u16 = 1
 pub const MOD_CTRL: u16 = 2
@@ -74,12 +74,14 @@ fn be(value: u64, width: u64) -> std.bytes.Bytes {
 
 /// Offers one Terminal profile: a synthesized-VT bootstrap, then the program's own bytes.
 /// `opens`: a link opened here reaches the person.
+/// `resumes`: the connection before, whose typed input the server is to account for, or empty.
 /// `native` takes the server's own state of a terminal as well as a replay of its screen.
-pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool) {
+pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool, resumes: [u8]) {
     let body = hello_body(name, native)
     if opens { put_field(mut body, 14, [1]) }
     // This client reaches the clipboard of the person at it.
     put_field(mut body, 15, [1])
+    if !resumes.is_empty() { put_field(mut body, 16, resumes) }
     put_frame(mut out, HELLO, body)
 }
 
@@ -92,7 +94,9 @@ fn hello_body(name: str, native: bool) -> std.bytes.Bytes {
     caps.push_u64_be(if native { 32 } else { 0 })
     caps.push_u32_be(if native { 15 } else { 0 })
     caps.push_u32_be(262144)
-    caps.push_u32_be(1048576)
+    // The most a server allows. A picture is one record of a terminal's state, and a server that may not
+    // send one that large ends the connection.
+    caps.push_u32_be(8388608)
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, std.bytes.of_str(name))
     put_field(mut body, 2, be(1, 2))

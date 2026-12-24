@@ -26,6 +26,11 @@ default; `PHUX_AGENT_TRANSCRIPT=0` turns them off and `PHUX_AGENT_TRANSCRIPT=ful
 adds tool output tails. `PHUX_AGENT_EMIT_RAW=1` opts the whole raw hook payload
 in. The plugin never declares a state: the server derives it.
 
+When a turn stops, the plugin also writes the pane's `phux.recap/v1` record:
+the last reply on one line and `git diff --numstat HEAD` of Claude's working
+directory, untracked files included. The Inbox shows both on the finished
+agent's row. `PHUX_AGENT_TRANSCRIPT=0` turns the recap off too.
+
 Mail reaches Claude through the separate mail hook (`scripts/phux-mail.sh`) on
 `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, and
 `Stop` (`phux mail hook-context` returns `additionalContext`, or a `block`

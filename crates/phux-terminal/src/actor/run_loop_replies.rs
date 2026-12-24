@@ -87,6 +87,7 @@ impl TerminalActor {
                     rows: self.rows,
                     bytes: Vec::new(),
                     scrollback: Vec::new(),
+                    leaves_out: false,
                 }
             });
         let pty = self.process.pty.as_ref();

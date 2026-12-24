@@ -8,13 +8,15 @@ fn counted(from: u64, to: u64) -> str {
 }
 
 /// A whole picture on stream 9.
-fn drawn(mut c: Core, cut: u64, after: u64, text: str) fails { std.Malformed } {
+fn drawn(mut c: Core, cut: u64, after: u64, text: str, short: bool) fails { std.Malformed } {
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
     size.push_u32_be(23)
     size.push_u32_be(0)
     size.push_str("cells")
-    c.apply(bphux.two.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(cut, 4)), (5, num(after, 8)), (6, size.view_of().to_vec())]))?
+    let begin: Vec<(u64, Vec<u8>)> = [(2, num(9, 8)), (4, num(cut, 4)), (5, num(after, 8)), (6, size.view_of().to_vec())]
+    if short { begin.push((8, [1])) }
+    c.apply(bphux.two.CUT_BEGIN, frame(begin))?
     c.apply(bphux.two.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(cut, 4)), (5, num(0, 4)), (6, std.bytes.of_str(text))]))?
     c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(cut, 4))]))?
 }
@@ -24,7 +26,7 @@ fn cut_short() -> Core fails { std.Malformed } {
     let c = met()?
     open_first(mut c)?
     // 22 lines and the empty one are on the screen.
-    drawn(mut c, 1, 7, counted(3000 - 1021 - 22, 3000))?
+    drawn(mut c, 1, 7, counted(3000 - 1021 - 22, 3000), true)?
     c.settle()
     let _ = gone_out(mut c)
     c
@@ -47,11 +49,11 @@ test "older lines are asked for once, at the top, and what is read stays" {
     assert ups(mut c) == 1 && ups(mut c) == 0
     assert c.client.panes[i].replica.screen.row_text(0) == "line 1957"
     // The program writes on meanwhile, and the picture has that.
-    drawn(mut c, 2, 9, counted(0, 3005))?
+    drawn(mut c, 2, 9, counted(0, 3005), false)?
     assert c.client.panes[i].replica.screen.row_text(0) == "line 1957"
     assert c.client.panes[i].scroll == 1026 && !c.client.panes[i].replica.left_out && ups(mut c) == 0
     // A picture with fewer lines, as after a resize, takes nothing away.
-    drawn(mut c, 3, 9, counted(3005 - 1021 - 22, 3005))?
+    drawn(mut c, 3, 9, counted(3005 - 1021 - 22, 3005), true)?
     assert c.client.panes[i].replica.screen.row_text(0) == "line 1957" && !c.client.panes[i].replica.left_out
     c.act(.ScrollToTop)
     c.act(.Scroll { pane: PaneId.local(1), rows: 0 })
@@ -62,18 +64,16 @@ test "a selection stays on its text when older lines come" {
     let c = cut_short()?
     c.act(.SetCopy { copy: Copy { pane: PaneId.local(1), cursor: Pos { row: 12, col: 3 }, anchor: .Some(Pos { row: 10, col: 0 }), search: "line 5" } })
     assert ups(mut c) == 1
-    drawn(mut c, 2, 7, counted(0, 3000))?
+    drawn(mut c, 2, 7, counted(0, 3000), false)?
     assert c.client.copy is .Some(k) && k.cursor.row == 12 + 1957 && k.anchor == .Some(Pos { row: 10 + 1957, col: 0 })
 }
 
 test "nothing is asked for where a picture has all of it" {
     let c = met()?
     open_first(mut c)?
-    drawn(mut c, 1, 7, counted(0, 500))?
+    drawn(mut c, 1, 7, counted(0, 500), false)?
     c.act(.Scroll { pane: PaneId.local(1), rows: 5000 })
     assert ups(mut c) == 0
-    // A server that says it outright is believed.
-    assert bphux.two.leaves_out(frame([(8, [1])]), 500) && !bphux.two.leaves_out(frame([(8, [0])]), 1021)
 }
 
 /// The lines `from` to `to` as a server draws them: padded, then the last 23 again as the screen.
@@ -89,7 +89,7 @@ fn as_served(from: u64, to: u64) -> str {
 test "a picture as a server draws it has all of its history" {
     let c = met()?
     open_first(mut c)?
-    drawn(mut c, 1, 7, as_served(3000 - 1021 - 23, 3000))?
+    drawn(mut c, 1, 7, as_served(3000 - 1021 - 23, 3000), true)?
     let i = c.pane_at(PaneId.local(1)) ?? 9
     assert c.client.panes[i].replica.screen.scrollback_len() == 1021
     assert c.client.panes[i].replica.left_out

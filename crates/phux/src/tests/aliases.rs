@@ -125,6 +125,8 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent hook-payload",
         // Its transcript reader: one `phux.transcript/v1` data object out.
         "phux agent hook-transcript",
+        // Its recap writer: the finished turn's `phux.recap/v1` record.
+        "phux agent hook-recap",
         // Server-bootstrapped durable ACP guardian, never a human verb.
         "phux agent host",
         // The bundled agent-stats hooks and previously installed copies.

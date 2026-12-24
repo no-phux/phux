@@ -22,7 +22,24 @@ fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look need
     outer.theme = theme
     let screen = bphux.screen.Screen.layered(layers, outer)
     screen.shapes = false
+    screen.pictures.ties = ties_pictures(var("TERM_PROGRAM"), var("KONSOLE_VERSION"))
     Look { screen, outer, config: layers.clone(), title: config_word(layers, "chrome", "title") ?? TITLE }
+}
+
+/// Terminals that take a picture away where text is written over it, as the Rust client knows them.
+fn ties_pictures(program: str, konsole: str) -> bool { std.text.ascii_lower_str(program) == "wezterm" || !konsole.is_empty() }
+
+/// Goes on with a picture that is on its way.
+fn Look.send_picture(mut l: Look, output: std.os.Fd, core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    l.screen.pictures.advance(core.client, mut out)
+    l.undo_pictures()
+    if out.len() > 0 { std.os.write_all(output, out)? }
+}
+
+/// Has a crash remove the pictures too. Said before they are written.
+fn Look.undo_pictures(mut l: Look) needs { std.os.ExitCleanup } {
+    for id in std.mem.take(mut l.screen.pictures.fresh_ids) { let _ = std.os.ExitCleanup.step(b"", std.bytes.of_str(bphux.screen.erase_late(id))) }
 }
 
 fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette>) {
@@ -130,7 +147,7 @@ fn seconds() -> i64 needs { std.sys.Clock } {
 }
 
 /// Draws what changed, and tells the server the sizes the drawing came to.
-fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
     let out = std.mem.take(mut core.tty)
     if core.placed || core.client.connection is .Lost { .. } {
         if core.redraw { l.screen.reset() }
@@ -144,10 +161,12 @@ fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs 
         }
         let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
         l.second = seconds()
+        l.screen.pictures.now_ns = core.now_ns
         l.screen.draw(core.client, l.second + zone, mut out)
     }
     l.name_window(core.client, mut out)
     l.colour_cursor(core.client, mut out)
+    l.undo_pictures()
     if out.len() > 0 { std.os.write_all(output, out)? }
 }
 

@@ -35,6 +35,8 @@ fn origin_of(attrs: [(str, str)], label: str) -> Origin {
         if key == "project.id" { o.id = value.clone() }
         else if key == "project.name" { o.name = value.clone(); named = true }
         else if key == "project.checkout" { placed = true }
+        // Only 2.0 keeps the label with the session.
+        else if key == "project.label" { if !value.trim().is_empty() { o.label = value.clone() } }
         else if key == "project.host" { o.host = value.clone() }
         else if key == "project.linked_worktree" { o.linked = value == "true" }
         else if key == "project.link" { o.link = if value.trim().is_empty() { "" } else { value.clone() } }

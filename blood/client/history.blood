@@ -6,12 +6,20 @@ namespace bphux
 const HISTORY_ROWS: u64 = 16_384
 const HISTORY_BYTES: u64 = 16 * 1024 * 1024
 
+/// The size in pixels of so many cells. A picture is as many cells as its pixels need, and the cursor
+/// goes on behind it, so a replica needs the server's size of a cell.
+fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
+    .Some(vt.PixelSize.new((cols * cell.0).to_u32(), (rows * cell.1).to_u32()))
+}
+
 /// An empty terminal with room for that history. The engine counts whole pages.
 fn blank(rows: u64, cols: u64) -> vt.Terminal {
     let page_rows = std.num.max(vt.PAGE_CELLS / std.num.max(cols, 1), 1)
     let pages = (HISTORY_ROWS + rows + page_rows - 1) / page_rows
     let bytes = std.num.min(pages * vt.PAGE_CELL_BYTES, HISTORY_BYTES)
-    vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(bytes) })
+    let t = vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(bytes) })
+    t.pixel_size = pixels(rows, cols, (8, 16))
+    t
 }
 
 /// `sent` as a program would have written it, so that it wraps well at another width. The server ends
@@ -140,6 +148,7 @@ fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<v
     for l in had.lines { if l.0 <= at { cut = l.1 } }
     if cut == 0 { return .None }
     let t = blank(next.rows(), next.cols())
+    t.pixel_size = next.pixel_size
     t.feed(bytes[0..cut])
     t.feed(b"\x1b[!p\x1b[0m")
     // Move them all above the screen.

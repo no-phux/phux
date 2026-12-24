@@ -1,5 +1,5 @@
 // The gate's own contract: log lines, receipts and malformed input. The
-// lane-by-lane verdicts run the workflow step in workflows.test.ts,
+// lane-by-lane verdicts are in workflows.test.ts, and run its step in
 // ci-gate.test.ts, native-gates.test.ts and web-lane.test.ts.
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

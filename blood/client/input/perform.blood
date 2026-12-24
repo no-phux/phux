@@ -182,7 +182,7 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "last-tab" => .Some(.LastTab),
         "select-tab" => {
             let n = a.int_arg("index") ?? { return .Some(unsupported("select-tab without an index")) }
-            if n < 0 || n.to_u64() >= c.tabs.len() { return .None }
+            if n < 0 { return .None }
             if n.to_u64() == c.active && a.bool_arg("toggle") == .Some(true) { return .Some(.LastTab) }
             .Some(.SelectTab { index: n.to_u64() })
         },
@@ -215,10 +215,10 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "kill-session" => .Some(kill_session(c, a)),
         "delete-empty-session" => .Some(delete_session(c, a)),
         "session-actions" => .Some(session_actions(c, a)),
-        "restore-sessions" => .Some(restore_sessions()),
+        "restore-sessions" => .Some(restore_sessions(c)),
         "approvals" => .Some(list_approvals()),
         "agent-fleet" => .Some(agent_fleet(c)),
-        "fork-agent" => .Some(fork_agent(focus, a.str_arg("place") == .Some("tab"))),
+        "fork-agent" => .Some(fork_agent(c, focus, a.str_arg("place") == .Some("tab"))),
         "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
         "lock-size" => .Some(.LockSize { locked: true }),

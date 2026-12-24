@@ -145,6 +145,18 @@ test "a pane whose program ended takes only the key that closes it" {
     assert r.did.len() == 1 && r.did[0] is .ClosePane { pane } && pane == pid(1)
 }
 
+test "one that Enter starts again takes what is typed and pasted" {
+    let r = Rig.new("")
+    r.print(1, "\x1b[?2004h")
+    r.core.client.panes[0].ended = .Some(bphux.state.Ended { status: .Some(1) })
+    r.core.client.panes[0].stopped = "Press Enter to start it again."
+    r.send("a\x1b[200~x\x1b[201~")
+    assert r.did.len() == 2 && r.did[0] is .SendKey { .. } && r.did[1] is .Paste { .. }
+    // The program that ended wanted whole pastes. The next one may not.
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { .. }
+}
+
 test "pane numbers take a digit" {
     let r = Rig.new("")
     r.send("\x01i2")

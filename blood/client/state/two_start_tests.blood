@@ -1,0 +1,60 @@
+namespace bphux.state
+
+fn pressed_enter() -> Action { .SendKey { key: Key { press: .Down, code: bphux.KEY_ENTER, mods: 0, text: "" } } }
+
+/// The session with another run of the first block, and whether that runs.
+fn first_runs(mut c: Core, view: u64, run: u64, runs: bool) fails { std.Malformed } {
+    let state = if runs { "\"state\":\"running\"" } else { "\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":0}}" }
+    let now = block_json(A, 1).replace("\"id\":1,\"state\":\"running\"", "\"id\":${run},${state}").replace("\"facts\":{}", "\"facts\":{\"can_run_again\":true}")
+    let all = session_of(view, leaf_json(B), "").replace(block_json(A, 1), now)
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
+}
+
+/// The first pane has shown all of a program that ended, and Enter was pressed there.
+fn started_again() -> (Core, Vec<u8>) fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    first_runs(mut c, 5, 1, false)?
+    c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
+    let _ = gone_out(mut c)
+    c.act(pressed_enter())
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.APPLY && text_of(out[0].1, 5).contains("run_again")
+    let request = (bphux.field(out[0].1, 1) ?? b"").to_vec()
+    // Before the server says anything.
+    c.act(typed_a())
+    c.act(pressed_enter())
+    assert gone_out(mut c).is_empty()
+    (move c, move request)
+}
+
+test "what is typed right after Enter is for the program that starts" {
+    let (c, request) = started_again()?
+    c.apply(bphux.two.APPLIED, frame([(1, request), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.act(typed_a())
+    assert gone_out(mut c).is_empty()
+    first_runs(mut c, 6, 2, true)?
+    let asks = gone_out(mut c)
+    let ask = asks.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    assert !asks.any({ f => f.0 == bphux.two.INPUT })
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(16)
+    form.push_str("terminal.event/1")
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(12, 8)), (7, form.view_of().to_vec())]))?
+    c.act(typed_a())
+    let streams: Vec<u64> = []
+    for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { streams.push(bphux.uint(f.1, 2)) } }
+    assert streams == [12, 12, 12, 12]
+}
+
+test "nobody gets what was typed for a program that is not started" {
+    let (c, request) = started_again()?
+    c.apply(bphux.ERROR, frame([(1, request), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
+    assert gone_out(mut c).is_empty()
+    assert c.client.notices.any({ n => n.text.contains("What was typed for it is left out") })
+    // It can be tried again.
+    c.act(pressed_enter())
+    let again = gone_out(mut c)
+    assert again.len() == 1 && again[0].0 == bphux.two.APPLY && text_of(again[0].1, 5).contains("run_again")
+}

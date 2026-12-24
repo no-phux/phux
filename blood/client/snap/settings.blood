@@ -51,7 +51,8 @@ priv fn read_terminal(mut r: SnapIn, mut term: vt.Terminal) -> (Declared, Shared
     let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
     if cols != term.cols() || rows != term.rows() { fail SnapError.Corrupt }
     // The size in pixels.
-    let _ = r.skip(8)?
+    let (wide, tall) = (r.r32()?, r.r32()?)
+    if wide >= cols.to_u32() && tall >= rows.to_u32() { term.pixel_size = .Some(vt.PixelSize.new(wide, tall)) }
     let (top, bottom, left, right) = (r.r16()?.to_u64(), r.r16()?.to_u64(), r.r16()?.to_u64(), r.r16()?.to_u64())
     let _ = r.r8()?
     let (active, screens, last_cp) = (r.r16()?.to_u64(), r.r16()?.to_u64(), r.r32()?)

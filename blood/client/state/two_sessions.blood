@@ -1,0 +1,33 @@
+/// The sessions of a 2.0 server as rows to switch between, name, end and delete.
+namespace bphux.state
+
+/// The number a session goes by here. It comes from its key, so that it is the same after a switch.
+fn id_of_two(k: bphux.two.Key) -> u32 { std.num.max((k.lo & 0x7FFFFFFF).to_u32(), 1) }
+
+fn Core.show_sessions(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
+    let mine = id_of_two(v.session.key)
+    let rows: Vec<SessionRow> = []
+    c.origins.clear()
+    for s in l.sessions.lines {
+        let id = id_of_two(s.key)
+        let row = SessionRow { id, name: s.name.clone(), tabs: s.tabs, clients: l.sessions.clients_of(s.key) }
+        if id != mine { row.blocked = s.waiting; row.finished = s.unseen } else { row.name = v.session.name.clone() }
+        c.origins.push((id, s.attrs.clone()))
+        rows.push(row)
+    }
+    // Not listed yet, or no longer.
+    if !rows.any({ r => r.id == mine }) { rows.push(SessionRow { id: mine, name: v.session.name.clone(), tabs: v.session.tabs.len() }) }
+    c.client.sessions = move rows
+    let at = c.client.sessions.find_index({ r => r.id == mine }) ?? 0
+    c.client.session = c.client.sessions[at].clone()
+    c.place_projects()
+}
+
+/// Ends a session with everything in it, or with `empty` only one that holds nothing.
+fn Core.end_session_two(mut c: Core, id: u32, empty: bool) {
+    let key: Option<bphux.two.Key> = .None
+    if c.two is .Some(l) { for s in l.sessions.lines { if id_of_two(s.key) == id { key = .Some(s.key) } } }
+    if key is .None { if id == c.client.session.id { key = c.session_two() } }
+    let .Some(k) = key else { c.say(.Warning, "that session no longer exists; nothing changed"); return }
+    c.ask_two(bphux.two.end_session(k, empty))
+}

@@ -1,5 +1,5 @@
-//! What the pointer does: it picks a pane, drags a divider, moves through
-//! what a pane showed before, and is a program's that asked for it.
+//! What the pointer does: it picks a pane, drags a divider, selects, moves
+//! through what a pane showed before, and is a program's that asked for it.
 
 use phux_client::attach::input::make_named_key;
 use phux_core::block::{Axis, BlockKey};
@@ -7,7 +7,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
-use super::acts::{By, Does};
+use super::acts::Does;
 use super::face::{Face, Fault};
 use super::keys;
 use super::pane::Pane;
@@ -95,6 +95,9 @@ impl Face {
             }
             self.settle().await?;
         }
+        if self.copy_with_pointer(block, &event) {
+            return Ok(());
+        }
         self.put(block, routed).await
     }
 
@@ -128,6 +131,6 @@ impl Face {
                 return Ok(());
             }
         }
-        self.scroll(block, By::Lines(lines)).await
+        self.scroll(block, lines).await
     }
 }

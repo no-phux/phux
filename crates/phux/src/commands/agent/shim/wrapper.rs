@@ -120,6 +120,15 @@ emit_transcript() {{
   entry=
 }}
 
+# What the finished turn did, for the pane's Inbox row, as `phux.recap/v1`;
+# off with the transcript under `PHUX_AGENT_TRANSCRIPT=0`.
+write_recap() {{
+  [ "${{PHUX_AGENT_TRANSCRIPT:-1}}" != 0 ] || return 0
+  [ -n "$payload" ] || return 0
+  [ -s "$payload" ] || return 0
+  run_phux agent hook-recap "$target" < "$payload"
+}}
+
 # The session-stream arms. Typed records never carry prompt text or tool
 # input: `prompt` is a character count; `tool_*` name the tool. Text rides
 # only the transcript entry and the raw opt-in.
@@ -167,6 +176,7 @@ stream_state() {{
       emit_raw
       ;;
     done)
+      write_recap
       emit_transcript
       emit stop
       emit_raw

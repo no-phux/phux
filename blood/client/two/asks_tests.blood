@@ -1,0 +1,14 @@
+namespace bphux.two
+
+test "an answer goes out as on the Rust side" {
+    provide { std.sys.Host } {
+        let l = Link.new("work")
+        l.host = HOST
+        let out = std.bytes.Bytes.new()
+        l.reply(mut out, [0x0Fu8; 12], Asked { block: ONES, ask: "q1", revision: 2 }, reply_typed("c", true))
+        // The number of the request, the operation made of it, and what was chosen are its own.
+        assert_like("ASK_ANSWER", out, ASK_ANSWER, [1, 7, 8])
+        // That one is about another request.
+        assert l.answered(body_of("ANSWERED")) is .Nothing && l.replies.len() == 1
+    }
+}

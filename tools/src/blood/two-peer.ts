@@ -11,6 +11,7 @@ const APPLY = 0x57;
 const SESSION_READ = 0x5a;
 const APPLIED = 0xd6;
 const SESSION_VIEW = 0xd8;
+const LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
 const LEGACY_CAPS = "00010000000000000000000000000000000000000004000000100000";
 
 interface Row {
@@ -54,10 +55,17 @@ function fields(body: Buffer): Map<number, Buffer> {
   return out;
 }
 
+/** Bytes as JSON has keys and digests: base32 in lower case, without padding. */
+function base32(bytes: Buffer): string {
+  const bits = [...bytes].map((byte) => byte.toString(2).padStart(8, "0")).join("");
+  const letters = bits.match(/.{1,5}/g) ?? [];
+  return letters.map((five) => LETTERS[Number.parseInt(five.padEnd(5, "0"), 2)]).join("");
+}
+
 /** A shell as the server's own terminals are asked for, with no options. */
 export const shell = {
   made_by: { creator: "phux.terminal", flavor: "shell" },
-  options_digest: [...createHash("sha256").digest()],
+  options_digest: base32(createHash("sha256").digest()),
   on_end: "remove",
   reach: "granted",
   borrow: false,
@@ -155,7 +163,6 @@ export class Peer {
 /** The 16 bytes of a key, which JSON has as base32. */
 function key(text: string): Buffer {
   let bits = 0n;
-  for (const letter of text)
-    bits = (bits << 5n) | BigInt("abcdefghijklmnopqrstuvwxyz234567".indexOf(letter));
+  for (const letter of text) bits = (bits << 5n) | BigInt(LETTERS.indexOf(letter));
   return Buffer.from((bits >> 2n).toString(16).padStart(32, "0"), "hex");
 }

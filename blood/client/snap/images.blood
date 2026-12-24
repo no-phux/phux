@@ -1,0 +1,319 @@
+/// The pictures in the server's state.
+///
+/// READY announces them and says where they are; their pixels follow among the older rows, those in
+/// view first. Until then a picture is one blank pixel in its store, whatever size was announced: no
+/// memory is taken on the word of a record. The one that brings the pixels has to be as long as
+/// announced, or it is passed over.
+///
+/// The engine keeps one store for both screens and the server one for each. Where both have a picture
+/// with the same number, the screen on show keeps it.
+namespace bphux.snap
+
+/// A picture that was announced.
+priv struct Pending {
+    alternate: bool,
+    id: u32,
+    number: u32,
+    width: u32,
+    height: u32,
+    format: u8,
+    frames: Vec<PendingFrame>,
+    state: u8,
+    loops: u32,
+    current: u32,
+}
+priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
+
+/// The same, its place in the store, and how much of it is here. It stays when its pixels have come:
+/// older rows may show it too.
+priv struct Coming {
+    p: Pending,
+    /// Frames that are here.
+    have: u64 = 0,
+    /// What its store calls its pixels. Another number means another picture since.
+    mark: u64 = 0,
+}
+
+pub struct Pictures { priv coming: Vec<Coming> = [] }
+
+pub fn Pictures.new() -> Pictures { Pictures {} }
+
+fn Coming.is_here(c: Coming) -> bool { c.have == c.p.frames.len() }
+
+fn Coming.bytes(c: Coming) -> u64 { let n: u64 = 0; for f in c.p.frames { n += f.len }; n }
+
+fn Coming.stands(c: Coming, st: vt.KittyGraphicsStore) -> bool {
+    let .Some(i) = st.get_image(c.p.id) else { return false }
+    st.images[i].root_gen == c.mark
+}
+
+/// Whether the pixels of a picture in `st` are still to come.
+pub fn Pictures.awaits(all: Pictures, st: vt.KittyGraphicsStore, image: u32) -> bool {
+    all.coming.any({ c => c.p.id == image && !c.is_here() && c.stands(st) })
+}
+
+pub fn Pictures.awaits_any(all: Pictures, st: vt.KittyGraphicsStore) -> bool {
+    all.coming.any({ c => !c.is_here() && c.stands(st) })
+}
+
+fn Pictures.find(all: Pictures, alternate: bool, id: u32) -> Option<u64> {
+    all.coming.find_index { c => c.p.id == id && c.p.alternate == alternate }
+}
+
+/// Bytes of a pixel: RGB, RGBA, grey with and without a see-through channel.
+priv fn depth_of(format: u8) -> u64 { match format { 0 => 3, 1 => 4, 3 => 2, 4 => 1, _ => 0 } }
+
+/// One announced picture. None when it is not a possible one. The parts of this file that read
+/// bytes are the engine's own.
+priv fn read_image(mut r: SnapIn, alternate: bool) -> Option<Pending> fails { SnapError } {
+    let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
+    let format = r.r8()?
+    let _ = r.r8()?
+    let len = r.r64()?
+    let p = Pending {
+        alternate, id, number, width, height, format, state: 0, loops: 0, current: 0,
+        frames: [PendingFrame { gap: 0, len, generation: 0 }],
+    }
+    if r.r8()? != 0 {
+        p.state = r.r8()?
+        p.loops = r.r32()?
+        let _ = r.r32()?
+        p.current = r.r32()?
+        p.frames[0].gap = r.r32()?
+        for _ in 0..r.r32()? { p.frames.push(PendingFrame { gap: r.r32()?, len: r.r64()?, generation: 0 }) }
+    }
+    let pixels = width.to_u64() * height.to_u64()
+    if id == 0 || pixels == 0 || pixels > vt.KITTY_MAX_PIXELS || depth_of(format) == 0 || len != pixels * depth_of(format) { return .None }
+    for i in 1..p.frames.len() { if p.frames[i].len != pixels * 4 { return .None } }
+    .Some(move p)
+}
+
+/// Reads one screen's pictures and where they are shown. `heights` has the rows of each page of that
+/// screen that came before READY.
+pub fn Pictures.announce(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal, alternate: bool, heights: Vec<u64>) fails { SnapError } {
+    let _ = r.skip(8)?
+    let (images, places) = (r.r32()?, r.r32()?)
+    let loading = r.r8()? != 0
+    let from = all.coming.len()
+    let most = term.sink.kitty.max_bytes
+    for _ in 0..images {
+        let .Some(p) = read_image(mut r, alternate)? else { continue }
+        let c = Coming { p: move p }
+        if c.bytes() > most || all.coming.any({ o => o.p.id == c.p.id }) { continue }
+        all.coming.push(move c)
+    }
+    // More than a terminal keeps: the oldest go, as they would have.
+    let bytes: u64 = 0
+    for c in all.coming { bytes += c.bytes() }
+    while bytes > most && all.coming.len() > from {
+        bytes -= all.coming[from].bytes()
+        let _ = all.coming.try_remove(from)
+    }
+    for i in from..all.coming.len() { stand_in(mut term, mut all.coming[i]) }
+    let rows = if alternate { term.alt.pages.total_rows } else { term.primary.pages.total_rows }
+    let sum: u64 = 0
+    for h in heights { sum += h }
+    for _ in 0..places {
+        let p = read_placement(mut r, true)?
+        let row: Option<u64> = .None
+        let page = p.page.to_u64()
+        if page < heights.len() && p.y < heights[page] {
+            let above = p.y
+            for i in 0..page { above += heights[i] }
+            // Counted from the end, since the oldest rows may not have fitted.
+            if sum - above <= rows { row = .Some(rows - (sum - above)) }
+        }
+        all.show(mut term, alternate, p, row)
+    }
+    if loading && alternate == term.is_alt_screen() { resume_loading(mut r, mut term)? }
+}
+
+/// Puts a picture in the store that has no pixels yet.
+fn stand_in(mut term: vt.Terminal, mut c: Coming) {
+    command(mut term, "a=t,f=32,s=1,v=1,i=${c.p.id},q=2", b"\x00\x00\x00\x00")
+    let .Some(i) = term.sink.kitty.get_image(c.p.id) else { return }
+    term.sink.kitty.images[i].number = c.p.number
+    c.mark = term.sink.kitty.images[i].root_gen
+}
+
+/// Runs a command as if a program had sent it, so that the store's own limits and accounts hold.
+fn command(mut term: vt.Terminal, control: str, data: [u8]) {
+    let text = std.bytes.Bytes.with_capacity(control.len() + 5 + data.len() / 3 * 4)
+    text.push_str(control)
+    text.push_str(";")
+    text.push_str(std.enc.base64_str(data, std.enc.Base64.Standard))
+    let (alternate, grid, pixels) = (term.is_alt_screen(), term.size(), term.pixel_size)
+    let _ = term.sink.kitty.execute(text.view_of(), 0, 0, 0, vt.RowId.new(0), alternate, grid, pixels)
+}
+
+// ---- Where they are shown ----
+
+priv struct WirePlacement { valid: bool, image: u32, id: u32, location: u8, page: u16, y: u64, x: u32, parent: u32, parent_id: u32, right: i32, down: i32, numbers: Vec<u32>, z: i32 }
+
+/// An image and a placement on it: 0 for one the terminal named itself, `None` for a bad name.
+priv fn read_placement_key(mut r: SnapIn) -> (u32, Option<u32>) fails { SnapError } {
+    let (image, tag, id) = (r.r32()?, r.r8()?, r.r32()?)
+    (image, match tag { 0 => .Some(0), 1 => if id == 0 { .None } else { .Some(id) }, _ => .None })
+}
+
+/// `valid` is false for a placement that is read but not kept.
+priv fn read_placement(mut r: SnapIn, paged: bool) -> WirePlacement fails { SnapError } {
+    let (image, own) = read_placement_key(mut r)?
+    let p = WirePlacement {
+        valid: own is .Some(_), image, id: own ?? 0, location: r.r8()?, page: 0, y: 0, x: 0, parent: 0, parent_id: 0,
+        right: 0, down: 0, numbers: [], z: 0,
+    }
+    match p.location {
+        0 => {
+            if paged { p.page = r.r16()? }
+            p.y = r.r16()?.to_u64()
+            p.x = r.r16()?.to_u32()
+        },
+        1 => if !paged { p.valid = false },
+        2 => {
+            let (parent, id) = read_placement_key(mut r)?
+            p.parent = parent
+            p.parent_id = id ?? 0
+            if id is .None { p.valid = false }
+            p.right = r.i32()?
+            p.down = r.i32()?
+        },
+        _ => p.valid = false,
+    }
+    for _ in 0..8 { p.numbers.push(r.r32()?) }
+    p.z = r.i32()?
+    p
+}
+
+/// Shows an announced picture at row `row` of its screen.
+fn Pictures.show(all: Pictures, mut term: vt.Terminal, alternate: bool, p: WirePlacement, row: Option<u64>) {
+    let .Some(k) = all.find(alternate, p.image) else { return }
+    if !p.valid || p.x.to_u64() >= term.cols() || !all.coming[k].stands(term.sink.kitty) { return }
+    let anchor: vt.KittyPlacementAnchor = match p.location {
+        0 => {
+            let .Some(at) = row else { return }
+            let s = if alternate { term.alt } else { term.primary }
+            .Absolute { row_id: s.row_meta(at).row_id(), abs_row: if alternate { at - std.num.min(at, s.scrollback_len()) } else { s.evicted_rows + at }, col: p.x }
+        },
+        1 => .Virtual,
+        _ => .Relative { parent_image_id: p.parent, parent_placement_id: p.parent_id, offset_col: p.right, offset_row: p.down },
+    }
+    let n = p.numbers
+    let made = vt.KittyPlacement {
+        image_id: p.image, placement_id: p.id, alt_screen: alternate, anchor,
+        cell_x_off: n[0], cell_y_off: n[1], src_x: n[2], src_y: n[3], src_w: n[4], src_h: n[5],
+        cols: 0, rows: 0, req_cols: n[6], req_rows: n[7], z_index: p.z,
+    }
+    let (cols, rows) = bphux.screen.cells_covered(made, all.coming[k].p.width.to_u64(), all.coming[k].p.height.to_u64(), term)
+    made.cols = std.num.min<u64>(cols, 0xFFFF).to_u32()
+    made.rows = std.num.min<u64>(rows, 0xFFFF).to_u32()
+    term.sink.kitty.placements.push(made)
+}
+
+/// The places on a page of older rows, of whose `height` rows the last `rows` were kept.
+pub fn Pictures.show_page(all: Pictures, mut r: SnapIn, mut term: vt.Terminal, rows: u64, height: u64) fails { SnapError } {
+    let alternate = r.r16()? == 1
+    let lost = height - rows
+    for _ in 0..r.r32()? {
+        let p = read_placement(mut r, false)?
+        if !alternate && p.y >= lost && p.y < height { all.show(mut term, false, p, .Some(p.y - lost)) }
+    }
+}
+
+// ---- Their pixels ----
+
+/// Takes the pixels of a picture or of one frame.
+pub fn Pictures.fill(mut all: Pictures, mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
+    let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?.to_u64(), r.r64()?)
+    let .Some(k) = all.find(key == 1, id) else { return }
+    let c = all.coming[k].clone()
+    // Frames come in order.
+    if !c.stands(term.sink.kitty) || c.is_here() || frame != c.have + 1 || c.p.frames[c.have].len != len { return }
+    let at = r.skip(len)?
+    let data = r.b.view_of()[at..at + len]
+    if frame == 1 {
+        let places = term.sink.kitty.placements.clone()
+        let control = "a=t,f=${if c.p.format == 0 { "24" } else { "32" }},s=${c.p.width},v=${c.p.height},i=$id,q=2"
+        if c.p.format <= 1 { command(mut term, control, data) } else { command(mut term, control, colored(data, depth_of(c.p.format)).view_of()) }
+        let .Some(i) = term.sink.kitty.get_image(id) else { return }
+        // A picture sent anew loses its places. Others may have had to go to make room.
+        let left: Vec<vt.KittyPlacement> = []
+        for p in places { if term.sink.kitty.get_image(p.image_id) is .Some(_) { left.push(p.clone()) } }
+        term.sink.kitty.placements = move left
+        term.sink.kitty.images[i].number = c.p.number
+        c.mark = term.sink.kitty.images[i].root_gen
+    } else {
+        let gap = c.p.frames[c.have].gap
+        command(mut term, "a=f,f=32,X=1,z=${if gap == 0 { "-1" } else { "$gap" }},s=${c.p.width},v=${c.p.height},i=$id,q=2", data)
+    }
+    c.have += 1
+    if c.is_here() && c.p.frames.len() > 1 { if term.sink.kitty.get_image(id) is .Some(i) { animate(mut term.sink.kitty.images[i], c.p) } }
+    all.coming[k] = move c
+}
+
+fn animate(mut img: vt.KittyImage, p: Pending) {
+    img.root_gap_ms = std.num.min<u32>(p.frames[0].gap, 0x7FFF_FFFF).to_i32()
+    img.loops = p.loops
+    if p.current.to_u64() < p.frames.len() { img.current_frame = p.current + 1 }
+    img.anim_state = match p.state { 1 => .Loading, 2 => .Running, _ => .Stopped }
+}
+
+/// The engine keeps color pictures only, so grey is spread over the channels.
+fn colored(b: [u8], step: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(b.len() / step * 4)
+    let at: u64 = 0
+    while at + step <= b.len() {
+        for _ in 0..3 { out.push_byte(b[at]) }
+        out.push_byte(if step == 2 { b[at + 1] } else { 255 })
+        at += step
+    }
+    out
+}
+
+// ---- A picture the program is still sending ----
+
+priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
+
+priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${snap_signed(value)}" } }
+
+/// Starts a transmission again whose first pieces the server has, so that the program's next ones end it.
+fn resume_loading(mut r: SnapIn, mut term: vt.Terminal) fails { SnapError } {
+    let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
+    let (format, compression, _, quiet) = (r.r8()?, r.r8()?, r.r8()?, r.r8()?)
+    let valid = format <= 2 && compression <= 1 && quiet <= 2
+    let _ = r.skip(8)?
+    let own = r.r32()?
+    let _ = r.r32()?
+    let s = "f=${match format { 0 => "24", 1 => "32", _ => "100" }},m=1"
+    // Both together are an error, and the number is what the program goes by.
+    if number != 0 { key(mut s, "I", number) } else { key(mut s, "i", id) }
+    key(mut s, "s", width)
+    key(mut s, "v", height)
+    key(mut s, "p", own)
+    if compression == 1 { s.push(",o=z") }
+    key(mut s, "q", quiet.to_u32())
+    let action = "t"
+    if r.r8()? != 0 {
+        action = "T"
+        let _ = r.skip(12)?
+        for name in ["x", "y", "w", "h", "X", "Y", "c", "r"] { key(mut s, name, r.r32()?) }
+        key(mut s, "C", r.r8()?.to_u32())
+        key(mut s, "U", if r.r8()? != 0 { 1 } else { 0 })
+        key(mut s, "P", r.r32()?)
+        key(mut s, "Q", r.r32()?)
+        for name in ["H", "V", "z"] { signed_key(mut s, name, r.r32()?) }
+    }
+    if r.r8()? != 0 {
+        action = "f"
+        let _ = r.skip(36)?
+        for name in ["x", "y", "c", "r"] { key(mut s, name, r.r32()?) }
+        signed_key(mut s, "z", r.r32()?)
+        key(mut s, "X", r.r8()?.to_u32())
+        key(mut s, "Y", r.r32()?)
+    }
+    let len = r.r32()?.to_u64()
+    let at = r.skip(len)?
+    // Pieces are joined as text, which works at a multiple of three bytes only, as programs send.
+    if !valid || len % 3 != 0 || width.to_u64() * height.to_u64() > vt.KITTY_MAX_PIXELS { return }
+    command(mut term, "a=$action,$s", r.b.view_of()[at..at + len])
+}

@@ -13,7 +13,8 @@ pub enum Overlay {
     /// `foot` stands in the frame in place of the count of rows.
     Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
     /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
-    /// Enter did nothing. `title` is a plugin's, for `Ask.Plugin`.
+    /// Enter did nothing. `title` is a plugin's or a question,
+    /// for `Ask.Plugin` and `Ask.Reply`.
     Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "" },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
@@ -60,4 +61,4 @@ pub struct PathsFound {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin, Reply }
