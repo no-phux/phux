@@ -1,0 +1,143 @@
+/// Reading and writing the two files. See `state.blood` for the rules.
+namespace desk.settings
+
+fn write_config(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
+    let all = edits.to_vec()
+    all.push(drop_key("desktop"))
+    ask_save(mut s, f, "file", all, mut out)
+}
+
+fn write_desk(mut s: State, f: desk.base.Facts, edits: [desk.base.Edit], mut out: desk.base.Out) {
+    ask_save(mut s, f, "desk", edits.to_vec(), mut out)
+}
+
+fn ask_save(mut s: State, f: desk.base.Facts, what: str, edits: Vec<desk.base.Edit>, mut out: desk.base.Out) {
+    let config = what == "file"
+    let path = if config { s.path.clone() } else { s.desk_path.clone() }
+    let why = if config { blocked(s.config_how.clone(), s.config_why.clone()) } else { blocked(s.own_how.clone(), s.own_why.clone()) }
+    if (if config { s.config_how == "waiting" } else { s.own_how == "waiting" }) { s.early.push(.Edits { what: what.clone(), edits: edits.clone() }); return }
+    if !why.is_empty() {
+        s.fault = why.clone()
+        tell(f, s.fault.clone(), mut out)
+        return
+    }
+    out.asks.push(.Save { area: "settings", what: what.clone(), path, edits: edits.clone() })
+}
+
+/// Why this file must not be written, or empty when a write is safe.
+fn blocked(how: str, why: str) -> str { if how == "broken" { why.clone() } else { "" } }
+
+/// Does what waited for a file that has been read by now, or cannot be read.
+fn catch_up(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    for e in std.mem.take(mut s.early) {
+        match e {
+            .Edits { what, edits } => ask_save(mut s, f, what, edits.clone(), mut out),
+            .Again { act } => command(mut s, f, act, .None, mut out),
+        }
+    }
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    match move news {
+        .Ran { what, status, out: text, err } => {
+            if what == "path" {
+                let path = text.trim()
+                if status != .Some(0) || path.is_empty() {
+                    s.fault = "Could not find the settings file. ${err} Run `phux config path` and try again."
+                    s.config_how = "broken"; s.config_why = s.fault.clone()
+                    s.own_how = "broken"; s.own_why = s.fault.clone()
+                    s.early = []
+                    tell(f, s.fault.clone(), mut out)
+                    return
+                }
+                s.path = path.clone()
+                s.desk_path = beside(path, "desktop.toml")
+                out.asks.push(.Watch { area: "settings", what: "file", path: s.path.clone() })
+                out.asks.push(.Watch { area: "settings", what: "desk", path: s.desk_path.clone() })
+                out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
+            } else if what == "themes" { ask_themes(text, mut out) }
+        },
+        .Loaded { what, text, fault } => {
+            if what == "file" || what == "desk" { got_file(mut s, f, what, text, fault, mut out); catch_up(mut s, f, mut out) }
+            else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "") }
+        },
+        .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
+        .Shut { .. } => {},
+        .Due { .. } => {},
+    }
+}
+
+fn got_file(mut s: State, f: desk.base.Facts, what: str, text: Option<str>, fault: str, mut out: desk.base.Out) {
+    let config = what == "file"
+    let seen = if config { s.seen_config.clone() } else { s.seen_own.clone() }
+    let how = if config { s.config_how.clone() } else { s.own_how.clone() }
+    if text is .Some(body) && body == seen && !seen.is_empty() && how == "held" { return }
+    if text is .None {
+        if fault.is_empty() {
+            if config { s.config_how = "missing"; s.config_text = ""; s.config_why = "" }
+            else { s.own_how = "missing"; s.own_text = ""; s.own_why = "" }
+            flush_moved(mut s, f, mut out)
+            return
+        }
+        let path = if config { s.path.clone() } else { s.desk_path.clone() }
+        let why = "Could not read ${path}. ${fault} The file was left as it was."
+        if config { s.config_how = "broken"; s.config_why = why.clone() }
+        else { s.own_how = "broken"; s.own_why = why.clone() }
+        s.fault = why.clone()
+        tell(f, why, mut out)
+        return
+    }
+    let body = text ?? ""
+    if config {
+        s.config_how = "held"
+        s.config_text = body.clone()
+        s.config_why = ""
+        s.seen_config = body.clone()
+        mend_desktop(mut s, f, body, mut out)
+    } else {
+        s.own_how = "held"
+        s.own_text = body.clone()
+        s.own_why = ""
+        s.seen_own = body.clone()
+        flush_moved(mut s, f, mut out)
+    }
+    show(mut s, f, mut out)
+}
+
+fn got_save(mut s: State, f: desk.base.Facts, what: str, text: str, fault: str, mut out: desk.base.Out) {
+    if !fault.is_empty() {
+        s.fault = fault.clone()
+        tell(f, fault, mut out)
+        return
+    }
+    if what == "file" {
+        s.config_how = "held"
+        s.config_text = text.clone()
+        s.config_why = ""
+        s.seen_config = text.clone()
+    } else if what == "desk" {
+        s.own_how = "held"
+        s.own_text = text.clone()
+        s.own_why = ""
+        s.seen_own = text.clone()
+    }
+    s.fault = ""
+    show(mut s, f, mut out)
+}
+
+/// A `[desktop]` table makes every installed phux reject the file. Take it out, and keep its keys.
+fn mend_desktop(mut s: State, f: desk.base.Facts, text: str, mut out: desk.base.Out) {
+    if !has_desktop(text) { return }
+    let keys = carried(text)
+    if !keys.is_empty() { s.moved = keys }
+    write_config(mut s, f, [], mut out)
+    flush_moved(mut s, f, mut out)
+}
+
+fn flush_moved(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if s.moved.is_empty() { return }
+    if s.own_how != "missing" && s.own_how != "held" { return }
+    let edits = s.moved.clone()
+    s.moved = []
+    write_desk(mut s, f, edits, mut out)
+}
