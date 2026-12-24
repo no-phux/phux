@@ -34,6 +34,6 @@ export function applyPatches(
     });
     if (ran.code === 0) continue;
     const name = patch.slice(patch.lastIndexOf("/") + 1);
-    throw new Failure(`${name} does not apply to Blood's pinned commit:\n${ran.stderr.trim()}`);
+    throw new Failure(`${name} does not apply to Blood's commit:\n${ran.stderr.trim()}`);
   }
 }

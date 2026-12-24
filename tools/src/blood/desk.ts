@@ -1,7 +1,15 @@
 // Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
 // can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
@@ -65,6 +73,30 @@ export function withMembers(manifest: string): string {
   return out;
 }
 
+/** Says whether phux's patches fit Blood's packages at COMMIT. Needs no compiler. */
+export function patchCheck(commit = pinned()): number {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Failure(`${commit}: give the whole commit`);
+  const from = source(cacheDirectory(), commit);
+  const tree = mkdtempSync(join(tmpdir(), "desk-patches-"));
+  try {
+    for (const name of PACKAGES) done(["rsync", "-a", "-R", name, `${tree}/`], from);
+    const patches = patchFiles(PATCHES);
+    applyPatches(tree, patches);
+    status("ok", `${patches.length} patches fit Blood ${commit.slice(0, 10)}`);
+    return 0;
+  } finally {
+    rmSync(tree, { recursive: true, force: true });
+  }
+}
+
+function pinned(): string {
+  return parseBloodPin(readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8")).commit;
+}
+
+function cacheDirectory(): string {
+  return join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
+}
+
 /** Blood's packages in the workspace, with phux's patches. Kept until the pin or a patch changes. */
 function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
@@ -90,9 +122,8 @@ function packages(cache: string, commit: string): void {
 
 /** Puts the workspace together and runs the compiler in it. Answers its status. */
 export function desk(args: string[]): number {
-  const pin = readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8");
-  const { commit } = parseBloodPin(pin);
-  const cache = join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
+  const commit = pinned();
+  const cache = cacheDirectory();
   const compiler = process.env["BLOOD"] ?? join(cache, `blood-${commit.slice(0, 10)}`, "blood");
   if (!existsSync(compiler)) throw new Failure(`no compiler at ${compiler}; set BLOOD`);
   mkdirSync(WORK, { recursive: true });

@@ -1,0 +1,141 @@
+namespace desk.pane
+
+fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
+
+fn pull(kind: ui.DragKind) -> Msg {
+    .Pull { on: on(), drag: ui.DragEvent { kind, x: 1.0, y: 1.0, start_x: 1.0, start_y: 1.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0) } }
+}
+
+test "a press on a name gives its pane the keyboard, and pulling it carries the pane" {
+    let s = State {}
+    let panes = desk.pane.Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
+    let out = desk.base.Out {}
+    update(mut s, f, pull(.Start), mut out)
+    update(mut s, f, pull(.Move), mut out)
+    assert out.asks.len() == 3
+    assert out.asks[0] is .Focus { .. }
+    assert out.asks[2] is .Carry { .. }
+}
+
+fn facts(t: desk.base.Tile) -> desk.base.Facts {
+    let panes = desk.pane.Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
+    f.focus = .Some(t.pane.clone())
+    f.frames.push(desk.base.Frame { line: t.pane.line, tiles: [t.clone()] })
+    f
+}
+
+fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
+
+fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
+    .Mouse { on: on(), event: ui.InputEvent { kind, x, y, rect: ui.Rect.new(0.0, 0.0, 800.0, 480.0), mods: ui.Mods { shift }, time_ns: 0 } }
+}
+
+fn sent(out: desk.base.Out) -> str {
+    let s = ""
+    for a in out.asks { if a is .Input { act: .SendMouse { mouse, .. }, .. } { s.push("${mouse.kind}${mouse.button}@${mouse.col},${mouse.row} ") } }
+    s
+}
+
+test "a program with the mouse is told of the button that is dragged, once for each cell" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Move, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Down { button: .Right, clicks: 1 }, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Move, 25.0, 5.0, false), mut out)
+    update(mut s, f, event(.Move, 26.0, 5.0, false), mut out)
+    update(mut s, f, event(.Up { button: .Right }, 26.0, 5.0, false), mut out)
+    let b = bphux.input.B_RIGHT
+    assert sent(out) == "MouseKind.Down${b}@0,0 MouseKind.Move${b}@2,0 MouseKind.Up${b}@2,0 "
+}
+
+test "with Shift the mouse is the person's until the button comes up" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Down { button: .Left, clicks: 1 }, 5.0, 5.0, true), mut out)
+    update(mut s, f, event(.Move, 25.0, 5.0, false), mut out)
+    assert out.asks.len() == 2
+    assert out.asks.all({ a => a is .Touch { .. } })
+}
+
+test "the wheel is arrow keys for a pager, and only where the person types" {
+    let s = State {}
+    let t = tile_of()
+    t.arrows = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    let turn: ui.InputKind = .Wheel { dx: 0.0, dy: -40.0, precise: false }
+    update(mut s, f, event(turn.clone(), 5.0, 5.0, false), mut out)
+    assert out.asks.len() == 3
+    assert out.asks[0] is .Input { act: .SendKey { .. }, .. }
+    f.focus = .None
+    update(mut s, f, event(turn.clone(), 5.0, 5.0, false), mut out)
+    assert out.asks.len() == 3
+}
+
+test "a touchpad scrolls as far as the fingers move" {
+    let s = State {}
+    let f = facts(tile_of())
+    let out = desk.base.Out {}
+    for _ in 0..4 { update(mut s, f, event(.Wheel { dx: 0.0, dy: -10.0, precise: true }, 5.0, 5.0, false), mut out) }
+    assert out.asks.len() == 2
+    assert out.asks[0] is .Touch { touch: .Input { input: .Scroll { delta_lines: 1, .. } }, .. }
+}
+
+test "whoever types is done with what they selected" {
+    let s = State {}
+    let f = facts(tile_of())
+    f.selection = .Some(on())
+    let out = desk.base.Out {}
+    update(mut s, f, .Key { on: on(), key: desk.base.text_key("a") }, mut out)
+    assert out.asks[0] is .Touch { touch: .Deselect, .. }
+    assert out.asks[1] is .Input { .. }
+}
+
+fn pasted(whole: bool, text: str) -> desk.base.Out {
+    let s = State {}
+    let t = tile_of()
+    t.whole = whole
+    let out = desk.base.Out {}
+    paste(mut s, facts(t), on(), text, mut out)
+    out
+}
+
+test "a paste asks only when the program would run it" {
+    assert pasted(false, "ls\nls\n").asks[0] is .Open { .. }
+    assert !(pasted(true, "ls\nls\n").asks[0] is .Open { .. })
+    // One line waits for Return, as if it was typed.
+    assert !(pasted(false, "ls\n").asks[0] is .Open { .. })
+    // The mark that ends a paste would let the rest of it act as keys.
+    assert pasted(true, "a\x1b[201~b").asks[0] is .Open { .. }
+    assert pasted(false, "\n").asks.is_empty()
+}
+
+fn followed(target: ui.terminal.LinkTarget) -> Link {
+    let s = State {}
+    let t = tile_of()
+    t.cwd = "/work"
+    let out = desk.base.Out {}
+    follow(mut s, facts(t), on(), target, mut out)
+    (move s.link) ?? Link { on: on(), shown: "", opens: false }
+}
+
+test "only links of the web open, and a file is shown with its folder" {
+    assert followed(.Url("https://example.com/a")).opens
+    assert !followed(.Url("javascript:alert(1)")).opens
+    assert !followed(.Url("file:///etc/passwd")).opens
+    let l = followed(.File { path: "src/a.rs", line: .Some(3), col: .None })
+    assert l.shown == "/work/src/a.rs" && l.line == .Some(3)
+}
+
+test "what shows nothing is written out" {
+    assert visible("a\x1bb") == "a^[b"
+    assert visible("a\u{202e}b") == "a?b"
+}

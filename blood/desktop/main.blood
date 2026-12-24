@@ -39,12 +39,14 @@ pub fn main() -> u8 needs { Io } {
         else if desk.settings.wants_home(config_text()) { a.open_window("", .Create { name: "shell" }) }
         else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
+        let looked: u64 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         loop {
             // The servers are read between turns; a window draws and waits inside one. None is called before
             // there is a window to show it in.
             let changed = false
             let now = std.sys.Clock.now()
+            a.now = now
             let waits: Vec<desk.app.Event> = []
             let front = shown(r, a)
             if front is .Some(win) {
@@ -58,17 +60,30 @@ pub fn main() -> u8 needs { Io } {
                     let _ = r.with_window(win) { mut w => got = measure(mut w, size, scale) }
                     a.panes.measure(got, size)
                 }
+                for to in std.mem.take(mut edge.pasting) {
+                    let text = ui.engine.host_clipboard_read(r.window_handle(win))
+                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+                }
                 if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
-            for e in waits { a.hear(e); changed = true }
+            if std.mem.take(mut a.opened) is .Some(win) {
+                let _ = r.send(mut a, win, .Focus { win }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+            }
+            for e in waits {
+                let .Heard { to, .. } = e else { continue }
+                let _ = r.send(mut a, to.win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+                changed = true
+            }
+            if a.tick() { changed = true }
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
+            if !state.is_empty() && !scripted && now >= looked + LOOK_NS { looked = now; place(mut r, mut a) }
             let keep = if state.is_empty() { "" } else { a.kept() }
             if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
             if changed { r.invalidate_all() }
             let wake = edge.wake(now)
-            if !a.effects.is_empty() { wake = .Some(now) }
+            if !a.effects.is_empty() || a.opened is .Some(_) { wake = .Some(now) }
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
@@ -82,6 +97,7 @@ pub fn main() -> u8 needs { Io } {
                     }
                 } else { wake = .Some(now) }
             }
+            if a.panes.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) }
             for l in a.lines { if l.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) } }
             let host = r.now_ns()
             let more = r.next(mut a,
@@ -96,6 +112,17 @@ pub fn main() -> u8 needs { Io } {
         r.close()
     }
     status
+}
+
+/// How often the windows are asked where they are. Moving one makes no event.
+const LOOK_NS: u64 = 1000000000
+
+fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    for w in mut a.windows {
+        let at: Option<(f32, f32)> = .None
+        let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
+        if at is .Some(_) { w.place = at }
+    }
 }
 
 /// The window with the focus of those that are open.
@@ -150,7 +177,10 @@ fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: 
     for w in a.windows {
         let win = w.id
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
-        sh.window(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, opens.0, opens.1)
+        let size = w.opens ?? opens
+        let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
+        let kind: ui.app.WindowKind = .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, initial_origin: origin }
+        sh.window_with(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }

@@ -162,3 +162,69 @@ test "one goes below another, and takes its place when that goes" {
     assert sessions(a, 0) == "/b /c "
     assert a.windows[0].facts.frames[0].body.y == a.windows[0].facts.frames[1].body.y
 }
+
+fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
+
+/// Gives a line one tab with these panes beside each other. The first has the keyboard.
+fn with_panes(mut a: App, n: u64, ids: [u32]) {
+    let root = leaf(ids[0])
+    for i in 1..ids.len() { root = .Split { dir: .Horizontal, ratio: 0.5, first: root, second: leaf(ids[i]) } }
+    for id in ids { a.lines[n].core.client.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(id), key: [id.to_u8()], replica: bphux.Replica.new(80, 24) }) }
+    a.lines[n].core.client.tabs = [bphux.state.Tab { id: [1], name: "", root, focus: bphux.state.PaneId.local(ids[0]) }]
+    let _ = a.settle()
+}
+
+fn focused(a: App) -> u32 { if a.windows[0].facts.focus is .Some(p) { p.pane.id } else { 0 } }
+
+test "a pane fills the window again when one comes back to it" {
+    let a = app_with(TWO)
+    with_panes(mut a, 0, [1, 2])
+    with_panes(mut a, 1, [3])
+    a.windows[0].facts.at = 0
+    let _ = a.settle()
+    a.command("fill-window")
+    let _ = a.settle()
+    assert a.windows[0].facts.filled && a.windows[0].facts.panes_shown() == 1 && focused(a) == 1
+    a.show(0, desk.base.Place { line: a.lines[1].id, pane: .Some(bphux.state.PaneId.local(3)) }, .Here)
+    let _ = a.settle()
+    assert !a.windows[0].facts.filled && a.windows[0].facts.panes_shown() == 3
+    a.command("go-back")
+    let _ = a.settle()
+    assert a.windows[0].facts.filled && focused(a) == 1
+    a.command("fill-window")
+    let _ = a.settle()
+    assert a.windows[0].facts.panes_shown() == 3
+}
+
+test "going back twice is where one was, and an ended pane is passed over" {
+    let a = app_with("")
+    with_panes(mut a, 0, [1, 2, 3])
+    for id in [2u32, 3] {
+        a.focus(0, desk.base.PaneRef { line: a.lines[0].id, pane: bphux.state.PaneId.local(id) })
+        let _ = a.settle()
+    }
+    a.command("go-back")
+    let _ = a.settle()
+    assert focused(a) == 2
+    a.command("go-back")
+    let _ = a.settle()
+    assert focused(a) == 3
+}
+
+test "evening out counts the panes on both sides of any line" {
+    let a = app_with(TWO)
+    with_panes(mut a, 0, [1, 2])
+    with_panes(mut a, 1, [3])
+    a.command("even-out")
+    let cell = a.panes.metrics.cell_w
+    let (one, two) = (a.windows[0].frames[0].share - rest_of(2, cell), a.windows[0].frames[1].share - rest_of(1, cell))
+    assert one > 100.0 && (one - 2.0 * two).abs() < 0.1
+}
+
+test "a window comes back with its size and place" {
+    let a = app_with(TWO)
+    a.windows[0].place = .Some((40.0, 50.0))
+    let again = App.new(false)
+    assert again.restore(a.kept())
+    assert again.windows[0].opens == .Some((1000.0, 600.0)) && again.windows[0].opens_at == .Some((40.0, 50.0))
+}

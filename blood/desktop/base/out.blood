@@ -6,13 +6,24 @@ namespace desk.base
 @derive(Copy, Eq, Show)
 pub enum Put { Here, Right, Below }
 
+/// What is done to the picture of a pane, and not to its program.
+@derive(Eq)
+pub enum Touch {
+    /// The pointer, or a copy.
+    Input { input: ui.terminal.PaneInput },
+    Deselect,
+    /// To the newest line.
+    Bottom,
+    /// The pointer went away.
+    Leave,
+}
+
 pub enum Ask {
     /// Does a command, on that pane or the one with the keyboard.
     Run { act: bphux.input.Named, on: Option<PaneRef> },
     /// What no command names: a key, the mouse, an answer. For the connection's server.
     Input { line: LineId, act: bphux.state.Action },
-    /// The pointer or a search, on a pane's terminal as this window draws it.
-    Point { on: PaneRef, input: ui.terminal.PaneInput },
+    Touch { on: PaneRef, touch: Touch },
     /// Gives the keyboard to a pane in view.
     Focus { on: PaneRef },
     Show { place: Place, put: Put },
@@ -30,6 +41,8 @@ pub enum Ask {
     Open { over: Over },
     Close,
     Copy { text: str },
+    /// Reads the clipboard. `heard` gets it as `Loaded`.
+    Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`.

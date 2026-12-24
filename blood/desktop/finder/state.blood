@@ -300,7 +300,11 @@ fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRe
         .Nothing => true,
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Split => f.panes_shown() > 1,
-        .Selection => on == f.focus && f.selected && f.focus is .Some(_),
+        .Selection => {
+            let .Some(sel) = f.selection else { return false }
+            let held = sel.clone()
+            if on is .Some(p) { p == held } else { f.focus == .Some(held) }
+        },
     }
 }
 

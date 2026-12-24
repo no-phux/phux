@@ -5,7 +5,7 @@ namespace desk.pane
 
 /// What a pane was when its copy was made.
 @derive(Eq)
-struct Seen { gen: bphux.Generation, seq: u64, scroll: u64, cols: u64, rows: u64 }
+struct Seen { gen: bphux.Generation, seq: u64, scroll: u64, all: u64, cols: u64, rows: u64 }
 
 pub struct Glass {
     pub pane: desk.base.PaneRef,
@@ -13,7 +13,17 @@ pub struct Glass {
     seen: Option<Seen> = .None,
     /// Its letters have been measured.
     fitted: bool = false,
+    /// When it has to be looked at again.
+    wake: Option<u64> = .None,
+    /// The rows it had ever had when the person left the last one.
+    left: Option<u64> = .None,
+    /// The row and column of the last click, from the first row it ever had. Shift selects from there.
+    clicked: Option<(u64, u64)> = .None,
+    /// How many came since.
+    pub below: u64 = 0,
 }
+
+pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
 
 pub struct Panes {
     pub all: Vec<Glass>,
@@ -41,7 +51,7 @@ pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
 
 /// Whether text is selected in the pane.
 pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
-    if p.of(pane) is .Some(g) { g.view.selection is .Some(_) } else { false }
+    if p.of(pane) is .Some(g) { g.selected() } else { false }
 }
 
 /// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
@@ -113,7 +123,7 @@ fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
 }
 
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
-pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool) -> bool {
+pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, now_ns: u64) -> bool {
     if !pane.replica.drawable() { return false }
     let i = p.all.find_index({ g => g.pane == on }) ?? {
         let g = p.fresh(on)
@@ -123,9 +133,10 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let changed = p.all[i].view.focused != focused
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
-    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
-    let fitted = p.all[i].fitted
-    if fitted && p.all[i].seen == .Some(now.clone()) && !pane.replica.screen.has_dirty() { return changed }
+    p.all[i].count_below(pane.replica.screen)
+    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
+    let fitted = p.all[i].fitted && p.all[i].view.snap.size == pane.replica.screen.size()
+    if fitted && p.all[i].seen == .Some(now.clone()) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
     let metrics = p.metrics
     let size = p.size
     let shape = p.shape.clone()
@@ -135,20 +146,87 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
         v.snap_dirty = true
         v.flush_snapshot()
     }
+    p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
     // Its program is in the middle of a drawing: the last whole picture stays.
     if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
     true
 }
 
-/// The pointer or a search. What `ui.terminal` would send to the program is dropped: the server writes to
-/// programs, and it encodes what they get.
-pub fn Panes.point(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, input: ui.terminal.PaneInput, now_ns: u64) -> Vec<ui.terminal.PaneAction> {
+/// What the person does to the picture. What `ui.terminal` would send to the program is dropped: the server
+/// writes to programs, and it encodes what they get.
+pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, touch: desk.base.Touch, now_ns: u64) -> Vec<ui.terminal.PaneAction> {
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
-    lend(mut p.all[i], mut pane) { mut v => v.handle_input(input, now_ns, mut out) }
-    pane.scroll = pane.replica.screen.viewport_offset()
-    p.all[i].seen = .None
+    if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    lend(mut p.all[i], mut pane) { mut v => match touch {
+        .Input { input } => v.handle_input(input, now_ns, mut out),
+        .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
+        .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
+        .Leave => { v.hover = .None },
+    } }
+    p.all[i].moved(mut pane, now_ns)
     out.retain { a => !(a is .SendBytes(_)) }
     out
+}
+
+/// `ui.terminal` extends a selection with Shift, and has none after a plain click.
+fn Glass.anchor(mut g: Glass, input: ui.terminal.PaneInput, mut t: vt.Terminal) {
+    let .PointerDown { button: .Left, col, row, mods, clicks: .Single, .. } = input else { return }
+    let gone = t.primary.evicted_rows
+    if !mods.shift { g.clicked = .Some((gone + t.scrollback_len() - t.viewport_offset() + row, col)); return }
+    if g.selected() { return }
+    let .Some(at) = g.clicked else { return }
+    if at.0 < gone { return }
+    let from = vt.AbsPoint.new(at.0 - gone, at.1)
+    let s = vt.Selection { anchor: from, focus: from, kind: .Char }
+    t.set_selection(s)
+    g.view.selection = .Some(s)
+}
+
+/// The panes that have something to do by now.
+pub fn Panes.due(p: Panes, now_ns: u64) -> Vec<desk.base.PaneRef> { [g.pane.clone() for g in p.all if (g.wake ?? now_ns + 1) <= now_ns] }
+
+/// When the next one has.
+pub fn Panes.wake(p: Panes) -> Option<u64> {
+    let at: Option<u64> = .None
+    for g in p.all { if g.wake is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    at
+}
+
+/// True when it looks different now.
+pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, now_ns: u64) -> bool {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
+    let out: Vec<ui.terminal.PaneAction> = []
+    p.all[i].view.dirty = false
+    lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
+    let changed = p.all[i].view.dirty
+    if changed { p.all[i].moved(mut pane, now_ns) } else { p.all[i].plan(mut pane, now_ns) }
+    changed
+}
+
+/// The connection learns how far up the person looks.
+fn Glass.moved(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
+    pane.scroll = pane.replica.screen.viewport_offset()
+    g.plan(mut pane, now_ns)
+}
+
+fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
+    let at: Option<u64> = .None
+    lend(mut g, mut pane) { mut v =>
+        v.cursor_blink_enabled = if v.snap.cursor is .Visible { blink, .. } { blink } else { false }
+        at = v.next_tick_deadline_ns(now_ns)
+    }
+    g.wake = at
+}
+
+/// All rows that a terminal has had, those it let go of too.
+fn ever(t: vt.Terminal) -> u64 { t.primary.evicted_rows + t.primary.pages.total_rows }
+
+fn Glass.count_below(mut g: Glass, t: vt.Terminal) {
+    if t.viewport_offset() == 0 { g.left = .None; g.below = 0; return }
+    let now = ever(t)
+    let left = g.left ?? now
+    g.left = .Some(left)
+    g.below = now.saturating_sub(left)
 }

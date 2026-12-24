@@ -69,7 +69,7 @@ test "the menu has only what applies to the pane that was clicked, and acts on t
     let f = some_facts()
     let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
     assert names(rows(State {}, f, menu)) == "Split Right"
-    f.selected = true
+    f.selection = .Some(pane(2))
     f.focus = .Some(pane(2))
     assert names(rows(State {}, f, menu)) == "Copy Split Right"
     f.over = [menu.clone()]

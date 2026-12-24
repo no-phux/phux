@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:56:42 +0000
+Subject: [PATCH] feat(ui): let a Linux app have the keys that quit and go to
+ full screen
+
+The shell ran Ctrl+Q, F11 and Ctrl+Super+F itself, so no program in a terminal
+got them. `Window.app_chords` gives them to the app as `EV_KEY`.
+
+diff --git a/pkg/ui/linux/drop_linux.c b/pkg/ui/linux/drop_linux.c
+index 74c43d1b385a16f7035b03d313fc9b4d5f437caf..1a1404295183a0d19d36359b129e837b6f6b209f 100644
+--- a/pkg/ui/linux/drop_linux.c
++++ b/pkg/ui/linux/drop_linux.c
+@@ -61,7 +61,8 @@ UI_LINUX_INTERNAL void wl_drop_done(LinuxShell *s, struct wl_data_offer *offer)
+     int fds[2];
+     uint8_t *buf = malloc(UI_DROP_MAX_BYTES);
+     size_t len = 0;
+-    if (buf && pipe2(fds, O_CLOEXEC) == 0) {
++    if (buf && pipe(fds) == 0) {
++        for (int i = 0; i < 2; i++) (void)fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+         wl_data_offer_receive(offer, s->drops.mime, fds[1]);
+         close(fds[1]);
+         if (wl_display_flush(s->wl_dpy) >= 0 || errno == EAGAIN) len = drop_read(fds[0], buf, UI_DROP_MAX_BYTES);
+@@ -207,3 +208,11 @@ uint64_t blood_ui_take_drop(uint64_t host, uint8_t *out, uint64_t cap) {
+     pthread_mutex_unlock(&s->mu);
+     return len;
+ }
++
++// For window/chords.blood: whether the app gets the keys the shell runs itself (key_down_sym_repeat).
++uint64_t blood_linux_app_chords(uint64_t host, uint64_t on) {
++    BORROW_SHELL(s, host);
++    if (!s) return 0uLL;
++    s->app_chords = on != 0uLL;
++    return 1uLL;
++}
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index b0e235d66e050e89dac5576f57a3ba41657cacb7..d18212c7f2f202b55c412662726a8696f9b1491b 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -662,11 +662,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+     if (compose_key(s, sym, mods, is_repeat, ts)) return;
+     int32_t named = named_key_code(sym);
+     // The chords the shell owns, as the Mac's menu bar owns Quit and Enter Full Screen, run here
+-    // and nowhere else.
++    // and nowhere else, until the app asks for them.
+     bool primary = (mods & MOD_PRIMARY) != 0;
+-    if (primary && (mods & MOD_SUPER) == 0 && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
++    bool owns = !s->app_chords;
++    if (owns && primary && (mods & MOD_SUPER) == 0 && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
+         push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = ts });
+-    } else if ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F))) {
++    } else if (owns && ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F)))) {
+         (void)toggle_fullscreen(s);
+     } else if (named != 0) {
+         push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = named, .t_ns = ts });
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 24ff546ce7609b4ee3ead072a82805e9391495dd..4a490cbd929738c8e52ee9cf126b6226cda9edd5 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -265,6 +265,7 @@ typedef struct LinuxShell {
+ #endif
+ 
+     UiLinuxDrops drops;
++    bool      app_chords; // Ctrl+Q and the full screen keys are the app's (blood_linux_app_chords)
+ 
+     bool      theme_light;
+ 
+diff --git a/pkg/ui/linux/wayland_stubs.c b/pkg/ui/linux/wayland_stubs.c
+index f78a450791d90ac6d248778d06c34d2f183f7188..50351768b71c7e920aa5a95842ddda41569bf5c9 100644
+--- a/pkg/ui/linux/wayland_stubs.c
++++ b/pkg/ui/linux/wayland_stubs.c
+@@ -9,6 +9,10 @@
+ void blood_linux_stage_layer(const void *request, uint64_t count) {
+     (void)request; (void)count;
+ }
++uint64_t blood_linux_app_chords(uint64_t host, uint64_t on) {
++    (void)host; (void)on;
++    return 0;
++}
+ uint64_t blood_linux_layer_active(uint64_t handle) {
+     (void)handle;
+     return 0;
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 2bae3571a058a23e02503167df2b995b3d8faf89..a97567ddafa126f5c172dd15b816440d4a95cbca 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -2320,6 +2320,19 @@ int main(void) {
+     expect(&s, EV_DOWN, 0);
+     expect(&s, EV_UP, 0);
+ 
++    // Ctrl+Q quits, unless the app has asked for the shell's keys.
++    xkb_state_update_mask(s.xkb_st, XCB_MOD_MASK_CONTROL, 0, 0, 0, 0, 0);
++    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
++    expect(&s, EV_QUIT, 0);
++    s.app_chords = true;
++    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
++    assert(s.inbox[s.head].a == 'q');
++    expect(&s, EV_KEY, UI_MOD_CMD);
++    xkb_state_update_mask(s.xkb_st, 0, 0, 0, 0, 0, 0);
++    key_down_sym_repeat(&s, XKB_KEY_F11, 0, false);
++    assert(s.inbox[s.head].a == UI_KEY_F11);
++    expect(&s, EV_KEY, 0);
++
+     // Each button by the number each system gives it. X11's 4 to 7 are the wheel, and its 10 is nothing.
+     static const struct { uint32_t x11, evdev, button; } buttons[] = {
+         { 1, 0x110, UI_BUTTON_LEFT }, { 3, 0x111, UI_BUTTON_RIGHT }, { 2, 0x112, UI_BUTTON_MIDDLE },
+@@ -2431,6 +2444,7 @@ struct xkb_state {
+ 
+ typedef struct LinuxShell {
+     struct xkb_state *xkb_st;
++    bool app_chords;
+ } LinuxShell;
+ 
+ static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
+@@ -5432,7 +5446,7 @@ typedef uint32_t xkb_keysym_t;
+ #define XKB_KEY_F11 0xFFBEu
+ #define XKB_KEY_space 0x20u
+ struct xkb_state { uint32_t mods; };
+-typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
++typedef struct LinuxShell { struct xkb_state *xkb_st; bool app_chords; } LinuxShell;
+ static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
+ static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
+ static uint64_t mono_ns(void) { return 1uLL; }
+@@ -5448,7 +5462,7 @@ static void push(LinuxShell *s, HostEvent ev) { (void)s; if (g_n < 16) g_ev[g_n+
+         ksrc.push(r##"
+ int main(void) {
+     struct xkb_state st = { 0u };
+-    LinuxShell s = { &st };
++    LinuxShell s = { .xkb_st = &st };
+     key_down_sym_repeat(&s, 0xE9u, 0xE9u, false);
+     key_down_sym_repeat(&s, 0x10065E5u, 0x65E5u, false);
+     key_down_sym_repeat(&s, 0x101F600u, 0x1F600u, false);
+diff --git a/pkg/ui/window/chords.blood b/pkg/ui/window/chords.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d83e45585c9a27ae8399ba8574d3c7c0ea447f4
+--- /dev/null
++++ b/pkg/ui/window/chords.blood
+@@ -0,0 +1,14 @@
++/// Who has the keys that quit and that change to full screen: `Window.app_chords`.
++namespace ui
++
++/// `linux/drop_linux.c`; `linux/wayland_stubs.c` elsewhere.
++pub extern service ChordSys {
++    priv fn sys_app_chords(host: u64, on: u64) -> u64 = "blood_linux_app_chords"
++}
++
++/// On Linux the shell itself quits on Ctrl+Q, and goes to full screen on F11 and Ctrl+Super+F. With
++/// `on` they reach the app as `EV_KEY`, for a terminal whose programs want them. True where that
++/// changed something; on macOS the menu bar has such keys, all with Command.
++pub fn Window.app_chords(sh: ui.Window, on: bool) -> bool needs { ui.ChordSys } {
++    sh.core.host_handle() != 0u64 && ui.ChordSys.sys_app_chords(sh.core.host_handle(), if on { 1u64 } else { 0u64 }) == 1u64
++}

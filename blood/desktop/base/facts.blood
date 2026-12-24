@@ -20,8 +20,8 @@ pub struct Facts {
     pub at: u64 = 0,
     /// The pane that has the keyboard when nothing is open over it.
     pub focus: Option<PaneRef> = .None,
-    /// Something is selected in it.
-    pub selected: bool = false,
+    /// The pane in view that has text selected.
+    pub selection: Option<PaneRef> = .None,
     /// It has the window to itself, and others are out of sight.
     pub filled: bool = false,
     pub computers: Vec<Computer> = [],
@@ -59,6 +59,8 @@ pub struct Frame {
 pub struct Tile {
     pub pane: PaneRef,
     pub at: ui.Rect,
+    /// The row above it that has its name.
+    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub cols: u64 = 0,
     pub rows: u64 = 0,
     pub name: str = "",
@@ -66,6 +68,16 @@ pub struct Tile {
     pub state: str = "",
     /// The program wants the mouse for itself.
     pub mouse: bool = false,
+    /// Also where it moves with no button down.
+    pub moves: bool = false,
+    /// It fills the screen, and reads the wheel as arrow keys.
+    pub arrows: bool = false,
+    /// Rows that came below while the person looks further up.
+    pub below: u64 = 0,
+    /// It takes a paste as a whole, and runs none of it by itself.
+    pub whole: bool = false,
+    /// The folder it is in.
+    pub cwd: str = "",
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }
@@ -97,7 +109,7 @@ pub struct Session {
     pub name: str,
     /// A connection to its computer: its own, or one that shows another session there.
     pub line: LineId,
-    /// Empty while no connection is to this session.
+    /// Empty while they are not known.
     pub tabs: Vec<Tab> = [],
     pub in_view: bool = false,
 }

@@ -25,6 +25,7 @@ fn Core.settle_missed(mut c: Core) {
 }
 
 fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
+    c.titles_elsewhere(s)
     for p in s.panes {
         if p.kind != 0 { continue }
         if c.pane_at(p.id) is .Some(i) {
