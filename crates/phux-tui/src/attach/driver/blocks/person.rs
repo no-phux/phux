@@ -1,5 +1,6 @@
 //! What the person's own config says, as far as it is followed here.
 
+use super::commands::Help;
 use super::keys::Keys;
 use super::says::Says;
 use crate::attach::server_frame::new_tab_after_current;
@@ -10,6 +11,8 @@ use crate::settings::{TuiSettings, config_error_line};
 /// What an attach follows of the config. It is read once.
 pub(super) struct Person {
     pub(super) keys: Keys,
+    /// What of them is shown when the person asks.
+    pub(super) help: Help,
     /// Whether the pointer is asked for at all.
     pub(super) pointer: bool,
     /// Whether a new tab goes right after the one on screen.
@@ -38,6 +41,7 @@ impl Person {
         let trouble = trouble.map(config_error_line);
         Self {
             keys: Keys::new(settings.resolver, &settings.keybindings),
+            help: Help::new(settings.keybindings, settings.which_key),
             pointer: settings.mouse_capture,
             tab_goes_next: new_tab_after_current(),
             theme: settings.theme,

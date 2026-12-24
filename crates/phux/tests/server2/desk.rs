@@ -173,6 +173,11 @@ impl Desk {
     /// Detach, and check that the terminal is as it was.
     pub fn detaches(&mut self) {
         self.types(b"\x01d");
+        self.is_over();
+    }
+
+    /// Check that it detached and left the terminal as it was.
+    pub fn is_over(&mut self) {
         let status = until("it ends", || self.child.try_wait().unwrap());
         assert!(status.success(), "{status:?}");
         assert!(self.is_cooked());

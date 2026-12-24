@@ -47,6 +47,8 @@ pub(in crate::attach) use navigate::{navigate_back, navigate_forward};
 pub(in crate::attach) use palette::{
     PALETTE_LIVE_KEY, PaletteSources, palette_rows, push_action_finder,
 };
+#[cfg(feature = "line2")]
+pub(in crate::attach) use palette::{finder, led_by_recent};
 pub(in crate::attach) use panes::{
     display_panes, focus_direction, focus_sidebar, give_input, kill_focused_pane, last_pane,
     move_pane, next_pane, next_slot_tab, previous_pane, previous_slot_tab, resize_pane, set_pane,
