@@ -120,14 +120,67 @@ test "a pressed key spells as the chord that was written" {
     assert spell_of(mac, true) == "cmd-,"
 }
 
-test "the history of panes is asked for, and is empty until the server can search" {
+test "the history of panes is asked for, and sits below the rest" {
+    let f = some_facts()
+    f.over = [open_all()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "needle" }, mut out)
+    let asked = false
+    for a in out.asks { if a is .Search { text } { if text == "needle" { asked = true } } }
+    assert asked
     assert history(some_facts(), "needle").is_empty()
+    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
+    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
+    let all = rows(State { query: "needle" }, f, open_all())
+    let head = all.len()
+    for i in 0..all.len() { if all[i].title == "In panes" { head = i } }
+    assert head < all.len() && all[all.len() - 1].title == "needle here"
+    assert all[0].title != "needle here"
+}
+
+test "a Mac shows Cmd, and five hundred panes stay a short list" {
     let f = some_facts()
     f.mac = true
-    f.keys = [(desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find")]
-    assert f.keys_of("find") == "Cmd+K"
-    let hit = desk.base.Hit { place: desk.base.Place { line: desk.base.LineId { n: 1, gen: 1 }, session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
-    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
-    let past = history(f, "needle")
-    assert past.len() == 1 && past[0].title == "needle here"
+    f.keys = [
+        (desk.base.parse_chord("cmd-c", true) ?? desk.base.Chord { key: .Char { ch: 'c' } }, "copy"),
+        (desk.base.parse_chord("cmd-d", true) ?? desk.base.Chord { key: .Char { ch: 'd' } }, "split-right"),
+        (desk.base.parse_chord("cmd-q", true) ?? desk.base.Chord { key: .Char { ch: 'q' } }, "quit"),
+        (desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find"),
+    ]
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    assert rows(State {}, f, page)[3].keys == "Cmd+K"
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..500 { panes.push(desk.base.PaneRow { pane: pane(i.to_u32() + 10), name: "pane ${i}" }) }
+    f.computers[0].sessions[0].tabs[0].panes = move panes
+    f.mac = false
+    assert rows(State { query: "pane" }, f, open_all()).len() <= 49
+}
+
+fn chord(text: str, mac: bool) -> desk.base.Chord {
+    desk.base.parse_chord(text, mac) ?? desk.base.Chord { key: .Char { ch: 'x' } }
+}
+
+test "a key can be changed, a conflict is named, and backspace puts the usual one back" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    assert armed(s) && out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-d", false) }, mut out)
+    assert fault_of(s).contains("Split Right")
+    assert out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-g", false) }, mut out)
+    assert !armed(s)
+    let wrote = ""
+    for a in out.asks { if a is .Run { act, .. } { wrote = desk.base.argument(act, "chord") } }
+    assert wrote == "ctrl-shift-g"
+    let again = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut again)
+    update(mut s, f, .Bind { chord: desk.base.Chord { key: .Backspace } }, mut again)
+    let back = ""
+    for a in again.asks { if a is .Run { act, .. } { back = desk.base.argument(act, "chord") } }
+    assert back == "usual"
 }
