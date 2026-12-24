@@ -5,6 +5,7 @@ namespace bphux.net
 /// How soon a running job is looked at again, while it is new and later.
 const SOON_NS: u64 = 5000000
 const LATER_NS: u64 = 50000000
+const SELDOM_NS: u64 = 2000000000
 
 linear struct Job {
     child: std.sys.IoChild,
@@ -18,6 +19,8 @@ linear struct Job {
     /// What it is still to read, and whether its input ends after that.
     unsent: std.bytes.Bytes,
     hangs_up: bool = false,
+    /// It has nothing more to say, and is looked at now and then only to see that it runs.
+    rests: bool = false,
 }
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
@@ -62,7 +65,7 @@ fn Jobs.busy(j: Jobs, tag: u64) -> bool { j.all.any { x => x.tag == tag } }
 fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
     let at: Option<u64> = .None
     for x in j.all {
-        let next = now_ns + (if now_ns < x.started_ns + 1000000000 { SOON_NS } else { LATER_NS })
+        let next = now_ns + (if x.rests { SELDOM_NS } else if now_ns < x.started_ns + 1000000000 { SOON_NS } else { LATER_NS })
         at = .Some(std.num.min(at ?? next, next))
     }
     at
@@ -112,6 +115,12 @@ fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) needs { std.sys.Proce
 fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { std.mem.take(mut j.all[i].out) } else { std.bytes.Bytes.new() }
+}
+
+/// Lets a job run for as long as this client does.
+fn Jobs.keep(mut j: Jobs, tag: u64) {
+    let at = j.all.find_index { x => x.tag == tag }
+    if at is .Some(i) { j.all[i].limit_ns = 1 << 62; j.all[i].rests = true }
 }
 
 @derive(Copy, Eq)

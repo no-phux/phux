@@ -49,6 +49,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
     for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
     let done = ui.jobs.look(now)
     ui.tend_talk(mut core)
+    ui.tend_forwards(mut core)
     for d in done {
         if d.tag == NOTIFIER { continue }
         ui.dirty = true
@@ -61,7 +62,8 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
             ui.input.plugin_keys(ui.plugins)
             ui.look.keys(ui.input)
             ui.retheme(mut core)
-        } else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
+        } else if d.tag >= FORWARDS { ui.forward_done(d, mut core) }
+        else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
         else if d.tag >= ACTIONS { ui.action_done(d, mut core) }
         else if !d.late {
             ui.outputs[d.tag - COMMANDS] = d.out.split("\n")[0].clone()

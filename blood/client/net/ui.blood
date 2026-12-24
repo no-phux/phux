@@ -33,6 +33,9 @@ linear struct Ui {
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     talk: Option<Dialogue> = .None,
+    /// The links waiting for a port of the server's machine, and the ports that are here.
+    awaited: Vec<Awaited> = [],
+    ports: Vec<u16> = [],
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
