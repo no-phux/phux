@@ -1,5 +1,5 @@
 /// The sessions this client is not attached to, with their tabs and panes, for a client that lists them
-/// all. Nothing here is asked for until `look_everywhere`.
+/// all. The panes of its own session that no tab shows are among them, since nothing else tells of those. Nothing here is asked for until `look_everywhere`.
 namespace bphux.state
 
 @derive(std.Default)
@@ -44,6 +44,14 @@ fn Core.watch_elsewhere(mut c: Core, all: Vec<SessionRecord>, inbox: Vec<u8>) {
     c.elsewhere = move e
 }
 
+/// A pane has left the tabs of this session, or came back to them.
+fn Core.watch_hidden(mut c: Core) {
+    if !c.elsewhere.on || !c.placed { return }
+    let e = std.mem.take(mut c.elsewhere)
+    c.watch_panes(mut e)
+    c.elsewhere = move e
+}
+
 fn Core.watch_layouts(mut c: Core, mut e: Elsewhere, all: Vec<SessionRecord>, inbox: Vec<u8>) {
     let old = std.mem.take(mut e.sessions)
     for s in all {
@@ -65,9 +73,11 @@ fn Core.watch_layouts(mut c: Core, mut e: Elsewhere, all: Vec<SessionRecord>, in
 fn Core.watch_panes(mut c: Core, mut e: Elsewhere) {
     let old = std.mem.take(mut e.panes)
     let new = false
+    let hidden: Vec<PaneId> = if c.placed { [h.0.clone() for h in c.hidden()] } else { [] }
     for m in c.members {
-        if m.kind != 0 || m.session == c.session { continue }
+        if m.kind != 0 { continue }
         let .Some(id) = m.live else { continue }
+        if m.session == c.session && !hidden.contains(id) { continue }
         if !id.host.is_empty() || c.pane_at(id) is .Some(_) { continue }
         let one = match old.find_index({ o => o.id == id }) {
             .Some(i) => old.remove(i) ?? { continue },

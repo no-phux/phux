@@ -74,3 +74,15 @@ test "a question of another session is answered there, and only while it stands"
     c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
     assert c.out.len() > 0 && c.client.waiting.is_empty() && c.question_of(at(9)) is .None
 }
+
+test "what runs in a pane that was taken off the screen here is still known" {
+    let c = a_core()
+    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    c.placed = true
+    c.elsewhere.on = true
+    c.act(.HidePane { pane: at(4) })
+    c.record(at(4), OCCUPANT_KEY, b"{\"foreground\":\"make\"}")
+    assert c.pane_elsewhere(at(4)) is .Some(p) && p.foreground == "make"
+    c.act(.ShowPane { pane: at(4) })
+    assert c.pane_elsewhere(at(4)) is .None
+}

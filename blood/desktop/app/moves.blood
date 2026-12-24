@@ -23,7 +23,22 @@ enum How {
     Frames,
 }
 
-fn Undo.said(u: Undo) -> str { match u.how { .Closed => "Closed ${u.name}", .Hidden { .. } => "${u.name} runs on out of sight", _ => "Moved ${u.name}" } }
+fn Undo.said(u: Undo) -> str {
+    let name = short(u.name)
+    match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", _ => "Moved ${name}" }
+}
+
+/// As much of a name as fits a corner of a small window.
+fn short(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in name.chars() {
+        if n == 36 { return "${out}\u{2026}" }
+        out.push(std.text.from_scalar(c))
+        n += 1
+    }
+    out
+}
 
 fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move how: How) {
     let name = if a.lines[n].core.client.pane(pane) is .Some(p) { bphux.screen.pane_name(p) } else { "" }

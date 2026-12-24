@@ -66,8 +66,72 @@ test "return does not decide an approval, and its own key does" {
     update(mut s, f, .Send, mut out)
     assert out.asks.is_empty()
     assert fault(s).contains("own key")
-    command(mut s, f, desk.base.named("approve"), .None, mut out)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
     assert out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[1] == "approve" })
+}
+
+test "the approve key shows an approval first, and decides nothing by itself" {
+    let f = facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    for name in ["approve", "deny"] {
+        for shut in [true, false] {
+            f.over = if shut { [] } else { [desk.base.Over { area: "waiting", what: "list" }] }
+            let out = desk.base.Out {}
+            command(mut s, f, desk.base.named(name), .None, mut out)
+            assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+            assert out.asks.any({ a => a is .Open { .. } })
+            assert chosen(s) == "aa"
+        }
+    }
+}
+
+test "a key held down opens the list and does not go on to approve" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("approve"), .None, mut out)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    heard(mut s, f, .Due { what: "quiet" }, mut out)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    heard(mut s, f, .Due { what: "quiet" }, mut out)
+    heard(mut s, f, .Due { what: "quiet" }, mut out)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+}
+
+test "an approval says what and who, and a credential is not approved here" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requester\":{\"client\":7,\"client_name\":\"bot\"}},{\"id\":\"cc\",\"method\":\"CREDENTIAL_REQUEST\"}]"), mut desk.base.Out {})
+    let all = cards(s, f)
+    assert all[0].text == "Close pane @4"
+    assert all[0].who == "Asked by client 7, which calls itself 'bot'"
+    let out = desk.base.Out {}
+    update(mut s, f, .Decide { id: "cc", yes: true, shown: ["aa", "cc"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    assert fault(s).contains("terminal client")
+    update(mut s, f, .Decide { id: "cc", yes: false, shown: ["aa", "cc"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+}
+
+test "a list that cannot be read keeps what is held, and an approval is told once" {
+    let f = facts()
+    let s = State {}
+    let one = approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]")
+    heard(mut s, f, one.clone(), mut desk.base.Out {})
+    heard(mut s, f, .Ran { what: "approvals", status: .Some(1), out: "", err: "no server" }, mut desk.base.Out {})
+    assert held_ids(s).len() == 1
+    saw(mut s, [], [], mut desk.base.Out {})
+    let again = desk.base.Out {}
+    heard(mut s, f, one, mut again)
+    assert again.asks.is_empty()
+    heard(mut s, f, approvals("[]"), mut desk.base.Out {})
+    let gone = desk.base.Out {}
+    saw(mut s, [], [], mut gone)
+    assert gone.asks.any({ a => a is .Withdraw { id } && id == "aa" })
 }
 
 test "a question out of sight is a notice, and one that leaves is withdrawn" {
