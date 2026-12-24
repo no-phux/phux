@@ -1,12 +1,12 @@
 namespace bphux.input
 
-fn terminal(rows: u64, cols: u64, text: str) -> vt.Terminal {
+priv fn terminal(rows: u64, cols: u64, text: str) -> vt.Terminal {
     let t = vt.Terminal.new(rows, cols)
     t.feed_str(text)
     t
 }
 
-fn pos(row: u64, col: u64) -> bphux.state.Pos { bphux.state.Pos { row, col } }
+priv fn pos(row: u64, col: u64) -> bphux.state.Pos { bphux.state.Pos { row, col } }
 
 test "words are what a double click takes, over wrapped rows too" {
     let t = terminal(3, 10, "see src/main.rs:12 now")

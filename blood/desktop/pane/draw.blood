@@ -16,8 +16,7 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
 
 /// A box at that place of a stack.
 pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
-    let pad = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    v.col_at(name, i, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
+    v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
 pub fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {

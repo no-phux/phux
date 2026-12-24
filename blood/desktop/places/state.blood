@@ -3,17 +3,17 @@ namespace desk.places
 
 pub struct State {
     /// The address of a computer to add.
-    typed: str = "",
+    pub typed: str = "",
     /// The row that Return takes.
-    at: u64 = 0,
+    pub at: u64 = 0,
     /// What is being done, until it is over.
-    doing: str = "",
+    pub doing: str = "",
     /// What went wrong, or what came of it.
-    said: str = "",
-    failed: bool = false,
+    pub said: str = "",
+    pub failed: bool = false,
     /// A computer that the person signs in to, and how often it is still tried.
-    signing: Option<(str, u64)> = .None,
-    update: Update = .Unknown,
+    pub signing: Option<(str, u64)> = .None,
+    pub update: Update = .Unknown,
 }
 
 /// What is known of a newer phux.
@@ -69,7 +69,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     }
 }
 
-fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
+pub fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
     s.at = 0
     s.typed = ""
     if s.doing.is_empty() { s.said = ""; s.failed = false }
@@ -77,7 +77,7 @@ fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
 }
 
 /// Runs phux. One thing at a time: what is said here is about the last one.
-fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.base.Out) {
+pub fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.base.Out) {
     if !s.doing.is_empty() { return }
     s.doing = doing.clone()
     s.said = ""
@@ -85,15 +85,15 @@ fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.b
     out.asks.push(.Exec { area: "places", what: what.clone(), args: args.to_vec(), cwd: "" })
 }
 
-fn State.add(mut s: State, address: str, mut out: desk.base.Out) {
+pub fn State.add(mut s: State, address: str, mut out: desk.base.Out) {
     if address.is_empty() || address.starts_with("-") || address.contains(" ") { s.say("An address looks like me@host"); return }
     s.start("Setting up ${address}. This may take a minute", "added", ["phux", "host", "add", "--install", "--", address.clone()], mut out)
 }
 
-fn State.say(mut s: State, text: str) { s.said = text.clone(); s.failed = true }
+pub fn State.say(mut s: State, text: str) { s.said = text.clone(); s.failed = true }
 
 /// Opens a tab where the terminal asks for what the computer wants, and tries until it lets us in.
-fn State.sign_in(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+priv fn State.sign_in(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
     let session = ""
     for c in f.computers { if c.name.is_empty() { for x in c.sessions { if session.is_empty() || x.in_view { session = x.name.clone() } } } }
     if session.is_empty() { s.say("Open a session on this computer first; the sign-in needs a terminal"); return }
@@ -134,7 +134,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     }
 }
 
-fn State.show_sign_in(mut s: State, f: desk.base.Facts, said: str, mut out: desk.base.Out) {
+priv fn State.show_sign_in(mut s: State, f: desk.base.Facts, said: str, mut out: desk.base.Out) {
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     let id = if v.get_view("terminal_id") is .Some(x) { x.as_u64() ?? 0 } else { 0 }
     for c in f.computers {
@@ -145,7 +145,7 @@ fn State.show_sign_in(mut s: State, f: desk.base.Facts, said: str, mut out: desk
     out.asks.push(.After { area: "places", what: "sign-in", ms: TRY_MS })
 }
 
-fn State.try_sign_in(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn State.try_sign_in(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Some((name, left)) = s.signing.clone() else { return }
     let done = left == 0 || !f.computers.any({ c => c.name == name && !c.up })
     if done { s.signing = .None; return }
@@ -155,7 +155,7 @@ fn State.try_sign_in(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 }
 
 /// The first thing phux says went wrong, without its own name before it.
-fn why_failed(err: str) -> str {
+priv fn why_failed(err: str) -> str {
     for line in std.text.split(err, "\n") {
         if (try line.find("error: ")) is .Ok(at) { return line[at + 7..].trim() }
     }
@@ -163,9 +163,9 @@ fn why_failed(err: str) -> str {
     if first.is_empty() { "phux could not do it" } else { first[..first.find("\n") ?? first.len].clone() }
 }
 
-fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+priv fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-fn checked(said: str) -> Update {
+priv fn checked(said: str) -> Update {
     let v = std.json.decode<std.json.Value>(said) ?? { return .Unknown }
     let now = text_at(v, "current_label")
     let newer = if v.get_view("update_available") is .Some(x) { x.as_bool() ?? false } else { false }
@@ -173,7 +173,7 @@ fn checked(said: str) -> Update {
 }
 
 /// phux itself is new at once. The app is the old one until it is opened again.
-fn State.installed(mut s: State, ok: bool, said: str) {
+priv fn State.installed(mut s: State, ok: bool, said: str) {
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     let app = v.get_view("desktop") ?? { if ok { s.update = .Installed }; return }
     let result = text_at(app, "result")

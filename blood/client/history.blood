@@ -3,17 +3,17 @@
 namespace bphux
 
 /// A pane keeps this many rows or bytes, whichever is less: `HistoryCacheConfig` in phux-client-core.
-const HISTORY_ROWS: u64 = 16_384
-const HISTORY_BYTES: u64 = 16 * 1024 * 1024
+pub const HISTORY_ROWS: u64 = 16_384
+priv const HISTORY_BYTES: u64 = 16 * 1024 * 1024
 
 /// The size in pixels of so many cells. A picture is as many cells as its pixels need, and the cursor
 /// goes on behind it, so a replica needs the server's size of a cell.
-fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
+priv fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
     .Some(vt.PixelSize.new((cols * cell.0).to_u32(), (rows * cell.1).to_u32()))
 }
 
 /// An empty terminal with room for that history. The engine counts whole pages.
-fn blank(rows: u64, cols: u64) -> vt.Terminal {
+priv fn blank(rows: u64, cols: u64) -> vt.Terminal {
     let page_rows = std.num.max(vt.PAGE_CELLS / std.num.max(cols, 1), 1)
     let pages = (HISTORY_ROWS + rows + page_rows - 1) / page_rows
     let bytes = std.num.min(pages * vt.PAGE_CELL_BYTES, HISTORY_BYTES)
@@ -25,7 +25,7 @@ fn blank(rows: u64, cols: u64) -> vt.Terminal {
 /// `sent` as a program would have written it, so that it wraps well at another width. The server ends
 /// every row of `cols` cells with a line break and fills it with plain spaces: the spaces go, and so
 /// does the break after a full row that text follows, which is one long line.
-fn unpadded(sent: [u8], cols: u64) -> std.bytes.Bytes {
+priv fn unpadded(sent: [u8], cols: u64) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(sent.len())
     let plain = true
     let col: u64 = 0
@@ -57,7 +57,7 @@ fn unpadded(sent: [u8], cols: u64) -> std.bytes.Bytes {
     out
 }
 
-fn starts_with_text(b: [u8], from: u64) -> bool {
+priv fn starts_with_text(b: [u8], from: u64) -> bool {
     let i = from
     while i < b.len() && b[i] == 27 { i = past_escape(b, i + 1) }
     i < b.len() && b[i] > 32 && b[i] != 127
@@ -65,7 +65,7 @@ fn starts_with_text(b: [u8], from: u64) -> bool {
 
 /// Shows `sent`, the screen of a full-screen program, over the normal screen that `old` has. The server
 /// does not send that one, not even when the program ends.
-fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {
+priv fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {
     if old.modes.screen is .Primary { old.feed(b"\x1b[?1049h") }
     old.resize(rows, cols)
     // What `sent` does before it opens the screen would move the cursor of the normal one.
@@ -78,16 +78,16 @@ fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {
 }
 
 /// Fewer rows of history than this are all the server has: it was not cut, or it was cleared.
-const CUT_ROWS: u64 = 900
+priv const CUT_ROWS: u64 = 900
 /// The text that has to match where the new copy begins.
-const MATCH: u64 = 400
+priv const MATCH: u64 = 400
 /// A shell may have redrawn a shorter prompt since.
-const SLACK: u64 = 200
+priv const SLACK: u64 = 200
 
 /// What terminal bytes print, without spaces, and where each line begins in it and in the bytes.
-struct Print { ink: Vec<u8> = [], lines: Vec<(u64, u64)> = [] }
+priv struct Print { ink: Vec<u8> = [], lines: Vec<(u64, u64)> = [] }
 
-fn print_of(b: [u8]) -> Print {
+priv fn print_of(b: [u8]) -> Print {
     let p = Print { lines: [(0, 0)] }
     let i: u64 = 0
     while i < b.len() {
@@ -101,7 +101,7 @@ fn print_of(b: [u8]) -> Print {
 }
 
 /// The first byte after the sequence whose `ESC` is before `from`.
-fn past_escape(b: [u8], from: u64) -> u64 {
+priv fn past_escape(b: [u8], from: u64) -> u64 {
     if from >= b.len() { return from }
     let i = from + 1
     if b[from] == 91 {
@@ -122,7 +122,7 @@ fn past_escape(b: [u8], from: u64) -> u64 {
 }
 
 /// Where `new` begins in `old`, or `.None` when nothing says so.
-fn overlap(old: [u8], new: [u8]) -> Option<u64> {
+priv fn overlap(old: [u8], new: [u8]) -> Option<u64> {
     if new.len() < MATCH || old.len() < MATCH { return .None }
     let at = old.len() - std.num.min(old.len(), new.len() + SLACK)
     let last = old.len() - MATCH
@@ -136,7 +136,7 @@ fn overlap(old: [u8], new: [u8]) -> Option<u64> {
 }
 
 /// `next`, which `sent` made, with the lines above it that only `old` still has.
-fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
+priv fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
     // A full-screen program has ended since.
     if !(old.modes.screen is .Primary) { old.feed(b"\x1b[?1049l") }
     if next.scrollback_len() < CUT_ROWS || old.scrollback_len() <= next.scrollback_len() { return .None }

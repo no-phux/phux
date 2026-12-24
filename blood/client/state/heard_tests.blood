@@ -11,7 +11,7 @@ test "an event nobody follows draws nothing" {
     }
 }
 
-fn found(chunks: [str]) -> Vec<str> {
+priv fn found(chunks: [str]) -> Vec<str> {
     let s = CopyScan {}
     let out: Vec<str> = []
     for c in chunks { for t in s.feed(std.bytes.of_str(c)) { out.push(t.clone()) } }

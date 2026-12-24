@@ -24,9 +24,9 @@ pub enum Block {
 }
 
 /// What a session record says of where it was made, and the label stored for it.
-struct Origin { id: str = "", name: str = "", host: str = "", linked: bool = false, link: str = "", label: str = "" }
+priv struct Origin { id: str = "", name: str = "", host: str = "", linked: bool = false, link: str = "", label: str = "" }
 
-fn origin_of(attrs: [(str, str)], label: str) -> Origin {
+priv fn origin_of(attrs: [(str, str)], label: str) -> Origin {
     let o = Origin { label: if label.trim().is_empty() { "" } else { label.clone() } }
     let named = false
     let placed = false
@@ -45,9 +45,9 @@ fn origin_of(attrs: [(str, str)], label: str) -> Origin {
     o
 }
 
-fn Origin.keeps(o: Origin) -> bool { !o.id.is_empty() && (o.link.is_empty() || o.link == o.name) }
+priv fn Origin.keeps(o: Origin) -> bool { !o.id.is_empty() && (o.link.is_empty() || o.link == o.name) }
 
-fn projects(all: [Origin]) -> Vec<Option<Project>> {
+priv fn projects(all: [Origin]) -> Vec<Option<Project>> {
     let out: Vec<Option<Project>> = []
     for o in all {
         let words = if o.link.is_empty() { o.label.clone() } else { o.link.clone() }
@@ -80,10 +80,10 @@ pub fn blocks(rows: [SessionRow]) -> Vec<Block> {
     groups
 }
 
-fn at_row(rows: [SessionRow], i: u64) -> Project { rows[i].project.clone() ?? Project { key: "", name: "" } }
+priv fn at_row(rows: [SessionRow], i: u64) -> Project { rows[i].project.clone() ?? Project { key: "", name: "" } }
 
 /// Every first checkout, each with the worktrees on its machine under it, then the other worktrees.
-fn group(rows: [SessionRow], key: str, mine: [u64]) -> Block {
+priv fn group(rows: [SessionRow], key: str, mine: [u64]) -> Block {
     let members: Vec<(u64, bool)> = []
     let name = at_row(rows, mine[0]).name
     let named = false
@@ -102,7 +102,7 @@ fn group(rows: [SessionRow], key: str, mine: [u64]) -> Block {
 }
 
 /// Folds a project's group in the sidebar, or unfolds it.
-fn Core.fold_project(mut c: Core, key: str) {
+pub fn Core.fold_project(mut c: Core, key: str) {
     let had = c.client.collapsed.len()
     c.client.collapsed.retain { k => k != key }
     if c.client.collapsed.len() == had {
@@ -113,7 +113,7 @@ fn Core.fold_project(mut c: Core, key: str) {
 }
 
 /// Says anew which project every session is in.
-fn Core.place_projects(mut c: Core) {
+pub fn Core.place_projects(mut c: Core) {
     let all: Vec<Origin> = []
     for s in c.client.sessions {
         let label = if s.name == c.tag_of { c.tag.clone() } else { "" }
@@ -129,7 +129,7 @@ fn Core.place_projects(mut c: Core) {
 }
 
 /// The stored label: a session's name, a zero byte, and what it is filed under.
-fn Core.project_tag(mut c: Core, value: [u8]) {
+pub fn Core.project_tag(mut c: Core, value: [u8]) {
     c.tag_of = ""
     c.tag = ""
     if value.find_index({ b => b == 0 }) is .Some(i) {

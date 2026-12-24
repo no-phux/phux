@@ -24,6 +24,6 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
 }
 
 /// Starts a block again as it was. `seen` is its revision as the person saw it.
-fn run_again(block: Key, seen: u64) -> Request { Request { op: "{\"run_again\":{\"block\":\"${block.text()}\",\"expected\":${seen}}}" } }
+priv fn run_again(block: Key, seen: u64) -> Request { Request { op: "{\"run_again\":{\"block\":\"${block.text()}\",\"expected\":${seen}}}" } }
 
-fn kill_run(block: Key, run: u64) -> Request { Request { op: "{\"stop_run\":{\"block\":\"${block.text()}\",\"run\":${run},\"force\":true}}" } }
+priv fn kill_run(block: Key, run: u64) -> Request { Request { op: "{\"stop_run\":{\"block\":\"${block.text()}\",\"run\":${run},\"force\":true}}" } }

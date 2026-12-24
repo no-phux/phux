@@ -5,7 +5,7 @@ namespace bphux
 /// Deeper trees than this are refused, as the server refuses them.
 priv const MAX_DEPTH: u64 = 64
 
-fn key_of(b: [u8]) -> Vec<u8> { b.to_vec() }
+priv fn key_of(b: [u8]) -> Vec<u8> { b.to_vec() }
 
 pub fn read_layout(b: [u8]) -> bphux.state.Layout fails { std.Malformed } {
     bphux.state.Layout {
@@ -31,7 +31,7 @@ pub fn read_doc(b: [u8]) -> bphux.state.Doc fails { std.Malformed } {
     bphux.state.Doc { groups }
 }
 
-fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { std.Malformed } {
+priv fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { std.Malformed } {
     if depth >= MAX_DEPTH { fail std.Malformed { at } }
     let n = read_block(b, mut at)?
     let i: u64 = 0
@@ -46,7 +46,7 @@ fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { st
     .Split { dir, ratio, first, second }
 }
 
-fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed } {
+priv fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed } {
     let main = read_entry(b, mut at)?
     if at >= b.len() { return bphux.state.DocSlot { entries: [main] } }
     let stored = read_uint(b, mut at, 2)?
@@ -61,7 +61,7 @@ fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed 
     bphux.state.DocSlot { entries, stored }
 }
 
-fn read_entry(b: [u8], mut at: u64) -> bphux.state.DocEntry fails { std.Malformed } {
+priv fn read_entry(b: [u8], mut at: u64) -> bphux.state.DocEntry fails { std.Malformed } {
     let entry = read_raw(b, mut at, 16)?.to_vec()
     let tag = read_uint(b, mut at, 1)?
     if tag == 0 { return bphux.state.DocEntry { entry, key: read_raw(b, mut at, 16)?.to_vec() } }
@@ -87,12 +87,12 @@ pub fn doc_bytes(d: bphux.state.Doc) -> std.bytes.Bytes {
     out
 }
 
-fn put_block(mut out: std.bytes.Bytes, b: [u8]) {
+priv fn put_block(mut out: std.bytes.Bytes, b: [u8]) {
     out.push_u32_be(b.len().to_u32())
     out.push_bytes(b)
 }
 
-fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
+priv fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     match n {
         .Leaf { slot } => {
@@ -115,7 +115,7 @@ fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
     b
 }
 
-fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
+priv fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
     b.push_bytes(e.entry)
     match e.far {
         .None => { b.push_byte(0); b.push_bytes(e.key) },
@@ -124,7 +124,7 @@ fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
 }
 
 /// The names and values in a record. One that cannot be read is left out.
-fn read_attrs(b: [u8]) -> Vec<(str, str)> {
+priv fn read_attrs(b: [u8]) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     let at: u64 = 0
     while next_field(b, mut at) is .Some(f) {
@@ -135,7 +135,7 @@ fn read_attrs(b: [u8]) -> Vec<(str, str)> {
     out
 }
 
-fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
+priv fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
     let at: u64 = 0
     let name = read_text(b, mut at)?
     (name, read_text(b, mut at)?)
@@ -177,7 +177,7 @@ pub fn read_committed(b: [u8]) -> bphux.state.Committed {
 }
 
 /// Starts an organization command: its tag and the id that lets the server refuse a repeat.
-fn org_change(tag: u8, operation: [u8]) -> std.bytes.Bytes {
+priv fn org_change(tag: u8, operation: [u8]) -> std.bytes.Bytes {
     let c = std.bytes.Bytes.new()
     c.push_byte(tag)
     put_field(mut c, 1, operation)

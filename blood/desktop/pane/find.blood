@@ -1,27 +1,27 @@
 /// The bar to find text in a pane.
 namespace desk.pane
 
-struct Find { on: desk.base.PaneRef, text: str = "", exact: bool = false }
+pub struct Find { pub on: desk.base.PaneRef, pub text: str = "", pub exact: bool = false }
 
-const BAR: f32 = 34.0
-const FIELD: f32 = 200.0
+priv const BAR: f32 = 34.0
+priv const FIELD: f32 = 200.0
 
-fn find(mut s: State, on: desk.base.PaneRef, mut out: desk.base.Out) {
+priv fn find(mut s: State, on: desk.base.PaneRef, mut out: desk.base.Out) {
     s.find = .Some(Find { on: on.clone() })
     out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "find", on: .Some(on.clone()), keys: "place/bar/keys" } })
 }
 
 /// A capital that was typed counts, as in most editors.
-fn look(s: State, mut out: desk.base.Out) {
+priv fn look(s: State, mut out: desk.base.Out) {
     let .Some(x) = s.find else { return }
     out.asks.push(.Touch { on: x.on.clone(), touch: .Find { text: x.text.clone(), exact: x.exact || x.text != x.text.lower() } })
 }
 
 /// At the top right of its pane. The pane still takes the wheel and the mouse.
-fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
+priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let .Some(t) = f.tile(x.on) else { return }
     v.col("pane", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: t.at.x, top: t.at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
-        v.col("cover", ui.Box.fixed(t.at.w, t.at.h)) { mut v => }
+        v.col("cover", ui.Box.fixed(t.at.w, t.at.h)) { _ => }
         v.on_input { move e => match e.kind {
             .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Cancel => .Send(.Mouse { on: t.pane.clone(), event: move e }),
             _ => .Pass,
@@ -47,13 +47,13 @@ fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     }
 }
 
-fn counted(x: Find, t: desk.base.Tile) -> str {
+priv fn counted(x: Find, t: desk.base.Tile) -> str {
     if x.text.is_empty() { return "" }
     let .Some(n) = t.found else { return "" }
     if n.1 == 0 { "none" } else { "${n.0} of ${n.1}" }
 }
 
-fn tool(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, on: bool, mut v: ui.View<Msg>) {
+priv fn tool(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, on: bool, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 3.0), radius: 4.0, bg: .Some(if on { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), ..small(if on { f.look.text } else { f.look.quiet }) })
     v.button_styled(key, label, style, move msg)
     v.describe(0, says)

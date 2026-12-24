@@ -2,7 +2,7 @@
 /// list in the order of the sessions, so that an agent whose state changes stays where it is.
 namespace bphux.screen
 
-struct Agent {
+priv struct Agent {
     pane: bphux.state.PaneId,
     /// Where it is: its folder or tab, or the session it runs in when that is another.
     place: str,
@@ -13,7 +13,7 @@ struct Agent {
     session: str = "",
 }
 
-fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
+pub fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
     for a in c.far_agents { if (a.asks || agent_state(a.state, a.seen) != .Unknown) && !d.staffed.contains(a.session_id) { d.staffed.push(a.session_id) } }
     // Those of a session that is not in the list come last.
     let own = false
@@ -38,10 +38,10 @@ fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
 }
 
 /// By name, and then by machine.
-fn sorts_after(a: Agent, b: bphux.state.FarAgent) -> bool { a.place > b.name || (a.place == b.name && a.pane.host > b.pane.host) }
+priv fn sorts_after(a: Agent, b: bphux.state.FarAgent) -> bool { a.place > b.name || (a.place == b.name && a.pane.host > b.pane.host) }
 
 /// Lists `a` if the filter lets it through, and knows its machine either way.
-fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
+pub fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
     let host = a.pane.host.clone()
     if !host.is_empty() && !d.hosts.contains(host) { d.hosts.push(host.clone()) }
     if d.scope == .Session && !own { return }
@@ -50,12 +50,12 @@ fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
     d.agents.push(move a)
 }
 
-fn far_row(a: bphux.state.FarAgent) -> Agent {
+priv fn far_row(a: bphux.state.FarAgent) -> Agent {
     let state: State = if a.asks { .NeedsYou } else { agent_state(a.state, a.seen) }
     Agent { pane: a.pane.clone(), place: a.session.clone(), name: a.name.clone(), state, session: a.session.clone() }
 }
 
-fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
+priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
     for i in 0..c.tabs.len() {
         for s in c.tabs[i].root.slots() {
             for e in s.entries {
@@ -77,7 +77,7 @@ fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
 
 /// The words of the filter row, each a button: which agents, then whose machine once there are others.
 /// The first three fit in 13 columns, with room to pad in 17, or in 21 beside a machine.
-fn filter_pieces(t: Theme, d: SideData, w: u64) -> Vec<Piece> {
+priv fn filter_pieces(t: Theme, d: SideData, w: u64) -> Vec<Piece> {
     let out: Vec<Piece> = []
     if w < 13 { return out }
     let machine = !d.on.is_empty() || !d.hosts.is_empty()
@@ -101,17 +101,17 @@ fn filter_pieces(t: Theme, d: SideData, w: u64) -> Vec<Piece> {
 }
 
 /// All machines, this one, each linked one with an agent, and all again.
-fn SideData.next_machine(d: SideData) -> str {
+pub fn SideData.next_machine(d: SideData) -> str {
     if d.on.is_empty() { return "here" }
     let at = if d.on == "here" { 0 } else { match d.hosts.find_index({ h => h == d.on }) { .Some(i) => i + 1, .None => d.hosts.len() } }
     if at < d.hosts.len() { d.hosts[at].clone() } else { "all" }
 }
 
-fn draw_filter(mut f: Frame, t: Theme, d: SideData, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_filter(mut f: Frame, t: Theme, d: SideData, x: u64, y: u64, w: u64, under: vt.Style) {
     let _ = write_pieces(mut f, x, y, x + w, filter_pieces(t, d, w), under)
 }
 
-fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
     let mark = unseen_piece(t, a.unseen, .Some(a.state))
     let host = if a.pane.host.is_empty() { "" } else { "${a.pane.host} " }
     let room = w - std.num.min(w, (if mark is .Some(_) { 4 } else { 2 }) + width(host))

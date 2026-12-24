@@ -2,10 +2,10 @@
 namespace bphux.state
 
 /// The answer that is being typed: the question it is for, and whether it stands in for a choice.
-pub struct Typing { to: bphux.two.Asked, custom: bool }
+pub struct Typing { priv to: bphux.two.Asked, priv custom: bool }
 
 /// The first question that the person did not put away here.
-fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks: Vec<bphux.two.Ask>) -> Option<Question> {
+pub fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks: Vec<bphux.two.Ask>) -> Option<Question> {
     for q in asks {
         let to = bphux.two.Asked { block, ask: q.id.clone(), revision: q.revision }
         if c.put_away.contains(to) { continue }
@@ -18,7 +18,7 @@ fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks: Vec
     .None
 }
 
-fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
+priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
     // First, so that Enter pressed too soon agrees to nothing.
     let out: Vec<Choice> = [read_all(q)]
     if !q.takes_answer() { return out }
@@ -37,9 +37,9 @@ fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
     out
 }
 
-fn read_all(q: bphux.two.Ask) -> Choice { Choice { label: "Read all of it", action: .Show { overlay: .Card { title: one_line(q.title), lines: in_full(q) } } } }
+priv fn read_all(q: bphux.two.Ask) -> Choice { Choice { label: "Read all of it", action: .Show { overlay: .Card { title: one_line(q.title), lines: in_full(q) } } } }
 
-fn in_full(q: bphux.two.Ask) -> Vec<str> {
+priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
     let out: Vec<str> = []
     for line in q.body.split("\n") { out.push(one_line(line)) }
     if q.takes_answer() { return out }
@@ -47,31 +47,31 @@ fn in_full(q: bphux.two.Ask) -> Vec<str> {
     out
 }
 
-fn Core.reply_two(mut c: Core, to: bphux.two.Asked, reply: str) {
+pub fn Core.reply_two(mut c: Core, to: bphux.two.Asked, reply: str) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.reply(mut c.out, c.seed, to, reply)
     c.two = .Some(move l)
     c.show_two()
 }
 
-fn Core.type_reply(mut c: Core, to: bphux.two.Asked, custom: bool, title: str) {
+pub fn Core.type_reply(mut c: Core, to: bphux.two.Asked, custom: bool, title: str) {
     c.typing = .Some(Typing { to: to.clone(), custom })
     c.client.overlay = .Some(.Prompt { ask: .Reply, text: "", cursor: 0, title: title.clone() })
 }
 
-fn Core.typed_reply(mut c: Core, text: str) {
+pub fn Core.typed_reply(mut c: Core, text: str) {
     let .Some(t) = std.mem.take(mut c.typing) else { return }
     c.reply_two(t.to, bphux.two.reply_typed(text, t.custom))
 }
 
 /// Takes a question off this client's screen. The block still asks it.
-fn Core.put_away_two(mut c: Core, to: bphux.two.Asked) {
+priv fn Core.put_away_two(mut c: Core, to: bphux.two.Asked) {
     if c.put_away.len() >= 256 { c.put_away.drop_front(128) }
     c.put_away.push(to.clone())
     c.show_two()
 }
 
-fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {
+pub fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {
     let .Some(block) = c.block_of(pane) else { return }
     let revision: Option<u64> = .None
     if c.two is .Some(l) { if l.mirror.view is .Some(v) { if v.row(block) is .Some(r) { for q in r.live.asks { if q.id == id { revision = .Some(q.revision) } } } } }

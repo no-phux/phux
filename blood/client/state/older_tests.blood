@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn begun(c: Core, codec: Vec<u8>) -> std.bytes.Bytes {
+priv fn begun(c: Core, codec: Vec<u8>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, bphux.pane_bytes(at(1)))
     bphux.put_field(mut b, 2, bphux.be(c.request.to_u64(), 8))
@@ -35,7 +35,7 @@ test "one unreadable pane of a linked machine leaves the attach alone" {
 test "the server's state is offered unless replays are wanted" {
     for native in [true, false] {
         let out = std.bytes.Bytes.new()
-        bphux.hello(mut out, "x", false, native, [], false)
+        bphux.hello(mut out, "x", bphux.Offer { native }, [])
         let caps = bphux.field(out.view_of()[5..], 5) ?? b""
         assert caps[7] == (if native { 10u8 } else { 2 }) && bphux.uint(out.view_of()[5..], 2) == 1
     }

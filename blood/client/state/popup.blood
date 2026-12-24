@@ -14,10 +14,10 @@ pub fn popup_box(area: Rect) -> (Rect, Rect) {
     (outer, inner)
 }
 
-fn Core.is_popup(c: Core, id: PaneId) -> bool { if c.client.popup is .Some(p) { p.pane == id } else { false } }
+pub fn Core.is_popup(c: Core, id: PaneId) -> bool { if c.client.popup is .Some(p) { p.pane == id } else { false } }
 
 /// Runs `command` in a new box, on `host` and in `cwd` or where the focused pane is.
-fn Core.open_popup(mut c: Core, command: str, cwd: str, host: str) {
+pub fn Core.open_popup(mut c: Core, command: str, cwd: str, host: str) {
     let there = ""
     let dir = ""
     if c.client.focus() is .Some(id) { there = id.host.clone(); if c.client.pane(id) is .Some(p) { dir = p.cwd.clone() } }
@@ -26,7 +26,7 @@ fn Core.open_popup(mut c: Core, command: str, cwd: str, host: str) {
     c.open_box(bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true, there)
 }
 
-fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool, host: str) {
+pub fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool, host: str) {
     c.close_popup()
     // What ended before this box was asked for is not its own.
     if !c.waiting.any({ w => w.why is .Popup { .. } }) { c.early.clear() }
@@ -39,7 +39,7 @@ fn Core.open_box(mut c: Core, what: bphux.Launch, title: str, hold: bool, host: 
 }
 
 /// The server's answer to that: a terminal, or why there is none.
-fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
+pub fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
@@ -82,7 +82,7 @@ fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
 }
 
 /// Takes the box away and ends what runs in it.
-fn Core.close_popup(mut c: Core) {
+pub fn Core.close_popup(mut c: Core) {
     let .Some(p) = std.mem.take(mut c.client.popup) else { return }
     c.client.panes.retain { x => x.id != p.pane }
     c.sized.retain { x => x.pane != p.pane }
@@ -91,7 +91,7 @@ fn Core.close_popup(mut c: Core) {
 }
 
 /// The command in the box ended.
-fn Core.popup_ended(mut c: Core, status: Option<i64>, signal: Option<i64>) {
+pub fn Core.popup_ended(mut c: Core, status: Option<i64>, signal: Option<i64>) {
     let .Some(p) = c.client.popup else { return }
     let id = p.pane.clone()
     let .Some(i) = c.pane_at(id) else { c.client.popup = .None; return }
@@ -101,7 +101,7 @@ fn Core.popup_ended(mut c: Core, status: Option<i64>, signal: Option<i64>) {
 }
 
 /// Keeps the terminal as large as the box.
-fn Core.fit_popup(mut c: Core) {
+pub fn Core.fit_popup(mut c: Core) {
     let .Some(p) = c.client.popup else { return }
     let r = popup_box(c.area).1
     if r.w < 1 || r.h < 1 { return }

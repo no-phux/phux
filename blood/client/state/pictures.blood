@@ -2,11 +2,11 @@
 namespace bphux.state
 
 /// As much as four panes may take at most.
-const MOST_PICTURES: u64 = 256 * 1024 * 1024
+priv const MOST_PICTURES: u64 = 256 * 1024 * 1024
 
 /// Drops pictures until all fit in `most` bytes: the oldest of the pane with the most, and of panes in
 /// view only once no other has any.
-fn Core.trim_pictures(mut c: Core, most: u64) {
+pub fn Core.trim_pictures(mut c: Core, most: u64) {
     let all: u64 = 0
     for p in c.client.panes { all += p.replica.screen.sink.kitty.used_bytes() }
     while all > most {

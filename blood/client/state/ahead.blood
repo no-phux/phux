@@ -3,19 +3,19 @@
 namespace bphux.state
 
 /// How long that waits, and how much of it.
-const AHEAD_NS: u64 = 5_000_000_000
-const MOST_AHEAD: u64 = 1024
+priv const AHEAD_NS: u64 = 5_000_000_000
+priv const MOST_AHEAD: u64 = 1024
 
-pub struct Ahead { until_ns: u64, typed: Vec<Action> = [] }
+pub struct Ahead { priv until_ns: u64, priv typed: Vec<Action> = [] }
 
 /// Whether an action is about the pane or the tab that has the keyboard, without naming it.
-fn for_the_focused(a: Action) -> bool {
+priv fn for_the_focused(a: Action) -> bool {
     a is .SendKey { .. } | .Paste { .. } | .Signal { .. } | .RenameTab { .. } | .RenamePane { .. } | .LockTab { .. } | .MoveTab { .. }
         | .ResizePane { .. } | .ToggleZoom | .Split { .. } | .SplitOn { .. } | .NewTab | .NewTabIn { .. } | .OpenPluginPane { .. }
 }
 
 /// Keeps what is meant for a pane that is on its way. False when there is none.
-fn Core.type_ahead(mut c: Core, a: Action) -> bool {
+pub fn Core.type_ahead(mut c: Core, a: Action) -> bool {
     if c.client.popup is .Some(_) || !for_the_focused(a) { return false }
     let .Some(w) = std.mem.take(mut c.ahead) else { return false }
     if c.now_ns >= w.until_ns {
@@ -27,16 +27,16 @@ fn Core.type_ahead(mut c: Core, a: Action) -> bool {
     true
 }
 
-fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What was typed for it is left out." } }
+priv fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What was typed for it is left out." } }
 
 /// The pane is here and has the keyboard.
-fn Core.landed(mut c: Core) {
+pub fn Core.landed(mut c: Core) {
     let .Some(w) = std.mem.take(mut c.ahead) else { return }
     for a in w.typed { c.act(a) }
 }
 
 /// It will not get the keyboard.
-fn Core.never_landed(mut c: Core) {
+pub fn Core.never_landed(mut c: Core) {
     let .Some(w) = std.mem.take(mut c.ahead) else { return }
     c.no_landing = true
     if !w.typed.is_empty() { c.say(.Warning, "The new pane does not have the keyboard.${left_out(w)}") }
@@ -55,6 +55,6 @@ pub fn Core.take_missed(mut c: Core) -> bool { std.mem.take(mut c.no_landing) }
 pub fn Core.left_behind(c: Core) -> u64 { match c.ahead { .Some(w) => w.typed.len(), .None => 0 } }
 
 /// After the person asked for a pane of a 1.x session.
-fn Core.await_pane(mut c: Core) { if c.on_its_way() { c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS }) } }
+pub fn Core.await_pane(mut c: Core) { if c.on_its_way() { c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS }) } }
 
-fn Core.on_its_way(c: Core) -> bool { c.waiting.any({ w => w.why is .Create { .. } | .Spawn { .. } | .Open { .. } }) }
+pub fn Core.on_its_way(c: Core) -> bool { c.waiting.any({ w => w.why is .Create { .. } | .Spawn { .. } | .Open { .. } }) }

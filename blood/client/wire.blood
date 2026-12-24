@@ -39,7 +39,7 @@ pub const KEY_ENTER: u32 = 58
 pub const KEY_TAB: u32 = 64
 pub const KEY_ESCAPE: u32 = 120
 
-fn put_varint(mut out: std.bytes.Bytes, n: u64) {
+priv fn put_varint(mut out: std.bytes.Bytes, n: u64) {
     let rest = n
     while rest >= 128 {
         out.push_byte(((rest & 127) | 128).to_u8())
@@ -48,46 +48,54 @@ fn put_varint(mut out: std.bytes.Bytes, n: u64) {
     out.push_byte(rest.to_u8())
 }
 
-fn put_field(mut out: std.bytes.Bytes, id: u64, value: [u8]) {
+pub fn put_field(mut out: std.bytes.Bytes, id: u64, value: [u8]) {
     put_varint(mut out, id)
     out.push_byte(4)
     put_varint(mut out, value.len())
     out.push_bytes(value)
 }
 
-fn put_text(mut out: std.bytes.Bytes, text: str) {
+pub fn put_text(mut out: std.bytes.Bytes, text: str) {
     out.push_u32_be(text.len().to_u32())
     out.push_str(text)
 }
 
-fn put_frame(mut out: std.bytes.Bytes, kind: u8, body: [u8]) {
+pub fn put_frame(mut out: std.bytes.Bytes, kind: u8, body: [u8]) {
     out.push_u32_be((body.len() + 1).to_u32())
     out.push_byte(kind)
     out.push_bytes(body)
 }
 
-fn be(value: u64, width: u64) -> std.bytes.Bytes {
+pub fn be(value: u64, width: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     for i in 0..width { b.push_byte(((value >> ((width - 1 - i) * 8)) & 255).to_u8()) }
     b
 }
 
+/// What a client can do beyond the least.
+@derive(Copy, Eq, Show)
+pub struct Offer {
+    /// A link opened here reaches the person.
+    pub opens: bool = false,
+    /// Takes the server's own state of a terminal as well as a replay of its screen.
+    pub native: bool = false,
+    /// The server may compress what it sends, which only a slow link is worth.
+    pub packs: bool = false,
+}
+
+/// `resumes` is the connection before, whose typed input the server is to account for, or empty.
 /// Offers one Terminal profile: a synthesized-VT bootstrap, then the program's own bytes.
-/// `opens`: a link opened here reaches the person.
-/// `resumes`: the connection before, whose typed input the server is to account for, or empty.
-/// `native` takes the server's own state of a terminal as well as a replay of its screen.
-/// `packs`: the server may compress what it sends, which only a slow link is worth.
-pub fn hello(mut out: std.bytes.Bytes, name: str, opens: bool, native: bool, resumes: [u8], packs: bool) {
-    let body = hello_body(name, native)
-    if packs { put_field(mut body, 6, [DEFLATE]) }
-    if opens { put_field(mut body, 14, [1]) }
+pub fn hello(mut out: std.bytes.Bytes, name: str, offer: Offer, resumes: [u8]) {
+    let body = hello_body(name, offer.native)
+    if offer.packs { put_field(mut body, 6, [DEFLATE]) }
+    if offer.opens { put_field(mut body, 14, [1]) }
     // This client reaches the clipboard of the person at it.
     put_field(mut body, 15, [1])
     if !resumes.is_empty() { put_field(mut body, 16, resumes) }
     put_frame(mut out, HELLO, body)
 }
 
-fn hello_body(name: str, native: bool) -> std.bytes.Bytes {
+priv fn hello_body(name: str, native: bool) -> std.bytes.Bytes {
     let caps = std.bytes.Bytes.new()
     // Color, underline and input capabilities as phux's own CLI client sends them.
     caps.push_bytes([0, 5, 7, 3, 1, 0, 0])
@@ -168,7 +176,7 @@ pub fn type_text(mut out: std.bytes.Bytes, id: [u8], text: str) {
     }
 }
 
-fn varint_at(body: [u8], mut at: u64) -> Option<u64> {
+priv fn varint_at(body: [u8], mut at: u64) -> Option<u64> {
     let n: u64 = 0
     let shift: u64 = 0
     while shift < 63 && at < body.len() {
@@ -205,7 +213,7 @@ pub fn uint(body: [u8], id: u64) -> u64 {
 
 /// Another frame, compressed: `FRAME_COMPRESSED`.
 pub const PACKED: u8 = 0x9A
-const DEFLATE: u8 = 1
+priv const DEFLATE: u8 = 1
 
 /// The frame in a `PACKED` one: its kind, then its body.
 pub fn unpacked(body: [u8]) -> Vec<u8> fails { std.Malformed } {

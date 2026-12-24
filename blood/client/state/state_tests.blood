@@ -1,16 +1,16 @@
 namespace bphux.state
 
-fn id16(n: u8) -> Vec<u8> { let v: Vec<u8> = []; for _ in 0..16 { v.push(n) }; v }
-fn one(n: u8) -> DocNode { .Leaf { slot: DocSlot { entries: [DocEntry { entry: id16(n), key: id16(n) }] } } }
-fn member(n: u8) -> Member { Member { key: id16(n), session: id16(200), live: .Some(PaneId.local(n.to_u32())), instance: id16(1), activation: 1 } }
+priv fn id16(n: u8) -> Vec<u8> { let v: Vec<u8> = []; for _ in 0..16 { v.push(n) }; v }
+priv fn one(n: u8) -> DocNode { .Leaf { slot: DocSlot { entries: [DocEntry { entry: id16(n), key: id16(n) }] } } }
+priv fn member(n: u8) -> Member { Member { key: id16(n), session: id16(200), live: .Some(PaneId.local(n.to_u32())), instance: id16(1), activation: 1 } }
 
 /// Two columns; the right one is split in two: 1 | (2 / 3).
-fn doc() -> Doc {
+priv fn doc() -> Doc {
     let right: DocNode = .Split { dir: .Vertical, ratio: 0.5, first: one(2), second: one(3) }
     Doc { groups: [DocGroup { id: id16(100), root: .Split { dir: .Horizontal, ratio: 0.5, first: one(1), second: right } }, DocGroup { id: id16(101), root: one(4) }] }
 }
 
-fn at(n: u32) -> PaneId { PaneId.local(n) }
+priv fn at(n: u32) -> PaneId { PaneId.local(n) }
 
 test "focus moves across splits and keeps the row" {
     let t = project(doc(), [member(1), member(2), member(3), member(4)], [])

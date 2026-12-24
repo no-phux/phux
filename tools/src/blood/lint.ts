@@ -6,12 +6,15 @@ import { output, sh } from "../dev/shell.ts";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
-import { compilerPath, exclusively, WORK, workspace } from "./desk.ts";
+import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
 const UPSTREAMS = ["origin/blooddesk/main", "@{upstream}"];
-/** How long one who has just written a file waits for a build in the same worktree. */
-const PATIENCE = 60_000;
+/** How long one who has just written a file waits, in ms: for a build in the same worktree, and for the compiler. */
+const PATIENCE = 2_000;
+const LIMIT = 20_000;
+/** To see that nobody uses an export the compiler reads all of the workspace again: over 10 s of 13. */
+const SOON = '{"lexicon": true, "allow": ["unwired_export"]}\n';
 
 export interface Finding {
   /** From the root of the repository. */
@@ -149,36 +152,62 @@ export function written(counts: Counts): string {
   return `{\n${lines.join(",\n")}\n}\n`;
 }
 
-function knownCounts(): Counts {
-  if (!existsSync(KNOWN)) return {};
-  return JSON.parse(readFileSync(KNOWN, "utf8")) as Counts;
+/** Reads `written`, also with a merge conflict in it: the lower count of two is the newer one. */
+export function readCounts(text: string): Counts {
+  const counts: Counts = {};
+  for (const [, file = "", body = "{}"] of text.matchAll(/^ {2}"(.+)": (\{.*\}),?$/gm)) {
+    const rules = JSON.parse(body) as Record<string, number>;
+    const twin = counts[file];
+    const both = Object.entries(rules).flatMap(([rule, count]) => {
+      const least = Math.min(count, twin === undefined ? count : (twin[rule] ?? 0));
+      return least === 0 ? [] : [[rule, least] as const];
+    });
+    counts[file] = Object.fromEntries(both);
+  }
+  return counts;
 }
 
-/** Runs the compiler in one place. Answers all it finds there in `files`. */
-function lintAt(place: Place, files: readonly string[], compiler: string): Finding[] {
+function knownCounts(): { text: string; counts: Counts } {
+  const text = existsSync(KNOWN) ? readFileSync(KNOWN, "utf8") : written({});
+  return { text, counts: readCounts(text) };
+}
+
+/** The compiler has too much to do before it can answer. */
+class Late extends Failure {}
+
+/**
+ * Runs the compiler in one place. Answers all it finds there in `files`. With a `limit` a person or an
+ * agent waits: it goes before other work on the machine, and gives up when it takes longer.
+ */
+function lintAt(place: Place, files: readonly string[], limit?: number): Finding[] {
   if (files.length === 0) return [];
   const sources = new Map(files.map((file) => [file, readFileSync(join(ROOT, file), "utf8")]));
   const paths = files.map((file) =>
     relative(place.cwd, join(place.root, relative(place.from, file))),
   );
-  const ran = sh(["nice", "-n", "10", compiler, "lint", "--json", ...paths], {
+  if (limit !== undefined && !existsSync(join(place.cwd, ".blood/store-main")))
+    throw new Late("nothing is built here yet");
+  const nice = limit === undefined ? ["nice", "-n", "10"] : [];
+  const ran = sh([...nice, compilerPath(), "lint", "--json", ...paths], {
     cwd: place.cwd,
     env: { BLOOD_JOBS: "4", ...process.env },
+    timeout: limit,
   });
+  if (ran.late) throw new Late("the compiler takes too long");
   const said = findingsOf(ran.stdout || ran.stderr, place.from, sources);
   return [...said, ...[...sources].flatMap(([file, source]) => bareItems(file, source))];
 }
 
-function findingsIn(files: readonly string[]): Finding[] {
+function findingsIn(files: readonly string[], limit?: number): Finding[] {
   const engine = files.filter((file) => file.startsWith(`${ENGINE.from}/`));
   const desk = files.filter((file) => !engine.includes(file));
-  const compiler = compilerPath();
   if (desk.length > 0) workspace();
+  if (desk.length > 0 && limit !== undefined) settle("blood-lint.json", SOON);
   if (engine.length > 0) {
-    const fetched = sh([compiler, "pkg", "fetch"], { cwd: ENGINE.cwd });
+    const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: ENGINE.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }
-  return [...lintAt(DESK, desk, compiler), ...lintAt(ENGINE, engine, compiler)];
+  return [...lintAt(DESK, desk, limit), ...lintAt(ENGINE, engine, limit)];
 }
 
 /** All our Blood files, or those that differ from the branch that everyone pushes to. */
@@ -199,15 +228,19 @@ export function changedFiles(): string[] {
   return [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
 }
 
-/** What `files` have more of than is known, as lines to print. Lowers the known counts. */
-function lintLines(files: readonly string[]): string[] {
-  const before = knownCounts();
-  const { over, known } = judge(before, files, findingsIn(files));
-  if (written(known) !== written(before)) writeFileSync(KNOWN, written(known));
-  return over.map(({ file, line, rule, text }) => {
-    const old = before[file]?.[rule];
-    return `${file}:${line}: ${rule}: ${text}${old === undefined ? "" : ` (${old} here are known)`}`;
+function shown(findings: readonly Finding[], known: Counts): string[] {
+  return findings.map(({ file, line, rule, text }) => {
+    const some = known[file]?.[rule];
+    return `${file}:${line}: ${rule}: ${text}${some === undefined ? "" : ` (${some} here are known)`}`;
   });
+}
+
+/** What `files` have more of than is known, as lines to print. Without a `limit` it lowers the known counts. */
+function lintLines(files: readonly string[], limit?: number): string[] {
+  const { text: old, counts: before } = knownCounts();
+  const { over, known } = judge(before, files, findingsIn(files, limit));
+  if (limit === undefined && written(known) !== old) writeFileSync(KNOWN, written(known));
+  return shown(over, before);
 }
 
 /** Lints `files`, or all of ours, and prints the findings. Answers the exit status. */
@@ -250,7 +283,8 @@ function worktreeOf(path: string): string | undefined {
 
 /**
  * For the hook of an agent that has just written PATH: says only what is wrong with it, on stderr with
- * status 2, and never anything else. Code that does not compile yet is no finding.
+ * status 2, and never anything else. Code that does not compile yet is no finding. When the compiler
+ * cannot answer soon, only what is seen without it is said, and the store is built in the background.
  */
 export function lintWritten(path: string | undefined): number {
   if (path === undefined || !path.endsWith(".blood")) return 0;
@@ -266,12 +300,28 @@ export function lintWritten(path: string | undefined): number {
   }
   const file = relative(ROOT, full);
   if (!isOurs(file) || !existsSync(full) || !existsSync(compilerPath())) return 0;
+  const lines = linesSoon(file);
+  process.stderr.write(lines.map((line) => `${line}\n`).join(""));
+  return lines.length === 0 ? 0 : 2;
+}
+
+function linesSoon(file: string): string[] {
   try {
-    const lines = exclusively(() => lintLines([file]), PATIENCE);
-    process.stderr.write(lines.map((line) => `${line}\n`).join(""));
-    return lines.length === 0 ? 0 : 2;
+    return exclusively(() => lintLines([file], LIMIT), PATIENCE);
   } catch (error) {
-    if (error instanceof Failure) return 0;
-    throw error;
+    if (!(error instanceof Failure)) throw error;
+    if (error instanceof Late) {
+      const warm = ["bun", join(ROOT, "tools/main.ts"), "blood-lint", "--warm", join(ROOT, file)];
+      Bun.spawn(warm, { cwd: ROOT, stdio: ["ignore", "ignore", "ignore"], detached: true }).unref();
+    }
+    const { counts } = knownCounts();
+    const bare = bareItems(file, readFileSync(join(ROOT, file), "utf8"));
+    return shown(judge(counts, [file], bare).over, counts);
   }
+}
+
+/** Builds what the next lint of PATH needs, unless something is being built here already. */
+export function warmFor(path: string): number {
+  exclusively(() => findingsIn([relative(ROOT, resolve(path))]), 0);
+  return 0;
 }

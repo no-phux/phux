@@ -31,7 +31,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = v
 }
 
-fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
     let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
     v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -42,12 +42,12 @@ fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 /// A button, quiet when `dim`. Its key sits at the right, in the quiet colour, and only while the pointer is on it, so a narrow list does not wrap.
-fn chrome(f: desk.base.Facts, dim: bool, mut v: ui.View<Msg>) -> ui.StyleId {
+priv fn chrome(f: desk.base.Facts, dim: bool, mut v: ui.View<Msg>) -> ui.StyleId {
     let ink = if dim { f.look.quiet } else { f.look.text }
     v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
 }
 
-fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
+priv fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
     let on = v.is_hovered(v.scope_id().child(key))
     v.button_styled(key, label, chrome(f, dim, mut v), .Run { name: name.clone() })
     if !on { return }
@@ -55,7 +55,7 @@ fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v
     if !chord.is_empty() { v.text("${key}-key", chord, v.style(quiet(f, f.look.quiet))) }
 }
 
-fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     let style = v.style(row_style(f, r.here, r.depth, r.dim))
     v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
@@ -80,12 +80,12 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
-fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
+priv fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text) })
     v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() })
 }
 
-fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
+priv fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
         radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
@@ -94,10 +94,10 @@ fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style 
     }
 }
 
-fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color) } }
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color) } }
 
-fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
+priv fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
-fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
+priv fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
     if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
 }

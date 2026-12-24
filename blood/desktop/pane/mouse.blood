@@ -2,21 +2,21 @@
 namespace desk.pane
 
 /// Rows that one notch of a wheel scrolls, and the points in it.
-const NOTCH_ROWS: f32 = 3.0
-const NOTCH: f32 = 40.0
+priv const NOTCH_ROWS: f32 = 3.0
+priv const NOTCH: f32 = 40.0
 
-fn touch(on: desk.base.PaneRef, move input: ui.terminal.PaneInput, mut out: desk.base.Out) { out.asks.push(.Touch { on: on.clone(), touch: .Input { input } }) }
+priv fn touch(on: desk.base.PaneRef, move input: ui.terminal.PaneInput, mut out: desk.base.Out) { out.asks.push(.Touch { on: on.clone(), touch: .Input { input } }) }
 
 /// `rows` up, or down when negative.
-fn scroll(on: desk.base.PaneRef, rows: i64, mut out: desk.base.Out) {
+priv fn scroll(on: desk.base.PaneRef, rows: i64, mut out: desk.base.Out) {
     touch(on, .Scroll { delta_lines: rows, mods: vt.KeyMods { shift: true }, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 }, mut out)
 }
 
-fn menu(on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
+priv fn menu(on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
     out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "menu", at: .Some((x, y)), on: .Some(on.clone()) } })
 }
 
-fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
+priv fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
     match b {
         .Left => (bphux.input.B_LEFT, .Left), .Right => (bphux.input.B_RIGHT, .Right), .Middle => (bphux.input.B_MIDDLE, .Middle),
         // Eight and nine, as the server and xterm number them.
@@ -25,26 +25,26 @@ fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
 }
 
 /// Control opens a link where there is no Command key, in a program that has the mouse too.
-fn terminal_mods(m: ui.Mods, mac: bool) -> vt.KeyMods {
+priv fn terminal_mods(m: ui.Mods, mac: bool) -> vt.KeyMods {
     let bits = desk.base.mod_bits(m, mac)
     let ctrl = bits & bphux.input.CTRL != 0
     vt.KeyMods { shift: m.shift, alt: m.opt, ctrl, super_key: bits & bphux.input.SUPER != 0 || ctrl && !mac }
 }
 
 /// The cell under a point of the pane, held inside it.
-fn cell_at(t: desk.base.Tile, x: f32, y: f32) -> (u64, u64) {
+priv fn cell_at(t: desk.base.Tile, x: f32, y: f32) -> (u64, u64) {
     if t.cols == 0 || t.rows == 0 { return (0, 0) }
     let col = std.num.max(x, 0.0) * t.cols.to_f32() / t.at.w
     let row = std.num.max(y, 0.0) * t.rows.to_f32() / t.at.h
     (std.num.min(col.to_u64(), t.cols - 1), std.num.min(row.to_u64(), t.rows - 1))
 }
 
-fn clicked(clicks: u32) -> ui.terminal.ClickKind { if clicks % 3 == 2 { .Double } else if clicks % 3 == 0 { .Triple } else { .Single } }
+priv fn clicked(clicks: u32) -> ui.terminal.ClickKind { if clicks % 3 == 2 { .Double } else if clicks % 3 == 0 { .Triple } else { .Single } }
 
-fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
+priv fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
     // With Shift the mouse is the person's own, whatever the program wants.
     let theirs = t.mouse && !e.mods.shift
-    if s.held is .Some(h) { if h.pane == t.pane { theirs = h.theirs } }
+    if s.held is .Some(h) && h.pane == t.pane { theirs = h.theirs }
     if e.kind is .Down { button, .. } {
         if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
         s.held = .Some(Held { pane: t.pane.clone(), button: button_of(button).0, theirs })
@@ -53,7 +53,7 @@ fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, 
     if e.kind is .Up { .. } | .Cancel { s.held = .None }
 }
 
-fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
+priv fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
     let (col, row) = cell_at(t, e.x, e.y)
     let mods = terminal_mods(e.mods, f.mac)
     match e.kind {
@@ -75,7 +75,7 @@ fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEv
     }
 }
 
-fn for_program(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
+priv fn for_program(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
     let (col, row) = cell_at(t, e.x, e.y)
     let at = bphux.state.Mouse { kind: .Move, mods: desk.base.mod_bits(e.mods, f.mac), col, row }
     let line = t.pane.line
@@ -99,13 +99,13 @@ fn for_program(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputE
     }
 }
 
-fn size_of(rows: i64) -> u64 { (if rows < 0 { -rows } else { rows }).to_u64() }
+priv fn size_of(rows: i64) -> u64 { (if rows < 0 { -rows } else { rows }).to_u64() }
 
 /// How far the text moves. It stays under the fingers on a touchpad; a wheel turns by whole rows.
-fn points(t: desk.base.Tile, dy: f32, precise: bool) -> f32 { if precise || t.rows == 0 { dy } else { dy * NOTCH_ROWS / NOTCH * t.at.h / t.rows.to_f32() } }
+priv fn points(t: desk.base.Tile, dy: f32, precise: bool) -> f32 { if precise || t.rows == 0 { dy } else { dy * NOTCH_ROWS / NOTCH * t.at.h / t.rows.to_f32() } }
 
 /// Whole rows that the wheel turned, down or up when negative.
-fn turned(mut s: State, t: desk.base.Tile, dy: f32, precise: bool) -> i64 {
+priv fn turned(mut s: State, t: desk.base.Tile, dy: f32, precise: bool) -> i64 {
     if t.rows == 0 { return 0 }
     s.wheel += points(t, dy, precise) * t.rows.to_f32() / t.at.h
     let rows = s.wheel.to_i64()

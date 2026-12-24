@@ -1,13 +1,13 @@
 /// Copy mode's own row: what is selected, the search, and the keys that fit beside them.
 namespace bphux.screen
 
-const COPY_KEYS: [str; 3] = [
+priv const COPY_KEYS: [str; 3] = [
     "y copy · v select · V line · / find · tab block · esc",
     "⏎ copy · / find · tab block · esc",
     "⏎ copy · esc",
 ]
 
-fn copy_text(c: bphux.state.Copy) -> str {
+priv fn copy_text(c: bphux.state.Copy) -> str {
     let s = Span.of(c)
     let rows = s.to.row - s.from.row + 1
     let block = s.shape == .Block
@@ -24,7 +24,7 @@ fn copy_text(c: bphux.state.Copy) -> str {
 }
 
 /// Over the last row, as wide as the panes.
-fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, area: bphux.state.Rect) {
+priv fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, area: bphux.state.Rect) {
     if area.w == 0 || f.rows == 0 { return }
     let s = t.selected(t.fg(SELECTION_FG))
     let y = f.rows - 1

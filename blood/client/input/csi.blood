@@ -4,7 +4,7 @@ namespace bphux.input
 
 /// The parameters of a CSI sequence. `;` starts a group and `:` a value inside one. A missing number
 /// is 0, and a huge one stops at the largest.
-fn param_groups(params: [u8]) -> Vec<Vec<u32>> {
+priv fn param_groups(params: [u8]) -> Vec<Vec<u32>> {
     let groups: Vec<Vec<u32>> = []
     let group: Vec<u32> = []
     let n: u64 = 0
@@ -22,16 +22,16 @@ fn param_groups(params: [u8]) -> Vec<Vec<u32>> {
     groups
 }
 
-fn param_list(params: [u8]) -> Vec<u32> {
+priv fn param_list(params: [u8]) -> Vec<u32> {
     let flat: Vec<u32> = []
     for g in param_groups(params) { for n in g { flat.push(n) } }
     flat
 }
 
-fn is_marker(b: u8) -> bool { b == '?' || b == '<' || b == '=' || b == '>' }
+priv fn is_marker(b: u8) -> bool { b == '?' || b == '<' || b == '=' || b == '>' }
 
 /// Pushes what the sequence `ESC [ params final` means. An unknown one means nothing.
-fn read_csi(params: [u8], final: u8, mut out: Vec<Event>) {
+priv fn read_csi(params: [u8], final: u8, mut out: Vec<Event>) {
     let marked = params.len() > 0 && is_marker(params[0])
     if marked && params[0] == '<' && (final == 'M' || final == 'm') {
         let n = param_list(params[1..])
@@ -74,12 +74,12 @@ fn read_csi(params: [u8], final: u8, mut out: Vec<Event>) {
     }
 }
 
-fn plain_numbers(params: [u8]) -> bool {
+priv fn plain_numbers(params: [u8]) -> bool {
     for b in params { if (b < '0' || b > '9') && b != ';' && b != ':' { return false } }
     true
 }
 
-fn read_tilde(n: Vec<u32>, mut out: Vec<Event>) {
+priv fn read_tilde(n: Vec<u32>, mut out: Vec<Event>) {
     if n.len() == 3 && n[0] == 27 {
         // xterm's modifyOtherKeys. Ghostty sends it for a modified Enter, Tab or Backspace.
         if kitty_key(n[2]) is .Some(code) {
@@ -93,7 +93,7 @@ fn read_tilde(n: Vec<u32>, mut out: Vec<Event>) {
 
 /// `CSI key[:shifted[:base]] [; mods[:event[:text...]]] u`. A key with no place of its own on a US
 /// keyboard takes its base-layout key, so Ctrl+С on a Russian layout is Ctrl+C.
-fn read_kitty(params: [u8], mut out: Vec<Event>) {
+priv fn read_kitty(params: [u8], mut out: Vec<Event>) {
     let groups = param_groups(params)
     let number = groups[0][0]
     if number == 0 { return }
@@ -114,11 +114,11 @@ fn read_kitty(params: [u8], mut out: Vec<Event>) {
     out.push(.Key { key: bphux.state.Key { press, code, mods: kitty_mods(mods), text: move text, unshifted: .Some(number) } })
 }
 
-fn is_scalar(c: u32) -> bool { c < 55296 || (c > 57343 && c < 1114112) }
+priv fn is_scalar(c: u32) -> bool { c < 55296 || (c > 57343 && c < 1114112) }
 
 /// `button` is xterm's: 4, 8 and 16 are shift, alt and ctrl, 64 the wheel and 128 the extra buttons.
 /// Cells count from 1.
-fn push_mouse(kind: bphux.state.MouseKind, button: u32, col: u32, row: u32, mut out: Vec<Event>) {
+priv fn push_mouse(kind: bphux.state.MouseKind, button: u32, col: u32, row: u32, mut out: Vec<Event>) {
     let low = button & 3
     let named: u32 = if button & 64 != 0 { 4 + low } else if button & 128 != 0 { 8 + low } else {
         match low { 0 => B_LEFT, 1 => B_MIDDLE, 2 => B_RIGHT, _ => B_NONE }
@@ -134,10 +134,10 @@ fn push_mouse(kind: bphux.state.MouseKind, button: u32, col: u32, row: u32, mut 
 }
 
 /// The reports of X10 and urxvt: the button is offset by 32, and a release does not say which.
-fn read_old_mouse(button: u32, col: u32, row: u32, mut out: Vec<Event>) {
+priv fn read_old_mouse(button: u32, col: u32, row: u32, mut out: Vec<Event>) {
     let b = if button < 32 { 0 } else { button - 32 }
     let kind: bphux.state.MouseKind = if b & 32 != 0 { .Move } else if b & 192 == 0 && b & 3 == 3 { .Up } else { .Down }
     push_mouse(kind, b, col, row, mut out)
 }
 
-fn from_zero(n: u32) -> u64 { if n == 0 { 0 } else { n.to_u64() - 1 } }
+priv fn from_zero(n: u32) -> u64 { if n == 0 { 0 } else { n.to_u64() - 1 } }

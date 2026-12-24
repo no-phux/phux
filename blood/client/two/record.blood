@@ -23,7 +23,7 @@ pub struct Session { pub key: Key, pub name: str, pub tabs: Vec<Key> = [], pub d
 pub struct Tab { pub key: Key, pub session: Key, pub name: str = "", pub locked: bool = false, pub layout: Layout, pub revision: u64 = 0 }
 
 /// Where a block runs.
-@derive(Eq, Show)
+@derive(Eq, Show, Copy)
 pub enum Home { Here, On { host: Key }, Unmatched }
 
 /// Why a block is in no tab.
@@ -180,7 +180,7 @@ pub fn Layout.blocks(l: Layout) -> Vec<Key> {
 
 pub fn Layout.stack_of(l: Layout, block: Key) -> Option<view Stack> {
     let all = l.stacks()
-    for i in 0..all.len() { if all[i].holds(block) { return .Some(all[i]) } }
+    for it in all { if it.holds(block) { return .Some(it) } }
     .None
 }
 
@@ -222,7 +222,7 @@ pub fn Layout.set_divider(mut l: Layout, a: Key, b: Key, to: u64) {
     l = divided(move old, a, b, to)
 }
 
-fn divided(move l: Layout, a: Key, b: Key, to: u64) -> Layout {
+priv fn divided(move l: Layout, a: Key, b: Key, to: u64) -> Layout {
     match move l {
         .Leaf { stack } => .Leaf { stack },
         .Split { dir, share, first, second } => {

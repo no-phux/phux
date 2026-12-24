@@ -1,6 +1,6 @@
 namespace bphux.input
 
-fn labels_of(a: bphux.state.Action) -> Vec<str> {
+priv fn labels_of(a: bphux.state.Action) -> Vec<str> {
     let out: Vec<str> = []
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } { for r in rows { out.push(r.label.clone()) } } }
     out

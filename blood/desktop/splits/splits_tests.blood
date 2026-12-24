@@ -1,13 +1,13 @@
 namespace desk.splits
 
 /// Two sessions side by side, the second of another computer, 400 points each.
-fn two() -> desk.base.Facts {
+priv fn two() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.frames = [frame(1, 0.0, ""), frame(2, 400.0, "far")]
     f
 }
 
-fn frame(n: u32, x: f32, computer: str) -> desk.base.Frame {
+priv fn frame(n: u32, x: f32, computer: str) -> desk.base.Frame {
     let line = desk.base.LineId { n, gen: 0 }
     let tiles: Vec<desk.base.Tile> = []
     for i in 0u32..2 {
@@ -17,7 +17,7 @@ fn frame(n: u32, x: f32, computer: str) -> desk.base.Frame {
     desk.base.Frame { line, computer: computer.clone(), head: ui.Rect.new(x, 0.0, 400.0, 30.0), body: ui.Rect.new(x, 30.0, 400.0, 400.0), tiles }
 }
 
-fn pull(kind: ui.DragKind, x: f32, y: f32) -> ui.DragEvent {
+priv fn pull(kind: ui.DragKind, x: f32, y: f32) -> ui.DragEvent {
     ui.DragEvent { kind, x, y, start_x: 10.0, start_y: 10.0, dx: x - 10.0, dy: y - 10.0, rect: ui.Rect.new(0.0, 0.0, 200.0, 30.0) }
 }
 

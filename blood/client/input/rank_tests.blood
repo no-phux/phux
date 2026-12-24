@@ -1,7 +1,7 @@
 /// The cases of crates/phux-design/src/palette/tests.rs.
 namespace bphux.input
 
-fn ranked(query: str, labels: Vec<str>) -> str {
+priv fn ranked(query: str, labels: Vec<str>) -> str {
     let rows = [bphux.state.Choice { label: l.clone(), action: .Dismiss } for l in labels]
     std.text.join([rows[i].label.clone() for i in matching(rows, query)], ", ")
 }

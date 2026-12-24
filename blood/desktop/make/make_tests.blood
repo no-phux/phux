@@ -1,6 +1,6 @@
 namespace desk.make
 
-fn one_pane(runs: str) -> desk.base.Facts {
+priv fn one_pane(runs: str) -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     let line = desk.base.LineId { n: 1, gen: 0 }
     let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId.local(7) }
@@ -9,7 +9,7 @@ fn one_pane(runs: str) -> desk.base.Facts {
     f
 }
 
-fn run(mut s: State, mut f: desk.base.Facts, name: str) -> desk.base.Out {
+priv fn run(mut s: State, mut f: desk.base.Facts, name: str) -> desk.base.Out {
     let out = desk.base.Out {}
     let on = f.focus.clone()
     command(mut s, f, desk.base.named(name), on, mut out)
@@ -17,7 +17,7 @@ fn run(mut s: State, mut f: desk.base.Facts, name: str) -> desk.base.Out {
     out
 }
 
-fn say(mut s: State, f: desk.base.Facts, move msg: Msg) -> desk.base.Out {
+priv fn say(mut s: State, f: desk.base.Facts, move msg: Msg) -> desk.base.Out {
     let out = desk.base.Out {}
     update(mut s, f, move msg, mut out)
     out
@@ -86,7 +86,7 @@ test "a session is not left without a name" {
 }
 
 /// A computer with one session, whose home has two folders.
-fn at_home() -> desk.base.Facts {
+priv fn at_home() -> desk.base.Facts {
     let f = one_pane("")
     let line = desk.base.LineId { n: 1, gen: 0 }
     let folder = bphux.state.Folder { path: "/home/me", entries: [("src", false), ("Sound", false), (".cache", false)] }
@@ -96,7 +96,7 @@ fn at_home() -> desk.base.Facts {
     f
 }
 
-fn typed(mut s: State, f: desk.base.Facts, at: u64, text: str) {
+priv fn typed(mut s: State, f: desk.base.Facts, at: u64, text: str) {
     s.form.fields[at].select_all()
     let selection = s.form.fields[at].selection
     let _ = say(mut s, f, .Filled { at, change: ui.FieldChange { operation: .Type, selection, text: text.clone() } })
@@ -118,7 +118,7 @@ test "folders are proposed by their first letters, and those with a dot only whe
     assert [p.0.clone() for p in proposals(s, f)] == ["src", "Sound"]
     typed(mut s, f, FOLDER, "~/.")
     assert [p.0.clone() for p in proposals(s, f)] == [".cache"]
-    let _ = say(mut s, f, .Look { back: false })
+    let _ = say(mut s, f, .Look { way: .On })
     let _ = say(mut s, f, .Enter)
     assert s.form.text(FOLDER) == "/home/me/.cache/"
     assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/.cache"
@@ -148,7 +148,7 @@ test "the name of a file is never read by a shell" {
     assert out.asks[0] is .Input { act: .NewPaneBeside { argv, .. }, .. } && argv.len() == 5 && argv[4] == "a'; rm -rf b" && !argv[2].contains("rm")
 }
 
-fn out_of_sight(line: desk.base.LineId, n: u32, name: str) -> desk.base.PaneRow { desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n) }, name: name.clone() } }
+priv fn out_of_sight(line: desk.base.LineId, n: u32, name: str) -> desk.base.PaneRow { desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n) }, name: name.clone() } }
 
 test "the panes out of sight are named, and one comes back" {
     let s = State {}
@@ -158,7 +158,7 @@ test "the panes out of sight are named, and one comes back" {
         desk.base.Session { name: "work", line, hidden: [out_of_sight(line, 8, "build")] }, desk.base.Session { name: "web", line, hidden: [out_of_sight(line, 9, "")] }] }]
     assert run(mut s, mut f, "bring-back").asks[0] is .Open { .. }
     assert all_kept(f).len() == 2 && all_kept(f)[1].name == "shell"
-    let _ = say(mut s, f, .Next { back: true })
+    let _ = say(mut s, f, .Next { way: .Back })
     let out = say(mut s, f, .Back { row: .None })
     assert out.asks[1] is .Show { place, .. } && place.session == "web" && place.pane == .Some(bphux.state.PaneId.local(9))
 }

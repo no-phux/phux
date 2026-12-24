@@ -1,10 +1,10 @@
 namespace desk.finder
 
-fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
+priv fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
 
-fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
+priv fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
 
-fn some_facts() -> desk.base.Facts {
+priv fn some_facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.commands = [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, needs: .Selection, menu: true, mac: "cmd-c", linux: "ctrl-shift-c" },
@@ -31,14 +31,14 @@ fn some_facts() -> desk.base.Facts {
             ] }],
         }],
     }]
-    f.waiting = [desk.base.Waiting { place: desk.base.Place.of(pane(2)), computer: "gcp", name: "desk", text: "which file?" }]
+    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: "which file?" }]
     f.recent = [pane(2), pane(1)]
     f
 }
 
-fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
+priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
 
-fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
+priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
 
 test "an empty finder shows what waits, then recent panes, and not the one already open" {
     let f = some_facts()
@@ -157,7 +157,7 @@ test "a Mac shows Cmd, and five hundred panes stay a short list" {
     assert rows(State { query: "pane" }, f, open_all()).len() <= 49
 }
 
-fn chord(text: str, mac: bool) -> desk.base.Chord {
+priv fn chord(text: str, mac: bool) -> desk.base.Chord {
     desk.base.parse_chord(text, mac) ?? desk.base.Chord { key: .Char { ch: 'x' } }
 }
 

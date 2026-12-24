@@ -1,7 +1,7 @@
 /// Where a read may end, what is kept that phux's own decoder drops, and random bytes.
 namespace bphux.input
 
-fn feed_split(bytes: [u8], cut: u64) -> str {
+priv fn feed_split(bytes: [u8], cut: u64) -> str {
     let d = Decoder.new()
     let out: Vec<Event> = []
     d.feed(bytes[0..cut], mut out)
@@ -11,7 +11,7 @@ fn feed_split(bytes: [u8], cut: u64) -> str {
 }
 
 /// The text that typing alone would leave: what plain keys carry, in order.
-fn typed_text(bytes: [u8]) -> str {
+priv fn typed_text(bytes: [u8]) -> str {
     let d = Decoder.new()
     let out: Vec<Event> = []
     d.feed(bytes, mut out)
@@ -90,7 +90,7 @@ test "a paste may be large and arrive in pieces" {
 }
 
 /// Bytes that are mostly the ones sequences are made of.
-fn noise(mut t: std.Tape, max: u64) -> Vec<u8> {
+priv fn noise(mut t: std.Tape, max: u64) -> Vec<u8> {
     let likely = b"\x1b\x1b\x1b[[]OPM<;:~u0123459A\x07\\\r a\xc3\xa9\xf0?"
     let out: Vec<u8> = []
     for _ in 0..t.pick(max) + 1 {

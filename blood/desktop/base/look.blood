@@ -1,7 +1,6 @@
 /// The colours and the text size, worked out once from the theme. Nothing draws with a colour of its own.
 namespace desk.base
 
-@derive(Copy)
 pub struct Look {
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// Points of the text in the panes.
@@ -40,12 +39,12 @@ pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.
 }
 
 /// `part` of the way from one colour to the other, as the eye sees it.
-fn between(a: vt.Rgb, b: vt.Rgb, part: f32) -> ui.Color {
+priv fn between(a: vt.Rgb, b: vt.Rgb, part: f32) -> ui.Color {
     ui.Color.srgb(step_to(a.r, b.r, part), step_to(a.g, b.g, part), step_to(a.b, b.b, part), 1.0)
 }
 
-fn step_to(a: u8, b: u8, part: f32) -> u8 { (a.to_f32() + (b.to_f32() - a.to_f32()) * part).round().to_u8() }
+priv fn step_to(a: u8, b: u8, part: f32) -> u8 { (a.to_f32() + (b.to_f32() - a.to_f32()) * part).round().to_u8() }
 
-fn from_bits(rgb: u32) -> ui.Color {
+priv fn from_bits(rgb: u32) -> ui.Color {
     ui.Color.srgb(((rgb >> 16) & 255).to_u8(), ((rgb >> 8) & 255).to_u8(), (rgb & 255).to_u8(), 1.0)
 }

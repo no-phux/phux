@@ -1,7 +1,7 @@
 /// The parts of a config phux refuses outright, layers over layers, and the copy of the shipped keys.
 namespace bphux.input
 
-fn runs(mut map: Keymap, keys: str) -> str {
+priv fn runs(mut map: Keymap, keys: str) -> str {
     let last = "none"
     for c in (parse_chords(keys) ?? []) { last = show_pressed(map.press(c)) }
     last
