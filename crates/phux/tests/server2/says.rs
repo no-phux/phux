@@ -313,6 +313,12 @@ fn a_refused_copy_is_said_once() -> Tested {
 
 const QUESTION: &str = "wants to set the clipboard";
 
+/// Allow it, once that is possible.
+fn allows(desk: &mut Desk) {
+    std::thread::sleep(Duration::from_millis(600));
+    desk.types(b"y");
+}
+
 fn asks_no_more(desk: &Desk) {
     desk.until("no question", |screen| {
         !screen.iter().any(|line| line.contains(QUESTION))
@@ -344,7 +350,7 @@ fn a_copy_that_is_asked_about_is_the_persons_choice() -> Tested {
     asks_no_more(&desk);
     desk.types(b"\r");
     desk.shows(QUESTION);
-    desk.types(b"y");
+    allows(&mut desk);
     asks_no_more(&desk);
     until("the copy", || desk.was_written(TWO).then_some(()));
     assert!(!desk.was_written(ONE));
@@ -356,7 +362,7 @@ fn a_copy_that_is_asked_about_is_the_persons_choice() -> Tested {
 /// The question never takes the place of what the person does. Of what comes
 /// meanwhile only the newest copy is asked about.
 #[test]
-fn a_copy_is_asked_about_after_what_the_person_does() -> Tested {
+fn of_the_copies_meanwhile_the_newest_is_asked_about() -> Tested {
     let server = configured("[defaults]\nclipboard-write = \"ask\"\n")?;
     let (mut client, block, mut desk) =
         desk_with(&server, copies_each(&[("one", "b25l"), ("two", "dHdv")]));
@@ -371,10 +377,34 @@ fn a_copy_is_asked_about_after_what_the_person_does() -> Tested {
     assert!(!desk.screen().concat().contains(QUESTION));
     desk.types(b"\x1b");
     desk.shows(QUESTION);
-    desk.types(b"y");
+    allows(&mut desk);
     asks_no_more(&desk);
     until("the copy", || desk.was_written(TWO).then_some(()));
     assert!(!desk.was_written(ONE));
     desk.detaches();
+    Ok(())
+}
+
+/// Nor does it come in copy mode, or between the prefix and its key.
+#[test]
+fn a_copy_is_asked_about_after_copy_mode_and_the_prefix() -> Tested {
+    for begins in [b"\x01[".as_slice(), b"\x01"] {
+        let server = configured("[defaults]\nclipboard-write = \"ask\"\n")?;
+        let (mut client, block, mut desk) = desk_with(&server, copies_each(&[("one", "b25l")]));
+        desk.types(begins);
+        // The keys are read before the copy is made: it takes someone else.
+        std::thread::sleep(Duration::from_millis(200));
+        let typing = client.open_view(block, Some((80, 24)));
+        client.type_in(typing, "\n");
+        client.shows(typing, "copied-one");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!desk.screen().concat().contains(QUESTION));
+        desk.types(b"\x1b");
+        desk.shows(QUESTION);
+        allows(&mut desk);
+        asks_no_more(&desk);
+        until("the copy", || desk.was_written(ONE).then_some(()));
+        desk.detaches();
+    }
     Ok(())
 }
