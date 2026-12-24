@@ -44,7 +44,7 @@ test "small client frames match the Rust codec" {
     send_focus(mut out, local(3), true)
     assert hex(out) == "0000000d14010405000000000302040100"
     out.clear()
-    resize_pane(mut out, local(42), 80, 24)
+    resize_pane(mut out, local(42), 80, 24, .None)
     assert hex(out) == "0000001323010405000000002a02040200500304020018"
 }
 
@@ -112,4 +112,24 @@ test "attaching gives the server no size to hold every pane to" {
     attach_to(mut out, .Last, 1, 0)
     // Field 2, six bytes: columns, rows, no pixels.
     assert hex(out).contains("020406000000000000")
+}
+
+test "a resize names the pixels of a cell only when they are known" {
+    let out = std.bytes.Bytes.new()
+    resize_pane(mut out, local(42), 80, 24, .Some((9, 18)))
+    assert hex(out) == "0000001d23010405000000002a0204020050030402001804040200090504020012"
+}
+
+test "a mouse position counts in the cells the server was told" {
+    let here = std.bytes.Bytes.new()
+    let m = bphux.state.Mouse { kind: .Down, button: 1, col: 3, row: 2 }
+    send_mouse(mut here, local(1), m, .Some((10, 20)))
+    let there = std.bytes.Bytes.new()
+    mouse_at(mut there, local(1), m, 35.0, 50.0)
+    assert hex(here) == hex(there)
+    here.clear()
+    there.clear()
+    send_mouse(mut here, local(1), m, .None)
+    mouse_at(mut there, local(1), m, 28.0, 40.0)
+    assert hex(here) == hex(there)
 }

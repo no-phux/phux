@@ -140,6 +140,7 @@ pub(crate) fn snapshot_bytes(bytes: &[u8]) -> SnapshotBytes {
         rows: 24,
         bytes: bytes.to_vec(),
         scrollback: Vec::new(),
+        leaves_out: false,
     }
 }
 

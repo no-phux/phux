@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::v2::terminal::{HISTORY_STEP, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::AgentEvent;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
@@ -23,10 +23,15 @@ use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::last::Last;
+use super::says::Says;
 use super::start::cells;
 use super::typing;
 use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
 use crate::server2::before;
+
+/// A picture has a multiple of this many lines of history, so that few are
+/// tried until one fits.
+const HISTORY_STEP: u32 = 1000;
 
 /// Most lines of history in any picture.
 const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
@@ -62,6 +67,7 @@ impl Run {
         engine: EngineBundle,
         port: BlockPort,
         last: Last,
+        notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
@@ -84,6 +90,7 @@ impl Run {
             events: engine.events,
             status: Status::default(),
             last,
+            says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
             runs,
@@ -186,6 +193,7 @@ async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut>
             cell: None,
         }),
         after,
+        leaves_out: drawn.leaves_out,
         body: body.into(),
     })
 }
@@ -198,10 +206,36 @@ struct Follow {
     /// What was last said of it.
     status: Status,
     last: Last,
+    says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
     runs: Runs,
+}
+
+/// What an engine said after `last` and up to `after`, which is what a picture
+/// stands for and nobody was sent yet. A copy is heard only in what a program
+/// says, never in a picture. The engine said all of it before it drew. After a
+/// gap there is nothing to go on from.
+fn missed(
+    output: &mut broadcast::Receiver<ResourceOutput>,
+    mut last: u64,
+    after: u64,
+) -> Vec<bytes::Bytes> {
+    let mut missed = Vec::new();
+    while last < after {
+        match output.try_recv() {
+            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
+            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
+                missed.push(bytes);
+                last = seq;
+            }
+            // The picture is newer than whatever asked for one meanwhile.
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    missed
 }
 
 impl Follow {
@@ -237,6 +271,7 @@ impl Follow {
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
                 () = owed => self.keep(),
+                due = self.says.due() => self.says.tell(due, &self.run.port),
             }
         };
         self.end(outcome).await;
@@ -260,7 +295,10 @@ impl Follow {
         let Some(cut) = self.run.picture().await else {
             return;
         };
-        if let Some(screen) = self.screen.take() {
+        if let Some(mut screen) = self.screen.take() {
+            for bytes in missed(&mut self.output, screen.seq(), cut.after) {
+                screen.write(bytes);
+            }
             let screen = screen.after(cut.after);
             screen.cut(why, cut);
             self.screen = Some(screen);
@@ -281,6 +319,7 @@ impl Follow {
                 }
                 self.status.directory = fits.then(|| cwd.into());
             }
+            AgentEvent::Bell => return self.says.ring(),
             _ => return,
         }
         self.run.port.status(self.status.clone());
@@ -296,6 +335,10 @@ impl Follow {
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
+        while let Some(said) = self.events.try_recv() {
+            self.event(said.event);
+        }
+        self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
         *lock(&self.run.last) = self.run.picture().await;
@@ -397,3 +440,6 @@ impl BlockIo for Run {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

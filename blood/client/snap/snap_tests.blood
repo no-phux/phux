@@ -111,24 +111,32 @@ fn seal(mut b: Vec<u8>) {
     }
 }
 
-test "a lie with the right checksum does no harm" {
+/// Puts `v` in place of every byte in turn.
+fn lie(v: u8) {
     for m in all_made() {
         for at in 10..m.snapshot.len() {
-            for v in [0u8, 1, 127, 255] {
-                let b = m.snapshot.clone()
-                b[at] = v
-                seal(mut b)
-                let .Ok(got) = (try decode(b, fresh(5, 24))) else { continue }
-                // It may look odd, but it can be drawn and written to.
-                let t = move got.term
-                assert t.rows() == 5 && t.cols() == 24
-                assert unlike(t, t) == ""
-                for more in LATER { t.feed_str(more) }
-                assert unlike(t, t) == ""
-            }
+            let b = m.snapshot.clone()
+            b[at] = v
+            seal(mut b)
+            let .Ok(got) = (try decode(b, fresh(5, 24))) else { continue }
+            // It may look odd, but it can be drawn and written to.
+            let t = move got.term
+            assert t.rows() == 5 && t.cols() == 24
+            assert unlike(t, t) == ""
+            for more in LATER { t.feed_str(more) }
+            assert unlike(t, t) == ""
         }
     }
 }
+
+// One test each, as all together take too long for one.
+test "a zero with the right checksum does no harm" { lie(0) }
+
+test "a one with the right checksum does no harm" { lie(1) }
+
+test "a 127 with the right checksum does no harm" { lie(127) }
+
+test "a 255 with the right checksum does no harm" { lie(255) }
 
 test "a page that claims more rows or columns than it has bytes for is refused" {
     let r = scrolled()
@@ -141,7 +149,7 @@ test "a page that claims more rows or columns than it has bytes for is refused" 
         let whole = b"0123456789".to_vec()
         for x in b { whole.push(x) }
         seal(mut whole)
-        assert (try r.past.add(mut r.term, whole[10..whole.len()])) == .Err(.Corrupt)
+        assert (try r.past.add(mut r.term, mut r.pictures, whole[10..whole.len()])) == .Err(.Corrupt)
     }
 }
 
@@ -175,7 +183,7 @@ fn scrolled() -> Restored {
     let made = made_by_libghostty()
     let at: u64 = 0
     while !made[at].name.ends_with("scrolled") { at += 1 }
-    decode(made[at].snapshot, fresh(5, 24)) ?? { Restored { term: fresh(5, 24), past: Past { oldest: 0, lowest_id: 0, cols: 0 } } }
+    decode(made[at].snapshot, fresh(5, 24)) ?? { Restored { term: fresh(5, 24), past: Past { oldest: 0, lowest_id: 0, cols: 0 }, pictures: Pictures.new() } }
 }
 
 fn older(t: vt.Terminal) -> str {
@@ -187,15 +195,15 @@ fn older(t: vt.Terminal) -> str {
 test "older rows go in front of those that are there, page after page" {
     let r = scrolled()
     let had = r.term.scrollback_len()
-    assert (try r.past.add(mut r.term, page(24, 30, 10))) == .Ok(10)
-    assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(10)
+    assert (try r.past.add(mut r.term, mut r.pictures, page(24, 30, 10))) == .Ok(10)
+    assert (try r.past.add(mut r.term, mut r.pictures, page(24, 20, 10))) == .Ok(10)
     assert r.term.scrollback_len() == had + 20
     let all = older(r.term)
     assert all.starts_with("20\n21\n") && all.contains("\n39\n1\n2\n")
     // Output in between moves nothing apart.
     r.past.hear(b"more\r\n")
     r.term.feed_str("more\r\n")
-    assert (try r.past.add(mut r.term, page(24, 10, 10))) == .Ok(10)
+    assert (try r.past.add(mut r.term, mut r.pictures, page(24, 10, 10))) == .Ok(10)
     assert older(r.term).starts_with("10\n")
 }
 
@@ -205,13 +213,13 @@ test "older rows stay away once history was cleared or the width changed" {
         r.past.hear(std.bytes.of_str(clear)[0..1])
         r.past.hear(std.bytes.of_str(clear)[1..clear.len()])
         r.term.feed_str(clear)
-        assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(0)
+        assert (try r.past.add(mut r.term, mut r.pictures, page(24, 20, 10))) == .Ok(0)
     }
     let r = scrolled()
     r.term.resize(5, 30)
-    assert (try r.past.add(mut r.term, page(24, 20, 10))) == .Ok(0)
+    assert (try r.past.add(mut r.term, mut r.pictures, page(24, 20, 10))) == .Ok(0)
     let r = scrolled()
-    assert (try r.past.add(mut r.term, page(30, 20, 10))) is .Err(_)
+    assert (try r.past.add(mut r.term, mut r.pictures, page(30, 20, 10))) is .Err(_)
 }
 
 fn digit_of(b: u8) -> u8 { if b >= 97 { b - 87 } else { b - 48 } }

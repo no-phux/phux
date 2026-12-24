@@ -33,7 +33,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 
 ## phux's own end-to-end tests
 
-22 of 22 pass with the Blood client in the Rust UI's place, unchanged.
+29 of 29 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -48,6 +48,12 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers` | pass |
 | `cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it` | pass |
 | `ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back` | pass |
+| `far_host_e2e::a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind` | pass |
+| `far_host_e2e::keys_lost_with_the_link_are_reported_and_not_sent_again` | pass |
+| `far_host_e2e::a_revoked_token_ends_the_reconnect_at_once` | pass |
+| `far_host_e2e::another_certificate_ends_the_reconnect_at_once` | pass |
+| `far_host_e2e::a_wrong_token_or_certificate_never_attaches` | pass |
+| `far_host_e2e::an_attach_works_after_one_that_was_killed` | pass |
 | `fleet_sidebar_e2e::deferred_peer_sweep_still_describes_the_spaces_roster` | pass |
 | `ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome` | pass |
 | `notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing` | pass |
@@ -55,6 +61,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `popup_e2e::a_popup_that_ends_at_once_shows_its_failure_and_lets_go_of_the_keys` | pass |
 | `plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection` | pass |
 | `plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui` | pass |
+| `quic_restore_e2e::quic_attach_survives_a_layout_naming_a_dead_pane` | pass |
 | `resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar` | pass |
 | `spatial_e2e::spatial_cli_persists_topology_and_preserves_attached_focus` | pass |
 | `spatial_e2e::last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell` | pass |
@@ -65,7 +72,6 @@ Not applicable:
 - `automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp`: expects the Rust client's own name; this client says bphux.
 - `lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new`: `phux` refuses before it starts a client.
 - `terminal_e2e::ending_signals_e2e::a_later_signal_leaves_in_order`: expects the questions the Rust client asks the terminal before it leaves.
-- `terminal_e2e::quic_restore_e2e`: attaches over QUIC; the Blood client only speaks to a local socket.
 - `terminal_e2e::ending_signals_e2e`: waits for the questions the Rust client asks the terminal on its way out; `blood-exits` sends this one the same signals.
 - `terminal_e2e::native_e2e`: `phux native`, a client of its own with no chrome.
 - `terminal_e2e::decision`: approval decisions, behind a feature of their own; not an attach.

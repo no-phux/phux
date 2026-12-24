@@ -1,14 +1,15 @@
 /// A block that does not run: what a person reads on it, and what Enter does there.
 namespace bphux.two
 
-pub struct Stopped { pub text: str, pub then: Option<Request> = .None }
+/// `starts`: `then` starts it, and does not end it.
+pub struct Stopped { pub text: str, pub then: Option<Request> = .None, pub starts: bool = false }
 
 /// `.None` for one that runs, or that nothing is known of.
 pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
     let r = v.row(block)?
     let b: view Block = r.block
     let .Some(run) = b.run else {
-        return .Some(Stopped { text: "This was not started yet. Press Enter to start it.", then: .Some(run_again(block, b.revision)) })
+        return .Some(Stopped { text: "This was not started yet. Press Enter to start it.", then: .Some(run_again(block, b.revision)), starts: true })
     }
     if run.state == "starting" || run.state == "running" || run.state == "stopping" { return .None }
     if run.state == "lost" {
@@ -19,7 +20,7 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
     if !b.can_run_again { return .Some(Stopped { text: what }) }
-    .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)) })
+    .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
 }
 
 /// Starts a block again as it was. `seen` is its revision as the person saw it.

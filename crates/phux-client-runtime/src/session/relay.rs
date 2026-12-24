@@ -1,0 +1,113 @@
+//! Carrying another client's connection: whole frames pass both ways
+//! between a Unix socket and this session's link, unread. The client at the
+//! socket negotiates for itself, so it needs neither this link's transport
+//! nor its credentials.
+
+use std::time::Duration;
+
+use bytes::Bytes;
+use tokio::net::UnixStream;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use super::{Session, SessionError};
+use crate::connection::io::{Io, LinkError};
+
+/// Batches read from the server and not yet taken by the client. Beyond
+/// them the server is not read, which is how it learns to wait.
+const WAITING_BATCHES: usize = 4;
+/// How long an ended side may take over what was already sent to it.
+const LAST_WORDS: Duration = Duration::from_secs(1);
+
+/// How a relayed connection ended.
+#[derive(Debug)]
+pub struct Relayed {
+    /// The server sent at least one frame.
+    pub answered: bool,
+    /// Why the link ended; `None` when the client closed its side.
+    pub failure: Option<SessionError>,
+}
+
+impl Session {
+    /// Carry `client`, which has yet to say `HELLO`, until either side ends.
+    /// Every frame the server sent before the link ended reaches the client
+    /// first, and every one of the client's reaches the server.
+    ///
+    /// Only for a session from [`Session::dial`]: after
+    /// [`Session::negotiate`] the client's own `HELLO` would be a second one.
+    pub async fn relay(mut self, client: UnixStream) -> Relayed {
+        let mut near = Io::from_unix_stream(client);
+        let Some((mut from_client, mut to_client)) = near.stream_halves() else {
+            return Relayed {
+                answered: false,
+                failure: None,
+            };
+        };
+        let (queue, mut queued) = mpsc::channel::<Vec<Bytes>>(WAITING_BATCHES);
+        // Apart from the reading below, so a client that writes a lot before
+        // it reads cannot wait for itself.
+        let mut deliver = std::pin::pin!(async move {
+            while let Some(frames) = queued.recv().await {
+                if to_client.write_batch(&frames).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let mut answered = false;
+        let link = &mut self.link;
+        let seen = &mut answered;
+        let carry = async move {
+            // A server that takes nothing more may still have said why. Only
+            // reading tells, so its refusal is not lost to a failed write.
+            let mut unsent: Option<(LinkError, Instant)> = None;
+            loop {
+                let until = unsent.as_ref().map(|(_, until)| *until);
+                tokio::select! {
+                    asked = from_client.read_frames(), if unsent.is_none() => match asked {
+                        Ok(Some(frames)) => match link.write_frames(&frames).await {
+                            Ok(()) => {}
+                            Err(error @ LinkError::Write(_)) => {
+                                unsent = Some((error, Instant::now() + LAST_WORDS));
+                            }
+                            Err(error) => return Err(error.into()),
+                        },
+                        Ok(None) | Err(_) => return Ok(()),
+                    },
+                    () = tokio::time::sleep_until(until.unwrap_or_else(Instant::now)),
+                        if until.is_some() =>
+                    {
+                        return Err(unsent.map_or(SessionError::Disconnected, |(error, _)| {
+                            error.into()
+                        }));
+                    }
+                    // The slot first: a batch that was read must have a place.
+                    said = async { (queue.reserve().await, link.read_frames().await) } => {
+                        let (Ok(slot), said) = said else { return Ok(()) };
+                        let mut frames = said?.ok_or(SessionError::Disconnected)?;
+                        // Empty ones are a WebSocket's proof of life.
+                        frames.retain(|frame| !frame.is_empty());
+                        if !frames.is_empty() {
+                            *seen = true;
+                            slot.send(frames);
+                        }
+                    }
+                }
+            }
+        };
+        let ended: Result<(), SessionError> = tokio::select! {
+            ended = carry => {
+                let _ = tokio::time::timeout(LAST_WORDS, deliver).await;
+                ended
+            }
+            () = &mut deliver => Ok(()),
+        };
+        if let Err(SessionError::Framing(violation)) = &ended {
+            self.answer_framing_violation(*violation).await;
+        }
+        let _ = tokio::time::timeout(LAST_WORDS, self.shutdown()).await;
+        Relayed {
+            answered,
+            failure: ended.err(),
+        }
+    }
+}

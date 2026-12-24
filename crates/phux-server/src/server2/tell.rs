@@ -1,12 +1,13 @@
 //! What happened, told to every client in the order it did.
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, CreatorName, Effect, Event, RunState};
+use phux_core::block::{BlockKey, CreatorName, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 
 use super::host::Server;
 use super::rest::Heard;
+use super::terminal::{BELL, Terminals};
 use super::{before, same};
 use crate::creators::{Committed, News};
 use crate::edge2::{self, Commit};
@@ -25,8 +26,9 @@ impl Server {
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
                 }
-                // Nobody can subscribe to a creator's own events yet.
-                Heard::News(News::Event { .. }) => {}
+                Heard::News(News::Event { at, name, body }) => {
+                    self.reported(at.block, name.as_str(), &body, now);
+                }
             }
         }
     }
@@ -89,6 +91,25 @@ impl Server {
         let status = self.registry.status(block);
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);
+        self.announce(&news);
+    }
+
+    /// A creator says something of its own. Whoever listens to the session is
+    /// the owner and may observe it; a listener who may not has to be left out
+    /// here once there are any.
+    ///
+    /// That a terminal rang is something every list shows, so it is not told
+    /// as an event of its own.
+    fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
+        let of = self.known.block(block);
+        let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
+        let news = if is_terminal && name == BELL {
+            let what = wire::UnseenWhat::Bell;
+            self.live.happened(&self.known, block, what, now)
+        } else {
+            let body = wire::Opaque::new(&body.format, body.bytes.clone());
+            self.live.custom(&self.known, block, name, body)
+        };
         self.announce(&news);
     }
 

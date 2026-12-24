@@ -1,0 +1,44 @@
+/// Going to a tab that was just asked for. A person presses its number before the server answered,
+/// and that key is not to be lost.
+namespace bphux.state
+
+/// Tabs are on their way, for `most` in all. `index`: the one that was chosen and is not here yet.
+struct Coming { until_ns: u64, most: u64, index: Option<u64> = .None }
+
+/// So many tabs were asked for. From now on one of them may be chosen.
+fn Core.expect_tabs(mut c: Core, n: u64) { c.coming = .Some(Coming { until_ns: c.now_ns + AHEAD_NS, most: c.client.tabs.len() + n }) }
+
+/// Goes to a tab once it is here, if one is on its way. What is typed until then is for it.
+fn Core.choose_later(mut c: Core, index: u64) {
+    let .Some(w) = std.mem.take(mut c.coming) else { return }
+    if c.now_ns >= w.until_ns { return }
+    if index >= w.most { c.coming = .Some(move w); return }
+    if c.ahead is .None { c.ahead = .Some(Ahead { until_ns: w.until_ns }) }
+    w.index = .Some(index)
+    c.coming = .Some(move w)
+}
+
+/// Whether a tab was chosen that is not here yet.
+fn Core.waits_for_tab(c: Core) -> bool { if c.coming is .Some(w) { w.index is .Some(_) } else { false } }
+
+/// Another tab was chosen since.
+fn Core.choose_no_more(mut c: Core) {
+    if !c.waits_for_tab() { return }
+    c.coming = .None
+    c.land_two()
+}
+
+/// After the session changed: goes to the tab that was chosen, with what was typed for it. A pane
+/// that was asked for before it gets the keyboard first.
+fn Core.choose_due(mut c: Core) {
+    if !c.waits_for_tab() || c.is_opening() { return }
+    let .Some(w) = std.mem.take(mut c.coming) else { return }
+    if c.now_ns >= w.until_ns { return }
+    let index = w.index ?? { return }
+    if index >= c.client.tabs.len() { c.coming = .Some(move w); return }
+    let typed = std.mem.take(mut c.ahead)
+    c.select_two(index)
+    if typed is .Some(t) { for a in t.typed { let _ = c.act_two(a) } }
+}
+
+fn Core.is_opening(c: Core) -> bool { if c.two is .Some(l) { l.opening is .Some(_) } else { false } }

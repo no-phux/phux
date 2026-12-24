@@ -43,7 +43,7 @@ pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
 
 struct Waiting { request: u32, why: Why }
 
-struct Sized { pane: PaneId, cols: u64, rows: u64 }
+struct Sized { pane: PaneId, cols: u64, rows: u64, cell: Option<(u64, u64)> }
 
 pub struct Core {
     pub client: Client,
@@ -102,6 +102,8 @@ pub struct Core {
     pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
     pub running: Vec<PluginRun> = [],
+    /// This connection came to nothing and another one may.
+    pub retry: bool = false,
     pub talking: Talking = Talking {},
     talks: u64 = 0,
     /// Where this machine keeps phux's state.
@@ -142,6 +144,8 @@ pub struct Core {
     /// What to do with that one once it is there: name its tab, zoom it.
     dress: Option<(str, bool)> = .None,
     sized: Vec<Sized> = [],
+    /// The pixels of a cell, if the person's terminal tells.
+    pub cell: Option<(u64, u64)> = .None,
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
     /// The unseen marks as the server has them, and the panes whose marks are followed.
@@ -156,9 +160,13 @@ pub struct Core {
     machine: str = "",
     /// The 2.0 server this is attached to. `.None` for one of 1.x.
     pub two: Option<bphux.two.Link> = .None,
+    /// Questions of a 2.0 session that the person put away here, and the answer being typed.
+    put_away: Vec<bphux.two.Asked> = [],
+    typing: Option<Typing> = .None,
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     ahead: Option<Ahead> = .None,
+    coming: Option<Coming> = .None,
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,
 }
@@ -347,11 +355,17 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     if c.two is .Some(_) { c.fit_two(spots); return }
     for s in spots {
         let i = c.sized.find_index { x => x.pane == s.pane }
-        if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h { continue } }
-        bphux.resize_pane(mut c.out, s.pane, s.rect.w.to_u16(), s.rect.h.to_u16())
-        let now = Sized { pane: s.pane.clone(), cols: s.rect.w, rows: s.rect.h }
+        if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h && c.sized[n].cell == c.cell { continue } }
+        bphux.resize_pane(mut c.out, s.pane, s.rect.w.to_u16(), s.rect.h.to_u16(), c.cell)
+        if c.cell is .Some(cell) { for p in mut c.client.panes { if p.id == s.pane { p.replica.set_cell(cell) } } }
+        let now = Sized { pane: s.pane.clone(), cols: s.rect.w, rows: s.rect.h, cell: c.cell }
         match i { .Some(n) => { c.sized[n] = now }, .None => c.sized.push(now) }
     }
+}
+
+/// The pixels of one cell of a window of so many pixels, as the server counts them. None without any.
+pub fn cell_of_window(cols: u64, rows: u64, wide: u64, tall: u64) -> Option<(u64, u64)> {
+    if cols == 0 || rows == 0 || wide < cols || tall < rows { .None } else { .Some((wide / cols, tall / rows)) }
 }
 
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
@@ -380,6 +394,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_missed()
     c.settle_history()
     c.pack_history()
+    c.trim_pictures(MOST_PICTURES)
     c.fit_popup()
     c.settle_talk()
     c.report_in_view()

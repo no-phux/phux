@@ -66,7 +66,7 @@ fn linked(mut out: std.bytes.Bytes) -> (Link, Host, Key, Key) {
 test "a session is named, listened to and then read" {
     let out = std.bytes.Bytes.new()
     let (l, _, left, right) = linked(mut out)
-    assert kinds(sent(mut out)) == [APPLY, SUBSCRIBE, SESSION_READ]
+    assert kinds(sent(mut out)) == [APPLY, SUBSCRIBE, SESSION_READ, HOST_READ]
     assert l.own.us == .Some(4) && l.drawn() == [left, right]
 }
 
@@ -130,7 +130,7 @@ test "on a new connection the client is where it was" {
     let _ = sent(mut out)
     let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
     // Its key is known, so it is not asked for by name.
-    assert kinds(sent(mut out)) == [SUBSCRIBE, SESSION_READ]
+    assert kinds(sent(mut out)) == [SUBSCRIBE, SESSION_READ, HOST_READ]
     // Nothing is opened before the records are current.
     l.fit(mut out, left, 40, 23)
     assert sent(mut out).is_empty()

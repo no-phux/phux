@@ -140,8 +140,15 @@ impl Terminals {
             },
         });
         let engine = engine.map_err(|why| not_started(&why))?;
-        let run = Run::begin(key, engine, port, Last::of(saved), self.runs.clone())
-            .map_err(|why| failed("engine", why))?;
+        let run = Run::begin(
+            key,
+            engine,
+            port,
+            Last::of(saved),
+            self.notes,
+            self.runs.clone(),
+        )
+        .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
     }

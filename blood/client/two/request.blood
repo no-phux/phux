@@ -17,19 +17,22 @@ fn Shell.options(s: Shell) -> Vec<u8> {
     w.view_of().to_vec()
 }
 
-fn put_new_block(mut w: std.json.Writer, options: [u8]) {
+/// What a new terminal runs, its name, and whether it stays once that ended.
+struct Made { flavor: str = SHELL, name: str = "", keep: bool = false }
+
+fn put_new_block(mut w: std.json.Writer, options: [u8]) { put_new(mut w, Made {}, options) }
+
+fn put_new(mut w: std.json.Writer, m: Made, options: [u8]) {
     w.begin_object()
     w.key("made_by")
     w.begin_object()
     w.field_str("creator", TERMINAL)
-    w.field_str("flavor", SHELL)
+    w.field_str("flavor", m.flavor)
     w.end_object()
-    w.key("options_digest")
-    w.begin_array()
+    if !m.name.is_empty() { w.field_str("name", m.name) }
     let sum = std.crypto.sha256(options)
-    for b in sum { w.u64(b.to_u64()) }
-    w.end_array()
-    w.field_str("on_end", "remove")
+    w.field_str("options_digest", base32(sum))
+    w.field_str("on_end", if m.keep { "keep" } else { "remove" })
     w.field_str("reach", "granted")
     w.field_bool("borrow", false)
     w.field_str("start", "yes")

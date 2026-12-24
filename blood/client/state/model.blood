@@ -114,7 +114,8 @@ pub struct Pane {
 }
 
 /// A question and the answers it suggests, which may be none.
-pub struct Question { pub id: str, pub text: str, pub answers: Vec<str> = [] }
+/// `choices` are rows for a question that is not answered by typing.
+pub struct Question { pub id: str, pub text: str, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
 
 /// A session this client could switch to.
 pub struct SessionRow {
@@ -218,6 +219,11 @@ pub struct Client {
     pub agents_on: str = "",
     /// The server's own machine as it names itself, without its domain. Empty until it has said so.
     pub here: str = "",
+    /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
+    /// the panes' directories and programs here too.
+    pub away: str = "",
+    /// How it is reached, in the words of a plugin's context.
+    pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
     pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,
@@ -377,6 +383,11 @@ pub enum Action {
     ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
+    /// Answers a question of a 2.0 session, with `reply` as its JSON.
+    Reply { to: bphux.two.Asked, reply: str },
+    /// Asks the person for that answer in words, and gives it.
+    TypeReply { to: bphux.two.Asked, custom: bool, title: str },
+    TypedReply { text: str },
     /// Asks what directories are in `path`, empty for home, while `Wait` is up.
     ListFolder { path: str, host: str },
     /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.

@@ -27,10 +27,14 @@ use multistream::Multistream;
 mod error;
 mod framed;
 mod multistream;
+#[cfg(unix)]
+mod relay;
 mod reply;
 mod requests;
 
 pub use error::SessionError;
+#[cfg(unix)]
+pub use relay::Relayed;
 pub use reply::{Answer, Refusal, Reply, unexpected_reply};
 pub use requests::METADATA_WINDOW;
 

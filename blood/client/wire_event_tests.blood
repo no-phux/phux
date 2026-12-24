@@ -17,3 +17,19 @@ test "a note goes under what a terminal shows, word by word" {
     r.add_note("it ended a while ago")
     assert r.text() == "two\nthree\nit ended a\nwhile ago\n"
 }
+
+/// Those under `terminal.event/1` in crates/phux-wire-fixtures/tests/v2/frames.txt.
+test "events have the bytes of the fixtures" {
+    let key = bphux.state.Key { press: .Down, code: 20, mods: 0, text: "a", unshifted: .Some(97) }
+    assert Typed.Key { key }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
+    let ctrl_c = bphux.state.Key { press: .Down, code: 22, mods: 2, unshifted: .Some(99) }
+    assert Typed.Key { key: ctrl_c }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x16\x00\x02\x00\x00\x00\x00\x01\x00\x00\x00\x63"
+    let bare = bphux.state.Key { press: .Down, code: 78, mods: 0 }
+    assert Typed.Key { key: bare }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x4e\x00\x00\x00\x00\x00\x00\x00"
+    let press = bphux.state.Mouse { kind: .Down, button: 1, mods: 0, col: 0, row: 0 }
+    assert mouse_event(press, 2.5, 20.0) == b"\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x40\x04\x00\x00\x00\x00\x00\x00\x40\x34\x00\x00\x00\x00\x00\x00"
+    let moved = bphux.state.Mouse { kind: .Move, button: 0, mods: 0, col: 0, row: 0 }
+    assert mouse_event(moved, 0.0, 0.0) == b"\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    assert Typed.Focus { gained: false }.bytes() == b"\x02\x01"
+    assert Typed.Paste { text: b"two\nlines".to_vec(), trusted: false }.bytes() == b"\x03\x01\x00\x00\x00\x09two\nlines"
+}

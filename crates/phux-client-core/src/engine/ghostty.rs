@@ -49,8 +49,10 @@ mod document;
 mod native;
 mod projection;
 mod replica;
+pub use document::scan_history_for_needle;
 pub use phux_vt::snapshot;
 
+pub use native::clipboard_text;
 use native::{
     PendingEffects, finish_native, install_effect_hooks, push_history, push_native, start_native,
 };

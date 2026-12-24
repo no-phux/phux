@@ -1,0 +1,108 @@
+namespace bphux.state
+
+const HID: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
+const T2: bphux.two.Key = bphux.two.Key { hi: 1, lo: 6 }
+
+fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}" }
+
+/// The session while the third pane is hidden, and once it is in a tab of its own.
+fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } {
+    let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${leaf_json(B)}}}"
+    let first = tab_json(T, layout)
+    let keys = if hidden { "\"${T.text()}\"" } else { "\"${T.text()}\",\"${T2.text()}\"" }
+    let tabs = if hidden { first } else { "${first},${tab_json(T2, leaf_json(HID))}" }
+    let row = block_json(HID, 3)
+    if hidden { row = row.replace("\"home\":", "\"detached\":{\"why\":\"hidden\"},\"home\":") }
+    let all = "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":${view},\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[${keys}]},\"tabs\":[${tabs}],\"blocks\":[${block_json(A, 1)},${block_json(B, 2)},${row}],\"closes\":[],\"left\":[]}"
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
+}
+
+fn inputs(mut c: Core) -> u64 {
+    let n: u64 = 0
+    for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { n += 1 } }
+    n
+}
+
+fn hidden_one() -> Core fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    hides(mut c, 5, true)?
+    let _ = gone_out(mut c)
+    c
+}
+
+test "a tab may be chosen before it is here, and what is typed then is for it" {
+    let c = hidden_one()?
+    assert c.client.tabs.len() == 1
+    c.act(.ShowHidden)
+    c.act(.SelectTab { index: 1 })
+    c.act(typed_a())
+    assert c.client.active == 0 && inputs(mut c) == 0
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3)
+    assert c.ahead is .None && c.coming is .None
+}
+
+test "a tab chosen after that one counts" {
+    let c = hidden_one()?
+    c.act(.ShowHidden)
+    c.act(.SelectTab { index: 1 })
+    c.act(.SelectTab { index: 0 })
+    c.act(typed_a())
+    assert inputs(mut c) == 1
+    hides(mut c, 6, false)?
+    assert c.client.active == 0
+}
+
+test "nobody is taken to a tab that came too late or that nobody asked for" {
+    let late = hidden_one()?
+    late.act(.ShowHidden)
+    late.act(.SelectTab { index: 1 })
+    late.now_ns += 6_000_000_000
+    hides(mut late, 6, false)?
+    assert late.client.active == 0
+    late.act(typed_a())
+    late.act(typed_a())
+    assert inputs(mut late) >= 1
+    let c = hidden_one()?
+    // Someone else shows it.
+    c.act(.SelectTab { index: 1 })
+    c.act(typed_a())
+    assert inputs(mut c) == 1
+    hides(mut c, 6, false)?
+    assert c.client.active == 0
+    // Two were never on their way.
+    let far = hidden_one()?
+    far.act(.ShowHidden)
+    far.act(.SelectTab { index: 2 })
+    far.act(typed_a())
+    assert inputs(mut far) == 1
+}
+
+test "what is typed into a tab that is left at once still arrives" {
+    let c = met()?
+    open_first(mut c)?
+    hides(mut c, 6, false)?
+    c.act(.SelectTab { index: 1 })
+    let third = [Spot { pane: PaneId.local(3), rect: Rect { w: 81, h: 23 } }]
+    let _ = gone_out(mut c)
+    c.fit(third)
+    let asks = gone_out(mut c)
+    let ask = asks.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    c.act(typed_a())
+    c.act(.SelectTab { index: 0 })
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
+    let _ = gone_out(mut c)
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(16)
+    form.push_str("terminal.event/1")
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(33, 8)), (7, form.view_of().to_vec())]))?
+    let out = gone_out(mut c)
+    let typed = out.find_index({ f => f.0 == bphux.two.INPUT }) ?? { assert false; return }
+    assert bphux.uint(out[typed].1, 2) == 33
+    // And only then it is let go.
+    let shut = out.find_index({ f => f.0 == bphux.two.VIEW_CLOSE }) ?? { assert false; return }
+    assert shut > typed
+    c.act(typed_a())
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT && bphux.uint(f.1, 2) == 33 })
+}

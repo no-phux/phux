@@ -393,3 +393,30 @@ fn a_search_result_selects_the_hit_and_n_repeats_it() {
     overlay.apply_search_result(CopySearchResult::NotFound);
     assert_eq!(overlay.search_status().as_deref(), Some("?ab: no match"));
 }
+
+/// Hits stay on their text when the pane is drawn anew. One that is not known
+/// any more is not called a miss.
+#[cfg(feature = "line2")]
+#[test]
+fn hits_move_with_their_rows() {
+    let mut overlay = CopyModeOverlay::new(0, 0, 80, 24);
+    typed(&mut overlay, "/ab");
+    overlay.handle_key(&press(PhysicalKey::Enter, ModSet::empty()));
+    overlay.apply_search_result(CopySearchResult::Found {
+        matches: vec![found((2, 0), (2, 1)), found((9, 0), (9, 1))],
+        current: 1,
+        top: 0,
+    });
+    let rows = |overlay: &CopyModeOverlay| -> Vec<u32> {
+        let hits = overlay.search_view().map_or(&[][..], |view| view.matches);
+        hits.iter().map(|hit| hit.start_row).collect()
+    };
+    overlay.rows_moved(Some(100));
+    assert_eq!(rows(&overlay), [102, 109]);
+    overlay.rows_moved(Some(-105));
+    assert_eq!(rows(&overlay), [4]);
+    assert_eq!(overlay.search_status().as_deref(), Some("/ab 1/1"));
+    overlay.rows_moved(None);
+    assert_eq!(rows(&overlay), Vec::<u32>::new());
+    assert_eq!(overlay.search_status().as_deref(), Some("/ab"));
+}

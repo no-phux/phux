@@ -13,3 +13,8 @@ test "HEAD names a branch, another ref or a commit" {
     assert head_name("6eaca20deadbeef00112233445566778899aabb\n") == "6eaca20d"
     assert head_name("not a hash or a ref\n") == "" && head_name("") == ""
 }
+
+test "the terminals that tie pictures to text are known by their names" {
+    assert ties_pictures("WezTerm", "") && ties_pictures("", "240800")
+    assert !ties_pictures("ghostty", "") && !ties_pictures("", "")
+}

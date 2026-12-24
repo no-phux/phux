@@ -21,6 +21,7 @@ import {
   workflow,
   workflowText,
 } from "../policy/workflows.ts";
+import { aggregate, parseResults } from "./aggregate.ts";
 import { classifyEvent } from "./detect.ts";
 import { LANE_RECIPES, LANES, plan, planOutputs } from "./plan.ts";
 import { STRICT_AGGREGATE_STEP } from "../release/pr-ready-proof.ts";
@@ -286,6 +287,18 @@ test("every selected lane, archive build and web half must succeed, not skip", (
     rune: ["rune"],
   };
   const laneIds = needs(job(CI, "ci")).filter((id) => id !== "plan");
+  const execute = (results: unknown) =>
+    Bun.spawnSync(["bash", "-c", script], {
+      cwd: repoPath("."),
+      env: { ...process.env, EVENT_NAME: "pull_request", RESULTS: JSON.stringify(results) },
+      stdout: "ignore",
+      stderr: "ignore",
+    }).exitCode;
+  const verdict = (jobs: unknown): number => {
+    const results = parseResults(JSON.stringify(jobs));
+    if (results === undefined) throw new Error("not a table of jobs");
+    return aggregate({ results, event: "pull_request", draft: false }).ok ? 0 : 1;
+  };
   for (const [flag, requiredJobs] of Object.entries(selected)) {
     const outputs = Object.fromEntries(flags.map((key) => [key, String(key === flag)]));
     const baseline = {
@@ -294,17 +307,15 @@ test("every selected lane, archive build and web half must succeed, not skip", (
       ),
       plan: { result: "success", outputs },
     };
-    const execute = (results: unknown) =>
-      Bun.spawnSync(["bash", "-c", script], {
-        cwd: repoPath("."),
-        env: { ...process.env, EVENT_NAME: "pull_request", RESULTS: JSON.stringify(results) },
-        stdout: "ignore",
-        stderr: "ignore",
-      }).exitCode;
-    expect([flag, execute(baseline)]).toEqual([flag, 0]);
+    // The step takes 0.2 s to start, so it runs once for each verdict and the rest call what it calls.
+    if (flag === "guards") {
+      expect(execute(baseline)).toBe(0);
+      expect(execute({ ...baseline, guards: { result: "failure" } })).toBe(1);
+    }
+    expect([flag, verdict(baseline)]).toEqual([flag, 0]);
     for (const id of requiredJobs) {
       for (const result of ["skipped", "failure", "cancelled", "missing"]) {
-        expect([flag, id, result, execute({ ...baseline, [id]: { result } })]).toEqual([
+        expect([flag, id, result, verdict({ ...baseline, [id]: { result } })]).toEqual([
           flag,
           id,
           result,
@@ -312,9 +323,9 @@ test("every selected lane, archive build and web half must succeed, not skip", (
         ]);
       }
     }
-    expect(execute({ ...baseline, plan: { result: "success", outputs: {} } })).toBe(1);
+    expect(verdict({ ...baseline, plan: { result: "success", outputs: {} } })).toBe(1);
   }
-}, 15_000);
+});
 
 test("pull requests and merge groups write receipts; content publishes after a green push", () => {
   const ciSteps = steps(job(CI, "ci"));

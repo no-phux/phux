@@ -9,7 +9,7 @@ pub fn Typed.bytes(t: Typed) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     match t {
         .Key { key } => { out.push_byte(0); out.push_bytes(key_event(key)) },
-        .Mouse { mouse } => { let (x, y) = middle(mouse); out.push_byte(1); out.push_bytes(mouse_event(mouse, x, y)) },
+        .Mouse { mouse } => { let (x, y) = middle(mouse, .None); out.push_byte(1); out.push_bytes(mouse_event(mouse, x, y)) },
         .Paste { text, trusted } => { out.push_byte(3); out.push_bytes(paste_event(text, trusted)) },
         .Focus { gained } => { out.push_byte(2); out.push_byte(if gained { 0 } else { 1 }) },
     }

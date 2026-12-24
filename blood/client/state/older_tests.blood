@@ -35,7 +35,7 @@ test "one unreadable pane of a linked machine leaves the attach alone" {
 test "the server's state is offered unless replays are wanted" {
     for native in [true, false] {
         let out = std.bytes.Bytes.new()
-        bphux.hello(mut out, "x", false, native)
+        bphux.hello(mut out, "x", false, native, [])
         let caps = bphux.field(out.view_of()[5..], 5) ?? b""
         assert caps[7] == (if native { 10u8 } else { 2 }) && bphux.uint(out.view_of()[5..], 2) == 1
     }
@@ -51,4 +51,15 @@ test "copy mode keeps its line as older ones come, and at the oldest it goes to 
         let k = c.client.copy.clone() ?? { assert false; return }
         assert k.cursor == Pos { row: after, col: 2 } && (k.anchor == .Some(Pos { row: 11, col: 0 })) == marked
     }
+}
+
+test "a server that cannot send a pane's state is asked for replays, once" {
+    let c = Core.new(80, 24, [])
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 3, std.bytes.of_str("ATTACH 1 failed before publication: native checkpoint capture failed"))
+    c.apply(bphux.ERROR, body)?
+    assert c.plain && c.retry && !(c.client.connection is .Ended { .. })
+    c.retry = false
+    c.apply(bphux.ERROR, body)?
+    assert c.client.connection is .Ended { .. }
 }

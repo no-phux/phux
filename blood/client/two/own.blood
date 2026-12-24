@@ -24,6 +24,8 @@ pub struct Own {
     /// The popup on top, when that is not the newest, and the one that had the keyboard last.
     raised: Option<Key> = .None,
     popup: Option<Key> = .None,
+    /// Popups that are to end, by the request that said so.
+    shut: Vec<(u32, Key)> = [],
     /// A block in no tab, shown by itself.
     alone: Option<Key> = .None,
     tab: Option<Key> = .None,
@@ -96,6 +98,7 @@ fn Own.set_tab(mut o: Own, t: InTab) {
 
 /// Follows the session after it changed.
 pub fn Own.settle(mut o: Own, v: View) {
+    o.shut.retain { s => v.row(s.1) is .Some(_) }
     o.follow_popup(v)
     o.follow(v)
     match o.now(v) {
@@ -251,26 +254,11 @@ fn Own.go(mut o: Own, v: View, block: Key) -> bool {
 }
 
 /// This client's popups, the topmost last.
-fn Own.popups(o: Own, v: View) -> Vec<Key> {
-    let .Some(us) = o.us else { return [] }
-    let all = v.popups_of(us)
-    if o.raised is .Some(r) { if all.contains(r) { all.retain { p => p != r }; all.push(r) } }
-    all
-}
-
-fn Own.is_our_popup(o: Own, v: View, block: Key) -> bool { o.us is .Some(_) && v.popup_of(block) == o.us }
-
 /// The block with the keyboard under any popup.
 fn Own.under(o: Own, v: View) -> Option<Key> {
     if o.is_alone(v) is .Some(b) { return .Some(b) }
     let now = o.now(v)?
     .Some(o.drawn(v, now.focus))
-}
-
-/// Goes along with the popup that had the keyboard, when it was given a spot.
-fn Own.follow_popup(mut o: Own, v: View) {
-    let .Some(had) = std.mem.take(mut o.popup) else { return }
-    if v.tab_with(had) is .Some(_) { let _ = o.go(v, had) }
 }
 
 /// Goes along with the block that had the keyboard, into a spot of its own or another's, but not off

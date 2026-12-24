@@ -144,6 +144,7 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
     for text in q.answers { rows.push(bphux.state.Choice { label: text.clone(), action: .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) } }) }
+    rows.append_cloned(q.choices)
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })
     .Some(menu(q.text, move rows, 0))
 }

@@ -1,12 +1,12 @@
 //! The unfinished 2.0 terminal UI: one session of a 2.0 server on this
 //! machine, drawn in the host's terminal.
 //!
-//! It attaches, draws the tab's blocks, types, resizes, reads back and
-//! detaches. The records are [`phux_client::blocks::Link`]'s, what is on
+//! It attaches, draws the tab's blocks, types, resizes, reads back,
+//! copies and detaches. The records are [`phux_client::blocks::Link`]'s, what is on
 //! screen is [`phux_client_core::blocks::Own`]'s, and every view is an
 //! ordinary terminal drawn by the 1.x renderer. The keys are those of the
-//! person's own config, and so are the bar and the dialogs. There are no
-//! menus yet, and popups are not drawn.
+//! person's own config, and so are the bar, the dialogs and the command
+//! palette. There are no menus yet, and popups are not drawn.
 //!
 //! A server that goes away is waited for, with everything still on screen. A
 //! block that does not run says so, and enter starts it again.
@@ -15,6 +15,8 @@ mod acts;
 mod away;
 mod bar;
 mod change;
+mod commands;
+mod copy;
 mod draw;
 mod face;
 mod keys;
@@ -25,6 +27,8 @@ mod pane;
 mod person;
 mod picture;
 mod point;
+mod run;
+mod says;
 mod views;
 
 use std::io::{self, IsTerminal as _};

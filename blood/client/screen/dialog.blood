@@ -113,6 +113,8 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
         .Popup => ("Run command in popup", "Run", "Shell command"),
         // Its title is the plugin's.
         .Plugin => ("Plugin", "OK", ""),
+        // Its title is the question.
+        .Reply => ("Answer", "Send", "Your answer"),
     }
 }
 
