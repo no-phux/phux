@@ -112,6 +112,13 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
 /// The cursor the person asked for, until they leave it to the program.
 pub fn Panes.cursor(mut p: Panes, shape: str) { p.shape = shape.clone() }
 
+/// A program's own shape goes before the person's. A block is what a terminal has until it is told.
+fn prefer(mut v: ui.terminal.PaneState, name: str) {
+    let .Some(want) = forced(name) else { return }
+    let .Visible { row, col, shape, blink } = v.snap.cursor else { return }
+    if shape is .Block { v.snap.cursor = .Visible { row, col, shape: want, blink } }
+}
+
 fn forced(name: str) -> Option<vt.CursorShape> {
     if name == "block" { .Some(.Block) } else if name == "bar" { .Some(.Bar) } else if name == "underline" { .Some(.Underline) } else { .None }
 }
@@ -176,9 +183,9 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let shape = p.shape.clone()
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }
-        if forced(shape) is .Some(s) { v.term.primary.cursor.shape = s; v.term.alt.cursor.shape = s }
         v.snap_dirty = true
         v.flush_snapshot()
+        prefer(mut v, shape)
     }
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true

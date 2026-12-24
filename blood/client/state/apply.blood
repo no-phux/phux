@@ -107,7 +107,10 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 3) ?? b"") { c.program_copy(id, text) }
         c.program_reads(i)
+        if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
     }
+    // A bell of before the attach is over.
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].replica.rang = false }
     if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0; c.loose = true; c.restored(i) }
     if !c.client.panes[i].replica.failure.is_empty() {
         // Start over from a fresh screen.
@@ -134,6 +137,11 @@ fn small(body: [u8], id: u64) -> Option<i64> {
 
 fn Core.ring(mut c: Core, i: u64) {
     c.tty.push_byte(7)
+    c.rang(i)
+}
+
+/// A pane keeps the mark of its bell until someone looks.
+fn Core.rang(mut c: Core, i: u64) {
     let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
     if !seen { c.client.panes[i].bell = true }
 }

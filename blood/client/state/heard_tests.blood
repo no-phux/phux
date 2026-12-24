@@ -134,6 +134,18 @@ test "a program that prints the sequence to read the clipboard is heeded, but no
     assert c.client.overlay is .None
 }
 
+test "a bell marks a pane until someone looks at it" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = c.pane_at(used.to_owned()) ?? { assert false; return }
+    c.client.focused = true
+    c.rang(here)
+    assert !c.client.panes[here].bell
+    c.client.focused = false
+    c.rang(here)
+    assert c.client.panes[here].bell
+}
+
 test "a question older than the attach is known" {
     let c = a_core()
     c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")
