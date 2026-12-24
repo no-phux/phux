@@ -213,6 +213,31 @@ struct Follow {
     runs: Runs,
 }
 
+/// What an engine said after `last` and up to `after`, which is what a picture
+/// stands for and nobody was sent yet. A copy is heard only in what a program
+/// says, never in a picture. The engine said all of it before it drew. After a
+/// gap there is nothing to go on from.
+fn missed(
+    output: &mut broadcast::Receiver<ResourceOutput>,
+    mut last: u64,
+    after: u64,
+) -> Vec<bytes::Bytes> {
+    let mut missed = Vec::new();
+    while last < after {
+        match output.try_recv() {
+            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
+            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
+                missed.push(bytes);
+                last = seq;
+            }
+            // The picture is newer than whatever asked for one meanwhile.
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    missed
+}
+
 impl Follow {
     async fn all(mut self) {
         let mut exit = self.exit.take();
@@ -270,7 +295,10 @@ impl Follow {
         let Some(cut) = self.run.picture().await else {
             return;
         };
-        if let Some(screen) = self.screen.take() {
+        if let Some(mut screen) = self.screen.take() {
+            for bytes in missed(&mut self.output, screen.seq(), cut.after) {
+                screen.write(bytes);
+            }
             let screen = screen.after(cut.after);
             screen.cut(why, cut);
             self.screen = Some(screen);
@@ -412,3 +440,6 @@ impl BlockIo for Run {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
