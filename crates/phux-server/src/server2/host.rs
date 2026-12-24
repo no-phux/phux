@@ -60,6 +60,7 @@ impl Host {
         id: InstanceId,
         name: String,
         claimed: Vec<Claimed>,
+        judges_within: Duration,
     ) -> Self {
         let waits = Rc::new(Notify::new());
         let young = Young::of(&known, now_stamp());
@@ -75,7 +76,7 @@ impl Host {
                 sizes: Sizes::default(),
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
-                answers: Answers::default(),
+                answers: Answers::new(judges_within),
                 last_client: 0,
                 me: me.clone(),
                 waits: waits.clone(),

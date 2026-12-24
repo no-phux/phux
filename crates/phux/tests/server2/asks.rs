@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
@@ -17,7 +18,7 @@ use phux_resource::creator::{
     CreatorPort, Declaration, Gone, Input, InputVerdict, Local, OpenView, Refused, Reply, Resume,
     Review, Size, Start, StartFailed, Started, Stop, ViewFailed, ViewStart,
 };
-use phux_server::server2::{Config, SOCKET, serve};
+use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -27,6 +28,9 @@ use crate::life::{made, session};
 use crate::server::until;
 
 const QUESTION: &str = "word";
+
+/// For a creator that does not say in time.
+const SHORT: Duration = Duration::from_millis(100);
 
 /// What the creator got, and what holds back its verdict on "later".
 #[derive(Debug, Default)]
@@ -114,7 +118,7 @@ impl BlockIo for Asks {
             Some(Reply::Text(word)) => word.clone(),
             other => panic!("that is no word: {other:?}"),
         };
-        let heard = self.heard.clone();
+        let (heard, core) = (self.heard.clone(), self.core.clone());
         heard.answers.lock().unwrap().push(answer);
         if word == "another" {
             self.core.ask(question(2));
@@ -122,6 +126,11 @@ impl BlockIo for Asks {
         Box::pin(async move {
             match word.as_str() {
                 "later" => heard.goes_on.notified().await,
+                "never" => {
+                    heard.goes_on.notified().await;
+                    core.ask(question(2));
+                    std::future::pending::<()>().await;
+                }
                 "lost" => return AnswerVerdict::Unknown,
                 "wrong" | "another" => {
                     let why = "not that one".to_owned();
@@ -175,10 +184,15 @@ struct Here {
 
 impl Here {
     fn new() -> (Self, Client) {
+        Self::that_waits(JUDGES_WITHIN)
+    }
+
+    /// One that waits so long for a verdict.
+    fn that_waits(within: Duration) -> (Self, Client) {
         let home = tempfile::tempdir().unwrap();
         let (heard, stop) = (Arc::new(Heard::default()), CancellationToken::new());
         let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
-        let thread = std::thread::spawn(move || run(dir, theirs, stops));
+        let thread = std::thread::spawn(move || run(dir, theirs, stops, within));
         let socket = home.path().join("two").join(SOCKET);
         until("a socket", || socket.exists().then_some(()));
         let mut client = Client::new(&socket);
@@ -274,7 +288,7 @@ impl Drop for Here {
     }
 }
 
-fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken) {
+fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: Duration) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -287,6 +301,7 @@ fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken) {
         shell: "/bin/sh".to_owned(),
         notes: false,
         creators: vec![Arc::new(Asker { echo, heard })],
+        judges_within,
         stop,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
@@ -388,6 +403,43 @@ fn an_answer_nobody_can_tell_of_is_not_given_again() {
         here.verdict(&mut client, new_id(), 1, "good"),
         Verdict::Taken
     );
+}
+
+/// Its sender hears that nobody knows, and the question takes no other
+/// answer until the creator asks something new.
+#[test]
+fn a_creator_that_never_says_holds_up_nobody() {
+    let (here, mut client) = Here::that_waits(SHORT);
+    let id = new_id();
+    for _ in 0..2 {
+        assert_eq!(here.verdict(&mut client, id, 1, "never"), Verdict::Unknown);
+    }
+    let refused = here.says(&mut client, new_id(), 1, "good").unwrap();
+    assert_eq!(refused.verdict, Verdict::Refused);
+    assert_eq!(here.heard.count(), 1);
+
+    here.heard.goes_on.notify_one();
+    here.asks(&mut client, Some(2));
+    let good = here.verdict(&mut client, new_id(), 2, "good");
+    assert_eq!(good, Verdict::Taken);
+    here.asks(&mut client, None);
+    assert_eq!(here.verdict(&mut client, id, 1, "never"), Verdict::Unknown);
+    assert_eq!(here.heard.count(), 2);
+}
+
+/// A verdict that comes after all still counts for the question.
+#[test]
+fn a_late_verdict_closes_the_question() {
+    let (here, mut client) = Here::that_waits(SHORT);
+    let id = new_id();
+    assert_eq!(here.verdict(&mut client, id, 1, "later"), Verdict::Unknown);
+    here.asks(&mut client, Some(1));
+    here.heard.goes_on.notify_one();
+    here.asks(&mut client, None);
+    assert_eq!(here.verdict(&mut client, id, 1, "later"), Verdict::Unknown);
+    let over = here.verdict(&mut client, new_id(), 1, "good");
+    assert_eq!(over, Verdict::TooLate);
+    assert_eq!(here.heard.count(), 1);
 }
 
 /// No client hears it either, not even in an event.
