@@ -59,6 +59,15 @@ fn Core.find_text(mut c: Core, json: str) {
     c.find_next()
 }
 
+/// Reads what a pane of any session shows and its newest `rows` of history. The answer comes to
+/// `reads_done`, without lines when it may not be read. False when this server cannot be asked.
+pub fn Core.read_pane(mut c: Core, pane: PaneId, rows: u32) -> bool {
+    if !(c.two is .None) || !(c.client.connection is .Attached) { return false }
+    let n = c.ask(.ReadPane { pane: pane.clone() })
+    bphux.get_screen(mut c.out, n, pane, rows)
+    true
+}
+
 /// The history rows read from each pane, the most the server gives.
 const FIND_ROWS: u32 = 10000
 

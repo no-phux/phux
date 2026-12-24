@@ -221,6 +221,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "") }
         },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
+        .Shut { .. } => {},
         .Due { what } => {
             if what == "again" {
                 if !s.path.is_empty() { out.asks.push(.Load { area: "settings", what: "file", path: s.path.clone() }) }

@@ -80,13 +80,14 @@ test "the wheel is arrow keys for a pager, and only where the person types" {
     assert out.asks.len() == 3
 }
 
-test "a touchpad scrolls as far as the fingers move" {
+test "a touchpad scrolls as far as the fingers move, and a wheel by whole rows" {
     let s = State {}
     let f = facts(tile_of())
     let out = desk.base.Out {}
-    for _ in 0..4 { update(mut s, f, event(.Wheel { dx: 0.0, dy: -10.0, precise: true }, 5.0, 5.0, false), mut out) }
-    assert out.asks.len() == 2
-    assert out.asks[0] is .Touch { touch: .Input { input: .Scroll { delta_lines: 1, .. } }, .. }
+    update(mut s, f, event(.Wheel { dx: 0.0, dy: -10.0, precise: true }, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Wheel { dx: 0.0, dy: -40.0, precise: false }, 5.0, 5.0, false), mut out)
+    assert moved(out.asks[0]) == 10.0
+    assert moved(out.asks[1]) == 60.0
 }
 
 test "whoever types is done with what they selected" {
@@ -138,4 +139,37 @@ test "only links of the web open, and a file is shown with its folder" {
 test "what shows nothing is written out" {
     assert visible("a\x1bb") == "a^[b"
     assert visible("a\u{202e}b") == "a?b"
+}
+
+test "a search counts capitals when one was typed, and ends when it is closed" {
+    let s = State {}
+    let f = facts(tile_of())
+    let out = desk.base.Out {}
+    find(mut s, on(), mut out)
+    update(mut s, f, .Look { text: "err" }, mut out)
+    update(mut s, f, .Look { text: "Err" }, mut out)
+    assert out.asks[1] is .Touch { touch: .Find { exact: false, .. }, .. }
+    assert out.asks[2] is .Touch { touch: .Find { exact: true, .. }, .. }
+    heard(mut s, f, .Shut { what: "find" }, mut out)
+    assert out.asks[3] is .Touch { touch: .Found, .. }
+    assert s.find is .None
+}
+
+fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
+
+test "a dropped path is quoted when a shell would read it otherwise" {
+    assert quoted(["/a/b.txt", "/a b", "/it's", "-rf"]) == "/a/b.txt '/a b' '/it'\\''s' '-rf' "
+}
+
+test "a program reads the clipboard only after a yes, and a no lets it know" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Read)
+    let f = facts(t)
+    let no = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: false }, mut no)
+    assert no.asks.len() == 1 && no.asks[0] is .Input { act: .Dismiss, .. }
+    let yes = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
+    assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
 }

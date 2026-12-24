@@ -13,6 +13,7 @@ pub struct State {
     /// What a yes is wanted for.
     paste: Option<Paste> = .None,
     link: Option<Link> = .None,
+    find: Option<Find> = .None,
 }
 
 /// `theirs`: the program of the pane has the mouse until the button comes up.
@@ -25,6 +26,17 @@ pub enum Msg {
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
     /// A link in the pane was clicked with Command or Control.
     Follow { on: desk.base.PaneRef, target: ui.terminal.LinkTarget },
+    /// The search: what is typed, whether capitals count, the next match, the end.
+    Look { text: str },
+    Case,
+    Step { older: bool },
+    EndFind,
+    /// Something was let go over it.
+    Dropped { on: desk.base.PaneRef, text: str },
+    /// Whether its program may do what it wants with the clipboard.
+    Allow { on: desk.base.PaneRef, yes: bool },
+    /// It is to go, now that its program has ended.
+    Shut { on: desk.base.PaneRef },
     /// The buttons of what is open.
     Yes,
     CopyIt,
@@ -41,6 +53,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
         desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
+        desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
         desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
         desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
         desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
@@ -55,6 +68,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     // What is selected may be in another pane than the one with the keyboard.
     if act.name == "copy" { if f.selection is .Some(p) { touch(p, .Copy, mut out) }; return }
     let .Some(p) = on else { return }
+    if act.name == "find-in-pane" { find(mut s, p, mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
     let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
     match act.name {
@@ -67,6 +81,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Shut { what: "find" } { if std.mem.take(mut s.find) is .Some(x) { out.asks.push(.Touch { on: x.on, touch: .Found }) } }
     if news is .Loaded { what: "paste", text: .Some(text), .. } { if std.mem.take(mut s.into) is .Some(on) { paste(mut s, f, on, text, mut out) } }
 }
 
@@ -85,6 +100,13 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Follow { on, target } => follow(mut s, f, on, target, mut out),
+        .Look { text } => if s.find is .Some(x) { s.find = .Some(Find { on: x.on.clone(), text, exact: x.exact }); look(s, mut out) },
+        .Case => if s.find is .Some(x) { s.find = .Some(Find { on: x.on.clone(), text: x.text.clone(), exact: !x.exact }); look(s, mut out) },
+        .Step { older } => if s.find is .Some(x) { out.asks.push(.Touch { on: x.on.clone(), touch: .Step { older } }) },
+        .EndFind => out.asks.push(.Close),
+        .Dropped { on, text } => paste(mut s, f, on, text, mut out),
+        .Allow { on, yes } => allow(f, on, yes, mut out),
+        .Shut { on } => out.input(on.line, .ClosePane { pane: on.pane.clone() }),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
         .OpenIt => { out.asks.push(.Close); open(s, mut out) },

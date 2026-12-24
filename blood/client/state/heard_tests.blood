@@ -112,6 +112,40 @@ test "a program reads the clipboard only when it may, and always gets an answer"
     assert c.reading is .None && c.out.len() > 0
 }
 
+test "a program that prints the sequence to read the clipboard is heeded, but not again at once" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let i = c.pane_at(used.to_owned()) ?? { assert false; return }
+    c.settle()
+    c.out.clear()
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .None
+    c.reads = .Ask
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
+    // It waits for no answer that says no.
+    c.act(.Dismiss)
+    c.settle()
+    assert c.reading is .None && c.out.len() == 0
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .None
+}
+
+test "a bell marks a pane until someone looks at it" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = c.pane_at(used.to_owned()) ?? { assert false; return }
+    c.client.focused = true
+    c.rang(here)
+    assert !c.client.panes[here].bell
+    c.client.focused = false
+    c.rang(here)
+    assert c.client.panes[here].bell
+}
+
 test "a question older than the attach is known" {
     let c = a_core()
     c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")

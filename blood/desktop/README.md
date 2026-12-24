@@ -15,6 +15,9 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
+A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
+signs in, calls back on a socket of ours, says how it went in one line, and then passes bytes on.
+
 What `ui`, `phux` or the protocol cannot do is in `GAPS.md`. Add to it instead of working around it.
 
 ## An area
@@ -38,6 +41,10 @@ Rules:
 
 - What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
+- What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
+  `Login`, `Refused`) and `why` in words; ask `Connect` to try again now, and `Computers` after changing the registry.
+- To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and how
+  far it looked; it goes on for some turns. An empty text or closing the finder ends it.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
   the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
@@ -79,9 +86,10 @@ A script has one step a line. `#` starts a comment.
 | `click cell ROW COLUMN` | Any place `X Y` in these steps may be a place in the pane that has the keyboard, counted from 1: `drag cell 3 5 cell 4 10`. Fonts differ, so use this inside a pane. |
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
+| `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `run COMMAND` | `run show-beside session=other` |
-| `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. |
+| `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
 | `sleep MS` | Only when there is nothing to wait for. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |

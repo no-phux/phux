@@ -132,6 +132,8 @@ fn no_unregistered_hidden_cli_surface() {
         // The Blood client runs it to sign with this machine's ssh-agent for
         // the panes of another one.
         "phux agent-pipe",
+        // The Blood desktop app runs one for each connection to another machine.
+        "phux host-pipe",
         // The bundled agent-stats hooks and previously installed copies.
         "phux agent-stats-worker",
         "phux agent stats",

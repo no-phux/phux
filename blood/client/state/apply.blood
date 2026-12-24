@@ -106,7 +106,11 @@ fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
     if kind == bphux.RESOURCE_OUTPUT && c.client.panes[i].replica.seq != before {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 3) ?? b"") { c.program_copy(id, text) }
+        c.program_reads(i)
+        if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
     }
+    // A bell of before the attach is over.
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].replica.rang = false }
     if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0; c.loose = true; c.restored(i) }
     if !c.client.panes[i].replica.failure.is_empty() {
         // Start over from a fresh screen.
@@ -133,6 +137,11 @@ fn small(body: [u8], id: u64) -> Option<i64> {
 
 fn Core.ring(mut c: Core, i: u64) {
     c.tty.push_byte(7)
+    c.rang(i)
+}
+
+/// A pane keeps the mark of its bell until someone looks.
+fn Core.rang(mut c: Core, i: u64) {
     let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
     if !seen { c.client.panes[i].bell = true }
 }
@@ -293,6 +302,10 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
         return
     }
+    if w.why is .ReadPane { pane } {
+        c.reads_done.push(PaneText { pane: pane.clone(), lines: screen_lines(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) })
+        return
+    }
     if w.why is .FindText { run } {
         if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
         return
@@ -324,7 +337,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
     }
 }
 
@@ -397,6 +410,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.finding = .None
             c.say(.Failure, "Find in all panes failed: ${text}")
         },
+        .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
     }
