@@ -37,6 +37,8 @@ pub enum Ask {
     Carry { on: PaneRef, drag: ui.DragEvent },
     /// A divider was dragged: the part of its `area` that is before it.
     Divide { of: Edge, ratio: f32 },
+    /// The sessions of that computer, first on top, as the person dragged them.
+    Order { line: LineId, keys: Vec<str> },
     /// Puts something over the window, or takes away what is on top.
     Open { over: Over },
     Close,

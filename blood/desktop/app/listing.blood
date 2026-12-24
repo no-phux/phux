@@ -23,9 +23,10 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         if l.core.client.connection is .Attached { out[at].up = true }
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
-                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id })
+                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: l.core.order_key(s.id), place: s.place })
                 out[at].sessions.len() - 1
             }
+            if out[at].sessions[i].key.is_empty() { out[at].sessions[i].key = l.core.order_key(s.id); out[at].sessions[i].place = s.place }
             if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
             let tabs = tabs_elsewhere(l, s.id)
             if tabs.is_empty() { continue }
@@ -42,6 +43,7 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         out[c].sessions[s].line = l.id
         out[c].sessions[s].tabs = tabs_of(l)
     }
+    for c in mut out { place_sessions(mut c.sessions) }
     out
 }
 
@@ -53,7 +55,10 @@ fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
-            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_) })
+            tab.panes.push(desk.base.PaneRow {
+                pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(),
+                asks: p.ask is .Some(_), mark: mark_of(p), folder: if p.cwd.trim().is_empty() { "" } else { bphux.screen.folder(p.cwd) }, given: !p.title.trim().is_empty(),
+            })
         } }
         if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
         out.push(move tab)
@@ -67,10 +72,11 @@ fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
         let tab = desk.base.Tab { index: out.len(), name: t.name.clone() }
         for id in t.panes {
             let (agent, state) = l.core.agent_elsewhere(id)
-            let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state }
+            let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: word_of(false, state) }
             if l.core.pane_elsewhere(id) is .Some(p) {
                 row.name = bphux.screen.name_elsewhere(p, row.agent)
                 row.asks = p.ask is .Some(_)
+                row.mark = word_of(row.asks, row.state)
             }
             tab.panes.push(move row)
         }
@@ -86,7 +92,7 @@ fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
 fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
     let out: Vec<desk.base.Waiting> = []
     for l in a.lines { for p in l.core.client.panes {
-        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q) }
+        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q, p.asker_gone) }
     } }
     for l in a.lines { for f in l.core.client.far_agents {
         if !f.asks { continue }
@@ -96,17 +102,46 @@ fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
             name = bphux.screen.name_elsewhere(p, name)
             if p.ask is .Some(q) { ask = q.clone() }
         }
-        add_waiting(mut out, l, f.session, f.pane, name, ask)
+        add_waiting(mut out, l, f.session, f.pane, name, ask, false)
     } }
     out
 }
 
 /// Two connections to one computer tell of the same pane. The one that knows the question is kept.
-fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session: str, pane: bphux.state.PaneId, name: str, q: bphux.state.Question) {
+fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session: str, pane: bphux.state.PaneId, name: str, q: bphux.state.Question, gone: bool) {
     let place = desk.base.Place { line: l.id, session: session.clone(), pane: .Some(pane.clone()) }
-    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone() }
+    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone(), gone }
     match out.find_index({ x => x.computer == one.computer && x.place.pane == one.place.pane }) {
         .Some(i) => if out[i].text.is_empty() { out[i] = move one },
         .None => out.push(move one),
     }
+}
+
+/// The word a row shows. A question outranks a finish; a plain shell says nothing.
+fn mark_of(p: view bphux.state.Pane) -> str {
+    if p.ask is .Some(_) { return "asks" }
+    match bphux.screen.pane_state(p) {
+        .Some(.Working) => "working",
+        .Some(.NeedsYou) => "asks",
+        .Some(.Failed) => "failed",
+        .Some(.Done) => "finished",
+        _ => "",
+    }
+}
+
+fn word_of(asks: bool, state: str) -> str {
+    if asks || state == "blocked" { return "asks" }
+    if state == "working" { "working" } else if state == "done" { "finished" } else if state == "failed" { "failed" } else { "" }
+}
+
+/// The stored order, first on top. One it does not name keeps the place the server gave it.
+fn place_sessions(mut sessions: Vec<desk.base.Session>) {
+    if !sessions.any({ s => s.place != desk.base.UNPLACED }) { return }
+    let order: Vec<u64> = []
+    for i in 0..sessions.len() { order.push(i) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => sessions[a].place.cmp(sessions[b].place).then(a.cmp(b)) }
+    let next: Vec<desk.base.Session> = []
+    for i in order { next.push(sessions[i].clone()) }
+    sessions.clear()
+    for s in next { sessions.push(s.clone()) }
 }
