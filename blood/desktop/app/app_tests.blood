@@ -74,6 +74,8 @@ test "another session takes the frame, and one beside gets its own" {
 test "what was meant for a connection that is gone goes nowhere" {
     let a = app_with("")
     let old = place_of(a, "b")
+    // The first `settle` asks what is waiting.
+    a.effects.clear()
     a.lines[0].id.gen += 1
     a.show(0, old, .Here)
     assert a.effects.is_empty()
