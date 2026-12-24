@@ -2165,7 +2165,7 @@ index 94fe4ba0ac7138cfa3d68900ea25ddc88a092f55..48283342e532328a61b4ee2be4ee5e59
              xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
              bool is_rep = x11_repeat_consume_press(
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 359fded6c09fc5c1f5395c067b2d5ec1d641fb81..e578fd70b9a287f286b49be09e880b891bdf94d0 100644
+index cc2fed77cbb2fac44fa5ee8a602ced6538f20ac1..97c1d5016fb27b861dcade800c8b13a3f15d2180 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -323,12 +323,13 @@ test "Slice 4 Linux a11y & IME: optional AT-SPI/text-input-v3 guards, 64B/32B _S
