@@ -365,7 +365,7 @@ pub fn Core.paged(mut c: Core, move p: Page) {
         if s.live is .Some(id) {
             c.origins.push((id, s.attrs.clone()))
             c.keys.push((id, s.key.clone()))
-            for i in 0..c.client.sessions.len() { if c.client.sessions[i].id == id { c.client.sessions[i].name = s.name.clone() } }
+            for row in mut c.client.sessions { if row.id == id { row.name = s.name.clone() } }
             if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
             if id == c.client.session.id {
                 c.client.session.name = s.name.clone()

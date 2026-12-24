@@ -52,7 +52,7 @@ pub fn neighbour(root: Node, from: PaneId, to: Direction) -> Option<PaneId> {
 /// The child the path does not take at step `i`.
 priv fn child(n: Node, path: [Step], i: u64) -> view Node from { n } {
     let at: view Node = n
-    for k in 0..i + 1 {
+    for k in 0..=i {
         let second = if k == i { !path[k].second } else { path[k].second }
         if at is .Split { first, second: other, .. } { at = if second { other } else { first } }
     }

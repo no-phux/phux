@@ -157,9 +157,9 @@ priv fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
 }
 
 pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
-    for i in 0..l.looks.len() {
-        if l.looks[i].view == (Way.Asked { request }) {
-            let block = l.looks[i].block
+    for look in l.looks {
+        if look.view == (Way.Asked { request }) {
+            let block = look.block
             l.end(block)
             return .Over { block, why: why.clone() }
         }

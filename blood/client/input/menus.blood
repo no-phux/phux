@@ -106,13 +106,13 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
 /// The panes `source` can go beside. `.None` when it is the only one.
 priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []
-    for i in 0..c.tabs.len() {
+    for t in c.tabs {
         let n: u64 = 0
-        for s in c.tabs[i].root.slots() {
+        for s in t.root.slots() {
             n += 1
             let beside = s.pane()
             if beside == source || !beside.host.is_empty() { continue }
-            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, c.tabs[i])} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
+            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
         }
     }
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }

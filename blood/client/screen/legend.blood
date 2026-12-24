@@ -32,7 +32,7 @@ priv fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool)
         let used = out[out.len() - 1].len()
         let room = height - std.num.min(height, used + 1)
         if used > 0 && (if whole { len + 1 } else { 2 }) > room { out.push([]) }
-        for n in 0..len + 1 {
+        for n in 0..=len {
             let last = out.len() - 1
             if out[last].len() >= height {
                 out.push([])
@@ -70,7 +70,7 @@ priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     let shortest = std.num.max((total + across - 1) / across, 1)
     let all = keys.len()
     for whole in [true, false] {
-        for h in (if whole { std.num.max(tallest, shortest) } else { shortest })..high + 1 {
+        for h in (if whole { std.num.max(tallest, shortest) } else { shortest })..=high {
             let columns = flow(groups, h, whole, all, true)
             if columns.len() <= across { l.columns = columns; return l }
         }

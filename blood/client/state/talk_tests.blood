@@ -30,7 +30,7 @@ test "one that speaks out of turn or out of bounds is stopped" {
         assert hears(mut t, bad).starts_with("!")
     }
     let long = ""
-    for _ in 0..MOST_FRAME + 1 { long.push("x") }
+    for _ in 0..=MOST_FRAME { long.push("x") }
     t = Talk {}
     assert hears(mut t, long).contains("limit")
     t = Talk { id: 128 }

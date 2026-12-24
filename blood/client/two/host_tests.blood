@@ -69,13 +69,13 @@ pub fn Host.undo(mut h: Host) {
 
 pub fn Host.rename(mut h: Host, block: Key, name: str) {
     let was = h.now.clone()
-    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].block.name = name.clone() } }
+    for b in mut h.now.blocks { if b.block.key == block { b.block.name = name.clone() } }
     h.tell(was)
 }
 
 pub fn Host.divider(mut h: Host, a: Key, b: Key, share: u64) {
     let was = h.now.clone()
-    for i in 0..h.now.tabs.len() { h.now.tabs[i].layout.set_divider(a, b, share) }
+    for t in mut h.now.tabs { t.layout.set_divider(a, b, share) }
     h.tell(was)
 }
 
@@ -96,7 +96,7 @@ pub fn Host.swap(mut h: Host, a: Key, b: Key) {
 pub fn Host.status(mut h: Host, block: Key, title: str) {
     h.now.live += 1
     let status: Option<Status> = .Some(Status { title: title.clone() })
-    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].live.status = status.clone() } }
+    for b in mut h.now.blocks { if b.block.key == block { b.live.status = status.clone() } }
     h.sent.push(Update { server: h.now.server, at: .Live { n: h.now.live }, changes: [Change.Status { block, status }] })
 }
 
@@ -114,7 +114,7 @@ pub fn Host.tab(h: Host, block: Key) -> Key {
 priv enum Edit { Forward { block: Key }, Swap { a: Key, b: Key }, Beside { by: Key, block: Key, side: bphux.state.Direction }, After { by: Key, block: Key } }
 
 pub fn Host.edit(mut h: Host, e: Edit) {
-    for i in 0..h.now.tabs.len() { h.now.tabs[i].layout = edited(h.now.tabs[i].layout, e) }
+    for t in mut h.now.tabs { t.layout = edited(t.layout, e) }
 }
 
 priv fn edited(l: Layout, e: Edit) -> Layout {
@@ -136,7 +136,7 @@ priv fn edited_stack(s: Stack, e: Edit) -> Layout {
 }
 
 priv fn Host.set_why(mut h: Host, block: Key, why: Option<Why>) {
-    for i in 0..h.now.blocks.len() { if h.now.blocks[i].block.key == block { h.now.blocks[i].block.detached = why.clone() } }
+    for b in mut h.now.blocks { if b.block.key == block { b.block.detached = why.clone() } }
 }
 
 priv fn Host.take_out(mut h: Host, block: Key) {

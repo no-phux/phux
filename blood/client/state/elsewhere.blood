@@ -139,7 +139,7 @@ pub fn Core.asked_elsewhere(mut c: Core, id: PaneId, ask: Option<Question>) {
 }
 
 pub fn Core.pane_elsewhere(c: Core, id: PaneId) -> Option<view OtherPane> {
-    for i in 0..c.elsewhere.panes.len() { if c.elsewhere.panes[i].id == id { return .Some(c.elsewhere.panes[i]) } }
+    for p in c.elsewhere.panes { if p.id == id { return .Some(p) } }
     .None
 }
 

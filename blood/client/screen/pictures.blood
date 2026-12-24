@@ -274,8 +274,8 @@ priv fn Pictures.replace_all(mut s: Pictures, mut out: std.bytes.Bytes) {
 
 /// Takes up the next picture that the terminal lacks. False when there is none.
 pub fn Pictures.begin(mut s: Pictures, c: bphux.state.Client) -> bool {
-    for n in 0..s.wants.len() {
-        let w: view Want = s.wants[n]
+    for want in s.wants {
+        let w: view Want = want
         let held = s.held_at(w.pane, w.image)
         if held is .Some(i) { if s.held[i].good && s.held[i].version == w.version { continue } }
         let .Some(p) = c.pane(w.pane) else { continue }

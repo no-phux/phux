@@ -153,7 +153,7 @@ test "a block shown by itself that becomes a popup is drawn once" {
     // The oldest is the one with the lowest number, whatever its key.
     let second = h.open(.Popup { client: 1 })
     let read = h.now.clone()
-    for i in 0..read.blocks.len() { if read.blocks[i].block.key == second { read.blocks[i].block.alias = 0 } }
+    for b in mut read.blocks { if b.block.key == second { b.block.alias = 0 } }
     assert View.of(read).popups_of(1) == [second, loose]
 }
 

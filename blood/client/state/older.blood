@@ -29,14 +29,14 @@ priv fn Core.unread(mut c: Core, i: u64) {
 
 /// Asks for the next page of every pane that has one, one at a time.
 pub fn Core.settle_history(mut c: Core) {
-    for i in 0..c.client.panes.len() {
-        let .Some(o) = std.mem.take(mut c.client.panes[i].replica.older) else { continue }
+    for p in mut c.client.panes {
+        let .Some(o) = std.mem.take(mut p.replica.older) else { continue }
         // Someone looking back does not wait for the size to settle.
-        if !o.asked && (c.now_ns >= o.due_ns || c.client.panes[i].scroll > 0) {
+        if !o.asked && (c.now_ns >= o.due_ns || p.scroll > 0) {
             o.asked = true
-            bphux.ask_history(mut c.out, c.client.panes[i].id, c.client.panes[i].replica.gen, o.cursor, o.bytes, o.rows)
+            bphux.ask_history(mut c.out, p.id, p.replica.gen, o.cursor, o.bytes, o.rows)
         }
-        c.client.panes[i].replica.older = .Some(move o)
+        p.replica.older = .Some(move o)
     }
 }
 

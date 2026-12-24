@@ -280,7 +280,7 @@ pub fn Core.refresh(mut c: Core) {
 pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
 
 pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
-    for i in 0..c.members.len() { if c.members[i].live is .Some(p) { if p == id { return .Some(c.members[i]) } } }
+    for m in c.members { if m.live is .Some(p) { if p == id { return .Some(m) } } }
     .None
 }
 
@@ -336,12 +336,12 @@ pub fn Core.place(mut c: Core) {
     c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
     c.watch_hidden()
-    for i in 0..c.client.panes.len() {
+    for pane in mut c.client.panes {
         for m in c.members {
             if m.live is .Some(p) {
-                if p == c.client.panes[i].id {
-                    c.client.panes[i].key = m.key.clone()
-                    c.client.panes[i].title = m.name.clone()
+                if p == pane.id {
+                    pane.key = m.key.clone()
+                    pane.title = m.name.clone()
                 }
             }
         }
@@ -432,10 +432,10 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
 pub fn Core.settle(mut c: Core) {
     let now = c.now_ns
     c.client.notices.retain { n => n.until_ns > now }
-    for i in 0..c.client.panes.len() {
-        if c.client.panes[i].typed_by.is_empty() { continue }
-        c.client.panes[i].typed_faded = now >= c.client.panes[i].typed_ns + TYPED_NS / 2
-        if now >= c.client.panes[i].typed_ns + TYPED_NS { c.client.panes[i].typed_by = "" }
+    for p in mut c.client.panes {
+        if p.typed_by.is_empty() { continue }
+        p.typed_faded = now >= p.typed_ns + TYPED_NS / 2
+        if now >= p.typed_ns + TYPED_NS { p.typed_by = "" }
     }
     if !(c.client.connection is .Attached) { return }
     if c.two is .Some(_) { c.settle_two(); return }
@@ -471,10 +471,10 @@ pub fn Core.settle(mut c: Core) {
 pub fn Core.pack_history(mut c: Core) {
     let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
     let busy = false
-    for i in 0..c.client.panes.len() {
-        if c.now_ns < c.client.panes[i].printed_ns + PACK_NS { busy = true; continue }
-        if copied == .Some(c.client.panes[i].id.clone()) { continue }
-        if c.client.panes[i].replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
+    for p in mut c.client.panes {
+        if c.now_ns < p.printed_ns + PACK_NS { busy = true; continue }
+        if copied == .Some(p.id.clone()) { continue }
+        if p.replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
     }
     // The allocator keeps what packing freed until it is told.
     if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }

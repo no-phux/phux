@@ -234,7 +234,7 @@ priv fn arrow(mark: str, to: u64, style: vt.Style) -> Piece {
 
 priv fn span_width(widths: Vec<u64>, sep: u64, lo: u64, hi: u64) -> u64 {
     let n = sep * (hi - lo)
-    for i in lo..hi + 1 { n += widths[i] }
+    for i in lo..=hi { n += widths[i] }
     if lo > 0 { n += 1 }
     if hi + 1 < widths.len() { n += 1 }
     n
@@ -316,10 +316,10 @@ priv fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
         },
     }
     if s.style is .Some(style) {
-        for i in 0..out.len() {
-            if out[i].plain {
-                out[i].style = style
-                out[i].plain = false
+        for it in mut out {
+            if it.plain {
+                it.style = style
+                it.plain = false
             }
         }
     }

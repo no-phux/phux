@@ -103,7 +103,7 @@ priv fn rank_of(action: str) -> u64 {
 }
 
 priv fn add_hint(mut rows: Vec<HintRow>, action: str, key: str, label: str) {
-    for i in 0..rows.len() { if rows[i].label == label { rows[i].keys.push(key.clone()); return } }
+    for row in mut rows { if row.label == label { row.keys.push(key.clone()); return } }
     rows.push(HintRow { group: group_of(action), rank: rank_of(action), label: label.clone(), keys: [key.clone()] })
 }
 

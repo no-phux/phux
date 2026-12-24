@@ -491,7 +491,7 @@ pub fn Node.slots(n: Node) -> Vec<view Slot> {
 }
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
-    for i in 0..c.panes.len() { if c.panes[i].id == id { return .Some(c.panes[i]) } }
+    for p in c.panes { if p.id == id { return .Some(p) } }
     .None
 }
 

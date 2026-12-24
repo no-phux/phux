@@ -66,20 +66,20 @@ pub fn Core.count_peers(mut c: Core) {
     for s in mut c.client.sessions { s.blocked = 0; s.finished = 0 }
     c.client.waiting.clear()
     c.client.far_agents.clear()
-    for i in 0..c.client.sessions.len() {
-        let id = c.client.sessions[i].id
+    for s in mut c.client.sessions {
+        let id = s.id
         for p in c.peers {
             if !c.keys.any({ k => k.0 == id && k.1 == p.session }) { continue }
             let asks = p.urgent || p.asks_there || !p.question.is_empty()
             if p.name.is_empty() && !asks { continue }
             if asks || p.state == "blocked" {
-                c.client.sessions[i].blocked += 1
-                c.client.waiting.push((p.pane.clone(), c.client.sessions[i].name.clone()))
-            } else if p.state == "done" && !p.seen { c.client.sessions[i].finished += 1 }
+                s.blocked += 1
+                c.client.waiting.push((p.pane.clone(), s.name.clone()))
+            } else if p.state == "done" && !p.seen { s.finished += 1 }
             // One that is no agent is listed by what it asks.
             let name = if p.name.is_empty() { p.question.clone() } else { p.name.clone() }
             c.client.far_agents.push(FarAgent {
-                pane: p.pane.clone(), session: c.client.sessions[i].name.clone(), session_id: id,
+                pane: p.pane.clone(), session: s.name.clone(), session_id: id,
                 name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen,
             })
         }

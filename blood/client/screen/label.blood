@@ -109,7 +109,7 @@ priv fn from_first_word(s: str) -> str {
 priv fn untag(s: str) -> str {
     let at: Option<u64> = try s.find(" | ")
     let .Some(i) = at else { return s.clone() }
-    let rest = std.text.trim(s[i + 3..])
+    let rest = s[i + 3..].trim()
     if i <= 4 && !rest.is_empty() { rest } else { s.clone() }
 }
 

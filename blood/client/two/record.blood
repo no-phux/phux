@@ -180,7 +180,7 @@ pub fn Layout.blocks(l: Layout) -> Vec<Key> {
 
 pub fn Layout.stack_of(l: Layout, block: Key) -> Option<view Stack> {
     let all = l.stacks()
-    for i in 0..all.len() { if all[i].holds(block) { return .Some(all[i]) } }
+    for it in all { if it.holds(block) { return .Some(it) } }
     .None
 }
 

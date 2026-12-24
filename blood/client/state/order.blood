@@ -49,12 +49,12 @@ priv fn is_key(text: str) -> bool { (try bphux.two.Key.parse(text)).is_ok() }
 
 /// Says anew where every session stands in it.
 pub fn Core.place_sessions(mut c: Core) {
-    for i in 0..c.client.sessions.len() {
-        let id = c.client.sessions[i].id
-        c.client.sessions[i].place = NO_PLACE
+    for s in mut c.client.sessions {
+        let id = s.id
+        s.place = NO_PLACE
         let .Some(k) = c.keys.find_index({ k => k.0 == id }) else { continue }
         let key = key_text(c.keys[k].1)
-        if c.order.find_index({ o => o == key }) is .Some(at) { c.client.sessions[i].place = at }
+        if c.order.find_index({ o => o == key }) is .Some(at) { s.place = at }
     }
 }
 

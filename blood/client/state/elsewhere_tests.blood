@@ -77,7 +77,7 @@ test "a question of another session is answered there, and only while it stands"
 
 test "what runs in a pane that was taken off the screen here is still known" {
     let c = a_core()
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     c.placed = true
     c.elsewhere.on = true
     c.act(.HidePane { pane: at(4) })

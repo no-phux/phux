@@ -103,7 +103,8 @@ priv fn Core.answer_sign(mut c: Core, id: u64, yes: bool) {
 }
 
 pub fn Core.act_on_sign(mut c: Core, a: Action) {
-    let s = match c.client.overlay { .Some(.Sign { ask }) => ask.clone(), _ => { return } }
+    let .Some(.Sign { ask }) = c.client.overlay else { return }
+    let s = ask.clone()
     let armed = c.now_ns >= s.quiet_ns + ARMING_NS
     match a {
         .SignRefuse => { c.answer_sign(s.id, false); return },
@@ -127,8 +128,7 @@ pub fn Core.settle_signing(mut c: Core) {
     let .Some(held) = c.signing.held else { return }
     let h = held.clone()
     if c.now_ns >= h.until_ns { c.signing.held = .None; return }
-    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => true, _ => false }
-    if !free { return }
+    if !c.client.may_be_asked() { return }
     // What was typed while it could not be seen is no answer to it.
     c.signing.shown = .Some(h.id)
     h.quiet_ns = c.now_ns

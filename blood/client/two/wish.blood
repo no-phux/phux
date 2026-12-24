@@ -45,7 +45,7 @@ pub fn Own.answered(mut o: Own, v: View, request: u32, done: Option<Applied>) {
         if done is .Some(d) { if d.block is .Some(block) { o.wish = .Some(.Block { block, by, first: d.made_tab }) } }
     }
     if done is .None { o.shut.retain { s => s.0 != request }; o.dividers.retain { m => m.asked != .Some(request) } }
-    for i in 0..o.dividers.len() { if o.dividers[i].asked == .Some(request) { o.dividers[i].by = by; o.dividers[i].asked = .None } }
+    for d in mut o.dividers { if d.asked == .Some(request) { d.by = by; d.asked = .None } }
     o.settle(v)
 }
 

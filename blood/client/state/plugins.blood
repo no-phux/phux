@@ -210,7 +210,7 @@ priv fn short_home(path: str, home: str) -> str {
 }
 
 pub fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
-    for i in 0..c.client.plugins.len() { if c.client.plugins[i].id == id { return .Some(c.client.plugins[i]) } }
+    for p in c.client.plugins { if p.id == id { return .Some(p) } }
     .None
 }
 
@@ -258,7 +258,7 @@ priv fn key_text(key: [u8]) -> str {
     let held: u64 = 0
     let bits: u64 = 0
     for b in key {
-        held = held * 256 + b.to_u64()
+        held = (held << 8) | b.to_u64()
         bits += 8
         while bits >= 5 {
             bits -= 5

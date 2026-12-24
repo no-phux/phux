@@ -344,12 +344,12 @@ priv fn Core.act_on_tab(mut c: Core, a: Action) {
 priv fn Core.show_hidden(mut c: Core) {
     let tabs: Vec<NewTab> = []
     let first: Option<PaneId> = .None
-    for i in 0..c.members.len() {
-        if c.members[i].kind != 0 || c.members[i].session != c.session { continue }
-        let id = if c.members[i].live is .Some(p) { p.clone() } else { continue }
+    for m in c.members {
+        if m.kind != 0 || m.session != c.session { continue }
+        let id = if m.live is .Some(p) { p.clone() } else { continue }
         if c.entry_of(id) is .Some(_) || c.is_popup(id) { continue }
         if first is .None { first = .Some(id) }
-        let key = c.members[i].key.clone()
+        let key = m.key.clone()
         tabs.push(NewTab { tab: c.fresh_id(), entry: c.fresh_id(), key })
     }
     if tabs.is_empty() { c.say(.Info, "no hidden panes"); return }

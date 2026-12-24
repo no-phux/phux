@@ -123,7 +123,7 @@ pub fn Core.talk_answered(mut c: Core, request: u32, why: str) {
             c.talking.owned.retain { o => o.0 != handle }
             c.well("{\"kind\":\"closed\"}")
         },
-        _ => {},
+        .Nothing | .Dialog | .Paths | .Paste | .Open | .Close => {},
     }
 }
 
@@ -221,7 +221,7 @@ pub fn Core.effect(mut c: Core, e: Effect) {
 }
 
 priv fn Core.may_ask(mut c: Core) -> bool {
-    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => true, _ => false }
+    let free = c.client.may_be_asked()
     if !free { c.no(.Refused, "another question is already open") }
     free
 }

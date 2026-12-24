@@ -115,7 +115,7 @@ test "a view that is over is asked for again only with another run" {
     l.fit(mut out, left, 40, 23)
     assert sent(mut out).is_empty()
     let was = h.now.clone()
-    for i in 0..h.now.blocks.len() { h.now.blocks[i].block.run = .Some(Run { id: 2, state: "running" }) }
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) }
     h.tell(was)
     let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
     l.fit(mut out, left, 40, 23)

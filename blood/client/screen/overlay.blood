@@ -102,7 +102,7 @@ priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, 
     draw_field(mut f, t, x + 2, r.y + 1, end, filter, filter.len(), "Type to filter", sheet(t, TEXT), on)
     if r.h < 4 { return }
     let right = r.x + r.w - 1
-    for x in r.x..right + 1 { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) }
+    for x in r.x..=right { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) }
     let high = r.h - 4
     if high == 0 { return }
     if found.is_empty() {

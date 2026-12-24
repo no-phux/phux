@@ -145,10 +145,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
         if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) }
         return
     }
-    match l.looks[i].view {
-        .Open { stream, events: .Some(format) } => { l.typed += 1; input(mut out, stream, l.typed, act, format, event) },
-        _ => {},
-    }
+    if l.looks[i].view is .Open { stream, events: .Some(format) } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
 }
 
 /// Starts a block again. What is typed from now on is for the program that starts.
@@ -164,12 +161,12 @@ pub fn Link.is_starting(l: Link, block: Key) -> bool { if l.look_at(block) is .S
 
 /// It does not start. True when something was typed for it, which nobody gets.
 pub fn Link.not_started(mut l: Link, request: u32) -> bool {
-    for i in 0..l.looks.len() {
-        if l.looks[i].starts is .Some(s) {
+    for look in mut l.looks {
+        if look.starts is .Some(s) {
             if s.0 == request {
-                l.looks[i].starts = .None
-                let typed = l.looks[i].waits()
-                l.looks[i].held.clear()
+                look.starts = .None
+                let typed = look.waits()
+                look.held.clear()
                 return typed
             }
         }

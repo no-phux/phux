@@ -217,7 +217,10 @@ pub fn Core.settle_expected(mut c: Core) {
 pub fn Core.forget_moved(mut c: Core) {
     let kept: Vec<Edit> = []
     for e in c.edits {
-        let gone = match e { .Join { entry, .. } | .Open { entry, .. } => c.is_elsewhere(entry.key), _ => false }
+        let gone = match e {
+            .Join { entry, .. } | .Open { entry, .. } => c.is_elsewhere(entry.key),
+            .Ratio | .Move | .Rename | .Beside | .Alone | .Even | .Whole | .Hide | .Show => false,
+        }
         if !gone { kept.push(e.clone()) }
     }
     c.edits = move kept

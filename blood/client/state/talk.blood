@@ -178,7 +178,7 @@ priv fn wrong(e: Effect) -> Option<str> {
         },
         .ListPaths { query } => if query.len() > 1024 || query.contains("\0") { .Some("path query exceeds limit or contains NUL") } else { .None },
         .ResizePane { cells, .. } => if cells < 1 || cells > 100 { .Some("resize amount must be 1..=100") } else { .None },
-        _ => .None,
+        .Input | .ReadPanes | .ReadScreen | .FocusPane | .OpenPane | .ClosePane | .Paste | .Notify => .None,
     }
 }
 

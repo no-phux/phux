@@ -59,8 +59,8 @@ pub fn Tiling.rect_of(t: Tiling, pane: bphux.state.PaneId) -> Option<bphux.state
 
 /// The pane drawn at a cell.
 pub fn Tiling.pane_at(t: Tiling, x: u64, y: u64) -> Option<view bphux.state.PaneId> {
-    for i in 0..t.tiles.len() {
-        if holds(t.tiles[i].rect, x, y) { return .Some(t.tiles[i].pane) }
+    for tile in t.tiles {
+        if holds(tile.rect, x, y) { return .Some(tile.pane) }
     }
     .None
 }

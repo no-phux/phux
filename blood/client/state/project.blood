@@ -241,7 +241,7 @@ pub fn project(d: Doc, members: [Member], old: [Tab]) -> Vec<Tab> {
     let out: Vec<Tab> = []
     for g in d.groups {
         let was: Option<view Tab> = .None
-        for i in 0..old.len() { if old[i].id == g.id { was = .Some(old[i]) } }
+        for o in old { if o.id == g.id { was = .Some(o) } }
         let .Some(root) = project_node(g.root, members, was) else { continue }
         let focus = root.slots()[0].pane().to_owned()
         let last: Option<PaneId> = .None

@@ -64,7 +64,7 @@ pub fn Core.open_pane(mut c: Core, id: PaneId, dir: Option<SplitDir>, name: str)
 }
 
 pub fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
-    if c.waiting.any({ w => match w.why { .Open { pane, .. } => pane == id, _ => false } }) { return }
+    if c.waiting.any({ w => if w.why is .Open { pane, .. } { pane == id } else { false } }) { return }
     let n = c.ask(.Open { pane: id.clone(), berth })
     if c.pane_at(id) is .None { c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) }) }
     bphux.attach_pane(mut c.out, n, id, c.role)

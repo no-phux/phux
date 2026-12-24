@@ -3,7 +3,7 @@ namespace bphux
 /// The rows from `from` to `to` as the server sends them, one a line, and a prompt.
 priv fn sent(from: u64, to: u64, cols: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
-    for n in from..to + 1 {
+    for n in from..=to {
         let row = "line ${n} of it"
         b.push_str("\x1b[0m${row}")
         for _ in row.len()..cols { b.push_str(" ") }
