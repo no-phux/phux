@@ -9,6 +9,7 @@ nav: JSON results
 Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
 
 For sessions, panes and durable terminals, see [CLI results](./cli-results.md).
+For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
 For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
@@ -21,7 +22,7 @@ and these exceptions before decoding stdout:
 - When some sessions fail, `phux archive import --json` still prints
   its summary on stdout and exits 1. `failed[]` names each session and
   its reason; stderr repeats them one per line. See
-  [CLI results](./cli-results.md).
+  [Workspace results](./workspace-results.md#resources-and-layout).
 - `phux share changes --json NAME` returns an unversioned object on
   stdout. For `op: "changes"`, pass `cursor` to `--after` even if
   `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the

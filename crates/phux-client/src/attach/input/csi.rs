@@ -195,13 +195,22 @@ fn dispatch_kitty_csi_u(params: &[u8], out: &mut Vec<InputEvent>) {
         key = base_key;
     }
 
+    let action = kitty_key_action(event_type);
+    let mods = kitty_modifier_code(raw_mod);
+    // Some terminals, foot among them, only name Shift+Space.
+    let space = key == PhysicalKey::Space
+        && action != KeyAction::Release
+        && mods.contains(ModSet::SHIFT)
+        && !mods.intersects(ModSet::CTRL | ModSet::ALT | ModSet::SUPER);
     out.push(InputEvent::Key(KeyEvent {
-        action: kitty_key_action(event_type),
+        action,
         key,
-        mods: kitty_modifier_code(raw_mod),
+        mods,
         consumed_mods: ModSet::empty(),
         composing: false,
-        text: mod_group.and_then(|g| kitty_text(g.get(2..)?)),
+        text: mod_group
+            .and_then(|g| kitty_text(g.get(2..)?))
+            .or_else(|| space.then(|| " ".to_owned())),
         unshifted_codepoint: Some(keycode),
     }));
 }

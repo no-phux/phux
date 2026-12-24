@@ -365,30 +365,43 @@ pub(crate) fn us_char(code: PhysicalKeyCode) -> Option<char> {
     })
 }
 
+/// The character that names a key in a chord: the one the layout types with
+/// no modifiers, so Ctrl-C is the key labelled C on Dvorak too. Digit keys
+/// go by position (AZERTY types `&` on 1), and so do keys whose layout types
+/// no ASCII (Cyrillic).
+fn chord_char(layout: Option<char>, physical: Option<PhysicalKeyCode>) -> Option<char> {
+    let place = physical.and_then(us_char);
+    layout
+        .filter(|c| c.is_ascii_graphic() && !place.is_some_and(|p| p.is_ascii_digit()))
+        .or(place)
+        .map(|c| c.to_ascii_lowercase())
+}
+
 /// The app's action for a press, if it is exactly a chord in the table.
-/// `physical` names the key itself, so a shifted chord (Ctrl-Shift-minus
-/// arrives as `_`) and other layouts still match.
 #[cfg(test)]
 pub(crate) fn shortcut(
     key: &Key,
     mods: Mods,
     physical: Option<PhysicalKeyCode>,
 ) -> Option<Shortcut> {
-    commands::action_of(event_chord(key, mods, physical)?)
+    commands::action_of(event_chord(key, mods, None, physical)?)
 }
 
+/// `base` and `physical` as in `typed`. They name the key, so a shifted chord
+/// (Ctrl-Shift-minus arrives as `_`) still matches.
 pub(crate) fn event_chord(
     key: &Key,
     mods: Mods,
+    base: Option<char>,
     physical: Option<PhysicalKeyCode>,
 ) -> Option<Chord> {
     let cap = match key {
         // An Option chord types a character on macOS (⌥; is …): the key
         // under it is the chord.
         Key::Text(_) if mods.alt && !mods.cmd && !mods.ctrl => {
-            Cap::Char(physical.and_then(us_char)?)
+            Cap::Char(chord_char(base, physical)?)
         }
-        _ => cap(key, physical)?,
+        _ => cap(key, base, physical)?,
     };
     Some(Chord {
         cap,
@@ -406,9 +419,14 @@ pub(crate) fn event_chord(
 
 /// The chord key of a press. Letters and digits arrive only as `Command`:
 /// plain typing never reaches the table.
-fn cap(key: &Key, physical: Option<PhysicalKeyCode>) -> Option<Cap> {
+fn cap(key: &Key, base: Option<char>, physical: Option<PhysicalKeyCode>) -> Option<Cap> {
     Some(match key {
-        Key::Command(c) => Cap::Char(unshifted(physical.and_then(us_char).unwrap_or(*c))),
+        // A letter comes from the event: macOS has layouts that switch to
+        // QWERTY while Command is held.
+        Key::Command(c) => {
+            let layout = Some(*c).filter(char::is_ascii_alphabetic).or(base);
+            Cap::Char(chord_char(layout, physical).unwrap_or_else(|| unshifted(*c)))
+        }
         Key::Enter => Cap::Enter,
         Key::Left => Cap::Left,
         Key::Right => Cap::Right,
@@ -437,12 +455,17 @@ const fn unshifted(c: char) -> char {
     }
 }
 
-/// The physical key and unshifted character a Ctrl or Meta chord encodes:
-/// the key's own position when known, else the layout's character.
-fn chord(physical: Option<PhysicalKeyCode>, fallback: Option<char>) -> Option<(PhysicalKey, char)> {
-    let ch = physical
-        .and_then(us_char)
-        .or(fallback)?
+/// The key and unshifted character a Ctrl or Meta chord encodes. `c` is what
+/// the press typed, for a press that names no key.
+fn chord(
+    physical: Option<PhysicalKeyCode>,
+    base: Option<char>,
+    c: Option<char>,
+) -> Option<(PhysicalKey, char)> {
+    let layout = base.or_else(|| c.filter(char::is_ascii_alphabetic));
+    let ch = chord_char(layout, physical)
+        .or(base)
+        .or(c)?
         .to_ascii_lowercase();
     let key = if ch == ' ' {
         PhysicalKey::Space
@@ -463,6 +486,18 @@ pub(crate) fn typed(
     option_as_meta: bool,
 ) -> Option<Typed> {
     let set = mods(key_mods);
+    // Option+Left/Right jump a word as in Terminal.app and Ghostty's macOS
+    // defaults: ESC b / ESC f, which shells read without any bindings.
+    if cfg!(any(target_os = "macos", target_os = "ios"))
+        && set == ModSet::ALT
+        && let Some(ch) = match key {
+            Key::Left => Some('b'),
+            Key::Right => Some('f'),
+            _ => None,
+        }
+    {
+        return Some(Typed::Key(meta(physical_key_for_char(ch), set, ch)));
+    }
     if let Some(named) = named(key) {
         // Keypad Enter is its own key: Shift with it still submits a shell
         // line, and the kitty protocol reports it as keypad Enter (57414).
@@ -477,17 +512,32 @@ pub(crate) fn typed(
             Some(Typed::Text(text.clone()))
         }
         Key::Text(text) => {
-            let (key, ch) = chord(physical, base.or_else(|| text.chars().next()))?;
-            Some(Typed::Key(atom(key, set, Some(ch))))
+            let (key, ch) = chord(physical, base, text.chars().next())?;
+            Some(Typed::Key(meta(key, set, ch)))
         }
         // Off macOS a Ctrl chord arrives as `Command`; it is terminal input
         // unless `shortcut` claimed it.
         Key::Command(c) if !cfg!(any(target_os = "macos", target_os = "ios")) => {
-            let (key, ch) = chord(physical, Some(base.unwrap_or(*c)))?;
+            let (key, ch) = chord(physical, base, Some(*c))?;
             Some(Typed::Key(atom(key, set, Some(ch))))
         }
         _ => None,
     }
+}
+
+/// A chord atom; a Meta one without Ctrl carries its letter, which the
+/// legacy encoder needs to send ESC and the letter.
+fn meta(key: PhysicalKey, mods: ModSet, ch: char) -> KeyEvent {
+    let mut event = atom(key, mods, Some(ch));
+    if mods.contains(ModSet::ALT) && !mods.contains(ModSet::CTRL) {
+        let text = if mods.contains(ModSet::SHIFT) {
+            ch.to_ascii_uppercase()
+        } else {
+            ch
+        };
+        event.text = Some(text.to_string());
+    }
+    event
 }
 
 /// macOS Option types layout characters (å, ∑), as Ghostty's default does,

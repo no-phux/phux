@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::{FrameKind, SessionLifetime};
 use crate::attach::actions::{self, PendingSplit, PendingWindow};
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::SidebarReservation;
-use crate::attach::pane_state::{AttachKernel, PaneSlot};
+use crate::attach::pane_state::{AttachKernel, EarlyExit, PaneSlot};
 use crate::layout::ArrangementDoc;
 use crate::render::chrome::status_bar::StatusBarPainter;
 
@@ -43,6 +43,11 @@ pub(in crate::attach) use replies::pane_is_referenced;
 /// Set `[chrome] new-tab-after-current` for the tabs this process opens.
 pub(in crate::attach) fn set_new_tab_after_current(on: bool) {
     replies::NEW_TAB_AFTER_CURRENT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a new tab goes right after the one in view.
+pub(in crate::attach) fn new_tab_after_current() -> bool {
+    replies::NEW_TAB_AFTER_CURRENT.load(std::sync::atomic::Ordering::Relaxed)
 }
 use replies::{command_result_outcome, error_frame_outcome};
 use spawned::handle_terminal_spawned;
@@ -106,8 +111,8 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     pending_windows: &'a mut HashMap<u32, PendingWindow>,
     // Floating overlay spawns awaiting their reply, with titles.
     pending_floating: &'a mut HashMap<u32, String>,
-    // Exits seen before the overlay reply that names their terminal.
-    early_exits: &'a mut HashMap<ResourceId, Option<i32>>,
+    // Ends seen before the overlay reply that names their terminal.
+    early_exits: &'a mut HashMap<ResourceId, EarlyExit>,
     // Closes this client requested; their pane-exit notice is suppressed.
     expected_closes: &'a mut HashSet<ResourceId>,
     // `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the

@@ -1,15 +1,14 @@
-//! RTT-adaptive tick cadence.
+//! State-sync tick cadence and the RTT estimate.
 
-/// Cold-start state-sync tick interval (~33 Hz), used until a consumer's RTT
-/// is measured.
+/// State-sync tick interval (~33 Hz) while no consumer is registered.
 pub const DEFAULT_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(30);
 
-/// Lower clamp on the adaptive tick interval (50 Hz); Mosh's band is
-/// `[20 ms, 200 ms]`.
+/// State-sync tick interval (50 Hz) while any consumer is registered.
+///
+/// Each consumer's in-flight window paces sending, so a slow round trip
+/// delays each screen but need not thin them: RTT/2 held a 300 ms link to
+/// about 8 screens a second.
 pub const MIN_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
-
-/// Upper clamp on the adaptive tick interval (5 Hz).
-pub const MAX_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// RTT EMA factor, `srtt = (1 - α)·srtt + α·sample` (RFC 6298's 1/8), so one
 /// spike nudges rather than yanks the cadence.
@@ -19,8 +18,7 @@ pub const RTT_EMA_ALPHA: f64 = 0.125;
 pub const TICK_RESET_DEADBAND: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// Per-consumer smoothed RTT (Mosh §3), one sample per `FRAME_ACK`. `None`
-/// until the first sample, when the consumer runs at
-/// [`DEFAULT_TICK_INTERVAL`].
+/// until the first sample.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RttEstimator {
     /// Smoothed RTT (`srtt`). `None` until the first sample lands.
@@ -45,18 +43,4 @@ impl RttEstimator {
     pub const fn smoothed(&self) -> Option<std::time::Duration> {
         self.srtt
     }
-
-    /// Desired tick interval: `clamp(srtt/2, MIN, MAX)`, or the default
-    /// without a sample.
-    #[must_use]
-    pub fn desired_tick_interval(&self) -> std::time::Duration {
-        self.srtt
-            .map_or(DEFAULT_TICK_INTERVAL, adaptive_tick_interval)
-    }
-}
-
-/// `RTT/2` clamped to [`MIN_TICK_INTERVAL`]..=[`MAX_TICK_INTERVAL`].
-#[must_use]
-pub fn adaptive_tick_interval(srtt: std::time::Duration) -> std::time::Duration {
-    (srtt / 2).clamp(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
 }

@@ -101,14 +101,20 @@ impl fmt::Debug for ServerGuard {
 impl Drop for ServerGuard {
     fn drop(&mut self) {
         // Test binaries run a dev build, so the store lives under `phux-dev`.
-        let pidfile = self.xdg.state.join("phux-dev/work/keeper.pid");
-        if let Some(pid) = std::fs::read_to_string(pidfile)
-            .ok()
-            .and_then(|text| text.trim().parse::<u32>().ok())
-            .filter(|pid| *pid > 1)
-        {
-            let _ = super::signal(pid, libc::SIGKILL);
-        }
+        stop_keeper(&self.xdg.state.join("phux-dev"));
+    }
+}
+
+/// The keeper serving the work store of the phux state directory `state`.
+pub fn keeper(state: &Path) -> Option<u32> {
+    let pid = std::fs::read_to_string(state.join("work/keeper.pid")).ok()?;
+    pid.trim().parse().ok().filter(|pid| *pid > 1)
+}
+
+/// Stop that keeper. Left alone it waits ten minutes for another request.
+pub fn stop_keeper(state: &Path) {
+    if let Some(pid) = keeper(state) {
+        let _ = super::signal(pid, libc::SIGKILL);
     }
 }
 

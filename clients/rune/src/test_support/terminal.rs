@@ -1,12 +1,16 @@
 //! An attached replica seeded through real HELLO/attach/bootstrap frames.
 
+mod paged;
+
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle};
 use phux_client_runtime::engine::ViewSource;
 use phux_client_runtime::{Client, Runtime, ViewId};
-use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
+use phux_protocol::caps::{
+    BootstrapLimits, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
+};
 use phux_protocol::ids::{AuthorityId, ResourceId, Revision, SessionId, SessionKey, WindowId};
 use phux_protocol::wire::frame::{
     AttachTarget, Command, CommandValue, FrameKind, OrganizationPage, SessionRecord,
@@ -47,6 +51,8 @@ struct Shape {
     /// Only the home session's terminals are streamed at the attach: the
     /// rest wait for the window to ask ([`Replica::serve`]).
     home_only: bool,
+    /// What a native server's terminals hold ([`Replica::paged`]).
+    checkpoint: Option<&'static paged::Checkpoint>,
 }
 
 impl Replica {
@@ -86,6 +92,7 @@ impl Replica {
             streamed: terminals,
             capabilities,
             home_only: false,
+            checkpoint: None,
         })
     }
 
@@ -101,6 +108,7 @@ impl Replica {
             streamed: terminals,
             capabilities: organized(ServerCapabilities::new()),
             home_only: true,
+            checkpoint: None,
         })
     }
 
@@ -169,6 +177,7 @@ impl Replica {
             streamed: terminals - 1,
             capabilities: organized(ServerCapabilities::new()),
             home_only: false,
+            checkpoint: None,
         })
     }
 
@@ -187,6 +196,7 @@ impl Replica {
                 streamed: terminals,
                 capabilities: ServerCapabilities::new(),
                 home_only: false,
+                checkpoint: None,
             },
             PredictionStyle::Plain,
         )
@@ -196,6 +206,8 @@ impl Replica {
         let client = Runtime::embedded(ControlOptions {
             attach: Some(AttachTarget::ByName("budget".into())),
             viewport: shape.size,
+            // As much as the app asks for.
+            scrollback_lines: 16_384,
             prediction_style,
             ..ControlOptions::default()
         });
@@ -386,12 +398,15 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         streamed,
         capabilities,
         home_only,
+        checkpoint,
     } = shape;
     client.with_control(ControlPlane::connection_opened);
     let _ = client.take_outbound();
-    client
-        .feed(HelloOk::new(vec![server; 16], capabilities).build())
-        .expect("hello");
+    let mut hello = HelloOk::new(vec![server; 16], capabilities);
+    if checkpoint.is_some() {
+        hello = hello.profile_limits(paged::profile(), BootstrapLimits::default());
+    }
+    client.feed(hello.build()).expect("hello");
     let queued = decoded(client);
     seed_organization(client, &queued, sessions);
     // After a restart the exact-key attach waits for the organization seed.
@@ -442,7 +457,11 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         }
         let number = index as u64 + 1;
         let stream = number + attaches * u64::from(terminals);
-        bootstrap(client, id, [stream, number], (cols, rows), &payload);
+        let ids = [stream, number];
+        match checkpoint {
+            Some(checkpoint) => checkpoint.bootstrap(client, id, ids, (cols, rows)),
+            None => bootstrap(client, id, ids, (cols, rows), &payload),
+        }
     }
     client
         .feed(FrameKind::AttachReady { attach_id })

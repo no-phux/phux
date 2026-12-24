@@ -213,6 +213,30 @@ fn a_refused_divider_goes_back_and_a_taken_one_is_let_go() {
     assert_eq!(share(&client), 2000);
 }
 
+/// The server did it, and the connection broke before it could say so.
+#[test]
+fn a_divider_whose_answer_was_lost_is_let_go() {
+    let (mut host, session, left) = Host::with_shell();
+    let right = host.open(SHELL, at(left, Side::Right));
+    let mut client = Client::new(&host, session);
+    let share = |client: &Client| match client.screen().layout {
+        LayoutNode::Split(split) => split.share.get(),
+        LayoutNode::Leaf(_) => 0,
+    };
+    let part = Share::new(7000).unwrap();
+    let view = client.mirror.view().unwrap();
+    client.own.set_divider(view, left, right, part);
+    let operation = host.app_asks(&Request::divider(left, right, part));
+    client.own.asked(operation, Then::Divider(left, right));
+    client.own.set_client(Some(2));
+    client.listen(&host);
+    assert_eq!(share(&client), 7000);
+    // Anyone else may move it from now on.
+    host.does(Request::divider(left, right, Share::new(3000).unwrap()));
+    client.listen(&host);
+    assert_eq!(share(&client), 3000);
+}
+
 #[test]
 fn the_options_go_beside_the_request_in_order_and_are_never_printed() {
     let (mut host, session, _) = Host::with_shell();

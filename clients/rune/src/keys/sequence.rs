@@ -174,8 +174,12 @@ fn typed_by(step: &str) -> Option<char> {
 }
 
 /// The step a key press spells, chord or plain typing alike; `None` for a
-/// key no sequence can name (a lone modifier).
-pub(crate) fn event_step(event: &KeyEvent, physical: Option<PhysicalKeyCode>) -> Option<String> {
+/// key no sequence can name (a lone modifier). `base` and `physical` as in `typed`.
+pub(crate) fn event_step(
+    event: &KeyEvent,
+    base: Option<char>,
+    physical: Option<PhysicalKeyCode>,
+) -> Option<String> {
     let mods = event.mods;
     let named = match &event.key {
         Key::Escape => Some("escape"),
@@ -193,7 +197,7 @@ pub(crate) fn event_step(event: &KeyEvent, physical: Option<PhysicalKeyCode>) ->
         let held = held.iter().filter(|(on, _)| *on).map(|(_, m)| *m);
         return step(&held.chain([name]).collect::<String>());
     }
-    if let Some(chord) = super::event_chord(&event.key, mods, physical) {
+    if let Some(chord) = super::event_chord(&event.key, mods, base, physical) {
         return step(&chord.accelerator());
     }
     let Key::Text(text) = &event.key else {

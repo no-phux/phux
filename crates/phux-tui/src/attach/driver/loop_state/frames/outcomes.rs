@@ -203,7 +203,8 @@ impl super::super::SessionLoop {
             self.peers.arrangement_reads_owed.add(session);
         }
         // Organization events were lost: re-read every arrangement and the
-        // session list (names, membership) rather than trust the caches.
+        // session list (names, membership), and with it how
+        // panes ended, rather than trust the caches.
         if outcome.organization_resync {
             if self.arrangement.is_some() {
                 self.arrangement_read_owed = true;
@@ -213,7 +214,9 @@ impl super::super::SessionLoop {
                     .arrangement_reads_owed
                     .merge(crate::attach::peer_arrangements::PeerReads::All);
             }
-            self.request_host_inventory(conn).await?;
+            self.peers
+                .request_inventory_after_gap(conn, &mut self.next_request_id)
+                .await?;
         }
         // The server moved a resource into or out of this session: a fresh
         // graph recomputes the members.

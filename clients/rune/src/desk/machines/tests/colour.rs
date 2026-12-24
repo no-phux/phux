@@ -2,7 +2,6 @@
 use super::*;
 use crate::test_support::{self, drive};
 use phux_protocol::wire::frame::FrameKind;
-use std::os::unix::fs::PermissionsExt;
 
 const REMOTE: &str = "colour-touch-test — remote studio";
 
@@ -23,8 +22,7 @@ fn remote_colour_touch_routes_only_to_that_host() {
     let dir = tempfile::tempdir().unwrap();
     let phux = dir.path().join("phux");
     let args = dir.path().join("phux.args");
-    std::fs::write(&phux, "#!/bin/sh\nprintf '%s\\000' \"$@\" >> \"$0.args\"\n").unwrap();
-    std::fs::set_permissions(&phux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::test_support::script(&phux, "#!/bin/sh\nprintf '%s\\000' \"$@\" >> \"$0.args\"\n");
     let (client, mut rt) = test_support::input_fixture();
     rt.set_viewport((393.0, 852.0), 2.0);
     rt.set_system_reduced_motion(true);

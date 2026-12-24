@@ -1,4 +1,62 @@
+use libghostty_vt::{
+    fmt::{Format, Formatter},
+    snapshot::{FeedDecoder, FeedIncrementalDecoder},
+};
+
 use super::*;
+
+/// A decoder that has read `capture` up to READY.
+fn read_ready(
+    capture: &mut NativeManagedCapture,
+) -> Result<FeedIncrementalDecoder<'static>, Box<dyn std::error::Error>> {
+    let mut feed = FeedDecoder::new(MAX_NATIVE_PREFIX_BYTES)?;
+    feed.set_max_continuation_bytes(CONTINUATION_LIMIT)?;
+    let mut record = vec![0; capture.max_record_bytes()];
+    loop {
+        let chunk = capture.step(&mut record)?;
+        feed.feed(chunk.bytes)?;
+        if matches!(chunk.kind, NativeCheckpointChunkKind::Ready) {
+            return Ok(feed.ready()?);
+        }
+    }
+}
+
+/// Every line `terminal` holds, the oldest first.
+fn lines(terminal: &GhosttyTerminal<'static>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut formatter = Formatter::new(terminal)?;
+    formatter.set_format(Format::Plain)?;
+    let text = String::from_utf8(formatter.format_alloc(None)?.to_vec())?;
+    Ok(text
+        .lines()
+        .map(|line| line.trim_end().to_owned())
+        .collect())
+}
+
+/// Every line a client has once it read all history, `max_rows` rows to a page at most.
+fn read_whole(
+    manager: &mut NativeTerminalManager,
+    max_rows: u32,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let limits = BootstrapLimits::default();
+    let mut capture = manager.capture(limits)?;
+    let mut ready = read_ready(&mut capture)?;
+    let (cursor, seed) = manager.finish_generation_capture(capture)?;
+    install(manager, cursor, seed);
+    let mut framing = phux_protocol::snapshot_framing::HistoryFraming::default();
+    let mut index = 0;
+    loop {
+        let bytes = limits.max_history_page_bytes();
+        let record = history_at(manager, &cursor, index, bytes, max_rows)?;
+        let (_, suffix) = framing.prepare(&record.bytes).ok_or("history framing")?;
+        let suffix = suffix.as_ref().map_or(&[][..], |bytes| &bytes[..]);
+        ready.feed_parts(&record.bytes, suffix)?;
+        ready.next()?;
+        if record.finish {
+            return lines(ready.terminal_mut());
+        }
+        index += 1;
+    }
+}
 
 #[test]
 fn image_payload_is_a_zero_row_history_unit_not_finish() {
@@ -24,10 +82,10 @@ fn image_payload_is_a_zero_row_history_unit_not_finish() {
     assert_eq!(finish.rows, 0);
 }
 
-/// The full retained-storage cap is checked before READY, not after handing
-/// a client a history cursor which cannot finish. The source stays usable.
+/// A snapshot over the retained-storage cap cannot hand out a history cursor
+/// that finishes, so the pane comes with its screen. The source stays as it was.
 #[test]
-fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
+fn over_cap_image_snapshot_is_captured_as_a_screen_without_harming_the_terminal() {
     let mut terminal = GhosttyTerminal::new(20, 4).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     // Fill almost the entire 64 MiB image budget using 48 KiB records. Their
@@ -40,10 +98,18 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
             .vt_write(format!("\x1b_Ga=T,f=24,s=128,v=128,i={id},q=2;{pixels}\x1b\\").as_bytes());
     }
     let mut manager = NativeTerminalManager::new(terminal, 1).unwrap();
-    assert_eq!(
-        manager.capture(BootstrapLimits::default()).unwrap_err(),
-        NativeStateError::LimitExceeded
-    );
+    manager.vt_write(b"\x1b[Hstill here");
+    let mut capture = manager
+        .capture(BootstrapLimits::default())
+        .expect("the screen alone fits");
+    assert!(matches!(
+        read_ready(&mut capture)
+            .and_then(|mut ready| lines(ready.terminal_mut()))
+            .map(|lines| lines[0].clone())
+            .as_deref(),
+        Ok("still here")
+    ));
+    manager.abort_generation_capture(capture);
     assert!(
         manager
             .try_terminal()
@@ -341,4 +407,47 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> a
         assert!(history_at(&manager, &cursor, 1, max_bytes, max_rows)?.finish);
     }
     Ok(())
+}
+
+/// The narrower the terminal, the more rows an engine may keep in one record. A page that
+/// is too small for one is refused; no history ends early as if it were whole.
+#[test]
+fn a_record_with_too_many_rows_for_a_page_does_not_refuse_the_capture() {
+    let mut thin = terminal(10, 4);
+    assert!(thin.set_scrollback_max_lines(Some(20_000)).is_ok());
+    // So that no engine's own default drops lines.
+    assert!(thin.set_scrollback_max_bytes(Some(usize::MAX)).is_ok());
+    let Ok(mut manager) = NativeTerminalManager::new(thin, 2) else {
+        panic!("a native manager");
+    };
+    let written: Vec<String> = (0..12_000).map(|row| row.to_string()).collect();
+    for row in &written {
+        manager.vt_write(format!("{row}\r\n").as_bytes());
+    }
+    let Some(Ok(held)) = manager.try_terminal().map(lines) else {
+        panic!("the terminal's own lines");
+    };
+    assert!(
+        held == written,
+        "the terminal dropped lines: {:?}",
+        held.first()
+    );
+
+    let whole = read_whole(&mut manager, u32::from(u16::MAX));
+    assert!(
+        matches!(&whole, Ok(lines) if *lines == written),
+        "{:?}",
+        whole.map(|lines| lines.len())
+    );
+
+    let page = phux_protocol::MAX_HISTORY_PAGE_ROWS;
+    let paged = read_whole(&mut manager, page);
+    let honest = match &paged {
+        Ok(lines) => *lines == written,
+        Err(error) => matches!(
+            error.downcast_ref(),
+            Some(NativeStateError::OutOfSpace { required_rows, .. }) if *required_rows > page as usize
+        ),
+    };
+    assert!(honest, "{:?}", paged.map(|lines| lines.len()));
 }

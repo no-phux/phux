@@ -11,7 +11,7 @@ use phux_protocol::wire::frame::SessionLifetime;
 use phux_protocol::wire::info::SessionInfo;
 
 use super::actions::{PendingSplit, PendingWindow};
-use super::pane_state::{AttachKernel, PaneSlot};
+use super::pane_state::{AttachKernel, EarlyExit, PaneSlot};
 use super::server_frame::{AgentMetaIndex, FrameOutcome, adopt_layout};
 use super::surface_leaf::{LeafBook, SurfaceLeaves};
 use crate::layout::ArrangementDoc;
@@ -50,10 +50,10 @@ pub(in crate::attach) struct SessionMirror {
     /// Floating plugin overlay spawns awaiting their reply, by
     /// request id, with the box title.
     pub(in crate::attach) pending_floating: HashMap<u32, String>,
-    /// Exit statuses of terminals this client had no slot for while an
-    /// overlay's reply was out: a command that ends at once exits before the
-    /// reply that names its terminal.
-    pub(in crate::attach) early_exits: HashMap<ResourceId, Option<i32>>,
+    /// How terminals this client had no overlay for ended while one's reply was
+    /// out: a command that ends at once exits before the reply that names its
+    /// terminal.
+    pub(in crate::attach) early_exits: HashMap<ResourceId, EarlyExit>,
     /// Closes this client requested; their pane-exit notice is suppressed.
     pub(in crate::attach) expected_closes: HashSet<ResourceId>,
     /// `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the

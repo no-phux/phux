@@ -56,6 +56,45 @@ fn linux_chords_stay_exact_with_other_modifiers() {
     );
 }
 
+/// A key is named by what its layout types: on Dvorak C is on the US I key, on
+/// AZERTY Z is on the US W key. AZERTY's digit keys type symbols and a
+/// Cyrillic layout types no Latin letters, so those go by position.
+#[test]
+fn chords_follow_the_label_on_other_layouts() {
+    use PhysicalKeyCode as P;
+    let action = |c, base, at| {
+        event_chord(&Key::Command(c), ctrl_shift(|_| ()), Some(base), Some(at))
+            .and_then(commands::action_of)
+    };
+    let us = |c, at| action(c, c.to_ascii_lowercase(), at);
+    let copy = Some(Shortcut::Copy);
+    assert_eq!(us('C', P::KeyC), copy, "US");
+    assert_eq!(us('C', P::KeyI), copy, "Dvorak");
+    assert_ne!(us('J', P::KeyC), copy, "Dvorak J sits on the US C key");
+    assert_eq!(action('С', 'с', P::KeyC), copy, "Russian");
+    assert_eq!(action('1', '&', P::Digit1), us('!', P::Digit1), "AZERTY 1");
+
+    let ctrl = m(|m| {
+        m.cmd = true;
+        m.ctrl = true;
+    });
+    for (c, at, sent) in [
+        ('c', P::KeyI, 'c'),
+        ('z', P::KeyW, 'z'),
+        ('a', P::KeyQ, 'a'),
+        ('z', P::KeyY, 'z'),
+        ('с', P::KeyC, 'c'),
+        ('&', P::Digit1, '1'),
+    ] {
+        let Some(Typed::Key(event)) = typed(&Key::Command(c), ctrl, Some(c), Some(at), false)
+        else {
+            panic!("Ctrl-{c} is a key atom for the terminal");
+        };
+        assert_eq!(event.key, physical_key_for_char(sent), "Ctrl-{c}");
+        assert_eq!(event.unshifted_codepoint, Some(u32::from(sent)));
+    }
+}
+
 const fn physical_code(c: char) -> Option<PhysicalKeyCode> {
     Some(match c {
         'c' => PhysicalKeyCode::KeyC,

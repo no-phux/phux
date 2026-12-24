@@ -53,8 +53,30 @@ pub(crate) fn bring_to_front() {
     notify::bring_to_front();
 }
 
+/// Ask the system for leave to post now, while the person is here, not at
+/// the first alert, which often comes while Rune is hidden. Once decided,
+/// nothing shows. The same silent options [`post`] asks with.
+#[cfg(all(not(test), target_os = "macos"))]
+pub(crate) fn ask_permission() {
+    if notify::available() {
+        notify::request_permission(|_| {});
+    }
+}
+
+/// No system question elsewhere: posting needs no leave.
+#[cfg(all(not(test), not(target_os = "macos")))]
+pub(crate) const fn ask_permission() {}
+
+/// Tests count the asking instead.
+#[cfg(test)]
+pub(crate) fn ask_permission() {
+    ASKED.set(ASKED.get() + 1);
+}
+
 #[cfg(test)]
 thread_local! {
+    /// How often a test's window would have asked to post.
+    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often a test's window would have come forward.
     pub(crate) static BROUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Alerts posted since the last [`take_posted`] call in tests.
