@@ -1,5 +1,5 @@
-/* The app's menus, opened links and files, and Services (ARC only). See app_mac.h. */
-#include "app_mac.h"
+/* The app's menus, opened links and files, and Services (ARC only). See ../app_native.h. */
+#import "event_mac.h"
 
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
@@ -24,7 +24,7 @@ static void app_wake(void) {
     if (wake != nil) [NSApp postEvent:wake atStart:NO];
 }
 
-static void app_push_event(char kind, NSArray<NSString *> *texts) {
+void native_push_event(char kind, NSArray<NSString *> *texts) {
     NSMutableData *d = [NSMutableData dataWithBytes:&kind length:1];
     for (NSString *text in texts) {
         NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
@@ -39,6 +39,14 @@ static void app_push_event(char kind, NSArray<NSString *> *texts) {
     pthread_mutex_unlock(&g_events_mu);
     app_wake();
 }
+
+NSArray<NSString *> *native_split(const uint8_t *encoded, uint64_t len) {
+    if (encoded == NULL || len == 0 || len > NATIVE_MAX_INPUT_BYTES || encoded[len - 1] != 0) return nil;
+    NSString *text = [[NSString alloc] initWithBytes:encoded length:(NSUInteger)len - 1 encoding:NSUTF8StringEncoding];
+    return [text componentsSeparatedByString:@"\0"];
+}
+
+int32_t phux_native_app_wake_fd(void) { return -1; }
 
 uint64_t phux_native_app_event_len(void) {
     pthread_mutex_lock(&g_events_mu);
@@ -77,7 +85,7 @@ static NSArray<NSString *> *app_url_texts(NSArray<NSURL *> *urls) {
 static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *urls) {
     (void)self; (void)_cmd; (void)app;
     NSArray<NSString *> *texts = app_url_texts(urls);
-    if (texts.count > 0) app_push_event('o', texts);
+    if (texts.count > 0) native_push_event('o', texts);
 }
 
 @interface PhuxNativeApp : NSObject
@@ -95,7 +103,7 @@ static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *
 }
 
 - (void)menuCommand:(NSMenuItem *)item {
-    if ([item.representedObject isKindOfClass:[NSString class]]) app_push_event('m', @[ item.representedObject ]);
+    if ([item.representedObject isKindOfClass:[NSString class]]) native_push_event('m', @[ item.representedObject ]);
 }
 
 /* Entries of NSServices name this with NSMessage `phuxService`. */
@@ -106,7 +114,7 @@ static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *
         if (error != NULL) *error = @"There is no file or folder in the selection.";
         return;
     }
-    app_push_event('s', [@[ name ?: @"" ] arrayByAddingObjectsFromArray:texts]);
+    native_push_event('s', [@[ name ?: @"" ] arrayByAddingObjectsFromArray:texts]);
 }
 @end
 

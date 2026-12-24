@@ -4,8 +4,9 @@
 phux's own; none has been offered to Blood.
 
 What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
-it: the menu bar of the Mac, opened links, files and folders, and Services (`AppHost`). A patch is for what
-only `ui` can do, and keeps its code in new files where it can.
+it (`AppHost`): the menu bar of the Mac, opened links, files and folders, and Services; notifications and file
+dialogs on the Mac and Linux. A patch is for what only `ui` can do, and keeps its code in new files where it
+can.
 
 ## With each new pin
 
@@ -46,4 +47,5 @@ workflow `desk-ui-proof` runs that.
 
 - Drops: on Windows, and X11 sources that send in pieces (INCR).
 - Releases of keys on Linux, which the kitty keyboard protocol can report.
-- Linux: accessibility is off, and notifications, file dialogs and credentials are stubs.
+- Linux: accessibility is off, because nothing gives the compiler the path of D-Bus's headers. `ui.desktop` is
+  a stub there: use `AppHost` for notices and dialogs. Nothing stores credentials.

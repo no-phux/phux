@@ -53,7 +53,7 @@ func mouse() {
 }
 
 func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "return": 36, "comma": 43]
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43]
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
     event.flags = flags
@@ -65,6 +65,18 @@ func key(_ name: String, _ flags: CGEventFlags) {
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
   return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+/// Presses the button named `title` as a screen reader does.
+func press(_ title: String, in element: AXUIElement) -> Bool {
+  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+    let names = [kAXTitleAttribute, kAXDescriptionAttribute].map { attribute(child, $0) as? String }
+    if attribute(child, kAXRoleAttribute) as? String == kAXButtonRole && names.contains(title) {
+      print("AXPress said \(AXUIElementPerformAction(child, kAXPressAction as CFString).rawValue)")
+      return true
+    }
+    if press(title, in: child) { return true }
+  }
+  return false
 }
 func menus(_ element: AXUIElement, _ depth: Int) {
   for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -125,7 +137,8 @@ func drag(_ what: [String]) {
 
 switch args[1] {
 case "mouse": mouse()
-case "key": key(args[3], args.contains("shift") ? [.maskCommand, .maskShift] : .maskCommand)
+case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : .maskCommand)
+case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
 case "drag": drag(Array(args.dropFirst(3)))
 case "service":
