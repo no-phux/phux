@@ -282,7 +282,7 @@ fn Core.tell_screen(mut c: Core) {
 
 fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
     let .Some(from) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane anchor"); return }
-    if !from.host.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
+    if !from.host.is_empty() || !c.client.away.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
     if c.talking.owned.len() >= MOST_OPENED { c.no(.Refused, "invocation pane limit reached"); return }
     if place is .Overlay && c.client.popup is .Some(_) { c.no(.Refused, "another floating pane is already open"); return }
     let .Some(tab) = c.client.tabs.find_index({ t => t.root.holds(from) }) else { c.no(.Refused, "captured anchor group is no longer visible"); return }

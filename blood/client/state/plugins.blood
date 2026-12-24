@@ -232,7 +232,7 @@ fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
 fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     let out: Vec<str> = []
     if !c.machine.is_empty() { out.push("\"host\":${std.json.encode(c.machine)}") }
-    out.push("\"route\":\"local\",\"transport\":\"uds\"")
+    out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
     if !c.authority.is_empty() { out.push("\"authority\":\"${key_text(c.authority)}\"") }
     if !c.session.is_empty() { out.push("\"session\":\"${key_text(c.session)}\"") }
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
@@ -285,6 +285,7 @@ fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else 
 fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
+    if !c.client.away.is_empty() { c.say(.Warning, "${plugin} is installed here, and this session is on ${c.client.away}: its pane cannot run there"); return }
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
     match entry.place {

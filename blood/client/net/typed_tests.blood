@@ -1,0 +1,71 @@
+namespace bphux.net
+
+fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    bphux.send_key(mut out, bphux.state.PaneId { id: 1 }, bphux.state.Key { text: "a" })
+    t.leaves(mut out, up)
+    out
+}
+
+/// A greeting by the server `who`, for the connection `token`, that says `came` of the one before.
+fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 5, [who])
+    bphux.put_field(mut b, 10, [token])
+    if came is .Some(n) { bphux.put_field(mut b, 11, bphux.be(n, 8)) }
+    b
+}
+
+fn started() -> Typing {
+    let t = Typing { on: true }
+    t.greeted(greeting(1, 1, .None))
+    t
+}
+
+test "one probe at a time vouches for what went before it" {
+    let t = started()
+    let first = typed(mut t, true)
+    assert typed_in(first) == 1 && t.probe == .Some(1)
+    let n = first.len()
+    assert typed(mut t, true).len() < n
+    let out = std.bytes.Bytes.new()
+    t.answered(1, mut out)
+    assert t.sure == 1 && t.probe == .Some(2) && out.len() > 0
+    out.clear()
+    t.answered(2, mut out)
+    assert t.sure == 2 && t.probe is .None && out.len() == 0
+    t.lost()
+    assert t.resumes().is_empty()
+}
+
+test "a broken link's keys are asked about once" {
+    let two: Option<u64> = .Some(2)
+    let one: Option<u64> = .Some(1)
+    let none: Option<u64> = .None
+    for (who, came, said) in [(1u8, two, ""), (1u8, one, ARE_LOST), (1u8, none, MAY_BE_LOST), (2u8, two, MAY_BE_LOST)] {
+        let t = started()
+        let _ = typed(mut t, true)
+        let _ = typed(mut t, true)
+        t.lost()
+        assert t.resumes() == [1]
+        t.greeted(greeting(who, 2, came))
+        assert t.said == said && t.resumes().is_empty()
+    }
+}
+
+test "what was typed while the server was away is lost" {
+    let t = started()
+    t.lost()
+    let _ = typed(mut t, false)
+    // A connection that breaks before the server greets it changes nothing.
+    t.lost()
+    t.greeted(greeting(1, 2, .None))
+    assert t.said == ARE_LOST
+}
+
+test "nothing is counted for this machine's own server" {
+    let t = Typing {}
+    let n = typed(mut t, true).len()
+    let t = Typing { on: true }
+    assert typed(mut t, true).len() > n
+}

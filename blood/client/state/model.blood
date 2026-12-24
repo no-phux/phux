@@ -225,6 +225,11 @@ pub struct Client {
     pub agents_on: str = "",
     /// The server's own machine as it names itself, without its domain. Empty until it has said so.
     pub here: str = "",
+    /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
+    /// the panes' directories and programs here too.
+    pub away: str = "",
+    /// How it is reached, in the words of a plugin's context.
+    pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
     pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,

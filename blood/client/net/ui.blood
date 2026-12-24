@@ -43,6 +43,9 @@ linear struct Ui {
     told: u64 = 0,
     /// This attach is for replays only, and the person has not been told why.
     tell_plain: bool = false,
+    /// The machine the server is on, for one that is not this machine's.
+    far: Far = Far {},
+    typing: Typing = Typing {},
     /// The person was looking at the terminal the last time round.
     looking: bool = true,
 }
@@ -129,6 +132,8 @@ fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.tab_next = ui.look.screen.look.tab_next
     core.client.icons = ui.look.screen.look.icons.clone()
     core.client.recent_first = ui.look.screen.look.recent_first
+    core.client.away = ui.far.name.clone()
+    core.client.transport = ui.far.transport.clone()
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()

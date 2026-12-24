@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use phux_client_core::blocks::{Live, SessionView};
+use phux_client_core::blocks::{Live, Own, SessionView};
 use phux_client_core::pane_label::pane_label;
 use phux_core::block::{BlockKey, Outcome, RunState, Tab};
 use tokio::time::Instant;
@@ -94,6 +94,25 @@ fn ended(view: &SessionView, key: BlockKey) -> Option<String> {
     Some(ExitMark { status, signal }.compact())
 }
 
+/// What a tab is called, and the block its keyboard is for.
+pub(super) fn label(own: &Own, view: &SessionView, tab: &Tab) -> (Option<BlockKey>, String) {
+    let screen = own.screen_in(view, tab.key);
+    let focus = screen.map(|screen| screen.focus);
+    let status = focus.and_then(|focus| view.live_of(focus)?.status.as_ref());
+    let block = focus.and_then(|focus| view.block(focus));
+    let given = tab.name.clone().filter(|name| !name.trim().is_empty());
+    let shown = given.or_else(|| {
+        pane_label(
+            block.and_then(|block| block.name.as_deref()),
+            status.and_then(|status| status.title.as_deref()),
+            None,
+            status.and_then(|status| status.directory.as_deref()),
+        )
+    });
+    let name = shown.unwrap_or_else(|| own.tab_title(view, tab.key));
+    (focus, tab_label(name, tab.locked))
+}
+
 impl Face {
     /// Tell the bar what is so now.
     pub(super) fn feed_bar(&mut self) {
@@ -104,25 +123,8 @@ impl Face {
         let at = shown.as_ref().and_then(|screen| screen.tab);
         let zoomed = shown.as_ref().is_some_and(|screen| screen.zoomed);
         let asks = |key: BlockKey| view.live_of(key).is_some_and(Live::needs_you);
-        let label = |tab: &Tab| {
-            let screen = self.own.screen_in(view, tab.key);
-            let focus = screen.map(|screen| screen.focus);
-            let status = focus.and_then(|focus| view.live_of(focus)?.status.as_ref());
-            let block = focus.and_then(|focus| view.block(focus));
-            let given = tab.name.clone().filter(|name| !name.trim().is_empty());
-            let shown = given.or_else(|| {
-                pane_label(
-                    block.and_then(|block| block.name.as_deref()),
-                    status.and_then(|status| status.title.as_deref()),
-                    None,
-                    status.and_then(|status| status.directory.as_deref()),
-                )
-            });
-            let name = shown.unwrap_or_else(|| self.own.tab_title(view, tab.key));
-            (focus, tab_label(name, tab.locked))
-        };
         let tabs = view.tabs().map(|tab| {
-            let (focus, name) = label(tab);
+            let (focus, name) = label(&self.own, view, tab);
             let active = Some(tab.key) == at;
             let first = focus.and_then(|focus| ended(view, focus));
             WindowInfo {

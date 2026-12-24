@@ -7,6 +7,9 @@
 //! exec, so a client that crashes does not take the way back to a usable
 //! terminal with it. A client that cannot be used ends the attach with the
 //! reason: falling back to the built-in TUI would hide which one ran.
+//!
+//! It only connects to Unix sockets. For a server on another machine this
+//! process keeps the link and gives the client a socket of its own ([`bridge`]).
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
@@ -14,10 +17,17 @@ use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
+use bridge::{Bridge, Ending};
 use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
+use phux_tui::attach::hosts;
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::signal::unix::{SignalKind, signal};
+
+use super::reconnect::{reconnect_failure_lines, reconnect_policy};
+
+mod bridge;
 
 /// The Blood client's executable. Unset or empty means the built-in TUI.
 pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
@@ -52,27 +62,80 @@ pub(super) async fn attach(
     {
         return Err(AttachError::Refused(format!("no session named {name}")));
     }
-    let args = match arguments(dial, target, recording) {
-        Ok(args) => args,
-        Err(reason) => fail(&reason),
+    // Refused before anything is dialed.
+    let asked = arguments(target, recording).unwrap_or_else(|reason| fail(&reason));
+    // Dialed before anything else, so that a server that cannot be reached is
+    // said on an untouched terminal.
+    let first = match dial {
+        Dial::Uds(_) => None,
+        _ => Some(Session::dial(dial).await?),
     };
-    match run(client, &args).await {
+    // Caught before there is a socket to clean up or a client that has the
+    // terminal in raw mode: phux outlives both.
+    let signals = Signals::watch().map_err(AttachError::Io)?;
+    let bridge = match first {
+        Some(first) => Some(Bridge::open(dial, first).map_err(AttachError::Io)?),
+        None => None,
+    };
+    let (socket, host) = match (&bridge, dial) {
+        (None, Dial::Uds(socket)) => (socket.as_path(), Vec::new()),
+        (Some(bridge), _) => (bridge.socket(), host_arguments(dial)),
+        (None, _) => fail("it only attaches over a Unix socket"),
+    };
+    let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
+    args.extend(asked);
+    args.extend(host);
+    // The socket is gone from here on, whatever is said next.
+    let (ran, ending) = run(client, &args, bridge, signals).await;
+    match ending {
+        Some(Ending::NeverAttached(error)) => return Err(error),
+        Some(Ending::Over(outcome)) => {
+            let lines = reconnect_failure_lines(&outcome, reconnect_policy(dial).deadline);
+            crate::output::error_block(lines.iter().map(String::as_str));
+            return Err(AttachError::Disconnected);
+        }
+        None => {}
+    }
+    match ran {
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
-        Ok(status) => fail(&format!("{} {}", client.display(), ending(status))),
+        Ok(status) => fail(&format!("{} {}", client.display(), ending_of(status))),
         Err(err) => fail(&format!("could not run {}: {err}", client.display())),
     }
 }
 
-/// The client's command line, or what this attach asks for that the client
-/// has no way to be told.
-fn arguments(dial: &Dial, target: &AttachTarget, recording: bool) -> Result<Vec<OsString>, String> {
-    let Dial::Uds(socket) = dial else {
-        return Err("it only attaches to a server on this machine".to_owned());
+/// What the client is told of a server on another machine: its name, and
+/// what the person's config asks for that this client does not do yet.
+fn host_arguments(dial: &Dial) -> Vec<OsString> {
+    let name = match hosts::recorded_origin() {
+        Some(hosts::AttachOrigin::Remote(name)) => Some(name),
+        _ => None,
     };
+    let forwards_agent = name.as_ref().is_some_and(|name| {
+        phux_config::loader::load().is_ok_and(|config| {
+            (config.remote.iter()).any(|entry| entry.name == *name && entry.forward_agent)
+        })
+    });
+    let mut args: Vec<OsString> = vec![
+        "--host".into(),
+        name.unwrap_or_else(|| dial.peer_label()).into(),
+        "--transport".into(),
+        dial.transport_name().into(),
+    ];
+    if forwards_agent {
+        args.extend([
+            "--notice".into(),
+            "forward-agent: the Blood client does not forward this machine's ssh-agent yet".into(),
+        ]);
+    }
+    args
+}
+
+/// What this attach asks for, or the part the client has no way to be told.
+fn arguments(target: &AttachTarget, recording: bool) -> Result<Vec<OsString>, String> {
     if recording {
         return Err("it does not record (--rec)".to_owned());
     }
-    let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
+    let mut args: Vec<OsString> = Vec::new();
     match target {
         AttachTarget::Last => {}
         AttachTarget::ByName(name) => args.extend(["--name".into(), name.into()]),
@@ -93,17 +156,42 @@ fn arguments(dial: &Dial, target: &AttachTarget, recording: bool) -> Result<Vec<
 }
 
 /// Run the client on this terminal and put the terminal back if it failed.
-async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
+/// The second is why the server on another machine is of no more use, which
+/// ends the client.
+async fn run(
+    client: &Path,
+    args: &[OsString],
+    mut bridge: Option<Bridge>,
+    signals: Signals,
+) -> (io::Result<ExitStatus>, Option<Ending>) {
+    let mut ending = None;
+    let status = drive(client, args, &mut bridge, signals, &mut ending).await;
+    if let Some(bridge) = bridge {
+        bridge.finish().await;
+    }
+    (status, ending)
+}
+
+async fn drive(
+    client: &Path,
+    args: &[OsString],
+    bridge: &mut Option<Bridge>,
+    mut signals: Signals,
+    ending: &mut Option<Ending>,
+) -> io::Result<ExitStatus> {
     let stdin = io::stdin();
     let before = tcgetattr(&stdin)?;
-    // Caught before the client starts, so none of them ends phux while the
-    // client still has the terminal in raw mode.
-    let mut terminate = signal(SignalKind::terminate())?;
-    let mut hangup = signal(SignalKind::hangup())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     // Which build started it decides where its state is, and it cannot tell.
     // What it has phux do is done by this same binary, and not one on PATH.
-    let mut child = tokio::process::Command::new(client)
+    let mut command = tokio::process::Command::new(client);
+    if bridge.is_some() {
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("PHUX_WORKLOAD_") {
+                command.env_remove(name);
+            }
+        }
+    }
+    let mut child = command
         .args(args)
         .env("PHUX_PROFILE", phux_config::instance::profile())
         .env("PHUX_BIN", std::env::current_exe()?)
@@ -111,9 +199,11 @@ async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
     let status = loop {
         let caught = tokio::select! {
             status = child.wait() => break status?,
-            _ = terminate.recv() => nix::sys::signal::Signal::SIGTERM,
-            _ = hangup.recv() => nix::sys::signal::Signal::SIGHUP,
-            _ = interrupt.recv() => nix::sys::signal::Signal::SIGINT,
+            caught = signals.next() => caught,
+            over = server_lost(bridge), if ending.is_none() => {
+                *ending = Some(over);
+                nix::sys::signal::Signal::SIGTERM
+            }
         };
         if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
             let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), caught);
@@ -128,8 +218,40 @@ async fn run(client: &Path, args: &[OsString]) -> io::Result<ExitStatus> {
     Ok(status)
 }
 
+/// The signals that end an attach. The client gets them passed on.
+struct Signals {
+    terminate: tokio::signal::unix::Signal,
+    hangup: tokio::signal::unix::Signal,
+    interrupt: tokio::signal::unix::Signal,
+}
+
+impl Signals {
+    fn watch() -> io::Result<Self> {
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            hangup: signal(SignalKind::hangup())?,
+            interrupt: signal(SignalKind::interrupt())?,
+        })
+    }
+
+    async fn next(&mut self) -> nix::sys::signal::Signal {
+        tokio::select! {
+            _ = self.terminate.recv() => nix::sys::signal::Signal::SIGTERM,
+            _ = self.hangup.recv() => nix::sys::signal::Signal::SIGHUP,
+            _ = self.interrupt.recv() => nix::sys::signal::Signal::SIGINT,
+        }
+    }
+}
+
+async fn server_lost(bridge: &mut Option<Bridge>) -> Ending {
+    match bridge {
+        Some(bridge) => bridge.ended().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// How a failed client ended.
-fn ending(status: ExitStatus) -> String {
+fn ending_of(status: ExitStatus) -> String {
     match (status.code(), status.signal()) {
         (Some(code), _) => format!("exited with status {code}"),
         (None, Some(signal)) => format!("was stopped by signal {signal}"),
@@ -146,31 +268,27 @@ fn fail(reason: &str) -> ! {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::path::Path;
 
-    use phux_client::attach::Dial;
     use phux_protocol::wire::frame::AttachTarget;
 
     use super::arguments;
 
     #[test]
     fn a_session_is_named_only_when_the_attach_names_one() {
-        let local = Dial::uds(Path::new("/run/s"));
         for (target, told) in [
-            (AttachTarget::Last, vec!["attach", "/run/s"]),
+            (AttachTarget::Last, vec![]),
             (
                 AttachTarget::ByName("--id".to_owned()),
-                vec!["attach", "/run/s", "--name", "--id"],
+                vec!["--name", "--id"],
             ),
         ] {
             let told = told.into_iter().map(OsString::from).collect();
-            assert_eq!(arguments(&local, &target, false), Ok(told));
+            assert_eq!(arguments(&target, false), Ok(told));
         }
     }
 
     #[test]
     fn what_the_client_cannot_be_told_is_refused() {
-        let local = Dial::uds(Path::new("/run/s"));
-        assert!(arguments(&local, &AttachTarget::Last, true).is_err());
+        assert!(arguments(&AttachTarget::Last, true).is_err());
     }
 }

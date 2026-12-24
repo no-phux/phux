@@ -17,7 +17,7 @@ use crate::attach::render::TerminalRenderer;
 /// The person's own keymap, and how far they are in it.
 #[derive(Debug)]
 pub(super) struct Keys {
-    resolver: Resolver,
+    pub(super) resolver: Resolver,
     /// The keys that detach, if any do.
     pub(super) leave: Option<String>,
 }
@@ -49,7 +49,8 @@ impl Keys {
         }
     }
 
-    fn act(&mut self, action: &ResolvedAction) -> Does {
+    /// What an action does, whether a key or the palette gave it.
+    pub(super) fn act(&mut self, action: &ResolvedAction) -> Does {
         match action.action.as_str() {
             "enter-mode" if enters_mode(&mut self.resolver, action) => Does::Nothing,
             "exit-mode" => {

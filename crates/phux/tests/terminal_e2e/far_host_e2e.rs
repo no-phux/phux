@@ -1,0 +1,329 @@
+//! An attach to a server elsewhere, over TLS on a link the test can break.
+
+use crate::{common, listeners, paired};
+
+use std::io::{Read as _, Write as _};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const SESSION: &str = "work";
+const DEADLINE: Duration = Duration::from_secs(20);
+const SIZE: (u16, u16) = (120, 30);
+const MISMATCH: &str = "fingerprint mismatch";
+const REFUSED: &str = "refused the reconnect";
+
+/// A private server that takes WebSocket clients over TLS, each with a
+/// token and a certificate, as on a routable address.
+struct Far {
+    inner: common::ServerGuard,
+    addr: SocketAddr,
+    enrolled: paired::Enrolled,
+    token: String,
+    token_id: String,
+    fingerprint: String,
+}
+
+impl Far {
+    fn start(prefix: &str) -> Self {
+        let spawn = common::ServerGuard::builder(prefix)
+            .seed_command("exec /bin/sh")
+            .env("PHUX_WS_SECURE", "1")
+            .isolated_home();
+        let home = spawn.home();
+        paired::write_paired_policy(&home.root().join("config/phux/config.toml"));
+        let enrolled = paired::enroll_client(home.root(), |args, stdin| {
+            let mut command = common::phux_cmd(crate::runner::phux_bin());
+            command.envs(home.env()).args(args);
+            paired::output_with_stdin(command, stdin)
+        });
+        let inner = spawn.start_with(|cmd| {
+            cmd.args(["--listen", listeners::LOOPBACK_ANY_PORT]);
+        });
+        let addr =
+            listeners::bound_listener_addr(&inner.socket, listeners::RemoteListenerTransport::Wss);
+        let pair = inner.json(&["pair", "--json"]);
+        let text = |key: &str| {
+            let value = pair[key].as_str();
+            value
+                .unwrap_or_else(|| panic!("no {key} in {pair}"))
+                .to_owned()
+        };
+        Self {
+            addr,
+            enrolled,
+            token: text("token"),
+            token_id: text("credential_id"),
+            fingerprint: text("cert_fingerprint"),
+            inner,
+        }
+    }
+
+    /// `phux attach` through `link`, with its temporary files in `tmp`.
+    fn attach(&self, link: &Link, token: &str, pin: &str, tmp: &Path) -> common::PtyAttach {
+        let url = format!("wss://{}", link.addr);
+        let args = [
+            "--ws",
+            &url,
+            "--token",
+            token,
+            "--cert-fingerprint",
+            pin,
+            SESSION,
+        ];
+        common::PtyAttach::start_dialing(&args, SIZE, |_, command| {
+            for (key, value) in self.inner.isolated_home().env() {
+                if key != "XDG_CONFIG_HOME" {
+                    command.env(key, value);
+                }
+            }
+            for (key, value) in self.enrolled.env() {
+                command.env(key, value);
+            }
+            command.env("TMPDIR", tmp);
+        })
+    }
+
+    fn attached(&self, link: &Link, tmp: &Path) -> common::PtyAttach {
+        let mut client = self.attach(link, &self.token, &self.fingerprint, tmp);
+        self.types(&mut client, "first");
+        client
+    }
+
+    /// As [`Self::types`], for a client that is still on its way back: what is
+    /// typed before it is there is lost.
+    fn types_again(&self, client: &mut common::PtyAttach, word: &str) {
+        let line = format!("echo {}''{}\r", &word[..1], &word[1..]);
+        let back = common::eventually(DEADLINE, || {
+            assert!(client.is_running(), "{}", client.painted());
+            if !client.terminal_is_cooked() {
+                client.send(line.as_bytes());
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            self.screen().contains(word)
+        });
+        assert!(back, "never came back:\n{}", client.painted());
+        client.await_painted(&[word], DEADLINE);
+    }
+
+    fn screen(&self) -> String {
+        self.inner
+            .json(&["snapshot", "--json", SESSION])
+            .to_string()
+    }
+
+    /// Have the pane's shell print `word`. What is typed does not hold it in
+    /// one piece, so finding it means the shell ran it.
+    fn types(&self, client: &mut common::PtyAttach, word: &str) {
+        common::await_value(
+            "a client that takes keys",
+            DEADLINE,
+            || {
+                (
+                    client.is_running(),
+                    client.terminal_is_cooked(),
+                    client.painted(),
+                )
+            },
+            |(running, cooked, painted)| *running && !cooked && painted.contains('$'),
+        );
+        client.send(format!("echo {}''{}\r", &word[..1], &word[1..]).as_bytes());
+        common::await_value(word, DEADLINE, || self.screen(), |seen| seen.contains(word));
+        client.await_painted(&[word], DEADLINE);
+    }
+}
+
+/// A TCP link to a server, which can be cut, go deaf and lead elsewhere.
+struct Link {
+    addr: SocketAddr,
+    to: Arc<Mutex<SocketAddr>>,
+    deaf: Arc<AtomicBool>,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+}
+
+impl Link {
+    fn to(server: SocketAddr) -> Self {
+        let listener = TcpListener::bind(listeners::LOOPBACK_ANY_PORT).expect("bind link");
+        let link = Self {
+            addr: listener.local_addr().expect("link address"),
+            to: Arc::new(Mutex::new(server)),
+            deaf: Arc::default(),
+            open: Arc::default(),
+        };
+        let (to, deaf, open) = (link.to.clone(), link.deaf.clone(), link.open.clone());
+        std::thread::spawn(move || {
+            while let Ok((near, _)) = listener.accept() {
+                let to = *to.lock().expect("link target");
+                let Ok(far) = TcpStream::connect(to) else {
+                    continue;
+                };
+                let ends = [&near, &far].map(|end| end.try_clone().expect("clone link end"));
+                open.lock().expect("open links").extend(ends);
+                let back = [&far, &near].map(|end| end.try_clone().expect("clone link end"));
+                carry(near, far, deaf.clone());
+                let [far, near] = back;
+                carry(far, near, Arc::default());
+            }
+        });
+        link
+    }
+
+    /// From now on nothing the client sends arrives.
+    fn go_deaf(&self) {
+        self.deaf.store(true, Ordering::SeqCst);
+    }
+
+    /// Break every connection. The next one works again.
+    fn cut(&self) {
+        for end in self.open.lock().expect("open links").drain(..) {
+            let _ = end.shutdown(Shutdown::Both);
+        }
+        self.deaf.store(false, Ordering::SeqCst);
+    }
+}
+
+fn carry(mut from: TcpStream, mut to: TcpStream, deaf: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut bytes = [0_u8; 16 * 1024];
+        while let Ok(count @ 1..) = from.read(&mut bytes) {
+            if !deaf.load(Ordering::SeqCst) && to.write_all(&bytes[..count]).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(Shutdown::Both);
+    });
+}
+
+/// Short, since a Unix socket's path has to fit in it.
+fn tmp() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("pf")
+        .tempdir_in("/tmp")
+        .expect("temporary directory")
+}
+
+fn with_blood() -> bool {
+    std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
+}
+
+fn left_in(tmp: &Path) -> usize {
+    std::fs::read_dir(tmp).expect("read directory").count()
+}
+
+/// The attach ends by itself, long before its patience does, and says why.
+fn ends_saying(client: &mut common::PtyAttach, reason: &str) {
+    let status = client.wait_exit(DEADLINE);
+    assert!(!status.success(), "{}", client.painted());
+    client.await_painted(&[reason], DEADLINE);
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind() {
+    let far = Far::start("far-again");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let mut client = far.attached(&link, tmp.path());
+    link.cut();
+    far.types_again(&mut client, "second");
+    client.send(b"\x01d");
+    let status = client.wait_exit(DEADLINE);
+    assert!(status.success(), "{}", client.painted());
+    assert_eq!(left_in(tmp.path()), 0);
+
+    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+        let mut client = far.attached(&link, tmp.path());
+        client.signal(signal);
+        client.wait_exit(DEADLINE);
+        assert_eq!(left_in(tmp.path()), 0, "after signal {signal}");
+    }
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
+    let far = Far::start("far-lost");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let mut client = far.attached(&link, tmp.path());
+    link.go_deaf();
+    client.send(b"echo l''ost\r");
+    // Nothing shows that a client sent a key into a deaf link.
+    std::thread::sleep(Duration::from_millis(500));
+    link.cut();
+    // The built-in client does not say that they are lost.
+    if with_blood() {
+        let lost = "Keys typed as the link dropped didn't reach the pane.";
+        client.await_painted(&[lost], DEADLINE);
+    }
+    far.types_again(&mut client, "after");
+    let screen = far.screen();
+    assert!(!screen.contains("l''ost"), "sent again: {screen}");
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn a_revoked_token_ends_the_reconnect_at_once() {
+    let far = Far::start("far-revoked");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let mut client = far.attached(&link, tmp.path());
+    let revoked = common::phux_cmd(crate::runner::phux_bin())
+        .envs(far.inner.isolated_home().env())
+        .args(["pair", "revoke", &far.token_id])
+        .output()
+        .expect("run phux pair revoke");
+    assert!(revoked.status.success(), "{revoked:?}");
+    link.cut();
+    ends_saying(&mut client, REFUSED);
+    assert_eq!(left_in(tmp.path()), 0);
+}
+
+#[test]
+#[ignore = "spawns real servers and an attached PTY client; run in the e2e lane"]
+fn another_certificate_ends_the_reconnect_at_once() {
+    let far = Far::start("far-changed");
+    let other = Far::start("far-other");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let mut client = far.attached(&link, tmp.path());
+    *link.to.lock().expect("link target") = other.addr;
+    link.cut();
+    ends_saying(&mut client, MISMATCH);
+    assert_eq!(left_in(tmp.path()), 0);
+}
+
+#[test]
+#[ignore = "spawns a real server and PTY clients; run in the e2e lane"]
+fn a_wrong_token_or_certificate_never_attaches() {
+    let far = Far::start("far-wrong");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let wrong = "ab".repeat(32);
+    let mut client = far.attach(&link, &wrong, &far.fingerprint, tmp.path());
+    ends_saying(&mut client, "401");
+    let mut client = far.attach(&link, &far.token, &wrong, tmp.path());
+    ends_saying(&mut client, MISMATCH);
+    assert_eq!(left_in(tmp.path()), 0);
+}
+
+#[test]
+#[ignore = "spawns a real server and PTY clients; run in the e2e lane"]
+fn an_attach_works_after_one_that_was_killed() {
+    let far = Far::start("far-killed");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let client = far.attached(&link, tmp.path());
+    client.signal(libc::SIGKILL);
+    // The Blood client is a process of its own, and ends with its launcher.
+    // The built-in one is that process, and leaves the terminal as it was.
+    if with_blood() {
+        common::await_value(
+            "the terminal to be given back",
+            DEADLINE,
+            || (client.terminal_is_cooked(), client.painted()),
+            |(cooked, _)| *cooked,
+        );
+    }
+    let left = left_in(tmp.path());
+    let mut again = far.attached(&link, tmp.path());
+    again.send(b"\x01d");
+    assert!(again.wait_exit(DEADLINE).success(), "{}", again.painted());
+    assert_eq!(left_in(tmp.path()), left);
+}

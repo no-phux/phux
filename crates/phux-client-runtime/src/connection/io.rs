@@ -358,14 +358,17 @@ impl Io {
 
     /// Write a batch. A byte stream is one `write_all` of the same bytes in
     /// order (one syscall). WebSocket stays one message per frame.
-    pub(crate) async fn write_frames(&mut self, frames: &[Vec<u8>]) -> Result<(), LinkError> {
+    pub(crate) async fn write_frames<F: AsRef<[u8]>>(
+        &mut self,
+        frames: &[F],
+    ) -> Result<(), LinkError> {
         if let Self::Stream { writer, quic, .. } = self {
             return write_stream_batch(writer.as_mut(), frames)
                 .await
                 .map_err(|error| refused_or(error, quic.as_ref()));
         }
         for frame in frames {
-            self.write_frame(frame).await?;
+            self.write_frame(frame.as_ref()).await?;
         }
         Ok(())
     }
@@ -462,13 +465,13 @@ pub(crate) fn host_halves(
     }
 }
 
-async fn write_stream_batch(
+async fn write_stream_batch<F: AsRef<[u8]>>(
     writer: &mut (dyn AsyncWrite + Unpin + Send),
-    frames: &[Vec<u8>],
+    frames: &[F],
 ) -> Result<(), LinkError> {
     match frames {
         [] => Ok(()),
-        [frame] => write_all_within_budget(writer, frame).await,
+        [frame] => write_all_within_budget(writer, frame.as_ref()).await,
         many => write_all_within_budget(writer, &join_frames(many)).await,
     }
 }
@@ -512,14 +515,14 @@ async fn budgeted<T, E>(
 }
 
 /// Several frames, in order, as one buffer.
-fn join_frames(frames: &[Vec<u8>]) -> Vec<u8> {
+fn join_frames<F: AsRef<[u8]>>(frames: &[F]) -> Vec<u8> {
     let mut len = 0;
     for frame in frames {
-        len += frame.len();
+        len += frame.as_ref().len();
     }
     let mut out = Vec::with_capacity(len);
     for frame in frames {
-        out.extend_from_slice(frame);
+        out.extend_from_slice(frame.as_ref());
     }
     out
 }

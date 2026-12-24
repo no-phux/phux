@@ -14,6 +14,7 @@ use super::reconnect::{
 use super::remote::remote_repair;
 use super::*;
 
+mod broken_link;
 mod reconnect;
 mod ws_hello;
 
