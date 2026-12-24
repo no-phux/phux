@@ -1,0 +1,112 @@
+/// What the list and the waiting list are told: every session of every computer there is a connection to.
+namespace desk.app
+
+/// One connection to each computer follows all of its sessions, whichever it shows.
+fn App.look_everywhere(mut a: App) {
+    for n in 0..a.lines.len() {
+        if a.lines[n].server.left { continue }
+        let computer = a.lines[n].computer.clone()
+        if a.lines.any({ l => l.computer == computer && !l.server.left && l.core.looks_everywhere() }) { continue }
+        a.lines[n].core.look_everywhere()
+    }
+}
+
+/// The computers that there are connections to, with their sessions. A session that a connection is to
+/// has its tabs from there, since what the person does shows there at once.
+fn App.computers(a: App) -> Vec<desk.base.Computer> {
+    let out: Vec<desk.base.Computer> = []
+    for l in a.lines {
+        let at = out.find_index({ c => c.name == l.computer }) ?? {
+            out.push(desk.base.Computer { name: l.computer.clone(), up: false })
+            out.len() - 1
+        }
+        if l.core.client.connection is .Attached { out[at].up = true }
+        for s in l.core.client.sessions {
+            let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
+                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id })
+                out[at].sessions.len() - 1
+            }
+            if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
+            let tabs = tabs_elsewhere(l, s.id)
+            if tabs.is_empty() { continue }
+            out[at].sessions[i].line = l.id
+            out[at].sessions[i].tabs = move tabs
+        }
+    }
+    let had: Vec<(u64, u64)> = []
+    for l in a.lines {
+        let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
+        let s = out[c].sessions.find_index({ s => s.name == l.core.client.session.name }) ?? { continue }
+        if !l.core.placed || had.contains((c, s)) { continue }
+        had.push((c, s))
+        out[c].sessions[s].line = l.id
+        out[c].sessions[s].tabs = tabs_of(l)
+    }
+    out
+}
+
+fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
+    let out: Vec<desk.base.Tab> = []
+    for i in 0..l.core.client.tabs.len() {
+        let t: view bphux.state.Tab = l.core.client.tabs[i]
+        let tab = desk.base.Tab { index: i, name: t.name.clone(), in_view: i == l.core.client.active }
+        for slot in t.root.slots() { for e in slot.entries {
+            let id = e.pane.clone()
+            let .Some(p) = l.core.client.pane(id) else { continue }
+            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_) })
+        } }
+        if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
+        out.push(move tab)
+    }
+    out
+}
+
+fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
+    let out: Vec<desk.base.Tab> = []
+    for t in l.core.tabs_elsewhere(session) {
+        let tab = desk.base.Tab { index: out.len(), name: t.name.clone() }
+        for id in t.panes {
+            let (agent, state) = l.core.agent_elsewhere(id)
+            let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state }
+            if l.core.pane_elsewhere(id) is .Some(p) {
+                row.name = bphux.screen.name_elsewhere(p, row.agent)
+                row.asks = p.ask is .Some(_)
+            }
+            tab.panes.push(move row)
+        }
+        // One whose programs have all ended is no tab to a client that attaches either.
+        if tab.panes.is_empty() { continue }
+        if tab.name.is_empty() { tab.name = tab.panes[0].name.clone() }
+        out.push(move tab)
+    }
+    out
+}
+
+/// What asks for the person, on every computer.
+fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
+    let out: Vec<desk.base.Waiting> = []
+    for l in a.lines { for p in l.core.client.panes {
+        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q) }
+    } }
+    for l in a.lines { for f in l.core.client.far_agents {
+        if !f.asks { continue }
+        let name = f.name.clone()
+        let ask = bphux.state.Question { id: "", text: "" }
+        if l.core.pane_elsewhere(f.pane) is .Some(p) {
+            name = bphux.screen.name_elsewhere(p, name)
+            if p.ask is .Some(q) { ask = q.clone() }
+        }
+        add_waiting(mut out, l, f.session, f.pane, name, ask)
+    } }
+    out
+}
+
+/// Two connections to one computer tell of the same pane. The one that knows the question is kept.
+fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session: str, pane: bphux.state.PaneId, name: str, q: bphux.state.Question) {
+    let place = desk.base.Place { line: l.id, session: session.clone(), pane: .Some(pane.clone()) }
+    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone() }
+    match out.find_index({ x => x.computer == one.computer && x.place.pane == one.place.pane }) {
+        .Some(i) => if out[i].text.is_empty() { out[i] = move one },
+        .None => out.push(move one),
+    }
+}

@@ -37,6 +37,7 @@ pub fn main() -> u8 needs { Io } {
         let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
         if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) } else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
+        let looked: u64 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         loop {
             // The servers are read between turns; a window draws and waits inside one. None is called before
@@ -64,6 +65,7 @@ pub fn main() -> u8 needs { Io } {
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
+            if !state.is_empty() && !scripted && now >= looked + LOOK_NS { looked = now; place(mut r, mut a) }
             let keep = if state.is_empty() { "" } else { a.kept() }
             if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
             if changed { r.invalidate_all() }
@@ -97,6 +99,17 @@ pub fn main() -> u8 needs { Io } {
         r.close()
     }
     status
+}
+
+/// How often the windows are asked where they are. Moving one makes no event.
+const LOOK_NS: u64 = 1000000000
+
+fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    for w in mut a.windows {
+        let at: Option<(f32, f32)> = .None
+        let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
+        if at is .Some(_) { w.place = at }
+    }
 }
 
 /// The window with the focus of those that are open.
@@ -144,7 +157,10 @@ fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: 
     for w in a.windows {
         let win = w.id
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
-        sh.window(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, opens.0, opens.1)
+        let size = w.opens ?? opens
+        let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
+        let kind: ui.app.WindowKind = .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, initial_origin: origin }
+        sh.window_with(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }
