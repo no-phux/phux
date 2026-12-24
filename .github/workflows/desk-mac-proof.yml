@@ -63,9 +63,15 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+      - name: Try the installer
+        if: ${{ !cancelled() }}
+        run: |
+          bash install/test-install-app-macos.sh
+          bash install/test-install-blood-app-macos.sh
       # The options are those of crates/phux/src/commands/update/desktop.rs. They must let a notarized app
       # through, which only the published Phux is so far, and stop this one, which has no certificate.
       - name: Try the signature check of phux update
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
