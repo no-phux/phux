@@ -22,6 +22,7 @@ enum Why {
     Machine,
     /// The label stored for one session.
     ProjectTag,
+    SessionOrder,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -39,7 +40,13 @@ enum Why {
 }
 
 /// One run of phux without a terminal: `RunPhux`.
-pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
+pub struct Errand {
+    pub args: Vec<str>,
+    pub failed: str,
+    pub then: Then,
+    /// What it reads on its standard input.
+    pub input: str = "",
+}
 
 struct Waiting { request: u32, why: Why }
 
@@ -85,6 +92,9 @@ pub struct Core {
     pub errands: Vec<Errand> = [],
     /// The credential request to approve over a connection of its own.
     pub releasing: Option<str> = .None,
+    /// The welcome is asked for, and a report with this note.
+    pub welcome: bool = false,
+    pub reporting: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -131,6 +141,8 @@ pub struct Core {
     /// What each session's record says of it, by its live number, and the one stored label.
     origins: Vec<(u32, Vec<(str, str)>)> = [],
     tag_of: str = "",
+    /// The stored order of sessions, as the text of their keys.
+    order: Vec<str> = [],
     tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],

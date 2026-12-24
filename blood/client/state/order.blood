@@ -1,0 +1,46 @@
+/// The order sessions are listed in: the one people dragged them into, kept on the server, with those
+/// it does not name after it. The rules are those of `crates/phux-client-runtime/src/session_order.rs`.
+namespace bphux.state
+
+/// A JSON array of session keys, first on top.
+const ORDER_KEY: str = "phux.session-order/v1"
+
+/// The place of a session the stored order does not name.
+pub const NO_PLACE: u64 = 0xFFFFFFFF
+
+/// Takes the stored order. One that is gone or cannot be read is none.
+fn Core.session_order(mut c: Core, value: [u8]) {
+    c.order.clear()
+    for key in std.json.decode_bytes<Vec<str>>(value) ?? [] { c.order.push(std.text.ascii_lower_str(key)) }
+    if c.order.any({ k => !is_key(k) }) { c.order.clear() }
+    c.place_sessions()
+}
+
+fn is_key(text: str) -> bool { (try bphux.two.Key.parse(text)).is_ok() }
+
+/// Says anew where every session stands in it.
+fn Core.place_sessions(mut c: Core) {
+    for i in 0..c.client.sessions.len() {
+        let id = c.client.sessions[i].id
+        c.client.sessions[i].place = NO_PLACE
+        let .Some(k) = c.keys.find_index({ k => k.0 == id }) else { continue }
+        let key = key_text(c.keys[k].1)
+        if c.order.find_index({ o => o == key }) is .Some(at) { c.client.sessions[i].place = at }
+    }
+}
+
+/// As the sidebar lists them: by the stored order, or with `recent-first` the one used last on top.
+pub fn sidebar_order(c: Client) -> Vec<SessionRow> {
+    let rows = c.sessions.clone()
+    rows.sort_by { (a: SessionRow, b: SessionRow) -> std.Ordering => if c.recent_first { b.used.cmp(a.used) } else { a.place.cmp(b.place) } }
+    rows
+}
+
+/// As a list to choose from has them: this session, and the rest by the stored order and then by
+/// name. With `waiting`, those with a pane that waits for the person go before the others.
+pub fn picker_order(c: Client, waiting: bool) -> Vec<SessionRow> {
+    let rows = c.sessions.clone()
+    let mine = c.session.id
+    rows.sort_by { (a: SessionRow, b: SessionRow) -> std.Ordering => (a.id != mine).cmp(b.id != mine).then((!waiting || a.blocked == 0).cmp(!waiting || b.blocked == 0)).then(a.place.cmp(b.place)).then(a.name.cmp(b.name)) }
+    rows
+}

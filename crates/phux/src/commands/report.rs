@@ -19,7 +19,7 @@ use phux_tui::report::{
 pub(crate) fn run(args: crate::commands::ReportArgs) -> ExitCode {
     match args.action {
         None => run_list(args.json.json),
-        Some(ReportAction::New { note, json }) => run_new(&note, json.json),
+        Some(ReportAction::New { note, stdin, json }) => run_new(&note, stdin, json.json),
         Some(ReportAction::Show { id, json }) => run_show(id, json.json),
     }
 }
@@ -34,6 +34,11 @@ pub(crate) enum ReportAction {
     New {
         /// Optional free-text description of what went wrong.
         note: Vec<String>,
+        /// Take the session, pane and screen as JSON from standard input.
+        ///
+        /// A terminal UI that runs beside phux tells it this way.
+        #[usage(long)]
+        stdin: bool,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -76,16 +81,61 @@ fn run_list(json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run_new(note: &[String], json: bool) -> ExitCode {
+/// What a terminal UI sees, as it says so on standard input.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct LiveView {
+    session: Option<String>,
+    pane: Option<String>,
+    window: Option<usize>,
+    viewport: Option<(u16, u16)>,
+    alt_screen: Option<bool>,
+    mouse_tracking: Option<bool>,
+    screen: Option<String>,
+}
+
+impl LiveView {
+    /// More than any pane keeps.
+    const MOST: u64 = 64 << 20;
+
+    fn read(from: impl std::io::Read) -> serde_json::Result<Self> {
+        serde_json::from_reader(std::io::BufReader::new(from.take(Self::MOST)))
+    }
+}
+
+fn run_new(note: &[String], stdin: bool, json: bool) -> ExitCode {
     let note = {
         let joined = note.join(" ");
         let trimmed = joined.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     };
+    let view = if stdin {
+        LiveView::read(std::io::stdin().lock())
+    } else {
+        Ok(LiveView::default())
+    };
+    let view = match view {
+        Ok(view) => view,
+        Err(err) => {
+            return crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::IO,
+                format!("could not read the view on standard input: {err}"),
+                "pass one JSON object, or leave out --stdin",
+                2,
+            )
+            .emit(json);
+        }
+    };
     let draft = phux_tui::report::ReportDraft {
         note,
+        session: view.session.filter(|name| !name.trim().is_empty()),
+        pane: view.pane,
+        window: view.window,
+        viewport: view.viewport,
+        alt_screen: view.alt_screen,
+        mouse_tracking: view.mouse_tracking,
+        screen: view.screen,
         version: env!("CARGO_PKG_VERSION").to_owned(),
-        ..phux_tui::report::ReportDraft::default()
     };
     match write_bundle(&draft) {
         Ok(written) => {
@@ -162,4 +212,30 @@ fn json_one(report: &WrittenReport) -> serde_json::Value {
         "path": report.dir.display().to_string(),
         "report": report.dir.join("report.md").display().to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LiveView;
+
+    #[test]
+    fn a_view_is_read_from_one_json_object() -> serde_json::Result<()> {
+        let all = r#"{"session":"work","window":1,"viewport":[80,24],"pane":"@7",
+            "alt_screen":false,"mouse_tracking":true,"screen":"$ ls\n","later":1}"#;
+        let view = LiveView::read(all.as_bytes())?;
+        assert_eq!(view.session.as_deref(), Some("work"));
+        assert_eq!((view.window, view.viewport), (Some(1), Some((80, 24))));
+        assert_eq!(view.pane.as_deref(), Some("@7"));
+        assert_eq!(
+            (view.alt_screen, view.mouse_tracking),
+            (Some(false), Some(true))
+        );
+        assert_eq!(view.screen.as_deref(), Some("$ ls\n"));
+        let bare = LiveView::read(&b"{}"[..])?;
+        assert!(bare.pane.is_none() && bare.screen.is_none());
+        for bad in ["", "[1]", "{\"window\":-1}"] {
+            assert!(LiveView::read(bad.as_bytes()).is_err(), "{bad}");
+        }
+        Ok(())
+    }
 }

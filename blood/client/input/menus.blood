@@ -25,7 +25,7 @@ fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
-        if t.1 == "insert-path" { continue }
+        if t.1 == "insert-path" || t.1 == "rec-mark" && !c.recorded { continue }
         // The one program that can be ended while the box is up is the box's.
         if t.1 == "kill-pane" && c.popup is .Some(_) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .ClosePopup }); continue }
         if OWN.any({ n => n == t.1 }) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .Bound { name: t.1.clone(), args: t.2.clone() } }); continue }
@@ -89,10 +89,7 @@ fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
 
 fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    let here: u64 = 0
-    for i in 0..c.sessions.len() {
-        let s = c.sessions[i]
-        if s.id == c.session.id { here = i }
+    for s in bphux.state.picker_order(c, true) {
         let tabs = if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }
         rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tabs }, action: .SwitchSession { name: s.name.clone() } })
     }
@@ -103,7 +100,7 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
         names.sort()
         for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
     }
-    menu("Go to session", move rows, here)
+    menu("Go to session", move rows, 0)
 }
 
 /// The panes `source` can go beside. `.None` when it is the only one.

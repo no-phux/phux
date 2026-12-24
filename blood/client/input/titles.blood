@@ -6,7 +6,7 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 struct Title { group: u64, action: str, args: str, text: str }
 
-const TITLES: [(u64, str, str, str); 76] = [
+const TITLES: [(u64, str, str, str); 77] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -35,7 +35,7 @@ const TITLES: [(u64, str, str, str); 76] = [
     (2, "organize-session", "", "Organize this session"), (2, "organize-undo", "", "Undo organize"), (2, "approvals", "", "Approvals…"),
     (3, "toggle-sidebar", "", "Toggle sidebar"), (3, "focus-sidebar", "", "Focus sidebar"), (3, "agents-filter", "", "Cycle agents filter"),
     (3, "agent-fleet", "", "Agents"), (3, "extension-health", "", "Extensions: health and registrations"), (3, "settings", "", "Settings"),
-    (3, "lock-size", "", "Lock view size"), (3, "unlock-size", "", "Unlock view size"), (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
+    (3, "rec-mark", "", "Mark recording"), (3, "lock-size", "", "Lock view size"), (3, "unlock-size", "", "Unlock view size"), (3, "report-bug", "", "Report a bug"), (3, "getting-started", "", "Getting started"), (3, "detach", "", "Detach"),
     (3, "reload-config", "", "Reload config"), (3, "show-help", "", "Show help"),
 ]
 

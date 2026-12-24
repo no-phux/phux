@@ -125,6 +125,15 @@ export const CONFIG: Record<string, Probe> = {
       await named(/ 0 X \S/);
     },
   },
+  "icon-that-is-none": {
+    covers: ["config:[[icons]]"],
+    config: '[[icons]]\nicon = "not one"\nprocess = "sh"\n',
+    async run(c) {
+      // The Rust client has room for no more of it.
+      await c.sees("config error:");
+      await ready(c);
+    },
+  },
   "toggle-sidebar": {
     covers: ["action:toggle-sidebar"],
     async run(c) {

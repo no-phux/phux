@@ -171,6 +171,9 @@ fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     bphux.watch_global(mut c.out, PROJECT_KEY)
     let tag = c.ask(.ProjectTag)
     bphux.get_global(mut c.out, tag, PROJECT_KEY)
+    bphux.watch_global(mut c.out, ORDER_KEY)
+    let order = c.ask(.SessionOrder)
+    bphux.get_global(mut c.out, order, ORDER_KEY)
     if c.locked { bphux.set_metadata(mut c.out, .None, LOCK_KEY, b"true") }
     c.refresh()
 }
@@ -310,7 +313,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } => {},
     }
 }
 
@@ -346,6 +349,7 @@ fn Core.paged(mut c: Core, move p: Page) {
     }
     c.client.sessions.retain { x => all.sessions.any { s => s.live == .Some(x.id) } }
     c.place_projects()
+    c.place_sessions()
     c.watch_peers()
     // Only there does the server say which session was used last.
     if !c.client.machines.is_empty() || c.client.recent_first { c.ask_machines() }
@@ -373,7 +377,7 @@ fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
-        .Record { .. } | .Machine | .ProjectTag | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None

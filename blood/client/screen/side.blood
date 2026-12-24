@@ -48,11 +48,9 @@ struct SideData {
 fn side_data(c: bphux.state.Client) -> SideData {
     let d = SideData { agents: [], scope: c.agents_shown, on: c.agents_on.clone(), tabs: tab_infos(c), active_tab: c.active, sessions: [], current: 0 }
     d.gather(c)
-    let rows = c.sessions.clone()
-    if c.recent_first { rows.sort_by { (a: bphux.state.SessionRow, b: bphux.state.SessionRow) -> std.Ordering => b.used.cmp(a.used) } }
-    for s in move rows {
+    for s in bphux.state.sidebar_order(c) {
         if s.id == c.session.id && s.name == c.session.name { d.current = d.sessions.len() }
-        d.sessions.push(s)
+        d.sessions.push(s.clone())
     }
     if d.sessions.is_empty() { d.sessions.push(c.session.clone()) }
     d.sessions[d.current].blocked = d.waiting

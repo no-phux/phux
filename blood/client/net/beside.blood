@@ -58,7 +58,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
         if ui.talk is .Some(t) { if t.tag == d.tag { ui.talk_done(d, mut core); continue } }
         if d.tag == PLUGIN_LIST {
             ui.renew = if ui.renew is .Asked { .Due } else { .No }
-            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
+            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { ui.unlisted(mut core); continue }
             ui.plugins = move all
             core.client.plugins = ui.plugins.clone()
             ui.input.plugin_keys(ui.plugins)
@@ -132,14 +132,29 @@ fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.
     core.act(.Show { overlay: .Toast { title: "Plugin action failed", lines } })
 }
 
+/// A config that is wrong is why, and that has been said.
+fn Ui.unlisted(ui: Ui, mut core: bphux.state.Core) {
+    if !core.client.notices.any({ n => n.text.starts_with("config error") }) { core.say(.Warning, "the plugins could not be listed") }
+}
+
+/// The start of a command line of phux's. `report` asks no server, and refuses to be given one.
+fn phux_at(bin: str, socket: str, args: [str]) -> Vec<str> {
+    let argv: Vec<str> = [if bin.is_empty() { "phux" } else { bin.clone() }]
+    if args.len() == 0 || args[0] != "report" { argv.push("--socket"); argv.push(socket.clone()) }
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
 /// Runs phux against this server for the person, who goes on typing meanwhile.
 fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
-    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, "--socket", ui.path.clone()]
-    for a in e.args { argv.push(a.clone()) }
+    let argv = phux_at(var("PHUX_BIN"), ui.path, e.args)
     ui.actions += 1
     let tag = ERRANDS + ui.actions
     let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }
-    if ui.jobs.start(Task { tag, argv, limit_ns, errors: true }, core.now_ns) { ui.out.push((tag, e.clone())) }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: true, listens: !e.input.is_empty() }, core.now_ns) {
+        if !e.input.is_empty() { ui.jobs.tell(tag, e.input, true) }
+        ui.out.push((tag, e.clone()))
+    }
     else {
         if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
         core.say(.Failure, reason(e.failed, "phux could not be started"))
@@ -168,6 +183,20 @@ fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
     }
 }
 
+fn report(c: bphux.state.Client, note: str) -> bphux.state.Errand {
+    let args: Vec<str> = ["report", "new", "--stdin"]
+    if !note.trim().is_empty() { args.push("--"); args.push(note.clone()) }
+    bphux.state.Errand { args, failed: "Bug report failed", then: .Reported, input: bphux.input.live_view(c) }
+}
+
+/// The path is shown as well: a terminal that takes no copies drops it, and it is the way back.
+fn reported(path: str, mut core: bphux.state.Core) {
+    core.act(.CopyText { text: path.clone() })
+    let home = core.client.home
+    let shown = if !home.is_empty() && path.starts_with("${home}/") { "~${path[home.len()..]}" } else { path.clone() }
+    core.act(.Show { overlay: .Toast { title: "Bug report", lines: ["Saved; path copied:", shown] } })
+}
+
 fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
 
 fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
@@ -181,6 +210,8 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
         return
     }
     match e.then {
+        .Nothing => {},
+        .Reported => reported(last, mut core),
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
         .Approvals | .Review { .. } | .Decided { .. } => {},

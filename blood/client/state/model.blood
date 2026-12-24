@@ -131,6 +131,8 @@ pub struct SessionRow {
     pub project: Option<Project> = .None,
     /// Higher for one used more recently, 0 when never or not known.
     pub used: u64 = 0,
+    /// Where the stored order has it.
+    pub place: u64 = NO_PLACE,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -182,7 +184,7 @@ pub struct Copy {
 /// all, or the session its JSON names is gone to. The last three are about approvals: their list is
 /// shown, or one of them in full, or what came of deciding one.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
+pub enum Then { Nothing, Reported, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -226,6 +228,8 @@ pub struct Client {
     /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
     /// the panes' directories and programs here too.
     pub away: str = "",
+    /// The launcher records this attach (`--rec`).
+    pub recorded: bool = false,
     /// How it is reached, in the words of a plugin's context.
     pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
@@ -385,6 +389,10 @@ pub enum Action {
     /// Folds the group of the project with this key, or unfolds it.
     FoldProject { key: str },
     ReloadConfig,
+    /// The keys and words a person gets on their first attach.
+    Welcome,
+    /// Writes down on this machine what the person sees, for whoever looks into a fault.
+    ReportBug { note: str },
     /// A config action that is `Input`'s own, with its arguments as `mouse=toggle`. `Input` does it.
     Bound { name: str, args: str },
     /// Codes for the person's own terminal, such as which mouse reports it sends.

@@ -307,6 +307,9 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
+        .Welcome | .ReportBug { .. } => return false,
+        // Recordings and plugins are this machine's, whatever server this is.
+        .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin") => return false,
         .LockSize { locked } => c.lock_size_two(locked),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane_two(plugin, pane),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client for a 2.0 server yet"),
