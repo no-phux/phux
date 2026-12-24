@@ -107,7 +107,7 @@ impl CopyModeOverlay {
     /// The pane was drawn anew: what was on one row is `by` rows further, or
     /// with `None` nowhere that can be told, and nothing stays selected.
     #[cfg(feature = "line2")]
-    fn rows_moved(&mut self, by: Option<i64>) {
+    pub(super) fn rows_moved(&mut self, by: Option<i64>) {
         if let Some(search) = self.search.as_mut() {
             search.rows_moved(by);
         }

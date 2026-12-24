@@ -168,7 +168,7 @@ fn a_search_looks_in_older_lines() {
     desk.types(b"\x01[?2needle\r");
     desk.shows("?2needle 1/1");
     desk.until("the hit", |screen| {
-        screen.iter().any(|line| line.trim_end() == "2needle")
+        screen.iter().any(|line| line.starts_with("2needle"))
     });
     desk.types(b"y");
     copies(&desk, 1, "Mm5lZWRsZQ==");

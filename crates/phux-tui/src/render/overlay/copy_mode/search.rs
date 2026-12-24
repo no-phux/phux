@@ -47,6 +47,8 @@ pub(super) struct SearchState {
     backward: bool,
     matches: Vec<SearchMatch>,
     current: Option<usize>,
+    /// The hit it was on is not known any more: the pane was drawn anew.
+    is_old: bool,
 }
 
 /// What the painter shows for copy-mode search.
@@ -83,7 +85,9 @@ impl SearchState {
             .matches
             .partition_point(|hit| moved(hit.start_row).is_none());
         self.matches.drain(..gone);
-        self.current = self.current.and_then(|at| at.checked_sub(gone));
+        let current = self.current.and_then(|at| at.checked_sub(gone));
+        self.is_old |= self.current.is_some() && current.is_none();
+        self.current = current;
         for hit in &mut self.matches {
             hit.start_row = moved(hit.start_row).unwrap_or_default();
             hit.end_row = moved(hit.end_row).unwrap_or_default();
@@ -98,6 +102,7 @@ impl CopyModeOverlay {
         let Some(search) = self.search.as_mut() else {
             return;
         };
+        search.is_old = false;
         let CopySearchResult::Found {
             matches,
             current,
@@ -151,6 +156,9 @@ impl CopyModeOverlay {
         }
         let search = self.search.as_ref()?;
         let prompt = if search.backward { '?' } else { '/' };
+        if search.is_old {
+            return Some(format!("{prompt}{}", search.needle));
+        }
         Some(search.current.map_or_else(
             || format!("{prompt}{}: no match", search.needle),
             |index| {
@@ -171,6 +179,7 @@ impl CopyModeOverlay {
             backward,
             matches: Vec::new(),
             current: None,
+            is_old: false,
         });
         self.search_request(needle, backward)
     }
