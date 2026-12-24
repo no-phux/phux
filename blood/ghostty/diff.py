@@ -106,7 +106,7 @@ def piece(r):
     if pick < 0.95:
         return "\x1b[" + r.choice(["?7", "?6", "?25", "?1049", "?47", "?1047", "?69", "4", "20", "?2027", "?1000", "?2004"]) + r.choice("hl")
     return r.choice(["\x1b7", "\x1b8", "\x1bD", "\x1bM", "\x1bE", "\x1bH", "\x1b[3g", "\x1b[g", "\x1b#8", "\x1bc", "\x1b[!p", "\x1b[1\"q", "\x1b[0\"q",
-                     "\x1b[2;5s", "\x1b(0", "\x1b(B", "\x0e", "\x0f", "\x1b[2b", "\x1b[1'}", "\x1b[1'~", "\x1b[2 @", "\x1b[1 A"])
+                     "\x1bV", "\x1bW", "\x1b[2\"q", "\x1bN", "\x1bO", "\x1b*0", "\x1b+0", "\x1b[2;5s", "\x1b(0", "\x1b(B", "\x0e", "\x0f", "\x1b[2b", "\x1b[1'}", "\x1b[1'~", "\x1b[2 @", "\x1b[1 A"])
 
 
 def difference(ours, theirs, cols, rows, chunks):

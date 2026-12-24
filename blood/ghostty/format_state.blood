@@ -74,6 +74,8 @@ pub fn put_cursor(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
 pub fn put_charsets(mut out: std.bytes.Bytes, s: vt.Screen) {
     if s.g0 is .DecSpecial { out.push_str("\x1b(0") }
     if s.g1 is .DecSpecial { out.push_str("\x1b)0") }
+    if s.g2 is .DecSpecial { out.push_str("\x1b*0") }
+    if s.g3 is .DecSpecial { out.push_str("\x1b+0") }
     if s.active_charset is .G1 { out.push_str("\x0e") }
 }
 
@@ -81,6 +83,7 @@ pub fn put_screen_state(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
     if (extras & EXTRA_CURSOR) != 0 { put_cursor(mut pen, term, s, extras) }
     if (extras & EXTRA_STYLE) != 0 { vt_style(mut pen.out, c_style(s.style)) }
     if (extras & EXTRA_HYPERLINK) != 0 { if s.active_link is .Some(link) { vt_link(mut pen.out, link) } }
+    if (extras & EXTRA_PROTECTION) != 0 && s.protected { pen.out.push_str("\x1b[1\"q") }
     let flags = s.kitty.current().bits()
     if (extras & EXTRA_KITTY) != 0 && flags != 0 { pen.out.push_str("\x1b[=${flags};1u") }
     if (extras & EXTRA_CHARSETS) != 0 { put_charsets(mut pen.out, s) }

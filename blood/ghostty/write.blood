@@ -31,8 +31,10 @@ priv enum Step {
     Wiped { alternate: bool },
     /// A Kitty image waits for the host to decode it.
     Decode,
-    /// Bytes for the engine in place of the sequence.
-    Instead(std.bytes.Bytes),
+    /// Bytes for the engine in place of the sequence, and whether they wipe the screen.
+    Instead { bytes: std.bytes.Bytes, wipes: bool },
+    /// `CSI count X` where some cells may be protected.
+    EraseOpen(u64),
     /// `CSI 0 SP q`: back to the host's cursor.
     DefaultCursor,
     /// `OSC 7501 ; ?`, which asks for program status support; the bytes end the answer.
@@ -89,13 +91,11 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { st
         let (step, swallow) = classify(mut term, data, esc, end)
         if !(step is .Plain) || swallow {
             feed(mut term, data[from..if swallow { esc } else { end }])
-            if step is .Instead(bytes) {
-                let margins = term.vt.modes.left_right_margin
-                term.vt.modes.left_right_margin = false
+            if step is .Instead { bytes, wipes } {
                 feed(mut term, bytes.view_of())
-                term.vt.modes.left_right_margin = margins
-                if bytes.len() > 3 && bytes.view_of()[bytes.len() - 1] == 'J' && is_whole(bytes.view_of()[2..bytes.len() - 1]) { wipe_images(mut term, term.vt.is_alt_screen()) }
+                if wipes { wipe_images(mut term, term.vt.is_alt_screen()) }
             }
+            if step is .EraseOpen(count) { erase_unguarded(mut term, count) }
             if step is .Reset { after_reset(mut term) }
             if step is .Wiped { alternate } { wipe_images(mut term, alternate || term.vt.is_alt_screen()) }
             if step is .Osc { from: body, to } { note_command(mut term, data[body..to]) }
@@ -239,6 +239,8 @@ priv fn classify(mut term: Term, data: [u8], esc: u64, end: u64) -> (Step, bool)
             (move step, swallow)
         },
         'c' => (.Reset, false),
+        'V' => { set_guard(mut term, GUARD_ISO); (instead("\x1b[1\"q"), true) },
+        'W' => (instead("\x1b[0\"q"), true),
         _ => (.Plain, false),
     }
 }
@@ -263,13 +265,15 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
         'c' => classify_attributes(params),
         'q' => if is_text(params, ">") || is_text(params, ">0") {
             (.Reply("\x1bP>|libghostty\x1b\\"), true)
-        } else if is_text(params, " ") || is_text(params, "0 ") { (.DefaultCursor, false) } else { (.Plain, false) },
+        } else if is_text(params, " ") || is_text(params, "0 ") { (.DefaultCursor, false) } else { note_guard(mut term, params); (.Plain, false) },
+        'p' => { if is_text(params, "!") { set_guard(mut term, GUARD_OFF) }; (.Plain, false) },
         'n' => if is_text(params, "?996") { (.Scheme, true) } else { (.Plain, false) },
         's' => { note_shift_capture(mut term, params); (.Plain, false) },
         'J' | 'K' => {
-            if final_b == 'J' && is_text(params, "3") { term.history_clears += 1 }
+            if final_b == 'J' && (is_text(params, "3") || is_text(params, "?3")) { term.history_clears += 1 }
             classify_erase(term, params, final_b)
         },
+        'X' if is_guarded(term) => (.EraseOpen(number(params) ?? 1), true),
         'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '`' | 'd' | 'I' | 'Z' | 'S' | 'T' | 'L' | 'M' | 'P' | '@' | 'X' | 'a' | 'e' | 'b' => (.Plain, ignores_count(params, final_b)),
         'h' => note_modes(mut term, params, true),
         'l' => note_modes(mut term, params, false),
@@ -305,20 +309,24 @@ priv fn ignores_count(params: [u8], final_b: u8) -> bool {
     count == 1 && value == 0 && (final_b == 'S' || final_b == 'T' || final_b == 'a' || final_b == 'e' || final_b == 'I' || final_b == 'Z' || final_b == 'L' || final_b == 'M')
 }
 
-/// Erasing. The selective form is the plain one, because no cell is ever protected, and side
-/// margins do not limit either.
+/// Erasing. The plain form is the selective one while the older kind of protection counts.
 priv fn classify_erase(term: Term, params: [u8], final_b: u8) -> (Step, bool) {
     let selective = params.len() > 0 && params[0] == '?'
     let kind = params[if selective { 1 } else { 0 }..params.len()]
     if kind.len() > 0 && final_b == 'K' && (number(kind) ?? 0) > 2 { return (.Plain, true) }
-    if !selective && !term.vt.modes.left_right_margin {
-        return (if final_b == 'J' && is_whole(kind) { .Wiped { alternate: false } } else { .Plain }, false)
-    }
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(std.bytes.of_str("\x1b["))
-    out.push_bytes(kind)
-    out.push_byte(final_b)
-    (.Instead(move out), true)
+    let wipes = final_b == 'J' && is_whole(kind)
+    if selective || !is_guarded(term) { return (if wipes { .Wiped { alternate: false } } else { .Plain }, false) }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("\x1b[?")
+    bytes.push_bytes(kind)
+    bytes.push_byte(final_b)
+    (.Instead { bytes: move bytes, wipes }, true)
+}
+
+priv fn instead(text: str) -> Step {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    .Instead { bytes: move bytes, wipes: false }
 }
 
 /// Erases the whole screen, not a part of it or the history.
@@ -391,7 +399,7 @@ pub fn notify(t: Any, option: u64) needs { std.Unsafe, Call } {
 
 priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, Call } {
     match move step {
-        .Plain | .DefaultCursor | .Instead(_) | .Screen | .Wiped { .. } | .Decode => {},
+        .Plain | .DefaultCursor | .Instead { .. } | .EraseOpen(_) | .Screen | .Wiped { .. } | .Decode => {},
         .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
             reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
         },

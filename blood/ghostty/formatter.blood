@@ -19,6 +19,7 @@ pub const EXTRA_KEYBOARD: u32 = 32
 pub const EXTRA_CURSOR: u32 = 64
 pub const EXTRA_STYLE: u32 = 128
 pub const EXTRA_HYPERLINK: u32 = 256
+pub const EXTRA_PROTECTION: u32 = 512
 pub const EXTRA_KITTY: u32 = 1024
 pub const EXTRA_CHARSETS: u32 = 2048
 pub const EXTRAS_KNOWN: u32 = 4095
