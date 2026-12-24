@@ -91,7 +91,7 @@ impl Answers {
 
 impl Server {
     /// Someone answers what a block asks. The verdict follows.
-    pub(super) fn answer(&mut self, client: u32, ask: AskAnswer, now: Stamp) -> Result<(), No> {
+    pub(super) fn answer(&mut self, client: u32, ask: &AskAnswer, now: Stamp) -> Result<(), No> {
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
@@ -113,7 +113,7 @@ impl Server {
                 return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
             }
         }
-        match self.give(id, &question, &ask, now) {
+        match self.give(id, &question, ask, now) {
             Err(verdict) => self.say_judged(waiter, id, verdict),
             Ok(verdict) => {
                 let waiting = vec![waiter];

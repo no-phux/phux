@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, Opaque, Party};
+use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::{AskAnswer, FromClient};
 use phux_protocol::v2::server::{Answered, Failed, ToClient};
-use phux_protocol::v2::{Open, Private, Reply as Says, Verdict};
+use phux_protocol::v2::{BlockRef, Open, Private, Reply as Says, Verdict};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort, Call, CallFailed, Creator,
     CreatorPort, Declaration, Gone, Input, InputVerdict, Local, OpenView, Refused, Reply, Resume,
@@ -168,6 +168,7 @@ struct Here {
     heard: Arc<Heard>,
     stop: CancellationToken,
     thread: Option<JoinHandle<()>>,
+    host: HostKey,
     session: SessionKey,
     block: BlockKey,
 }
@@ -195,6 +196,7 @@ impl Here {
             heard,
             stop,
             thread: Some(thread),
+            host: client.host,
             session,
             block: made(&client.done(&open)),
         };
@@ -224,7 +226,10 @@ impl Here {
         let answer = AskAnswer {
             request_id,
             caller: None,
-            block: same(&serde_json::json!({"host": null, "block": self.block})),
+            block: BlockRef {
+                host: same(&self.host),
+                block: same(&self.block),
+            },
             ask: same(&QUESTION),
             revision,
             operation: same(&id),
@@ -324,7 +329,7 @@ fn an_answer_closes_the_question_for_everyone() {
         here.verdict(&mut other, new_id(), 2, "mine"),
         Verdict::TooLate
     );
-    let answers = here.heard.answers.lock().unwrap();
+    let answers = here.heard.answers.lock().unwrap().clone();
     assert_eq!(answers.len(), 3);
     let by = &answers[2].by;
     let owner = Party::Principal(PrincipalId::Owner.into());
