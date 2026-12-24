@@ -23,6 +23,8 @@ pub fn App.settle(mut a: App) -> bool {
     a.busy = a.seek_on()
     // What was found comes bit by bit.
     if a.busy { changed = true }
+    // What was drawn right after a message had the facts from before it.
+    if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
     let waiting = a.waiting()

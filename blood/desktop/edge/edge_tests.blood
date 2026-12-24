@@ -1,36 +1,26 @@
 namespace desk.edge
 
-fn load(path: str) -> desk.app.Effect {
-    desk.app.Effect.Load { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() }
-}
-
 fn heard(events: [desk.app.Event]) -> u64 {
     let n: u64 = 0
     for e in events { if e is .Heard { .. } { n += 1 } }
     n
 }
 
-test "an unchanged file is not read again, and a missing one is quiet until it appears" {
-    provide { std.sys.Host } { provide { std.os.Libc } {
-        let dir = std.test.TempDir.with_prefix("desk-stamp")?
+test "a watched file is told of when it changes, and one that is missing when it appears" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppHost.Live } {
+        let dir = std.test.TempDir.with_prefix("desk-watch")?
         defer std.test.TempDir.close_quiet(move dir)
-        let path = "${dir.path()}/config.toml"
-        let gone = "${dir.path()}/desktop.toml"
-        std.sys.Fs.write_atomic(path, std.bytes.of_str("a = 1\n"))?
+        let path = "${dir.path()}/desktop.toml"
         let e = Edge.new("", true)
         let a = desk.app.App.new(false)
-        a.effects.push(load(path))
-        let first = heard(e.turn(mut a, 0))
-        a.effects.push(load(path))
-        let again = heard(e.turn(mut a, 0))
-        a.effects.push(load(gone))
-        let miss = heard(e.turn(mut a, 0))
-        a.effects.push(load(gone))
-        let quiet = heard(e.turn(mut a, 0))
-        let wrote = try { std.sys.Fs.write_atomic(gone, std.bytes.of_str("start = \"home\"\n"))?; true } catch { _ => false }
-        a.effects.push(load(gone))
-        let back = heard(e.turn(mut a, 0))
+        a.effects.push(.Watch { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
+        let missing = heard(e.turn(mut a, 0))
+        let still = heard(e.turn(mut a, WATCH_NS))
+        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("start = \"home\"\n"))?; true } catch { _ => false }
+        let early = heard(e.turn(mut a, WATCH_NS + 1))
+        let there = heard(e.turn(mut a, WATCH_NS * 2))
+        let same = heard(e.turn(mut a, WATCH_NS * 3))
         Edge.close(move e)
-        assert wrote && first == 1 && again == 0 && miss == 1 && quiet == 0 && back == 1
-    } }
+        assert wrote && missing == 1 && still == 0 && early == 0 && there == 1 && same == 0
+    } } }
 }

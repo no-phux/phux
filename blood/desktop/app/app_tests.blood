@@ -257,3 +257,13 @@ test "closing the only pane goes to the next session without waiting for the ser
     assert a.windows[0].frames[0].coming is .Some(_)
     assert a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "next" })
 }
+
+test "a message is drawn once more with what became of it, and only once" {
+    let a = app_with("")
+    let _ = a.settle()
+    assert !a.settle()
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.Heard { to: Asker { win: 1, area: "program", what: "" }, news: .Due { what: "" } }, mut c)
+    assert a.settle()
+    assert !a.settle()
+}

@@ -25,6 +25,8 @@ pub struct App {
     undo: Vec<Undo> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
+    /// Something was told since the last `settle`, which works out what is drawn of it.
+    behind: bool = false,
     pub quit: bool = false,
     /// The app is to be started once more when it has ended.
     pub again: bool = false,
@@ -77,6 +79,7 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
+    a.behind = true
     match move e {
         .Quit => { a.quit = true },
         .Heard { to, news } => {
