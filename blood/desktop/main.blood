@@ -1,0 +1,23 @@
+/// The phux desktop app.
+namespace desk
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(800.0, 400.0, "phux", .Dark, ui.SurfaceMode.Headless { scale: .Retina2x })
+        let replica = bphux.Replica.new(80, 24)
+        replica.screen.feed(b"Hello \x1b[31mred\x1b[0m from the replica\r\n$ ")
+        let p = ui.terminal.PaneState.new(24, 80, .Dark)
+        let scene = ui.Scene.open<u8>(512, 800.0, 400.0)
+        std.mem.swap(mut p.term, mut replica.screen)
+        p.snap_dirty = true
+        p.flush_snapshot()
+        std.mem.swap(mut p.term, mut replica.screen)
+        let kind = scene.step_host_with(p, mut sh, |p: ui.terminal.PaneState, mut v: ui.View<u8>| ui.terminal.view_pane(p, mut v))
+        let _ = sh.present_offscreen(mut scene, kind, false)
+        let ok = sh.screenshot(".work-first.png")
+        std.sys.Stdio.eprintln("${p.term.size().cols} ${replica.text()} $ok")
+        scene.close()
+        sh.close()
+    }
+    0
+}
