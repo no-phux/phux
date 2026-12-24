@@ -242,6 +242,23 @@ export const TERMINAL: Record<string, Probe> = {
       await focused(c, "typing-again");
     },
   },
+  "a-picture": {
+    covers: ["input:pictures"],
+    async run(c) {
+      await ready(c);
+      // Four pixels of the Kitty graphics protocol, and what the terminal is sent of them.
+      const pixels = Buffer.alloc(12, 0xa5).toString("base64");
+      const sent = (): string => c.wrote().split("\x1b_G").slice(1).join("\n");
+      c.line(`printf '\\033_Ga=T,q=2,f=24,s=2,v=2;${pixels}\\033\\\\'`);
+      await until(() => /(^|[\n,])a=[tTp]/.test(sent()), "the picture to reach the terminal", {
+        show: c.screen,
+      });
+      const before = c.wrote().length;
+      c.line("printf '\\033_Ga=d,d=A,q=2\\033\\\\'");
+      const gone = (): boolean => /\x1b_G([^;\x1b]*,)?a=d/.test(c.wrote().slice(before));
+      await until(gone, "it to be taken away", { show: c.screen });
+    },
+  },
   terminated: {
     covers: ["input:signals"],
     async run(c) {

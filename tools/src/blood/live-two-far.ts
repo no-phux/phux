@@ -9,7 +9,8 @@ import { Server, until } from "./live.ts";
 import type { Two } from "./live-two.ts";
 
 const PANE = "far";
-const LOST = "may not have reached the pane";
+/** How it starts: a narrow terminal breaks the line further on. */
+const LOST = "Keys typed as";
 
 /** Refuses the QUIC listener, which a 2.0 server does not have, and carries what is asked next. */
 const ssh = (phux: string, socket: string, pid: string): string => `#!/bin/sh
