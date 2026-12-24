@@ -5,6 +5,7 @@ namespace desk.app
 pub fn App.settle(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
     a.hide()
+    for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     let changed = false
     for w in 0..a.windows.len() {
         a.arrive(w)
@@ -56,11 +57,7 @@ fn App.arrive(mut a: App, w: u64) {
             if ready { a.windows[w].frames[i] = Held { line: next, share: a.windows[w].frames[i].share } }
         }
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
-        if over && a.windows[w].frames.len() > 1 {
-            let _ = a.windows[w].frames.remove(i) ?? { return }
-            a.windows[w].facts.at = std.num.min(a.windows[w].facts.at, a.windows[w].frames.len() - 1)
-            a.windows[w].facts.filled = false
-        } else { i += 1 }
+        if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i) } else { i += 1 }
     }
 }
 

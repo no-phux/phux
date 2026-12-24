@@ -9,6 +9,8 @@ pub enum Step {
     Press { name: str, button: u32 },
     Size { w: u32, h: u32 },
     Run { name: str },
+    /// Runs a shell command beside the app, such as another client of the server.
+    Sh { text: str },
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
@@ -44,6 +46,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "type" { return typed(rest) }
     if verb == "key" { return key_steps(rest, mac) }
     if verb == "run" { return [.Run { name: rest }] }
+    if verb == "sh" { return [.Sh { text: rest }] }
     if verb == "wait" { return [.Wait { text: rest, gone: false }] }
     if verb == "gone" { return [.Wait { text: rest, gone: true }] }
     if verb == "shot" { return [.Shot { path: rest }] }

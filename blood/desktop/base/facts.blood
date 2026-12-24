@@ -76,6 +76,8 @@ pub enum Edge {
     Split { line: LineId, path: Vec<bool> },
     /// This frame and the next one of this window.
     Frames { left: u64 },
+    /// The list and what is beside it.
+    List,
 }
 
 pub struct Divider {

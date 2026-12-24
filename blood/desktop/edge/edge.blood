@@ -12,6 +12,8 @@ pub linear struct Edge {
     jobs: bphux.net.Jobs,
     /// Who asked for each program that runs. Its place is the tag.
     asked: Vec<desk.app.Asker>,
+    /// What is due, and when.
+    timers: Vec<(u64, desk.app.Asker)>,
     /// The server of this computer.
     socket: str,
     /// Runs under a script: nothing is copied or opened, and it is said instead.
@@ -22,7 +24,7 @@ pub linear struct Edge {
     said: str,
 }
 
-pub fn Edge.new(socket: str, dry: bool) -> Edge { Edge { jobs: bphux.net.Jobs.new(), asked: [], socket: socket.clone(), dry, copied: .None, said: "" } }
+pub fn Edge.new(socket: str, dry: bool) -> Edge { Edge { jobs: bphux.net.Jobs.new(), asked: [], timers: [], socket: socket.clone(), dry, copied: .None, said: "" } }
 
 pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
     let Edge { jobs, .. } = move e
@@ -30,7 +32,11 @@ pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
 }
 
 /// When a program that runs is looked at again.
-pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> { e.jobs.wake(now_ns) }
+pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
+    let at = e.jobs.wake(now_ns)
+    for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
+    at
+}
 
 pub fn Edge.told(e: Edge) -> str { e.said.clone() }
 
@@ -48,10 +54,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
                 out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
             },
             .Save { path, text } => save(path, text),
+            .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
         }
     }
+    for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
+    e.timers.retain { t => t.0 > now_ns }
     for d in e.jobs.look(now_ns) {
         let to = e.asked[d.tag].clone()
+        if e.dry && to.area.is_empty() { e.said.push(if d.status is .Some(n) { "ended ${n}: ${d.out}${d.err}\n" } else { "ended badly\n" }); continue }
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
     out

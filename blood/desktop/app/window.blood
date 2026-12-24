@@ -18,6 +18,8 @@ fn plan(w: ui.WindowInfo, list: Option<f32>, shares: [f32]) -> Plan {
     if list is .Some(wide) {
         left = std.num.min(wide, w.w / 2.0).floor()
         out.list = .Some(ui.Rect.new(0.0, 0.0, left, w.h))
+        out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left, 0.0, GAP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
+        left += GAP
     }
     let all: f32 = 0.0
     for s in shares { all += s }

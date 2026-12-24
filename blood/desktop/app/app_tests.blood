@@ -38,7 +38,7 @@ test "the windows come back as they were written down" {
     assert a.windows[0].facts.list is .None
     let again = app_with(a.kept())
     assert again.kept() == a.kept()
-    let wide = a.windows[0].facts.frames[1].body.w / a.windows[0].facts.frames[0].body.w
+    let wide = (a.windows[0].facts.frames[1].body.w + 16.0) / (a.windows[0].facts.frames[0].body.w + 16.0)
     assert wide > 2.9 && wide < 3.2
 }
 
@@ -115,4 +115,27 @@ test "every command has its own name and its own keys" {
         assert c.linux.is_empty() || desk.base.parse_chord(c.linux, false) is .Some(_)
         assert c.mac.is_empty() || desk.base.parse_chord(c.mac, true) is .Some(_)
     }
+}
+
+test "another theme and text size are for every window" {
+    let a = app_with("")
+    let out = desk.base.Out {}
+    out.asks.push(.Restyle { kind: .Light, size: 20.0 })
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    assert a.windows[0].facts.look.size == 20.0
+    assert a.windows[0].facts.look.kind is .Light
+}
+
+test "a place on a computer without a connection is gone to once there is one" {
+    let a = app_with("")
+    a.visit(0, "far", "b", .Some(desk.base.Place { line: a.lines[0].id, tab: .Some(0) }), true)
+    assert a.goals.len() == 1
+    connect(mut a)
+    assert a.goals.is_empty()
+    assert sessions(a, 0) == "/last far/b "
+    a.drop_frame(0, 0)
+    a.drop_frame(0, 0)
+    let _ = a.settle()
+    assert sessions(a, 0) == "far/b "
 }

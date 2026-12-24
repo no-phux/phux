@@ -13,6 +13,8 @@ pub struct App {
     shared: bphux.input.Keymap,
     mac: bool,
     pub effects: Vec<Effect> = [],
+    /// Where to go in the connections that are still to be made.
+    goals: Vec<(u32, desk.base.Place)> = [],
     pub quit: bool = false,
 }
 
@@ -25,6 +27,7 @@ pub enum Effect {
     Exec { to: Asker, args: Vec<str>, cwd: str },
     Load { to: Asker, path: str },
     Save { path: str, text: str },
+    After { to: Asker, ms: u64 },
 }
 
 /// Who hears what became of it.
@@ -108,6 +111,9 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Point { on, input } => a.point(on, input),
             .Focus { on } => a.focus(w, on),
             .Show { place, beside } => a.show(w, place, beside),
+            .Visit { computer, session, beside } => a.visit(w, computer, session, .None, beside),
+            .Drop { at } => a.drop_frame(w, at),
+            .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].note = text },
             .Divide { of, ratio } => a.divide(w, of, ratio),
             .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
             .Close => { let _ = try a.windows[w].facts.over.pop() },
@@ -116,6 +122,9 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { path, text } => a.effects.push(.Save { path, text }),
+            .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
+            .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
+            .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
         }
     }
 }

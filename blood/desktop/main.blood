@@ -49,9 +49,9 @@ pub fn main() -> u8 needs { Io } {
                 waits = edge.turn(mut a, now)
                 for l in mut a.lines { if l.turn() { changed = true } }
                 let scale = if r.window(win) is .Some(info) { info.scale } else { measured }
-                if scale != measured {
+                let size = a.look.size
+                if scale != measured || size != a.panes.size {
                     measured = scale
-                    let size = a.look.size
                     let got = a.panes.metrics
                     let _ = r.with_window(win) { mut w => got = measure(mut w, size, scale) }
                     a.panes.measure(got, size)
@@ -120,6 +120,7 @@ fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.E
             let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
         } },
         .Run { name } => { a.command(name); r.invalidate_all() },
+        .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
         .Tree { path } => put(path, r.access_text(win)),
         .Screen { path } => put(path, a.screens()),
