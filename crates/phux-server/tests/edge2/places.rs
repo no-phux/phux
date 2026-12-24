@@ -261,9 +261,9 @@ fn digests(value: &mut Value) {
         Value::Object(fields) => {
             if let Some(digest) = fields
                 .get_mut("options_digest")
-                .filter(|had| had.is_array())
+                .filter(|had| had.is_string())
             {
-                *digest = json!(new_block(None, Reach::Granted, None).options_digest);
+                *digest = json!(new_block(None, Reach::Granted, None))["options_digest"].take();
             }
             fields.values_mut().for_each(digests);
         }

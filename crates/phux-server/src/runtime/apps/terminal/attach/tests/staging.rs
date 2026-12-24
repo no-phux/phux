@@ -140,6 +140,7 @@ fn aggregate_staging_charges_tiny_rewrites_by_retained_capacity() {
             rows: 24,
             bytes,
             scrollback: Vec::new(),
+            leaves_out: false,
         }
     }
     let caps = ClientCapabilities::default()

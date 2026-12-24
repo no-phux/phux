@@ -437,6 +437,7 @@ mod tests {
             format: tag("text/plain"),
             size: None,
             after,
+            leaves_out: false,
             body: Body::default(),
         }
     }

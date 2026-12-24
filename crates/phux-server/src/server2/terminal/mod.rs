@@ -12,6 +12,7 @@
 
 mod last;
 mod run;
+mod says;
 mod start;
 mod typing;
 
@@ -22,14 +23,17 @@ use std::time::Duration;
 use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
-    BlockPort, CONTRACT, Call, CallFailed, Creator, CreatorPort, Declaration, Delivery, Flavor,
-    Local, Need, OutputSpec, Refused, Resume, Review, SizeUnit, Start, StartFailed, Started,
+    BlockPort, CONTRACT, Call, CallFailed, Creator, CreatorPort, Declaration, Delivery, EventSpec,
+    Flavor, Local, Need, OutputSpec, Refused, Resume, Review, SizeUnit, Start, StartFailed,
+    Started,
 };
 use phux_terminal_api::TerminalEngineFactory;
 
 use run::Run;
 
-pub use phux_protocol::v2::terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, SHELL, TYPED, VT};
+pub use phux_protocol::v2::terminal::{
+    BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+};
 
 /// See the [module](self).
 #[derive(Debug)]
@@ -37,6 +41,8 @@ pub(super) struct Terminals {
     engine: Arc<dyn TerminalEngineFactory>,
     /// The person's own.
     shell: String,
+    /// Whether their notifications are for the person.
+    notes: bool,
     runs: Runs,
 }
 
@@ -57,16 +63,26 @@ fn ready<T: 'static>(value: T) -> Local<T> {
     Box::pin(std::future::ready(value))
 }
 
+/// What a program says there is told to whoever may look at it.
+fn event(name: &str) -> EventSpec {
+    EventSpec {
+        name: named(name),
+        need: Need::of(&[Verb::Observe]),
+        schema: None,
+    }
+}
+
 fn no_such_method(call: &Call) -> CallFailed {
     let why = format!("no method {}", call.method);
     CallFailed::Refused { why }
 }
 
 impl Terminals {
-    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>, shell: String) -> Self {
+    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>, shell: String, notes: bool) -> Self {
         Self {
             engine,
             shell,
+            notes,
             runs: Runs::default(),
         }
     }
@@ -109,7 +125,7 @@ impl Terminals {
             }],
             input: vec![named(TYPED), named(EVENT)],
             methods: Vec::new(),
-            events: Vec::new(),
+            events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.
             facts: Facts {

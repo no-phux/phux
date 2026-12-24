@@ -1,6 +1,6 @@
 use super::*;
 
-fn named(count: u8, active: u8) -> Vec<Tab> {
+pub(super) fn named(count: u8, active: u8) -> Vec<Tab> {
     (0..count)
         .map(|i| Tab {
             stacked: Vec::new(),
