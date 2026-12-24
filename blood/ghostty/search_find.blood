@@ -5,14 +5,14 @@ namespace gvt
 pub const HISTORY_ROWS: u64 = 1024
 
 @derive(Copy, Eq)
-pub struct Place { row: u64, pub col: u64 }
+pub struct Place { priv row: u64, pub col: u64 }
 
 @derive(Copy, Eq)
-pub struct Hit { from: Place, pub to: Place }
+pub struct Hit { priv from: Place, pub to: Place }
 
 /// Text to search, lowered, with the cell each byte came from. Matches start within `own` bytes;
 /// the rest is there for the ones that run on.
-pub struct Haystack { text: std.bytes.Bytes, pub places: Vec<Place>, pub own: u64 }
+pub struct Haystack { priv text: std.bytes.Bytes, pub places: Vec<Place>, pub own: u64 }
 
 /// What is known about one screen. Both lists run from newest to oldest.
 pub struct Results {
@@ -40,7 +40,7 @@ pub struct Finder {
 
 /// Begins like a tracked reference, so that freeing the terminal clears `block`.
 @repr(C) @derive(Copy)
-pub struct CSearch { block: Any, pub reserved: u64, pub finder: u64, pub needle: Any, pub needle_len: u64, pub scroll: i32 }
+pub struct CSearch { priv block: Any, pub reserved: u64, pub finder: u64, pub needle: Any, pub needle_len: u64, pub scroll: i32 }
 
 pub fn no_results() -> Results {
     Results {

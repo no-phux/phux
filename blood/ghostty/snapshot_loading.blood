@@ -5,11 +5,11 @@ namespace gvt
 /// The chunks so far: the first one's command, and every chunk's text.
 pub struct Loading {
     /// The application command that is still open, from its `_`.
-    open: std.bytes.Bytes,
-    first: Option<vt.KittyCommand>,
-    text: std.bytes.Bytes,
+    priv open: std.bytes.Bytes,
+    priv first: Option<vt.KittyCommand>,
+    priv text: std.bytes.Bytes,
     /// The id the terminal made up for an image the program did not name, or 0.
-    made_up: u32,
+    priv made_up: u32,
 }
 pub fn Loading.new() -> Loading { Loading { open: std.bytes.Bytes.new(), first: .None, text: std.bytes.Bytes.new(), made_up: 0 } }
 

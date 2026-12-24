@@ -36,7 +36,7 @@ pub fn snap_result(e: SnapError) -> i32 {
 // ---- Writing ----
 
 /// A snapshot under construction. `mark` is where the open record starts.
-pub struct SnapOut { pub b: std.bytes.Bytes, mark: u64 }
+pub struct SnapOut { pub b: std.bytes.Bytes, priv mark: u64 }
 
 pub fn SnapOut.new() -> SnapOut {
     let o = SnapOut { b: std.bytes.Bytes.new(), mark: 0 }
@@ -176,7 +176,7 @@ pub fn read_envelope(mut s: SnapSource) needs { std.Unsafe, Heap, Call } fails {
 
 /// A record's header: what follows it, and the checksum it must have.
 @derive(Copy)
-pub struct SnapHead { pub tag: u16, pub len: u64, expected: u32, running: u32 }
+pub struct SnapHead { pub tag: u16, pub len: u64, priv expected: u32, priv running: u32 }
 
 /// The header of the next record this reader knows. Others are checked and passed over, which is
 /// how the format grows.

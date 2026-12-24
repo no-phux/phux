@@ -43,17 +43,17 @@ pub struct Frame {
 }
 
 @repr(C) @derive(Copy)
-pub struct Line { word: u64, pub id: u64, pub gen: u32, pub dirty: bool, pub from: i32, pub to: i32 }
+pub struct Line { priv word: u64, pub id: u64, pub gen: u32, pub dirty: bool, pub from: i32, pub to: i32 }
 
 /// Codepoints after the first of one cell, owned by the frame. Null for nearly every cell.
 @repr(C) @derive(Copy)
-pub struct Extra { points: Any, pub len: u64 }
+pub struct Extra { priv points: Any, pub len: u64 }
 
 @repr(C) @derive(Copy)
 priv struct RowWalk { frame: Any, y: i64 }
 
 @repr(C) @derive(Copy)
-pub struct CellWalk { frame: Any, pub y: u64, pub x: i64, pub cols: u64 }
+pub struct CellWalk { priv frame: Any, pub y: u64, pub x: i64, pub cols: u64 }
 
 pub const LINE_BYTES: u64 = 40
 pub const EXTRA_BYTES: u64 = 16

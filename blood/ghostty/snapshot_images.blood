@@ -7,7 +7,7 @@ namespace gvt
 
 /// An image or frame that still shows blank pixels, by the number its store gave them.
 @derive(Copy)
-pub struct Awaited { alternate: bool, generation: u64 }
+pub struct Awaited { priv alternate: bool, priv generation: u64 }
 
 pub fn is_awaited(term: Term, alternate: bool, generation: u64) -> bool {
     for a in term.awaited { if a.alternate == alternate && a.generation == generation { return true } }
@@ -34,7 +34,7 @@ priv struct Pending {
 priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
 
 /// Every image the snapshot restored.
-pub struct PixelPlan { waiting: Vec<Pending> }
+pub struct PixelPlan { priv waiting: Vec<Pending> }
 pub fn PixelPlan.new() -> PixelPlan { PixelPlan { waiting: [] } }
 
 priv fn PixelPlan.find(plan: PixelPlan, alternate: bool, id: u32) -> Option<u64> {

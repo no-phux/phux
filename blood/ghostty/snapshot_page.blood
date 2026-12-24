@@ -11,13 +11,13 @@ priv const MAX_EXTRA: u64 = 64
 pub struct WirePage {
     pub cols: u64,
     pub rows: u64,
-    styles: Vec<Option<vt.Style>>,
-    links: Vec<Option<vt.Hyperlink>>,
-    flags: Vec<u8>,
-    words: Vec<u64>,
+    priv styles: Vec<Option<vt.Style>>,
+    priv links: Vec<Option<vt.Hyperlink>>,
+    priv flags: Vec<u8>,
+    priv words: Vec<u64>,
     /// How many cells of each row can be other than blank.
-    used: Vec<u64>,
-    clusters: Vec<WireCluster>,
+    priv used: Vec<u64>,
+    priv clusters: Vec<WireCluster>,
 }
 
 priv struct WireCluster { cell: u64, points: Vec<u32> }
@@ -151,7 +151,7 @@ priv const WIRE_TEXT: u64 = 0xFF_FFFF << WIRE_CONTENT_SHIFT
 
 /// Copies rows of one wire page into Blood's pages, remembering how ids translate for the page
 /// written last.
-pub struct RowWriter { page: Option<u32>, styles: Vec<Option<u16>>, links: Vec<u16>, clusters: u64 }
+pub struct RowWriter { priv page: Option<u32>, priv styles: Vec<Option<u16>>, priv links: Vec<u16>, priv clusters: u64 }
 
 /// `from` is the first row to be written; rows may go up or down from there.
 pub fn RowWriter.new() -> RowWriter { RowWriter { page: .None, styles: [], links: [], clusters: 0 } }

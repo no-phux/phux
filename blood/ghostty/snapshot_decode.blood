@@ -13,12 +13,12 @@ pub struct Restored {
     pub images: u32,
     pub pending_bytes: u64,
     /// History carries on from this row for as long as it is still the oldest.
-    oldest: u64,
-    lowest_id: u64,
-    clears: u64,
-    cols: u64,
+    priv oldest: u64,
+    priv lowest_id: u64,
+    priv clears: u64,
+    priv cols: u64,
     /// Its HISTORY record has been read.
-    seen: bool,
+    priv seen: bool,
 }
 
 /// The HISTORY sequence being read.
@@ -329,10 +329,10 @@ priv fn is_open_codepoint(b: [u8]) -> bool {
 /// The state of a decoder once its terminal is out.
 pub struct History {
     pub screens: Vec<Option<Restored>>,
-    pixels: PixelPlan,
-    current: Option<Sequence>,
+    priv pixels: PixelPlan,
+    priv current: Option<Sequence>,
     /// A header read past the last page to look for its placements, or the failure to.
-    ahead: Option<Result<SnapHead, SnapError>>,
+    priv ahead: Option<Result<SnapHead, SnapError>>,
 }
 
 pub fn History.new(move screens: Vec<Option<Restored>>, move pixels: PixelPlan) -> History {

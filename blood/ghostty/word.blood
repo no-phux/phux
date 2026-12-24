@@ -5,11 +5,11 @@ namespace gvt
 
 /// `void *` and `const void *`.
 @repr(transparent) @derive(Copy)
-pub struct Any { n: u64 }
+pub struct Any { priv n: u64 }
 
 /// `size_t`.
 @repr(transparent) @derive(Copy)
-pub struct Word { n: u64 }
+pub struct Word { priv n: u64 }
 
 pub fn address(n: u64) -> Any { Any { n } }
 pub fn null() -> Any { address(0) }
