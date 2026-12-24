@@ -14,6 +14,7 @@ mod away;
 mod bar;
 mod change;
 mod client;
+mod commands;
 mod copy;
 mod desk;
 mod history;

@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::ViewportInfo;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 
-use super::acts::{Called, Does};
+use super::acts::Does;
 use super::away::{Back, rejoin};
 use super::bar::Bar;
 use super::change::Dialog;
@@ -32,7 +32,6 @@ use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::driver::viewport::current_viewport;
-use crate::attach::input_dispatch::args::scroll_lines;
 use crate::attach::outcome::AttachError;
 use crate::attach::terminal_probe::note_asked;
 use crate::attach::tty_input::TtyInput;
@@ -79,6 +78,8 @@ enum Next {
     Late,
     /// The bar is to be looked at.
     Tick,
+    /// The prefix was pressed and nothing after it.
+    Popup,
 }
 
 /// The session as this client shows it.
@@ -176,6 +177,7 @@ impl Face {
             let due = self.due;
             let is_away = self.away.is_some();
             let late = self.opens.as_ref().map(|opens| opens.until);
+            let popup = self.popup_due();
             let tick = self.bar.as_ref().map(|bar| bar.next);
             let back = async {
                 match &mut self.away {
@@ -194,6 +196,7 @@ impl Face {
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
                 () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => Next::Late,
                 () = tokio::time::sleep_until(tick.unwrap_or_else(Instant::now)), if tick.is_some() => Next::Tick,
+                () = tokio::time::sleep_until(popup.unwrap_or_else(Instant::now)), if popup.is_some() => Next::Popup,
                 _ = winch.recv() => Next::Resized,
                 _ = hup.recv() => Next::Told,
                 _ = term.recv() => Next::Told,
@@ -205,6 +208,10 @@ impl Face {
                 Next::Back(back) => self.back(back).await,
                 Next::Tick => {
                     self.tick();
+                    Ok(None)
+                }
+                Next::Popup => {
+                    self.pop_up();
                     Ok(None)
                 }
                 Next::Late => self.late().await,
@@ -292,6 +299,7 @@ impl Face {
             self.redraw();
         }
         self.hear(message).await?;
+        self.follow_commands();
         let held = self.landed();
         if held.is_empty() {
             return self.settled().await;
@@ -433,13 +441,21 @@ impl Face {
                 opens.hold(event);
                 continue;
             }
+            if self.ends_popup(&event) {
+                continue;
+            }
             if self.copying.is_some() {
                 self.heed(&event);
                 self.copies(event).await?;
                 continue;
             }
             if self.dialog.is_open() {
-                self.answer(event).await?;
+                let chosen = self.answer(event.clone()).await?;
+                if let Some(does) = chosen
+                    && let Some(left) = self.run(does, event).await?
+                {
+                    return Ok(Some(left));
+                }
                 continue;
             }
             let does = match &event {
@@ -451,36 +467,8 @@ impl Face {
                 }
                 _ => Does::Type,
             };
-            match (does, self.focus) {
-                (Does::Nothing, _) | (_, None) => {}
-                (Does::Detach, _) if self.away.is_some() => return Ok(Some(Left::Away)),
-                (Does::Detach, _) => return Ok(Some(Left::Detached)),
-                (Does::Type, Some(focus)) => self.type_in(focus, event).await?,
-                (Does::Scroll(how), Some(focus)) => {
-                    let seen = self.panes.get(&focus).and_then(Pane::seen);
-                    let rows = seen.map_or(1, |seen| seen.extent().1);
-                    self.scroll(focus, scroll_lines(&how, rows)).await?;
-                }
-                (Does::Copy, Some(focus)) => self.copy_with_keys(focus),
-                (Does::Split(side), Some(_)) => self.split(side).await?,
-                (Does::NewTab, Some(_)) => self.new_tab().await?,
-                (Does::Resize(side, cells), Some(_)) => {
-                    self.resize(side, cells).await?;
-                    self.settle().await?;
-                }
-                (Does::MoveTab(to), Some(_)) => self.move_tab(to).await?,
-                (Does::Close(what), Some(_)) => self.ask_to_close(what),
-                (Does::Rename(Called::Tab, name), Some(_)) => self.rename_tab(name).await?,
-                (Does::Rename(Called::Session, name), Some(_)) => self.rename_session(name).await?,
-                (Does::NotYet(what), Some(_)) => {
-                    self.say(format!("This terminal UI has no {what} yet."));
-                }
-                (Does::Look(to), Some(_)) => {
-                    self.look(to);
-                    if !self.settle().await? {
-                        return Ok(Some(Left::Empty));
-                    }
-                }
+            if let Some(left) = self.run(does, event).await? {
+                return Ok(Some(left));
             }
         }
         self.settled().await
@@ -510,7 +498,11 @@ impl Face {
         does
     }
 
-    async fn type_in(&mut self, focus: BlockKey, event: InputEvent) -> Result<(), Fault> {
+    pub(super) async fn type_in(
+        &mut self,
+        focus: BlockKey,
+        event: InputEvent,
+    ) -> Result<(), Fault> {
         if let InputEvent::Key(key) = &event
             && key.key == PhysicalKey::Enter
             && key.action == KeyAction::Press
