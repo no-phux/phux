@@ -77,9 +77,6 @@ pub struct Down { pub why: str, pub note: str = "" }
 @derive(Eq, Show)
 pub struct Sized { pub cols: u64, pub rows: u64, pub unit: str, pub owner: Option<u64> = .None, pub pinned: bool = false }
 
-@derive(Eq, Show)
-pub struct Ask { pub id: str, pub title: str = "", pub body: str = "" }
-
 /// What is true of a block now and stored nowhere. The default is a new block's.
 @derive(Eq, Show)
 pub struct Live {

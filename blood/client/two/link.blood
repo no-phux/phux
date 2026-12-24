@@ -34,6 +34,8 @@ pub struct Link {
     filled: bool = false,
     opening: Option<Opening> = .None,
     dragged: Option<Dragged> = .None,
+    /// Answers to questions that nothing was heard of yet, by their request.
+    replies: Vec<(u32, Asked)> = [],
     /// The request that reads the session.
     reading: u32 = 0,
 }
@@ -53,6 +55,10 @@ pub enum News {
     Over { block: Key, why: str },
     /// Something for the person to read.
     Say { text: str },
+    /// Nobody can say whether this was answered, so it must not be answered again.
+    Unsure { to: Asked },
+    /// A program wants the person told of something, wherever they are. The session changed too.
+    Note { block: Key, note: Note },
 }
 
 pub fn Link.new(name: str) -> Link { Link { name: name.clone() } }
@@ -67,6 +73,8 @@ pub fn Link.renew(mut l: Link) {
     l.told = .None
     l.opening = .None
     l.dragged = .None
+    l.own.shut.clear()
+    l.replies.clear()
     let _ = l.mirror.missed()
 }
 
@@ -91,6 +99,8 @@ pub fn Link.ask(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) -
 /// Applies one frame. `seed` is random and this process's own.
 pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
     if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
+    if kind == bphux.ERROR { if l.take_reply(bphux.uint(body, 1).to_u32()) is .Some(_) { return .Say { text: not_answered(body) } } }
+    if kind == ANSWERED { return l.answered(body) }
     if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
     if kind == APPLIED { return l.done(mut out, seed, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
@@ -221,5 +231,7 @@ fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
     let h = if view is .Some(_) { l.mirror.update(Update { server, at: .View { n: bphux.uint(body, 6) }, changes }) }
         else if live is .Some(_) { l.mirror.update(Update { server, at: .Live { n: bphux.uint(body, 7) }, changes }) }
         else { l.mirror.missed() }
-    l.heard(mut out, h)
+    let news = l.heard(mut out, h)
+    if news is .Changed { if note_in(body) is .Some(n) { return .Note { block: n.0, note: n.1.clone() } } }
+    news
 }

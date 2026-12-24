@@ -156,6 +156,9 @@ pub struct Core {
     machine: str = "",
     /// The 2.0 server this is attached to. `.None` for one of 1.x.
     pub two: Option<bphux.two.Link> = .None,
+    /// Questions of a 2.0 session that the person put away here, and the answer being typed.
+    put_away: Vec<bphux.two.Asked> = [],
+    typing: Option<Typing> = .None,
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     ahead: Option<Ahead> = .None,

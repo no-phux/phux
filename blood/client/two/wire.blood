@@ -28,6 +28,7 @@ pub const VIEW_END: u8 = 0xE6
 /// What the terminal creator calls things.
 pub const TERMINAL: str = "phux.terminal"
 pub const SHELL: str = "shell"
+pub const COMMAND: str = "command"
 const LAUNCH: str = "v1.launch/1"
 const SCREEN: str = "screen"
 const VT: str = "terminal.vt/1"

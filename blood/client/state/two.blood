@@ -45,6 +45,8 @@ fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         .Refused { why } => { c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => c.picture(block, kind, body),
+        .Unsure { to } => { c.say(.Warning, "Nobody can say whether your answer arrived, so it is not sent again"); c.put_away_two(to) },
+        .Note { block, note } => { c.show_two(); c.note_two(block, note) },
         .Over { block, why } => c.view_over(block, one_line(why)),
     }
 }
@@ -76,8 +78,8 @@ fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
 /// What a block showed last stays. One that never showed anything says why.
 fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str) {
     let .Some(i) = c.pane_of(block) else { return }
-    // What stands there says it already.
-    if !c.client.panes[i].stopped.is_empty() { return }
+    // What stands there says it already, or the title of a box does.
+    if !c.client.panes[i].stopped.is_empty() || (c.is_popup(c.client.panes[i].id) && c.client.panes[i].replica.drawable()) { return }
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
 }
 
@@ -94,6 +96,8 @@ fn Core.show_two(mut c: Core) {
         c.show_panes(v)
     }
     c.two = .Some(move l)
+    c.list_unseen()
+    c.end_box()
     c.land_two()
 }
 
@@ -165,6 +169,7 @@ fn Core.show_panes(mut c: Core, v: bphux.two.View) {
     let old = std.mem.take(mut c.client.panes)
     old.retain { p => here.any({ k => k.bytes() == p.key }) }
     c.client.panes = move old
+    c.marks.retain { m => c.client.panes.any { p => p.id == m.pane } }
     for k in here {
         let i = c.pane_of(k) ?? {
             c.client.panes.push(Pane { id: PaneId.local(number_of(v, k)), key: k.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
@@ -177,7 +182,10 @@ fn Core.show_panes(mut c: Core, v: bphux.two.View) {
         c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
         c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
         c.client.panes[i].down = r.live.down is .Some(_)
-        c.note_stop(i, match move v.stopped(k) { .Some(s) => s.text.clone(), .None => "" })
+        let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
+        // The box says it in its title.
+        c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" })
+        c.say_state(i, r)
     }
 }
 
@@ -274,6 +282,10 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         .LastPane => { if c.last_two() is .Some(p) { let _ = c.focus_two(p) } },
         .ToggleZoom => c.zoom_two(),
         .Detach => { if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false } },
+        .Reply { to, reply } => c.reply_two(to, reply),
+        .TypeReply { to, custom, title } => c.type_reply(to, custom, title),
+        .TypedReply { text } => c.typed_reply(text),
+        .Answer { pane, id, text: .None } => c.put_away_question(pane, id),
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
         // The two that are asked for by themselves need no word about it.

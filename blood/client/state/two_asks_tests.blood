@@ -1,0 +1,92 @@
+namespace bphux.state
+
+/// The question `q` of the first pane, at `revision`.
+fn asks_two(mut c: Core, live: u64, revision: u64, rest: str) fails { std.Malformed } {
+    said_two(mut c, live, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"q\",\"revision\":${revision},\"title\":\"Delete it?\",\"body\":\"rm x\\nrm y\"${rest}}}}")?
+}
+
+fn answers_of(c: Core) -> Vec<Choice> { if c.client.panes[0].ask is .Some(q) { q.choices.clone() } else { [] } }
+
+fn sent_reply(mut c: Core) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for f in gone_out(mut c) { if f.0 == bphux.two.ASK_ANSWER { out.push(f.1.clone()) } }
+    out
+}
+
+test "an answer names the revision that was read, and the first row agrees to nothing" {
+    let c = met()?
+    asks_two(mut c, 1, 2, ",\"answerable\":true,\"form\":\"confirm\"")?
+    let rows = answers_of(c)
+    assert rows.len() == 3 && rows[2].label == "Yes"
+    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines == ["rm x", "rm y"]
+    // It changes while the person reads.
+    asks_two(mut c, 2, 3, ",\"answerable\":true,\"form\":\"confirm\"")?
+    let _ = gone_out(mut c)
+    c.act(rows[2].action)
+    let out = sent_reply(mut c)
+    assert out.len() == 1
+    let to = S.bytes()
+    A.put(mut to)
+    assert bphux.field(out[0], 4) == .Some(to.view_of()) && text_of(out[0], 5) == "q" && bphux.uint(out[0], 6) == 2
+    assert (bphux.field(out[0], 7) ?? b"").len() == 16 && text_of(out[0], 8) == "{\"confirm\":true}"
+}
+
+test "one of a list is chosen by its id, or something else is typed" {
+    let c = met()?
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"a\\\"\",\"label\":\"Same\"},{\"id\":\"b\",\"label\":\"Same\"}],\"many\":false,\"custom\":true}}")?
+    let rows = answers_of(c)
+    assert rows.len() == 4
+    c.act(rows[1].action)
+    c.act(rows[3].action)
+    assert c.client.overlay is .Some(.Prompt { ask, title, .. }) && ask == .Reply && title == "Delete it?"
+    c.act(.TypedReply { text: "keep \"y\"" })
+    let out = sent_reply(mut c)
+    assert out.len() == 2
+    assert text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\\\"\"]}}"
+    assert text_of(out[1], 8) == "{\"choice\":{\"chosen\":[],\"custom\":\"keep \\\"y\\\"\"}}"
+}
+
+test "what cannot be answered here is only shown" {
+    let c = met()?
+    asks_two(mut c, 1, 1, ",\"answerable\":false,\"form\":\"confirm\",\"open_in\":\"https://x.dev/1\"")?
+    let rows = answers_of(c)
+    assert rows.len() == 1
+    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines[2].contains("https://x.dev/1")
+    asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[],\"many\":true,\"custom\":false}}")?
+    assert answers_of(c).len() == 1
+    asks_two(mut c, 3, 3, ",\"answerable\":true,\"form\":{\"dance\":{}}")?
+    assert answers_of(c).len() == 1
+}
+
+test "a server that takes no answers yet says so, and the question stays" {
+    let c = met()?
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"confirm\"")?
+    c.act(answers_of(c)[1].action)
+    let out = sent_reply(mut c)
+    let request = (bphux.field(out[0], 1) ?? b"").to_vec()
+    c.apply(bphux.ERROR, frame([(1, request), (2, num(9, 2)), (3, std.bytes.of_str("this server does not do ASK_ANSWER yet")), (4, std.bytes.of_str("{\"reason\":\"not_yet\"}"))]))?
+    assert c.client.notices[c.client.notices.len() - 1].text.contains("cannot pass on answers yet")
+    assert answers_of(c).len() == 3
+}
+
+test "an answer that may have arrived is not given twice" {
+    let c = met()?
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"confirm\"")?
+    c.act(answers_of(c)[1].action)
+    let out = sent_reply(mut c)
+    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(out[0], 1) ?? b"").to_vec()), (4, num(4, 1))]))?
+    assert c.client.panes[0].ask is .None
+    // Asked anew, it can be.
+    asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":\"confirm\"")?
+    assert answers_of(c).len() == 3
+}
+
+test "a question put away here stays away until it changes" {
+    let c = met()?
+    asks_two(mut c, 1, 1, "")?
+    c.act(.Answer { pane: PaneId.local(1), id: "q", text: .None })
+    assert c.client.panes[0].ask is .None
+    assert sent_reply(mut c).is_empty()
+    asks_two(mut c, 2, 2, "")?
+    assert c.client.panes[0].ask is .Some(_)
+}

@@ -1,0 +1,112 @@
+/// Questions of blocks and the answers a person gives. An answer names the revision that was read, so
+/// that it never answers another question than that.
+namespace bphux.two
+
+const ASK_ANSWER: u8 = 0x6B
+const ANSWERED: u8 = 0xE8
+
+/// How a question is answered, as far as this client can. `Other` is only shown.
+@derive(Eq, Show)
+pub enum AskForm {
+    Confirm,
+    /// One of these, by id and label, or with `custom` a text instead.
+    Choice { options: Vec<(str, str)>, custom: bool },
+    Text,
+    Other,
+}
+
+@derive(Eq, Show)
+pub struct Ask {
+    pub id: str,
+    pub revision: u64 = 0,
+    pub title: str = "",
+    pub body: str = "",
+    pub form: AskForm = .Other,
+    /// Where to answer when it cannot be done here.
+    pub open_in: str = "",
+    pub answerable: bool = false,
+}
+
+/// A person is at this client, so who may answer makes no difference to it.
+pub fn Ask.takes_answer(a: Ask) -> bool { a.answerable && !(a.form is .Other) }
+
+fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
+    let a = Ask { id: c.field("id")?.as_str()?, title: c.opt_str("title")? ?? "", body: c.opt_str("body")? ?? "" }
+    a.revision = c.u64_or("revision", 0)?
+    a.open_in = c.opt_str("open_in")? ?? ""
+    a.answerable = c.bool_or("answerable", false)?
+    if inside(c, "form")? is .Some(f) { a.form = read_form(f)? }
+    a
+}
+
+fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
+    let word = word_of(f)?
+    if word == "confirm" { return .Confirm }
+    if word == "text" { return .Text }
+    if word != "choice" { return .Other }
+    let .Some(x) = carried(f, word)? else { return .Other }
+    // Picking one of several that belong together would be another answer than the person meant.
+    if x.bool_or("many", false)? { return .Other }
+    let options: Vec<(str, str)> = []
+    if inside(x, "options")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(o) { options.push((o.field("id")?.as_str()?, o.field("label")?.as_str()?)) }
+    }
+    .Choice { options, custom: x.bool_or("custom", false)? }
+}
+
+/// An answer, as 2.0's JSON has it.
+pub fn reply_yes(yes: bool) -> str { "{\"confirm\":${yes}}" }
+
+pub fn reply_choice(id: str) -> str { "{\"choice\":{\"chosen\":[${std.json.encode(id)}]}}" }
+
+/// What was typed: the answer itself, or in place of what there was to choose from.
+pub fn reply_typed(text: str, custom: bool) -> str {
+    let said = std.json.encode(text)
+    if custom { "{\"choice\":{\"chosen\":[],\"custom\":${said}}}" } else { "{\"text\":${said}}" }
+}
+
+/// Which question a reply is for.
+@derive(Eq, Show)
+pub struct Asked { pub block: Key, pub ask: str, pub revision: u64 }
+
+pub fn Link.reply(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], to: Asked, reply: str) {
+    let n = l.number()
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, n.to_u64(), 4)
+    let at = l.host.bytes()
+    to.block.put(mut at)
+    bphux.put_field(mut body, 4, at)
+    bphux.put_field(mut body, 5, std.bytes.of_str(to.ask))
+    put_uint(mut body, 6, to.revision, 8)
+    bphux.put_field(mut body, 7, operation(seed, n).bytes())
+    bphux.put_field(mut body, 8, std.bytes.of_str(reply))
+    bphux.put_frame(mut out, ASK_ANSWER, body)
+    l.replies.push((n, to.clone()))
+}
+
+fn Link.take_reply(mut l: Link, request: u32) -> Option<Asked> {
+    let i = l.replies.find_index({ r => r.0 == request })?
+    let r = l.replies.remove(i) ?? { return .None }
+    .Some(r.1.clone())
+}
+
+/// What became of an answer. The server takes the question away itself when it was taken.
+fn Link.answered(mut l: Link, body: [u8]) -> News {
+    let .Some(to) = l.take_reply(bphux.uint(body, 1).to_u32()) else { return .Nothing }
+    let verdict = bphux.uint(body, 4)
+    if verdict == 1 { return .Nothing }
+    if verdict == 2 {
+        let why = std.text.from_utf8_lossy(bphux.field(body, 5) ?? b"")
+        return .Say { text: if why.is_empty() { "Your answer was refused" } else { "Your answer was refused: ${why}" } }
+    }
+    if verdict == 3 { return .Say { text: "Someone else answered first, or the question changed" } }
+    .Unsure { to }
+}
+
+/// Why an answer did not get as far as the block. The question stays.
+fn not_answered(body: [u8]) -> str {
+    let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
+    let reason = try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? ?? "" } catch { std.json.Bad => "" }
+    if reason == "not_yet" { "This phux server cannot pass on answers yet. The question is still open; answer it in the program that asks" } else { "Your answer was not sent: ${why}" }
+}

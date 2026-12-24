@@ -1,0 +1,85 @@
+namespace bphux.state
+
+/// A change of the session as it is now, `live` or stored.
+fn said_two(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+    c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+}
+
+const BOX: bphux.two.Key = bphux.two.Key { hi: 1, lo: 9 }
+
+/// A popup of client 4, as a session's reads have it.
+fn box_json(run: str) -> str {
+    ",{\"block\":{\"key\":\"${BOX.text()}\",\"alias\":7,\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"command\"},\"name\":\"make\",\"detached\":{\"why\":{\"popup\":{\"client\":\"4\"}}},\"run\":${run}}}"
+}
+
+fn seen_as(mut c: Core, view: u64, more: str) fails { std.Malformed } {
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(view, leaf_json(B), more)))]))?
+}
+
+test "what nobody has seen is marked until somebody looks" {
+    let c = met()?
+    said_two(mut c, 1, "{\"unseen\":{\"block\":\"${B.text()}\",\"unseen\":{\"what\":\"bell\",\"since\":5}}}")?
+    assert c.client.unseen.len() == 1 && c.client.unseen[0].pane == PaneId.local(2) && c.client.unseen[0].mark == .Bell
+    said_two(mut c, 2, "{\"unseen\":{\"block\":\"${B.text()}\"}}")?
+    assert c.client.unseen.is_empty()
+}
+
+test "what a block does and asks is said of its pane" {
+    let c = met()?
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"activity\":\"needs_you\"}}}")?
+    assert c.client.panes[0].agent == "agent" && c.client.panes[0].agent_state == "blocked"
+    said_two(mut c, 2, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"q\",\"title\":\"Go\\u001b on?\"}}}")?
+    assert c.client.panes[0].ask is .Some(q) && q.text == "Go  on?"
+    said_two(mut c, 3, "{\"ask_over\":{\"block\":\"${A.text()}\",\"ask\":\"q\"}}")?
+    assert c.client.panes[0].ask is .None
+}
+
+test "a program's note goes to the person as plain text" {
+    let c = met()?
+    let body = std.bytes.Bytes.new()
+    body.push_u16_be(17)
+    body.push_str("terminal.notify/1{\"title\":\"done\\u001b[2J\"}")
+    let event = "{\"change\":{\"custom\":{\"block\":\"${B.text()}\",\"name\":\"notify\"}}}"
+    c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (7, num(1, 8)), (8, std.bytes.of_str(event)), (9, body.view_of().to_vec())]))?
+    assert c.notes.len() == 1 && c.notes[0].pane == PaneId.local(2)
+    assert c.notes[0].title == "done [2J" && c.notes[0].body == "work"
+}
+
+test "a popup runs a command in a box of this client's" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.Popup { command: "make", cwd: "/w" })
+    let out = gone_out(mut c)
+    assert out.len() == 1
+    let op = text_of(out[0].1, 5)
+    assert op.contains("\"flavor\":\"command\"") && op.contains("\"on_end\":\"keep\"") && op.contains("\"name\":\"make\"")
+    assert op.contains("\"why\":{\"popup\":{\"client\":\"4\"}}")
+    assert text_of(out[0].1, 6).contains("{\"terminal\":{\"argv\":[\"/bin/sh\",\"-c\",\"make\"],\"cwd\":\"/w\"}}")
+}
+
+test "a popup that is closed is gone at once, and back when the server refuses" {
+    let c = met()?
+    seen_as(mut c, 5, box_json("{\"id\":1,\"state\":\"running\"}"))?
+    assert c.client.popup is .Some(p) && p.title == "make"
+    let _ = gone_out(mut c)
+    c.act(.ClosePopup)
+    assert c.client.popup is .None
+    let out = gone_out(mut c)
+    assert out.len() == 1
+    c.act(.ClosePopup)
+    assert gone_out(mut c).is_empty()
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
+    assert c.client.popup is .Some(_)
+}
+
+test "one whose command failed stays, and one that ended well does not" {
+    let c = met()?
+    seen_as(mut c, 5, box_json("{\"id\":1,\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":3}}}"))?
+    assert c.client.popup is .Some(_)
+    let i = c.pane_at(PaneId.local(7)) ?? 0
+    assert c.client.panes[i].ended is .Some(e) && e.status == .Some(3) && c.client.panes[i].stopped.is_empty()
+    let _ = gone_out(mut c)
+    seen_as(mut c, 6, box_json("{\"id\":2,\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":0}}}"))?
+    assert c.client.popup is .None
+    assert asked(mut c).any({ op => op.contains("\"close\"") })
+}

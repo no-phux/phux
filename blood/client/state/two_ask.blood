@@ -120,7 +120,8 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
     match a {
         .Split { dir } => c.split_two(focus, dir),
         .ClosePane { pane } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.close(.Block { key })) } },
-        .ClosePopup => { if c.client.popup is .Some(p) { if c.block_of(p.pane) is .Some(key) { c.ask_two(bphux.two.close(.Block { key })) } } },
+        .Popup { command, cwd } => c.open_box_two(command, cwd),
+        .ClosePopup => c.close_box_two(),
         .ResizePane { to, cells } => {
             if nudge(c.client.tabs[i].root, focus, to, cells, c.area) is .Some(m) { c.divide_two(m) } else { c.say(.Info, "There is no pane beside this one to resize it against") }
         },
