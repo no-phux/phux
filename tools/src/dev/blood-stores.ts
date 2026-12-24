@@ -45,3 +45,16 @@ export function dropDeadStores(root = storeRoot()): string[] {
   for (const { directory } of dead) rmSync(directory, { recursive: true, force: true });
   return dead.map(({ of }) => of);
 }
+
+/**
+ * Where the objects are that the compiler made when it was run in FOLDER, one directory for each format
+ * it had. A workspace has one store for all of it.
+ */
+export function objectsOf(folder: string, root = storeRoot()): string[] {
+  const around = stores(root).filter(({ of }) => folder === of || folder.startsWith(`${of}/`));
+  return around.flatMap(({ directory }) =>
+    readdirSync(directory)
+      .map((format) => join(directory, format, "k2-objects"))
+      .filter((objects) => existsSync(objects)),
+  );
+}

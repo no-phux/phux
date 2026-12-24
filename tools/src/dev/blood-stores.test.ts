@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dropDeadStores, storeRoot, stores } from "./blood-stores.ts";
+import { dropDeadStores, objectsOf, storeRoot, stores } from "./blood-stores.ts";
 
 test("only the store of a phux checkout that is gone is dropped", () => {
   const base = mkdtempSync(join(tmpdir(), "blood-stores-"));
@@ -28,6 +28,12 @@ test("only the store of a phux checkout that is gone is dropped", () => {
     expect(dead.map((path) => existsSync(path))).toEqual([false, false]);
     expect(stores(root)).toEqual([{ directory: join(root, "live"), of: here }]);
     expect(stores(join(base, "none"))).toEqual([]);
+    expect(objectsOf(here, root)).toEqual([]);
+    const objects = join(root, "live/f36/k2-objects");
+    mkdirSync(objects);
+    expect(objectsOf(here, root)).toEqual([objects]);
+    expect(objectsOf(join(here, "net"), root)).toEqual([objects]);
+    expect(objectsOf(`${here}-2`, root)).toEqual([]);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
