@@ -235,8 +235,7 @@ pub fn View.now(mut v: View, c: Change) -> bool {
 priv fn View.holds_together(v: View, t: Touched) -> bool {
     if t.order {
         if v.session.tabs.len() != v.tabs.len() { return false }
-        for t in v.session.tabs {
-            let key = t
+        for key in v.session.tabs {
             if v.tab(key) is .None || v.session.tabs.count({ k => k == key }) != 1 { return false }
         }
     }
