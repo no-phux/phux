@@ -12,7 +12,11 @@ fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Touch, 
 
 fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.PaneAction, mut out: desk.base.Out) {
     if act is .CopyText(text) { out.asks.push(.Copy { text: text.clone() }) }
-    if act is .OpenLink(target) { a.windows[w].update(.Pane(.Follow { on: on.clone(), target: target.clone() }), mut out) }
+    if act is .OpenLink(target) {
+        let clear = false
+        a.each_pane(on) { mut panes, mut pane, _ => clear = panes.tells(on, pane, target) }
+        a.windows[w].update(.Pane(.Follow { on: on.clone(), target: target.clone(), clear }), mut out)
+    }
 }
 
 fn App.deselect_all_but(mut a: App, on: desk.base.PaneRef) {
