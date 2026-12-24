@@ -45,10 +45,9 @@ pub(super) fn send_frame(
     match out_tx.try_send(Outbound::Frame(frame)) {
         Ok(()) => Ok(MailboxForward::Sent),
         Err(TrySendError::Closed(_)) => Ok(MailboxForward::Closed),
-        Err(TrySendError::Full(frame)) => match room_until() {
-            Some(until) => Err(Box::pin(send_until(out_tx, frame, until))),
-            None => Ok(MailboxForward::Full),
-        },
+        Err(TrySendError::Full(frame)) => room_until().map_or(Ok(MailboxForward::Full), |until| {
+            Err(Box::pin(send_until(out_tx, frame, until)))
+        }),
     }
 }
 
