@@ -166,7 +166,7 @@ pub const LABS: &[Lab] = &[
                  blood channel has it, where it is on by default; turn it off for the Rust one. \
                  PHUX_UI=rust does the same for one command.",
         scope: LabScope::Client,
-        default: Some(true),
+        default: None,
     },
 ];
 

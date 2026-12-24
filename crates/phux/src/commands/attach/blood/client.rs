@@ -51,7 +51,7 @@ pub(in crate::commands::attach) async fn chosen() -> Option<Client> {
 /// `labs.blood-ui`. A config that cannot be read is reported elsewhere.
 fn setting() -> bool {
     let id = phux_config::labs::BLOOD_UI;
-    phux_config::loader::load().map_or(true, |config| config.labs.enabled(id))
+    phux_config::loader::load().map_or(true, |config| config.labs.get(id).unwrap_or(true))
 }
 
 fn wanted(asked: Option<&str>, setting: impl FnOnce() -> bool) -> bool {
