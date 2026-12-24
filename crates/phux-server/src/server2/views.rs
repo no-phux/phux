@@ -19,6 +19,11 @@ use super::sizes::ViewId;
 /// How long a creator gets to draw a picture.
 const DRAWS_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long a picture waits for what it stands for. That is on its way as a
+/// rule, but it may be lost, and the picture has to come all the same. An
+/// estimate, not measured.
+const COMES_WITHIN: Duration = Duration::from_millis(250);
+
 /// Most bytes of what a client sends up that are kept.
 const UP_BYTES: usize = 4 * 1024;
 
@@ -314,7 +319,7 @@ impl Server {
                         && held.is_early(cut.after)
                     {
                         held.drawn = Some(cut);
-                        return;
+                        return self.wait_no_longer(id, asked);
                     }
                 }
                 self.cut(id, &cut);
@@ -326,6 +331,31 @@ impl Server {
             }
             None => self.end_view(id, EndWhy::CreatorAway, Some("it was not drawn".into())),
         }
+    }
+
+    /// Send a picture that waits for a chunk soon, whether that comes or not.
+    fn wait_no_longer(&self, id: ViewId, asked: u64) {
+        let Some(host) = self.host() else {
+            return;
+        };
+        tokio::task::spawn_local(async move {
+            tokio::time::sleep(COMES_WITHIN).await;
+            host.with(|server, _| {
+                let drawn = server.views.all.get_mut(&id).and_then(|view| {
+                    let State::Waits(held) = &mut view.state else {
+                        return None;
+                    };
+                    held.drawn.take_if(|_| held.asked == asked)
+                });
+                if let Some(cut) = drawn {
+                    tracing::warn!(
+                        after = cut.after,
+                        "a picture came without all it stands for"
+                    );
+                    server.cut(id, &cut);
+                }
+            });
+        });
     }
 
     /// A client has read what waited, so its views can go on.
@@ -390,46 +420,4 @@ impl Server {
 }
 
 #[cfg(test)]
-mod tests {
-    use phux_resource::creator::Body;
-
-    use super::Held;
-
-    fn held(from: Option<u64>, chunks: &[u64]) -> Held {
-        let mut held = Held {
-            from,
-            ..Held::default()
-        };
-        for seq in chunks {
-            held.keep(*seq, Body::default());
-        }
-        held
-    }
-
-    fn seqs<'a>(chunks: impl IntoIterator<Item = &'a (u64, Body)>) -> Vec<u64> {
-        chunks.into_iter().map(|(seq, _)| *seq).collect()
-    }
-
-    #[test]
-    fn who_was_following_gets_what_a_picture_stands_for_first() {
-        let mut following = held(Some(3), &[4, 5, 6]);
-        assert_eq!(seqs(&following.before(5)), [4, 5]);
-        assert_eq!(seqs(&following.chunks), [6]);
-    }
-
-    #[test]
-    fn who_was_not_there_gets_only_the_picture() {
-        for mut other in [held(None, &[4, 5, 6]), held(Some(2), &[4, 5, 6])] {
-            assert_eq!(seqs(&other.before(5)), [0; 0]);
-            assert_eq!(seqs(&other.chunks), [6]);
-        }
-    }
-
-    #[test]
-    fn a_picture_waits_for_what_it_stands_for() {
-        assert!(held(Some(3), &[4]).is_early(5));
-        assert!(!held(Some(3), &[4, 5]).is_early(5));
-        assert!(!held(Some(3), &[]).is_early(3));
-        assert!(!held(None, &[]).is_early(5));
-    }
-}
+mod tests;
