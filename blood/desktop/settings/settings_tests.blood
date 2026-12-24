@@ -220,7 +220,7 @@ test "a change from outside is kept, and a file that does not parse is not writt
         let path = "${dir.path()}/config.toml"
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\n"))?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\nextra = 1\noutside = 2\n"))?
-        let (text, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "14" }, desk.base.Edit { key: "desktop", drop: true }])
+        let (text, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "14" } }, desk.base.Edit { key: "desktop", to: .Gone }])
         assert fault.is_empty()
         assert text.contains("outside = 2")
         assert text.contains("extra = 1")
@@ -228,7 +228,7 @@ test "a change from outside is kept, and a file that does not parse is not writt
         assert text.contains("font-size = 14")
         let bad = "${dir.path()}/bad.toml"
         std.sys.Fs.write_atomic(bad, std.bytes.of_str("not = [\n"))?
-        let (left, why) = desk.edge.commit(bad, [desk.base.Edit { key: "rune.font-size", value: "14" }])
+        let (left, why) = desk.edge.commit(bad, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "14" } }])
         assert !why.is_empty()
         assert std.sys.Fs.read_text(bad)? == "not = [\n"
         assert left == "not = [\n"
@@ -241,9 +241,9 @@ test "two windows keep each other's edit" {
         defer std.test.TempDir.close_quiet(move dir)
         let path = "${dir.path()}/config.toml"
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
-        let (one, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", value: "15" }])
+        let (one, fault) = desk.edge.commit(path, [desk.base.Edit { key: "rune.font-size", to: .Bare { value: "15" } }])
         assert fault.is_empty() && one.contains("font-size = 15")
-        let (two, again) = desk.edge.commit(path, [desk.base.Edit { key: "rune.copy-on-select", value: "true" }])
+        let (two, again) = desk.edge.commit(path, [desk.base.Edit { key: "rune.copy-on-select", to: .Bare { value: "true" } }])
         assert again.is_empty()
         assert two.contains("font-size = 15") && two.contains("copy-on-select = true")
     }

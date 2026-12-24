@@ -1,15 +1,24 @@
 /// What the text of the two files says, and how a line of it is changed.
 namespace desk.settings
 
+/// What a new window begins with.
+@derive(Copy, Eq)
+pub enum Start {
+    /// What was open last.
+    Last,
+    /// A shell at home.
+    Home,
+}
+
 /// What the files say. A bad line is in `fault` and that one setting stays at its usual value.
 pub struct Read {
     pub font: str = "",
     pub size: i64 = SIZE_USUAL,
-    pub cursor: str = "block",
+    pub cursor: vt.CursorShape = .Block,
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
-    pub start: str = "last",
+    pub start: Start = .Last,
     pub theme_name: str = "",
     pub theme_file: str = "",
     pub theme_dark: Option<bool> = .None,
@@ -36,9 +45,12 @@ pub fn read_of(config: str, desk: str) -> Read {
             if rune.get_int("font-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
             else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
         }
-        let cursor = rune.get_str("cursor-style") ?? "block"
-        if cursor == "block" || cursor == "bar" || cursor == "underline" || cursor == "program" { r.cursor = if cursor == "program" { "block" } else { cursor.clone() } }
-        else { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." }
+        match rune.get_str("cursor-style") ?? "block" {
+            "block" | "program" => {},
+            "bar" => { r.cursor = .Bar },
+            "underline" => { r.cursor = .Underline },
+            _ => { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." },
+        }
         if defaults.get("history-limit") is .Some(_) {
             if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
             else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
@@ -56,8 +68,7 @@ pub fn read_of(config: str, desk: str) -> Read {
                 return r
             },
         }
-        let start = doc.get_str("start") ?? "last"
-        r.start = if start == "home" { "home" } else { "last" }
+        if doc.get_str("start") == .Some("home") { r.start = .Home }
         let look = doc.get_str("appearance") ?? ""
         if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
     }
@@ -77,18 +88,20 @@ priv fn line_of(text: str, key: str) -> u64 {
 pub fn patch(text: str, edits: [desk.base.Edit]) -> str {
     let out = text.clone()
     for e in edits {
-        if e.drop { out = drop_path(out, e.key) }
-        else if e.as_string { out = set_path(out, e.key, e.value) }
-        else { out = set_bare(out, e.key, e.value) }
+        out = match e.to {
+            .Text { value } => set_path(out, e.key, value),
+            .Bare { value } => set_bare(out, e.key, value),
+            .Gone => drop_path(out, e.key),
+        }
     }
     out
 }
 
-priv fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone(), as_string: true } }
+priv fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Text { value: value.clone() } } }
 
-priv fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), value: value.clone() } }
+priv fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Bare { value: value.clone() } } }
 
-priv fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), drop: true } }
+priv fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Gone } }
 
 priv fn set_path(text: str, key: str, value: str) -> str {
     toml.set_string_with(text, key, value, .V1_1) ?? text.clone()
