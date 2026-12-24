@@ -95,6 +95,7 @@ impl Server {
                 self.done(client, ask.request_id);
                 Ok(())
             }
+            FromClient::AskAnswer(ask) => self.answer(client, ask, now),
             _ => Err(not_yet(name)),
         };
         if let Err(no) = answer {
@@ -222,7 +223,7 @@ impl Server {
     }
 
     /// The block a client named, if there is one it may know of.
-    fn seen_block(&self, client: &Client, asked: wire::BlockRef) -> Result<&Block, No> {
+    pub(super) fn seen_block(&self, client: &Client, asked: wire::BlockRef) -> Result<&Block, No> {
         let key = BlockKey::from_bytes(*asked.block.as_bytes());
         let block = self.known.block(key).filter(|_| self.is_here(asked.host));
         let block = block.filter(|block| client.viewer().sees_row(block));

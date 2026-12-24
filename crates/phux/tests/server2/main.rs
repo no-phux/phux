@@ -9,6 +9,7 @@
     reason = "integration tests"
 )]
 
+mod asks;
 mod attach;
 mod away;
 mod bar;

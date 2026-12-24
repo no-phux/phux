@@ -231,6 +231,7 @@ impl Client {
                 ToClient::HostViewed(ok) => ok.request_id,
                 ToClient::SessionViewed(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
+                ToClient::Answered(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
