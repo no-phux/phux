@@ -123,10 +123,11 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       "a hidden pane leaves both clients",
       () => !divided() && !text(RUST).includes("8000"),
     );
-    keys("C-a", "E");
-    await step("it comes back in a tab of its own", () => /│ 0 .*1 /.test(text()));
-    keys("C-a", "1");
-    await step("with what it showed", () => text().includes("8000"));
+    // The number of its tab is pressed at once, so it comes before the tab does.
+    keys("C-a", "E", "C-a", "1");
+    // Not only a digit: the clock is on that line too.
+    await step("it comes back in a tab of its own", () => /│ 0 \S+ +1 \S+ +\+/.test(text()));
+    await step("which is shown, with what it showed", () => text().includes("8000"));
     keys("C-a", "M");
     await step("where to move it is asked", () => /pane 1/i.test(text()));
     keys("Enter");
