@@ -28,7 +28,8 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
-The generated Wayland bindings in 0008 are under the MIT license of `wayland-protocols`.
+The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
+Red Hat, Purism): not MIT, and a package must contain it.
 
 ## To change one
 
