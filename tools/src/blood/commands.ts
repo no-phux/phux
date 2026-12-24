@@ -14,6 +14,7 @@ import { talkCheck } from "./live-talk.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { exitCheck } from "./outer-exits.ts";
+import { ACTIONS, each, repeat } from "./repeat.ts";
 import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
@@ -121,6 +122,29 @@ export const commands: Record<string, Command> = {
         console.log(line);
       });
       for (const line of report(rows)) console.log(line);
+      return 0;
+    },
+  },
+  "blood-repeat": {
+    summary: "Let the Blood client do one thing thousands of times and see what it keeps",
+    usage: "CLIENT PHUX FILE [SECONDS=60] [ACTION...]",
+    help: "FILE gets a line of JSON for each measurement. ACTION is one of those in repeat.ts, or all.",
+    async run(args) {
+      const [client, phux, file, seconds = "60", ...only] = args;
+      for (const action of only.length > 0 ? only : Object.keys(ACTIONS)) {
+        const counts = await repeat(
+          required(client, "CLIENT"),
+          required(phux, "PHUX"),
+          action,
+          Number(seconds),
+          required(file, "FILE"),
+        );
+        const some = counts.filter((_, i) => i % 3 === 0 || i === counts.length - 1);
+        const line = some
+          .map(({ turns, own }) => `${turns}: ${(own / 1024).toFixed(2)}`)
+          .join("  ");
+        console.log(`${action} · ${each(counts).toFixed(0)} bytes each time · MiB after ${line}`);
+      }
       return 0;
     },
   },
