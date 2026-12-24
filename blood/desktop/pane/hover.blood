@@ -1,0 +1,77 @@
+/// Whether a link may open without a question: the person saw where it goes, and the text said nothing else.
+namespace desk.pane
+
+/// The label of a link has smaller letters than the pane, at most so many, and room around them.
+const LABEL_PT: f32 = 11.0
+const LABEL_MOST: u64 = 96
+const LABEL_ROUND: f32 = 40.0
+
+/// Whether the label under the pointer has shown all of this link, and its text is not another address.
+pub fn Panes.tells(p: Panes, on: desk.base.PaneRef, pane: bphux.state.Pane, target: ui.terminal.LinkTarget) -> bool {
+    let .Url(url) = target else { return false }
+    let .Some(g) = p.of(on) else { return false }
+    let .Some(h) = g.view.hover else { return false }
+    if h.target != target || !fits(url, p.metrics.cell_w, p.size, g.view.snap.size.cols) || h.row >= g.view.snap.rows.len() { return false }
+    // A link that the terminal found is its own text.
+    if !g.view.snap.rows[h.row].links.any({ l => l.start_col <= h.start_col && h.start_col < l.end_col }) { return true }
+    !names_another(around(pane.replica.screen, h.row, h.start_col, h.end_col), url)
+}
+
+fn fits(url: str, cell_w: f32, size: f32, cols: u64) -> bool {
+    url.len() <= LABEL_MOST && url.len().to_f32() * cell_w * LABEL_PT / size + LABEL_ROUND <= cols.to_f32() * cell_w
+}
+
+/// The text of a link, with what touches it: a link can be a part of a word.
+fn around(t: vt.Terminal, row: u64, from: u64, to: u64) -> str {
+    let before = cells(t, row, 0, from).split(" ")
+    let after = cells(t, row, to, t.cols()).split(" ")
+    "${before[before.len() - 1]}${cells(t, row, from, to)}${after[0]}"
+}
+
+fn cells(t: vt.Terminal, row: u64, from: u64, to: u64) -> str {
+    if from >= to { return "" }
+    let at = t.scrollback_len() - t.viewport_offset() + row
+    text_of(t, vt.Selection { anchor: vt.AbsPoint.new(at, from), focus: vt.AbsPoint.new(at, to - 1), kind: .Char })
+}
+
+fn text_of(t: vt.Terminal, s: vt.Selection) -> str {
+    if t.is_alt_screen() { vt.selection_extract_text(t.alt, s) } else { vt.selection_extract_text(t.primary, s) }
+}
+
+/// Whether the text has an address in it that is not where `url` goes.
+fn names_another(text: str, url: str) -> bool {
+    let to = url.lower()
+    for word in text.lower().split(" ") { if is_address(word) && !leads(word, to) { return true } }
+    false
+}
+
+/// Without the marks around it.
+fn bare(word: str) -> str {
+    let round = "()[]<>{},.;:'\"`!/"
+    let (from, to) = (0u64, word.len())
+    while from < to && round.contains(word[from..from + 1]) { from += 1 }
+    while to > from && round.contains(word[to - 1..to]) { to -= 1 }
+    word[from..to].clone()
+}
+
+fn is_address(word: str) -> bool {
+    if word.contains("://") { return true }
+    let w = bare(word)
+    let end = w.len()
+    for i in 0..w.len() { let b = w.byte(i); if end == w.len() && (b == '/' || b == '?' || b == '#' || b == ':') { end = i } }
+    let labels = w[..end].split(".")
+    if labels.len() < 2 || labels.any({ l => l.is_empty() }) { return false }
+    let last = labels[labels.len() - 1].clone()
+    let digits = [b for b in std.bytes.of_str(last).view_of() if b >= '0' && b <= '9'].len()
+    if digits == last.len() { labels.len() == 4 } else { last.len() >= 2 && digits == 0 }
+}
+
+/// `https://a.b/c` is where `a.b`, `a.b/c` and `https://a.b` say it goes.
+fn leads(word: str, url: str) -> bool {
+    let w = bare(word)
+    let full = if w.contains("://") { url.clone() } else { url[(url.find("://") ?? { return false }) + 3..].clone() }
+    if !full.starts_with(w) { return false }
+    if full.len() == w.len() { return true }
+    let next = full.byte(w.len())
+    next == '/' || next == '?' || next == '#'
+}

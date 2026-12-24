@@ -9,11 +9,12 @@ pub enum Copies { Allow, Ask, Deny }
 const MAX_COPY: u64 = 1398200
 
 @derive(Copy, Eq)
-enum At { Text, Escape, Osc, OscEscape }
+enum At { Text, Escape, Osc, OscEscape, Csi }
 
 /// Finds OSC 52 writes in a pane's output, however it is cut up.
+/// `block`: it asked for a block as its cursor, which is also what a terminal has unasked.
 /// `wants` is set by a program that asks to read the clipboard; `asked_ns` is when that was last heeded.
-pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [], wants: bool = false, asked_ns: Option<u64> = .None }
+pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [], wants: bool = false, pub block: bool = false, asked_ns: Option<u64> = .None }
 
 /// The texts whose sequences end in `bytes`.
 pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {
@@ -23,7 +24,14 @@ pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {
             if b == 27 { s.at = .Escape }
         } else if s.at is .Escape {
             s.body.clear()
-            s.at = if b == 93 { .Osc } else if b == 27 { .Escape } else { .Text }
+            s.at = if b == 93 { .Osc } else if b == 91 { .Csi } else if b == 27 { .Escape } else { .Text }
+            if b == 99 { s.block = false }
+        } else if s.at is .Csi {
+            if b >= 32 && b < 64 && s.body.len() < 4 { s.body.push(b); continue }
+            // DECSCUSR: 1 and 2 are the blocks, 0 is the terminal's own.
+            if b == 113 && s.body.len() > 0 && s.body[s.body.len() - 1] == 32 { s.block = s.body.view_of() == b"1 " || s.body.view_of() == b"2 " }
+            s.body.clear()
+            s.at = if b == 27 { .Escape } else { .Text }
         } else if s.at is .OscEscape && b != 92 {
             s.body.clear()
             s.at = if b == 93 { .Osc } else { .Text }
