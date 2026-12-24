@@ -16,6 +16,8 @@ pub enum Step {
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
+    /// Files that another app drops there.
+    Give { x: i32, y: i32, items: Vec<str> },
     Shot { path: str },
     /// The accessibility tree, or what the panes show. On standard output for `-`.
     Tree { path: str },
@@ -63,6 +65,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "tree" { return [.Tree { path: rest }] }
     if verb == "screen" { return [.Screen { path: rest }] }
     if verb == "sleep" && n.len() == 1 { return [.Sleep { ms: n[0].to_u64() }] }
+    if verb == "files" { return given(rest) }
     if verb == "size" && n.len() == 2 { return [.Size { w: n[0].to_u32(), h: n[1].to_u32() }] }
     if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
     if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
@@ -77,6 +80,16 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     for h in HELD { if verb == h.0 { return [held(s, h.1) for s in read_line(rest, mac)] } }
     for b in BUTTONS { if (verb == "click" && b.0 == "left") || verb == b.0 { return click(rest, n, b.1) } }
     []
+}
+
+/// `X Y PATH, PATH`
+fn given(rest: str) -> Vec<Step> {
+    let words = rest.split(" ")
+    if words.len() < 3 { return [] }
+    let n = numbers("${words[0]} ${words[1]}")
+    if n.len() != 2 { return [] }
+    let paths = rest[words[0].len() + words[1].len() + 2..].clone()
+    [.Give { x: n[0], y: n[1], items: [p.trim().clone() for p in paths.split(",")] }]
 }
 
 fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }

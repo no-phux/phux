@@ -1,0 +1,86 @@
+/// What programs want of the person's own computer: its clipboard.
+namespace desk.app
+
+/// Carries out what came from the programs of each connection.
+pub fn App.hear_programs(mut a: App) {
+    for i in 0..a.lines.len() {
+        let said = std.mem.replace(mut a.lines[i].core.tty, std.bytes.Bytes.new())
+        if said.len() == 0 { continue }
+        let win = a.typed_in(a.lines[i].id) ?? { continue }
+        for c in clips(std.text.from_utf8(said.view_of().to_vec()) ?? "") {
+            match c {
+                .Read => a.effects.push(.Paste { to: Asker { win, area: "program", what: "${a.lines[i].id.n}" } }),
+                .Write { text } => a.effects.push(.Copy { text: text.clone() }),
+            }
+        }
+    }
+}
+
+/// The window in use, when it has the keyboard in a pane of that connection.
+fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
+    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) { if p.line == line { return .Some(w.id) } } } }
+    .None
+}
+
+/// The clipboard's part in what the client has for a terminal: `52;c;BASE64`, or `?` to read it.
+fn clips(said: str) -> Vec<desk.base.Wants> {
+    let out: Vec<desk.base.Wants> = []
+    let parts = said.split("\x1b]52;c;")
+    for i in 1..parts.len() {
+        let part: view str = parts[i]
+        let end = part.find("\x07") ?? part.find("\x1b") ?? part.len()
+        if part[..end] == "?" { out.push(.Read); continue }
+        let raw = std.enc.base64_decode_vec(std.bytes.of_str(part[..end]), .Standard) ?? { continue }
+        out.push(.Write { text: std.text.from_utf8(raw) ?? { continue } })
+    }
+    out
+}
+
+/// The clipboard, for the program that waits for it.
+fn App.answer(mut a: App, line: str, text: str) {
+    let n = std.num.parse_u64(line) ?? { return }
+    let k = a.numbered(n.to_u32()) ?? { return }
+    a.lines[k].core.clipboard(std.bytes.of_str(std.enc.base64_str(std.bytes.of_str(text), .Standard)))
+}
+
+/// What the program in a pane waits to be allowed. The connection has one such question at a time.
+fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
+    let .Some(.Confirm { yes, .. }) = c.client.overlay else { return .None }
+    if yes is .ReadClipboard { pane: p } { if p == pane { return .Some(.Read) } }
+    if yes is .CopyText { text } { if c.client.focus() == .Some(pane) { return .Some(.Write { text: text.clone() }) } }
+    .None
+}
+
+/// How the program of a pane ended, or why it is out of reach. True when nothing went wrong.
+fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
+    if ended is .Some(e) { return (bphux.screen.ended_text(e), e.status == .Some(0)) }
+    if down { return (if host.is_empty() { "its computer does not answer" } else { "${host} does not answer" }, false) }
+    ("", true)
+}
+
+/// Something was let go over a window. It goes to the pane under the pointer.
+pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, text: str) {
+    let w = a.window(win) ?? { return }
+    let on: Option<desk.base.PaneRef> = .None
+    for f in a.windows[w].facts.frames { for t in f.tiles { if t.at.contains(x, y) { on = .Some(t.pane.clone()) } } }
+    let .Some(on) = on else { return }
+    if !a.windows[w].facts.over.is_empty() { return }
+    a.told(w, .Pane(.Dropped { on, text: text.clone() }))
+    if a.over_of(win) is .Some(_) { a.opened = .Some(win) }
+}
+
+/// Gives the window what it needs of the images in its panes, and takes back what is out of sight.
+/// True when there is more to draw.
+pub fn App.sync_images(mut a: App, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
+    a.panes.release(win, mut to)
+    let w = a.window(win) ?? { return false }
+    let seen: Vec<desk.base.PaneRef> = []
+    for f in a.windows[w].facts.frames { for t in f.tiles { seen.push(t.pane.clone()) } }
+    let changed = false
+    for on in seen {
+        let n = a.line(on.line) ?? { continue }
+        let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { continue }
+        if a.panes.sync(on, mut a.lines[n].core.client.panes[k], win, mut to) { changed = true }
+    }
+    changed
+}
