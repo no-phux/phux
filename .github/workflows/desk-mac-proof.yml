@@ -1,0 +1,53 @@
+# Opens a window of Blood's `ui` package on a Mac and uses it (packaging/blood-desktop/mac-proof.sh).
+# Until blood/desktop runs, the app is Blood's own terminal, apps/bterm, from the pinned commit.
+# No secrets, and nothing is published.
+name: desk-mac-proof
+
+on:
+  push:
+    branches: [blooddesk/pack]
+    paths:
+      - .github/workflows/desk-mac-proof.yml
+      - packaging/blood-desktop/mac-pro*
+
+permissions:
+  # Finds the Blood compiler an earlier run built.
+  actions: read
+  contents: read
+
+concurrency:
+  group: desk-mac-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build the app
+        run: |
+          set -euo pipefail
+          commit="$(jq -r .commit .config/blood-toolchain.json)"
+          git init -q "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          git checkout -q --detach FETCH_HEAD
+          time bash apps/bterm/scripts/package-mac.sh --blood "$BLOOD" --out "$RUNNER_TEMP/app" --id sh.phux.blood.proof
+      - name: Use it
+        run: bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Blood Terminal.app" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-mac-proof
+          path: |
+            ${{ runner.temp }}/proof
+            !${{ runner.temp }}/proof/mac-probe
+          if-no-files-found: warn
+          retention-days: 14
