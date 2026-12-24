@@ -162,7 +162,8 @@ export const NOTICES: Record<string, Probe> = {
   },
   "programs-say-nothing": {
     covers: ["config:notifications.from-programs"],
-    config: '[notifications]\nterminal-protocol = "osc9"\nfrom-programs = "off"\n',
+    server: '[notifications]\nfrom-programs = "off"\n',
+    config: '[notifications]\nterminal-protocol = "osc9"\n',
     async run(c) {
       const pane = await ready(c);
       await secondTab(c);

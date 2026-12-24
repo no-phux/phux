@@ -68,7 +68,7 @@ export class Server {
     private process: Bun.Subprocess,
   ) {}
 
-  static async start(phux: string, folder: string): Promise<Server> {
+  static async start(phux: string, folder: string, config = ""): Promise<Server> {
     for (const name of ["home", "config/phux", "state", "run"]) {
       mkdirSync(join(folder, name), { recursive: true });
     }
@@ -86,7 +86,8 @@ export class Server {
       PHUX_NO_UPDATE_CHECK: "1",
     };
     // The login shell of whoever runs this would start otherwise.
-    writeFileSync(join(folder, "config/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
+    const shell = '[defaults]\nshell = "/bin/sh"\n';
+    writeFileSync(join(folder, "config/phux/config.toml"), shell + config);
     const server = new Server(phux, folder, env, Server.spawn(phux, folder, env, []));
     await server.answers();
     return server;
