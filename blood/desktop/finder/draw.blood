@@ -69,9 +69,9 @@ fn over_panes(f: desk.base.Facts, wide: f32) -> f32 {
 }
 
 fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {
-    let _ = f
     let verb = if s.at < all.len() && all[s.at].why.is_empty() { "open" } else { "" }
-    let text = if armed(s) { "Press the new key. Esc closes." } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
+    let armed_hint = "Press the new key. Backspace puts the usual one back. Esc closes."
+    let text = if armed(s) && !fault_of(s).is_empty() { "${fault_of(s)}. ${armed_hint}" } else if armed(s) { armed_hint } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
     v.text("hint", text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
 }
 
