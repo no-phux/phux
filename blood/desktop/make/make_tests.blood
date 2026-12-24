@@ -70,6 +70,7 @@ fn at_home() -> desk.base.Facts {
     let f = one_pane("")
     let line = desk.base.LineId { n: 1, gen: 0 }
     let folder = bphux.state.Folder { path: "/home/me", entries: [("src", false), ("Sound", false), (".cache", false)] }
+    f.window.h = 640.0
     f.frames[0].tiles[0].folder = "/home/me/src"
     f.computers = [desk.base.Computer { name: "", up: true, line, sessions: [desk.base.Session { name: "work", line }], home: "/home/me", folder: .Some(("/home/me", folder)) }]
     f

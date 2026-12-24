@@ -18,14 +18,14 @@ run undo
 wait b2
 gone Closed
 run split-right
-type cat
+type /bin/ca?
 key enter
-# Its name says so once the server knows what runs.
-wait cat ·
+# Only the name of the pane has this word, once the server knows what runs.
+wait cat
 run close-pane
 wait still running
 shot close.png
 # Return keeps it: it is off the screen and not ended.
 key enter
 gone still running
-gone cat ·
+gone /bin/ca?

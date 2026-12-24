@@ -86,7 +86,7 @@ fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
             for i in 0..labels.len() { field(s, f, i, labels[i].0, labels[i].1, mut v) }
             let indent = v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } })
-            v.col("proposals", ui.Box { w: .Fill, h: .Fixed { pt: MOST_ROWS.to_f32() * PROPOSAL }, style: indent }) { mut v => all_proposals(s, f, mut v) }
+            v.col("proposals", ui.Box { w: .Fill, h: .Fixed { pt: rows_in(f).to_f32() * PROPOSAL }, style: indent }) { mut v => all_proposals(s, f, mut v) }
             v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 let why = wrong(s, f)
                 v.text_box("wrong", why, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
