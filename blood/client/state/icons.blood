@@ -1,0 +1,52 @@
+/// The glyph before a tab's name: the one the focused pane's program chose, else that of the first
+/// `[[icons]]` entry that fits. The rules are those of `crates/phux-config-core/src/pane_icon.rs`.
+namespace bphux.state
+
+/// Every one of `process` and `cwd` that is there has to fit, and one has to be there.
+@derive(Eq, Show)
+pub struct IconRule { pub icon: str, pub process: Option<str> = .None, pub cwd: Option<str> = .None }
+
+const MAX_ICON_BYTES: u64 = 32
+
+/// Text without spaces, and without anything that could reorder the name behind it.
+pub fn is_icon(icon: str) -> bool {
+    if icon.is_empty() || icon.len() > MAX_ICON_BYTES { return false }
+    for ch in icon.chars() {
+        let n: u32 = ch
+        if n <= 0x20 || (n >= 0x7f && n <= 0xa0) || n == 0x1680 || (n >= 0x2000 && n <= 0x200a) || n == 0x205f || n == 0x3000 { return false }
+        if n == 0x61c || n == 0x200e || n == 0x200f || (n >= 0x2028 && n <= 0x202f) || (n >= 0x2066 && n <= 0x2069) { return false }
+    }
+    true
+}
+
+/// Empty when the pane has none.
+pub fn icon_of(c: Client, p: Pane) -> str {
+    if is_icon(p.icon) { return p.icon.clone() }
+    for r in c.icons {
+        if r.process is .None && r.cwd is .None { continue }
+        if r.process is .Some(runs) { if runs.is_empty() || runs != p.foreground { continue } }
+        if r.cwd is .Some(at) { if p.cwd.is_empty() || !folder_fits(if at.starts_with("~") { "${c.home}${at[1..at.len()]}" } else { at.clone() }, p.cwd) { continue } }
+        return r.icon.clone()
+    }
+    ""
+}
+
+fn bare_end(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == 47 { end -= 1 }
+    path[0..end].clone()
+}
+
+/// `*` stands for any run of characters.
+fn folder_fits(pattern: str, path: str) -> bool {
+    let parts = bare_end(pattern).split("*")
+    let rest = bare_end(path)
+    if !rest.starts_with(parts[0]) { return false }
+    rest = rest[parts[0].len()..rest.len()].clone()
+    if parts.len() == 1 { return rest.is_empty() }
+    for i in 1..parts.len() - 1 {
+        let at = rest.find(parts[i]) ?? { return false }
+        rest = rest[at + parts[i].len()..rest.len()].clone()
+    }
+    rest.ends_with(parts[parts.len() - 1])
+}

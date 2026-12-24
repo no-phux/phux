@@ -134,6 +134,9 @@ fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.home = var("HOME")
     core.client.away = ui.far.name.clone()
     core.client.transport = ui.far.transport.clone()
+    core.tab_next = ui.look.screen.look.tab_next
+    core.client.icons = ui.look.screen.look.icons.clone()
+    core.client.recent_first = ui.look.screen.look.recent_first
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()

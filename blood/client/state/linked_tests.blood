@@ -104,3 +104,19 @@ test "a pane on a linked machine is not kept after its program, and a popup's is
         assert (bphux.field(out.view_of()[5..], 16) is .Some(_)) == kept
     }
 }
+
+fn two_sessions() -> Page {
+    Page { sessions: [SessionRecord { key: id16(1), name: "a", live: .Some(1) }, SessionRecord { key: id16(2), name: "b", live: .Some(2) }] }
+}
+
+test "which session was used last is asked for when the sidebar goes by it" {
+    let c = a_core()
+    c.client.sessions = [SessionRow { id: 1, name: "a", used: 9 }, SessionRow { id: 2, name: "b" }]
+    c.paged(two_sessions())
+    assert !c.waiting.any({ w => w.why is .Machines })
+    c.client.recent_first = true
+    c.paged(two_sessions())
+    assert c.waiting.any({ w => w.why is .Machines })
+    c.used_lately(bphux.Snapshot { sessions: [bphux.SnapSession { id: 2, name: "b", used: 12 }] })
+    assert c.client.sessions[0].used == 9 && c.client.sessions[1].used == 12
+}

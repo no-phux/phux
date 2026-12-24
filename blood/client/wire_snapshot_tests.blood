@@ -33,3 +33,14 @@ test "a snapshot says which program ended, and how" {
     read_extension(all, mut s)?
     assert s.panes[0].life == 2 && s.panes[0].status == .Some(7) && s.panes[0].signal is .None && s.panes[0].holder == .Some(5)
 }
+
+test "a snapshot says how recently a session was used" {
+    let state = std.bytes.Bytes.new()
+    state.push_bytes(be(3, 4))
+    put_field(mut state, 5, be(41, 8))
+    let all = std.bytes.Bytes.new()
+    put_field(mut all, EXT_SESSION_STATE, state)
+    let s = Snapshot { sessions: [SnapSession { id: 2, name: "a" }, SnapSession { id: 3, name: "b" }] }
+    read_extension(all, mut s)?
+    assert s.sessions[0].used == 0 && s.sessions[1].used == 41
+}

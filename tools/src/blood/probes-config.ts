@@ -1,5 +1,15 @@
 // The settings a client reads, and what it draws around the panes.
-import { answered, asked, has, reaches, ready, width, type Probe } from "./probe.ts";
+import {
+  answered,
+  asked,
+  focused,
+  has,
+  reaches,
+  ready,
+  secondTab,
+  width,
+  type Probe,
+} from "./probe.ts";
 import { eventually, expect, until } from "./rig.ts";
 
 export const CONFIG: Record<string, Probe> = {
@@ -69,6 +79,50 @@ export const CONFIG: Record<string, Probe> = {
     config: "[sidebar]\nenabled = false\nrail = false\n",
     async run(c) {
       await width(c, await ready(c), (cols) => cols >= 98, "the pane to have the whole width");
+    },
+  },
+  "new-tab-beside": {
+    covers: ["config:chrome.new-tab-after-current"],
+    config: "[chrome]\nnew-tab-after-current = true\n",
+    async run(c) {
+      const first = await ready(c);
+      const last = await secondTab(c);
+      await c.leader("0");
+      await reaches(c, "first", first, "the first tab");
+      await c.leader("c");
+      await until(async () => (await c.server.tabs(c.session)) === 3, "a third tab", {
+        show: c.screen,
+      });
+      await c.loses("first");
+      const added = await focused(c, "added");
+      expect(added !== first && added !== last, "a pane of its own");
+      await c.leader("2");
+      await reaches(c, "third", last, "the older tab in the third place");
+      await c.leader("1");
+      await reaches(c, "second", added, "the new tab in the second place");
+    },
+  },
+  "icon-of-a-program": {
+    covers: ["config:[[icons]]"],
+    config:
+      '[[icons]]\nicon = "S"\nprocess = "sleep"\n[[icons]]\nicon = "R"\ncwd = "/usr*"\n' +
+      "[sidebar]\nenabled = false\nrail = false\n",
+    async run(c) {
+      await ready(c);
+      const named = async (name: RegExp): Promise<void> => {
+        await eventually(async () => {
+          expect(name.test((await c.lines())[0] ?? ""), `${name}:\n${await c.screen()}`);
+        });
+      };
+      await named(/ 0 \S\S/);
+      c.line("cd /usr/bin");
+      await named(/ 0 R \S/);
+      // The first entry that fits, and before any the program's own.
+      c.line("sleep 6");
+      await named(/ 0 S \S/);
+      await named(/ 0 R \S/);
+      c.line(String.raw`printf '\033]1337;SetUserVar=phux_icon=%s\007' "$(printf X | base64)"`);
+      await named(/ 0 X \S/);
     },
   },
   "toggle-sidebar": {

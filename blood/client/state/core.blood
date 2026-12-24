@@ -146,6 +146,8 @@ pub struct Core {
     want: Option<PaneId> = .None,
     /// What to do with that one once it is there: name its tab, zoom it.
     dress: Option<(str, bool)> = .None,
+    /// `[chrome] new-tab-after-current`: a tab this client opens goes right after the one in view.
+    pub tab_next: bool = false,
     sized: Vec<Sized> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
@@ -299,15 +301,19 @@ fn Core.place(mut c: Core) {
         }
     }
     let want = c.want.clone()
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(); if !c.on_its_way() { c.landed() } } }
+    let from = c.client.active
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(from); if !c.on_its_way() { c.landed() } } }
     if first { c.client.last_tab = c.client.active }
     c.watch_unseen()
 }
 
-fn Core.dress_tab(mut c: Core) {
+/// `from` is the tab that was in view; a split is still in it.
+fn Core.dress_tab(mut c: Core, from: u64) {
     let .Some(d) = std.mem.take(mut c.dress) else { return }
     if d.1 { c.client.tabs[c.client.active].zoomed = true }
-    if !d.0.is_empty() { let tab = c.client.tabs[c.client.active].id.clone(); c.edit(.Rename { tab, name: d.0.clone() }) }
+    let tab = c.client.tabs[c.client.active].id.clone()
+    if c.tab_next && c.client.active > from + 1 { c.edit(.Move { tab: tab.clone(), to: from + 1 }) }
+    if !d.0.is_empty() { c.edit(.Rename { tab, name: d.0.clone() }) }
 }
 
 /// Focuses a pane wherever it is. False when no tab has it.
