@@ -1,0 +1,27 @@
+/// How the window is shared out. The only file that knows where an area is drawn.
+namespace desk.app
+
+/// The room around the panes.
+pub const EDGE: f32 = 8.0
+
+/// Where the panes go in a window of that size.
+pub fn room(w: ui.WindowInfo) -> ui.Rect {
+    ui.Rect.new(EDGE, EDGE, std.num.max(w.w - 2.0 * EDGE, 0.0), std.num.max(w.h - 2.0 * EDGE, 0.0))
+}
+
+/// The one node that has the keyboard while nothing is open over the panes.
+pub fn keyboard() -> ui.Id { ui.Id.root().child("window") }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = a.facts
+    let ground = v.style(ui.Style { bg: .Some(ui.Color.srgb(17, 19, 24, 1.0)), pad: ui.Insets.all(EDGE) })
+    v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
+        for i in 0..f.frames.len() {
+            v.stack_at("frame", i, ui.Box.fill()) { mut v =>
+                v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(f, f.frames[i], a.panes, mut v))
+            }
+        }
+    }
+    v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
+    for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
+}

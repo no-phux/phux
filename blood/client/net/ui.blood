@@ -59,7 +59,7 @@ linear struct Ui {
 enum Renew { No, First, Asked, Due }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
-fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let home = var("HOME")
     let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
     bphux.input.read_layers("${dir}/phux/config.toml", mut problems)

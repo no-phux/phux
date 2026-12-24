@@ -1,0 +1,47 @@
+/// How a connection begins and what the next one keeps of it: the same for every client of this package.
+namespace bphux.net
+
+/// A client that has heard nothing yet, for a window of that many cells.
+pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
+    c.now_ns = std.sys.Clock.now()
+    c
+}
+
+/// Asks a 1.x server for `target`. A 2.0 link greets for itself. `resumes` names the connection before
+/// this one to a server that counts what was typed, and `far` is for a server on another machine.
+pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], far: bool) needs { std.sys.Env } {
+    if !(core.two is .None) { return }
+    bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, resumes, far)
+    bphux.attach_to(mut core.out, target, 1, core.role)
+}
+
+/// The client of the next connection, with what of `old` outlives one: what the person saw and set,
+/// and with a 2.0 link the panes as they were last shown.
+pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let core = fresh(old.client.cols, old.client.rows)
+    core.client.sidebar = old.client.sidebar
+    core.role = role
+    core.locked = old.locked
+    core.plain = old.plain
+    core.visited = old.seen_here()
+    core.marks = std.mem.take(mut old.marks)
+    // Said of the start, or of the server that was left, and not read yet.
+    core.client.notices = std.mem.take(mut old.client.notices)
+    match move two {
+        .Some(l) => {
+            let next = move l
+            next.renew()
+            core.meet(move next)
+            core.client.panes = std.mem.take(mut old.client.panes)
+        },
+        .None => {},
+    }
+    core
+}
+
+/// The name that a 2.0 session is asked for by. One is made when there is none.
+pub fn named(t: bphux.Target) -> str {
+    match t { .Name { name } => name.clone(), .Create { name } => name.clone(), .Last | .Id { .. } => "main" }
+}

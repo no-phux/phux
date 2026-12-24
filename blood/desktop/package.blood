@@ -6,6 +6,7 @@ Package {
     entry: "desk.main"
     deps: [
         Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "toml", source: .Blood }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
         Dep { name: "ui.terminal", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }

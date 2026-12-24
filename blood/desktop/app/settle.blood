@@ -1,0 +1,66 @@
+/// Works out, once after every change, what the areas are told and what the servers are.
+namespace desk.app
+
+/// True when the window has to be drawn again though the person did nothing.
+pub fn App.settle(mut a: App) -> bool {
+    let frames: Vec<desk.base.Frame> = []
+    let changed = false
+    let focus: Option<desk.base.PaneRef> = .None
+    for i in 0..a.shown.len() {
+        let n = a.lines.find_index({ l => l.id.n == a.shown[i] }) ?? { continue }
+        let frame = a.frame(n)
+        let has: Option<view bphux.state.PaneId> = if i == a.at { a.lines[n].core.client.focus() } else { .None }
+        if has is .Some(p) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p.to_owned() }) }
+        for t in frame.tiles {
+            let k = a.lines[n].core.client.panes.find_index({ p => p.id == t.pane.pane }) ?? { continue }
+            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], focus == .Some(t.pane.clone()) && a.facts.window.focused) { changed = true }
+        }
+        frames.push(move frame)
+    }
+    let kept: Vec<desk.base.PaneRef> = []
+    for f in frames { for t in f.tiles { kept.push(t.pane.clone()) } }
+    a.panes.all.retain { g => kept.any({ p => p == g.pane }) }
+    a.facts.selected = if focus is .Some(p) { a.panes.selected(p) } else { false }
+    a.facts.focus = move focus
+    a.facts.frames = move frames
+    changed
+}
+
+/// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
+/// here, so what is out of sight never sizes anything.
+fn App.frame(mut a: App, n: u64) -> desk.base.Frame {
+    let m = a.panes.metrics
+    let r = room(a.facts.window)
+    let id = a.lines[n].id
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), notice: a.lines[n].notice() }
+    if r.w < m.cell_w || r.h < m.cell_h { return out }
+    let cols = (r.w / m.cell_w).to_u64()
+    let rows = (r.h / m.cell_h).to_u64()
+    a.lines[n].core.resize_window(cols, rows)
+    let content = bphux.state.Rect { w: cols, h: rows }
+    a.lines[n].core.area = content
+    let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
+    let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
+    a.lines[n].core.fit(spots)
+    for t in tiling.tiles {
+        let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m), cols: t.rect.w, rows: t.rect.h }
+        if a.lines[n].core.client.pane(t.pane) is .Some(p) {
+            tile.name = bphux.screen.pane_name(p)
+            tile.agent = p.agent.clone()
+            tile.state = p.agent_state.clone()
+            tile.mouse = !(p.replica.screen.modes().mouse_tracking is .None)
+            tile.releases = !p.replica.screen.kitty_flags().is_empty()
+        }
+        out.tiles.push(move tile)
+    }
+    for g in tiling.grabs {
+        let len = g.to - g.from + 1
+        let at = if g.upright { bphux.state.Rect { x: g.cross, y: g.from, w: 1, h: len } } else { bphux.state.Rect { x: g.from, y: g.cross, w: len, h: 1 } }
+        out.dividers.push(desk.base.Divider { path: g.path.clone(), upright: g.upright, at: points(at, m), area: points(g.area, m) })
+    }
+    out
+}
+
+fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics) -> ui.Rect {
+    ui.Rect.new(r.x.to_f32() * m.cell_w, r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
+}
