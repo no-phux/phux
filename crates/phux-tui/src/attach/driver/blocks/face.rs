@@ -14,10 +14,10 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ViewportInfo;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::Instant;
 
-use super::acts::{Called, Does};
+use super::acts::Does;
 use super::away::{Back, rejoin};
 use super::bar::Bar;
 use super::change::Dialog;
@@ -32,7 +32,6 @@ use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
 use crate::attach::driver::viewport::current_viewport;
-use crate::attach::input_dispatch::args::scroll_lines;
 use crate::attach::outcome::AttachError;
 use crate::attach::terminal_probe::note_asked;
 use crate::attach::tty_input::TtyInput;
@@ -79,6 +78,50 @@ enum Next {
     Late,
     /// The bar is to be looked at.
     Tick,
+    /// The prefix was pressed and nothing after it.
+    Popup,
+}
+
+/// What the system tells this process.
+struct Signals {
+    winch: Signal,
+    hup: Signal,
+    term: Signal,
+}
+
+impl Signals {
+    fn listen() -> io::Result<Self> {
+        Ok(Self {
+            winch: signal(SignalKind::window_change())?,
+            hup: signal(SignalKind::hangup())?,
+            term: signal(SignalKind::terminate())?,
+        })
+    }
+
+    async fn next(&mut self) -> Next {
+        tokio::select! {
+            _ = self.winch.recv() => Next::Resized,
+            _ = self.hup.recv() => Next::Told,
+            _ = self.term.recv() => Next::Told,
+        }
+    }
+}
+
+/// Ask the terminal whether it tells keys apart as kitty does.
+fn ask_kitty() -> io::Result<()> {
+    let mut host = io::stdout();
+    host.write_all(keyboard::ASK_KITTY)?;
+    host.flush()?;
+    note_asked();
+    Ok(())
+}
+
+/// Until then, if there is a then.
+async fn at(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// The session as this client shows it.
@@ -150,32 +193,24 @@ impl Face {
 
     pub(super) async fn attach(mut self) -> Result<Left, AttachError> {
         // Before raw mode, so none is missed.
-        let mut winch = signal(SignalKind::window_change())?;
-        let mut hup = signal(SignalKind::hangup())?;
-        let mut term = signal(SignalKind::terminate())?;
+        let mut signals = Signals::listen()?;
         phux_crash::install_terminal_restore_only();
         install_panic_hook_once();
         let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), self.person.pointer)?;
         let mut input = TtyInput::open();
-        let mut host = io::stdout();
-        host.write_all(keyboard::ASK_KITTY)?;
-        host.flush()?;
-        note_asked();
+        ask_kitty()?;
         let mut parser = keyboard::parser().asked_kitty();
         let mut typed = [0; 8192];
         let mut escape: Option<Instant> = None;
         let mut done = self.settled().await;
         let left = loop {
-            match done {
-                Ok(None) => {}
-                Ok(Some(left)) => break left,
-                Err(Fault::Link(why)) if why.is_lost() => self.lose(),
-                Err(Fault::Link(why)) => return Err(broken(why)),
-                Err(Fault::Host(why)) => return Err(why),
+            if let Some(left) = self.over(done)? {
+                break left;
             }
             let due = self.due;
             let is_away = self.away.is_some();
             let late = self.opens.as_ref().map(|opens| opens.until);
+            let popup = self.popup_due();
             let tick = self.bar.as_ref().map(|bar| bar.next);
             let back = async {
                 match &mut self.away {
@@ -190,13 +225,12 @@ impl Face {
                     0 => Next::Told,
                     n => Next::Typed(n),
                 },
-                () = tokio::time::sleep_until(escape.unwrap_or_else(Instant::now)), if escape.is_some() => Next::Escape,
-                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
-                () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => Next::Late,
-                () = tokio::time::sleep_until(tick.unwrap_or_else(Instant::now)), if tick.is_some() => Next::Tick,
-                _ = winch.recv() => Next::Resized,
-                _ = hup.recv() => Next::Told,
-                _ = term.recv() => Next::Told,
+                () = at(escape) => Next::Escape,
+                () = at(due) => Next::Draw,
+                () = at(late) => Next::Late,
+                () = at(tick) => Next::Tick,
+                () = at(popup) => Next::Popup,
+                told = signals.next() => told,
             };
             done = match next {
                 Next::Told => break Left::Told,
@@ -207,14 +241,12 @@ impl Face {
                     self.tick();
                     Ok(None)
                 }
-                Next::Late => self.late().await,
-                Next::Resized => {
-                    self.measure()?;
-                    // At the same size too: that is how people and
-                    // multiplexers have a garbled screen drawn again.
-                    self.redraw_all();
-                    self.settled().await
+                Next::Popup => {
+                    self.pop_up();
+                    Ok(None)
                 }
+                Next::Late => self.late().await,
+                Next::Resized => self.resized().await,
                 Next::Typed(n) => {
                     let events = parser.feed(&typed[..n]);
                     crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
@@ -230,6 +262,20 @@ impl Face {
         self.leave().await;
         drop(raw);
         Ok(left)
+    }
+
+    /// Whether the attach is over after what was done. A server that is gone
+    /// is waited for.
+    fn over(&mut self, done: Result<Option<Left>, Fault>) -> Result<Option<Left>, AttachError> {
+        match done {
+            Ok(left) => Ok(left),
+            Err(Fault::Link(why)) if why.is_lost() => {
+                self.lose();
+                Ok(None)
+            }
+            Err(Fault::Link(why)) => Err(broken(why)),
+            Err(Fault::Host(why)) => Err(why),
+        }
     }
 
     /// Say goodbye. The session goes on whether or not the server hears it.
@@ -255,6 +301,14 @@ impl Face {
             self.redraw_all();
         }
         Ok(is_new)
+    }
+
+    async fn resized(&mut self) -> Result<Option<Left>, Fault> {
+        self.measure()?;
+        // At the same size too: that is how people and multiplexers have a
+        // garbled screen drawn again.
+        self.redraw_all();
+        self.settled().await
     }
 
     /// The terminal had its new size before these keys. The signal that says
@@ -292,6 +346,7 @@ impl Face {
             self.redraw();
         }
         self.hear(message).await?;
+        self.follow_commands();
         let held = self.landed();
         if held.is_empty() {
             return self.settled().await;
@@ -434,13 +489,21 @@ impl Face {
                 opens.hold(event);
                 continue;
             }
+            if self.ends_popup(&event) {
+                continue;
+            }
             if self.copying.is_some() {
                 self.heed(&event);
                 self.copies(event).await?;
                 continue;
             }
             if self.dialog.is_open() {
-                self.answer(event).await?;
+                let chosen = self.answer(event.clone()).await?;
+                if let Some(does) = chosen
+                    && let Some(left) = self.run(does, event).await?
+                {
+                    return Ok(Some(left));
+                }
                 continue;
             }
             let does = match &event {
@@ -452,36 +515,8 @@ impl Face {
                 }
                 _ => Does::Type,
             };
-            match (does, self.focus) {
-                (Does::Nothing, _) | (_, None) => {}
-                (Does::Detach, _) if self.away.is_some() => return Ok(Some(Left::Away)),
-                (Does::Detach, _) => return Ok(Some(Left::Detached)),
-                (Does::Type, Some(focus)) => self.type_in(focus, event).await?,
-                (Does::Scroll(how), Some(focus)) => {
-                    let seen = self.panes.get(&focus).and_then(Pane::seen);
-                    let rows = seen.map_or(1, |seen| seen.extent().1);
-                    self.scroll(focus, scroll_lines(&how, rows)).await?;
-                }
-                (Does::Copy, Some(focus)) => self.copy_with_keys(focus),
-                (Does::Split(side), Some(_)) => self.split(side).await?,
-                (Does::NewTab, Some(_)) => self.new_tab().await?,
-                (Does::Resize(side, cells), Some(_)) => {
-                    self.resize(side, cells).await?;
-                    self.settle().await?;
-                }
-                (Does::MoveTab(to), Some(_)) => self.move_tab(to).await?,
-                (Does::Close(what), Some(_)) => self.ask_to_close(what),
-                (Does::Rename(Called::Tab, name), Some(_)) => self.rename_tab(name).await?,
-                (Does::Rename(Called::Session, name), Some(_)) => self.rename_session(name).await?,
-                (Does::NotYet(what), Some(_)) => {
-                    self.say(format!("This terminal UI has no {what} yet."));
-                }
-                (Does::Look(to), Some(_)) => {
-                    self.look(to);
-                    if !self.settle().await? {
-                        return Ok(Some(Left::Empty));
-                    }
-                }
+            if let Some(left) = self.run(does, event).await? {
+                return Ok(Some(left));
             }
         }
         self.settled().await
@@ -511,7 +546,11 @@ impl Face {
         does
     }
 
-    async fn type_in(&mut self, focus: BlockKey, event: InputEvent) -> Result<(), Fault> {
+    pub(super) async fn type_in(
+        &mut self,
+        focus: BlockKey,
+        event: InputEvent,
+    ) -> Result<(), Fault> {
         if let InputEvent::Key(key) = &event
             && key.key == PhysicalKey::Enter
             && key.action == KeyAction::Press
