@@ -5,8 +5,10 @@ namespace bphux.state
 /// Speaks 2.0 from now on, to a server that is not greeted yet.
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     bphux.two.hello(mut c.out, "bphux/0.1.0")
-    c.two = .Some(move l)
-    if c.role != 0 || c.locked { c.client.connection = .Ended { why: "--viewer, --take and --lock-size are not in this client for a 2.0 server yet" } }
+    let link = move l
+    link.lock_size(mut c.out, c.locked)
+    c.two = .Some(move link)
+    if c.role != 0 { c.client.connection = .Ended { why: "--viewer and --take are not in this client for a 2.0 server yet" } }
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.
@@ -300,6 +302,7 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
+        .LockSize { locked } => c.lock_size_two(locked),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client for a 2.0 server yet"),
         _ => { if !c.change_two(a) { c.say(.Warning, "that is not in this client for a 2.0 server yet") } },
     }

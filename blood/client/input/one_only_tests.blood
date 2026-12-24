@@ -17,7 +17,7 @@ test "what 2.0 has not is in no list, and is said to be missing by name" {
     map.two = true
     let some = labels_of(palette(c, .Some(pane.clone()), map, .None))
     assert some.contains("Split right") && some.contains("New session…") && some.contains("Detach")
-    for l in ["Find in all panes…", "Take the wheel", "Lock view size", "New worktree…", "plugin: A: B"] { assert all.contains(l) && !some.contains(l) }
+    for l in ["Find in all panes…", "Take the wheel", "New worktree…", "plugin: A: B"] { assert all.contains(l) && !some.contains(l) }
     for l in some { assert all.contains(l) }
     let fewer = map.hints()
     assert fewer.len() < keys.len() && fewer.any({ h => h.label == "Split right" })

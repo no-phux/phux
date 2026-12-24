@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
+import { sizes } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -323,6 +324,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     appendFileSync(
       join(desk.dir, "CONFIG/phux/config.toml"),
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
+        'L = "lock-size"\nU = "unlock-size"\n' +
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
         `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n` +
         'Q = { action = "kill-session", name = "side" }\n',
@@ -383,6 +385,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("zoom fills the tab", () => !divided());
     keys("C-a", "z");
     await step("and gives it back", () => divided());
+    await sizes({ keys, rust, right, step });
     await changes();
     await further();
     // It takes the client that came last for ours.

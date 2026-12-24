@@ -163,3 +163,23 @@ test "what is seen is told once" {
     l.tell(mut out, false)
     assert kinds(sent(mut out)) == [SHOWING]
 }
+
+test "a locked size is claimed for every view, those that open later too, until it is let go" {
+    let out = std.bytes.Bytes.new()
+    let (l, _, left, right) = linked(mut out)
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
+    l.lock_size(mut out, true)
+    l.lock_size(mut out, true)
+    let first = sent(mut out)
+    assert kinds(first) == [SIZE_CLAIM] && bphux.uint(first[0].1, 5) == 3
+    l.fit(mut out, right, 40, 23)
+    let second = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(second[0].1, 1) ?? b"", 10))?
+    assert kinds(sent(mut out)) == [SIZE_CLAIM]
+    l.lock_size(mut out, false)
+    let last = sent(mut out)
+    assert kinds(last) == [SIZE_CLAIM, SIZE_CLAIM] && bphux.uint(last[1].1, 5) == 4
+}

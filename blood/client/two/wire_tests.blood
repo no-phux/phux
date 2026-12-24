@@ -256,3 +256,11 @@ test "a layout that could not be drawn is refused" {
         assert got is .None
     }
 }
+
+test "a size is claimed as on the Rust side" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        claim_size(mut out, 11, HOST, ONES, PIN)
+        assert_like("SIZE_CLAIM", out, SIZE_CLAIM, [])
+    }
+}

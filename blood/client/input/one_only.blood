@@ -3,10 +3,10 @@
 namespace bphux.input
 
 /// By the action's config name.
-const ONE_ONLY: [str; 21] = [
+const ONE_ONLY: [str; 19] = [
     "approvals", "approval-review", "approval-decide", "find-in-panes", "find-jump", "find-path", "insert-path", "go-to-directory",
     "fork-agent", "new-worktree", "restore-sessions", "organize", "organize-session", "organize-undo", "signal-terminal", "take-input", "give-input",
-    "lock-size", "unlock-size", "plugin-action", "plugin-pane",
+    "plugin-action", "plugin-pane",
 ]
 
 /// Whether the session at hand has this action.

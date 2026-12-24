@@ -94,6 +94,7 @@ fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
     let (cols, rows) = l.looks[i].size
     if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, o.stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
     let block = l.looks[i].block
+    if l.locked { l.claim(mut out, block) }
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
 }
 
