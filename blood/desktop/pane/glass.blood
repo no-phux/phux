@@ -114,7 +114,11 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
 }
 
 /// The cursor the person asked for, until they leave it to the program.
-pub fn Panes.cursor(mut p: Panes, shape: str) { p.shape = shape.clone() }
+pub fn Panes.cursor(mut p: Panes, shape: str) {
+    if p.shape == shape { return }
+    p.shape = shape.clone()
+    for g in mut p.all { g.seen = .None }
+}
 
 /// A program's own shape goes before the person's. A block is also what a terminal has until it is told.
 fn prefer(mut v: ui.terminal.PaneState, name: str, asked: bool) {

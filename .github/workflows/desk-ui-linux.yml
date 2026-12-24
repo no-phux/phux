@@ -21,7 +21,7 @@ concurrency:
 
 env:
   BLOOD_CC: clang-20
-  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev mesa-vulkan-drivers fonts-dejavu-core
+  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
 
 jobs:
   compiler:

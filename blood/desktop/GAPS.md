@@ -33,7 +33,12 @@
 
 ## Blood's `ui`
 
-- Accessibility is not built on Linux, and the text of a terminal is not in its tree.
+- Screen readers on Linux read the panes, the list and the dialogs, press, and hear new output. Not there: the real
+  place of a terminal's cursor (it is told as the end of the text), the boxes of single characters, a change of the
+  text or the selection by the reader, links in a text, and tables as tables. When the screen scrolls, all of it
+  counts as new. Not tried with Orca itself, only with the library that it uses.
+- Without a name for a reader, in our own code: the finder's field, which gets the focus (what is typed is not told
+  either), the rows of the finder, and the buttons that are only a picture. `View.describe` gives them one.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
 - No input method on X11, and the window class comes from the program's file name.
 - 256 images in a window at most.

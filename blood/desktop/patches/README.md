@@ -32,6 +32,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | the time of a click | The time the person pressed, not when the app read it, so that a double click stays one while the app is busy |
 | wakes without a frame | `Shell.wake_fd` and `Shell.wake_at` end the wait of `Runner.next`; nothing is sent or drawn |
 | drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
+| screen readers on Linux | A window's tree on the accessibility bus (AT-SPI), where D-Bus's headers are at build time |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
@@ -52,5 +53,4 @@ workflow `desk-ui-proof` runs that.
 
 - Drops: on Windows, and X11 sources that send in pieces (INCR).
 - Releases of keys on Linux, which the kitty keyboard protocol can report.
-- Linux: accessibility is off, because nothing gives the compiler the path of D-Bus's headers. `ui.desktop` is
-  a stub there: use `AppHost` for notices and dialogs. Nothing stores credentials.
+- Linux: `ui.desktop` is a stub: use `AppHost` for notices and dialogs. Nothing stores credentials.
