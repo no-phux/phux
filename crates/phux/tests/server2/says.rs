@@ -219,7 +219,9 @@ fn a_copy_is_for_who_has_the_keyboard_there() {
     client.done(&Request::open(&copies("cmlnaHQ=", "right"), at, None));
     let mut right = Desk::new(&server, "work");
     for desk in [&left, &right] {
-        desk.until("both", |screen| screen[0].matches("ready").count() == 2);
+        desk.until("both", |screen| {
+            screen.concat().matches("ready").count() == 2
+        });
     }
     let [of_left, of_right] = ["bGVmdA==", "cmlnaHQ="].map(|text| format!("\x1b]52;c;{text}\x07"));
     let copies = |desk: &Desk| [&of_left, &of_right].map(|text| desk.times_written(text));
