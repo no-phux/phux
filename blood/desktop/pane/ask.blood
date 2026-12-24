@@ -1,10 +1,10 @@
 /// What is asked before it is done: a paste that would run something, and a link that a program wrote.
 namespace desk.pane
 
-pub struct Paste { on: desk.base.PaneRef, text: str }
+pub struct Paste { pub on: desk.base.PaneRef, pub text: str }
 
 /// `shown` is all of it, as it will be opened.
-pub struct Link { on: desk.base.PaneRef, shown: str, host: str = "", opens: bool, file: bool = false, line: Option<u64> = .None }
+pub struct Link { pub on: desk.base.PaneRef, pub shown: str, pub host: str = "", pub opens: bool, pub file: bool = false, pub line: Option<u64> = .None }
 
 /// More lines than this are only counted.
 priv const LINES: u64 = 500
@@ -16,10 +16,10 @@ priv fn paste(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str
 /// `whole`: its program takes a paste as a whole, and runs none of it by itself.
 pub fn paste_into(mut s: State, on: desk.base.PaneRef, text: str, whole: bool, mut out: desk.base.Out) {
     // The last line waits for Return, as if it was typed.
-    let text = if whole { text.clone() } else { without_breaks(text) }
-    if text.is_empty() { return }
-    if !runs(text, whole) { give(on, text, mut out); return }
-    s.paste = .Some(Paste { on: on.clone(), text })
+    let given = if whole { text.clone() } else { without_breaks(text) }
+    if given.is_empty() { return }
+    if !runs(given, whole) { give(on, given, mut out); return }
+    s.paste = .Some(Paste { on: on.clone(), text: given })
     out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "paste", on: .Some(on.clone()) } })
 }
 
@@ -65,7 +65,7 @@ priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     else if s.link is .Some(l) { if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
 }
 
-priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) { if l.opens { out.asks.push(.Link { url: l.shown.clone() }) } } }
+priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.opens { out.asks.push(.Link { url: l.shown.clone() }) } }
 
 /// Whether there is an editor to open it in.
 priv fn edits(f: desk.base.Facts, l: Link) -> bool { l.file && desk.base.find_command(f.commands, "edit-file") is .Some(_) }

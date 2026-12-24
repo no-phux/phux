@@ -3,17 +3,17 @@ namespace desk.places
 
 pub struct State {
     /// The address of a computer to add.
-    typed: str = "",
+    pub typed: str = "",
     /// The row that Return takes.
-    at: u64 = 0,
+    pub at: u64 = 0,
     /// What is being done, until it is over.
-    doing: str = "",
+    pub doing: str = "",
     /// What went wrong, or what came of it.
-    said: str = "",
-    failed: bool = false,
+    pub said: str = "",
+    pub failed: bool = false,
     /// A computer that the person signs in to, and how often it is still tried.
-    signing: Option<(str, u64)> = .None,
-    update: Update = .Unknown,
+    pub signing: Option<(str, u64)> = .None,
+    pub update: Update = .Unknown,
 }
 
 /// What is known of a newer phux.

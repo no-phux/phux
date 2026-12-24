@@ -52,8 +52,8 @@ pub fn argument(act: bphux.input.Named, name: str) -> str {
 }
 
 pub fn find_command(all: [Command], name: str) -> Option<view Command> {
-    for i in 0..all.len() { if all[i].name == name { return .Some(all[i]) } }
-    .None
+    let i = all.find_index({ c => c.name == name })?
+    .Some(all[i])
 }
 
 /// Why it cannot be done now, or empty.

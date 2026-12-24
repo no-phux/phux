@@ -29,10 +29,10 @@ priv fn bring_back(mut s: State, f: desk.base.Facts, row: Option<u64>, mut out: 
 }
 
 /// Round the ends. One may have ended since the last key.
-priv fn stepped(at: u64, n: u64, back: bool) -> u64 {
+priv fn stepped(at: u64, n: u64, way: Way) -> u64 {
     if n == 0 { return 0 }
-    let at = std.num.min(at, n - 1)
-    if back { (at + n - 1) % n } else { (at + 1) % n }
+    let here = std.num.min(at, n - 1)
+    match way { .Back => (here + n - 1) % n, .On => (here + 1) % n }
 }
 
 priv fn kept_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -51,8 +51,8 @@ priv fn kept_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         }
     }
     v.key(.Enter, ui.Mods {}, .Back { row: .None })
-    v.key(.Down, ui.Mods {}, .Next { back: false })
-    v.key(.Up, ui.Mods {}, .Next { back: true })
+    v.key(.Down, ui.Mods {}, .Next { way: .On })
+    v.key(.Up, ui.Mods {}, .Next { way: .Back })
 }
 
 priv fn kept_row(f: desk.base.Facts, k: Kept, i: u64, picked: bool, mut v: ui.View<Msg>) {

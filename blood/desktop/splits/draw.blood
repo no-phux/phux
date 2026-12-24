@@ -16,7 +16,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// Where a dragged pane would land. The pane itself is dimmed.
 pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if s.carried is .Some(p) { if f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } } }
+    if s.carried is .Some(p) && f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } }
     if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.08), f.look.accent, mut v) } }
 }
 
@@ -29,16 +29,14 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// A box at that place of a stack.
 priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
-    let pad = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    v.col_at(name, i, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
+    v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
 priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
 
 /// In place of the names: it never covers what a program drew, and it never changes the size of a pane.
 priv fn message(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
-    let pad = v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 } })
-    v.row("strip", ui.Box { w: .Fixed { pt: x.head.w }, h: .Fixed { pt: x.head.h }, gap: 10.0, align: .Center, style: pad }) { mut v =>
+    v.row("strip", ui.Box { w: .Fixed { pt: x.head.w }, h: .Fixed { pt: x.head.h }, gap: 10.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
         let lasts = x.notice.is_empty()
         v.text_box("text", if lasts { x.note.clone() } else { x.notice.clone() }, .Fill, .Hug, v.style(small(f.look.warn)))
         if lasts { button(f, "away", "OK", "put-away", mut v) }

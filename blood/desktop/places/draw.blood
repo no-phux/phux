@@ -51,8 +51,7 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
         let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
         v.button_box("take", r.title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) })
-        let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
             v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(if r.warns { f.look.warn } else { f.look.quiet }) }))
         }
     }
