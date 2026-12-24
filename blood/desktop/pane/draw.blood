@@ -1,9 +1,11 @@
 namespace desk.pane
 
-/// Draws the panes in view, each at its place.
+/// Draws the panes in view, each at its place, and their names above them.
 pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
     let _ = s
     for i in 0..f.frames.len() {
+        // A message of the connection takes the place of the names.
+        if f.frames[i].notice.is_empty() && f.frames[i].note.is_empty() { names(f, f.frames[i], i, mut v) }
         v.stack_at("frame", i, ui.Box.fill()) { mut v =>
             for k in 0..f.frames[i].tiles.len() {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
