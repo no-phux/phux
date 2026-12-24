@@ -44,7 +44,7 @@ priv fn clicked(clicks: u32) -> ui.terminal.ClickKind { if clicks % 3 == 2 { .Do
 priv fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
     // With Shift the mouse is the person's own, whatever the program wants.
     let theirs = t.mouse && !e.mods.shift
-    if s.held is .Some(h) { if h.pane == t.pane { theirs = h.theirs } }
+    if s.held is .Some(h) && h.pane == t.pane { theirs = h.theirs }
     if e.kind is .Down { button, .. } {
         if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
         s.held = .Some(Held { pane: t.pane.clone(), button: button_of(button).0, theirs })

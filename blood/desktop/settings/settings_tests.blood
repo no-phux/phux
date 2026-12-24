@@ -165,7 +165,7 @@ test "a desktop table is taken out of the file phux reads" {
     let own = ""
     for a in out.asks {
         if a is .Save { what, edits, .. } {
-            if what == "file" { config = patch(had.clone(), edits) }
+            if what == "file" { config = patch(had, edits) }
             if what == "desk" { own = patch("", edits) }
         }
     }
@@ -194,9 +194,9 @@ test "phux accepts the file after every setting" {
         let colors = "${root}/colors.toml"
         std.sys.Fs.write_atomic(colors, std.bytes.of_str("background = \"#0b0e14\"\nforeground = \"#c9d1d9\"\nred = \"#ff6b6b\"\ngreen = \"#7ee787\"\nyellow = \"#f2cc60\"\nblue = \"#5e9cff\"\nmagenta = \"#d2a8ff\"\ncyan = \"#56d4dd\"\n"))?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
-        let out = drive_all(path, desk.clone(), colors)
+        let out = drive_all(path, desk, colors)
         apply_saves(out)
-        let said = sh("phux config check '${path}'; printf ' EXIT:%s' $?")
+        let said = sh("phux config check '${path}'; printf ' EXIT:%s' $?")?
         let wrote = std.sys.Fs.read_text(path)?
         assert !wrote.contains("[desktop]")
         assert !wrote.contains("text-size")
@@ -257,17 +257,17 @@ test "a symbolic link stays, and its target keeps its owner and mode" {
         let target = "${root}/real.toml"
         let link = "${root}/config.toml"
         std.sys.Fs.write_atomic(target, std.bytes.of_str("# keep\nold = 1\n"))?
-        let _ = sh("chmod 0600 '${target}'")
-        let owner = sh("stat -c %u '${target}'").trim()
+        let _ = sh("chmod 0600 '${target}'")?
+        let owner = sh("stat -c %u '${target}'")?.trim()
         std.sys.Fs.symlink(target, link)?
         let fault = desk.edge.save(link, "# keep\nold = 1\nnew = 2\n")
         assert fault.is_empty()
         let still = std.sys.Fs.read_link(link) ?? ""
         assert still == target || still == "real.toml"
         assert std.sys.Fs.read_text(target)? == "# keep\nold = 1\nnew = 2\n"
-        assert sh("stat -c %a '${target}'").trim() == "600"
-        assert sh("stat -c %u '${target}'").trim() == owner
-        assert sh("stat -c %F '${link}'").trim() == "symbolic link"
+        assert sh("stat -c %a '${target}'")?.trim() == "600"
+        assert sh("stat -c %u '${target}'")?.trim() == owner
+        assert sh("stat -c %F '${link}'")?.trim() == "symbolic link"
     }
 }
 
@@ -316,15 +316,11 @@ priv fn apply_saves(out: desk.base.Out) needs { std.sys.Fs } {
     }
 }
 
-priv fn sh(text: str) -> str needs { std.sys.Process } {
+priv fn sh(text: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
     let c = std.sys.command("/bin/sh")
     std.sys.arg(mut c, "-c")
     std.sys.arg(mut c, text)
-    let ran: Option<std.sys.Output> = try { .Some(std.sys.Process.run(c)?) } catch {
-        std.sys.Nonzero { output } => .Some(output),
-        _ => .None,
-    }
-    let .Some(out) = ran else { return "" }
+    let out = try { std.sys.Process.run(c)? } catch { std.sys.Nonzero { output } => output, _ => ? }
     "${out.stdout}${out.stderr}"
 }
 

@@ -22,7 +22,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
     let here = f.focus == .Some(t.pane.clone())
     v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
         name(f, t, here, mut v)
-        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { mut v => }
+        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
         if !t.over.is_empty() {
             v.text("over", t.over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))

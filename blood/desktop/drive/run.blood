@@ -9,10 +9,10 @@ priv const COMMAND_NS: u64 = 40000000000
 priv const LOOK_NS: u64 = 10000000
 
 pub struct Script {
-    steps: Vec<Step>,
-    at: u64 = 0,
+    priv steps: Vec<Step>,
+    pub at: u64 = 0,
     /// When the step at `at` was first looked at.
-    since: Option<u64> = .None,
+    pub since: Option<u64> = .None,
     pub failed: str = "",
 }
 

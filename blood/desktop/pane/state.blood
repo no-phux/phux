@@ -3,21 +3,21 @@ namespace desk.pane
 
 pub struct State {
     /// A button that went down in a pane.
-    held: Option<Held> = .None,
+    pub held: Option<Held> = .None,
     /// Less than a row of the wheel, kept for the next turn of it.
-    wheel: f32 = 0.0,
+    pub wheel: f32 = 0.0,
     /// The cell where a program last saw the pointer.
-    told: Option<(desk.base.PaneRef, u64, u64)> = .None,
+    pub told: Option<(desk.base.PaneRef, u64, u64)> = .None,
     /// Where the clipboard goes when it has been read.
-    into: Option<desk.base.PaneRef> = .None,
+    pub into: Option<desk.base.PaneRef> = .None,
     /// What a yes is wanted for.
-    paste: Option<Paste> = .None,
-    link: Option<Link> = .None,
-    find: Option<Find> = .None,
+    pub paste: Option<Paste> = .None,
+    pub link: Option<Link> = .None,
+    pub find: Option<Find> = .None,
 }
 
 /// `theirs`: the program of the pane has the mouse until the button comes up.
-pub struct Held { pane: desk.base.PaneRef, button: u32, theirs: bool }
+pub struct Held { pub pane: desk.base.PaneRef, pub button: u32, priv theirs: bool }
 
 pub enum Msg {
     Key { key: bphux.state.Key },

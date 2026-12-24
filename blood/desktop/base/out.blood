@@ -113,6 +113,7 @@ pub enum Ask {
 }
 
 /// Colours taken from a theme file. The pane's own colours still win where it set them.
+@derive(Copy)
 pub struct Ink {
     pub fg: vt.Rgb,
     pub bg: vt.Rgb,

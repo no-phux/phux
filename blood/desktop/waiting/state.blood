@@ -4,35 +4,35 @@ namespace desk.waiting
 
 pub struct State {
     /// The id of the chosen card. An index would name another card when the list moves.
-    chosen: str = "",
+    pub chosen: str = "",
     /// What was typed for each question. A draft belongs to one id and stays while others come and go.
-    drafts: Vec<Draft> = [],
+    pub drafts: Vec<Draft> = [],
     /// Question ids in the order they were first seen, so the oldest stays first.
-    order: Vec<str> = [],
+    pub order: Vec<str> = [],
     /// Ones already told to the system, so a redraw does not tell them again.
-    told: Vec<str> = [],
+    pub told: Vec<str> = [],
     /// Approvals read from the server. They are not questions.
-    held: Vec<Held> = [],
+    pub held: Vec<Held> = [],
     /// A question the person had started to answer, and the agent then left.
-    moved: Vec<Left> = [],
+    pub moved: Vec<Left> = [],
     /// Ones this window already answered. Forgotten once they are no longer waiting.
-    answered: Vec<str> = [],
+    pub answered: Vec<str> = [],
     /// An approval whose decision was refused because the held list had changed.
-    stale: str = "",
+    pub stale: str = "",
     /// The approval list has been asked for once.
-    asked: bool = false,
-    fault: str = "",
+    pub asked: bool = false,
+    pub fault: str = "",
     /// The approve key has just opened the list. A key that is still held down repeats, and must not decide
     /// what nobody has read, so nothing is decided until it has been quiet for `QUIET_MS`.
-    fresh: bool = false,
-    pressed: bool = false,
+    pub fresh: bool = false,
+    pub pressed: bool = false,
 }
 
 priv const QUIET_MS: u64 = 500
 
-pub struct Draft { id: str, field: ui.TextField, name: str, ask: str }
-pub struct Held { id: str, title: str, who: str, credential: bool }
-pub struct Left { id: str, name: str, text: str }
+pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
+pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
+pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
     /// Keys for the card that was shown. The id is that card's, not whichever is chosen now.
@@ -88,10 +88,10 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if !open(f) && !(msg is .Decide { .. }) { return }
     ensure(mut s, cards(s, f))
     match move msg {
-        .Typed { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = "" },
-        .Edited { id, change } => { edit_draft(mut s, f, id.clone(), change); s.chosen = id.clone(); s.fault = "" },
+        .Typed { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = "" },
+        .Edited { id, change } => { edit_draft(mut s, f, id, change); s.chosen = id; s.fault = "" },
         .Step { by } => { s.chosen = step_id(cards(s, f), s.chosen, by); place(s, f, mut out) },
-        .Choice { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = ""; place(s, f, mut out) },
+        .Choice { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = ""; place(s, f, mut out) },
         .Send => send(mut s, f, mut out),
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
         .Dismiss { id } => dismiss(mut s, id),

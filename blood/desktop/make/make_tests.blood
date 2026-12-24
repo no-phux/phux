@@ -118,7 +118,7 @@ test "folders are proposed by their first letters, and those with a dot only whe
     assert [p.0.clone() for p in proposals(s, f)] == ["src", "Sound"]
     typed(mut s, f, FOLDER, "~/.")
     assert [p.0.clone() for p in proposals(s, f)] == [".cache"]
-    let _ = say(mut s, f, .Look { back: false })
+    let _ = say(mut s, f, .Look { way: .On })
     let _ = say(mut s, f, .Enter)
     assert s.form.text(FOLDER) == "/home/me/.cache/"
     assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/.cache"
@@ -158,7 +158,7 @@ test "the panes out of sight are named, and one comes back" {
         desk.base.Session { name: "work", line, hidden: [out_of_sight(line, 8, "build")] }, desk.base.Session { name: "web", line, hidden: [out_of_sight(line, 9, "")] }] }]
     assert run(mut s, mut f, "bring-back").asks[0] is .Open { .. }
     assert all_kept(f).len() == 2 && all_kept(f)[1].name == "shell"
-    let _ = say(mut s, f, .Next { back: true })
+    let _ = say(mut s, f, .Next { way: .Back })
     let out = say(mut s, f, .Back { row: .None })
     assert out.asks[1] is .Show { place, .. } && place.session == "web" && place.pane == .Some(bphux.state.PaneId.local(9))
 }
