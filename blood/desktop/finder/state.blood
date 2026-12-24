@@ -1,4 +1,5 @@
-/// The finder, and the menu that opens at the pointer. Both are made from the commands and the facts.
+/// The finder, the page of keys, and the menu at the pointer. All three are made from the commands
+/// and the facts. Moving the highlight changes nothing: only Return or a click does.
 namespace desk.finder
 
 pub struct State {
@@ -13,57 +14,294 @@ pub enum Msg {
     Step { by: i64 },
     /// Takes that row, or the one that is picked.
     Take { row: Option<u64> },
+    /// Find or Keys, pressed while this is open.
+    Chord { name: str },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
-    [desk.base.Command { name: "find", title: "Find Anything", group: .App, mac: "cmd-k", linux: "ctrl-shift-k" }]
+    [
+        desk.base.Command { name: "find", title: "Find", group: .App, mac: "cmd-k", linux: "ctrl-shift-k" },
+        desk.base.Command { name: "keys", title: "Keys", group: .App, mac: "cmd-/", linux: "ctrl-shift-/" },
+    ]
 }
 
-/// Carries out one of this area's commands.
+/// Carries out one of this area's commands. The same key closes it.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let _ = on
+    let what = if act.name == "keys" { "keys" } else { "all" }
+    if !f.over.is_empty() {
+        let top: view desk.base.Over = f.over[f.over.len() - 1]
+        if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
+    }
     s.query = ""
     s.at = 0
-    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "all" } })
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     if f.over.is_empty() { return }
     let o: view desk.base.Over = f.over[f.over.len() - 1]
+    if o.area != "finder" { return }
     let all = rows(s, f, o)
     match move msg {
         .Typed { text } => { s.query = text; s.at = 0 },
         .Step { by } => { s.at = step(all, s.at, by) },
-        .Take { row } => {
-            let i = row ?? s.at
-            if i >= all.len() { return }
-            if !all[i].why_not.is_empty() { return }
-            out.asks.push(.Close)
+        .Take { row } => take(mut s, all, row ?? s.at, o, mut out),
+        .Chord { name } => {
+            let what = if name == "keys" { "keys" } else { "all" }
+            if o.what == what { out.asks.push(.Close); return }
+            s.query = ""
             s.at = 0
-            out.run_on(all[i].name, o.on)
+            out.asks.push(.Close)
+            out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
         },
     }
 }
 
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    let _ = s
+    let _ = f
+    let _ = news
+    let _ = out
+}
 
-/// One row. Of `why_not` nothing says that it can be done now.
-pub struct Row { pub name: str, pub title: str, pub keys: str = "", pub why_not: str = "" }
+fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.base.Out) {
+    if i >= all.len() || !all[i].why.is_empty() { return }
+    match all[i].go.clone() {
+        .None => {},
+        .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on.clone()) },
+        .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put: .Here }) },
+        .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put: .Here }) },
+    }
+    s.at = 0
+}
 
-/// The menu of a pane, or every command that has the typed words in it.
+/// One row. A `why` that is not empty cannot be taken.
+pub struct Row {
+    pub title: str,
+    pub detail: str = "",
+    pub keys: str = "",
+    pub why: str = "",
+    /// Where the typed words sit in `title`, as a start and a length.
+    pub marks: Vec<(u64, u64)> = [],
+    pub go: Go,
+}
+
+/// What Return does with the row.
+pub enum Go {
+    None,
+    Run { name: str },
+    Show { place: desk.base.Place },
+    Visit { computer: str, session: str },
+}
+
+/// Hits in the history of panes. Empty until the server can search: the foundation writer fills this,
+/// and `rows` already asks it when something was typed.
+pub fn history(_f: desk.base.Facts, _query: str) -> Vec<Row> { [] }
+
+/// What the open finder, keys page or menu shows.
 pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    if o.what == "menu" { return menu_rows(f, o) }
+    if o.what == "keys" { return key_rows(s, f) }
+    if s.query.trim().is_empty() { home(f) } else { found(s, f) }
+}
+
+fn head(title: str) -> Row { Row { title: title.clone(), why: "heading", go: .None } }
+
+fn home(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
-    let words = s.query.lower()
-    for c in f.commands {
-        if !c.given.is_empty() { continue }
-        if o.what == "menu" { if !c.menu { continue } } else if !has_words(c.title.lower(), words) { continue }
-        out.push(Row { name: c.name.clone(), title: c.title.clone(), keys: f.keys_of(c.name), why_not: desk.base.why_not(f, c.needs) })
+    if !f.waiting.is_empty() {
+        out.push(head("Waiting"))
+        for w in f.waiting {
+            let detail = if w.text.is_empty() { "needs you" } else { w.text.clone() }
+            out.push(Row { title: w.name.clone(), detail, go: .Show { place: w.place.clone() } })
+        }
+    }
+    let recent = recent_of(f)
+    if !recent.is_empty() {
+        out.push(head("Recent"))
+        for r in recent { out.push(r.clone()) }
+    }
+    if out.is_empty() { out.push(Row { title: "Nothing is waiting", why: "empty", go: .None }) }
+    out
+}
+
+/// Newest first, without the pane that already has the keyboard.
+fn recent_of(f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let i = f.recent.len()
+    while i > 0 {
+        i -= 1
+        let pane = f.recent[i].clone()
+        if f.focus == .Some(pane.clone()) { continue }
+        if pane_row(f, pane) is .Some(r) { if !out.any({ x => x.title == r.title && x.detail == r.detail }) { out.push(r) } }
+        if out.len() == 8 { break }
     }
     out
 }
 
-fn has_words(text: str, words: str) -> bool {
-    for w in words.split(" ") { if !text.contains(w) { return false } }
+fn pane_row(f: desk.base.Facts, pane: desk.base.PaneRef) -> Option<Row> {
+    for c in f.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
+        if p.pane != pane { continue }
+        let where = if c.name.is_empty() { s.name.clone() } else { "${s.name} · ${c.name}" }
+        let place = desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+        return .Some(Row { title: p.name.clone(), detail: where, go: .Show { place } })
+    } } } }
+    .None
+}
+
+fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in f.commands {
+        if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
+        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
+    }
+    out
+}
+
+fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let words = words_of(s.query)
+    let out: Vec<Row> = []
+    let scored: Vec<(i64, u64)> = []
+    for c in f.commands {
+        let keys = f.keys_of(c.name)
+        if keys.is_empty() { continue }
+        let why = desk.base.why_not(f, c.needs)
+        let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), why, marks: marks_of(c.title, words), go: .Run { name: c.name.clone() } }
+        if words.is_empty() { out.push(move row); continue }
+        if score(words, c.title, keys) is .Some(n) { scored.push((n, out.len())); out.push(move row) }
+    }
+    if words.is_empty() { return out }
+    order(mut scored)
+    let picked: Vec<Row> = []
+    for s in scored { picked.push(out[s.1].clone()) }
+    if picked.is_empty() { picked.push(Row { title: "Nothing matches", detail: "Try a command or a key", why: "none", go: .None }) }
+    picked
+}
+
+/// How many rows a typed query keeps. The rest are ranked and then dropped, so 500 panes stay quick.
+const KEPT: u64 = 48
+
+fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let words = words_of(s.query)
+    let rows: Vec<Row> = []
+    let scored: Vec<(i64, u64)> = []
+    for c in f.computers {
+        let name = if c.name.is_empty() { "This computer" } else { c.name.clone() }
+        let detail = if c.up { "computer" } else { "not connected" }
+        let go: Go = if c.sessions.is_empty() { .None } else { .Visit { computer: c.name.clone(), session: c.sessions[0].name.clone() } }
+        let none = go is .None
+        add(mut rows, mut scored, words, move Row { title: name, detail: detail.clone(), why: if none { "no session there" } else { "" }, go })
+        for session in c.sessions {
+            let where = if c.name.is_empty() { "session" } else { c.name.clone() }
+            let place = desk.base.Place { line: session.line, session: session.name.clone() }
+            add(mut rows, mut scored, words, move Row { title: session.name.clone(), detail: where, go: .Show { place } })
+            for t in session.tabs { for p in t.panes {
+                let where = if c.name.is_empty() { session.name.clone() } else { "${session.name} · ${c.name}" }
+                let place = desk.base.Place { line: session.line, session: session.name.clone(), pane: .Some(p.pane.pane.clone()) }
+                add(mut rows, mut scored, words, move Row { title: p.name.clone(), detail: where, go: .Show { place } })
+            } }
+        }
+    }
+    for c in f.commands {
+        if !c.given.is_empty() { continue }
+        let why = desk.base.why_not(f, c.needs)
+        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail: why.clone(), keys: f.keys_of(c.name), why, go: .Run { name: c.name.clone() } })
+    }
+    // The history of panes, when the server can search it.
+    for h in history(f, s.query) { add(mut rows, mut scored, words, h.clone()) }
+    order(mut scored)
+    let out: Vec<Row> = []
+    let n = std.num.min(scored.len(), KEPT)
+    for i in 0..n { out.push(rows[scored[i].1].clone()) }
+    if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
+    if out.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
+    out
+}
+
+fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {
+    let n = score(words, row.title, "${row.detail} ${row.keys}") ?? { return }
+    let marks = marks_of(row.title, words)
+    scored.push((n, rows.len()))
+    rows.push(Row { marks, ..row })
+}
+
+fn words_of(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in query.split(" ") { let t = w.trim().lower(); if !t.is_empty() { out.push(t) } }
+    out
+}
+
+fn order(mut scored: Vec<(i64, u64)>) {
+    scored.sort_by { (a: (i64, u64), b: (i64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+}
+
+/// How well the words find a title, or nothing when one word is nowhere in it.
+fn score(words: [str], title: str, detail: str) -> Option<i64> {
+    if words.is_empty() { return .Some(0) }
+    let t = title.lower()
+    let d = detail.lower()
+    let total: i64 = 0
+    for w in words {
+        let in_title: Option<u64> = try t.find(w)
+        let in_detail: Option<u64> = try d.find(w)
+        if in_title is .None && in_detail is .None && !initials(t, w) { return .None }
+        if in_title is .Some(i) { total += if i == 0 { 200 } else if at_word(t, i) { 120 } else { 60 } }
+        else if initials(t, w) { total += 40 }
+        else { total += 16 }
+    }
+    .Some(total)
+}
+
+fn at_word(text: str, i: u64) -> bool {
+    if i == 0 { return true }
+    let b = text.byte(i - 1)
+    b == ' ' || b == '-' || b == '_' || b == '/' || b == '.'
+}
+
+/// `sr` finds `Split Right`: the letters are the starts of its words, in order.
+fn initials(text: str, word: str) -> bool {
+    if word.is_empty() { return false }
+    let starts = ""
+    let broke = true
+    for c in text.chars() {
+        let ch: u32 = c
+        if broke && ch != ' ' && ch != '-' { starts.push(std.text.from_scalar(if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch })) }
+        broke = ch == ' ' || ch == '-' || ch == '_' || ch == '/'
+    }
+    let at: u64 = 0
+    for c in word.chars() {
+        let want: u32 = c
+        let found = false
+        while at < starts.len() {
+            let got = starts.byte(at)
+            at += 1
+            if got == want.to_u8() { found = true; break }
+        }
+        if !found { return false }
+    }
     true
+}
+
+fn marks_of(title: str, words: [str]) -> Vec<(u64, u64)> {
+    let low = title.lower()
+    if low.len() != title.len() { return [] }
+    let out: Vec<(u64, u64)> = []
+    for w in words {
+        let at: Option<u64> = try low.find(w)
+        if at is .Some(i) { out.push((i, w.len())) }
+    }
+    out
+}
+
+/// Whether the command means something for the pane that was clicked, or the one with the keyboard.
+fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
+    match c.needs {
+        .Nothing => true,
+        .Pane => on is .Some(_) || f.focus is .Some(_),
+        .Split => f.panes_shown() > 1,
+        .Selection => on == f.focus && f.selected && f.focus is .Some(_),
+    }
 }
 
 /// The next row that can be taken, round the ends.
@@ -73,7 +311,7 @@ fn step(all: [Row], from: u64, by: i64) -> u64 {
     let i = from
     for _ in 0..n {
         i = if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
-        if all[i].why_not.is_empty() { return i }
+        if all[i].why.is_empty() { return i }
     }
     from
 }
