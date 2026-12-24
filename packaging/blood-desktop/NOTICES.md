@@ -31,13 +31,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## wlr-layer-shell-unstable-v1
+## wlr-layer-shell-unstable-v1 and text-input-unstable-v3
 
-Generated protocol code in Blood's window kit, on Linux only. From
-<https://gitlab.freedesktop.org/wlroots/wlr-protocols>.
+Generated protocol code in the window kit, on Linux only. From
+<https://gitlab.freedesktop.org/wlroots/wlr-protocols> and
+<https://gitlab.freedesktop.org/wayland/wayland-protocols>.
 
 ```text
+wlr-layer-shell-unstable-v1:
 Copyright © 2017 Drew DeVault
+
+text-input-unstable-v3:
+Copyright © 2012, 2013 Intel Corporation
+Copyright © 2015, 2016 Jan Arne Petersen
+Copyright © 2017, 2018 Red Hat, Inc.
+Copyright © 2018       Purism SPC
 
 Permission to use, copy, modify, distribute, and sell this
 software and its documentation for any purpose is hereby granted
