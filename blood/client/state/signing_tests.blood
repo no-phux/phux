@@ -1,0 +1,73 @@
+namespace bphux.state
+
+fn asked_to_sign() -> Core {
+    let c = a_core()
+    c.now_ns = 5000000000
+    c.client.away = "mini"
+    c.agent_asked(.Some(at(1)), 7, [13, 0])
+    assert c.signing.lines.len() == 1 && c.signing.lines[0] is .Request { id, message } && id == 7 && message == [13, 0]
+    c.signing.lines.clear()
+    c.asks_signature(7, "SHA256:Xr0 (me@here)")
+    c.settle_signing()
+    c
+}
+
+/// The answer passed on, if there is one.
+fn signed(mut c: Core) -> Option<bool> {
+    let lines = std.mem.take(mut c.signing.lines)
+    if lines.len() == 1 && lines[0] is .Answer { id, yes } && id == 7 { .Some(yes) } else { .None }
+}
+
+test "a key signs after Left and Enter, once the typing has stopped" {
+    let c = asked_to_sign()
+    assert c.client.overlay is .Some(.Sign { ask }) && ask.text.contains("pane @1") && ask.text.contains("on mini wants to sign with your key\nSHA256:Xr0 (me@here)\n")
+    // On its way when the question came.
+    c.act(.SignLeft)
+    c.act(.SignEnter)
+    assert signed(mut c) is .None && c.client.overlay is .Some(.Sign { ask }) && !ask.yes
+    c.now_ns += 600000000
+    c.act(.SignLeft)
+    c.act(.SignTouch)
+    c.now_ns += 600000000
+    assert c.client.overlay is .Some(.Sign { ask }) && !ask.yes
+    c.act(.SignLeft)
+    c.act(.SignEnter)
+    assert signed(mut c) == .Some(true) && c.client.overlay is .None
+    c.out.clear()
+    c.agent_replied(7, [14])
+    assert c.out.len() > 0 && !c.agent_busy()
+}
+
+test "anything else refuses: Enter alone, Escape, a click beside it, silence, and what takes its place" {
+    for how in 0..5 {
+        let c = asked_to_sign()
+        c.now_ns += 600000000
+        if how == 0 { c.act(.SignEnter) } else if how == 1 { c.act(.SignRefuse) } else if how == 2 { c.act(.SignPress { yes: false }) }
+        else if how == 3 { c.now_ns += SIGN_NS } else { c.client.overlay = .Some(.PaneNumbers) }
+        c.settle_signing()
+        assert signed(mut c) == .Some(false) && !(c.client.overlay is .Some(.Sign { .. }))
+    }
+}
+
+test "a question waits for another one, and goes with its reply" {
+    let c = a_core()
+    c.client.away = "mini"
+    c.client.overlay = .Some(.Prompt { ask: .RenameTab, text: "", cursor: 0 })
+    c.agent_asked(.None, 7, [13])
+    c.signing.lines.clear()
+    c.asks_signature(7, "k")
+    c.settle_signing()
+    assert c.client.overlay is .Some(.Prompt { .. }) && signed(mut c) is .None
+    c.client.overlay = .None
+    c.now_ns += 3000000000
+    c.settle_signing()
+    assert c.client.overlay is .Some(.Sign { ask }) && ask.quiet_ns == c.now_ns && ask.text.starts_with("a process on mini (pane unknown)")
+    c.agent_replied(7, [5])
+    assert c.client.overlay is .None
+    // One that this connection was not asked is refused, and its reply not sent.
+    c.asks_signature(9, "k")
+    assert c.signing.lines.len() == 1 && c.signing.lines[0] is .Answer { id, yes } && id == 9 && !yes
+    c.out.clear()
+    c.agent_replied(9, [5])
+    assert c.out.len() == 0
+}

@@ -1,0 +1,90 @@
+/// This machine's ssh-agent for the panes of the server's: `phux agent-pipe` runs beside the loop
+/// for as long as this client does, a line for each thing said (`commands/agent_pipe.rs`).
+namespace bphux.net
+
+const AGENT: u64 = 3
+
+struct Serving {
+    /// Whether this attach serves the agent at all.
+    wanted: bool = false,
+    /// phux has found the agent.
+    ready: bool = false,
+    /// The part of a line that has come.
+    heard: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// The last refusal said: a reconnect meets the same again.
+    said: str = "",
+}
+
+/// Offers the agent once for each connection, and passes on what is asked and answered.
+fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    if !ui.agent.wanted || !(core.client.connection is .Attached) { return }
+    if !core.signing.settled {
+        let why = core.no_agent()
+        if !why.is_empty() { core.signing.settled = true; ui.no_agent(why, mut core); return }
+        if !ui.jobs.busy(AGENT) {
+            let phux = if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }
+            let argv: Vec<str> = [phux, "agent-pipe", ui.far.name.clone()]
+            ui.agent.ready = false
+            ui.agent.heard.clear()
+            if !ui.jobs.start(Task { tag: AGENT, argv, limit_ns: 1 << 62, errors: true, listens: true }, core.now_ns) {
+                core.signing.settled = true
+                ui.no_agent("phux could not be started", mut core)
+                return
+            }
+        }
+        if ui.agent.ready { core.signing.settled = true; core.offer_agent() }
+    }
+    for l in std.mem.take(mut core.signing.lines) {
+        let line = match l { .Request { id, message } => "request ${id} ${hex(message)}\n", .Answer { id, yes } => "${if yes { "yes" } else { "no" }} ${id}\n" }
+        ui.jobs.tell(AGENT, line, false)
+    }
+    ui.agent.heard.push_bytes(ui.jobs.hear(AGENT))
+    while ui.agent.heard.view_of().find_index({ b => b == 10 }) is .Some(end) {
+        let line = std.text.from_utf8_lossy(ui.agent.heard.view_of()[0..end])
+        ui.agent.heard.consume(end + 1)
+        ui.agent_said(line, mut core)
+    }
+    // Nothing comes from it unasked.
+    ui.jobs.rest(AGENT, ui.agent.ready && !core.agent_busy())
+}
+
+fn Ui.agent_said(mut ui: Ui, line: str, mut core: bphux.state.Core) {
+    let words = line.split(" ")
+    if words[0] == "ready" {
+        ui.agent.ready = true
+        if !core.signing.settled { core.signing.settled = true; core.offer_agent() }
+        return
+    }
+    if words.len() < 3 { return }
+    let id = std.num.parse_u64(words[1]) ?? { return }
+    ui.dirty = true
+    if words[0] == "ask" { core.asks_signature(id, line[words[0].len() + words[1].len() + 2..].clone()) }
+    else if words[0] == "reply" { if unhex(words[2]) is .Some(message) { core.agent_replied(id, message) } }
+}
+
+fn Ui.no_agent(mut ui: Ui, why: str, mut core: bphux.state.Core) {
+    if ui.agent.said == why { return }
+    ui.agent.said = why.clone()
+    core.say(.Warning, "ssh-agent not forwarded: ${why}")
+}
+
+/// Without phux nothing answers, until the next connection tries again.
+fn Ui.agent_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    ui.agent.ready = false
+    core.signing.settled = true
+    core.agent_gone()
+    ui.no_agent(failure(d, true), mut core)
+}
+
+fn hex(b: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for x in b { out.push_byte(std.enc.hex_digit_lower((x >> 4).to_u64())); out.push_byte(std.enc.hex_digit_lower((x & 15).to_u64())) }
+    std.text.from_utf8_lossy(out)
+}
+
+fn unhex(text: str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 { return .None }
+    let out: Vec<u8> = []
+    for i in 0..text.len() / 2 { out.push(std.enc.hex_nibble(text.byte(i * 2))? << 4 | std.enc.hex_nibble(text.byte(i * 2 + 1))?) }
+    .Some(out)
+}

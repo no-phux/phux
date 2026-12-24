@@ -1,0 +1,16 @@
+/// Keys and clicks on "Use your ssh key?". As with a link, state decides whether they count.
+namespace bphux.input
+
+fn sign_key(k: bphux.state.Key) -> bphux.state.Action {
+    if k.code == K_ESCAPE { return .SignRefuse }
+    let bare = k.mods & (SHIFT | CTRL | ALT | SUPER) == 0 && k.press is .Down
+    match k.code { K_LEFT if bare => .SignLeft, K_ENTER if bare => .SignEnter, _ => .SignTouch }
+}
+
+fn sign_press(hit: bphux.screen.Hit, button: u32) -> bphux.state.Action {
+    match hit {
+        .Answer { yes } if button == B_LEFT => .SignPress { yes },
+        .Overlay | .Answer { .. } => .SignTouch,
+        _ => .SignPress { yes: false },
+    }
+}

@@ -36,7 +36,7 @@ impl Ssh {
              esac\n\
              exit 1\n",
             dir = dir.path().display(),
-            phux = crate::runner::phux_bin().display(),
+            phux = crate::runner::phux_bin(),
             socket = socket.display(),
         );
         common::write_executable(&dir.path().join("ssh"), script);

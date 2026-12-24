@@ -26,6 +26,8 @@ pub const DO_TAKE_INPUT: u8 = 15
 pub const DO_GIVE_INPUT: u8 = 16
 pub const DO_SIGNAL: u8 = 17
 pub const DO_ANSWER_LINK: u8 = 82
+pub const DO_OFFER_AGENT: u8 = 79
+pub const DO_AGENT_REPLY: u8 = 80
 pub const DO_ASK: u8 = 18
 pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
@@ -291,6 +293,19 @@ pub fn answer_link(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId
     put_pane(mut c, p)
     c.push_u64_be(id)
     c.push_byte(if opened { 1 } else { 0 })
+    command(mut out, request, c)
+}
+
+/// Serves this machine's ssh-agent to the server's panes for as long as the connection lasts.
+pub fn offer_agent(mut out: std.bytes.Bytes, request: u32) { command(mut out, request, [DO_OFFER_AGENT]) }
+
+/// The agent's answer to one request, without its length prefix.
+pub fn agent_reply(mut out: std.bytes.Bytes, request: u32, id: u64, message: [u8]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_AGENT_REPLY)
+    c.push_u64_be(id)
+    c.push_u32_be(message.len().to_u32())
+    c.push_bytes(message)
     command(mut out, request, c)
 }
 

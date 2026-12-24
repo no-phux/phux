@@ -75,6 +75,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
+        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
         .TakeInput => {
             let .Some(p) = c.focused() else { return }
             let n = c.ask(.Plain { what: "Could not take the wheel" })

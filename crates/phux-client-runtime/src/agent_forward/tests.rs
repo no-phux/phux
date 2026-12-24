@@ -317,6 +317,7 @@ fn the_comment_is_found_by_key_and_shown_without_control_bytes() {
 #[test]
 fn the_asker_is_named_without_the_remotes_control_bytes() {
     let question = |pane| Question {
+        request: 1,
         host: "mini".to_owned(),
         pane,
         key: String::new(),

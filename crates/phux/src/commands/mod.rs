@@ -47,6 +47,7 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
 }
 
 pub(crate) mod agent;
+pub(crate) mod agent_pipe;
 #[path = "../../../../plugins/agent-stats/native/mod.rs"]
 pub(crate) mod agent_stats;
 pub(crate) mod approvals;

@@ -11,6 +11,7 @@ fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Clie
         .Toast { title, lines } => draw_card(mut f, look, area, title, lines, "any key"),
         .Sheet { title, lines, scroll, foot, .. } => draw_sheet(mut f, look, area, title, lines, scroll, foot),
         .Link { link } => draw_link(mut f, look, area, link),
+        .Sign { ask } => draw_sign(mut f, look, area, ask),
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
         .Menu { title, filter, chosen, rows, foot } => draw_menu(mut f, look, area, title, filter, chosen, rows, foot),
         .Prompt { ask, text, cursor, selected, note, title } => draw_prompt(mut f, look, area, ask, text, cursor, selected, note, title),
@@ -74,6 +75,7 @@ fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least: u64
             button_hit(confirm_box(look, area, text, words.2, words.1), words.2, words.1, col, row)
         },
         .Link { link } => if holds(link_box(area, look, link).0, col, row) { .Overlay } else { .Nothing },
+        .Sign { ask } => button_hit(confirm_box(look, area, ask.text, "Sign", "Refuse"), "Sign", "Refuse", col, row).turned(),
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
         .Sheet { .. } => if holds(sheet_box(area, look), col, row) { .Overlay } else { .Nothing },
         .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } | .Toast { .. } => .Nothing,

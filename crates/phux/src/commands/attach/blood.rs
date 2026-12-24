@@ -123,8 +123,8 @@ fn go_to(elsewhere: &str) -> ! {
     fail(&format!("could not go to {session} on {host}: {error}"))
 }
 
-/// What the client is told of a server on another machine: its name, and
-/// what the person's config asks for that this client does not do yet.
+/// What the client is told of a server on another machine: its name, how it
+/// is reached, and whether this machine's ssh-agent is served to it.
 fn host_arguments(dial: &Dial) -> Vec<OsString> {
     let name = match hosts::recorded_origin() {
         Some(hosts::AttachOrigin::Remote(name)) => Some(name),
@@ -142,10 +142,7 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
         dial.transport_name().into(),
     ];
     if forwards_agent {
-        args.extend([
-            "--notice".into(),
-            "forward-agent: the Blood client does not forward this machine's ssh-agent yet".into(),
-        ]);
+        args.push("--agent".into());
     }
     args
 }

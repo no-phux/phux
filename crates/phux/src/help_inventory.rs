@@ -82,6 +82,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
     assert_eq!(
         hidden,
         [
+            "agent-pipe",
             "agent-stats-worker",
             "bootstrap",
             "gen-reference-docs",

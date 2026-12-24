@@ -23,8 +23,8 @@ pub struct Far {
     /// Empty for this machine's own server.
     pub name: str = "",
     pub transport: str = "uds",
-    /// What the launcher has to say to the person.
-    pub notice: str = "",
+    /// Whether this machine's ssh-agent is served there.
+    pub agent: bool = false,
     /// The file in which the launcher looks for another machine's session to go to, once this client
     /// has ended. Empty when there is no launcher.
     pub handoff: str = "",
@@ -91,7 +91,7 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
     core.locked = locked
     ui.path = path.clone()
     ui.typing.on = !far.name.is_empty()
-    if !far.notice.is_empty() { core.say(.Warning, far.notice) }
+    ui.agent.wanted = far.agent
     ui.far = move far
     ui.settle(mut core)
     ui.since_ns = core.now_ns

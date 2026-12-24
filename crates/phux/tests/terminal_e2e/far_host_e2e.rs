@@ -17,7 +17,7 @@ const REFUSED: &str = "refused the reconnect";
 
 /// A private server that takes WebSocket clients over TLS, each with a
 /// token and a certificate, as on a routable address.
-struct Far {
+pub(crate) struct Far {
     inner: common::ServerGuard,
     addr: SocketAddr,
     enrolled: paired::Enrolled,
@@ -27,13 +27,16 @@ struct Far {
 }
 
 impl Far {
-    fn start(prefix: &str) -> Self {
+    pub(crate) fn start(prefix: &str) -> Self {
         let spawn = common::ServerGuard::builder(prefix)
             .seed_command("exec /bin/sh")
             .env("PHUX_WS_SECURE", "1")
             .isolated_home();
         let home = spawn.home();
-        paired::write_paired_policy(&home.root().join("config/phux/config.toml"));
+        let config = home.root().join("config/phux/config.toml");
+        std::fs::create_dir_all(home.root().join("config/phux")).expect("config directory");
+        std::fs::write(&config, "[forward]\nagent = true\n").expect("write config");
+        paired::write_paired_policy(&config);
         let enrolled = paired::enroll_client(home.root(), |args, stdin| {
             let mut command = common::phux_cmd(crate::runner::phux_bin());
             command.envs(home.env()).args(args);
@@ -114,12 +117,12 @@ impl Far {
             .to_string()
     }
 
-    fn types(&self, client: &mut common::PtyAttach, word: &str) {
+    pub(crate) fn types(&self, client: &mut common::PtyAttach, word: &str) {
         types(&self.inner, client, word);
     }
 
     /// This server as a registered host of the client whose config is in `dir`.
-    fn register(&self, dir: &Path, name: &str) {
+    pub(crate) fn register(&self, dir: &Path, name: &str) {
         let token = dir.join("token");
         std::fs::write(&token, &self.token).expect("write token");
         let config = dir.join("phux/config.toml");

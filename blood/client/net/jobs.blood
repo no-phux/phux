@@ -123,6 +123,11 @@ fn Jobs.keep(mut j: Jobs, tag: u64) {
     if at is .Some(i) { j.all[i].limit_ns = 1 << 62; j.all[i].rests = true }
 }
 
+fn Jobs.rest(mut j: Jobs, tag: u64, rests: bool) {
+    let at = j.all.find_index { x => x.tag == tag }
+    if at is .Some(i) { j.all[i].rests = rests }
+}
+
 @derive(Copy, Eq)
 enum Pipe { Open, Ended, Broken }
 

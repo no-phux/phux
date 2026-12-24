@@ -1,0 +1,131 @@
+/// Serving this machine's ssh-agent to the panes of another one (`docs/ssh.md#ssh-agent`). phux
+/// itself talks to the agent, beside the event loop; here are the frames and the question. A key
+/// signs only after Left and then Enter, or a click, and not while someone is typing.
+namespace bphux.state
+
+pub struct SignAsk {
+    pub id: u64,
+    /// Who asks and the key, as sentences.
+    pub text: str,
+    /// Whether Enter signs. It refuses until Left was pressed.
+    pub yes: bool = false,
+    /// Since when no key was pressed that is not an answer.
+    pub quiet_ns: u64,
+    pub until_ns: u64,
+}
+
+/// What phux beside the loop is to be told.
+pub enum AgentLine { Request { id: u64, message: Vec<u8> }, Answer { id: u64, yes: bool } }
+
+pub struct Signing {
+    /// For the event loop to take.
+    pub lines: Vec<AgentLine> = [],
+    /// This connection has made its offer, or cannot.
+    pub settled: bool = false,
+    /// The requests without a reply, and the panes they came from as far as the server knows.
+    open: Vec<(u64, Option<PaneId>)> = [],
+    /// A question that waits for something else on screen to go.
+    held: Option<SignAsk> = .None,
+    shown: Option<u64> = .None,
+}
+
+const ARMING_NS: u64 = 500000000
+/// A little before the server stops waiting.
+const SIGN_NS: u64 = 59000000000
+
+/// Why the server's panes cannot use this machine's agent, or empty.
+pub fn Core.no_agent(c: Core) -> str {
+    if c.two is .Some(_) { return "a phux 2.0 server does not forward ssh-agents yet" }
+    if c.can.agent { "" } else { "${c.client.away} does not forward ssh-agents: set `[forward] agent = true` there" }
+}
+
+pub fn Core.offer_agent(mut c: Core) {
+    let n = c.ask(.Plain { what: "${c.client.away} refused your ssh-agent" })
+    bphux.offer_agent(mut c.out, n)
+}
+
+/// Whether phux beside the loop still has something to do.
+pub fn Core.agent_busy(c: Core) -> bool { !c.signing.open.is_empty() }
+
+fn Core.agent_asked(mut c: Core, move pane: Option<PaneId>, id: u64, message: [u8]) {
+    c.signing.open.push((id, pane))
+    c.signing.lines.push(.Request { id, message: message.to_vec() })
+}
+
+/// phux wants a yes before the key signs for request `id`.
+pub fn Core.asks_signature(mut c: Core, id: u64, key: str) {
+    // One of a connection that is gone.
+    let .Some(i) = c.signing.open.find_index({ x => x.0 == id }) else { c.signing.lines.push(.Answer { id, yes: false }); return }
+    let on = plain_name(c.client.away)
+    let who = match c.signing.open[i].1 {
+        .None => "a process on ${on} (pane unknown)",
+        .Some(p) => {
+            let title = match c.client.pane(p) { .Some(x) => plain_name(if x.title.is_empty() { x.program_title } else { x.title }), .None => "" }
+            let from = if p.host.is_empty() { "@${p.id}" } else { "${plain_name(p.host)}/@${p.id}" }
+            if title.is_empty() { "pane ${from} on ${on}" } else { "pane ${from} (${title}) on ${on}" }
+        },
+    }
+    let text = "${who} wants to sign with your key\n${plain_name(key)}\n\u{2190} then Enter signs; Enter or Esc refuses"
+    c.signing.held = .Some(SignAsk { id, text, quiet_ns: c.now_ns, until_ns: c.now_ns + SIGN_NS })
+}
+
+/// phux's answer to request `id`, which ends its question too.
+pub fn Core.agent_replied(mut c: Core, id: u64, message: [u8]) {
+    if !c.signing.open.any({ x => x.0 == id }) { return }
+    c.signing.open.retain { x => x.0 != id }
+    if c.signing.held is .Some(h) { if h.id == id { c.signing.held = .None } }
+    if c.signing.shown == .Some(id) {
+        c.signing.shown = .None
+        if c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }
+    }
+    let n = c.ask(.Plain { what: "Could not answer for the ssh-agent" })
+    bphux.agent_reply(mut c.out, n, id, message)
+}
+
+/// phux beside the loop is gone: nothing more is answered.
+pub fn Core.agent_gone(mut c: Core) {
+    c.signing.open.clear()
+    c.signing.held = .None
+    if c.signing.shown is .Some(_) && c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }
+    c.signing.shown = .None
+}
+
+fn Core.answer_sign(mut c: Core, id: u64, yes: bool) {
+    c.client.overlay = .None
+    c.signing.shown = .None
+    c.signing.lines.push(.Answer { id, yes })
+}
+
+fn Core.act_on_sign(mut c: Core, a: Action) {
+    let s = match c.client.overlay { .Some(.Sign { ask }) => ask.clone(), _ => { return } }
+    let armed = c.now_ns >= s.quiet_ns + ARMING_NS
+    match a {
+        .SignRefuse => { c.answer_sign(s.id, false); return },
+        .SignPress { yes } => { if armed || !yes { c.answer_sign(s.id, yes); return } },
+        .SignEnter if armed => { c.answer_sign(s.id, s.yes); return },
+        .SignLeft if armed => { s.yes = true },
+        // Typing: back to the safe answer, and quiet again before any other.
+        _ => { s.yes = false; s.quiet_ns = c.now_ns },
+    }
+    c.client.overlay = .Some(.Sign { ask: s })
+}
+
+/// Puts the question up once nothing else is, and takes one that went away for a no.
+fn Core.settle_signing(mut c: Core) {
+    if c.signing.shown is .Some(id) {
+        if c.client.overlay is .Some(.Sign { ask }) { if ask.id == id && c.now_ns < ask.until_ns { return } }
+        if c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }
+        c.signing.shown = .None
+        c.signing.lines.push(.Answer { id, yes: false })
+    }
+    let .Some(held) = c.signing.held else { return }
+    let h = held.clone()
+    if c.now_ns >= h.until_ns { c.signing.held = .None; return }
+    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => true, _ => false }
+    if !free { return }
+    // What was typed while it could not be seen is no answer to it.
+    c.signing.shown = .Some(h.id)
+    h.quiet_ns = c.now_ns
+    c.client.overlay = .Some(.Sign { ask: h })
+    c.signing.held = .None
+}

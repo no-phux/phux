@@ -407,6 +407,12 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// The same on "Use your ssh key?".
+    SignLeft,
+    SignEnter,
+    SignRefuse,
+    SignPress { yes: bool },
+    SignTouch,
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.

@@ -66,6 +66,7 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    pub signing: Signing = Signing {},
     early: Vec<Early> = [],
     /// Events were lost and not yet read back, which is not done before `missed_ns`.
     missed: bool = false,
@@ -390,6 +391,7 @@ pub fn Core.settle(mut c: Core) {
     if c.two is .Some(_) { c.settle_two(); return }
     c.settle_reading()
     c.settle_link()
+    c.settle_signing()
     c.settle_looking()
     c.settle_far()
     c.settle_machines()
@@ -442,6 +444,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
+    if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     // One already asked for wakes this when it comes.
     if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }

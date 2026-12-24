@@ -212,6 +212,13 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
         if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
         return
     }
+    if tag == 0x21 {
+        let pane: Option<PaneId> = match bphux.pane_field(body, 1) { .Some(p) => .Some(p), .None => .None }
+        let from: u64 = 0
+        let request = bphux.read_uint(v, mut from, 8)?
+        c.agent_asked(move pane, request, bphux.read_block(v, mut from)?)
+        return
+    }
     if tag == 0x22 {
         let .Some(id) = bphux.pane_field(body, 1) else { return }
         let from: u64 = 0
