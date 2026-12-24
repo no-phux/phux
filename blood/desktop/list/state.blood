@@ -292,3 +292,6 @@ fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {
 
 pub fn fault(s: State) -> str { s.fault.clone() }
 
+/// Waiting, Hide and New pane. The engine's own button is black, which a light theme must not use.
+pub fn chrome_fill(f: desk.base.Facts) -> ui.Color { f.look.raised }
+

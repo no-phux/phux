@@ -114,6 +114,20 @@ test "a file that cannot be read is said, with no pane in front" {
     assert said
 }
 
+test "a missing settings path is said, with no pane in front" {
+    let s = State {}
+    let f = facts()
+    f.focus = .None
+    f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
+    let out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "path", status: .Some(1), out: "", err: "no config" }, mut out)
+    assert fault_of(s).contains("settings file")
+    let said = false
+    for a in out.asks { if a is .Say { text, .. } { if text.contains("settings file") { said = true } } }
+    assert said
+    assert !out.asks.any({ a => a is .Watch { .. } || a is .Load { .. } || a is .Save { .. } })
+}
+
 test "a refused write is in the sheet and said, with no pane in front" {
     let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
     let f = facts()

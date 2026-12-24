@@ -231,6 +231,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 let path = text.trim()
                 if status != .Some(0) || path.is_empty() {
                     s.fault = "Could not find the settings file. ${err} Run `phux config path` and try again."
+                    tell(f, s.fault.clone(), mut out)
                     return
                 }
                 s.path = path.clone()
