@@ -1,8 +1,24 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { engineName, newestGreen, parseBloodPin, readBloodPin } from "./blood.ts";
+import {
+  bloodVersion,
+  engineName,
+  newestGreen,
+  parseBloodPin,
+  place,
+  readBloodPin,
+} from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
 const pin = (over: object = {}): string =>
@@ -31,6 +47,97 @@ test("a pin needs a full commit and full digests", () => {
 test("the newest passing run names the commit", () => {
   expect(newestGreen([{ headSha: COMMIT }, { headSha: "c".repeat(40) }])).toBe(COMMIT);
   expect(() => newestGreen([])).toThrow("no passing");
+});
+
+const VERSION = `pub const BLOOD_VERSION_MAJOR: u16 = 0u16
+pub const BLOOD_VERSION_MINOR: u16 = 0u16
+pub const BLOOD_VERSION_PATCH: u16 = 21u16
+pub const BLOOD_VERSION_BUILD: u16 = 0u16
+`;
+
+test("a compiler's version is read from its source", () => {
+  expect(bloodVersion(VERSION)).toBe("0.0.21");
+  expect(() => bloodVersion("pub const BLOOD_VERSION_MAJOR: u16 = 0u16")).toThrow("no MINOR");
+});
+
+/** Runs `roll-blood` on a copy of the pin, with a `gh` that knows one green commit and TAGS. */
+function roll(tags: string): { code: number; out: string; err: string; files: string } {
+  const root = mkdtempSync(join(tmpdir(), "roll-blood-"));
+  try {
+    const files = [".config/blood-toolchain.json", "blood/ghostty/package.blood"];
+    for (const file of files) cpSync(join(ROOT, file), join(root, file));
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "version"), VERSION);
+    const gh = `#!/bin/sh
+case "$*" in
+  "run list "*) echo '[{"headSha":"${COMMIT}"}]' ;;
+  *version.blood?ref=${COMMIT}) cat "${root}/version" ;;
+  *tags/v0.0.21) ${tags} ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`;
+    writeFileSync(join(root, "bin/gh"), gh);
+    chmodSync(join(root, "bin/gh"), 0o755);
+    const module = JSON.stringify(join(import.meta.dir, "blood.ts"));
+    const script = `const { rollBlood } = await import(${module}); rollBlood(${JSON.stringify(root)});`;
+    const ran = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env["PATH"]}` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      code: ran.exitCode,
+      out: ran.stdout.toString(),
+      err: ran.stderr.toString(),
+      files: files.map((file) => readFileSync(join(root, file), "utf8")).join(""),
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("the pin moves to a commit whose release is published", () => {
+  const moved = roll(`echo '[{"ref":"refs/tags/v0.0.21"}]'`);
+  expect(moved).toMatchObject({ code: 0, out: `${COMMIT}\n` });
+  expect(new Set(moved.files.match(/\b[0-9a-f]{40}\b/g))).toEqual(new Set([COMMIT]));
+});
+
+test("the pin waits for a release that is not published, and says so", () => {
+  // Another tag may start with the same name.
+  for (const tags of ["echo '[]'", `echo '[{"ref":"refs/tags/v0.0.21-rc.1"}]'`]) {
+    const waited = roll(tags);
+    expect(waited).toMatchObject({ code: 0, out: "" });
+    expect(waited.err).toContain("0.0.21, which is not published yet");
+    expect(waited.files).not.toContain(COMMIT);
+  }
+});
+
+test("an answer GitHub did not give is a failure, not a missing release", () => {
+  const failed = roll("echo 'HTTP 502' >&2; exit 1");
+  expect(failed.code).not.toBe(0);
+  expect(failed.err).toContain("could not list Blood's tags: HTTP 502");
+  expect(failed.files).not.toContain(COMMIT);
+});
+
+test("of two jobs that build the same, the second takes what the first one put there", () => {
+  const base = mkdtempSync(join(tmpdir(), "place-"));
+  try {
+    const dest = join(base, "blood-aaaaaaaaaa");
+    const built = ["first", "second"].map((name) => {
+      const stage = join(base, name);
+      mkdirSync(stage);
+      writeFileSync(join(stage, "blood"), name);
+      return stage;
+    });
+    for (const stage of built) place(stage, dest, "blood");
+    expect(readFileSync(join(dest, "blood"), "utf8")).toBe("first");
+    // Something else in the way is not a compiler.
+    expect(() => {
+      place(join(base, "second"), dest, "std-store");
+    }).toThrow("ENOTEMPTY");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test("the engine and its lock come from the compiler's commit", () => {

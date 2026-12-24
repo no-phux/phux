@@ -2,8 +2,10 @@
 #
 # `pinned` builds the engine with the commit in .config/blood-toolchain.json and runs phux's
 # whole test pool on it.
-# `tip` does the same with Blood's newest green commit. When every lane passes, that commit and
-# the browser module it built are committed to BLOOD.
+# `tip` does the same with Blood's newest green commit, and builds and tests the terminal client with
+# it. When every lane passes, that commit, the packages locked for it and the browser module it built
+# are committed to BLOOD. A commit that calls itself a release Blood has not published cannot fetch the
+# client's packages. Then the lane says so and stops there, green, and nothing is moved.
 name: blood
 
 on:
@@ -60,8 +62,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(bun tools/main.ts roll-blood)" >> "$GITHUB_OUTPUT"
+          # Inside `echo` a failure would be lost, and would look like nothing to do.
+          commit=$(bun tools/main.ts roll-blood)
+          if [ -z "$commit" ]; then
+            echo "waiting=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # Empty in the pinned lanes, so they always go on.
       - uses: ./.github/actions/blood-engine
+        if: steps.roll.outputs.waiting != 'true'
         with:
           github-token: ${{ github.token }}
           lock: ${{ matrix.toolchain == 'tip' }}
@@ -71,28 +81,40 @@ jobs:
           name: engine-${{ matrix.cpu }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
+      # The job `terminal client` does this with the pinned compiler.
+      - name: Terminal client
+        if: matrix.toolchain == 'tip' && steps.roll.outputs.waiting != 'true'
+        working-directory: blood/client
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
+          "$BLOOD" test
       - uses: ./.github/actions/setup-rust-lane
+        if: steps.roll.outputs.waiting != 'true'
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: blood
       # One lane decides the module's bytes; the other two only show that it builds and works.
       - name: Browser engine
+        if: steps.roll.outputs.waiting != 'true'
         env:
           BLOOD_WASM_LINKER: wasm-ld-20
         run: |
           nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
           nix develop -c just web-vt-check
       - name: phux's tests
+        if: steps.roll.outputs.waiting != 'true'
         env:
           NEXTEST_PROFILE: ci
         run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.toolchain == 'tip'
+        if: matrix.toolchain == 'tip' && steps.roll.outputs.waiting != 'true'
         with:
           name: tested
           include-hidden-files: true
           path: |
             .config/blood-toolchain.json
+            blood/client/package.lock
             blood/ghostty/package.blood
             blood/ghostty/package.lock
             clients/phux-web/vendor/ghostty-vt.wasm
@@ -211,7 +233,7 @@ jobs:
   roll:
     name: commit what was tested
     needs: [engine, browser, rune, release]
-    if: github.ref_name == 'BLOOD'
+    if: github.ref_name == 'BLOOD' && needs.engine.outputs.tip != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -242,7 +264,7 @@ jobs:
           TIP: ${{ needs.engine.outputs.tip }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
-          tested=(.config/blood-toolchain.json blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
+          tested=(.config/blood-toolchain.json blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

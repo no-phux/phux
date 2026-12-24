@@ -1,6 +1,7 @@
 /// The attached client: one loop over the terminal, the server and the clock.
 namespace bphux.net
 
+/// Taken in at once, so that a key typed into a flood waits for no more than this.
 priv const READ: u64 = 65536
 const T_KEYS: u64 = 1
 const T_SERVER: u64 = 2
@@ -196,6 +197,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     loop {
+        if ui.asked.keep(core.now_ns) { ui.look.screen.shapes = true; ui.dirty = true }
         let held = !(ui.renew is .No)
         ui.handle(mut core)?
         ui.tend(mut core)
@@ -241,6 +243,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         }
         if core.wake() is .Some(t) { if core.now_ns >= t { ui.dirty = true } }
         if seconds() != ui.look.second { ui.dirty = true }
+        // Keys are read and sent first: what else is ready can take a while.
         for e in ready {
             if e.token.raw == T_KEYS {
                 typed.clear()
@@ -248,10 +251,14 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
                 ui.pace.typed(core.now_ns)
                 ui.read(typed, mut core)
-            } else if e.token.raw == T_SIGNAL {
+                send(server, mut core)
+            }
+        }
+        for e in ready {
+            if e.token.raw == T_SIGNAL {
                 if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
-            } else if server is .Some(fd) {
-                if rx.read_from_fd(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
+            } else if e.token.raw == T_SERVER { if server is .Some(fd) {
+                if rx.read_from_fd_upto(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
                 let before = heard(core.client)
                 let at: u64 = 0
                 while bphux.frame_len(rx, at)? is .Some(n) {
@@ -261,7 +268,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 rx.consume(at)
                 if heard(core.client) != before { ui.pace.answered(core.now_ns) }
                 if std.mem.take(mut core.touched) { ui.dirty = true }
-            }
+            } }
         }
     }
 }

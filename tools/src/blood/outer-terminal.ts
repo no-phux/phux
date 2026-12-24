@@ -255,6 +255,7 @@ export class Outer {
       if (mark === "=") kitty.splice(-1, 1, each[0] ?? 0);
       if (mark === "?") this.#answer(`\x1b[?${kitty.at(-1) ?? 0}u`);
     } else if (last === "c" && mark === "") this.#answer("\x1b[?62;22c");
+    else if (last === "n" && numbers === "5") this.#answer("\x1b[0n");
     else if (last === "n" && numbers === "6") this.#answer("\x1b[1;1R");
     else if (last === "q" && between === " ") this.cursorShape = numbers;
     else if (last === "t" && each[0] === 22) this.titles.push(this.title);

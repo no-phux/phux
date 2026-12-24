@@ -22,6 +22,8 @@ const PIN = ".config/blood-toolchain.json";
 const ENGINE = "blood/ghostty";
 /** Takes Blood's terminal engine from the same commit as the compiler. */
 const PACKAGE = `${ENGINE}/package.blood`;
+/** In a built engine: it is all there when this is. */
+const ENGINE_LIBRARY = "lib/libghostty-vt.a";
 const HOSTS: Record<string, string> = {
   "Darwin/arm64": "macos-arm64",
   "Linux/x86_64": "linux-x86_64",
@@ -112,6 +114,18 @@ export function installBlood(directory: string): number {
   return 0;
 }
 
+/**
+ * Moves what was built to DEST in one step, so that nobody finds half of it. Another job may have built
+ * the same meanwhile; then that one, which holds PROOF, is as good and stays.
+ */
+export function place(built: string, dest: string, proof: string): void {
+  try {
+    renameSync(built, dest);
+  } catch (error) {
+    if (!existsSync(join(dest, proof))) throw error;
+  }
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
 function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
@@ -147,7 +161,7 @@ function compiler(directory: string, pin = readBloodPin()): string {
       env,
     );
     step([join(built, "blood"), "build", "--std-store", join(built, "std-store")], workspace, env);
-    renameSync(built, dest);
+    place(built, dest, "blood");
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -177,7 +191,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
   const base = resolve(directory);
   const blood = join(compiler(base), "blood");
   const dest = join(base, engineName(root, target));
-  if (!existsSync(join(dest, "lib/libghostty-vt.a"))) {
+  if (!existsSync(join(dest, ENGINE_LIBRARY))) {
     const stage = mkdtempSync(join(base, ".engine-build."));
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
@@ -194,7 +208,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
         ...env,
         GHOSTTY_INCLUDE: headers,
       });
-      renameSync(join(stage, "engine"), dest);
+      place(join(stage, "engine"), dest, ENGINE_LIBRARY);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
@@ -234,15 +248,50 @@ export function newestGreen(runs: unknown): string {
   throw new Failure("found no passing Blood CI run");
 }
 
+/** The release a compiler built from this `compiler/ir/version.blood` calls itself. */
+export function bloodVersion(source: string): string {
+  const parts = ["MAJOR", "MINOR", "PATCH"].map((part) => {
+    const line = new RegExp(`^pub const BLOOD_VERSION_${part}: u16 = (\\d+)u16\\s*$`, "m");
+    const value = line.exec(source)?.[1];
+    if (value === undefined) throw new Failure(`Blood's version file has no ${part}`);
+    return value;
+  });
+  return parts.join(".");
+}
+
+function gh(what: string, args: readonly string[]): string {
+  const ran = sh(["gh", ...args]);
+  if (ran.code !== 0) throw new Failure(`could not ${what}: ${ran.stderr.trim()}`);
+  return ran.stdout;
+}
+
+/** GitHub answers with every tag that starts with the name, and with none rather than an error. */
+function isPublished(version: string): boolean {
+  const path = `repos/${REPO}/git/matching-refs/tags/v${version}`;
+  const refs: unknown = JSON.parse(gh("list Blood's tags", ["api", path]));
+  if (!Array.isArray(refs)) throw new Failure("could not list Blood's tags: not a list");
+  return refs.some((ref) => str(table(ref)["ref"]) === `refs/tags/v${version}`);
+}
+
 /**
  * Move the compiler and engine pins to Blood's newest green commit; prints the commit. Locking the
- * package (`blood pkg lock`), building and testing are the caller's job.
+ * packages of the engine and the terminal client, building and testing are the caller's job.
+ *
+ * The client's packages come from the release the compiler calls itself. Right after a release that
+ * is the next one, which has no tag yet. Then nothing is moved and nothing is printed.
  */
 export function rollBlood(root = ROOT): number {
-  const query = ["gh", "run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
-  const ran = sh([...query, "--status", "success", "--limit", "1", "--json", "headSha"], {});
-  if (ran.code !== 0) throw new Failure(`could not list Blood's CI runs: ${ran.stderr.trim()}`);
-  const commit = newestGreen(JSON.parse(ran.stdout));
+  const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
+  const newest = ["--status", "success", "--limit", "1", "--json", "headSha"];
+  const commit = newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+  const file = `repos/${REPO}/contents/compiler/ir/version.blood?ref=${commit}`;
+  const raw = ["api", "-H", "Accept: application/vnd.github.raw", file];
+  const version = bloodVersion(gh("read Blood's version", raw));
+  if (!isPublished(version)) {
+    const short = commit.slice(0, 10);
+    status("info", `Blood ${short} is ${version}, which is not published yet; the pin stays`);
+    return 0;
+  }
   const path = join(root, PIN);
   const text = readFileSync(path, "utf8");
   const pin = parseBloodPin(text);

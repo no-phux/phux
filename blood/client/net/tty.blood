@@ -12,17 +12,19 @@ const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J"
 /// the others are known once the colours are.
 const ASK: str = "\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
 
-/// Undoes `ENTER`, whatever reports are on, and the colour and shape a program gave the cursor. The
-/// reports go first: some belong to the alternate screen. `shape` is the one before, or 0 for the
-/// terminal's own.
-fn leaving(shape: u8) -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[${shape} q\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+/// Undoes `ENTER`, whatever reports are on, and the colour a program gave the cursor. The reports go
+/// first: some belong to the alternate screen. The cursor's shape is not here but in `shaped`.
+fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+
+/// The cursor as it was before; 0 is the terminal's own, for one that does not say.
+fn shaped(shape: u8) -> str { "\x1b[${shape} q" }
 
 pub struct Terminal { mode: std.sys.TtyMode }
 
 /// `modes` turns on the reports the input reads. The way back is registered first, so a trap or a
 /// signal in between leaves a usable terminal.
 pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Terminal needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty } fails { std.sys.IoError, std.os.Errno } {
-    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving(0)), input.borrow().raw_fd(), 0)?
+    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving()), input.borrow().raw_fd(), 0)?
     let mode = std.sys.Tty.raw_mode(input)?
     std.os.write_all(output, std.bytes.of_str("${ENTER}${modes}${ASK}"))?
     Terminal { mode }
@@ -30,10 +32,10 @@ pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Termin
 
 /// Waits a moment for the answers that `asked` is still owed: a shell would take them as typed.
 pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut asked: Asked) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
-    let shape = asked.shape
-    std.os.write_all(output, std.bytes.of_str(leaving(shape))) ?? {}
+    std.os.write_all(output, std.bytes.of_str(leaving())) ?? {}
     asked.hear_out(input) ?? {}
-    if asked.shape != shape { std.os.write_all(output, std.bytes.of_str("\x1b[${asked.shape} q")) ?? {} }
+    // Until then no shape was drawn that has to be undone.
+    if asked.kept { std.os.write_all(output, std.bytes.of_str(shaped(asked.shape))) ?? {} }
     let _ = std.os.ExitCleanup.clear()
     std.sys.Tty.restore(input, t.mode) ?? {}
 }
@@ -42,8 +44,9 @@ pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut aske
 const ANSWER_NS: u64 = 1000000000
 
 /// The answers about colours that the terminal still owes, and the cursor's shape before this came.
+/// `kept`: that shape is known as well as it will be, and a crash gives it back.
 @derive(Copy)
-pub struct Asked { owed: u64 = 0, until_ns: u64 = 0, shape: u8 = 0 }
+pub struct Asked { owed: u64 = 0, until_ns: u64 = 0, shape: u8 = 0, kept: bool = false }
 
 pub fn Asked.ask(mut a: Asked, now: u64) {
     a.owed = ANSWERS
@@ -51,6 +54,22 @@ pub fn Asked.ask(mut a: Asked, now: u64) {
 }
 
 pub fn Asked.answered(mut a: Asked) { if a.owed > 0 { a.owed -= 1 } }
+
+/// The shape to go back to, once: when it is known, or no answer will come.
+fn Asked.to_keep(mut a: Asked, now: u64) -> Option<u8> {
+    if a.kept || (a.owed > 0 && now < a.until_ns) { return .None }
+    a.kept = true
+    .Some(a.shape)
+}
+
+/// Has a crash give the cursor its shape back too. What is registered can only be added to, in front,
+/// so it had no shape until now: one there would come last and win. Answers whether it did so just
+/// now. Before, no shape may be drawn: a crash would leave it.
+pub fn Asked.keep(mut a: Asked, now: u64) -> bool needs { std.os.ExitCleanup } {
+    let .Some(shape) = a.to_keep(now) else { return false }
+    let _ = std.os.ExitCleanup.step(b"", std.bytes.of_str(shaped(shape)))
+    true
+}
 
 fn Asked.hear_out(mut a: Asked, input: std.os.Fd) needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno } {
     if a.owed == 0 { return }

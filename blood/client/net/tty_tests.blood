@@ -1,11 +1,29 @@
 namespace bphux.net
 
-test "leaving turns off all that entering turned on, and gives the cursor its own look back" {
-    let out = leaving(4)
+test "leaving turns off all that entering turned on, and leaves the cursor's shape to what goes before" {
+    let out = leaving()
     for mode in bphux.input.Input.new("").modes_on().split("\x1b[?") {
         if mode.ends_with("h") { assert out.contains("\x1b[?${mode[0..mode.len() - 1]}l") }
     }
-    for back in ["\x1b[<u", "\x1b]112\x07", "\x1b[4 q", "\x1b[?25h", "\x1b[?1049l", "\x1b[23;2t"] { assert out.contains(back) }
+    for back in ["\x1b[<u", "\x1b]112\x07", "\x1b[?25h", "\x1b[?1049l", "\x1b[23;2t"] { assert out.contains(back) }
+    assert !out.contains(" q") && shaped(4) == "\x1b[4 q"
+}
+
+test "a crash gives back the shape the terminal told, or its own when it told none, and that once" {
+    let a = Asked {}
+    a.ask(5)
+    a.shape = 4
+    assert a.to_keep(6) is .None
+    a.answered()
+    assert a.to_keep(6) is .None
+    a.answered()
+    assert a.to_keep(6) == .Some(4u8) && a.to_keep(7) is .None
+    // Asking for the colours again changes nothing.
+    a.ask(8)
+    assert a.to_keep(8 + ANSWER_NS) is .None
+    let silent = Asked {}
+    silent.ask(5)
+    assert silent.to_keep(4 + ANSWER_NS) is .None && silent.to_keep(5 + ANSWER_NS) == .Some(0u8)
 }
 
 test "two answers are owed for a question about colours, and for a second at most" {
