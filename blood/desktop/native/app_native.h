@@ -1,0 +1,43 @@
+/* What the system tells a running desktop app, its menu bar on macOS, notifications and file dialogs, for
+ * `app.blood`. All but phux_native_app_event_* belong to the thread that owns the windows. */
+#ifndef PHUX_NATIVE_APP_H
+#define PHUX_NATIVE_APP_H
+
+#include <stdint.h>
+
+/* Results; `status_to_error` reads them. */
+#define NATIVE_OK              0
+#define NATIVE_ERR_UNSUPPORTED (-2)
+#define NATIVE_ERR_INVALID_ARG (-3)
+#define NATIVE_ERR_FAILED      (-4)
+#define NATIVE_ERR_NO_APP      (-5)
+
+#define NATIVE_MAX_INPUT_BYTES ((uint64_t)1048576u)
+
+/* Events kept while the app does not take them; the oldest go first. */
+#define NATIVE_APP_EVENT_CAP 256
+
+int32_t phux_native_app_start(void);
+
+/* Linux: becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
+int32_t phux_native_app_wake_fd(void);
+
+/* macOS. `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
+int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len);
+
+/* `encoded` is what `encode_notice` writes: id, title, body, sound, reply label, then id and title of each
+ * button. Every text ends in NUL. */
+int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len);
+int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len);
+
+/* `encoded` is what `encode_choice` writes: request, flags ('s' save, 'd' folders, 'm' several), title, button,
+ * folder, name, then the extensions. Every text ends in NUL. The answer is an event. */
+int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
+
+/* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
+ * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why).
+ * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
+uint64_t phux_native_app_event_len(void);
+uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap);
+
+#endif

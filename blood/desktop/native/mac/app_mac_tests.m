@@ -1,5 +1,5 @@
 /* Native tests of app_mac.m: the menus it builds, their commands, opened URLs and Services. No window. */
-#include "app_mac.h"
+#include "app_native.h"
 
 #import <AppKit/AppKit.h>
 #import <stdio.h>
@@ -66,7 +66,7 @@ static void check_menus(void) {
     CHECK(zoom.keyEquivalentModifierMask == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
     /* A malformed bar changes nothing. */
     CHECK(set_menus("1\x1fseparator\n") == NATIVE_ERR_INVALID_ARG);
-    CHECK(set_menus("0\x1fmenu\x1fA\n1\x1fnonsense\n") == NATIVE_ERR_INVALID_ARG);
+    CHECK(set_menus("0\x1fmenu\x1f" "A\n1\x1fnonsense\n") == NATIVE_ERR_INVALID_ARG);
     CHECK([titles(bar) isEqualToString:@"App,View,Shell,Window"]);
     CHECK(set_menus("") == NATIVE_OK);
     CHECK([titles(bar) isEqualToString:@"App,View,Window"] && [titles(own) isEqualToString:@"Quit"] && [titles(view) isEqualToString:@"Full"]);

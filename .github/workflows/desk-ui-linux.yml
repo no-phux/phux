@@ -97,7 +97,7 @@ jobs:
           shopt -s nullglob extglob
           case "$SUITE" in
             shell) files=(pkg/ui/@(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood pkg/ui/window/*_tests.blood) ;;
-            terminal) files=(pkg/ui/terminal/*_tests.blood) ;;
+            terminal) files=(pkg/ui/terminal/*_tests.blood pkg/vt/*snapshot*_tests.blood) ;;
             rest) files=(pkg/ui/!(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood) ;;
           esac
           "$blood" test "${files[@]}" >"$RUNNER_TEMP/log" 2>&1 || true
@@ -160,3 +160,7 @@ jobs:
           bun tools/main.ts desk check
           bun tools/main.ts desk check native
           bun tools/main.ts desk test native/app_tests.blood
+          cd blood/desktop/native/linux
+          # shellcheck disable=SC2046
+          clang-20 -std=c23 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. $(pkg-config --cflags dbus-1) ./*.c -ldbus-1 -o "$RUNNER_TEMP/app_linux_tests"
+          dbus-run-session -- "$RUNNER_TEMP/app_linux_tests"

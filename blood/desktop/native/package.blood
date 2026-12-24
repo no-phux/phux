@@ -10,9 +10,19 @@ Package {
         symbols: ["phux_native_*"]
         common: Link { include_dirs: ["."] }
         macos: Link {
-            c_sources: ["mac/app_mac.m"]
+            c_sources: ["mac/app_mac.m", "mac/ask_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "Foundation"]
+            frameworks: ["AppKit", "Foundation", "UniformTypeIdentifiers", "UserNotifications"]
+        }
+        linux: Link {
+            c_sources: ["linux/app_linux.c", "linux/notice_linux.c", "linux/choose_linux.c"]
+            // D-Bus keeps its headers out of the default path: Debian (two kinds of machine) and Arch.
+            // Blood allows no flag for /usr/lib64, so a build on Fedora has no notices and dialogs.
+            c_flags: [
+                "-std=c23", "-Wall", "-Wextra", "-I/usr/include/dbus-1.0", "-I/usr/lib/x86_64-linux-gnu/dbus-1.0/include",
+                "-I/usr/lib/aarch64-linux-gnu/dbus-1.0/include", "-I/usr/lib/dbus-1.0/include",
+            ]
+            libs: ["optional=dbus-1"]
         }
     }
 }

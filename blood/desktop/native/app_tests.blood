@@ -65,12 +65,45 @@ test "AppHost.Memory keeps the menus and gives events in their order" {
     }
 }
 
-test "AppHost.Live is Unsupported off macOS and checks the menus first" {
+test "AppHost.Live has no menus off macOS and checks them first" {
     if std.os.macos() { return }
     provide { AppSys, AppHost.Live } {
-        assert (try AppHost.start()) is .Err(.Unsupported)
-        assert (try AppHost.poll_app_event()) is .Err(.Unsupported)
         assert (try AppHost.set_menus([])) is .Err(.Unsupported)
         assert (try AppHost.set_menus([Menu { title: "a\n", items: [] }])) is .Err(.InvalidInput { .. })
+    }
+}
+
+priv fn app_seen(raw: std.bytes.Bytes) -> str { std.text.replace(raw.to_str() ?? "", "\0", "|") }
+
+test "notices and choices are written as texts, and refused when a text is missing or taken" {
+    let ask = Notice { id: "ask", title: "Approve?", body: "rm -r\nx", sound: "default", reply: "Send", buttons: [NoticeButton { id: "yes", title: "Approve" }] }
+    assert app_seen(encode_notice(ask)?) == "ask|Approve?|rm -r\nx|default|Send|yes|Approve|"
+    for bad in ["", "reply", "default", "a\0b"] {
+        let n = Notice { id: "ask", title: "t", body: "", buttons: [NoticeButton { id: bad.clone(), title: "x" }] }
+        assert (try encode_notice(n)) is .Err(.InvalidInput { .. })
+    }
+    let pic = Choice { request: "pic", kind: .Files, title: "Pick", folder: "/tmp", extensions: ["png", "jpg"] }
+    assert app_seen(encode_choice(pic)?) == "pic|m|Pick||/tmp||png|jpg|"
+    assert app_seen(encode_choice(Choice { request: "out", kind: .Save, name: "a.txt" })?) == "out|s||||a.txt|"
+    assert (try encode_choice(Choice { request: "x", folder: "tmp" })) is .Err(.InvalidInput { .. })
+}
+
+test "answers to notices and choices are read back" {
+    assert decode_app_event(app_texts("n", ["ask", "yes", ""]).view_of())? == AppEvent.Notice { id: "ask", button: "yes", text: "" }
+    assert decode_app_event(app_texts("c", ["pic"]).view_of())? == AppEvent.Chosen { request: "pic", items: [] }
+    assert decode_app_event(app_texts("c", ["pic", "/a", "/b"]).view_of())? == AppEvent.Chosen { request: "pic", items: ["/a", "/b"] }
+    assert decode_app_event(app_texts("f", ["ask", "no"]).view_of())? == AppEvent.Failed { id: "ask", message: "no" }
+    for kind in ["n", "f"] { assert (try decode_app_event(app_texts(kind, ["ask"]).view_of())) is .Err(.Failed { .. }) }
+}
+
+test "AppHost.Memory keeps notices by id, and the dialogs" {
+    provide { AppHost.Memory } {
+        AppHost.show_notice(Notice { id: "a", title: "1", body: "" })?
+        AppHost.show_notice(Notice { id: "b", title: "2", body: "" })?
+        AppHost.show_notice(Notice { id: "a", title: "3", body: "" })?
+        AppHost.withdraw_notice("b")?
+        assert MemoryAppCtrl.notices() == [Notice { id: "a", title: "3", body: "" }]
+        AppHost.choose(Choice { request: "r" })?
+        assert MemoryAppCtrl.choices().len() == 1u64
     }
 }

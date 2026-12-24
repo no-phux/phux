@@ -4,8 +4,9 @@
 phux's own; none has been offered to Blood.
 
 What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
-it: the menu bar of the Mac, opened links, files and folders, and Services (`AppHost`). A patch is for what
-only `ui` can do, and keeps its code in new files where it can.
+it (`AppHost`): the menu bar of the Mac, opened links, files and folders, and Services; notifications and file
+dialogs on the Mac and Linux. A patch is for what only `ui` can do, and keeps its code in new files where it
+can.
 
 ## With each new pin
 
@@ -25,8 +26,11 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | Wayland input methods | `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 |
 | terminal's text | macOS screen readers: every row, the focus on the terminal, no groups without a name |
 | X11 input methods | The same two events through XIM, for the input method in `XMODIFIERS`; needs `libxcb-imdkit` |
+| terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
+| accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
-The generated Wayland bindings in 0008 are under the MIT license of `wayland-protocols`.
+The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
+Red Hat, Purism): not MIT, and a package must contain it.
 
 ## To change one
 
@@ -43,5 +47,5 @@ workflow `desk-ui-proof` runs that.
 
 - Drops: on Windows, and X11 sources that send in pieces (INCR).
 - Releases of keys on Linux, which the kitty keyboard protocol can report.
-- Scrolling by less than a line in `ui.terminal`.
-- Linux: accessibility is off, and notifications, file dialogs and credentials are stubs.
+- Linux: accessibility is off, because nothing gives the compiler the path of D-Bus's headers. `ui.desktop` is
+  a stub there: use `AppHost` for notices and dialogs. Nothing stores credentials.

@@ -45,9 +45,25 @@ jobs:
       - name: Test blood/desktop/native
         run: |
           cd blood/desktop/native/mac
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
           "$RUNNER_TEMP/app_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UniformTypeIdentifiers -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
+          "$RUNNER_TEMP/ask_mac_tests"
+      - name: Blood's smoke test, without and with the patches
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git -C "$RUNNER_TEMP/blood" worktree add -q --detach "$RUNNER_TEMP/plain"
+          for tree in plain blood; do
+            cd "$RUNNER_TEMP/$tree"
+            xcrun clang -std=c23 -fobjc-arc -DUI_METAL_TEST pkg/ui/mac/{smoke,shell,metal,a11y}_mac.m \
+              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/smoke-$tree"
+            echo "== $tree"
+            "$RUNNER_TEMP/smoke-$tree" --headless-render "$RUNNER_TEMP/smoke-$tree.png" --frames 180 2>&1 | tail -30 || true
+          done
       - name: Build the probe
+        if: ${{ !cancelled() }}
         run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
       - name: Use it
         run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
