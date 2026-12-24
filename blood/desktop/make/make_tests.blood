@@ -45,6 +45,13 @@ test "one that runs something is asked about, and Return by itself keeps it" {
     assert say(mut s, f, .Answer { ends: .None }).asks[1] is .Shut { undo: false, .. }
 }
 
+test "rename-pane has the key the list's rename used" {
+    let mac = ""
+    let linux = ""
+    for c in commands() { if c.name == "rename-pane" { mac = c.mac.clone(); linux = c.linux.clone() } }
+    assert mac == "cmd-shift-r" && linux == "ctrl-shift-r"
+}
+
 test "a double-click tells rename-pane where the row is" {
     let s = State {}
     let f = one_pane("")
