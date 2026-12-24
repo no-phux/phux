@@ -1,16 +1,16 @@
 /// Opening a tab in a folder and typing a path found on the pane's machine.
 namespace bphux.input
 
-const PLACES: str = "[keybindings.global]\n\"F1\" = \"go-to-directory\"\n\"F2\" = \"find-path\"\n\"F3\" = { action = \"new-tab\", cwd = \"/tmp\" }\n"
+priv const PLACES: str = "[keybindings.global]\n\"F1\" = \"go-to-directory\"\n\"F2\" = \"find-path\"\n\"F3\" = { action = \"new-tab\", cwd = \"/tmp\" }\n"
 
-fn Rig.at_home(config: str) -> Rig {
+priv fn Rig.at_home(config: str) -> Rig {
     let r = Rig.new(config)
     r.core.client.panes[0].cwd = "/src"
     r
 }
 
 /// What was asked of the server.
-fn Rig.asked(r: Rig) -> str {
+pub fn Rig.asked(r: Rig) -> str {
     let out: Vec<str> = []
     for a in r.did {
         match a {
@@ -25,7 +25,7 @@ fn Rig.asked(r: Rig) -> str {
 }
 
 /// The picker's rows, `*` before the chosen one.
-fn Rig.paths(r: Rig) -> str {
+pub fn Rig.paths(r: Rig) -> str {
     let .Some(o) = r.core.client.overlay else { return "closed" }
     let .Paths { query, chosen, found, .. } = o else { return "another overlay" }
     let rows = path_rows(query, found)
@@ -34,14 +34,14 @@ fn Rig.paths(r: Rig) -> str {
 }
 
 /// The server's answer to the search that is up.
-fn Rig.answer(mut r: Rig, move f: bphux.state.PathsFound) {
+pub fn Rig.answer(mut r: Rig, move f: bphux.state.PathsFound) {
     if r.core.client.overlay is .Some(o) && o is .Paths { pane, root, query, cursor, chosen, .. } {
         let next = bphux.state.Overlay.Paths { pane: pane.clone(), root: root.clone(), query: query.clone(), cursor, chosen, found: .Some(f) }
         r.core.client.overlay = .Some(next)
     }
 }
 
-fn src() -> bphux.state.PathsFound {
+priv fn src() -> bphux.state.PathsFound {
     bphux.state.PathsFound { root: "/src", parent: .Some("/"), rows: [("/src/api", 1u8), ("/src/it's", 0), ("/src/bad\nname", 0)] }
 }
 

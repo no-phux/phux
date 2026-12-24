@@ -1,36 +1,36 @@
 /// A core that speaks 2.0: a session of two terminals side by side.
 namespace bphux.state
 
-const S: bphux.two.Key = bphux.two.Key { hi: 1, lo: 1 }
-const T: bphux.two.Key = bphux.two.Key { hi: 1, lo: 2 }
-const A: bphux.two.Key = bphux.two.Key { hi: 1, lo: 3 }
-const B: bphux.two.Key = bphux.two.Key { hi: 1, lo: 4 }
+priv const S: bphux.two.Key = bphux.two.Key { hi: 1, lo: 1 }
+priv const T: bphux.two.Key = bphux.two.Key { hi: 1, lo: 2 }
+priv const A: bphux.two.Key = bphux.two.Key { hi: 1, lo: 3 }
+priv const B: bphux.two.Key = bphux.two.Key { hi: 1, lo: 4 }
 
-fn leaf_json(k: bphux.two.Key) -> str { "{\"leaf\":{\"blocks\":[\"${k.text()}\"],\"front\":0}}" }
+priv fn leaf_json(k: bphux.two.Key) -> str { "{\"leaf\":{\"blocks\":[\"${k.text()}\"],\"front\":0}}" }
 
-fn block_json(k: bphux.two.Key, alias: u64) -> str {
+priv fn block_json(k: bphux.two.Key, alias: u64) -> str {
     "{\"block\":{\"key\":\"${k.text()}\",\"alias\":${alias},\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"n${alias}\",\"run\":{\"id\":1,\"state\":\"running\"}}}"
 }
 
-fn session_json() -> str { session_of(4, leaf_json(B), "") }
+priv fn session_json() -> str { session_of(4, leaf_json(B), "") }
 
 /// `second` is the right side of the tab, and `more` further blocks.
-fn session_of(view: u64, second: str, more: str) -> str {
+priv fn session_of(view: u64, second: str, more: str) -> str {
     let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${second}}}"
     let tab = "{\"key\":\"${T.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}"
     "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":${view},\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[\"${T.text()}\"]},\"tabs\":[${tab}],\"blocks\":[${block_json(A, 1)},${block_json(B, 2)}${more}],\"closes\":[],\"left\":[]}"
 }
 
-fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     for f in fields { bphux.put_field(mut b, f.0, f.1) }
     b
 }
 
-fn num(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
+priv fn num(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
 
 /// What goes out, kind by kind, and then nothing is waiting.
-fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
+priv fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
     let all: Vec<(u8, Vec<u8>)> = []
     let at: u64 = 0
     while (bphux.frame_len(c.out, at) ?? .None) is .Some(n) {
@@ -41,7 +41,7 @@ fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
     all
 }
 
-fn met() -> Core fails { std.Malformed } {
+priv fn met() -> Core fails { std.Malformed } {
     let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     c.meet(bphux.two.Link.new("work"))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
@@ -51,7 +51,7 @@ fn met() -> Core fails { std.Malformed } {
 }
 
 /// Both panes are drawn, and the view of the first is open on stream 9.
-fn open_first(mut c: Core) fails { std.Malformed } {
+priv fn open_first(mut c: Core) fails { std.Malformed } {
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
     let asked = gone_out(mut c)
     let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { return }

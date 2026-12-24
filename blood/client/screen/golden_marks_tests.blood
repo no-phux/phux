@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_copying() -> Vec<str> {
+priv fn golden_copying() -> Vec<str> {
     [
         "100 8 cursor none",
         " 0 edit   1 ● logs  +                                                     work noon  + session   ●1 ",
@@ -24,7 +24,7 @@ fn golden_copying() -> Vec<str> {
     ]
 }
 
-fn golden_numbers() -> Vec<str> {
+priv fn golden_numbers() -> Vec<str> {
     [
         "60 9 cursor 38 4",
         " 0 edit   1 ● logs  +                           agents   ●1 ",
@@ -48,7 +48,7 @@ fn golden_numbers() -> Vec<str> {
     ]
 }
 
-fn golden_alarm() -> Vec<str> {
+priv fn golden_alarm() -> Vec<str> {
     [
         "60 6 cursor 38 4",
         "lost the server: closed · trying again (2)                  ",
@@ -66,7 +66,7 @@ fn golden_alarm() -> Vec<str> {
     ]
 }
 
-fn golden_held() -> Vec<str> {
+priv fn golden_held() -> Vec<str> {
     [
         "110 9 cursor 63 4",
         " 0 edit   1 ● logs  +                            work noon  + session   ●1   frozen wheel:other no-scrollback ",
@@ -90,7 +90,7 @@ fn golden_held() -> Vec<str> {
     ]
 }
 
-fn golden_peers() -> Vec<str> {
+priv fn golden_peers() -> Vec<str> {
     [
         "80 24 cursor 58 4",
         " Agents          2 │ 0 edit •   1 ● logs ✓  +         work noon  + session   ●1 ",
@@ -144,7 +144,7 @@ fn golden_peers() -> Vec<str> {
     ]
 }
 
-fn golden_feeds() -> Vec<str> {
+priv fn golden_feeds() -> Vec<str> {
     [
         "110 6 cursor 63 4",
         " 0 edit   1 ● logs  +                                   [-1] ok plain xfar red 日本 work noon  + session   ●1 ",
@@ -162,7 +162,7 @@ fn golden_feeds() -> Vec<str> {
     ]
 }
 
-fn golden_down() -> Vec<str> {
+priv fn golden_down() -> Vec<str> {
     [
         "80 6 cursor 48 4",
         " 0 edit   1 ● logs  +                     work noon  + session   ●1   edge down ",

@@ -2,10 +2,11 @@
 /// (crates/phux-client-core/src/motion.rs).
 namespace bphux.input
 
-enum Motion { WordForward, WordBack, WordEnd, LineEnd, FirstText }
+@derive(Copy)
+priv enum Motion { WordForward, WordBack, WordEnd, LineEnd, FirstText }
 
 /// 0 blank, 1 word, 2 punctuation.
-fn class_of(c: u32) -> u8 {
+priv fn class_of(c: u32) -> u8 {
     if c == 0 || c == 32 || (c >= 9 && c <= 13) { return 0 }
     if c < 128 {
         let b = c.to_u8()
@@ -18,13 +19,13 @@ fn class_of(c: u32) -> u8 {
     2
 }
 
-fn classes_of(cells: [u32]) -> Vec<u8> {
+priv fn classes_of(cells: [u32]) -> Vec<u8> {
     let out: Vec<u8> = []
     for c in cells { out.push(class_of(c)) }
     out
 }
 
-fn move_in_row(cells: [u32], col: u64, m: Motion) -> u64 {
+priv fn move_in_row(cells: [u32], col: u64, m: Motion) -> u64 {
     let k = classes_of(cells)
     let n = k.len()
     if n == 0 { return 0 }
@@ -57,7 +58,7 @@ fn move_in_row(cells: [u32], col: u64, m: Motion) -> u64 {
 }
 
 /// The run of one class holding `at`.
-fn run_of(k: [u8], at: u64) -> (u64, u64) {
+priv fn run_of(k: [u8], at: u64) -> (u64, u64) {
     let from = at
     let to = at
     while from > 0 && k[from - 1] == k[at] { from -= 1 }
@@ -67,7 +68,7 @@ fn run_of(k: [u8], at: u64) -> (u64, u64) {
 
 /// `iw` and `ip`, and with `around` `aw` and `ap`: the blanks after are taken too, or those before
 /// when nothing follows the ones after.
-fn object_at(k: [u8], at: u64, around: bool) -> (u64, u64) {
+priv fn object_at(k: [u8], at: u64, around: bool) -> (u64, u64) {
     if at >= k.len() { return (at, at) }
     let n = k.len()
     let (from, to) = run_of(k, at)
@@ -81,16 +82,16 @@ fn object_at(k: [u8], at: u64, around: bool) -> (u64, u64) {
     if blank_before { (run_of(k, from - 1).0, to) } else { (from, to) }
 }
 
-fn word_at(cells: [u32], col: u64, around: bool) -> (u64, u64) { object_at(classes_of(cells), col, around) }
+priv fn word_at(cells: [u32], col: u64, around: bool) -> (u64, u64) { object_at(classes_of(cells), col, around) }
 
-fn paragraph_at(rows: Vec<Vec<u32>>, row: u64, around: bool) -> (u64, u64) {
+priv fn paragraph_at(rows: Vec<Vec<u32>>, row: u64, around: bool) -> (u64, u64) {
     let k: Vec<u8> = []
     for cells in rows { k.push(if cells.any({ c => class_of(c) != 0 }) { 1 } else { 0 }) }
     object_at(k, row, around)
 }
 
 /// `%`: the partner of the first bracket at or after `col`.
-fn bracket_partner(rows: Vec<Vec<u32>>, row: u64, col: u64) -> Option<(u64, u64)> {
+priv fn bracket_partner(rows: Vec<Vec<u32>>, row: u64, col: u64) -> Option<(u64, u64)> {
     if row >= rows.len() { return .None }
     let marks: [(u32, u32); 3] = [(40, 41), (91, 93), (123, 125)]
     for c in col..rows[row].len() {
@@ -102,7 +103,7 @@ fn bracket_partner(rows: Vec<Vec<u32>>, row: u64, col: u64) -> Option<(u64, u64)
     .None
 }
 
-fn partner(rows: Vec<Vec<u32>>, row: u64, col: u64, open: u32, close: u32, ahead: bool) -> Option<(u64, u64)> {
+priv fn partner(rows: Vec<Vec<u32>>, row: u64, col: u64, open: u32, close: u32, ahead: bool) -> Option<(u64, u64)> {
     let r = row
     let c = col
     let depth: u64 = 0

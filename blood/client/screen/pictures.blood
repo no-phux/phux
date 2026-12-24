@@ -11,30 +11,30 @@ namespace bphux.screen
 
 /// Pictures the terminal is given at a time. Each has its delete among the bytes a crash writes, and
 /// there is room for about so many. Further ones stay away.
-const MOST: u64 = 128
+priv const MOST: u64 = 128
 
 /// What one round writes of a picture's pixels, before base64.
-const PIECE: u64 = 3072
-const ROUND: u64 = 3 * PIECE
+priv const PIECE: u64 = 3072
+priv const ROUND: u64 = 3 * PIECE
 
 /// A terminal may drop a picture without a word, so each is sent again after this. As in
 /// `crates/phux-tui/src/attach/kitty_heal.rs`.
-const HEAL_NS: u64 = 60_000_000_000
-const RETURN_NS: u64 = 5_000_000_000
-const HEAL_BYTES: u64 = 256 * 1024
-const HEAL_GAP_NS: u64 = 1_000_000_000
+priv const HEAL_NS: u64 = 60_000_000_000
+priv const RETURN_NS: u64 = 5_000_000_000
+priv const HEAL_BYTES: u64 = 256 * 1024
+priv const HEAL_GAP_NS: u64 = 1_000_000_000
 
 /// Which pixels a picture has: the terminal that keeps it and its count of changes there.
 @derive(Copy, Eq)
-struct Version { terminal: u64, count: u64 }
+priv struct Version { terminal: u64, count: u64 }
 
 /// The same for pixels that came again, after a resize for one, in another terminal.
 @derive(Copy, Eq)
-struct Print { w: u32, h: u32, len: u64, sum: u32 }
+priv struct Print { w: u32, h: u32, len: u64, sum: u32 }
 
-struct Want { pane: bphux.state.PaneId, image: u32, version: Version, places: str, text: bool }
+priv struct Want { pane: bphux.state.PaneId, image: u32, version: Version, places: str, text: bool }
 
-struct Held {
+priv struct Held {
     pane: bphux.state.PaneId,
     image: u32,
     /// Its number in the terminal, less `base`.
@@ -49,7 +49,7 @@ struct Held {
 }
 
 /// A picture on its way to the terminal.
-struct Transfer { slot: u64, pane: bphux.state.PaneId, image: u32, version: Version, print: Print, head: str, body: Vec<u8>, at: u64 = 0 }
+priv struct Transfer { slot: u64, pane: bphux.state.PaneId, image: u32, version: Version, print: Print, head: str, body: Vec<u8>, at: u64 = 0 }
 
 pub struct Pictures {
     /// The first number this client uses. Three bytes, since a picture made of text names no more here.
@@ -74,9 +74,9 @@ pub fn Pictures.new() -> Pictures { Pictures {} }
 /// Whether a picture is on its way, and the loop must not wait.
 pub fn Pictures.busy(s: Pictures) -> bool { s.moving is .Some(_) }
 
-fn Pictures.id(s: Pictures, slot: u64) -> u32 { s.base + slot.to_u32() }
+pub fn Pictures.id(s: Pictures, slot: u64) -> u32 { s.base + slot.to_u32() }
 
-fn Pictures.take_slot(mut s: Pictures) -> Option<u64> {
+priv fn Pictures.take_slot(mut s: Pictures) -> Option<u64> {
     let i = s.used.find_index { u => !u } ?? {
         if s.used.len() >= MOST { return .None }
         s.used.push(false)
@@ -88,7 +88,7 @@ fn Pictures.take_slot(mut s: Pictures) -> Option<u64> {
 }
 
 /// Removes a picture and its pixels, or with `keep` only from the screen.
-fn erase(mut out: std.bytes.Bytes, id: u32, keep: bool) { out.push_str("\x1b_Ga=d,d=${if keep { "i" } else { "I" }},i=$id,q=2\x1b\\") }
+priv fn erase(mut out: std.bytes.Bytes, id: u32, keep: bool) { out.push_str("\x1b_Ga=d,d=${if keep { "i" } else { "I" }},i=$id,q=2\x1b\\") }
 
 /// What a crash writes about one number. It may come in the middle of another command.
 pub fn erase_late(id: u32) -> str { "\x1b\\\x1b_Ga=d,d=I,i=$id,q=2\x1b\\" }
@@ -104,32 +104,32 @@ pub fn Pictures.leave(mut s: Pictures, mut out: std.bytes.Bytes) {
 }
 
 /// Ends a transfer that is no longer wanted. The terminal finds the picture incomplete and drops it.
-fn Pictures.stop(mut s: Pictures, mut out: std.bytes.Bytes) {
+pub fn Pictures.stop(mut s: Pictures, mut out: std.bytes.Bytes) {
     let .Some(t) = std.mem.take(mut s.moving) else { return }
     if t.at > 0 { out.push_str("\x1b_Gm=0,q=2;\x1b\\"); erase(mut out, s.id(t.slot), false) }
     if s.held.find_index({ h => h.slot == t.slot }) is .Some(i) { s.held[i].good = false } else { s.used[t.slot] = false }
 }
 
 /// The screen was cleared, or something else drew on it.
-fn Pictures.forget(mut s: Pictures) { for i in 0..s.held.len() { s.held[i].good = false } }
+pub fn Pictures.forget(mut s: Pictures) { for h in mut s.held { h.good = false } }
 
 // ---- What is wanted ----
 
-fn Pictures.shows_any(s: Pictures) -> bool { !s.held.is_empty() }
+pub fn Pictures.shows_any(s: Pictures) -> bool { !s.held.is_empty() }
 
 /// Begins a frame: whether any pane in view has a picture.
-fn Pictures.any_in(mut s: Pictures, c: bphux.state.Client, tiling: Tiling) -> bool {
+pub fn Pictures.any_in(mut s: Pictures, c: bphux.state.Client, tiling: Tiling) -> bool {
     s.wants.clear()
     for t in tiling.tiles { if c.pane(t.pane) is .Some(p) { if has_pictures(p) { return true } } }
     if c.popup is .Some(up) { if c.pane(up.pane) is .Some(p) { return has_pictures(p) } }
     false
 }
 
-fn has_pictures(p: bphux.state.Pane) -> bool { p.replica.drawable() && p.replica.screen.sink.kitty.placement_count() > 0 }
+priv fn has_pictures(p: bphux.state.Pane) -> bool { p.replica.drawable() && p.replica.screen.sink.kitty.placement_count() > 0 }
 
 /// Adds the pictures of `p`, whose terminal is drawn at `r`. Those under a cell of a `layer` above
 /// their own are taken away for as long.
-fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, layer: u8) {
+pub fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, layer: u8) {
     let t: view vt.Terminal = p.replica.screen
     let store: view vt.KittyGraphicsStore = t.sink.kitty
     if store.placement_count() == 0 { return }
@@ -159,7 +159,7 @@ fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.
 }
 
 /// A cell of `t` in pixels. Without a size of its own it is what the server takes then.
-fn cell_of(t: vt.Terminal) -> (u64, u64) {
+priv fn cell_of(t: vt.Terminal) -> (u64, u64) {
     let .Some(p) = t.pixel_size else { return (8, 16) }
     let w = p.width.to_u64() / std.num.max(t.cols(), 1)
     let h = p.height.to_u64() / std.num.max(t.rows(), 1)
@@ -167,18 +167,18 @@ fn cell_of(t: vt.Terminal) -> (u64, u64) {
 }
 
 /// The frame of an animation that is on show: 0 for the picture itself.
-fn shown_frame(img: vt.KittyImage) -> u64 {
+priv fn shown_frame(img: vt.KittyImage) -> u64 {
     let n = img.current_frame.to_u64()
     if n >= 2 && n - 2 < img.frames.len() { n - 1 } else { 0 }
 }
 
-fn version_of(t: vt.Terminal, img: vt.KittyImage) -> Version {
+priv fn version_of(t: vt.Terminal, img: vt.KittyImage) -> Version {
     let n = shown_frame(img)
     Version { terminal: t.instance_id(), count: if n == 0 { img.root_gen } else { img.frames[n - 1].data_gen } }
 }
 
 /// The command that shows a placement, with `%` for the picture's number. The cursor stays where it is.
-fn place(p: vt.KittyPlacement, at: Option<(bphux.state.Rect, Side1, Side1)>) -> str {
+priv fn place(p: vt.KittyPlacement, at: Option<(bphux.state.Rect, Side1, Side1)>) -> str {
     let own = p.placement_id
     let .Some((box, x, y)) = at else {
         return "\x1b_Ga=p,i=%,p=$own,U=1,c=${p.req_cols},r=${p.req_rows},x=${p.src_x},y=${p.src_y},w=${p.src_w},h=${p.src_h},z=${p.z_index},C=1,q=2\x1b\\"
@@ -188,10 +188,10 @@ fn place(p: vt.KittyPlacement, at: Option<(bphux.state.Rect, Side1, Side1)>) -> 
 
 // ---- What is written ----
 
-fn Pictures.held_at(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> { s.held.find_index { h => h.image == image && h.pane == pane } }
+priv fn Pictures.held_at(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> { s.held.find_index { h => h.image == image && h.pane == pane } }
 
 /// Brings the terminal to what `wants` says, as far as one round goes.
-fn Pictures.settle(mut s: Pictures, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+pub fn Pictures.settle(mut s: Pictures, c: bphux.state.Client, mut out: std.bytes.Bytes) {
     if s.moving is .Some(t) {
         let still = s.wants.any({ w => w.image == t.image && w.pane == t.pane && w.version == t.version })
         // Nothing else about pictures may be said in the middle of one.
@@ -233,7 +233,7 @@ pub fn Pictures.advance(mut s: Pictures, c: bphux.state.Client, mut out: std.byt
 }
 
 /// The terminal has all of `t`. The picture it takes the place of goes only now, so nothing flickers.
-fn Pictures.arrived(mut s: Pictures, move t: Transfer, mut out: std.bytes.Bytes) {
+priv fn Pictures.arrived(mut s: Pictures, move t: Transfer, mut out: std.bytes.Bytes) {
     let now = Held {
         pane: t.pane.clone(), image: t.image, slot: t.slot, version: t.version, print: t.print, good: true,
         places: "", sent_ns: s.now_ns, bytes: t.body.len(),
@@ -251,7 +251,7 @@ fn Pictures.arrived(mut s: Pictures, move t: Transfer, mut out: std.bytes.Bytes)
     s.held[i] = move now
 }
 
-fn put_places(mut out: std.bytes.Bytes, places: str, id: u32) {
+priv fn put_places(mut out: std.bytes.Bytes, places: str, id: u32) {
     if places.is_empty() { return }
     // The cursor and the pen are the text's.
     out.push_str("\x1b7")
@@ -260,7 +260,7 @@ fn put_places(mut out: std.bytes.Bytes, places: str, id: u32) {
 }
 
 /// Moves the pictures that the terminal has and that are elsewhere now.
-fn Pictures.replace_all(mut s: Pictures, mut out: std.bytes.Bytes) {
+priv fn Pictures.replace_all(mut s: Pictures, mut out: std.bytes.Bytes) {
     for w in s.wants {
         let .Some(i) = s.held_at(w.pane, w.image) else { continue }
         if !s.held[i].good || s.held[i].version != w.version || s.held[i].places == w.places { continue }
@@ -273,9 +273,9 @@ fn Pictures.replace_all(mut s: Pictures, mut out: std.bytes.Bytes) {
 }
 
 /// Takes up the next picture that the terminal lacks. False when there is none.
-fn Pictures.begin(mut s: Pictures, c: bphux.state.Client) -> bool {
-    for n in 0..s.wants.len() {
-        let w: view Want = s.wants[n]
+pub fn Pictures.begin(mut s: Pictures, c: bphux.state.Client) -> bool {
+    for want in s.wants {
+        let w: view Want = want
         let held = s.held_at(w.pane, w.image)
         if held is .Some(i) { if s.held[i].good && s.held[i].version == w.version { continue } }
         let .Some(p) = c.pane(w.pane) else { continue }
@@ -301,18 +301,18 @@ fn Pictures.begin(mut s: Pictures, c: bphux.state.Client) -> bool {
     false
 }
 
-fn data_of(img: vt.KittyImage) -> view vt.KittyImageData {
+priv fn data_of(img: vt.KittyImage) -> view vt.KittyImageData {
     let n = shown_frame(img)
     if n == 0 { img.root } else { img.frames[n - 1].data }
 }
 
-fn printed(img: vt.KittyImage) -> (Print, u64) {
+priv fn printed(img: vt.KittyImage) -> (Print, u64) {
     let b = match data_of(img) { .Rgb(b) => b.view_of(), .Rgba(b) => b.view_of(), .Png { bytes, .. } => bytes.view_of() }
     (Print { w: img.width, h: img.height, len: b.len(), sum: std.hash.crc32c(b) }, b.len())
 }
 
 /// The command that sends a picture's pixels, and those: deflated where that makes them fewer.
-fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
+priv fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
     let size = "s=${img.width},v=${img.height},i=$id"
     let (format, raw): (u32, [u8]) = match data_of(img) {
         .Png { bytes, .. } => return ("a=t,f=100,$size", bytes.view_of().to_vec()),
@@ -326,11 +326,11 @@ fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
 
 // ---- Pictures made of text ----
 
-const PLACEHOLDER: u32 = 0x10EEEE
+priv const PLACEHOLDER: u32 = 0x10EEEE
 
 /// Gives the cells in which `p` shows a picture with characters the number it has here. The number is
 /// the cell's colour, and a third mark holds its highest byte, which is 0 for all of this client's.
-fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect) {
+pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect) {
     let t: view vt.Terminal = p.replica.screen
     if !t.sink.kitty.placements.any({ q => q.anchor is .Virtual }) { return }
     let inner = letterbox(r, t.cols(), t.rows())
@@ -351,7 +351,7 @@ fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, r: bphux.sta
 }
 
 /// The picture that the cell belongs to, by the number in its colour and marks.
-fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
+priv fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
     let low: u32 = match t.style_at(y, x).fg.to_color() {
         .Default => 0,
         .Indexed(i) => i.to_u32(),
@@ -368,7 +368,7 @@ fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
 }
 
 /// The number the terminal knows a picture by, or will.
-fn Pictures.promise(mut s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u32> {
+priv fn Pictures.promise(mut s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u32> {
     if s.held_at(pane, image) is .Some(i) { return .Some(s.id(s.held[i].slot)) }
     if s.promised_to(pane, image) is .Some(slot) { return .Some(s.id(slot)) }
     let slot = s.take_slot()?
@@ -376,13 +376,13 @@ fn Pictures.promise(mut s: Pictures, pane: bphux.state.PaneId, image: u32) -> Op
     .Some(s.id(slot))
 }
 
-fn Pictures.promised_to(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> {
+priv fn Pictures.promised_to(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> {
     for q in s.promised { if q.1 == image && q.0 == pane { return .Some(q.2) } }
     .None
 }
 
 /// Forgets the promises that were kept, and those for pictures no longer there.
-fn Pictures.keep_promises(mut s: Pictures) {
+priv fn Pictures.keep_promises(mut s: Pictures) {
     let left: Vec<(bphux.state.PaneId, u32, u64)> = []
     let promised = std.mem.take(mut s.promised)
     for q in move promised {

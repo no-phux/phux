@@ -2,21 +2,21 @@
 /// vi/tests.rs), on a real terminal.
 namespace bphux.input
 
-fn copying(text: str) -> Rig {
+priv fn copying(text: str) -> Rig {
     let r = Rig.new("")
     r.print(1, text)
     r.send("\x01[")
     r
 }
 
-fn Rig.cursor(r: Rig) -> (u64, u64) { if r.core.client.copy is .Some(c) { (c.cursor.row, c.cursor.col) } else { (999, 999) } }
+pub fn Rig.cursor(r: Rig) -> (u64, u64) { if r.core.client.copy is .Some(c) { (c.cursor.row, c.cursor.col) } else { (999, 999) } }
 
-fn Rig.copied(mut r: Rig, keys: str) -> str {
+pub fn Rig.copied(mut r: Rig, keys: str) -> str {
     r.send(keys)
     r.clip()
 }
 
-fn numbered(n: u64) -> str {
+priv fn numbered(n: u64) -> str {
     let out = ""
     for i in 0..n { out.push("line ${i}${if i + 1 < n { "\r\n" } else { "" }}") }
     out

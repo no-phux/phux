@@ -2,7 +2,7 @@
 /// crates/phux-protocol/tests/it/snapshots.
 namespace bphux
 
-fn unhex(s: str) -> std.bytes.Bytes {
+priv fn unhex(s: str) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     let digit = "0123456789abcdef"
     for i in 0..s.len() / 2 {
@@ -13,16 +13,16 @@ fn unhex(s: str) -> std.bytes.Bytes {
     out
 }
 
-fn filled(b: u8) -> Vec<u8> {
+priv fn filled(b: u8) -> Vec<u8> {
     let v: Vec<u8> = []
     for _ in 0..16 { v.push(b) }
     v
 }
 
-fn local(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
+priv fn local(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
 
 /// The value of a `COMMAND_RESULT { OK_WITH }`, past its tags.
-fn ok_value(frame: std.bytes.Bytes) -> std.bytes.Bytes fails { std.Malformed } {
+priv fn ok_value(frame: std.bytes.Bytes) -> std.bytes.Bytes fails { std.Malformed } {
     let b = frame.view_of()
     let r = field(b[5..b.len()], 2) ?? b""
     let at: u64 = 2
@@ -31,7 +31,7 @@ fn ok_value(frame: std.bytes.Bytes) -> std.bytes.Bytes fails { std.Malformed } {
     out
 }
 
-const LAYOUT_RESULT: str = "000000b7c2010404000000210204ab010107000000a50204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a713047100010000006b6161616161616161616161616161616101000000046d61696e0000004e01003f0000000000002200e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1007e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0000001e00e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2010000000465646765000000091a04080000000000000001"
+priv const LAYOUT_RESULT: str = "000000b7c2010404000000210204ab010107000000a50204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a713047100010000006b6161616161616161616161616161616101000000046d61696e0000004e01003f0000000000002200e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1007e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0000001e00e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2010000000465646765000000091a04080000000000000001"
 
 test "small client frames match the Rust codec" {
     let out = std.bytes.Bytes.new()
@@ -97,7 +97,7 @@ test "what a session record says of its project is read, and a torn part is left
     assert read_page(page.view_of()).sessions[0].attrs == [("a", "b"), ("c", "")]
 }
 
-fn an_entry(n: u8) -> bphux.state.DocEntry { bphux.state.DocEntry { entry: filled(n), key: filled(n) } }
+priv fn an_entry(n: u8) -> bphux.state.DocEntry { bphux.state.DocEntry { entry: filled(n), key: filled(n) } }
 
 test "split tabs keep their order and default, wherever it sits" {
     for stored in 0..3u64 {

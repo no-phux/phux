@@ -4,9 +4,9 @@ namespace bphux.input
 
 /// A row of the command palette: the group (0 Pane, 1 Tab, 2 Session, 3 phux), the action, one
 /// argument (`direction=left`, or empty), and the title.
-struct Title { group: u64, action: str, args: str, text: str }
+priv struct Title { group: u64, action: str, args: str, text: str }
 
-const TITLES: [(u64, str, str, str); 77] = [
+pub const TITLES: [(u64, str, str, str); 77] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -60,7 +60,7 @@ pub struct Hint {
     pub label: str,
 }
 
-fn Named.args_text(a: Named) -> str {
+pub fn Named.args_text(a: Named) -> str {
     let parts: Vec<str> = []
     for e in a.args {
         let v = match e.value { .Str(s) => s.clone(), .Int(n) => "${n}", .Bool(b) => "${b}", _ => "?" }
@@ -69,18 +69,18 @@ fn Named.args_text(a: Named) -> str {
     std.text.join(parts, " ")
 }
 
-fn group_of(action: str) -> u64 {
+priv fn group_of(action: str) -> u64 {
     for t in TITLES { if t.1 == action { return t.0 } }
     if action.ends_with("-pane") { 0 } else if action.ends_with("-tab") { 1 } else if action.contains("session") { 2 } else { 3 }
 }
 
-fn upper_first(s: str) -> str {
+priv fn upper_first(s: str) -> str {
     if s.is_empty() || s.byte(0) < 'a' || s.byte(0) > 'z' { return s.clone() }
     "${std.text.from_scalar(s.byte(0).to_u32() - 32)}${s[1..]}"
 }
 
 /// A bound action in words.
-fn label_of(a: Named) -> str {
+priv fn label_of(a: Named) -> str {
     let args = a.args_text()
     for t in TITLES { if t.1 == a.name && t.2 == args { return t.3.clone() } }
     if a.name == "move-tab" && args == "delta=-1" { return "Move tab left" }
@@ -95,15 +95,15 @@ fn label_of(a: Named) -> str {
     upper_first(words)
 }
 
-struct HintRow { group: u64, rank: u64, label: str, keys: Vec<str> }
+priv struct HintRow { group: u64, rank: u64, label: str, keys: Vec<str> }
 
-fn rank_of(action: str) -> u64 {
+priv fn rank_of(action: str) -> u64 {
     for i in 0..ORDER.len() { if ORDER[i] == action { return i } }
     ORDER.len()
 }
 
-fn add_hint(mut rows: Vec<HintRow>, action: str, key: str, label: str) {
-    for i in 0..rows.len() { if rows[i].label == label { rows[i].keys.push(key.clone()); return } }
+priv fn add_hint(mut rows: Vec<HintRow>, action: str, key: str, label: str) {
+    for row in mut rows { if row.label == label { row.keys.push(key.clone()); return } }
     rows.push(HintRow { group: group_of(action), rank: rank_of(action), label: label.clone(), keys: [key.clone()] })
 }
 
@@ -145,7 +145,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
 }
 
 /// The keys bound to exactly this action, as a menu shows them, empty for none.
-fn Keymap.keys_for(k: Keymap, action: str, args: str) -> str {
+pub fn Keymap.keys_for(k: Keymap, action: str, args: str) -> str {
     for b in k.root {
         if b.act.name == action && b.act.args_text() == args {
             let names = [c.name() for c in b.keys]
@@ -155,4 +155,4 @@ fn Keymap.keys_for(k: Keymap, action: str, args: str) -> str {
     ""
 }
 
-fn is_towards(a: Named, way: str) -> bool { if a.str_arg("direction") is .Some(d) { d == way } else { false } }
+priv fn is_towards(a: Named, way: str) -> bool { if a.str_arg("direction") is .Some(d) { d == way } else { false } }

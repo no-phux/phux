@@ -2,7 +2,7 @@
 namespace bphux.two
 
 @derive(Copy, Eq, Show)
-enum Way {
+priv enum Way {
     /// Not asked for on this connection.
     None,
     Asked { request: u32 },
@@ -12,7 +12,7 @@ enum Way {
     Over,
 }
 
-struct Look {
+pub struct Look {
     block: Key,
     view: Way = .None,
     /// The size it is drawn at, and the one the server was told.
@@ -27,11 +27,11 @@ struct Look {
 }
 
 /// Typed ahead of a view that is slow to open.
-const MOST_HELD_INPUT: u64 = 1024
+priv const MOST_HELD_INPUT: u64 = 1024
 
-fn Link.look_at(l: Link, block: Key) -> Option<u64> { l.looks.find_index { x => x.block == block } }
+pub fn Link.look_at(l: Link, block: Key) -> Option<u64> { l.looks.find_index { x => x.block == block } }
 
-fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
+pub fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
     for x in l.looks { if x.view is .Open { stream: s, .. } { if s == stream { return .Some(x.block) } } }
     .None
 }
@@ -43,7 +43,7 @@ pub fn Link.unopened(l: Link) -> u64 {
     n
 }
 
-fn Link.end(mut l: Link, block: Key) {
+pub fn Link.end(mut l: Link, block: Key) {
     let .Some(i) = l.look_at(block) else { return }
     l.looks[i].view = .Over
     // One that was only starting is asked for again, and what was typed waits for that.
@@ -57,7 +57,7 @@ pub fn Link.drawn(l: Link) -> Vec<Key> {
 }
 
 /// Whether something was typed into it that has not gone out. Not that the pointer or the focus moved.
-fn Look.waits(l: Look) -> bool { l.held.any({ h => h.0 <= 2 }) }
+pub fn Look.waits(l: Look) -> bool { l.held.any({ h => h.0 <= 2 }) }
 
 /// Closes the views of what is no longer drawn. One that was typed into is left first.
 pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
@@ -73,7 +73,7 @@ pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
     for w in late { let (cols, rows) = if w.1.0 == 0 { (80u64, 24u64) } else { w.1 }; l.open_at(mut out, w.0, cols, rows) }
 }
 
-fn run_of(v: View, block: Key) -> (u64, bool) {
+priv fn run_of(v: View, block: Key) -> (u64, bool) {
     let .Some(r) = v.row(block) else { return (0, true) }
     // One that only starts has nothing to look at yet.
     match r.block.run { .Some(run) => (run.id, run.state == "starting"), .None => (0, true) }
@@ -85,7 +85,7 @@ pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
     l.open_at(mut out, block, cols, rows)
 }
 
-fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
+priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
     if !(l.stage is .Watching) || !l.mirror.current { return }
     let .Some(v) = l.mirror.view else { return }
     let of = run_of(v, block)
@@ -109,7 +109,7 @@ fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
     if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }
 
-fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
+pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
     let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
     l.looks[i].view = .Open { stream: o.stream, events: o.events }
     let (cols, rows) = l.looks[i].size
@@ -145,10 +145,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
         if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) }
         return
     }
-    match l.looks[i].view {
-        .Open { stream, events: .Some(format) } => { l.typed += 1; input(mut out, stream, l.typed, act, format, event) },
-        _ => {},
-    }
+    if l.looks[i].view is .Open { stream, events: .Some(format) } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
 }
 
 /// Starts a block again. What is typed from now on is for the program that starts.
@@ -163,13 +160,13 @@ pub fn Link.start(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key,
 pub fn Link.is_starting(l: Link, block: Key) -> bool { if l.look_at(block) is .Some(i) { l.looks[i].starts is .Some(_) } else { false } }
 
 /// It does not start. True when something was typed for it, which nobody gets.
-fn Link.not_started(mut l: Link, request: u32) -> bool {
-    for i in 0..l.looks.len() {
-        if l.looks[i].starts is .Some(s) {
+pub fn Link.not_started(mut l: Link, request: u32) -> bool {
+    for look in mut l.looks {
+        if look.starts is .Some(s) {
             if s.0 == request {
-                l.looks[i].starts = .None
-                let typed = l.looks[i].waits()
-                l.looks[i].held.clear()
+                look.starts = .None
+                let typed = look.waits()
+                look.held.clear()
                 return typed
             }
         }

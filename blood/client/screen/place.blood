@@ -4,7 +4,7 @@ namespace bphux.screen
 
 /// One side of a placement. `at` counts cells from the pane's first one and can lie outside.
 @derive(Copy, Eq, Show)
-struct Side1 {
+pub struct Side1 {
     at: i64,
     /// What it covers: cells, and pixels of the terminal.
     cells: u64,
@@ -18,10 +18,10 @@ struct Side1 {
     off: u64,
 }
 
-fn up(n: u64, by: u64) -> u64 { if by == 0 { 0 } else { (n + by - 1) / by } }
+priv fn up(n: u64, by: u64) -> u64 { if by == 0 { 0 } else { (n + by - 1) / by } }
 
 /// Cuts the side to the first `limit` cells of the pane. False when nothing of it is left.
-fn Side1.cut(mut s: Side1, limit: u64, cell: u64) -> bool {
+pub fn Side1.cut(mut s: Side1, limit: u64, cell: u64) -> bool {
     let start = std.num.max(s.at, 0)
     let end = std.num.min(s.at + s.cells.to_i64(), limit.to_i64())
     if start >= end || s.pixels == 0 || s.len == 0 || cell == 0 { return false }
@@ -44,7 +44,7 @@ fn Side1.cut(mut s: Side1, limit: u64, cell: u64) -> bool {
 }
 
 /// Both sides of `p`, a placement of a picture of `w` by `h` pixels, uncut.
-fn sides(p: vt.KittyPlacement, w: u64, h: u64, at: (i64, i64), cell: (u64, u64)) -> (Side1, Side1) {
+priv fn sides(p: vt.KittyPlacement, w: u64, h: u64, at: (i64, i64), cell: (u64, u64)) -> (Side1, Side1) {
     let x = Side1 { at: at.0, cells: 0, pixels: 0, from: p.src_x.to_u64(), len: rest(p.src_x, p.src_w, w), asked: p.req_cols.to_u64(), off: p.cell_x_off.to_u64() }
     let y = Side1 { at: at.1, cells: 0, pixels: 0, from: p.src_y.to_u64(), len: rest(p.src_y, p.src_h, h), asked: p.req_rows.to_u64(), off: p.cell_y_off.to_u64() }
     x.pixels = if x.asked > 0 { x.asked * cell.0 } else if y.asked > 0 { scaled(y.asked * cell.1, x.len, y.len) } else { x.len }
@@ -60,15 +60,15 @@ pub fn cells_covered(p: vt.KittyPlacement, w: u64, h: u64, t: vt.Terminal) -> (u
     (x.cells, y.cells)
 }
 
-fn rest(from: u32, asked: u32, whole: u64) -> u64 {
+priv fn rest(from: u32, asked: u32, whole: u64) -> u64 {
     let left = whole - std.num.min(whole, from.to_u64())
     if asked > 0 { std.num.min(asked.to_u64(), left) } else { left }
 }
 
-fn scaled(n: u64, by: u64, under: u64) -> u64 { if under == 0 { 0 } else { n.saturating_mul(by) / under } }
+priv fn scaled(n: u64, by: u64, under: u64) -> u64 { if under == 0 { 0 } else { n.saturating_mul(by) / under } }
 
 /// The placement that `p` hangs from, however many others are in between, and how far from there it is.
-fn root_of(st: vt.KittyGraphicsStore, p: vt.KittyPlacement) -> Option<(u64, u64, i64, i64)> {
+priv fn root_of(st: vt.KittyGraphicsStore, p: vt.KittyPlacement) -> Option<(u64, u64, i64, i64)> {
     let at = p
     let right: i64 = 0
     let down: i64 = 0

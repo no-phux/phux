@@ -1,11 +1,11 @@
 /// The text form golden tests compare, the same as `golden/main.rs` prints.
 namespace bphux.input
 
-fn put_hex(mut out: std.bytes.Bytes, bytes: [u8]) {
+priv fn put_hex(mut out: std.bytes.Bytes, bytes: [u8]) {
     for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
 }
 
-fn show_event(e: Event, mut out: std.bytes.Bytes) {
+priv fn show_event(e: Event, mut out: std.bytes.Bytes) {
     match e {
         .Key { key } => {
             out.push_str("k")
@@ -28,7 +28,7 @@ fn show_event(e: Event, mut out: std.bytes.Bytes) {
     }
 }
 
-fn unhex(s: str) -> Vec<u8> {
+priv fn unhex(s: str) -> Vec<u8> {
     let digit = "0123456789abcdef"
     let out: Vec<u8> = []
     let d: [u8] = digit
@@ -40,7 +40,7 @@ fn unhex(s: str) -> Vec<u8> {
     out
 }
 
-fn show_events(events: Vec<Event>) -> str {
+priv fn show_events(events: Vec<Event>) -> str {
     let out = std.bytes.Bytes.new()
     for e in events {
         let from = out.len()
@@ -52,7 +52,7 @@ fn show_events(events: Vec<Event>) -> str {
 }
 
 /// What a fresh decoder makes of `bytes`, with silence after them.
-fn read_all(bytes: [u8]) -> str {
+priv fn read_all(bytes: [u8]) -> str {
     let d = Decoder.new()
     let out: Vec<Event> = []
     d.feed(bytes, mut out)

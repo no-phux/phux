@@ -6,10 +6,10 @@ namespace bphux.state
 pub enum Copies { Allow, Ask, Deny }
 
 /// The base64 of the largest clipboard phux carries, one MiB, and the few bytes before it.
-const MAX_COPY: u64 = 1398200
+priv const MAX_COPY: u64 = 1398200
 
 @derive(Copy, Eq)
-enum At { Text, Escape, Osc, OscEscape, Csi }
+priv enum At { Text, Escape, Osc, OscEscape, Csi }
 
 /// Finds OSC 52 writes in a pane's output, however it is cut up.
 /// `block`: it asked for a block as its cursor, which is also what a terminal has unasked.
@@ -53,7 +53,7 @@ pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {
 }
 
 /// The text `52;SELECTION;BASE64` carries. Only the clipboard itself is written, and `?` reads it.
-fn copied(body: [u8]) -> Option<str> {
+priv fn copied(body: [u8]) -> Option<str> {
     if body.len() < 4 || body[0..3] != b"52;" { return .None }
     let from: u64 = 3
     while from < body.len() && body[from] != 59 { from += 1 }
@@ -64,7 +64,7 @@ fn copied(body: [u8]) -> Option<str> {
 }
 
 /// A program copies: only the pane in use may.
-fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
+pub fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
     if c.focused() != .Some(pane.clone()) || text.is_empty() { return }
     match c.copies {
         .Allow => c.act(.CopyText { text: text.clone() }),
@@ -82,9 +82,9 @@ fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
 pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub quiet: bool = false }
 
 /// How long the terminal has to answer: some never do.
-const READING_NS: u64 = 5000000000
+priv const READING_NS: u64 = 5000000000
 
-fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
+pub fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
     if c.reads is .Deny { c.refuse_read(pane, 1); return }
     if c.focused() != .Some(pane.clone()) || c.reading is .Some(_) || (c.reads is .Ask && c.client.overlay is .Some(_)) { c.refuse_read(pane, 0); return }
     c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns })
@@ -93,10 +93,10 @@ fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
 }
 
 /// Between two times that a program may have the person asked.
-const PESTER_NS: u64 = 3000000000
+priv const PESTER_NS: u64 = 3000000000
 
 /// The program in the pane `i` printed the sequence that reads the clipboard. An old server leaves it to its clients.
-fn Core.program_reads(mut c: Core, i: u64) {
+pub fn Core.program_reads(mut c: Core, i: u64) {
     if !std.mem.replace(mut c.client.panes[i].scan.wants, false) || c.reads is .Deny { return }
     let id = c.client.panes[i].id.clone()
     if c.focused() != .Some(id.clone()) || c.reading is .Some(_) || c.client.overlay is .Some(_) { return }
@@ -106,22 +106,22 @@ fn Core.program_reads(mut c: Core, i: u64) {
     if c.reading is .Some(r) { c.reading = .Some(Reading { pane: r.pane.clone(), since_ns: r.since_ns, asked: r.asked, quiet: true }) }
 }
 
-fn Core.refuse(mut c: Core, r: Reading, why: u8) { if !r.quiet { c.refuse_read(r.pane, why) } }
+priv fn Core.refuse(mut c: Core, r: Reading, why: u8) { if !r.quiet { c.refuse_read(r.pane, why) } }
 
-fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
+priv fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
     let n = c.ask(.Plain { what: "Could not refuse the clipboard" })
     bphux.refuse_clipboard(mut c.out, n, pane, why)
 }
 
 /// Asks the terminal for its clipboard.
-fn Core.read_clipboard(mut c: Core, pane: PaneId) {
+pub fn Core.read_clipboard(mut c: Core, pane: PaneId) {
     let quiet = if c.reading is .Some(r) { r.quiet } else { false }
     c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true, quiet })
     c.tty.push_str("\x1b]52;c;?\x1b\\")
 }
 
 /// A question about the clipboard was put away. Saying yes puts it away too, just before it reads.
-fn Core.declined(mut c: Core) { if c.reading is .Some(r) { if !r.asked { c.declines = true } } }
+pub fn Core.declined(mut c: Core) { if c.reading is .Some(r) { if !r.asked { c.declines = true } } }
 
 /// The terminal's answer, in base64. One nobody waits for is let go.
 pub fn Core.clipboard(mut c: Core, base64: [u8]) {
@@ -131,7 +131,7 @@ pub fn Core.clipboard(mut c: Core, base64: [u8]) {
     c.refuse(r, 0)
 }
 
-fn Core.settle_reading(mut c: Core) {
+pub fn Core.settle_reading(mut c: Core) {
     let no = std.mem.replace(mut c.declines, false)
     let r = match c.reading { .Some(r) => r.clone(), .None => return }
     if r.asked { if c.now_ns >= r.since_ns + READING_NS { c.reading = .None; c.refuse(r, 0) } }
@@ -139,12 +139,12 @@ fn Core.settle_reading(mut c: Core) {
 }
 
 /// The answer about a question that is older than this attach.
-fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
+pub fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
     let .Some(q) = first_question(json) else { return }
     if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .Some(q) } else { c.asked_elsewhere(pane, .Some(q)) }
 }
 
-fn first_question(json: str) -> Option<Question> {
+priv fn first_question(json: str) -> Option<Question> {
     let v = std.json.decode<std.json.Value>(json) ?? { return .None }
     let all = v.get_view("questions")?
     let n: u64 = 0
@@ -162,22 +162,22 @@ fn first_question(json: str) -> Option<Question> {
 }
 
 /// The question in an event, or none when it is withdrawn.
-fn question_in(v: [u8]) -> Option<Question> {
+priv fn question_in(v: [u8]) -> Option<Question> {
     let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: bphux.each_text(v, 3) }
     if q.text.trim().is_empty() { .None } else { .Some(q) }
 }
 
-fn Core.asked(mut c: Core, i: u64, v: [u8]) { c.client.panes[i].ask = question_in(v) }
+pub fn Core.asked(mut c: Core, i: u64, v: [u8]) { c.client.panes[i].ask = question_in(v) }
 
 /// What a pane of any session asks, and whether the program that asked is gone.
-fn Core.question_of(c: Core, pane: PaneId) -> Option<(str, bool)> {
+pub fn Core.question_of(c: Core, pane: PaneId) -> Option<(str, bool)> {
     if c.pane_at(pane) is .Some(i) { return if c.client.panes[i].ask is .Some(q) { .Some((q.id.clone(), c.client.panes[i].asker_gone)) } else { .None } }
     let p = c.pane_elsewhere(pane)?
     if p.ask is .Some(q) { .Some((q.id.clone(), p.asker_gone)) } else { .None }
 }
 
 /// Types the answer and withdraws the question; no answer only withdraws it.
-fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str>) {
+pub fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str>) {
     let known = c.pane_at(pane) is .Some(_) || c.pane_elsewhere(pane) is .Some(_)
     if !known { return }
     let .Some((now, gone)) = c.question_of(pane) else { c.tty.push_byte(7); return }

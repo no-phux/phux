@@ -1,8 +1,8 @@
 namespace bphux.state
 
-fn key_of(text: str) -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: text.clone() } } }
+priv fn key_of(text: str) -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: text.clone() } } }
 
-fn keys_in(c: Core) -> u64 { bphux.net.typed_in(c.out) }
+priv fn keys_in(c: Core) -> u64 { bphux.net.typed_in(c.out) }
 
 test "keys and a name typed after a new tab wait for it" {
     let c = a_core()

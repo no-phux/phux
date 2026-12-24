@@ -2,7 +2,7 @@
 namespace bphux.input
 
 /// A client in session `one` with a tab, beside `two` with two tabs, `empty` with none.
-fn house(config: str) -> Rig {
+priv fn house(config: str) -> Rig {
     let r = Rig.new(config)
     r.core.client.sessions[1].tabs = 2
     r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "empty" })
@@ -11,7 +11,7 @@ fn house(config: str) -> Rig {
 }
 
 /// What is up or was said, and what was done to a session or through phux.
-fn Rig.outcome(r: Rig) -> str {
+priv fn Rig.outcome(r: Rig) -> str {
     for a in r.did {
         match a {
             .KillSession => return "kills this one",

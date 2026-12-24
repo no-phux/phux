@@ -5,7 +5,7 @@ namespace bphux.screen
 
 /// A line over the sessions that follow it.
 @derive(Eq, Show)
-enum Heading {
+priv enum Heading {
     Project { key: str, name: str, folded: bool, waiting: u64, hidden: u64 },
     /// The sessions in no project, which are the server's own.
     Here { name: str },
@@ -13,13 +13,13 @@ enum Heading {
 
 /// How a session stands in the list.
 @derive(Copy, Eq, Show)
-enum Stand { Alone, Member, Under }
+priv enum Stand { Alone, Member, Under }
 
 /// A session to list, as an index into `Client.sessions`, and the heading right above it.
-struct Seat { index: u64, stand: Stand = .Alone, heading: Option<Heading> = .None }
+priv struct Seat { index: u64, stand: Stand = .Alone, heading: Option<Heading> = .None }
 
 /// A folded project keeps its first session, the current one and those that wait for the person.
-fn seats(rows: [bphux.state.SessionRow], current: u64, folded: [str], here: str) -> Vec<Seat> {
+priv fn seats(rows: [bphux.state.SessionRow], current: u64, folded: [str], here: str) -> Vec<Seat> {
     let out: Vec<Seat> = []
     let headings: u64 = 0
     let named = false
@@ -48,13 +48,13 @@ fn seats(rows: [bphux.state.SessionRow], current: u64, folded: [str], here: str)
         }
     }
     // One heading over everything says nothing.
-    if headings < 2 { for i in 0..out.len() { out[i].heading = .None } }
+    if headings < 2 { for seat in mut out { seat.heading = .None } }
     out
 }
 
-fn stand_text(s: Stand) -> str { match s { .Alone => "", .Member => " ", .Under => " └" } }
+priv fn stand_text(s: Stand) -> str { match s { .Alone => "", .Member => " ", .Under => " └" } }
 
-fn draw_heading(mut f: Frame, t: Theme, h: Heading, x: u64, y: u64, w: u64, under: vt.Style) {
+priv fn draw_heading(mut f: Frame, t: Theme, h: Heading, x: u64, y: u64, w: u64, under: vt.Style) {
     match h {
         .Here { name } => {
             let label = clip(name, w - std.num.min(w, 5))

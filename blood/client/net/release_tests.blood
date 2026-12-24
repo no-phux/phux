@@ -1,10 +1,10 @@
 namespace bphux.net
 
-const ID: str = "0123456789abcdef0123456789abcdef"
+priv const ID: str = "0123456789abcdef0123456789abcdef"
 
-fn asked(id: str, reference: str) -> str { "{\"id\":\"${id}\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"op\",\"references\":[\"${reference}\"],\"purpose\":\"ci\"},\"provider\":{\"client\":2}}}" }
+priv fn asked(id: str, reference: str) -> str { "{\"id\":\"${id}\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"op\",\"references\":[\"${reference}\"],\"purpose\":\"ci\"},\"provider\":{\"client\":2}}}" }
 
-fn numbered_field(mut out: std.bytes.Bytes, id: u8, value: [u8]) {
+priv fn numbered_field(mut out: std.bytes.Bytes, id: u8, value: [u8]) {
     out.push_byte(id)
     out.push_byte(4)
     out.push_byte(if value.len() < 128 { value.len().to_u8() } else { (value.len() % 128 + 128).to_u8() })
@@ -12,7 +12,7 @@ fn numbered_field(mut out: std.bytes.Bytes, id: u8, value: [u8]) {
     out.push_bytes(value)
 }
 
-fn answer(request: u8, id: u8, value: str) -> std.bytes.Bytes {
+priv fn answer(request: u8, id: u8, value: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     numbered_field(mut b, 1, [0, 0, 0, request])
     if !value.is_empty() { numbered_field(mut b, id, std.bytes.of_str(value)) }
@@ -20,14 +20,14 @@ fn answer(request: u8, id: u8, value: str) -> std.bytes.Bytes {
 }
 
 /// The kinds of the frames in `out`, and whether one of them is an approval.
-fn frames(out: std.bytes.Bytes) -> str {
+priv fn frames(out: std.bytes.Bytes) -> str {
     let kinds: Vec<str> = []
     let at: u64 = 0
     while (bphux.frame_len(out, at) ?? .None) is .Some(n) { kinds.push("${out.view_of()[at + 4]}"); at += 4 + n }
     std.text.join(kinds, " ")
 }
 
-fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Card { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
+priv fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Card { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
 
 test "a credential is approved only after its request was read again and is whole" {
     let bad = [("", "Stale approval"), (asked("ffffffffffffffffffffffffffffffff", "op://v/i/f"), "Credential details"), (asked(ID, "op://v/i/$$f"), "Credential details"), ("{}", "Credential details"),
@@ -53,7 +53,7 @@ test "what does not answer the first read approves nothing" {
     assert out.len() == 0
 }
 
-fn sent_one() -> Release {
+priv fn sent_one() -> Release {
     let out = std.bytes.Bytes.new()
     let r = Release.begin(ID, mut out)
     out.clear()

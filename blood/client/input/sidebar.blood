@@ -2,13 +2,13 @@
 namespace bphux.input
 
 /// The row the cursor has until `keep_cursor` sees the sidebar: the tab in view.
-const FIRST_ROW: u64 = 1000000
+priv const FIRST_ROW: u64 = 1000000
 
-fn in_sidebar(row: u64) -> bphux.state.Action { .Show { overlay: .SidebarCursor { row } } }
+priv fn in_sidebar(row: u64) -> bphux.state.Action { .Show { overlay: .SidebarCursor { row } } }
 
 /// Keeps the cursor on a row that does something, as rows come and go. It opens the sidebar for a
 /// cursor that has just been asked for, and gives up where there is no room.
-fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
+pub fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
     let .Some(o) = c.overlay else { return }
     let .SidebarCursor { row } = o else { return }
     if row == FIRST_ROW && !c.sidebar && s.side_fits(c) { i.out.push(.ToggleSidebar); return }
@@ -28,7 +28,7 @@ fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
     }
 }
 
-fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, row: u64, k: bphux.state.Key) {
+pub fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, row: u64, k: bphux.state.Key) {
     if k.mods & (CTRL | ALT | SUPER) != 0 { return }
     let stops = s.side_stops(c)
     let at = stops.find_index({ t => t.0 == row }) ?? { i.out.push(.Dismiss); return }
@@ -45,7 +45,7 @@ fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
 }
 
 /// Does what a left click on `hit` does, for the parts that are not a pane's own cells.
-fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
+pub fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
     match hit {
         .Pane { pane, .. } => i.out.push(.FocusPane { pane: pane.clone() }),
         .Tab { index } => i.out.push(.SelectTab { index }),
@@ -60,7 +60,7 @@ fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
 }
 
 /// `agents-filter { scope, host }`, one scope along without either.
-fn agents_filter(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+priv fn agents_filter(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     if a.str_arg("host") is .Some(host) {
         if a.args.any({ e => e.key == "scope" }) { return unsupported("agents-filter with both a scope and a host") }
         return .ShowAgentsOn { host: match host { "next" => bphux.screen.side_data(c).next_machine(), "local" => "here", "" => "all", _ => host } }

@@ -15,7 +15,7 @@ test "a line edits like a shell's" {
     assert !l.key(fn_key(K_TAB, 0))
 }
 
-fn fn_key(code: u32, mods: u16) -> bphux.state.Key { bphux.state.Key { code, mods } }
+priv fn fn_key(code: u32, mods: u16) -> bphux.state.Key { bphux.state.Key { code, mods } }
 
 test "which pastes ask" {
     let cases: Vec<(Vec<u8>, bool, bool)> = [

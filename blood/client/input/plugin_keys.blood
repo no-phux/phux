@@ -5,19 +5,19 @@
 namespace bphux.input
 
 /// An action of a plugin and the keys it would like, as a config writes them.
-struct Wish { plugin: str, action: str, keys: str, everywhere: bool = false }
+priv struct Wish { plugin: str, action: str, keys: str, everywhere: bool = false }
 
 /// `ctrl+alt+f` as a config writes it, `C-M-f`.
-fn shortcut_keys(shortcut: str) -> str {
+priv fn shortcut_keys(shortcut: str) -> str {
     std.text.join([if p == "ctrl" { "C" } else if p == "alt" { "M" } else if p == "shift" { "S" } else if p == "super" { "D" } else { p.clone() } for p in shortcut.split("+")], "-")
 }
 
-fn text_args(pairs: [(str, str)]) -> Vec<toml.Entry> { [toml.Entry { key: p.0.clone(), value: toml.Value.Str(p.1.clone()) } for p in pairs] }
+priv fn text_args(pairs: [(str, str)]) -> Vec<toml.Entry> { [toml.Entry { key: p.0.clone(), value: toml.Value.Str(p.1.clone()) } for p in pairs] }
 
-fn plugin_action(plugin: str, action: str) -> Named { Named { name: "plugin-action", args: text_args([("id", action.clone()), ("plugin", plugin.clone())]) } }
+priv fn plugin_action(plugin: str, action: str) -> Named { Named { name: "plugin-action", args: text_args([("id", action.clone()), ("plugin", plugin.clone())]) } }
 
 /// Binds what can be bound, in place of all that an earlier call bound.
-fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
+pub fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
     k.root.retain { b => !b.plugin }
     for w in wishes {
         let after = try { parse_chords(w.keys)? } catch { BadBinding { .. } => { continue } }
@@ -39,7 +39,7 @@ pub fn Input.plugin_keys(mut i: Input, plugins: [bphux.state.Plugin]) {
 }
 
 /// The palette's rows for what plugins do and open.
-fn plugin_choices(plugins: [bphux.state.Plugin], map: Keymap) -> Vec<bphux.state.Choice> {
+priv fn plugin_choices(plugins: [bphux.state.Plugin], map: Keymap) -> Vec<bphux.state.Choice> {
     let out: Vec<bphux.state.Choice> = []
     if map.offers("plugin-action") { for p in plugins { for a in p.actions {
         let keys = map.keys_for("plugin-action", plugin_action(p.id, a.id).args_text())

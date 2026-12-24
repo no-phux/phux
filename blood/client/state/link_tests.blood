@@ -9,13 +9,13 @@ test "only a plain web link is asked about" {
     }
 }
 
-fn asked_link(mut c: Core) {
+priv fn asked_link(mut c: Core) {
     c.now_ns = 5000000000
     c.asks_link(at(1), 7, "https://id.example/a")
 }
 
 /// Whether the frames to send hold an answer, and which.
-fn answered(mut c: Core) -> Option<bool> {
+priv fn answered(mut c: Core) -> Option<bool> {
     let want = bphux.pane_bytes(at(1))
     want.push_u64_be(7)
     let b = c.out.clone()

@@ -1,7 +1,7 @@
 /// The size of the terminals in a 2.0 session.
 namespace bphux.state
 
-fn Core.lock_size_two(mut c: Core, locked: bool) {
+pub fn Core.lock_size_two(mut c: Core, locked: bool) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.lock_size(mut c.out, locked)
     c.two = .Some(move l)

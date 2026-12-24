@@ -1,13 +1,13 @@
 namespace bphux.state
 
 /// The question `q` of the first pane, at `revision`.
-fn asks_two(mut c: Core, live: u64, revision: u64, rest: str) fails { std.Malformed } {
+priv fn asks_two(mut c: Core, live: u64, revision: u64, rest: str) fails { std.Malformed } {
     said_two(mut c, live, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"q\",\"revision\":${revision},\"title\":\"Delete it?\",\"body\":\"rm x\\nrm y\"${rest}}}}")?
 }
 
-fn answers_of(c: Core) -> Vec<Choice> { if c.client.panes[0].ask is .Some(q) { q.choices.clone() } else { [] } }
+priv fn answers_of(c: Core) -> Vec<Choice> { if c.client.panes[0].ask is .Some(q) { q.choices.clone() } else { [] } }
 
-fn sent_reply(mut c: Core) -> Vec<Vec<u8>> {
+priv fn sent_reply(mut c: Core) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     for f in gone_out(mut c) { if f.0 == bphux.two.ASK_ANSWER { out.push(f.1.clone()) } }
     out

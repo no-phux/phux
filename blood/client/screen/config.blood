@@ -59,7 +59,7 @@ pub struct Look {
 }
 
 /// The shipped bar, from `crates/phux-config/src/default/status-and-chrome.toml`.
-const SHIPPED: str = """
+priv const SHIPPED: str = """
 [status]
 left = [
   { kind = "windows", format = " {index} {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" }, index = { fg = "theme.border" } },
@@ -74,24 +74,24 @@ right = [
 ]
 """
 
-fn table(v: toml.Value, key: str) -> toml.Value { v.get_table(key) ?? empty_table() }
+priv fn table(v: toml.Value, key: str) -> toml.Value { v.get_table(key) ?? empty_table() }
 
-fn parsed(text: str) -> Option<toml.Value> {
+priv fn parsed(text: str) -> Option<toml.Value> {
     let v: Option<toml.Value> = try toml.parse(text)
     v
 }
 
-fn empty_table() -> toml.Value { toml.Value.Table { entries: [] } }
+priv fn empty_table() -> toml.Value { toml.Value.Table { entries: [] } }
 
-fn bare(v: toml.Value) -> str { if v is .Str { v: s } { s.clone() } else { "" } }
+priv fn bare(v: toml.Value) -> str { if v is .Str { v: s } { s.clone() } else { "" } }
 
-fn count_of(v: toml.Value, key: str, otherwise: u64) -> u64 {
+priv fn count_of(v: toml.Value, key: str, otherwise: u64) -> u64 {
     let n = v.get_int(key) ?? otherwise.to_i64()
     if n < 0 { otherwise } else { n.to_u64() }
 }
 
 /// `top` merged into `base`: tables by key, `x-append` onto the array `x`, anything else replaced.
-fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
+priv fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
     let .Table { entries: old } = base else { return top.clone() }
     let .Table { entries: new } = top else { return top.clone() }
     let out: Vec<toml.Entry> = old.clone()
@@ -114,12 +114,9 @@ fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
     .Table { entries: out }
 }
 
-/// The look for a config file's text and a terminal.
-pub fn Look.read(text: str, outer: Outer) -> Look { Look.layered([text.clone()], outer) }
-
-/// The same for a config that extends others: their texts, oldest first. One that does not parse is
+/// The look for a terminal and a config: its text and those it extends, oldest first. One that does not parse is
 /// left out.
-pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
+pub fn Look.read(layers: Vec<str>, outer: Outer) -> Look {
     let v = parsed(SHIPPED) ?? empty_table()
     for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
     let theme = Theme.chosen(outer)
@@ -159,7 +156,7 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
 }
 
 /// The entries of `[[icons]]`, without those whose icon is none.
-fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> {
+priv fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> {
     let out: Vec<bphux.state.IconRule> = []
     for e in v.get_array("icons") ?? [] {
         let icon = e.get_str("icon") ?? ""
@@ -170,7 +167,7 @@ fn icons_of(v: toml.Value, mut problems: Vec<str>) -> Vec<bphux.state.IconRule> 
     out
 }
 
-fn slot_of(status: toml.Value, key: str, t: Theme, mut commands: Vec<Command>) -> Vec<Slotted> {
+priv fn slot_of(status: toml.Value, key: str, t: Theme, mut commands: Vec<Command>) -> Vec<Slotted> {
     let entries = status.get_array(key) ?? []
     let out: Vec<Slotted> = []
     for e in entries {
@@ -187,7 +184,7 @@ fn slot_of(status: toml.Value, key: str, t: Theme, mut commands: Vec<Command>) -
     out
 }
 
-fn widget_of(kind: str, e: toml.Value, t: Theme, mut commands: Vec<Command>) -> Option<Widget> {
+priv fn widget_of(kind: str, e: toml.Value, t: Theme, mut commands: Vec<Command>) -> Option<Widget> {
     let bold = vt.Style { attrs: vt.ATTR_BOLD, ..vt.Style.default() }
     let filled = vt.Style { attrs: vt.ATTR_BOLD | vt.ATTR_REVERSE, ..vt.Style.default() }
     if kind == "windows" {
@@ -228,7 +225,7 @@ fn widget_of(kind: str, e: toml.Value, t: Theme, mut commands: Vec<Command>) -> 
 }
 
 /// A style table: `{ fg = "theme.accent", bold = true }`. `.None` when there is none, or it is plain.
-fn style_of(e: toml.Value, key: str, t: Theme) -> Option<vt.Style> {
+priv fn style_of(e: toml.Value, key: str, t: Theme) -> Option<vt.Style> {
     let .Some(v) = e.get_table(key) else { return .None }
     let s = vt.Style.default()
     if color_of(v, "fg", t) is .Some(c) {
@@ -245,7 +242,7 @@ fn style_of(e: toml.Value, key: str, t: Theme) -> Option<vt.Style> {
     if s.is_default() { .None } else { .Some(s) }
 }
 
-fn color_of(v: toml.Value, key: str, t: Theme) -> Option<vt.PackedColor> {
+priv fn color_of(v: toml.Value, key: str, t: Theme) -> Option<vt.PackedColor> {
     let .Some(spec) = v.get_str(key) else { return .None }
     if spec.starts_with("theme.") {
         let .Some(i) = slot_named(spec[6..]) else { return .None }

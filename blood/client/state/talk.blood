@@ -3,15 +3,15 @@
 /// action feeds it what the action printed, and carries out what it asks.
 namespace bphux.state
 
-const MOST_FRAME: u64 = 65536
-const MOST_TALK: u64 = 1048576
-const MOST_REQUESTS: u64 = 128
-const MOST_ITEMS: u64 = 256
+priv const MOST_FRAME: u64 = 65536
+priv const MOST_TALK: u64 = 1048576
+priv const MOST_REQUESTS: u64 = 128
+priv const MOST_ITEMS: u64 = 256
 
-struct PickItem { id: str, label: str, detail: str = "" }
+priv struct PickItem { id: str, label: str, detail: str = "" }
 
 /// What an action asks of the client.
-enum Effect {
+pub enum Effect {
     Pick { title: str, items: Vec<PickItem> },
     Input { title: str, initial: str },
     ReadPanes,
@@ -26,7 +26,7 @@ enum Effect {
 }
 
 /// What the manifest must name for the client to do it.
-fn Effect.needs_word(e: Effect) -> str {
+pub fn Effect.needs_word(e: Effect) -> str {
     match e {
         .Pick { .. } => "client.pick", .Input { .. } => "client.input", .ReadPanes | .ReadScreen => "panes.read",
         .ListPaths { .. } => "paths.read", .FocusPane { .. } => "panes.focus", .ResizePane { .. } => "panes.resize",
@@ -36,9 +36,9 @@ fn Effect.needs_word(e: Effect) -> str {
 
 /// How a request ended, when not well.
 @derive(Copy, Eq, Show)
-enum Unmet { Cancelled, Unsupported, Refused, Stale, UnknownDelivery }
+priv enum Unmet { Cancelled, Unsupported, Refused, Stale, UnknownDelivery }
 
-struct Talk {
+pub struct Talk {
     /// The capabilities the manifest names and this client has.
     can: Vec<str> = [],
     partial: Vec<u8> = [],
@@ -51,13 +51,13 @@ struct Talk {
 }
 
 /// What an action sent.
-enum Heard { Nothing, Asks { effect: Effect }, Broken { why: str } }
+priv enum Heard { Nothing, Asks { effect: Effect }, Broken { why: str } }
 
-fn broken(why: str) -> Heard { .Broken { why: why.clone() } }
+priv fn broken(why: str) -> Heard { .Broken { why: why.clone() } }
 
 /// Takes in what it printed. It may say nothing more until its request is answered, so there is at
 /// most one.
-fn Talk.feed(mut t: Talk, bytes: [u8]) -> Heard {
+pub fn Talk.feed(mut t: Talk, bytes: [u8]) -> Heard {
     if bytes.len() == 0 { return .Nothing }
     t.total += bytes.len()
     if t.total > MOST_TALK { return broken("stdio-v1 output/frame limit exceeded") }
@@ -76,13 +76,13 @@ fn Talk.feed(mut t: Talk, bytes: [u8]) -> Heard {
 }
 
 /// Its output is over. Says what is wrong with that, if anything is.
-fn Talk.ended(t: Talk) -> str {
+pub fn Talk.ended(t: Talk) -> str {
     if !t.partial.is_empty() { return "unterminated JSON line" }
     if t.open { return "child pipelined a frame or exited with an effect pending" }
     if t.complete is .None { "child exited without complete" } else { "" }
 }
 
-fn Talk.take(mut t: Talk, v: std.json.Value) -> Heard {
+pub fn Talk.take(mut t: Talk, v: std.json.Value) -> Heard {
     let kind = text_at(v, "type") ?? ""
     if kind == "complete" {
         if !only(v, ["type", "message"]) || !right(v, "message", false) { return broken("invalid stdio-v1 frame: complete") }
@@ -101,25 +101,25 @@ fn Talk.take(mut t: Talk, v: std.json.Value) -> Heard {
 }
 
 /// The words of the shape: an object of no more than `keys`.
-fn only(v: std.json.Value, keys: [str]) -> bool {
+priv fn only(v: std.json.Value, keys: [str]) -> bool {
     if !v.is_object() { return false }
     let n: u64 = 0
     for k in keys { if v.get_view(k) is .Some(_) { n += 1 } }
     n == v.len()
 }
 
-fn text_at(v: std.json.Value, key: str) -> Option<str> {
+priv fn text_at(v: std.json.Value, key: str) -> Option<str> {
     let .Some(x) = v.get_view(key) else { return .None }
     x.as_str()
 }
 
 /// Whether `key` holds text, or is left out where that is allowed.
-fn right(v: std.json.Value, key: str, needed: bool) -> bool {
+priv fn right(v: std.json.Value, key: str, needed: bool) -> bool {
     match v.get_view(key) { .Some(x) => x.is_str(), .None => !needed }
 }
 
 /// `.None` for anything that is not exactly an effect: nothing of a request is guessed.
-fn effect_of(e: std.json.Value) -> Option<Effect> {
+priv fn effect_of(e: std.json.Value) -> Option<Effect> {
     let word = text_at(e, "effect")?
     match word {
         "pick" => {
@@ -166,7 +166,7 @@ fn effect_of(e: std.json.Value) -> Option<Effect> {
 }
 
 /// Why an effect of the right shape is out of bounds.
-fn wrong(e: Effect) -> Option<str> {
+priv fn wrong(e: Effect) -> Option<str> {
     match e {
         .Pick { items, .. } => {
             if items.len() > MOST_ITEMS { return .Some("too many picker items") }
@@ -178,25 +178,22 @@ fn wrong(e: Effect) -> Option<str> {
         },
         .ListPaths { query } => if query.len() > 1024 || query.contains("\0") { .Some("path query exceeds limit or contains NUL") } else { .None },
         .ResizePane { cells, .. } => if cells < 1 || cells > 100 { .Some("resize amount must be 1..=100") } else { .None },
-        _ => .None,
+        .Input | .ReadPanes | .ReadScreen | .FocusPane | .OpenPane | .ClosePane | .Paste | .Notify => .None,
     }
 }
 
-/// The line that answers the open request well. `value` is a JSON object with its `kind`.
-fn Talk.well(mut t: Talk, value: str) -> str { t.answer("{\"status\":\"success\",\"value\":${value}}") }
-
 /// The result that says why not, for the reply and for the log.
-fn unmet(how: Unmet, why: str) -> str {
+priv fn unmet(how: Unmet, why: str) -> str {
     let word = match how { .Cancelled => "cancelled", .Unsupported => "unsupported", .Refused => "refused", .Stale => "stale", .UnknownDelivery => "unknown_delivery" }
     "{\"status\":\"${word}\",\"reason\":${std.json.encode(why)}}"
 }
 
-fn Talk.answer(mut t: Talk, result: str) -> str {
+pub fn Talk.answer(mut t: Talk, result: str) -> str {
     t.open = false
     "{\"type\":\"reply\",\"id\":${t.id},\"result\":${result}}\n"
 }
 
 /// The client's first line. `context` is JSON already.
-fn hello_line(context: str, can: [str], state: str, own: str) -> str {
+pub fn hello_line(context: str, can: [str], state: str, own: str) -> str {
     "{\"type\":\"hello\",\"protocol\":\"stdio-v1\",\"context\":${context},\"capabilities\":${std.json.encode(can.to_vec())},\"state_path\":${std.json.encode(state)},\"invocation_path\":${std.json.encode(own)}}\n"
 }

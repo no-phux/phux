@@ -2,14 +2,14 @@
 namespace bphux.state
 
 /// Sends one request about the session on screen.
-fn Core.ask_two(mut c: Core, r: bphux.two.Request) {
+pub fn Core.ask_two(mut c: Core, r: bphux.two.Request) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let _ = l.ask(mut c.out, c.seed, r)
     c.two = .Some(move l)
 }
 
 /// Asks for a pane. It gets the keyboard, and what is typed until it is here.
-fn Core.open_two(mut c: Core, r: bphux.two.Request) {
+pub fn Core.open_two(mut c: Core, r: bphux.two.Request) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.open(mut c.out, c.seed, r)
     c.two = .Some(move l)
@@ -17,7 +17,7 @@ fn Core.open_two(mut c: Core, r: bphux.two.Request) {
 }
 
 /// After the session changed: hands over what was typed ahead, or drops it when its pane never came.
-fn Core.land_two(mut c: Core) {
+pub fn Core.land_two(mut c: Core) {
     if c.ahead is .None || c.waits_for_tab() && !c.is_opening() { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let how = l.landing()
@@ -26,20 +26,20 @@ fn Core.land_two(mut c: Core) {
     if how is .Never { c.never_landed() } else { c.landed() }
 }
 
-fn Core.session_two(c: Core) -> Option<bphux.two.Key> {
+pub fn Core.session_two(c: Core) -> Option<bphux.two.Key> {
     let .Some(l) = c.two else { return .None }
     let .Some(v) = l.mirror.view else { return .None }
     .Some(v.session.key)
 }
 
 /// The key that an entry or a tab has, from its bytes.
-fn key_two(b: [u8]) -> Option<bphux.two.Key> { try { .Some(bphux.two.Key.of(b)?) } catch { std.Malformed { .. } => .None } }
+priv fn key_two(b: [u8]) -> Option<bphux.two.Key> { try { .Some(bphux.two.Key.of(b)?) } catch { std.Malformed { .. } => .None } }
 
 /// The block whose spot a pane is drawn in.
-fn Core.spot_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> { key_two(c.entry_of(pane)?) }
+priv fn Core.spot_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> { key_two(c.entry_of(pane)?) }
 
 /// The directory of a pane that runs on the server's own machine.
-fn Core.shell_two(c: Core, pane: PaneId) -> bphux.two.Shell {
+pub fn Core.shell_two(c: Core, pane: PaneId) -> bphux.two.Shell {
     let none = bphux.two.Shell {}
     let .Some(k) = c.block_of(pane) else { return none }
     let .Some(l) = c.two else { return none }
@@ -51,15 +51,15 @@ fn Core.shell_two(c: Core, pane: PaneId) -> bphux.two.Shell {
 }
 
 /// The least of a pane that is to be split: the line between, and two cells on each side of it.
-const ROOM: u64 = 5
+priv const ROOM: u64 = 5
 
-fn Core.split_two(mut c: Core, from: PaneId, dir: SplitDir) {
+priv fn Core.split_two(mut c: Core, from: PaneId, dir: SplitDir) {
     let .Some(spot) = c.room_two(from, dir) else { return }
     c.open_two(bphux.two.open_beside(spot, if dir is .Horizontal { bphux.two.RIGHT } else { bphux.two.BELOW }, c.shell_two(from)))
 }
 
 /// The spot that is to be split, once all of its tab is drawn. None without room, which is said.
-fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.two.Key> {
+pub fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.two.Key> {
     let t = c.client.tab()?
     // As large as it is beside the others.
     let room = lay(t.root, c.area).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
@@ -71,7 +71,7 @@ fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.two.K
 }
 
 /// Moves a divider to `ratio`, or as near as the panes beside it allow.
-fn Core.divide_two(mut c: Core, m: Moved) {
+priv fn Core.divide_two(mut c: Core, m: Moved) {
     let i = c.client.active
     let .Some(a) = key_two(m.a) else { return }
     let .Some(b) = key_two(m.b) else { return }
@@ -89,10 +89,10 @@ fn Core.divide_two(mut c: Core, m: Moved) {
     c.show_two()
 }
 
-fn share_of(ratio: f64) -> u64 { std.num.clamp((ratio * bphux.two.WHOLE.to_f64() + 0.5).to_u64(), 1, bphux.two.WHOLE - 1) }
+priv fn share_of(ratio: f64) -> u64 { std.num.clamp((ratio * bphux.two.WHOLE.to_f64() + 0.5).to_u64(), 1, bphux.two.WHOLE - 1) }
 
 /// Changes panes and tabs. False for what is no such change.
-fn Core.change_two(mut c: Core, a: Action) -> bool {
+pub fn Core.change_two(mut c: Core, a: Action) -> bool {
     let i = c.client.active
     if i >= c.client.tabs.len() { return c.change_tabs(a) }
     let focus = c.client.tabs[i].focus.clone()
@@ -131,22 +131,22 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
 }
 
 /// Says so when a program is asked for that this client cannot start on a 2.0 server.
-fn Core.only_shell_two(mut c: Core, argv: [str]) -> bool {
+priv fn Core.only_shell_two(mut c: Core, argv: [str]) -> bool {
     if !argv.is_empty() { c.say(.Failure, "Only your shell can be started on this server from here") }
     argv.is_empty()
 }
 
-fn two_side(side: Direction) -> str { match side { .Left => bphux.two.LEFT, .Right => bphux.two.RIGHT, .Up => bphux.two.ABOVE, .Down => bphux.two.BELOW } }
+priv fn two_side(side: Direction) -> str { match side { .Left => bphux.two.LEFT, .Right => bphux.two.RIGHT, .Up => bphux.two.ABOVE, .Down => bphux.two.BELOW } }
 
 /// Every divider of the tab, from the outermost in.
-fn Core.even_two(mut c: Core) {
+priv fn Core.even_two(mut c: Core) {
     let .Some(t) = c.client.tab() else { return }
     let all: Vec<Moved> = []
     even_moves(t.root, mut all)
     for m in all { c.divide_two(m) }
 }
 
-fn even_moves(n: Node, mut out: Vec<Moved>) {
+priv fn even_moves(n: Node, mut out: Vec<Moved>) {
     let .Split { dir, first, second, .. } = n else { return }
     let (a, b) = (first.along(dir), second.along(dir))
     if divider(n, [], a.to_f64() / (a + b).to_f64()) is .Some(m) { out.push(m) }
@@ -154,7 +154,7 @@ fn even_moves(n: Node, mut out: Vec<Moved>) {
     even_moves(second, mut out)
 }
 
-fn Core.change_tabs(mut c: Core, a: Action) -> bool {
+priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let .Some(s) = c.session_two() else { return false }
     let i = c.client.active
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
@@ -206,10 +206,10 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
 }
 
 /// Where the config wants a new tab: right after the one in view, or at the end.
-fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
+priv fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
 
 /// Panes that someone took off the screen.
-fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
+priv fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
     let out: Vec<bphux.two.Key> = []
     let .Some(l) = c.two else { return out }
     let .Some(v) = l.mirror.view else { return out }

@@ -1,8 +1,8 @@
 namespace bphux.snap
 
-struct Made { name: str, program: Vec<u8>, snapshot: Vec<u8> }
+priv struct Made { name: str, program: Vec<u8>, snapshot: Vec<u8> }
 
-fn unhex(lines: [str]) -> Vec<u8> {
+priv fn unhex(lines: [str]) -> Vec<u8> {
     let out: Vec<u8> = []
 
     for l in lines {
@@ -12,17 +12,17 @@ fn unhex(lines: [str]) -> Vec<u8> {
     out
 }
 
-fn all_made() -> Vec<Made> {
+priv fn all_made() -> Vec<Made> {
     let all = made_by_libghostty()
     for m in made_by_blood() { all.push(m.clone()) }
     all
 }
 
-fn fresh(rows: u64, cols: u64) -> vt.Terminal {
+priv fn fresh(rows: u64, cols: u64) -> vt.Terminal {
     vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Bytes(1 << 20) })
 }
 
-fn unlike_screens(s: vt.Screen, o: vt.Screen) -> str {
+priv fn unlike_screens(s: vt.Screen, o: vt.Screen) -> str {
     let (c, d) = (s.cursor, o.cursor)
     if (c.row, c.col, c.visible, c.pending_wrap) != (d.row, d.col, d.visible, d.pending_wrap) { return "cursor ${c.row},${c.col} ${d.row},${d.col}" }
     if c.shape != d.shape { return "cursor shape" }
@@ -35,7 +35,7 @@ fn unlike_screens(s: vt.Screen, o: vt.Screen) -> str {
 }
 
 /// What a person or a later program could tell apart, or nothing.
-fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
+priv fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
     for y in 0..a.rows() {
         if a.row_text(y) != b.row_text(y) { return "row ${y}: ${a.row_text(y)}| ${b.row_text(y)}|" }
         for x in 0..a.cols() {
@@ -58,10 +58,10 @@ fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
     ""
 }
 
-fn changed(t: vt.Terminal, i: u64) -> Option<vt.Rgb> { if i < t.palette.overrides.len() { t.palette.overrides[i] } else { .None } }
+priv fn changed(t: vt.Terminal, i: u64) -> Option<vt.Rgb> { if i < t.palette.overrides.len() { t.palette.overrides[i] } else { .None } }
 
 /// What a program may go on with, one after the other.
-const LATER: [str; 7] = [
+priv const LATER: [str; 7] = [
     "5mred\x1b[0m", "\x1bOq\x1b[?2K\x1b[?1J", "\x1b8here\tthere", "\r\n\r\n\r\nlow \x1b[31mnew \x1b[38;5;208mink", "\x1b]104\x07\x1b[?1049l", "\x1b[r\x1b[4l\x1b[H\x1b[2Lab",
     "\x1b[!p\x1b[5;1Hend\r\n",
 ]
@@ -72,7 +72,7 @@ test "a restored terminal is the one the program wrote to, now and later" {
         // The server's engines join characters only for a program that asks (mode 2027).
         ours.modes.grapheme_cluster = false
         ours.feed(m.program)
-        let got = try { decode(m.snapshot, fresh(5, 24))? } catch { SnapError.Corrupt => { assert m.name == "read"; return } }
+        let got = try { decode(m.snapshot, fresh(5, 24))? } catch { Error.Corrupt => { assert m.name == "read"; return } }
         let theirs = move got.term
         assert "${m.name}: ${unlike(ours, theirs)}" == "${m.name}: "
         for more in LATER {
@@ -85,7 +85,7 @@ test "a restored terminal is the one the program wrote to, now and later" {
 
 // ---- Damage ----
 
-fn reads(bytes: [u8]) -> bool { (try decode(bytes, fresh(5, 24))) is .Ok(_) }
+priv fn reads(bytes: [u8]) -> bool { (try decode(bytes, fresh(5, 24))) is .Ok(_) }
 
 test "no part of a snapshot is taken for a whole one" {
     for m in all_made() {
@@ -105,7 +105,7 @@ test "a changed byte is found" {
 }
 
 /// Gives every record of `b` the checksum it should have, as a server that lies would.
-fn seal(mut b: Vec<u8>) {
+priv fn seal(mut b: Vec<u8>) {
     let at: u64 = 10
     while at + 10 <= b.len() {
         let len = std.bytes.load_u32_le(b, at + 2).to_u64()
@@ -117,7 +117,7 @@ fn seal(mut b: Vec<u8>) {
 }
 
 /// Puts `v` in place of every byte in turn.
-fn lie(v: u8) {
+priv fn lie(v: u8) {
     for m in all_made() {
         for at in 10..m.snapshot.len() {
             let b = m.snapshot.clone()
@@ -161,7 +161,7 @@ test "a page that claims more rows or columns than it has bytes for is refused" 
 // ---- History ----
 
 /// A HISTORY record and one PAGE of `rows` lines, the first of them numbered `from`.
-fn page(cols: u16, from: u64, rows: u16) -> Vec<u8> {
+priv fn page(cols: u16, from: u64, rows: u16) -> Vec<u8> {
     let p = std.bytes.Bytes.new()
     for v in [cols, rows, 0, 0, 0, 0, 0, 0, 0, 0] { p.push_u16_le(v) }
     for y in 0..rows.to_u64() {
@@ -184,14 +184,14 @@ fn page(cols: u16, from: u64, rows: u16) -> Vec<u8> {
     v[10..v.len()].to_vec()
 }
 
-fn scrolled() -> Restored {
+priv fn scrolled() -> Restored {
     let made = made_by_libghostty()
     let at: u64 = 0
     while !made[at].name.ends_with("scrolled") { at += 1 }
     decode(made[at].snapshot, fresh(5, 24)) ?? { Restored { term: fresh(5, 24), past: Past { oldest: 0, lowest_id: 0, cols: 0 }, pictures: Pictures.new() } }
 }
 
-fn older(t: vt.Terminal) -> str {
+priv fn older(t: vt.Terminal) -> str {
     let out = ""
     for y in 0..t.scrollback_len() { out.push(t.scrollback_row_text(y).trim()); out.push("\n") }
     out
@@ -227,4 +227,4 @@ test "older rows stay away once history was cleared or the width changed" {
     assert (try r.past.add(mut r.term, mut r.pictures, page(30, 20, 10))) is .Err(_)
 }
 
-fn digit_of(b: u8) -> u8 { if b >= 97 { b - 87 } else { b - 48 } }
+priv fn digit_of(b: u8) -> u8 { if b >= 97 { b - 87 } else { b - 48 } }

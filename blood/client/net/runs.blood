@@ -3,12 +3,12 @@
 namespace bphux.net
 
 /// The end of what an action printed is kept.
-const MOST_KEPT: u64 = 4096
+priv const MOST_KEPT: u64 = 4096
 /// A larger file is cut to the newest lines.
-const LARGE_LOG: u64 = 1048576
-const MOST_RUNS: u64 = 100
+priv const LARGE_LOG: u64 = 1048576
+priv const MOST_RUNS: u64 = 100
 
-struct Run {
+priv struct Run {
     plugin: str,
     action: str,
     command: Vec<str> = [],
@@ -25,14 +25,14 @@ struct Run {
 }
 
 /// The last `most` bytes of `text`, from a whole character on, and how much is missing before them.
-fn tail(text: str, most: u64) -> str {
+priv fn tail(text: str, most: u64) -> str {
     if text.len() <= most { return text.clone() }
     let from = text.len() - most
     while from < text.len() && text.byte(from) >= 0x80 && text.byte(from) < 0xC0 { from += 1 }
     "[... ${from} bytes truncated]\n${text[from..text.len()]}"
 }
 
-fn run_line(r: Run, at_ms: i64) -> str {
+priv fn run_line(r: Run, at_ms: i64) -> str {
     let words: Vec<str> = []
     for w in r.command { words.push(std.json.encode(w)) }
     let outcome = if r.late { "\"timed_out\"" } else if r.ended { "\"completed\"" } else { "null" }
@@ -44,8 +44,8 @@ fn run_line(r: Run, at_ms: i64) -> str {
 
 /// Adds the run to the log. A run is no worse for a log that cannot be written, or that another
 /// phux holds for longer than the person should wait.
-fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
-    make_dirs(dir)
+priv fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
+    create_dirs(dir)
     let path = "${dir}/plugin-runs.jsonl"
     let line = std.bytes.of_str(run_line(r, std.sys.Clock.wall().ns / 1000000))
     for _ in 0..5 {
@@ -56,7 +56,7 @@ fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
     }
 }
 
-fn add_line(path: str, line: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn add_line(path: str, line: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Append)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.write_all(fd, line)?
@@ -65,7 +65,7 @@ fn add_line(path: str, line: [u8]) needs { std.sys.Fs } fails { std.sys.IoError 
 }
 
 /// Written in place: the lock is on this very file.
-fn cut_log(path: str, size: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn cut_log(path: str, size: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = std.sys.Fs.read_regular_bounded(path, size)?
     let from = all.len()
     let lines: u64 = 0

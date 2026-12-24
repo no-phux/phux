@@ -15,10 +15,10 @@ priv const STRING_MAX: u64 = 1398120
 priv const SETTING_MAX: u64 = 32
 
 /// A terminal here writes a sequence at once, and each Escape is late by this much.
-const HERE_NS: u64 = 10000000
+priv const HERE_NS: u64 = 10000000
 /// A link can deliver a sequence in two parts. Neovim waits as long.
-const LINK_NS: u64 = 50000000
-const RARELY_NS: u64 = 100000000
+priv const LINK_NS: u64 = 50000000
+priv const RARELY_NS: u64 = 100000000
 
 @derive(Copy, Eq)
 priv enum At {
@@ -97,7 +97,7 @@ pub fn Decoder.flush(mut d: Decoder, mut out: Vec<Event>) {
 /// The client itself asks for OSC 10 and 11 and for the cursor's shape (`1$r`), and passes on a
 /// pane's OSC 52. A digit right after Alt+Shift+P is taken for an answer: that loses the keys up
 /// to the next Escape, where the other mistake would type an answer into a shell.
-fn begins_answer(opener: u8, b: u8) -> bool {
+priv fn begins_answer(opener: u8, b: u8) -> bool {
     let digit = b >= '0' && b <= '9'
     b == 7 || b == 27 || match opener {
         'P' => digit || b == '>' || b == '!' || b == '@' || b == '$' || b == '+',
@@ -175,7 +175,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
     }
 }
 
-fn less(n: u32, by: u32) -> u32 { if n < by { 0 } else { n - by } }
+priv fn less(n: u32, by: u32) -> u32 { if n < by { 0 } else { n - by } }
 
 priv fn Decoder.ground(mut d: Decoder, b: u8, mut out: Vec<Event>) {
     if b == 27 {
@@ -312,7 +312,7 @@ priv fn Decoder.end_text(mut d: Decoder, opener: u8, mut out: Vec<Event>) {
 }
 
 /// Alt and the key that types the ASCII byte `b`. Alt with a letter types nothing.
-fn push_alt(b: u8, mut out: Vec<Event>) {
+priv fn push_alt(b: u8, mut out: Vec<Event>) {
     let .Some(key) = typed_key(b) else { return }
     key.mods |= ALT
     if key.mods & CTRL != 0 || key.mods & SHIFT == 0 { key.text = "" }
@@ -321,7 +321,7 @@ fn push_alt(b: u8, mut out: Vec<Event>) {
 
 /// The key a plain ASCII byte stands for, `.None` for Escape and everything above ASCII. Line feed
 /// is Ctrl+J, because Return sends a carriage return.
-fn typed_key(b: u8) -> Option<bphux.state.Key> {
+priv fn typed_key(b: u8) -> Option<bphux.state.Key> {
     let c = b.to_u32()
     if c >= 32 && c < 127 {
         let shift = if ascii_unshifted(c) == c { 0u16 } else { SHIFT }

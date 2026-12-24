@@ -1,7 +1,7 @@
 /// What the server keeps about panes and about itself, as it comes in.
 namespace bphux.state
 
-fn Core.metadata_value(mut c: Core, body: [u8]) {
+pub fn Core.metadata_value(mut c: Core, body: [u8]) {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
@@ -11,7 +11,7 @@ fn Core.metadata_value(mut c: Core, body: [u8]) {
     if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b""); c.client.here = c.machine.clone() }
 }
 
-fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
+pub fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     let scope = bphux.field(body, 1) ?? b""
     let key = text_of(body, 2)
     // Someone ran `phux config reload`. A key taken away asks for nothing.
@@ -25,7 +25,7 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
 }
 
 /// Both records are JSON objects, absent when the pane has no agent or its program is not known.
-fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
+pub fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == UNSEEN_KEY { c.set_mark(id, json); return }
     if key == NOTIFY_KEY { c.set_quiet(id, json); return }
     if key == NOTE_KEY { c.noted(id, json); return }
@@ -53,14 +53,14 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
 }
 
 /// The shell is at its prompt, so it and no program would take what is typed.
-fn shell_waits(v: std.json.Value) -> bool { yes(v, "is_pane_shell") && !yes(v, "line_mode") }
+priv fn shell_waits(v: std.json.Value) -> bool { yes(v, "is_pane_shell") && !yes(v, "line_mode") }
 
-fn yes(v: std.json.Value, key: str) -> bool {
+priv fn yes(v: std.json.Value, key: str) -> bool {
     let .Some(x) = v.get_view(key) else { return false }
     x.as_bool() ?? false
 }
 
-fn word(v: std.json.Value, key: str) -> str {
+priv fn word(v: std.json.Value, key: str) -> str {
     let .Some(x) = v.get_view(key) else { return "" }
     x.as_str() ?? ""
 }

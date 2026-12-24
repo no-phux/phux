@@ -1,7 +1,7 @@
 /// Golden bytes were recorded from phux 0.187.0's own TUI talking to a phux server.
 namespace bphux
 
-fn hex(b: std.bytes.Bytes) -> str {
+priv fn hex(b: std.bytes.Bytes) -> str {
     let o = std.bytes.Bytes.new()
     for x in b.view_of() { o.push_hex(x.to_u64(), 2, .Lower) }
     o.to_str() ?? ""

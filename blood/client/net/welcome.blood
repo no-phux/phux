@@ -3,10 +3,10 @@
 /// trouble with it means silence.
 namespace bphux.net
 
-const BACK: str = "Welcome back - this is the session you left running"
+priv const BACK: str = "Welcome back - this is the session you left running"
 
 @derive(Copy, Eq)
-enum Moment { First, Return, None }
+priv enum Moment { First, Return, None }
 
 /// The directory this machine keeps phux's state in.
 pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
@@ -22,7 +22,7 @@ pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
     if owner.is_empty() || id.is_empty() || host.is_empty() || owner == me { dir } else { "${dir}/machines/${me}" }
 }
 
-fn segment(raw: str, dots: bool) -> str {
+priv fn segment(raw: str, dots: bool) -> str {
     let out = ""
     for ch in raw.chars() {
         let keep = ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '-' || dots && ch == '.'
@@ -32,7 +32,7 @@ fn segment(raw: str, dots: bool) -> str {
 }
 
 /// The stage in the record: empty when there is none yet, `.None` when it cannot be used.
-fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
+priv fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
     let there = std.sys.Fs.exists(path) ?? { return .None }
     if !there { return .Some("") }
     let v = std.json.decode<std.json.Value>(std.sys.Fs.read_text(path) ?? { return .None }) ?? { return .None }
@@ -42,18 +42,18 @@ fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
     if stage.is_empty() { .None } else { .Some(stage) }
 }
 
-fn write_stage(dir: str, stage: str) -> bool needs { std.sys.Fs } {
+priv fn write_stage(dir: str, stage: str) -> bool needs { std.sys.Fs } {
     write_state(dir, "onboarding.json", "{\"version\":1,\"stage\":\"${stage}\"}")
 }
 
 /// Whether `text` is now in that file of the folder for what a client remembers.
-fn write_state(dir: str, name: str, text: str) -> bool needs { std.sys.Fs } {
-    make_dirs(dir)
+priv fn write_state(dir: str, name: str, text: str) -> bool needs { std.sys.Fs } {
+    create_dirs(dir)
     try { std.sys.Fs.write_atomic("${dir}/${name}", std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// What to say on this attach.
-fn moment(dir: str) -> Moment needs { std.sys.Fs } {
+priv fn moment(dir: str) -> Moment needs { std.sys.Fs } {
     let stage = stage_of("${dir}/onboarding.json") ?? { return .None }
     if stage.is_empty() || stage == "intro-pending" { .First }
     else if stage == "detached-once" || stage == "return-pending" { .Return }
@@ -61,7 +61,7 @@ fn moment(dir: str) -> Moment needs { std.sys.Fs } {
 }
 
 /// Says it, and records that it was said.
-fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) needs { std.sys.Fs } {
+priv fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) needs { std.sys.Fs } {
     let now = std.mem.replace(mut m, Moment.None)
     if now == .First {
         if core.client.overlay is .Some(_) || !write_stage(dir, "intro-shown") { return }
@@ -71,16 +71,16 @@ fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) needs 
     }
 }
 
-fn welcome(look: Look, mut core: bphux.state.Core) {
+priv fn welcome(look: Look, mut core: bphux.state.Core) {
     core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar) } })
 }
 
 /// The person left a session running for the first time.
-fn left(dir: str) needs { std.sys.Fs } {
+priv fn left(dir: str) needs { std.sys.Fs } {
     if stage_of("${dir}/onboarding.json") is .Some(s) { if s == "intro-shown" { let _ = write_stage(dir, "detached-once") } }
 }
 
-pub fn make_dirs(dir: str) needs { std.sys.Fs } {
+pub fn create_dirs(dir: str) needs { std.sys.Fs } {
     for i in 1..dir.len() + 1 {
         if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir(dir[0..i].clone()) ?? {} }
     }

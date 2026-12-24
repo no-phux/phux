@@ -2,31 +2,31 @@
 /// its name.
 namespace bphux.input
 
-fn direction_of(a: Named) -> Option<bphux.state.Direction> {
+priv fn direction_of(a: Named) -> Option<bphux.state.Direction> {
     match a.str_arg("direction") {
         .Some("left") => .Some(.Left), .Some("right") => .Some(.Right), .Some("up") => .Some(.Up), .Some("down") => .Some(.Down), _ => .None,
     }
 }
 
-fn signal_of(a: Named) -> Option<bphux.state.Signal> {
+priv fn signal_of(a: Named) -> Option<bphux.state.Signal> {
     match a.str_arg("signal") {
         .Some("interrupt") => .Some(.Interrupt), .Some("freeze") => .Some(.Freeze), .Some("resume") => .Some(.Resume),
         .Some("terminate") => .Some(.Terminate), .Some("kill") => .Some(.Kill), _ => .None,
     }
 }
 
-fn unsupported(name: str) -> bphux.state.Action { .Unsupported { name: name.clone() } }
+priv fn unsupported(name: str) -> bphux.state.Action { .Unsupported { name: name.clone() } }
 
-fn prompt(ask: bphux.state.Ask, text: str) -> bphux.state.Action {
+priv fn prompt(ask: bphux.state.Ask, text: str) -> bphux.state.Action {
     .Show { overlay: .Prompt { ask, text: text.clone(), cursor: text.len(), selected: !text.is_empty() } }
 }
 
-fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
+priv fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
     .Show { overlay: .Confirm { text: text.clone(), yes: yes.clone() } }
 }
 
 /// The session after this one by name, or before it, going round.
-fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
+priv fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
     let names = [s.name.clone() for s in c.sessions]
     names.sort()
     let n = names.len()
@@ -35,10 +35,10 @@ fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
     .Some(names[if ahead { (i + 1) % n } else { (i + n - 1) % n }].clone())
 }
 
-fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
+priv fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
 
 /// A session of a linked machine is not attached to: its active pane is opened in a tab here.
-fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Action {
+priv fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Action {
     for m in c.machines {
         if m.host != host || m.away { continue }
         for s in m.sessions { if s.name == name { if s.pane is .Some(pane) { return .OpenPane { pane: pane.clone(), dir: .None, name: "${host}/${name}" } } } }
@@ -51,42 +51,39 @@ fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Actio
 pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
     if !map.offers(a.name) { return .Some(unsupported(a.name)) }
     match a.name {
-        "split-pane" => {
-            // `vertical` is the divider, as in tmux's split-window -h.
-            let dir: bphux.state.SplitDir = match a.str_arg("direction") {
-                .Some("vertical") => .Horizontal,
-                .Some("horizontal") => .Vertical,
-                _ => return .Some(unsupported("split-pane without a direction")),
-            }
-            if a.str_arg("resource") is .Some(text) {
-                let .Some(there) = pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
-                return .Some(.OpenPane { pane: there, dir: .Some(dir), name: "" })
-            }
-            let host = a.str_arg("host") ?? ""
-            let cwd = a.str_arg("cwd") ?? ""
-            if host.is_empty() && cwd.is_empty() { return .Some(.Split { dir }) }
-            // What is not named is the focused pane's.
-            let .Some(id) = focus else { return .None }
-            if host.is_empty() { host = id.host.clone() }
-            if cwd.is_empty() { if c.pane(id) is .Some(p) { cwd = p.cwd.clone() } }
-            .Some(.SplitOn { dir, host, cwd })
-        },
+        "agent-fleet" => .Some(agent_fleet(c)),
+        "fork-agent" => .Some(fork_agent(c, focus, a.str_arg("place") == .Some("tab"))),
+        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
+        "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
+        "toggle-sidebar" => .Some(.ToggleSidebar),
+        "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
+        "agents-filter" => .Some(agents_filter(c, a)),
+        "toggle-project-group" => .Some(if a.str_arg("project") is .Some(key) { .FoldProject { key } } else { unsupported("toggle-project-group without a project") }),
+        // Into every recording on this machine, as the Rust client does.
+        "rec-mark" => .Some(.RunPhux { args: ["rec", "mark", "--", a.str_arg("label") ?? ""], starting: "", failed: "", then: .Nothing }),
+        "getting-started" => .Some(.Welcome),
+        // Those of this machine, whose programs this client runs.
+        "extension-health" => .Some(.RunPhux { args: ["plugin", "list"], starting: "", failed: "", then: .ShowAll }),
+        "report-bug" => .Some(.ReportBug { note: a.str_arg("note") ?? "" }),
+        "reload-config" => .Some(.ReloadConfig),
+        "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
+        "command-palette" => .Some(palette(c, focus, map, last)),
+        "context-menu" => .Some(pane_menu(c, focus, map)),
+        // These mean something only inside copy mode.
+        "copy-mode-key" | "clear-selection" => .None,
+        _ => on_pane(c, focus, last, a),
+    }
+}
+
+/// The actions on a pane and its place in the tab.
+priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    match a.name {
+        "split-pane" => split_pane(c, focus, a),
         "kill-pane" => {
             let .Some(p) = focus else { return .None }
             .Some(confirm("Kill pane ${pane_label(p)} and its program?", .ClosePane { pane: p.clone() }))
         },
-        "move-pane" => {
-            let .Some(p) = focus else { return .None }
-            if !p.host.is_empty() { return .Some(.Say { text: "a pane on another machine cannot be moved" }) }
-            if !a.args.any({ e => e.key == "target" }) { return move_menu(c, p) }
-            let n = a.int_arg("target") ?? { return .Some(unsupported("move-pane with a target that is not a pane's number")) }
-            for t in c.tabs { for s in t.root.slots() {
-                let id = s.pane()
-                if !id.host.is_empty() || id.id.to_i64() != n { continue }
-                return if id == p { .None } else { .Some(.MovePane { pane: p.clone(), beside: id.to_owned() }) }
-            } }
-            .Some(.Say { text: "no pane @${n} in this session" })
-        },
+        "move-pane" => move_pane(c, focus, a),
         // Its program keeps running, in no tab.
         "close-view" => if focus is .Some(p) { .Some(.HidePane { pane: p.clone() }) } else { .None },
         "reopen-views" => .Some(.ShowHidden),
@@ -98,21 +95,8 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
             .Some(.ResizePane { to, cells: std.num.min(n, 32767).to_u64() })
         },
         // `pane` counts from 0 along its tab, whose old name is `window`.
-        "focus-pane" => {
-            let tab = a.int_arg("tab") ?? a.int_arg("window") ?? { return .Some(unsupported("focus-pane without a tab")) }
-            let n = a.int_arg("pane") ?? { return .Some(unsupported("focus-pane without a pane")) }
-            if tab < 0 || tab.to_u64() >= c.tabs.len() { return .None }
-            let slots = c.tabs[tab.to_u64()].root.slots()
-            if n < 0 || n.to_u64() >= slots.len() { return .None }
-            .Some(.FocusPane { pane: slots[n.to_u64()].pane().to_owned() })
-        },
-        "answer-ask" => {
-            let .Some(id) = focus else { return .None }
-            let .Some(p) = c.pane(id) else { return .None }
-            let .Some(q) = p.ask else { return .None }
-            if a.str_arg("id") != .Some(q.id.clone()) { return .None }
-            .Some(.Answer { pane: id.clone(), id: q.id.clone(), text: a.str_arg("text") })
-        },
+        "focus-pane" => focus_pane(c, a),
+        "answer-ask" => answer_ask(c, focus, a),
         "next-pane" => .Some(.NextPane),
         "previous-pane" => .Some(.PreviousPane),
         "last-pane" => .Some(.LastPane),
@@ -126,22 +110,13 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: pane_label(p) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${pane_label(p)}" }) } else { .None },
-        "popup" => {
-            let command = a.str_arg("command") ?? ""
-            if command.trim().is_empty() { return .Some(prompt(.Popup, "")) }
-            .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "", host: a.str_arg("host") ?? "" })
-        },
-        "plugin-action" => {
-            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-action without a plugin")) }
-            let id = a.str_arg("id")
-            let .Some(action) = (if id is .Some(_) { id } else { a.str_arg("action") }) else { return .Some(unsupported("plugin-action without an id")) }
-            .Some(.RunPlugin { plugin, action, from: .Key })
-        },
-        "plugin-pane" => {
-            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-pane without a plugin")) }
-            let .Some(pane) = a.str_arg("pane") else { return .Some(unsupported("plugin-pane without a pane")) }
-            .Some(.OpenPluginPane { plugin, pane })
-        },
+        _ => on_text(c, focus, last, a),
+    }
+}
+
+/// The actions on what a pane shows, and those that type into it.
+priv fn on_text(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    match a.name {
         "url-picker" => .Some(link_menu(c, focus)),
         "find-in-panes" => .Some(if a.str_arg("text") is .Some(text) { .Find { text } } else { prompt(.FindInPanes, "") }),
         "find-jump" => .Some(find_jump(c, a)),
@@ -155,11 +130,6 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         },
         "scroll-to-top" => .Some(.ScrollToTop),
         "scroll-to-bottom" => .Some(.ScrollToBottom),
-        "new-tab" => {
-            if !a.args.any({ e => e.key == "cwd" || e.key == "host" }) { return .Some(.NewTab) }
-            let (cwd, host) = place_of(c, focus, a, "cwd")
-            .Some(.NewTabIn { cwd, host })
-        },
         "go-to-directory" => {
             let (path, host) = place_of(c, focus, a, "path")
             .Some(.ListFolder { path, host })
@@ -172,6 +142,18 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         },
         // As in the Rust client, only a row of that list types anything.
         "insert-path" => .Some(.Say { text: "insert-path does nothing on its own; find-path lists the paths to insert" }),
+        _ => on_tab(c, focus, last, a),
+    }
+}
+
+/// The actions on tabs.
+priv fn on_tab(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    match a.name {
+        "new-tab" => {
+            if !a.args.any({ e => e.key == "cwd" || e.key == "host" }) { return .Some(.NewTab) }
+            let (cwd, host) = place_of(c, focus, a, "cwd")
+            .Some(.NewTabIn { cwd, host })
+        },
         "close-tab" => {
             let .Some(t) = c.tab() else { return .None }
             let n: u64 = 0
@@ -190,11 +172,11 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         },
         "move-tab" => {
             if c.tabs.is_empty() { return .None }
-            let last = (c.tabs.len() - 1).to_i64()
+            let end = (c.tabs.len() - 1).to_i64()
             let to = if a.int_arg("index") is .Some(n) { if n < 0 { return .None } else { n } }
-                else if a.int_arg("delta") is .Some(d) { c.active.to_i64() + std.num.clamp(d, -last, last) }
+                else if a.int_arg("delta") is .Some(d) { c.active.to_i64() + std.num.clamp(d, -end, end) }
                 else { return .Some(unsupported("move-tab without a place")) }
-            .Some(.MoveTab { to: std.num.clamp(to, 0, last).to_u64() })
+            .Some(.MoveTab { to: std.num.clamp(to, 0, end).to_u64() })
         },
         "rename-tab" => {
             let .Some(t) = c.tab() else { return .None }
@@ -203,6 +185,13 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         "lock-tab" => .Some(.LockTab { locked: true }),
         "unlock-tab" => .Some(.LockTab { locked: false }),
         "tab-picker" => .Some(tab_menu(c)),
+        _ => on_session(c, last, a),
+    }
+}
+
+/// The actions on sessions, and those of plugins.
+priv fn on_session(c: bphux.state.Client, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    match a.name {
         "session-picker" => .Some(session_menu(c)),
         "switch-session" => {
             let name = a.str_arg("name") ?? { return .Some(unsupported("switch-session without a name")) }
@@ -224,29 +213,76 @@ pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Ke
         "session-actions" => .Some(session_actions(c, a)),
         "restore-sessions" => .Some(restore_sessions(c)),
         "approvals" => .Some(list_approvals()),
-        "agent-fleet" => .Some(agent_fleet(c)),
-        "fork-agent" => .Some(fork_agent(c, focus, a.str_arg("place") == .Some("tab"))),
-        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
-        "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
         "lock-size" => .Some(.LockSize { locked: true }),
         "unlock-size" => .Some(.LockSize { locked: false }),
         "detach" => .Some(.Detach),
-        "toggle-sidebar" => .Some(.ToggleSidebar),
-        "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
-        "agents-filter" => .Some(agents_filter(c, a)),
-        "toggle-project-group" => .Some(if a.str_arg("project") is .Some(key) { .FoldProject { key } } else { unsupported("toggle-project-group without a project") }),
-        // Into every recording on this machine, as the Rust client does.
-        "rec-mark" => .Some(.RunPhux { args: ["rec", "mark", "--", a.str_arg("label") ?? ""], starting: "", failed: "", then: .Nothing }),
-        "getting-started" => .Some(.Welcome),
-        // Those of this machine, whose programs this client runs.
-        "extension-health" => .Some(.RunPhux { args: ["plugin", "list"], starting: "", failed: "", then: .ShowAll }),
-        "report-bug" => .Some(.ReportBug { note: a.str_arg("note") ?? "" }),
-        "reload-config" => .Some(.ReloadConfig),
-        "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
-        "command-palette" => .Some(palette(c, focus, map, last)),
-        "context-menu" => .Some(pane_menu(c, focus, map)),
-        // These mean something only inside copy mode.
-        "copy-mode-key" | "clear-selection" => .None,
+        "popup" => {
+            let command = a.str_arg("command") ?? ""
+            if command.trim().is_empty() { return .Some(prompt(.Popup, "")) }
+            .Some(.Popup { command, cwd: a.str_arg("cwd") ?? "", host: a.str_arg("host") ?? "" })
+        },
+        "plugin-action" => {
+            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-action without a plugin")) }
+            let id = a.str_arg("id")
+            let .Some(action) = (if id is .Some(_) { id } else { a.str_arg("action") }) else { return .Some(unsupported("plugin-action without an id")) }
+            .Some(.RunPlugin { plugin, action, from: .Key })
+        },
+        "plugin-pane" => {
+            let .Some(plugin) = a.str_arg("plugin") else { return .Some(unsupported("plugin-pane without a plugin")) }
+            let .Some(pane) = a.str_arg("pane") else { return .Some(unsupported("plugin-pane without a pane")) }
+            .Some(.OpenPluginPane { plugin, pane })
+        },
         _ => .Some(unsupported(a.name)),
     }
+}
+
+priv fn split_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named) -> Option<bphux.state.Action> {
+    // `vertical` is the divider, as in tmux's split-window -h.
+    let dir: bphux.state.SplitDir = match a.str_arg("direction") {
+        .Some("vertical") => .Horizontal,
+        .Some("horizontal") => .Vertical,
+        _ => return .Some(unsupported("split-pane without a direction")),
+    }
+    if a.str_arg("resource") is .Some(text) {
+        let .Some(there) = pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
+        return .Some(.OpenPane { pane: there, dir: .Some(dir), name: "" })
+    }
+    let host = a.str_arg("host") ?? ""
+    let cwd = a.str_arg("cwd") ?? ""
+    if host.is_empty() && cwd.is_empty() { return .Some(.Split { dir }) }
+    // What is not named is the focused pane's.
+    let .Some(id) = focus else { return .None }
+    if host.is_empty() { host = id.host.clone() }
+    if cwd.is_empty() { if c.pane(id) is .Some(p) { cwd = p.cwd.clone() } }
+    .Some(.SplitOn { dir, host, cwd })
+}
+
+priv fn move_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named) -> Option<bphux.state.Action> {
+    let .Some(p) = focus else { return .None }
+    if !p.host.is_empty() { return .Some(.Say { text: "a pane on another machine cannot be moved" }) }
+    if !a.args.any({ e => e.key == "target" }) { return move_menu(c, p) }
+    let n = a.int_arg("target") ?? { return .Some(unsupported("move-pane with a target that is not a pane's number")) }
+    for t in c.tabs { for s in t.root.slots() {
+        let id = s.pane()
+        if !id.host.is_empty() || id.id.to_i64() != n { continue }
+        return if id == p { .None } else { .Some(.MovePane { pane: p.clone(), beside: id.to_owned() }) }
+    } }
+    .Some(.Say { text: "no pane @${n} in this session" })
+}
+
+priv fn focus_pane(c: bphux.state.Client, a: Named) -> Option<bphux.state.Action> {
+    let tab = a.int_arg("tab") ?? a.int_arg("window") ?? { return .Some(unsupported("focus-pane without a tab")) }
+    let n = a.int_arg("pane") ?? { return .Some(unsupported("focus-pane without a pane")) }
+    if tab < 0 || tab.to_u64() >= c.tabs.len() { return .None }
+    let slots = c.tabs[tab.to_u64()].root.slots()
+    if n < 0 || n.to_u64() >= slots.len() { return .None }
+    .Some(.FocusPane { pane: slots[n.to_u64()].pane().to_owned() })
+}
+
+priv fn answer_ask(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named) -> Option<bphux.state.Action> {
+    let .Some(id) = focus else { return .None }
+    let .Some(p) = c.pane(id) else { return .None }
+    let .Some(q) = p.ask else { return .None }
+    if a.str_arg("id") != .Some(q.id.clone()) { return .None }
+    .Some(.Answer { pane: id.clone(), id: q.id.clone(), text: a.str_arg("text") })
 }
