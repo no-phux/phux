@@ -9,10 +9,10 @@ priv const MOST_TEXT: u64 = 1048576
 priv const REACH_NS: u64 = 60000000000
 priv const BACK_NS: u64 = 10000000000
 /// Who asks for the text of a paste.
-const EARLY: str = "early"
+priv const EARLY: str = "early"
 
 /// The pane that it is for.
-enum Meant {
+priv enum Meant {
     /// The one that has the keyboard when the session is there for the first time.
     First,
     /// The one that was asked for last on that connection.
@@ -21,7 +21,7 @@ enum Meant {
     That { pane: str, run: Option<(Vec<u8>, u64)> },
 }
 
-enum Typed {
+pub enum Typed {
     Key { key: bphux.state.Key },
     /// None until the clipboard has been read.
     Text { text: Option<str> },
@@ -32,23 +32,24 @@ enum Typed {
     Make { cwd: str, argv: Vec<str> },
 }
 
-struct Early { line: u32, win: u32, since: u64, to: Meant, what: Typed }
+priv struct Early { line: u32, win: u32, since: u64, to: Meant, what: Typed }
 
-fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
+priv fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
 
 /// What becomes of the first that is kept for a connection.
-enum Turn { Wait, Send, LeaveOut, LeaveAllOut }
+@derive(Copy)
+priv enum Turn { Wait, Send, LeaveOut, LeaveAllOut }
 
 /// The connection of the frame that has the keyboard. A frame shows what the person asked for at once, so
 /// this is what is on screen.
-fn App.keyed(a: App, w: u64) -> Option<u32> {
+pub fn App.keyed(a: App, w: u64) -> Option<u32> {
     let at = a.windows[w].facts.at
     if at >= a.windows[w].frames.len() { return .None }
     .Some(a.windows[w].frames[at].line)
 }
 
 /// The pane that what is typed has to wait for, or none when it can go at once.
-fn App.waits(a: App, line: u32) -> Option<Meant> {
+pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let .Some(n) = a.numbered(line) else { return .Some(.First) }
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if l.is_hopeless() { .None } else { .Some(meant(l)) } }
@@ -59,12 +60,12 @@ fn App.waits(a: App, line: u32) -> Option<Meant> {
     last
 }
 
-fn meant(l: desk.line.Line) -> Meant {
+priv fn meant(l: desk.line.Line) -> Meant {
     if l.keyed() is .Some(k) { .That { pane: k.pane.clone(), run: k.run.clone() } } else { .First }
 }
 
 /// A key for the pane that has the keyboard in this window.
-fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
+pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
@@ -73,14 +74,14 @@ fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
 }
 
 /// Keeps the place of a paste among the keys until the clipboard has been read.
-fn App.paste(mut a: App, w: u64) {
+pub fn App.paste(mut a: App, w: u64) {
     let line = a.keyed(w) ?? { return }
     let to = a.waits(line) ?? (if a.numbered(line) is .Some(n) { meant(a.lines[n]) } else { .First })
     if a.keep(w, line, to, .Text { text: .None }) { a.effects.push(.Paste { to: Asker { win: a.windows[w].id, area: EARLY, what: "${line}" } }) }
 }
 
 /// The clipboard was read for the first paste that waits for it.
-fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
+pub fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
     let i = a.early.find_index({ e => "${e.line}" == to.what && e.win == to.win && e.what is .Text { text: .None } }) ?? { return }
     let text: Option<str> = if news is .Loaded { text, .. } { text.clone() } else { .None }
     if text is .None { let _ = a.early.remove(i) ?? { return }; return }
@@ -91,7 +92,7 @@ fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
 
 /// Keeps a command of the shared client that comes while its pane is not there. False when it can go now, or
 /// when the pane is away: what is asked of a lost connection is refused, as ever.
-fn App.keep_run(mut a: App, w: u64, act: bphux.input.Named, command: Option<desk.base.Command>) -> bool {
+pub fn App.keep_run(mut a: App, w: u64, act: bphux.input.Named, command: Option<desk.base.Command>) -> bool {
     let line = a.keyed(w) ?? { return false }
     let .Some(to) = a.waits(line) else { return false }
     if to is .That { .. } { return false }
@@ -101,20 +102,20 @@ fn App.keep_run(mut a: App, w: u64, act: bphux.input.Named, command: Option<desk
 }
 
 /// Keeps a move of the keyboard behind the keys for a pane that is on its way in the same session.
-fn App.keep_behind(mut a: App, w: u64, n: u64, move what: Typed) -> bool {
+pub fn App.keep_behind(mut a: App, w: u64, n: u64, move what: Typed) -> bool {
     let .Some(to) = a.waits(a.lines[n].id.n) else { return false }
     if !(to is .Next { .. }) { return false }
     a.keep(w, a.lines[n].id.n, to, move what)
 }
 
 /// How much text is kept for a connection.
-fn App.room(a: App, line: u32) -> u64 {
+pub fn App.room(a: App, line: u32) -> u64 {
     let n: u64 = 0
     for e in a.early { if e.line == line { if e.what is .Text { text: .Some(t) } { n += t.len() } } }
     n
 }
 
-fn App.keep(mut a: App, w: u64, line: u32, to: Meant, move what: Typed) -> bool {
+pub fn App.keep(mut a: App, w: u64, line: u32, to: Meant, move what: Typed) -> bool {
     let n: u64 = 0
     for e in a.early { if e.line == line { n += 1 } }
     if n >= MOST { a.say_left_out(line); return false }
@@ -123,7 +124,7 @@ fn App.keep(mut a: App, w: u64, line: u32, to: Meant, move what: Typed) -> bool 
 }
 
 /// Hands over what can go now, and leaves out what can go no more.
-fn App.hand_over(mut a: App) {
+pub fn App.hand_over(mut a: App) {
     for n in 0..a.lines.len() {
         let missed = a.lines[n].core.take_missed()
         if missed { a.leave_out(a.lines[n].id.n, false) }
@@ -141,9 +142,9 @@ fn App.hand_over(mut a: App) {
     }
 }
 
-fn App.is_late(a: App, e: Early) -> bool { a.now >= e.since + (if e.to is .First { REACH_NS } else { BACK_NS }) }
+priv fn App.is_late(a: App, e: Early) -> bool { a.now >= e.since + (if e.to is .First { REACH_NS } else { BACK_NS }) }
 
-fn App.turn_of(mut a: App, i: u64) -> Turn {
+priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     let e = a.early[i].clone()
     let wait: Turn = if a.is_late(e) { .LeaveAllOut } else { .Wait }
     let n = a.numbered(e.line) ?? { return wait }
@@ -167,21 +168,21 @@ fn App.turn_of(mut a: App, i: u64) -> Turn {
     .Send
 }
 
-fn App.asks_about_paste(a: App, e: Early) -> bool {
+priv fn App.asks_about_paste(a: App, e: Early) -> bool {
     let .Some(w) = a.window(e.win) else { return false }
     a.windows[w].facts.over.any({ o => o.area == "pane" && o.what == "paste" && (if o.on is .Some(p) { p.line.n == e.line } else { false }) })
 }
 
-fn App.pane_of(a: App, n: u64, to: Meant) -> Option<bphux.state.PaneId> {
+pub fn App.pane_of(a: App, n: u64, to: Meant) -> Option<bphux.state.PaneId> {
     if to is .That { pane, .. } { return a.lines[n].core.called(pane) }
     if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
 }
 
-fn App.is_drawn(a: App, n: u64, p: bphux.state.PaneId) -> bool {
+priv fn App.is_drawn(a: App, n: u64, p: bphux.state.PaneId) -> bool {
     if a.lines[n].core.client.pane(p) is .Some(x) { x.replica.drawable() } else { false }
 }
 
-fn App.hand(mut a: App, e: Early) {
+priv fn App.hand(mut a: App, e: Early) {
     let n = a.numbered(e.line) ?? { return }
     match e.what {
         .Key { key } => if a.pane_of(n, e.to) is .Some(p) { a.type_into(n, p, .SendKey { key: key.clone() }) },
@@ -207,13 +208,13 @@ fn App.hand(mut a: App, e: Early) {
 }
 
 /// Types into a pane, whether or not it has the keyboard by now.
-fn App.type_into(mut a: App, n: u64, pane: bphux.state.PaneId, act: bphux.state.Action) {
+pub fn App.type_into(mut a: App, n: u64, pane: bphux.state.PaneId, act: bphux.state.Action) {
     let has = if a.lines[n].core.client.focus() is .Some(p) { p == pane } else { false }
     if has { a.lines[n].core.act(act) } else { a.lines[n].core.type_into(pane, act) }
 }
 
 /// Drops what waits: all of it, or what was typed up to the next thing that the person did.
-fn App.leave_out(mut a: App, line: u32, all: bool) {
+priv fn App.leave_out(mut a: App, line: u32, all: bool) {
     let lost = false
     loop {
         let i = a.early.find_index({ e => e.line == line }) ?? { break }
@@ -224,9 +225,9 @@ fn App.leave_out(mut a: App, line: u32, all: bool) {
     if lost { a.say_left_out(line) }
 }
 
-const LEFT_OUT: str = "Some of what you typed did not reach the pane, and was thrown away."
+priv const LEFT_OUT: str = "Some of what you typed did not reach the pane, and was thrown away."
 
-fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(LEFT_OUT) } }
+priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(LEFT_OUT) } }
 
 /// When the first that waits is given up.
 pub fn App.early_wake(a: App) -> Option<u64> {

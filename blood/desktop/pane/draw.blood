@@ -15,12 +15,12 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
 }
 
 /// A box at that place of a stack.
-fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
+pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
     let pad = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     v.col_at(name, i, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
 }
 
-fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+pub fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
         if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
@@ -34,7 +34,7 @@ fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>
 }
 
 /// Says that there is more below while the person reads further up.
-fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+pub fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     v.row("news", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
         let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 12.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.line), ..small(f.look.text) })
         v.button_styled("below", "New output below", style, .Bottom { on: t.pane.clone() })
@@ -42,7 +42,7 @@ fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
 }
 
 /// Whether the program with the keyboard wants to know that a key came up.
-fn releases(f: desk.base.Facts) -> bool {
+pub fn releases(f: desk.base.Facts) -> bool {
     let .Some(on) = f.focus else { return false }
     if f.tile(on) is .Some(t) { t.releases } else { false }
 }

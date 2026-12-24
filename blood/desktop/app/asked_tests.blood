@@ -1,6 +1,6 @@
 namespace desk.app
 
-fn link_as(url: str) -> str { if read_asked(url) is .Some(x) { "${x}" } else { "nothing" } }
+priv fn link_as(url: str) -> str { if read_asked(url) is .Some(x) { "${x}" } else { "nothing" } }
 
 test "a phux link names something to show, and anything else is refused" {
     assert read_asked("phux://pane/@3") == .Some(.Pane { pane: bphux.state.PaneId { id: 3 } })
@@ -17,6 +17,6 @@ test "a phux link names something to show, and anything else is refused" {
 test "a session at a folder has its name, and never that of another" {
     let one = desk.base.Session { name: "src", line: desk.base.LineId { n: 1, gen: 0 } }
     assert free_name([], "/home/me/src") == "src"
-    assert free_name([one.clone()], "/home/me/src") == "src-2"
+    assert free_name([one], "/home/me/src") == "src-2"
     assert free_name([], "/") == "shell"
 }

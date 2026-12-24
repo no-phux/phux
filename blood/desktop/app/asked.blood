@@ -16,10 +16,10 @@ pub enum Asked {
 }
 
 /// Something that waits for this computer's sessions to be known.
-struct Opening { what: Asked, since: u64 }
+pub struct Opening { what: Asked, since: u64 }
 
 /// How long it waits. Later the person has gone on to something else.
-const ASKED_NS: u64 = 10000000000
+priv const ASKED_NS: u64 = 10000000000
 
 priv const SCHEME: str = "phux://"
 
@@ -41,7 +41,7 @@ pub fn read_asked(url: str) -> Option<Asked> {
 }
 
 /// Without the slash before it and those after it.
-fn bare(text: str) -> str {
+pub fn bare(text: str) -> str {
     let from: u64 = if text.starts_with("/") { 1 } else { 0 }
     let to: u64 = text.len
     while to > from && text[to - 1..to] == "/" { to -= 1 }
@@ -49,7 +49,7 @@ fn bare(text: str) -> str {
 }
 
 /// `@3`, or `HOST/@3` for a pane of a linked computer.
-fn pane_named(text: str) -> Option<bphux.state.PaneId> {
+priv fn pane_named(text: str) -> Option<bphux.state.PaneId> {
     let parts = text.split("/")
     if parts.len() > 2 { return .None }
     let host = if parts.len() == 2 { parts[0].clone() } else { "" }
@@ -61,7 +61,7 @@ fn pane_named(text: str) -> Option<bphux.state.PaneId> {
     .Some(bphux.state.PaneId { host: host.clone(), id: n.to_u32() })
 }
 
-fn tab_named(text: str) -> Option<Asked> {
+priv fn tab_named(text: str) -> Option<Asked> {
     let cut = text.rfind("/") ?? { return .None }
     let session = name_of(text[..cut])?
     let n = std.num.parse_u64(text[cut + 1..]) ?? { return .None }
@@ -69,13 +69,13 @@ fn tab_named(text: str) -> Option<Asked> {
     .Some(.Tab { session, index: n - 1 })
 }
 
-fn name_of(text: str) -> Option<str> {
+priv fn name_of(text: str) -> Option<str> {
     let name = decoded(text)?
     if name.is_empty() { .None } else { .Some(name) }
 }
 
 /// With `%41` read as `A`. None when it is not text, or has a control character.
-fn decoded(text: str) -> Option<str> {
+priv fn decoded(text: str) -> Option<str> {
     let raw = std.bytes.of_str(text)
     let from = raw.view_of()
     let out: Vec<u8> = []
@@ -95,7 +95,7 @@ fn decoded(text: str) -> Option<str> {
     .Some(said)
 }
 
-fn digit(b: u8) -> Option<u8> {
+priv fn digit(b: u8) -> Option<u8> {
     if b >= '0' && b <= '9' { return .Some(b - '0') }
     if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
     if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
@@ -105,7 +105,7 @@ fn digit(b: u8) -> Option<u8> {
 pub fn App.ask(mut a: App, what: Asked) { a.asked.push(Opening { what: what.clone(), since: a.now }) }
 
 /// Opens what waits, in the window in front, once the sessions of this computer are known.
-fn App.open_asked(mut a: App) {
+pub fn App.open_asked(mut a: App) {
     if a.asked.is_empty() { return }
     let w = a.front() ?? { return }
     let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
@@ -117,9 +117,9 @@ fn App.open_asked(mut a: App) {
     }
 }
 
-fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) { if a.numbered(line) is .Some(n) { a.lines[n].say(text) } } }
+priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) { if a.numbered(line) is .Some(n) { a.lines[n].say(text) } } }
 
-fn App.open_one(mut a: App, w: u64, what: Asked) {
+priv fn App.open_one(mut a: App, w: u64, what: Asked) {
     let all = a.computers()
     let here = all.find_index({ c => c.name.is_empty() }) ?? { return }
     let place: Option<desk.base.Place> = .None
@@ -144,7 +144,7 @@ fn App.open_one(mut a: App, w: u64, what: Asked) {
 }
 
 /// The session of this computer that the window shows, or else its first.
-fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
+priv fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
     let at = a.windows[w].facts.at
     let frames = a.windows[w].facts.frames
     if at < frames.len() { if frames[at].computer.is_empty() && !frames[at].session.is_empty() { return frames[at].session.clone() } }
@@ -153,7 +153,7 @@ fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
 }
 
 /// The folder's name, with a number when there is such a session.
-fn free_name(all: [desk.base.Session], path: str) -> str {
+priv fn free_name(all: [desk.base.Session], path: str) -> str {
     let cut = path.rfind("/") ?? 0
     let name = if path.len > 1 { path[cut + 1..].clone() } else { "shell" }
     let n: u64 = 1

@@ -18,4 +18,4 @@ pub fn at_folder(path: str, apart: bool) -> desk.app.Asked needs { std.sys.Fs } 
 }
 
 /// Only a folder has a `.` in it. `stat` does not say which it is.
-fn is_folder(path: str) -> bool needs { std.sys.Fs } { !missing("${path}/.") }
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { !missing("${path}/.") }
