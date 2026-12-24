@@ -142,7 +142,7 @@ impl Face {
                     pane.output(&output.bytes.0);
                     self.redraw();
                 }
-                self.copied(output.stream)?;
+                self.program_copied(output.stream)?;
             }
             ToClient::ViewRefused(refused) if refused.input.is_some() => {
                 if let Some(pane) = self.of_stream(refused.stream) {

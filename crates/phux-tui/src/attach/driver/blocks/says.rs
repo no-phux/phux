@@ -117,7 +117,7 @@ impl Says {
 
 impl Face {
     /// Do what the program of a view wrote to the clipboard.
-    pub(super) fn copied(&mut self, on: StreamId) -> Result<(), Fault> {
+    pub(super) fn program_copied(&mut self, on: StreamId) -> Result<(), Fault> {
         let mut panes = self.panes.iter_mut();
         let of =
             panes.find(|(_, pane)| matches!(pane.view, View::Open { stream, .. } if stream == on));
