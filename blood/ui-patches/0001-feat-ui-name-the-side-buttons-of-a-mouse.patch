@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:17:17 +0000
+Subject: [PATCH] feat(ui): name the side buttons of a mouse
+
+`EV_DOWN` and `EV_UP` have room for more than three buttons. Back and Forward take the next two
+codes, and the C hosts get the names of all five.
+
+diff --git a/pkg/ui/input_handler_tests.blood b/pkg/ui/input_handler_tests.blood
+index 4397b003f9838a854a1807d159007bc41f8e2b56..a8ee60ac1d260656bcc2ba5bd8c9bb58215c83a3 100644
+--- a/pkg/ui/input_handler_tests.blood
++++ b/pkg/ui/input_handler_tests.blood
+@@ -1142,7 +1142,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
+     assert ui.engine.button_from_mods(0u32) is .Left
+     assert ui.engine.button_from_mods(1u32 << ui.engine.BUTTON_SHIFT) is .Right
+     assert ui.engine.button_from_mods(2u32 << ui.engine.BUTTON_SHIFT) is .Middle
+-    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Left
++    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Back
++    assert ui.engine.button_from_mods((4u32 << ui.engine.BUTTON_SHIFT) | 2u32) is .Forward
++    assert ui.engine.button_from_mods(5u32 << ui.engine.BUTTON_SHIFT) is .Left
+     assert ui.engine.ev_needs_routes(host_ev(ui.engine.EV_MODS, 0u32, 0, 0, 0u64))
+     assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
+ 
+diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
+index fda1a03ee3911b05f61e44b3b028f7af1ad776d7..7b3ad53852eb8dc938837a1a41a885e7fc294998 100644
+--- a/pkg/ui/ui_host_abi.h
++++ b/pkg/ui/ui_host_abi.h
+@@ -173,6 +173,16 @@
+ #define UI_WHEEL_MOMENTUM_MASK    (0x7u << UI_WHEEL_MOMENTUM_SHIFT)
+ #define UI_WHEEL_PRECISE          (1u << 22)
+ 
++// EV_DOWN / EV_UP (kind == 4 / 5) pointer button inside HostEvent.mods (bits 16..18; 0 is the left
++// button). Matches ui.engine.BUTTON_* in pkg/ui/window/core.blood.
++#define UI_BUTTON_LEFT    0u
++#define UI_BUTTON_RIGHT   1u
++#define UI_BUTTON_MIDDLE  2u
++#define UI_BUTTON_BACK    3u
++#define UI_BUTTON_FORWARD 4u
++#define UI_BUTTON_SHIFT   16u
++#define UI_BUTTON_MASK    (0x7u << UI_BUTTON_SHIFT)
++
+ // IconRun.kind values (pkg/ui/gpu_abi.blood's ICON_*); bit 7 puts an icon on the overlay layer.
+ #define UI_ICON_SYMBOL     0u
+ #define UI_ICON_FILE       1u
+diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
+index 80251c40bb1bb281cd542eb297d95dbf764a9220..432e06b31303482637b4d17d8745cc8afbaa4b93 100644
+--- a/pkg/ui/view.blood
++++ b/pkg/ui/view.blood
+@@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
+ }
+ 
+ /// Mouse button carried by `ui.InputKind.Down` and `ui.InputKind.Up`.
+-/// Desktop hosts currently emit `Left`; `Right` and `Middle` are forwarded when encoded on the host wire.
++/// `Back` and `Forward` are the side buttons of a mouse. Hosts encode the button in `HostEvent.mods` (`ui.engine.BUTTON_MASK`).
+ @derive(Copy, Eq, Hash, Show)
+ pub enum Button {
+     Left
+     Right
+     Middle
++    Back
++    Forward
+ }
+ 
+ /// Reply returned by `View.on_input`.
+diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
+index 880830047841c8185f57ebc357d2f03d7af39d8a..fbf05016c27074756ed9b4cdf5f442895a63b1e0 100644
+--- a/pkg/ui/window/core.blood
++++ b/pkg/ui/window/core.blood
+@@ -52,9 +52,10 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32
+ pub const WHEEL_MOMENTUM_MASK: u32 = 0x00380000u32
+ pub const WHEEL_PRECISE: u32 = 0x00400000u32
+ 
+-/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..17; `0` = Left, `1` = Right, `2` = Middle).
++/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..18; `0` = Left, `1` = Right, `2` = Middle, `3` = Back, `4` = Forward).
++/// Matches `UI_BUTTON_*` in `pkg/ui/ui_host_abi.h`.
+ pub const BUTTON_SHIFT: u32 = 16u32
+-pub const BUTTON_MASK: u32 = 0x00030000u32
++pub const BUTTON_MASK: u32 = 0x00070000u32
+ 
+ /// Decodes the pointer button from `EV_DOWN` / `EV_UP` `HostEvent.mods`.
+ @budget(max_heap_allocs: 0)
+@@ -62,6 +63,8 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
+     match (bits & BUTTON_MASK) >> BUTTON_SHIFT {
+         1u32 => ui.Button.Right
+         2u32 => ui.Button.Middle
++        3u32 => ui.Button.Back
++        4u32 => ui.Button.Forward
+         _ => ui.Button.Left
+     }
+ }

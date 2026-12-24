@@ -126,6 +126,14 @@ export function place(built: string, dest: string, proof: string): void {
   }
 }
 
+/** Checks Blood's repository out at COMMIT into SOURCE, a new directory. */
+export function fetchBlood(source: string, commit: string): void {
+  mkdirSync(source);
+  step(["git", "init", "-q"], source);
+  step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, commit], source);
+  step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
 function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
@@ -137,10 +145,7 @@ function compiler(directory: string, pin = readBloodPin()): string {
     status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
     const bootstrap = bootstrapCompiler(pin, stage);
     const source = join(stage, "source");
-    mkdirSync(source);
-    step(["git", "init", "-q"], source);
-    step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, pin.commit], source);
-    step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
+    fetchBlood(source, pin.commit);
     checkBloodNotice(source);
     const workspace = join(stage, "workspace");
     step(["sh", "tools/stage-bootstrap-ws.sh", workspace], source);
