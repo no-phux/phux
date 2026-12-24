@@ -151,7 +151,7 @@ fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } 
 fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
-    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update"
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config"
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
     let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: cwd.clone(), limit_ns: LIMIT_NS, errors: true, most: MOST }
