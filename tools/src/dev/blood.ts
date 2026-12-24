@@ -219,14 +219,15 @@ export function bloodEngine(directory: string, target: string | undefined, root 
 
 /**
  * The oldest systems phux supports. Blood would ask for AVX2 on x86-64, and a program that uses it
- * dies on a processor without it. On a Mac it asks for an M1, as phux does.
+ * dies on a processor without it. On a Mac it asks for an M1, as phux does, and may wait with a call
+ * that macOS has since 14.4: asked for anything older, it builds for 15.0 and does not say so.
  */
 export function oldest(
   target: string | undefined,
   platform = process.platform,
 ): Record<string, string> {
   const mac = target === undefined ? platform === "darwin" : target.startsWith("macos");
-  return mac ? { MACOSX_DEPLOYMENT_TARGET: "11.0" } : { BLOOD_CPU: "generic" };
+  return mac ? { MACOSX_DEPLOYMENT_TARGET: "14.4" } : { BLOOD_CPU: "generic" };
 }
 
 function isIos(target: string | undefined): boolean {

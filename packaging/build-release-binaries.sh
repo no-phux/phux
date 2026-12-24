@@ -19,6 +19,8 @@ case "$target" in
   aarch64-apple-darwin)
     rust_cpu=apple-m1
     rustflags='-C target-cpu=apple-m1'
+    # The engine needs it (tools/src/dev/blood.ts), so phux says so too.
+    export MACOSX_DEPLOYMENT_TARGET=14.4
     ;;
   *)
     phux_error "no portable release CPU baseline for $target"
@@ -34,6 +36,9 @@ if [[ -z ${GHOSTTY_DIR:-} ]]; then
   GHOSTTY_DIR="$(bun "$tools" blood-engine "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")"
 fi
 export GHOSTTY_DIR
+if [[ $target == *-apple-darwin ]]; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" "$GHOSTTY_DIR/lib/libghostty-vt.a"
+fi
 # Marks a distributed artifact (phux_config::instance::BuildKind::Release). A
 # stamped server only hot-swaps into another stamped build, so a dev or
 # local build copied over the installed binary can never replace it.

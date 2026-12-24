@@ -154,6 +154,7 @@ fn install_release(
     env: &UpdateEnv<'_>,
     plan: Plan,
 ) -> Result<Outcome, UpdateError> {
+    channel::require_system(plan.channel, channel::macos().as_deref())?;
     let bin_dir = plan
         .install
         .bin_dir()

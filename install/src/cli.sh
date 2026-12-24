@@ -229,8 +229,17 @@ install_completions() {
   case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said##*add this}" ;; esac
 }
 
+# Blood builds for macOS 14.4 at the least (tools/src/dev/blood.ts).
+require_macos() {
+  [ "$channel" = blood ] && [ "$(uname -s)" = Darwin ] || return 0
+  have="$(sw_vers -productVersion)"
+  macos_at_least "$have" 14.4 \
+    || die "The blood channel needs macOS 14.4 or newer; this Mac has ${have}. Nothing was installed."
+}
+
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
 install_cli() {
+  require_macos
   if [ "$repo" -eq 1 ] && [ "$channel" = stable ] && [ -z "$1" ] && manager="$(repo_manager)"; then
     if [ "$dry_run" -eq 1 ]; then
       printf 'product: phux\nchannel: stable\nrepository: %s %s\ndestination: /usr/bin\n' "$manager" "$REPO_URL"

@@ -17,6 +17,8 @@ pub(crate) enum UpdateError {
     InvalidTag(String),
     /// This OS/architecture has no published release artifact.
     UnsupportedPlatform(String),
+    /// The channel's builds are not for this version of the system.
+    OldSystem(String),
     /// The release manifest was unreachable or invalid, or an artifact could
     /// not be downloaded.
     Fetch(String),
@@ -57,6 +59,7 @@ impl std::fmt::Display for UpdateError {
         match self {
             Self::InvalidTag(message)
             | Self::UnsupportedPlatform(message)
+            | Self::OldSystem(message)
             | Self::Fetch(message)
             | Self::Checksum(message)
             | Self::Signature(message)
@@ -82,7 +85,7 @@ impl UpdateError {
     pub(super) const fn code(&self) -> &'static str {
         match self {
             Self::InvalidTag(_) => codes::UPDATE_INVALID_TAG,
-            Self::UnsupportedPlatform(_) => codes::UPDATE_UNSUPPORTED_PLATFORM,
+            Self::UnsupportedPlatform(_) | Self::OldSystem(_) => codes::UPDATE_UNSUPPORTED_PLATFORM,
             Self::Fetch(_) => codes::UPDATE_FETCH_FAILED,
             Self::Checksum(_) => codes::UPDATE_CHECKSUM_INVALID,
             Self::Signature(_) => codes::UPDATE_SIGNATURE_INVALID,
@@ -97,7 +100,7 @@ impl UpdateError {
     /// Usage-class failures exit 2; everything else exits 1.
     pub(super) const fn exit_code(&self) -> u8 {
         match self {
-            Self::InvalidTag(_) | Self::UnsupportedPlatform(_) => EXIT_USAGE,
+            Self::InvalidTag(_) | Self::UnsupportedPlatform(_) | Self::OldSystem(_) => EXIT_USAGE,
             _ => EXIT_FAILURE,
         }
     }
@@ -112,6 +115,9 @@ impl UpdateError {
             Self::UnsupportedPlatform(_) => {
                 "build from source: see https://docs.phux.sh/installation#build-from-source"
                     .to_owned()
+            }
+            Self::OldSystem(_) => {
+                "use `--channel stable` or `--channel next` on this Mac".to_owned()
             }
             Self::Fetch(_) => "check network access to github.com, then retry; \
                  `phux update --check` re-reads the release manifest, and \
