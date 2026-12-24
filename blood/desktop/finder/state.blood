@@ -373,6 +373,7 @@ fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRe
     match c.needs {
         .Nothing => true,
         .Undo => !f.undo.is_empty(),
+        .Kept => f.kept(),
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Split => f.panes_shown() > 1,
         .Selection => {

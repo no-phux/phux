@@ -45,8 +45,9 @@ fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, mu
 /// The person's shell knows where they installed things, which this app does not.
 fn find_agents() -> Vec<str> {
     let all = ""
-    for a in AGENTS { all.push(" ${a}") }
-    ["/bin/sh", "-c", "exec \"$${SHELL:-/bin/sh}\" -ic 'command -v${all}'"]
+    // One at a time: some shells answer for the first name only.
+    for a in AGENTS { all.push("command -v ${a}; ") }
+    ["/bin/sh", "-c", "exec \"$${SHELL:-/bin/sh}\" -ic '${all}'"]
 }
 
 /// `command -v` gives a path for each, or how an alias is made.
@@ -183,6 +184,13 @@ fn take(mut s: State, f: desk.base.Facts, all: [(str, str)], row: u64, mut out: 
     let at = s.form.at
     s.form.set(at, all[row].1)
     if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
+}
+
+/// Whether the name is of no session there, so that a slip of the finger is seen before it makes one.
+fn makes_session(s: State, f: desk.base.Facts) -> bool {
+    let .Some(c) = computer_of(f, s.form.computer()) else { return false }
+    let name = s.form.text(SESSION)
+    !name.is_empty() && !c.sessions.any({ x => x.name == name })
 }
 
 /// Why the pane cannot be opened as it stands, or empty.

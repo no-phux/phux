@@ -49,6 +49,8 @@ pub struct Frame {
     pub line: LineId,
     pub computer: str = "",
     pub session: str = "",
+    /// The session that takes its place once it is here, or empty.
+    pub going: str = "",
     /// The strip above the panes, for the name and for messages.
     pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     /// Where the panes are.
@@ -272,6 +274,9 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     }
     .None
 }
+
+/// Whether some pane was kept running off the screen.
+pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }
 
 /// What the list knows of a pane, whether it is in view or not.
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {

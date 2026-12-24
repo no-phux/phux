@@ -14,6 +14,7 @@
 - **2.0: what runs in a pane.** The server does not say, so closing always asks. Its undo takes back the newest
   close only.
 - **Panes of two computers** share a window, never a tab: such a move is kept by this window.
+  Not yet tried with two live servers: `scripts/computers.desk` has the stand-in `ssh` for a script that does.
 
   The smallest change, in `phux-server` alone, about 60 lines with a test. The server already keeps what each
   client asked for (`explicit_sizes`) and which client was used last (`active_seq`).
