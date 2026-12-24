@@ -140,7 +140,7 @@ test "a link that was shown in full opens at once, but not one that would open a
     for (url, asks) in [("https://example.com/a", false), ("https://example.com", false), ("https://example.com/a/../b", true), ("file:///etc/passwd", true)] {
         let s = State {}
         let out = desk.base.Out {}
-        follow(mut s, facts(tile_of()), on(), .Url(url), true, mut out)
+        follow(mut s, facts(tile_of()), on(), .Url(url.clone()), true, mut out)
         assert out.asks.len() == 1 && (out.asks[0] is .Open { .. }) == asks
     }
 }
@@ -153,8 +153,7 @@ test "the text of a link may say anything but another address" {
 
 /// A pane of a server whose terminal shows `text`.
 fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
-    let p = bphux.state.Pane.new(on().pane)
-    p.replica = bphux.Replica.new(20, 4)
+    let p = bphux.state.Pane { id: on().pane, replica: bphux.Replica.new(20, 4) }
     p.replica.screen.feed(std.bytes.of_str(text))
     p.replica.gen = bphux.Generation { stream: 1, bootstrap: gen }
     p.replica.phase = .Live

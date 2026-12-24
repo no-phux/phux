@@ -59,7 +59,7 @@ fn is_address(word: str) -> bool {
     let w = bare(word)
     let end = w.len()
     for i in 0..w.len() { let b = w.byte(i); if end == w.len() && (b == '/' || b == '?' || b == '#' || b == ':') { end = i } }
-    let labels = w[..end].split(".")
+    let labels = w[..end].clone().split(".")
     if labels.len() < 2 || labels.any({ l => l.is_empty() }) { return false }
     let last = labels[labels.len() - 1].clone()
     let digits = [b for b in std.bytes.of_str(last).view_of() if b >= '0' && b <= '9'].len()

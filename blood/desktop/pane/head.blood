@@ -39,7 +39,7 @@ const LETTER: f32 = 6.6
 fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<Msg>) {
     v.col("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, t.head.w), max_w: t.head.w * 0.7, justify: .Center }) { mut v =>
         // About as many letters as there is room for: a text that does not fit would wrap.
-        v.text("name", ui.tokens.fit(t.name, (t.head.w * 0.7 / LETTER).to_u64(), .End), v.style(small(if here { f.look.text } else { f.look.quiet })))
+        v.text("name", ui.tokens.fit(t.name, (t.head.w * 0.7 / LETTER).to_u64(), .Right), v.style(small(if here { f.look.text } else { f.look.quiet })))
     }
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
