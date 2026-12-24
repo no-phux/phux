@@ -26,8 +26,10 @@ use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::signal::unix::{SignalKind, signal};
 
 use super::reconnect::{reconnect_failure_lines, reconnect_policy};
+use crate::commands::rec::RecordSpec;
 
 mod bridge;
+mod record;
 
 /// The Blood client's executable. Unset or empty means the built-in TUI.
 pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
@@ -54,21 +56,70 @@ pub(super) async fn attach(
     client: &Path,
     dial: &Dial,
     target: &AttachTarget,
-    recording: bool,
+    rec: Option<&RecordSpec>,
 ) -> Result<AttachEnd, AttachError> {
+    let (tap, recording) = match rec {
+        Some(spec) => {
+            let (tap, recording) = record::start(&spec.cast_path)?;
+            (Some(tap), Some(recording))
+        }
+        None => (None, None),
+    };
+    let end = attached(client, dial, target, tap).await;
+    // The person has the terminal back, and hears of it once.
+    if let Some(why) = recording.and_then(record::Recording::finish) {
+        warn!("the recording is not complete: {why}");
+    }
+    match end {
+        Err(NotOver::Refused(error)) => Err(error),
+        // This process becomes another, which knows nothing of the recording.
+        Err(NotOver::Elsewhere(to)) => {
+            super::finalize_recording(rec);
+            go_to(&to)
+        }
+        Err(NotOver::Client(reason)) => {
+            super::finalize_recording(rec);
+            fail(&reason)
+        }
+        Ok(end) => Ok(end),
+    }
+}
+
+/// Why an attach did not end with a detach.
+enum NotOver {
+    /// What the caller reports as it does for the built-in TUI.
+    Refused(AttachError),
+    /// The client cannot do it, or failed.
+    Client(String),
+    /// It goes on as an attach to another machine.
+    Elsewhere(String),
+}
+
+impl From<AttachError> for NotOver {
+    fn from(error: AttachError) -> Self {
+        Self::Refused(error)
+    }
+}
+
+async fn attached(
+    client: &Path,
+    dial: &Dial,
+    target: &AttachTarget,
+    tap: Option<record::Tap>,
+) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
         && let Ok(view) = phux_client::state::get_state(socket).await
         && super::local::session_is_missing(view.snapshot(), name)
     {
-        return Err(AttachError::Refused(format!("no session named {name}")));
+        return Err(AttachError::Refused(format!("no session named {name}")).into());
     }
     // Refused before anything is dialed.
-    let asked = arguments(target, recording).unwrap_or_else(|reason| fail(&reason));
+    let asked = arguments(target).map_err(NotOver::Client)?;
     // Dialed before anything else, so that a server that cannot be reached is
     // said on an untouched terminal.
     let first = match dial {
         Dial::Uds(_) => None,
-        _ => Some(Session::dial(dial).await?),
+        _ => Some(Session::dial(dial).await.map_err(AttachError::from)?),
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.
@@ -80,34 +131,47 @@ pub(super) async fn attach(
     let (socket, host) = match (&bridge, dial) {
         (None, Dial::Uds(socket)) => (socket.as_path(), Vec::new()),
         (Some(bridge), _) => (bridge.socket(), host_arguments(dial)),
-        (None, _) => fail("it only attaches over a Unix socket"),
+        (None, _) => {
+            let reason = "it only attaches over a Unix socket";
+            return Err(NotOver::Client(reason.to_owned()));
+        }
     };
     let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
     args.extend(asked);
+    if tap.is_some() {
+        args.push("--recorded".into());
+    }
     args.extend(host);
     let handoff = phux_config::instance::state_dir()
         .join(format!("switch-{}", uuid::Uuid::new_v4().simple()));
     args.extend(["--handoff".into(), handoff.clone().into()]);
     // The socket is gone from here on, whatever is said next.
-    let (ran, ending) = run(client, &args, bridge, signals).await;
+    let (ran, ending) = run(client, &args, bridge, signals, tap).await;
     let elsewhere = std::fs::read_to_string(&handoff).ok();
     let _ = std::fs::remove_file(&handoff);
     match ending {
-        Some(Ending::NeverAttached(error)) => return Err(error),
+        Some(Ending::NeverAttached(error)) => return Err(error.into()),
         Some(Ending::Over(outcome)) => {
             let lines = reconnect_failure_lines(&outcome, reconnect_policy(dial).deadline);
             crate::output::error_block(lines.iter().map(String::as_str));
-            return Err(AttachError::Disconnected);
+            return Err(AttachError::Disconnected.into());
         }
         None => {}
     }
     if let Some(elsewhere) = elsewhere {
-        go_to(&elsewhere);
+        return Err(NotOver::Elsewhere(elsewhere));
     }
     match ran {
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
-        Ok(status) => fail(&format!("{} {}", client.display(), ending_of(status))),
-        Err(err) => fail(&format!("could not run {}: {err}", client.display())),
+        Ok(status) => Err(NotOver::Client(format!(
+            "{} {}",
+            client.display(),
+            ending_of(status)
+        ))),
+        Err(err) => Err(NotOver::Client(format!(
+            "could not run {}: {err}",
+            client.display()
+        ))),
     }
 }
 
@@ -148,10 +212,7 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
 }
 
 /// What this attach asks for, or the part the client has no way to be told.
-fn arguments(target: &AttachTarget, recording: bool) -> Result<Vec<OsString>, String> {
-    if recording {
-        return Err("it does not record (--rec)".to_owned());
-    }
+fn arguments(target: &AttachTarget) -> Result<Vec<OsString>, String> {
     let mut args: Vec<OsString> = Vec::new();
     match target {
         AttachTarget::Last => {}
@@ -180,9 +241,10 @@ async fn run(
     args: &[OsString],
     mut bridge: Option<Bridge>,
     signals: Signals,
+    tap: Option<record::Tap>,
 ) -> (io::Result<ExitStatus>, Option<Ending>) {
     let mut ending = None;
-    let status = drive(client, args, &mut bridge, signals, &mut ending).await;
+    let status = drive(client, args, &mut bridge, signals, tap, &mut ending).await;
     if let Some(bridge) = bridge {
         bridge.finish().await;
     }
@@ -194,6 +256,7 @@ async fn drive(
     args: &[OsString],
     bridge: &mut Option<Bridge>,
     mut signals: Signals,
+    tap: Option<record::Tap>,
     ending: &mut Option<Ending>,
 ) -> io::Result<ExitStatus> {
     let stdin = io::stdin();
@@ -208,11 +271,16 @@ async fn drive(
             }
         }
     }
+    // Without a recording the client has the terminal itself.
+    if tap.is_some() {
+        command.stdout(std::process::Stdio::piped());
+    }
     let mut child = command
         .args(args)
         .env("PHUX_PROFILE", phux_config::instance::profile())
         .env("PHUX_BIN", std::env::current_exe()?)
         .spawn()?;
+    let relay = (child.stdout.take().zip(tap)).map(|(from, tap)| record::Relay::start(from, tap));
     let status = loop {
         let caught = tokio::select! {
             status = child.wait() => break status?,
@@ -226,6 +294,9 @@ async fn drive(
             let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), caught);
         }
     };
+    if let Some(relay) = relay {
+        relay.rest().await;
+    }
     if !status.success() {
         let _ = tcsetattr(&stdin, OptionalActions::Flush, &before);
         let mut stdout = io::stdout().lock();
@@ -300,12 +371,17 @@ mod tests {
             ),
         ] {
             let told = told.into_iter().map(OsString::from).collect();
-            assert_eq!(arguments(&target, false), Ok(told));
+            assert_eq!(arguments(&target), Ok(told));
         }
     }
 
     #[test]
     fn what_the_client_cannot_be_told_is_refused() {
-        assert!(arguments(&AttachTarget::Last, true).is_err());
+        let target = AttachTarget::CreateIfMissing {
+            name: "new".to_owned(),
+            command: None,
+            cwd: None,
+        };
+        assert!(arguments(&target).is_err());
     }
 }

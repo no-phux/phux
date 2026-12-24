@@ -1,0 +1,24 @@
+namespace bphux.input
+
+test "a report holds what the person sees and what has scrolled away" {
+    let c = bphux.state.Client.new(80, 24)
+    c.session.name = "a \"b\""
+    let bare = live_view(c)
+    assert bare == "{\"session\":\"a \\\"b\\\"\",\"window\":0,\"viewport\":[80,24]}"
+    let id = bphux.state.PaneId.local(7)
+    let r = bphux.Replica.new(20, 3)
+    for n in 0..9 { r.screen.feed_str("line${n}\r\n") }
+    r.screen.feed_str("\x1b[?1000h")
+    c.panes.push(bphux.state.Pane { id: id.clone(), replica: r })
+    c.tabs.push(bphux.state.Tab { id: [], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: id.clone() }], shown: 0 } }, focus: id.clone() })
+    let full = live_view(c)
+    assert full.contains("\"pane\":\"@7\",\"alt_screen\":false,\"mouse_tracking\":true,\"screen\":\"line0\\nline1\\n")
+    assert full.contains("line8")
+}
+
+test "the actions about phux itself" {
+    let c = bphux.state.Client.new(80, 24)
+    assert perform(c, .None, Keymap.read([]), .None, Named.bare("getting-started")) is .Some(.Welcome)
+    assert perform(c, .None, Keymap.read([]), .None, Named.bare("extension-health")) is .Some(.RunPhux { args, then: .ShowAll, .. }) && args == ["plugin", "list"]
+    assert perform(c, .None, Keymap.read([]), .None, Named.bare("report-bug")) is .Some(.ReportBug { note }) && note.is_empty()
+}

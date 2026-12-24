@@ -25,12 +25,14 @@ fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
     .Show { overlay: .Confirm { text: text.clone(), yes: yes.clone() } }
 }
 
-/// The session `by` places along from this one, going round.
+/// The session after this one by name, or before it, going round.
 fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
-    let n = c.sessions.len()
+    let names = [s.name.clone() for s in c.sessions]
+    names.sort()
+    let n = names.len()
     if n < 2 { return .None }
-    let i = c.sessions.find_index({ s => s.id == c.session.id }) ?? return .None
-    .Some(c.sessions[if ahead { (i + 1) % n } else { (i + n - 1) % n }].name.clone())
+    let i = names.find_index({ x => x == c.session.name }) ?? return .None
+    .Some(names[if ahead { (i + 1) % n } else { (i + n - 1) % n }].clone())
 }
 
 fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
@@ -233,6 +235,12 @@ fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
         "agents-filter" => .Some(agents_filter(c, a)),
         "toggle-project-group" => .Some(if a.str_arg("project") is .Some(key) { .FoldProject { key } } else { unsupported("toggle-project-group without a project") }),
+        // Into every recording on this machine, as the Rust client does.
+        "rec-mark" => .Some(.RunPhux { args: ["rec", "mark", "--", a.str_arg("label") ?? ""], starting: "", failed: "", then: .Nothing }),
+        "getting-started" => .Some(.Welcome),
+        // Those of this machine, whose programs this client runs.
+        "extension-health" => .Some(.RunPhux { args: ["plugin", "list"], starting: "", failed: "", then: .ShowAll }),
+        "report-bug" => .Some(.ReportBug { note: a.str_arg("note") ?? "" }),
         "reload-config" => .Some(.ReloadConfig),
         "show-help" => .Some(.Show { overlay: .Help { scroll: 0 } }),
         "command-palette" => .Some(palette(c, focus, map, last)),

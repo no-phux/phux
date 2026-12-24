@@ -24,6 +24,7 @@ test "a config that does not parse leaves the shipped look" {
 
 test "icons come from the newest file that lists them, or are added to its base's" {
     let base = "[[icons]]\nicon = \"A\"\nprocess = \"vim\"\n[[icons]]\nicon = \"not one\"\ncwd = \"/\"\n"
+    assert Look.read(base, Outer {}).icon_problems == ["config error: icons: \"not one\" is not an icon; use 1 to 32 bytes with no spaces (run: phux config check)"]
     let a = bphux.state.IconRule { icon: "A", process: .Some("vim") }
     let b = bphux.state.IconRule { icon: "B", cwd: .Some("~/x") }
     assert Look.read(base, Outer {}).icons == [a.clone()] && Look.read("", Outer {}).icons.is_empty()

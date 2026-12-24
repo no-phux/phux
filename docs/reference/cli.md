@@ -7503,12 +7503,16 @@ Write a logs-and-version bundle (no live screen)
 Prefer the TUI action (`C-a B`) while attached so the session and pane are
 included.
 
-Usage: phux report new [--json] [NOTE]…
+Usage: phux report new [--stdin] [--json] [NOTE]…
 
 Arguments:
   [NOTE]…  Optional free-text description of what went wrong.
 
 Flags:
+      --stdin          Take the session, pane and screen as JSON from standard
+                       input.
+
+                       A terminal UI that runs beside phux tells it this way.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 

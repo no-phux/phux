@@ -22,6 +22,7 @@ enum Why {
     Machine,
     /// The label stored for one session.
     ProjectTag,
+    SessionOrder,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -39,7 +40,13 @@ enum Why {
 }
 
 /// One run of phux without a terminal: `RunPhux`.
-pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
+pub struct Errand {
+    pub args: Vec<str>,
+    pub failed: str,
+    pub then: Then,
+    /// What it reads on its standard input.
+    pub input: str = "",
+}
 
 struct Waiting { request: u32, why: Why }
 
@@ -85,6 +92,9 @@ pub struct Core {
     pub errands: Vec<Errand> = [],
     /// The credential request to approve over a connection of its own.
     pub releasing: Option<str> = .None,
+    /// The welcome is asked for, and a report with this note.
+    pub welcome: bool = false,
+    pub reporting: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -131,6 +141,8 @@ pub struct Core {
     /// What each session's record says of it, by its live number, and the one stored label.
     origins: Vec<(u32, Vec<(str, str)>)> = [],
     tag_of: str = "",
+    /// The stored order of sessions, as the text of their keys.
+    order: Vec<str> = [],
     tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
@@ -370,11 +382,6 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
         let now = Sized { pane: s.pane.clone(), cols: s.rect.w, rows: s.rect.h, cell: c.cell }
         match i { .Some(n) => { c.sized[n] = now }, .None => c.sized.push(now) }
     }
-}
-
-/// The pixels of one cell of a window of so many pixels, as the server counts them. None without any.
-pub fn cell_of_window(cols: u64, rows: u64, wide: u64, tall: u64) -> Option<(u64, u64)> {
-    if cols == 0 || rows == 0 || wide < cols || tall < rows { .None } else { .Some((wide / cols, tall / rows)) }
 }
 
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {

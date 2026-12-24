@@ -66,8 +66,19 @@ impl Far {
 
     /// `phux attach` through `link`, with its temporary files in `tmp`.
     fn attach(&self, link: &Link, token: &str, pin: &str, tmp: &Path) -> common::PtyAttach {
+        self.attach_with(link, token, pin, tmp, &[])
+    }
+
+    fn attach_with(
+        &self,
+        link: &Link,
+        token: &str,
+        pin: &str,
+        tmp: &Path,
+        more: &[&str],
+    ) -> common::PtyAttach {
         let url = format!("wss://{}", link.addr);
-        let args = [
+        let mut args = vec![
             "--ws",
             &url,
             "--token",
@@ -76,6 +87,7 @@ impl Far {
             pin,
             SESSION,
         ];
+        args.extend(more);
         common::PtyAttach::start_dialing(&args, SIZE, |_, command| {
             for (key, value) in self.inner.isolated_home().env() {
                 if key != "XDG_CONFIG_HOME" {
@@ -268,6 +280,26 @@ fn a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind() {
         client.wait_exit(DEADLINE);
         assert_eq!(left_in(tmp.path()), 0, "after signal {signal}");
     }
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn a_recording_goes_on_over_a_broken_link() {
+    let far = Far::start("far-recorded");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let kept = tempfile::tempdir().expect("directory");
+    let cast = kept.path().join("a.cast");
+    let rec = ["--rec", cast.to_str().expect("UTF-8 path")];
+    let mut client = far.attach_with(&link, &far.token, &far.fingerprint, tmp.path(), &rec);
+    far.types(&mut client, "first");
+    link.cut();
+    far.types_again(&mut client, "second");
+    client.send(b"\x01d");
+    let status = client.wait_exit(DEADLINE);
+    assert!(status.success(), "{}", client.painted());
+    let output = crate::recorded_e2e::output(&cast);
+    let at = |word: &str| output.find(word).unwrap_or_else(|| panic!("no {word}"));
+    assert!(at("first") < at("second"));
 }
 
 #[test]

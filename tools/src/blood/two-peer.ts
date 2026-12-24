@@ -22,7 +22,7 @@ export interface View {
   readonly blocks: readonly Row[];
 }
 
-const number = (value: number, width: number): Buffer => {
+export const number = (value: number, width: number): Buffer => {
   const out = Buffer.alloc(width);
   out.writeUIntBE(value, Math.max(0, width - 6), Math.min(width, 6));
   return out;
@@ -31,7 +31,7 @@ const number = (value: number, width: number): Buffer => {
 const varint = (value: number): number[] =>
   value < 128 ? [value] : [(value & 127) | 128, ...varint(value >> 7)];
 
-const field = (id: number, value: Uint8Array): Buffer =>
+export const field = (id: number, value: Uint8Array): Buffer =>
   Buffer.concat([Buffer.from([...varint(id), 4, ...varint(value.length)]), value]);
 
 function fields(body: Buffer): Map<number, Buffer> {

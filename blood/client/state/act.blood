@@ -41,6 +41,8 @@ pub fn Core.act(mut c: Core, a: Action) {
             c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
         },
         .ReloadConfig => { c.reload = true },
+        .Welcome => { c.welcome = true },
+        .ReportBug { note } => { c.reporting = .Some(note.clone()) },
         .TellTerminal { codes } => c.tty.push_str(codes),
         .ListFolder { path, host } => c.list_folder(path, host),
         .FindPaths { root, query, host } => c.find_paths(root, query, host),

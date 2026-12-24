@@ -17,7 +17,7 @@ fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
     for a in c.far_agents { if (a.asks || agent_state(a.state, a.seen) != .Unknown) && !d.staffed.contains(a.session_id) { d.staffed.push(a.session_id) } }
     // Those of a session that is not in the list come last.
     let own = false
-    for s in c.sessions {
+    for s in bphux.state.sidebar_order(c) {
         if s.id == c.session.id && s.name == c.session.name {
             d.gather_own(c)
             own = true
