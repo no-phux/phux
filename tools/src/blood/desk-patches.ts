@@ -7,7 +7,7 @@ import { sh } from "../dev/shell.ts";
 /** The patches in DIRECTORY in the order of their numbers. */
 export function patchFiles(directory: string): string[] {
   const names = readdirSync(directory).filter((name) => name.endsWith(".patch"));
-  const wrong = names.find((name) => !/^\d{4}-[a-z0-9-]+\.patch$/.test(name));
+  const wrong = names.find((name) => !/^\d{4}-[A-Za-z0-9-]+\.patch$/.test(name));
   if (wrong !== undefined) throw new Failure(`${wrong}: name it NNNN-name.patch`);
   const numbers = names.map((name) => name.slice(0, 4));
   if (new Set(numbers).size !== numbers.length)

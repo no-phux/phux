@@ -1,0 +1,138 @@
+// Acts on the probe's window as a person at a Mac does. usage: mac COMMAND PID [ARGUMENT...]
+import AppKit
+import ApplicationServices
+
+let args = CommandLine.arguments
+let pid = pid_t(args[2])!
+
+func fail(_ said: String) -> Never {
+  FileHandle.standardError.write(Data((said + "\n").utf8))
+  exit(1)
+}
+func pause(_ ms: UInt32) { usleep(ms * 1000) }
+
+/// The window's frame, from the top left of the screen.
+func window() -> CGRect {
+  let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+  for one in all where one[kCGWindowOwnerPID as String] as? pid_t == pid && one[kCGWindowLayer as String] as? Int == 0 {
+    return CGRect(dictionaryRepresentation: one[kCGWindowBounds as String] as! CFDictionary)!
+  }
+  fail("no window")
+}
+func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = []) {
+  let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(button))!)!
+  event.flags = flags
+  event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button))
+  event.post(tap: .cghidEventTap)
+  pause(60)
+}
+func kinds(_ button: Int) -> (CGEventType, CGEventType, CGEventType) {
+  switch button {
+  case 0: return (.leftMouseDown, .leftMouseDragged, .leftMouseUp)
+  case 1: return (.rightMouseDown, .rightMouseDragged, .rightMouseUp)
+  default: return (.otherMouseDown, .otherMouseDragged, .otherMouseUp)
+  }
+}
+
+func mouse() {
+  let frame = window()
+  let from = CGPoint(x: frame.minX + 100, y: frame.minY + 150), to = CGPoint(x: from.x + 80, y: from.y + 40)
+  post(.mouseMoved, from)
+  for button in 0..<5 {
+    let (down, _, up) = kinds(button)
+    post(down, from, button)
+    post(up, from, button)
+  }
+  let (down, drag, up) = kinds(1)
+  post(down, from, 1, .maskShift)
+  post(drag, to, 1, .maskShift)
+  post(up, to, 1, .maskShift)
+  let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -12, wheel2: 7, wheel3: 0)!
+  scroll.location = from
+  scroll.post(tap: .cghidEventTap)
+}
+
+func key(_ name: String, _ flags: CGEventFlags) {
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "return": 36, "comma": 43]
+  for down in [true, false] {
+    let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    pause(40)
+  }
+}
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+  var value: CFTypeRef?
+  return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+func menus(_ element: AXUIElement, _ depth: Int) {
+  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+    let title = attribute(child, kAXTitleAttribute) as? String ?? ""
+    let key = attribute(child, kAXMenuItemCmdCharAttribute) as? String ?? ""
+    let role = attribute(child, kAXRoleAttribute) as? String ?? ""
+    if role != kAXMenuRole { print(String(repeating: "  ", count: depth) + "\(title.isEmpty ? "-" : title) \(key)") }
+    menus(child, role == kAXMenuRole ? depth : depth + 1)
+  }
+}
+
+/// A window of its own beside the probe's, from which something is dragged into it.
+final class Source: NSView, NSDraggingSource {
+  let items: [NSPasteboardWriting]
+  init(_ items: [NSPasteboardWriting]) { self.items = items; super.init(frame: NSRect(x: 0, y: 0, width: 200, height: 200)) }
+  required init?(coder: NSCoder) { nil }
+  func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation { .copy }
+  func draggingSession(_: NSDraggingSession, endedAt _: NSPoint, operation: NSDragOperation) {
+    print("the drag ended with operation \(operation.rawValue)")
+    exit(operation == .copy ? 0 : 1)
+  }
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+  override func mouseDown(with _: NSEvent) {}
+  override func mouseDragged(with event: NSEvent) {
+    beginDraggingSession(with: items.map { item in
+      let one = NSDraggingItem(pasteboardWriter: item)
+      one.setDraggingFrame(bounds.insetBy(dx: 80, dy: 80), contents: nil)
+      return one
+    }, event: event, source: self)
+  }
+}
+func drag(_ what: [String]) {
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let target = window(), screen = NSScreen.main!.frame
+  let own = NSWindow(contentRect: NSRect(x: target.maxX + 20, y: screen.height - target.minY - 220, width: 200, height: 200),
+                     styleMask: [.borderless], backing: .buffered, defer: false)
+  own.level = .floating
+  own.backgroundColor = .systemBlue
+  own.contentView = Source(what.map { ($0.hasPrefix("/") ? NSURL(fileURLWithPath: $0) : $0.contains("://") ? NSURL(string: $0)! : $0 as NSString) as NSPasteboardWriting })
+  own.orderFrontRegardless()
+  DispatchQueue.global().async {
+    pause(800)
+    let from = CGPoint(x: target.maxX + 120, y: target.minY + 120), to = CGPoint(x: target.minX + 200, y: target.minY + 200)
+    post(.mouseMoved, from)
+    post(.leftMouseDown, from)
+    for step in 1...20 {
+      let part = CGFloat(step) / 20
+      post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+    }
+    pause(300)
+    post(.leftMouseUp, to)
+    pause(4000)
+    fail("the drag did not end")
+  }
+  app.run()
+}
+
+switch args[1] {
+case "mouse": mouse()
+case "key": key(args[3], args.contains("shift") ? [.maskCommand, .maskShift] : .maskCommand)
+case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
+case "drag": drag(Array(args.dropFirst(3)))
+case "service":
+  let board = NSPasteboard(name: .init("phux-probe"))
+  board.clearContents()
+  board.writeObjects([NSURL(fileURLWithPath: args[4])])
+  NSUpdateDynamicServices()
+  if !NSPerformService(args[3], board) { fail("no service \(args[3])") }
+default: fail("no command \(args[1])")
+}

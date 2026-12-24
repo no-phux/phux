@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Uses the probe on a Mac as a person does, and says which of phux's patches to `ui` work there.
+# usage: mac.sh PROBE OUT_DIR
+set -uo pipefail
+probe=$1 out=$2
+here="$(cd "$(dirname "$0")" && pwd)"
+app="$out/Probe.app"
+mkdir -p "$app/Contents/MacOS" "$out/a folder"
+cp "$probe" "$app/Contents/MacOS/uiprobe"
+cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>sh.phux.uiprobe</string>
+<key>CFBundleName</key><string>Probe</string>
+<key>CFBundleExecutable</key><string>uiprobe</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.2.3</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>phux</string>
+<key>CFBundleURLSchemes</key><array><string>phux</string></array></dict></array>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Folder</string>
+<key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.folder</string><string>public.data</string></array></dict></array>
+<key>NSServices</key><array><dict><key>NSMessage</key><string>bloodService</string><key>NSPortName</key><string>Probe</string>
+<key>NSUserData</key><string>tab-at-folder</string><key>NSSendFileTypes</key><array><string>public.folder</string></array>
+<key>NSMenuItem</key><dict><key>default</key><string>New phux Tab at Folder</string></dict></dict></array>
+</dict></plist>
+PLIST
+codesign --force --sign - "$app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+/System/Library/CoreServices/pbs -flush
+xcrun swiftc -swift-version 5 -o "$out/mac" "$here/mac.swift" || exit 1
+
+log="$out/probe.log" failed=0 pid=
+said() { # TEXT: in the probe's log within 5 seconds
+  for _ in $(seq 25); do grep -qF -- "$1" "$log" && return; sleep 0.2; done
+  return 1
+}
+check() { # NAME TEXT...
+  local name=$1 text
+  shift
+  for text in "$@"; do said "$text" || { echo "FAIL  $name: no '$text'"; failed=1; return; }; done
+  echo "ok    $name"
+}
+act() { echo "-- $*" >>"$log"; "$out/mac" "$1" "$pid" "${@:2}" 2>&1 | tail -20; }
+
+# A link starts the app: it must hear of it although no window was there yet.
+open --stdout "$log" --stderr "$log" -a "$app" "phux://at-launch/1"
+check "the window opens" ready
+pid="$(pgrep -nf "^$app/Contents/MacOS/uiprobe")"
+sleep 2
+check "a link that starts the app" 'phux://at-launch/1'
+open -a "$app" "phux://running/2" && check "a link while it runs" 'phux://running/2'
+open -a "$app" "$out/a folder" && check "a folder opened with it" "$out/a folder"
+osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
+act mouse
+check "every button, pressed and released" "down mods=0 high=0" "up mods=0 high=0" "down mods=0 high=1" "up mods=0 high=1" \
+  "down mods=0 high=2" "up mods=0 high=2" "down mods=0 high=3" "up mods=0 high=3" "down mods=0 high=4" "up mods=0 high=4"
+check "a right drag with Shift" "down mods=2 high=1" "move mods=2" "up mods=2 high=1"
+check "scrolling, sideways too" "scroll mods=0"
+act menus | tee "$out/menus.txt"
+act key t
+check "a menu command by its key" "tab.new"
+act key b
+check "a command in a menu the bar had" "view.sidebar"
+act key return shift
+check "a command of a submenu" "pane.zoom"
+act drag "$out/a folder" "phux://dropped/3"
+check "files and links dropped" "dropped $out/a folder" "dropped phux://dropped/3"
+act drag "some text"
+check "text dropped" "dropped text some text"
+act service "New phux Tab at Folder" "$out/a folder"
+check "a Services entry" "tab-at-folder"
+screencapture -x "$out/screen.png"
+kill "$pid"
+echo "--- the probe said"
+grep -v "^move\|^resize" "$log"
+exit "$failed"

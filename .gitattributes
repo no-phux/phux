@@ -24,3 +24,6 @@ crates/phux-design/tokens/src/phux.tokens.schema.json linguist-vendored=true
 
 crates/phux-mcp/tests/golden/catalog.json linguist-generated=true
 crates/phux/lua/rex.d.lua linguist-generated=true
+
+# Written by `git format-patch` from commits on Blood: phux's changes to its window kit.
+blood/desktop/patches/*.patch linguist-generated=true
