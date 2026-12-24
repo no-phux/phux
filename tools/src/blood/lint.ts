@@ -35,6 +35,8 @@ interface Place {
 
 /** The client goes with the desktop: an export that only the desktop calls is used. */
 const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
+// Its `blood-lint.json` allows `large_copy_struct`: `std.ffi.MutPtr` reads only what copies, and the
+// records of the C interface are as large as libghostty's headers make them.
 const ENGINE_DIRECTORY = join(ROOT, "blood/ghostty");
 const ENGINE: Place = { cwd: ENGINE_DIRECTORY, root: ENGINE_DIRECTORY, from: "blood/ghostty" };
 
