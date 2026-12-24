@@ -3,10 +3,15 @@
 namespace desk.app
 
 /// A place in a window, and the connection it shows.
+@derive(Copy)
 pub struct Held {
     pub line: u32,
-    /// Its part of the width, against the others'.
+    /// It is below the one before it, and not beside.
+    pub under: bool = false,
+    /// Its part of the width, against the others'. One that is `under` has the width of those above.
     pub share: f32 = 1.0,
+    /// Its part of the height, against those above and below it.
+    pub tall: f32 = 1.0,
     /// The connection that takes its place once it has something to show.
     coming: Option<u32> = .None,
     /// It has shown a pane. An empty session that the person chose stays, one that became empty goes.
@@ -29,6 +34,9 @@ priv const TRAIL: u64 = 50
 /// A frame is never narrower than this part of what two share.
 priv const LEAST: f32 = 0.1
 priv const LEAST_LIST: f32 = 120.0
+
+/// The same place, showing something else.
+fn Held.with(h: Held, line: u32) -> Held { Held { line, under: h.under, share: h.share, tall: h.tall } }
 
 fn Window.top(w: Window) -> Option<desk.base.Over> {
     if w.facts.over.is_empty() { .None } else { .Some(w.facts.over[w.facts.over.len() - 1].clone()) }
@@ -101,7 +109,7 @@ fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w
 
 /// What is written down of the windows. A field that an older file lacks has its usual value.
 @derive(std.Json)
-struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0 }
+struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0 }
 @derive(std.Json)
 struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [] }
 @derive(std.Json)
@@ -113,8 +121,8 @@ pub fn App.restore(mut a: App, text: str) -> bool {
     for w in all.windows {
         let frames: Vec<Held> = []
         for f in w.frames {
-            if f.session.is_empty() || !(f.share > 0.0) { continue }
-            frames.push(Held { line: a.dial(f.computer, .Name { name: f.session.clone() }), share: f.share.to_f32() })
+            if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
+            frames.push(Held { line: a.dial(f.computer, .Name { name: f.session.clone() }), share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
         }
         if frames.is_empty() { continue }
         let at = std.num.min(w.at, frames.len() - 1)
@@ -132,7 +140,7 @@ pub fn App.kept(a: App) -> str {
             let n = a.numbered(h.line) ?? { return "" }
             let session = a.lines[n].core.client.session.name.clone()
             if session.is_empty() { return "" }
-            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64() })
+            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64(), under: h.under, tall: h.tall.to_f64() })
         }
         all.windows.push(move one)
     }
@@ -151,19 +159,19 @@ fn App.used(a: App, n: u32) -> bool {
 }
 
 /// Shows a place on a computer that there is a connection to.
-fn App.show(mut a: App, w: u64, place: desk.base.Place, beside: bool) {
+fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) {
     let from = a.line(place.line) ?? { return }
     let computer = a.lines[from].computer.clone()
     let session = if place.session.is_empty() { a.lines[from].core.client.session.name.clone() } else { place.session.clone() }
-    a.visit(w, computer, session, .Some(place.clone()), beside)
+    a.visit(w, computer, session, .Some(place.clone()), put)
 }
 
 /// Goes there when this window has it in view. A pane of a session in view that is asked for beside is
 /// moved there on the server; anything else gets a frame of its own, or takes the place of the one that
 /// has the keyboard.
-fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk.base.Place>, beside: bool) {
+fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk.base.Place>, put: desk.base.Put) {
     let n = a.lines.find_index({ l => l.is_to(computer, session) && a.windows[w].frames.any({ h => h.line == l.id.n }) })
-    if n is .Some(n) { a.go_in_view(w, n, place, beside); return }
+    if n is .Some(n) { a.go_in_view(w, n, place, put); return }
     let free = a.lines.find_index({ l => l.is_to(computer, session) && !l.server.left && !a.used(l.id.n) })
     let line: u32 = if free is .Some(n) { a.lines[n].id.n } else { a.dial(computer, .Name { name: session.clone() }) }
     if free is .Some(n) {
@@ -171,28 +179,35 @@ fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk
         a.lines[n].core.size_again()
     } else if place is .Some(to) { a.goals.push((line, to.clone())) }
     let at = a.windows[w].facts.at
-    if beside || a.windows[w].frames.is_empty() {
+    if !(put is .Here) || a.windows[w].frames.is_empty() {
         let i = std.num.min(at + 1, a.windows[w].frames.len())
-        a.windows[w].frames.insert(i, Held { line }) ?? {}
+        // Beside means beside all that is above and below it.
+        while put is .Right && i < a.windows[w].frames.len() && a.windows[w].frames[i].under { i += 1 }
+        a.windows[w].frames.insert(i, Held { line, under: put is .Below }) ?? {}
         a.windows[w].facts.at = i
         a.windows[w].facts.filled = false
-    } else if free is .Some(_) { a.windows[w].frames[at] = Held { line, share: a.windows[w].frames[at].share } }
+    } else if free is .Some(_) { a.windows[w].frames[at] = a.windows[w].frames[at].with(line) }
     else { a.windows[w].frames[at].coming = .Some(line) }
 }
 
-fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place>, beside: bool) {
+fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place>, put: desk.base.Put) {
     let i = a.windows[w].frames.find_index({ h => h.line == a.lines[n].id.n }) ?? { return }
     a.windows[w].facts.at = i
     let .Some(to) = place else { return }
-    if beside && to.pane is .Some(p) {
-        if a.lines[n].core.client.focus() is .Some(by) { if by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned() }) } }
+    if !(put is .Here) && to.pane is .Some(p) {
+        if a.lines[n].core.client.focus() is .Some(by) { if by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned(), dir: if put is .Below { .Vertical } else { .Horizontal } }) } }
     }
     a.lines[n].go(to)
 }
 
 fn App.drop_frame(mut a: App, w: u64, at: u64) {
     if a.windows[w].frames.len() < 2 || at >= a.windows[w].frames.len() { return }
-    let _ = a.windows[w].frames.remove(at) ?? { return }
+    let gone = a.windows[w].frames.remove(at) ?? { return }
+    // What was below it has its place now.
+    if !gone.under && at < a.windows[w].frames.len() && a.windows[w].frames[at].under {
+        a.windows[w].frames[at].under = false
+        a.windows[w].frames[at].share = gone.share
+    }
     let had = a.windows[w].facts.at
     a.windows[w].facts.at = std.num.min(if had > at { had - 1 } else { had }, a.windows[w].frames.len() - 1)
     a.windows[w].facts.filled = false
@@ -216,11 +231,16 @@ fn App.fill(mut a: App, w: u64) {
 fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
     match of {
         .Split { line, path } => if a.line(line) is .Some(n) { a.lines[n].core.act(.SetRatio { path: path.clone(), ratio: ratio.to_f64() }) },
-        .Frames { left } => if left + 1 < a.windows[w].frames.len() {
-            let both = a.windows[w].frames[left].share + a.windows[w].frames[left + 1].share
+        .Frames { before, after } => if before < after && after < a.windows[w].frames.len() {
             let part = std.num.max(std.num.min(ratio, 1.0 - LEAST), LEAST)
-            a.windows[w].frames[left].share = both * part
-            a.windows[w].frames[left + 1].share = both * (1.0 - part)
+            let (x, y) = (a.windows[w].frames[before], a.windows[w].frames[after])
+            if y.under {
+                a.windows[w].frames[before].tall = (x.tall + y.tall) * part
+                a.windows[w].frames[after].tall = (x.tall + y.tall) * (1.0 - part)
+            } else {
+                a.windows[w].frames[before].share = (x.share + y.share) * part
+                a.windows[w].frames[after].share = (x.share + y.share) * (1.0 - part)
+            }
         },
         .List => { a.windows[w].list_w = std.num.max(ratio * a.windows[w].facts.window.w, LEAST_LIST) },
     }
@@ -231,7 +251,7 @@ fn App.go_back(mut a: App, w: u64) {
     let _ = try a.windows[w].trail.pop()
     let last = try a.windows[w].trail.pop()
     let .Ok(to) = last else { return }
-    a.show(w, desk.base.Place.of(to), false)
+    a.show(w, desk.base.Place.of(to), .Here)
 }
 
 fn Window.visited(mut w: Window, pane: desk.base.PaneRef) {

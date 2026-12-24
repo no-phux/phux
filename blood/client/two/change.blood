@@ -3,6 +3,7 @@ namespace bphux.two
 
 /// A side of a block, by its word.
 pub const RIGHT: str = "right"
+pub const DOWN: str = "down"
 pub const BELOW: str = "below"
 
 fn begun(what: str) -> std.json.Writer {

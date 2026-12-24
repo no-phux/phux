@@ -5,14 +5,16 @@ namespace desk.app
 priv const EDGE: f32 = 8.0
 /// The strip above the panes of a frame.
 priv const HEAD: f32 = 30.0
+/// The same of one that is below another: about a row of text, as a split of the server's has.
+priv const LOW_HEAD: f32 = 20.0
 /// What lies between two frames.
 priv const GAP: f32 = 8.0
 
 /// The list on the left, then the frames beside each other.
 struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
-/// `shares` are the widths of the frames against each other.
-fn plan(w: ui.WindowInfo, list: Option<f32>, shares: [f32]) -> Plan {
+/// The frames in columns beside each other, and those of a column below each other.
+fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
     let out = Plan {}
     let left: f32 = 0.0
     if list is .Some(wide) {
@@ -21,20 +23,40 @@ fn plan(w: ui.WindowInfo, list: Option<f32>, shares: [f32]) -> Plan {
         out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left, 0.0, GAP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
         left += GAP
     }
+    let heads: Vec<u64> = []
     let all: f32 = 0.0
-    for s in shares { all += s }
-    let room = std.num.max(w.w - left - GAP * (std.num.max(shares.len(), 1) - 1).to_f32(), 0.0)
+    for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
+    let room = std.num.max(w.w - left - GAP * (std.num.max(heads.len(), 1) - 1).to_f32(), 0.0)
     let x = left
-    for i in 0..shares.len() {
-        let wide = (room * shares[i] / all).floor()
-        out.frames.push((ui.Rect.new(x, 0.0, wide, HEAD), ui.Rect.new(x + EDGE, HEAD, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(w.h - HEAD - EDGE, 0.0))))
-        if i + 1 < shares.len() {
-            let both = room * (shares[i] + shares[i + 1]) / all + GAP
-            out.dividers.push(desk.base.Divider { of: .Frames { left: i }, upright: true, at: ui.Rect.new(x + wide, HEAD, GAP, std.num.max(w.h - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, w.h) })
+    for k in 0..heads.len() {
+        let share = held[heads[k]].share
+        let wide = (room * share / all).floor()
+        let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
+        column(mut out, held, heads[k], end, x, wide, w.h)
+        if k + 1 < heads.len() {
+            let both = room * (share + held[end].share) / all + GAP
+            out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide, HEAD, GAP, std.num.max(w.h - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, w.h) })
         }
         x += wide + GAP
     }
     out
+}
+
+/// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
+fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32) {
+    let all: f32 = 0.0
+    for i in from..end { all += held[i].tall }
+    let y: f32 = 0.0
+    for i in from..end {
+        let tall = (high * held[i].tall / all).floor()
+        let head = if i == from { HEAD } else { LOW_HEAD }
+        out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(x + EDGE, y + head, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(tall - head - EDGE, 0.0))))
+        if i > from {
+            let before = high * held[i - 1].tall / all
+            out.dividers.push(desk.base.Divider { of: .Frames { before: i - 1, after: i }, upright: false, at: ui.Rect.new(x + EDGE, y, std.num.max(wide - 2.0 * EDGE, 0.0), GAP), area: ui.Rect.new(x, y - before, wide, before + tall) })
+        }
+        y += tall
+    }
 }
 
 /// The one node that has the keyboard while nothing is open over the panes.
