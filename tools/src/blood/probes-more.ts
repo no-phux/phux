@@ -57,8 +57,12 @@ export const MORE: Record<string, Probe> = {
       await ready(first);
       const c = await thin(first, 10);
       await c.sees("9000");
-      c.type("\x1bOP");
-      await c.loses("9000");
+      // The key does nothing before the first of the history is there.
+      await eventually(async () => {
+        c.type("\x1bOP");
+        const gone = async (): Promise<boolean> => !(await c.screen()).includes("9000");
+        await until(gone, "the newest line to leave the screen", { within: 2, show: c.screen });
+      });
       c.line("still here");
       await c.sees("still here");
     },
