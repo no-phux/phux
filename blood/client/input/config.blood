@@ -13,21 +13,21 @@ priv struct ModeRows { name: str, rows: Vec<Row> = [], exclusive: bool = false, 
 
 /// The settled tables.
 pub struct Bindings {
-    prefix: str = "C-a",
-    defaults: bool = true,
-    after_prefix: Vec<Row> = [],
-    global: Vec<Row> = [],
-    modes: Vec<ModeRows> = [],
-    which_key: bool = true,
-    which_key_ms: u64 = 400,
-    copy_stay: bool = false,
+    priv prefix: str = "C-a",
+    priv defaults: bool = true,
+    priv after_prefix: Vec<Row> = [],
+    priv global: Vec<Row> = [],
+    priv modes: Vec<ModeRows> = [],
+    priv which_key: bool = true,
+    priv which_key_ms: u64 = 400,
+    priv copy_stay: bool = false,
     /// `[defaults] mouse`: whether this client takes the mouse at all.
-    mouse: bool = true,
+    priv mouse: bool = true,
     /// Keys of the prefix table whose last word is "none".
-    unbound: Vec<Vec<Chord>> = [],
+    priv unbound: Vec<Vec<Chord>> = [],
     /// The same of the global table.
-    unbound_everywhere: Vec<Vec<Chord>> = [],
-    problems: Vec<str> = [],
+    priv unbound_everywhere: Vec<Vec<Chord>> = [],
+    priv problems: Vec<str> = [],
 }
 
 pub fn Named.bare(name: str) -> Named { Named { name: name.clone() } }

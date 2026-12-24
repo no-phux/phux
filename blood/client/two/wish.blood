@@ -14,15 +14,15 @@ priv enum Wish {
 /// A divider that stands elsewhere than the layout says.
 @derive(Eq, Show)
 pub struct Moved {
-    a: Key,
-    b: Key,
-    share: u64,
+    priv a: Key,
+    priv b: Key,
+    priv share: u64,
     /// Everything on the side of each, to know it by when one leaves. Empty when there was none.
-    of_a: Vec<Key> = [],
-    of_b: Vec<Key> = [],
+    priv of_a: Vec<Key> = [],
+    priv of_b: Vec<Key> = [],
     /// The request that moves it for everyone, until it is answered, and the view that has it moved.
-    asked: Option<u32> = .None,
-    by: Option<u64> = .None,
+    priv asked: Option<u32> = .None,
+    priv by: Option<u64> = .None,
 }
 
 priv fn Moved.is_between(m: Moved, a: Key, b: Key) -> bool { (m.a == a && m.b == b) || (m.a == b && m.b == a) }

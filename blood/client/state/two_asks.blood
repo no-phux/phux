@@ -2,7 +2,7 @@
 namespace bphux.state
 
 /// The answer that is being typed: the question it is for, and whether it stands in for a choice.
-pub struct Typing { to: bphux.two.Asked, custom: bool }
+pub struct Typing { priv to: bphux.two.Asked, priv custom: bool }
 
 /// The first question that the person did not put away here.
 pub fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks: Vec<bphux.two.Ask>) -> Option<Question> {

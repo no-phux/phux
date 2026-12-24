@@ -19,7 +19,7 @@ priv fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1
 /// The cursor as it was before; 0 is the terminal's own, for one that does not say.
 priv fn shaped(shape: u8) -> str { "\x1b[${shape} q" }
 
-pub struct Terminal { mode: std.sys.TtyMode }
+pub struct Terminal { priv mode: std.sys.TtyMode }
 
 /// `modes` turns on the reports the input reads. The way back is registered first, so a trap or a
 /// signal in between leaves a usable terminal.
@@ -46,7 +46,7 @@ priv const ANSWER_NS: u64 = 1000000000
 /// The answers about colours that the terminal still owes, and the cursor's shape before this came.
 /// `kept`: that shape is known as well as it will be, and a crash gives it back.
 @derive(Copy)
-pub struct Asked { owed: u64 = 0, until_ns: u64 = 0, shape: u8 = 0, kept: bool = false }
+pub struct Asked { priv owed: u64 = 0, priv until_ns: u64 = 0, priv shape: u8 = 0, priv kept: bool = false }
 
 pub fn Asked.ask(mut a: Asked, now: u64) {
     a.owed = ANSWERS

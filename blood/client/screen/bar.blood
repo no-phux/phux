@@ -347,7 +347,7 @@ priv fn full_slot(b: Bar, slot: Vec<Slotted>, mut slack: Slack) -> Vec<Piece> {
 }
 
 @derive(Copy)
-pub struct Slack { each: u64 = 0, extra: u64 = 0 }
+pub struct Slack { priv each: u64 = 0, priv extra: u64 = 0 }
 
 pub fn Slack.take(mut s: Slack) -> u64 {
     if s.extra == 0 { return s.each }

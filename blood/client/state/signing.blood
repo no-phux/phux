@@ -23,10 +23,10 @@ pub struct Signing {
     /// This connection has made its offer, or cannot.
     pub settled: bool = false,
     /// The requests without a reply, and the panes they came from as far as the server knows.
-    open: Vec<(u64, Option<PaneId>)> = [],
+    priv open: Vec<(u64, Option<PaneId>)> = [],
     /// A question that waits for something else on screen to go.
-    held: Option<SignAsk> = .None,
-    shown: Option<u64> = .None,
+    priv held: Option<SignAsk> = .None,
+    priv shown: Option<u64> = .None,
 }
 
 /// ssh-agent's word for no.

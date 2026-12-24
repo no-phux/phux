@@ -13,7 +13,7 @@ priv enum Drag {
 }
 
 /// The last left press, to know a double click by.
-pub struct Click { pane: Option<bphux.state.PaneId> = .None, col: u64 = 0, row: u64 = 0, at_ns: u64 = 0, count: u64 = 0 }
+pub struct Click { priv pane: Option<bphux.state.PaneId> = .None, priv col: u64 = 0, priv row: u64 = 0, priv at_ns: u64 = 0, priv count: u64 = 0 }
 
 priv const REPEAT_NS: u64 = 500000000
 priv const WHEEL_ROWS: i64 = 3

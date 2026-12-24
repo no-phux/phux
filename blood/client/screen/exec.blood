@@ -114,13 +114,13 @@ priv fn output_pieces(line: str, ansi: bool, t: Theme) -> Vec<Piece> {
 /// What SGR has set so far.
 @derive(Copy, Eq)
 pub struct Sgr {
-    fg: Option<vt.PackedColor> = .None,
-    bg: Option<vt.PackedColor> = .None,
-    bold: bool = false,
-    dim: bool = false,
-    italic: bool = false,
-    underline: bool = false,
-    reverse: bool = false,
+    priv fg: Option<vt.PackedColor> = .None,
+    priv bg: Option<vt.PackedColor> = .None,
+    priv bold: bool = false,
+    priv dim: bool = false,
+    priv italic: bool = false,
+    priv underline: bool = false,
+    priv reverse: bool = false,
 }
 
 priv fn Sgr.piece(p: Sgr, move text: str, t: Theme) -> Piece {

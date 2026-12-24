@@ -28,10 +28,10 @@ priv struct Pending { due_ns: u64, pane: bphux.state.PaneId, news: News, name: s
 priv struct Alert { title: str, body: str = "" }
 
 pub struct Notifier {
-    tracks: Vec<Track> = [],
-    pending: Vec<Pending> = [],
-    sent: Vec<(bphux.state.PaneId, News, u64)> = [],
-    primed_ns: u64,
+    priv tracks: Vec<Track> = [],
+    priv pending: Vec<Pending> = [],
+    priv sent: Vec<(bphux.state.PaneId, News, u64)> = [],
+    priv primed_ns: u64,
 }
 
 pub fn Notifier.new(now_ns: u64) -> Notifier { Notifier { primed_ns: now_ns + GRACE_NS } }

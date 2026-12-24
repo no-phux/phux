@@ -4,8 +4,8 @@ namespace bphux.state
 
 @derive(std.Default)
 pub struct Elsewhere {
-    on: bool = false,
-    sessions: Vec<OtherSession> = [],
+    priv on: bool = false,
+    priv sessions: Vec<OtherSession> = [],
     pub panes: Vec<OtherPane> = [],
 }
 

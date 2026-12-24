@@ -7,7 +7,7 @@ priv const NOWHERE: i64 = -1000000000
 priv const DETAIL_PERCENT: i64 = 40
 
 /// A text to search, as written and in small letters.
-pub struct Hay { chars: Vec<u32>, small: Vec<u32> }
+pub struct Hay { priv chars: Vec<u32>, priv small: Vec<u32> }
 
 priv fn small(ch: u32) -> u32 {
     if ch < 128 { return if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch } }

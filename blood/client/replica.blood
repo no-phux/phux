@@ -63,9 +63,9 @@ pub struct Replica {
     pub closed: bool,
     pub stale_frames: u64,
     /// The pixels of a cell that the server was told last.
-    cell: (u64, u64),
+    priv cell: (u64, u64),
     /// Those whose pixels are on their way.
-    pictures: bphux.snap.Pictures,
+    priv pictures: bphux.snap.Pictures,
 }
 
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {

@@ -8,28 +8,28 @@ priv const LATER_NS: u64 = 50000000
 priv const SELDOM_NS: u64 = 2000000000
 
 pub linear struct Job {
-    child: std.sys.IoChild,
+    priv child: std.sys.IoChild,
     /// What the starter knows it by.
-    tag: u64,
-    out: std.bytes.Bytes,
-    err: std.bytes.Bytes,
-    started_ns: u64,
-    limit_ns: u64,
-    most: u64,
+    priv tag: u64,
+    priv out: std.bytes.Bytes,
+    priv err: std.bytes.Bytes,
+    priv started_ns: u64,
+    priv limit_ns: u64,
+    priv most: u64,
     /// What it is still to read, and whether its input ends after that.
-    unsent: std.bytes.Bytes,
-    hangs_up: bool = false,
+    priv unsent: std.bytes.Bytes,
+    priv hangs_up: bool = false,
     /// It has nothing more to say, and is looked at now and then only to see that it runs.
-    rests: bool = false,
+    priv rests: bool = false,
     /// Nobody waits for it: it is looked at when something else happens.
-    still: bool = false,
+    priv still: bool = false,
 }
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
 /// `flooded` when it printed too much.
 pub struct Done { pub tag: u64, pub status: Option<i64>, pub late: bool = false, pub out: str, pub err: str = "", pub flooded: bool = false, pub ran_ns: u64 = 0 }
 
-pub linear struct Jobs { all: Vec<Job> }
+pub linear struct Jobs { priv all: Vec<Job> }
 
 pub fn Jobs.new() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
 

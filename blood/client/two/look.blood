@@ -13,17 +13,17 @@ priv enum Way {
 }
 
 pub struct Look {
-    block: Key,
-    view: Way = .None,
+    priv block: Key,
+    priv view: Way = .None,
     /// The size it is drawn at, and the one the server was told.
-    size: (u64, u64),
-    told: (u64, u64, Option<(u64, u64)>),
+    priv size: (u64, u64),
+    priv told: (u64, u64, Option<(u64, u64)>),
     /// The run when it was asked for, and whether that was only starting.
-    of: (u64, bool),
+    priv of: (u64, bool),
     /// What was typed before it was open.
-    held: Vec<(u8, Vec<u8>)> = [],
+    priv held: Vec<(u8, Vec<u8>)> = [],
     /// It was asked to run again, by that request, and this was its run before. What is typed waits.
-    starts: Option<(u32, u64)> = .None,
+    priv starts: Option<(u32, u64)> = .None,
 }
 
 /// Typed ahead of a view that is slow to open.

@@ -16,14 +16,14 @@ priv struct Broken { token: Vec<u8>, server: Vec<u8>, sent: u64 }
 pub struct Typing {
     /// In a terminal only for a server on another machine. This one's own takes what it is sent.
     pub on: bool = false,
-    token: Vec<u8> = [],
-    server: Vec<u8> = [],
+    pub token: Vec<u8> = [],
+    pub server: Vec<u8> = [],
     /// Keys and pastes sent on this connection, and how many of them the server vouched for.
-    sent: u64 = 0,
-    sure: u64 = 0,
+    pub sent: u64 = 0,
+    pub sure: u64 = 0,
     /// What `sent` was when the probe that is on its way left.
-    probe: Option<u64> = .None,
-    broken: Option<Broken> = .None,
+    pub probe: Option<u64> = .None,
+    pub broken: Option<Broken> = .None,
     /// Typed while there was no server to take it.
     pub unsent: u64 = 0,
     /// What is to be said once the session is on screen.

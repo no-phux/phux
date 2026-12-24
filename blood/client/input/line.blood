@@ -1,7 +1,7 @@
 /// One line of text being typed: a name, a filter, a search.
 namespace bphux.input
 
-pub struct Line { text: str = "", at: u64 = 0 }
+pub struct Line { priv text: str = "", priv at: u64 = 0 }
 
 pub fn Line.of(text: str, at: u64) -> Line { Line { text: text.clone(), at: std.num.min(at, text.len()) } }
 
