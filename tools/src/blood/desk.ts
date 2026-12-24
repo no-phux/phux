@@ -1,6 +1,6 @@
 // Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
 // can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -8,6 +8,7 @@ import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
+import { applyPatches, patchFiles } from "./desk-patches.ts";
 
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
@@ -15,6 +16,8 @@ const WORK = join(ROOT, "blood/.work/desk");
 /** Blood's packages that are members, and what of them no desktop needs. */
 const PACKAGES = ["pkg/ui", "pkg/vt"];
 const LEFT_OUT = ["web", "android", "examples", "inbox", "*_tests.blood", ".blood"];
+/** The same, as a patch names them: Blood's patches change its tests too. */
+const UNPATCHED = LEFT_OUT.map((name) => (name.includes("*") ? name : `*/${name}/*`));
 /** Those that are fetched as phux's other packages are. */
 const FETCHED = "abi|image|pty|http";
 
@@ -29,7 +32,7 @@ function done(argv: readonly string[], cwd: string): void {
 function source(cache: string, commit: string): string {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
   if (existsSync(join(directory, "pkg/ui/package.blood"))) return directory;
-  status(`fetching Blood's packages at ${commit.slice(0, 10)}`);
+  status("info", `fetching Blood's packages at ${commit.slice(0, 10)}`);
   mkdirSync(directory, { recursive: true });
   done(["git", "init", "-q"], directory);
   done(["git", "sparse-checkout", "set", ...PACKAGES], directory);
@@ -49,20 +52,20 @@ export function asMember(manifest: string): string {
 
 /** Blood's packages in the workspace, with phux's patches. Kept until the pin or a patch changes. */
 function packages(cache: string, commit: string): void {
-  const patches = existsSync(PATCHES) ? readdirSync(PATCHES).toSorted() : [];
-  const text = patches.map((name) => readFileSync(join(PATCHES, name), "utf8"));
+  const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
+  const text = patches.map((name) => readFileSync(name, "utf8"));
   const stamp = Bun.hash([commit, asMember.toString(), ...LEFT_OUT, ...text].join("\0")).toString();
   const mark = join(WORK, "packages");
   if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
   const from = source(cache, commit);
+  // A patch that fails leaves a tree that no stamp may name.
+  rmSync(mark, { force: true });
   const exclude = LEFT_OUT.map((name) => `--exclude=${name}`);
   mkdirSync(join(WORK, "pkg"), { recursive: true });
   for (const name of PACKAGES) {
     done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
   }
-  for (const name of patches) {
-    done(["patch", "-s", "-p1", "--forward", "-i", join(PATCHES, name)], WORK);
-  }
+  applyPatches(WORK, patches, UNPATCHED);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
     const path = join(WORK, file);
     writeFileSync(path, asMember(readFileSync(path, "utf8")));
