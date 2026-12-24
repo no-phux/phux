@@ -1,0 +1,146 @@
+/// What is asked before it is done: a paste that would run something, and a link that a program wrote.
+namespace desk.pane
+
+struct Paste { on: desk.base.PaneRef, text: str }
+
+/// `shown` is all of it, as it will be opened.
+struct Link { on: desk.base.PaneRef, shown: str, host: str = "", opens: bool, file: bool = false, line: Option<u64> = .None }
+
+/// More lines than this are only counted.
+const LINES: u64 = 500
+
+fn paste(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    let whole = if f.tile(on) is .Some(t) { t.whole } else { return }
+    // The last line waits for Return, as if it was typed.
+    let text = if whole { text.clone() } else { without_breaks(text) }
+    if text.is_empty() { return }
+    if !runs(text, whole) { give(f, on, text, mut out); return }
+    s.paste = .Some(Paste { on: on.clone(), text })
+    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "paste", on: .Some(on.clone()) } })
+}
+
+fn without_breaks(text: str) -> str {
+    let n = text.len()
+    while n > 0 && (text.byte(n - 1) == '\n' || text.byte(n - 1) == '\r') { n -= 1 }
+    text[..n].clone()
+}
+
+/// Whether some of it could be run without a further key.
+fn runs(text: str, whole: bool) -> bool {
+    match vt.check_paste(text) {
+        .Safe => false,
+        .Unsafe { has_newline, has_control, has_bracket_end } => has_bracket_end || !whole && (has_newline || has_control),
+    }
+}
+
+fn give(f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    if f.focus != .Some(on.clone()) { out.asks.push(.Focus { on: on.clone() }) }
+    out.asks.push(.Touch { on: on.clone(), touch: .Bottom })
+    out.input(on.line, .Paste { text: [b for b in std.bytes.of_str(text).view_of()] })
+}
+
+fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, mut out: desk.base.Out) {
+    let here = f.frames.any({ x => x.line == on.line && x.computer.is_empty() }) && on.pane.host.is_empty()
+    s.link = .Some(match target {
+        .Url(url) => if bphux.state.web_link(url) is .Some(l) { Link { on: on.clone(), shown: l.0.clone(), host: l.1.clone(), opens: true } } else { Link { on: on.clone(), shown: url.clone(), opens: false } },
+        .File { path, line, .. } => Link { on: on.clone(), shown: full(path, if f.tile(on) is .Some(t) { t.cwd.clone() } else { "" }), opens: here && !path.starts_with("~"), file: true, line },
+    })
+    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "link", on: .Some(on.clone()) } })
+}
+
+fn full(path: str, cwd: str) -> str { if path.starts_with("/") || path.starts_with("~") || cwd.is_empty() { path.clone() } else { "${cwd}/${path}" } }
+
+/// The person said yes to what is open.
+fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let n = f.over.len()
+    if n == 0 { return }
+    if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(f, p.on, p.text, mut out) } }
+    else if s.link is .Some(l) { if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
+}
+
+fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) { if l.opens { out.asks.push(.Link { url: l.shown.clone() }) } } }
+
+/// Whether there is an editor to open it in.
+fn edits(f: desk.base.Facts, l: Link) -> bool { l.file && desk.base.find_command(f.commands, "edit-file") is .Some(_) }
+
+/// Opens the file in the person's editor, beside the pane.
+fn edit(s: State, mut out: desk.base.Out) {
+    let .Some(l) = s.link else { return }
+    let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(l.shown.clone()) }]
+    if l.line is .Some(n) { args.push(toml.Entry { key: "line", value: .Int(n.to_i64()) }) }
+    out.asks.push(.Run { act: bphux.input.Named { name: "edit-file", args }, on: .Some(l.on.clone()) })
+}
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    if o.what == "paste" { if s.paste is .Some(p) { paste_card(f, p, mut v) } }
+    if o.what == "find" { if s.find is .Some(x) { find_bar(f, x, mut v) } }
+    if o.what == "link" { if s.link is .Some(l) { link_card(f, l, mut v) } }
+}
+
+fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
+    let lines = [visible(l) for l in p.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    let n = lines.len()
+    let name = if f.tile(p.on) is .Some(t) { t.name.clone() } else { "the pane" }
+    let title = if n == 1 { "Paste this into ${name}?" } else { "Paste ${n} lines into ${name}?" }
+    let why = if n == 1 { "It has characters in it that act like keys." } else { "The program there runs each line as it comes." }
+    card(f, title, why, lines, mut v) { mut v =>
+        button(f, "no", "Cancel", .No, false, mut v)
+        button(f, "yes", "Paste", .Yes, true, mut v)
+    }
+}
+
+fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
+    let title = if !l.host.is_empty() { "Open this link to ${l.host}?" } else if l.file { "Open this file?" } else { "This cannot be opened here" }
+    let why = if !l.host.is_empty() { "A program wrote it. Look where it goes before you open it." } else if l.opens { "It opens in the program that this computer has for it." } else { "You can copy it." }
+    let edits = edits(f, l)
+    let shown = if l.line is .Some(n) { "${visible(l.shown)}, line ${n}" } else { visible(l.shown) }
+    card(f, title, why, [shown], mut v) { mut v =>
+        button(f, "no", "Cancel", .No, false, mut v)
+        button(f, "copy", "Copy", .CopyIt, !l.opens && !edits, mut v)
+        if l.opens { button(f, "yes", "Open", .OpenIt, !edits, mut v) }
+        if edits { button(f, "edit", "Edit", .Edit, true, mut v) }
+    }
+}
+
+/// A question in the middle of the window, with the text it is about. Return says yes.
+fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
+    let wide = std.num.min(560.0, f.window.w - 40.0)
+    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 10.0, style: box }) { mut v =>
+            v.text("title", title, v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
+            v.text_box("why", why, .Fill, .Hug, v.style(small(f.look.quiet)))
+            let paper = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(10.0, 8.0) })
+            v.col("paper", ui.Box { w: .Fill, h: .Hug, style: paper }) { mut v =>
+                v.scroll("text", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
+                    let style = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.text) })
+                    for i in 0..std.num.min(lines.len(), LINES) { v.text_box("line${i}", if lines[i].is_empty() { " " } else { lines[i].clone() }, .Fill, .Hug, style) }
+                    if lines.len() > LINES { v.text("more", "and ${lines.len() - LINES} more lines", v.style(small(f.look.quiet))) }
+                }
+            }
+            v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v => buttons(mut v) }
+        }
+    }
+    // One that is held down was meant for something else.
+    v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(.Yes), _ => .Pass } }
+}
+
+fn button(f: desk.base.Facts, key: str, label: str, move msg: Msg, main: bool, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, bg: .Some(if main { f.look.accent } else { f.look.picked }), ..small(if main { f.look.ground } else { f.look.text }) })
+    v.button_styled(key, label, style, move msg)
+}
+
+fn caret(ch: u32) -> str { if ch == 127 { "?" } else { "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"[ch.to_u64()..ch.to_u64() + 1].clone() } }
+
+/// Characters that show nothing, written out: `^[` for Escape.
+fn visible(text: str) -> str {
+    let out = ""
+    for ch in text.chars() {
+        if ch < 32 || ch == 127 { out.push("^"); out.push(caret(ch)) }
+        // Marks that turn the direction of what follows would show another text than there is.
+        else if ch >= 0x202A && ch <= 0x202E || ch >= 0x2066 && ch <= 0x2069 || ch >= 0x200B && ch <= 0x200F { out.push("?") }
+        else { out.push_char(ch) }
+    }
+    out
+}

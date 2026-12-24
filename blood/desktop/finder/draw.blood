@@ -1,53 +1,121 @@
 namespace desk.finder
 
-priv const ROW: f32 = 26.0
-priv const MENU_W: f32 = 260.0
-priv const FINDER_W: f32 = 520.0
-priv const PAD: f32 = 5.0
+priv const ROW: f32 = 28.0
+priv const MENU_W: f32 = 280.0
+priv const FINDER_W: f32 = 560.0
+priv const PAD: f32 = 8.0
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o)
-    let wide = if o.what == "menu" { MENU_W } else { FINDER_W }
-    let high = all.len().to_f32() * ROW + 2.0 * PAD
-    let (x, y) = if o.at is .Some(p) { p } else { ((f.window.w - wide) / 2.0, f.window.h / 8.0) }
-    // Held inside the window.
+    let menu = o.what == "menu"
+    let wide = std.num.min(if menu { MENU_W } else { FINDER_W }, std.num.max(f.window.w - 24.0, 160.0))
+    let room = std.num.max(((f.window.h - 180.0) / ROW).to_u64(), 4)
+    let shown = if all.is_empty() { 1 } else { std.num.min(all.len(), room) }
+    let high = shown.to_f32() * ROW + (if menu { 2.0 } else { 3.0 }) * PAD + (if menu { 0.0 } else { 36.0 })
+    let (x, y) = if o.at is .Some(p) { p } else { ((f.window.w - wide) / 2.0, std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
     let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
     let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
     let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
     v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - PAD, style: box }) { mut v =>
-            if o.what != "menu" { v.text("query", if s.query.is_empty() { "Find anything" } else { s.query.clone() }, v.style(ui.Style { pad: ui.Insets.all(8.0), color: .Some(if s.query.is_empty() { f.look.quiet } else { f.look.text }) })) }
-            for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+            if !menu { field(s, f, o, mut v) }
+            let list_h = shown.to_f32() * ROW
+            v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
+                for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+            }
+            if !menu { hint(f, all, s.at, mut v) }
         }
     }
     v.on_input { move e => match e.kind {
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
-        .Key { key: .Space, .. } => .Send(.Typed { text: "${s.query} " }),
-        .Key { key: .Backspace, .. } => .Send(.Typed { text: s.query[..std.num.max(s.query.len(), 1) - 1].clone() }),
+        .Key { key, .. } => {
+            if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
+                if name == "find" || name == "keys" { return .Send(.Chord { name }) }
+            }
+            match key {
+                .Down => .Send(.Step { by: 1 }),
+                .Up => .Send(.Step { by: -1 }),
+                .PageDown => .Send(.Step { by: 8 }),
+                .PageUp => .Send(.Step { by: -8 }),
+                .Home => .Send(.Step { by: -(all.len().to_i64()) }),
+                .End => .Send(.Step { by: all.len().to_i64() }),
+                .Enter => .Send(.Take { row: .None }),
+                .Space => .Send(.Typed { text: "${s.query} " }),
+                .Backspace => .Send(.Typed { text: drop_last(s.query) }),
+                _ => .Pass,
+            }
+        },
         .Text { text } => .Send(.Typed { text: "${s.query}${text}" }),
         _ => .Pass,
     } }
 }
 
+fn drop_last(text: str) -> str {
+    if text.is_empty() { "" } else { text[..text.len() - 1].clone() }
+}
+
+fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let empty = s.query.is_empty()
+    let word = if !empty { s.query.clone() } else if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }
+    v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
+}
+
+fn hint(f: desk.base.Facts, all: [Row], at: u64, mut v: ui.View<Msg>) {
+    let verb = if at < all.len() && all[at].why.is_empty() { "open" } else { "" }
+    let text = if verb.is_empty() { "esc close" } else { "up and down to move, return to ${verb}, esc to close" }
+    v.text("hint", text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+}
+
 fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-    let can = r.why_not.is_empty()
+    if r.why == "heading" {
+        v.text_box("head", r.title, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(f.look.quiet) }))
+        return
+    }
+    let can = r.why.is_empty()
+    let ink = if can { f.look.text } else { f.look.quiet }
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        let style = ui.Style {
-            pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font
-            color: .Some(if can { f.look.text } else { f.look.quiet })
-            bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() })
+        let style = ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() }) }
+        if can { v.button_box("take", "", .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) }) }
+        else { v.text_box("dim", "", .Fill, .Fill, v.style(style)) }
+        let title = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: title }) { mut v =>
+            let parts = pieces(r.title, r.marks)
+            for k in 0..parts.len() {
+                let face = if parts[k].1 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
+                let color = if parts[k].1 { f.look.accent } else { ink }
+                v.text("p${k}", parts[k].0, v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(color) }))
+            }
+            if !r.detail.is_empty() && r.why != "heading" {
+                v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+            }
         }
-        if can { v.button_box("take", r.title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) }) }
-        else { v.text_box("title", r.title, .Fill, .Fill, v.style(style)) }
-        let right = if can { r.keys.clone() } else { r.why_not.clone() }
-        let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-        v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
-            v.text("text", right, v.style(ui.Style { font, color: .Some(f.look.quiet) }))
+        let right = if can { r.keys.clone() } else if r.keys.is_empty() { "" } else { r.keys.clone() }
+        if !right.is_empty() {
+            let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+            v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
+                v.text("text", right, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+            }
         }
     }
+}
+
+/// The title split where the typed words sit, so those letters can be marked.
+fn pieces(title: str, marks: [(u64, u64)]) -> Vec<(str, bool)> {
+    if title.is_empty() || marks.is_empty() { return [(title.clone(), false)] }
+    let on: Vec<bool> = []
+    for _ in 0..title.len() { on.push(false) }
+    for m in marks {
+        let end = std.num.min(m.0 + m.1, title.len())
+        let i = m.0
+        while i < end { on[i] = true; i += 1 }
+    }
+    let out: Vec<(str, bool)> = []
+    let at: u64 = 0
+    let hot = on[0]
+    for i in 1..title.len() {
+        if on[i] != hot { out.push((title[at..i].clone(), hot)); at = i; hot = on[i] }
+    }
+    out.push((title[at..].clone(), hot))
+    out
 }

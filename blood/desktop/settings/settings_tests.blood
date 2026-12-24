@@ -1,0 +1,66 @@
+namespace desk.settings
+
+fn facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.commands = commands()
+    f.over = [desk.base.Over { area: "settings", what: "sheet" }]
+    f.focus = .Some(desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 1 }, pane: bphux.state.PaneId { id: 1 } })
+    f
+}
+
+test "a comment stays, and only the line that changed is written" {
+    let text = "# keep me\n[desktop]\ntext-size = 13\n"
+    let s = State { text: text.clone(), path: "/tmp/config.toml" }
+    let out = desk.base.Out {}
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    assert s.text.contains("# keep me")
+    assert s.text.contains("text-size = 14")
+    assert !s.text.contains("text-size = 13")
+    assert out.asks.any({ a => a is .Save { .. } })
+    assert out.asks.any({ a => a is .Restyle { size, .. } && size == 14.0 })
+}
+
+test "a wrong line is named and does not throw away the rest" {
+    let bad = read_of("text-size = [\n")
+    assert bad.fault.contains("Line ")
+    assert bad.fault.contains("array")
+    assert bad.size == 13
+    let odd = read_of("[desktop]\ntext-size = \"big\"\nfont = \"Menlo\"\n")
+    assert odd.fault.contains("Line ")
+    assert odd.fault.contains("text size")
+    assert odd.font == "Menlo"
+    assert odd.size == 13
+}
+
+test "a missing file is the usual settings, and home is a choice" {
+    assert read_of("").size == 13
+    assert !wants_home("")
+    assert wants_home("[desktop]\nstart = \"home\"\n")
+    assert !wants_home("start = [\n")
+}
+
+test "highlighting a theme does not change the window" {
+    let s = State { themes: house_for_test(), pick: 0 }
+    let f = facts()
+    f.over = [desk.base.Over { area: "settings", what: "themes" }]
+    let out = desk.base.Out {}
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert s.pick == 1
+    assert out.asks.is_empty()
+}
+
+fn house_for_test() -> Vec<Theme> {
+    let out: Vec<Theme> = []
+    out.push(Theme { title: "System", kind: "system" })
+    out.push(Theme { title: "Dark", kind: "dark" })
+    out
+}
+
+test "text size stays between 8 and 32" {
+    let s = State { text: "[desktop]\ntext-size = 32\n" }
+    let out = desk.base.Out {}
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    assert read_of(s.text).size == 32
+    command(mut s, facts(), desk.base.named("text-size"), .None, mut out)
+    assert read_of(s.text).size == 13
+}

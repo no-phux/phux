@@ -54,6 +54,13 @@ test "an order that changes while this runs is taken" {
     assert row_names(sidebar_order(c.client)) == "cadb"
 }
 
+test "a dragged order is written and taken at once" {
+    let c = ordered("")
+    c.keep_order([key_text(id16(4)), key_text(id16(1))])
+    assert row_names(sidebar_order(c.client)).starts_with("bc")
+    assert !c.out.is_empty()
+}
+
 test "the order that is there is asked for at the attach" {
     let c = a_core()
     let n = c.ask(.SessionOrder)

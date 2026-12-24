@@ -24,7 +24,8 @@ pub enum Do {
 }
 
 /// `seen` is what the window shows, as text: its accessibility tree, then the screens of its panes.
-pub fn Script.next(mut s: Script, seen: str, now: u64) -> Do {
+/// `grid` is that of the pane with the keyboard.
+pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .None) -> Do {
     if s.at >= s.steps.len() || !s.failed.is_empty() { return .Over }
     let since = s.since ?? now
     s.since = .Some(since)
@@ -44,8 +45,12 @@ pub fn Script.next(mut s: Script, seen: str, now: u64) -> Do {
     match move step {
         .Press { name, button } => {
             let .Some(p) = place(seen, name) else { s.failed = "nothing is called ${name}"; return .Over }
-            for x in click_at(button, p.0, p.1) { s.steps.insert(s.at, x.clone()) ?? {}; s.at += 1 }
-            s.at -= 3
+            s.put(click_at(button, p.0, p.1))
+            .Later { ns: now }
+        },
+        .Cells { line } => {
+            let .Some(g) = grid else { s.failed = "no pane has the keyboard: ${line}"; return .Over }
+            s.put(read_line(in_points(line, g) ?? line, false))
             .Later { ns: now }
         },
         .Sleep { .. } | .Wait { .. } => .Later { ns: now },
@@ -53,12 +58,20 @@ pub fn Script.next(mut s: Script, seen: str, now: u64) -> Do {
     }
 }
 
+/// Has these steps done next.
+fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
+
 /// The middle of the first node of the tree whose line has `name` in it.
 fn place(tree: str, name: str) -> Option<(i32, i32)> {
+    if placed(tree, name, true) is .Some(p) { .Some(p) } else { placed(tree, name, false) }
+}
+
+fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
     for line in tree.split("\n") {
         let end: Option<u64> = try line.find(" @ ")
         let .Some(end) = end else { continue }
-        if !line[..end].contains(name) { continue }
+        let called = line[..end].trim()
+        if exact && called != name && !called.starts_with("${name}, ") || !called.contains(name) { continue }
         let at = line[end + 3..].clone()
         let n = numbers(at.replace(",", " ").replace("x", " "))
         if n.len() == 4 { return .Some((n[0] + n[2] / 2, n[1] + n[3] / 2)) }

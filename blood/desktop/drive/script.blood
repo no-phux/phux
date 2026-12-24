@@ -7,6 +7,8 @@ pub enum Step {
     Post { kind: u32, mods: u32, a: i32, b: i32 },
     /// A click with this button on the middle of what is called so.
     Press { name: str, button: u32 },
+    /// A line with places in the pane that has the keyboard, which are worked out when its turn comes.
+    Cells { line: str },
     Size { w: u32, h: u32 },
     Run { name: str },
     /// Runs a shell command beside the app, such as another client of the server.
@@ -14,6 +16,8 @@ pub enum Step {
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
+    /// Files that another app drops there.
+    Give { x: i32, y: i32, items: Vec<str> },
     Shot { path: str },
     /// The accessibility tree, or what the panes show. On standard output for `-`.
     Tree { path: str },
@@ -25,6 +29,8 @@ priv const HELD: [(str, u32); 3] = [("shift", 2), ("alt", 4), ("ctrl", 8)]
 
 priv const BUTTONS: [(str, u32); 3] = [("left", 0), ("right", 1), ("middle", 2)]
 
+priv const POINTERS: [str; 8] = ["click", "right", "middle", "move", "scroll", "drag", "hold", "drop"]
+
 /// Reads a whole script. Says which line it could not read.
 pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     let out: Vec<Step> = []
@@ -34,6 +40,9 @@ pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
         let line = line.trim()
         if line.is_empty() || line.byte(0) == '#' { continue }
         let steps = read_line(line, mac)
+        if in_points(line, Grid { x: 0.0, y: 0.0, cell_w: 1.0, cell_h: 1.0 }) is .Some(placed) {
+            steps = if read_line(placed, mac).is_empty() { [] } else { [.Cells { line: line.clone() }] }
+        }
         if steps.is_empty() { return .Err("line ${at}: ${line}") }
         out.append_move(move steps)
     }
@@ -56,6 +65,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "tree" { return [.Tree { path: rest }] }
     if verb == "screen" { return [.Screen { path: rest }] }
     if verb == "sleep" && n.len() == 1 { return [.Sleep { ms: n[0].to_u64() }] }
+    if verb == "files" { return given(rest) }
     if verb == "size" && n.len() == 2 { return [.Size { w: n[0].to_u32(), h: n[1].to_u32() }] }
     if verb == "focus" { return [.Post { kind: ui.engine.EV_FOCUS, mods: 0, a: 1, b: 0 }] }
     if verb == "blur" { return [.Post { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0 }] }
@@ -72,7 +82,41 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     []
 }
 
+/// `X Y PATH, PATH`
+fn given(rest: str) -> Vec<Step> {
+    let words = rest.split(" ")
+    if words.len() < 3 { return [] }
+    let n = numbers("${words[0]} ${words[1]}")
+    if n.len() != 2 { return [] }
+    let paths = rest[words[0].len() + words[1].len() + 2..].clone()
+    [.Give { x: n[0], y: n[1], items: [p.trim().clone() for p in paths.split(",")] }]
+}
+
 fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }
+
+/// Where the rows and columns of a pane are, in points.
+pub struct Grid { pub x: f32, pub y: f32, pub cell_w: f32, pub cell_h: f32 }
+
+/// The same line with the middle of each `cell ROW COLUMN` in points, both counted from 1. None when it has
+/// no such place.
+fn in_points(line: str, g: Grid) -> Option<str> {
+    let words = std.text.split(line, " ")
+    let i: u64 = 0
+    while i < words.len() && HELD.any({ h => h.0 == words[i] }) { i += 1 }
+    if i >= words.len() || !POINTERS.any({ p => p == words[i] }) { return .None }
+    let out: Vec<str> = []
+    let found = false
+    i = 0
+    while i < words.len() {
+        let n = if words[i] == "cell" && i + 2 < words.len() { numbers("${words[i + 1]} ${words[i + 2]}") } else { [] }
+        if n.len() == 2 {
+            found = true
+            out.push("${(g.x + (n[1].to_f32() - 0.5) * g.cell_w).to_i32()} ${(g.y + (n[0].to_f32() - 0.5) * g.cell_h).to_i32()}")
+            i += 3
+        } else { out.push(words[i].clone()); i += 1 }
+    }
+    if found { .Some(std.text.join(out, " ")) } else { .None }
+}
 
 /// The whole numbers in `text`, or none when there is anything else in it.
 fn numbers(text: str) -> Vec<i32> {

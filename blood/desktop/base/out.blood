@@ -12,6 +12,14 @@ pub enum Touch {
     /// The pointer, or a copy.
     Input { input: ui.terminal.PaneInput },
     Deselect,
+    /// Scrolls by points, back in time when positive.
+    By { points: f32 },
+    /// Marks what is searched for, and goes to the newest match that is not below what was in view.
+    Find { text: str, exact: bool },
+    /// To an older match, or a newer one.
+    Step { older: bool },
+    /// Ends the search. What it found last is selected; without that the pane goes back to where it was.
+    Found,
     /// To the newest line.
     Bottom,
     /// The pointer went away.
@@ -37,10 +45,14 @@ pub enum Ask {
     Carry { on: PaneRef, drag: ui.DragEvent },
     /// A divider was dragged: the part of its `area` that is before it.
     Divide { of: Edge, ratio: f32 },
+    /// The sessions of that computer, first on top, as the person dragged them.
+    Order { line: LineId, keys: Vec<str> },
     /// Puts something over the window, or takes away what is on top.
     Open { over: Over },
     Close,
     Copy { text: str },
+    /// Reads the clipboard. `heard` gets it as `Loaded`.
+    Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`.
@@ -52,7 +64,22 @@ pub enum Ask {
     After { area: str, what: str, ms: u64 },
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
+    /// The colours of a theme file, for every window. `dark` picks the chrome.
+    Paint { ink: Ink },
+    /// Copy a selection when the button comes up.
+    CopySelect { on: bool },
+    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
+    Cursor { shape: str },
     Rebind { keys: Vec<(Chord, str)> },
+}
+
+/// Colours taken from a theme file. The pane's own colours still win where it set them.
+pub struct Ink {
+    pub fg: vt.Rgb,
+    pub bg: vt.Rgb,
+    pub cursor: vt.Rgb,
+    pub ansi: [vt.Rgb; 16],
+    pub dark: bool,
 }
 
 /// What became of something that an area asked for.
@@ -62,6 +89,8 @@ pub enum News {
     /// None when it cannot be read.
     Loaded { what: str, text: Option<str> },
     Due { what: str },
+    /// What the area had open over the window was closed.
+    Shut { what: str },
 }
 
 pub struct Out { pub asks: Vec<Ask> = [] }

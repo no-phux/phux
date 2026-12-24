@@ -228,3 +228,16 @@ test "a window comes back with its size and place" {
     assert again.restore(a.kept())
     assert again.windows[0].opens == .Some((1000.0, 600.0)) && again.windows[0].opens_at == .Some((40.0, 50.0))
 }
+
+test "a pane says how its program ended, and whether that is as it should be" {
+    assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == ("exited 3 \u{b7} 1.2 s", false)
+    assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == ("exited 0", true)
+    assert ending(.None, true, "box") == ("box does not answer", false)
+    assert ending(.None, false, "") == ("", true)
+}
+
+test "the clipboard's part of what a program sends is found" {
+    let got = clips("\x07\x1b]52;c;aGk=\x07x\x1b]52;c;?\x1b\\")
+    assert got.len() == 2
+    assert got[0] == .Write { text: "hi" } && got[1] == .Read
+}

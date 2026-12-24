@@ -1,0 +1,90 @@
+namespace desk.waiting
+
+test "questions lead, oldest first, and a finish is not a row" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    saw(mut s, [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")], [], mut desk.base.Out {})
+    f.waiting = [wait(line, 2, "new", "Second?"), wait(line, 1, "old", "First?")]
+    let names = ""
+    for c in cards(s, f) { names.push("${c.name} ") }
+    assert names == "old new "
+}
+
+test "return sends the answer, and does not send one the agent has left" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
+    f.waiting = []
+    assert !cards(s, f).any({ c => c.kind == "moved" })
+}
+
+test "a question that leaves before return is not sent, and the row says so" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    f.waiting = []
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } })
+    let said = ""
+    for c in cards(s, f) { if c.kind == "moved" { said.push(c.note) } }
+    assert said.contains("moved on")
+}
+
+test "a question whose program is back at its prompt is not answered" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    w.gone = true
+    f.waiting = [w]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } })
+    assert cards(s, f)[0].note.contains("moved on")
+}
+
+test "return does not decide an approval, and its own key does" {
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    heard(mut s, f, .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]}", err: "" }, mut desk.base.Out {})
+    let out = desk.base.Out {}
+    update(mut s, f, .Send, mut out)
+    assert out.asks.is_empty()
+    assert fault(s).contains("own key")
+    command(mut s, f, desk.base.named("approve"), .None, mut out)
+    assert out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[1] == "approve" })
+}
+
+test "a question on screen is not told until that pane leaves" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    let shown = [desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], shown, mut out)
+    assert out.asks.is_empty()
+    saw(mut s, [w.clone()], [], mut out)
+    assert out.asks.len() == 1
+}
+
+fn facts() -> desk.base.Facts {
+    desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+}
+
+fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
+    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: "q${id}", text: text.clone() }
+}
