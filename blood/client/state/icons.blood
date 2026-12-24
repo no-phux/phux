@@ -6,7 +6,7 @@ namespace bphux.state
 @derive(Eq, Show)
 pub struct IconRule { pub icon: str, pub process: Option<str> = .None, pub cwd: Option<str> = .None }
 
-const MAX_ICON_BYTES: u64 = 32
+priv const MAX_ICON_BYTES: u64 = 32
 
 /// Text without spaces, and without anything that could reorder the name behind it.
 pub fn is_icon(icon: str) -> bool {
@@ -31,14 +31,14 @@ pub fn icon_of(c: Client, p: Pane) -> str {
     ""
 }
 
-fn bare_end(path: str) -> str {
+priv fn bare_end(path: str) -> str {
     let end = path.len()
     while end > 0 && path.byte(end - 1) == 47 { end -= 1 }
     path[0..end].clone()
 }
 
 /// `*` stands for any run of characters.
-fn folder_fits(pattern: str, path: str) -> bool {
+priv fn folder_fits(pattern: str, path: str) -> bool {
     let parts = bare_end(pattern).split("*")
     let rest = bare_end(path)
     if !rest.starts_with(parts[0]) { return false }

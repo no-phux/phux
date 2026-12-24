@@ -1,8 +1,8 @@
 /// The server's list of sessions, and who shows which.
 namespace bphux.two
 
-const HOST_READ: u8 = 0x59
-const HOST_VIEW: u8 = 0xD7
+pub const HOST_READ: u8 = 0x59
+pub const HOST_VIEW: u8 = 0xD7
 
 /// A session as the list has it. The counts are of blocks that wait for a person, and of those that
 /// finished or rang and nobody has looked at.
@@ -20,13 +20,13 @@ pub struct Line {
 pub struct Sessions {
     /// Until the first read there is nothing to change.
     pub here: bool = false,
-    live: u64 = 0,
+    priv live: u64 = 0,
     pub lines: Vec<Line> = [],
     /// Clients by number, with the session that each shows.
-    shown: Vec<(u64, Key)> = [],
+    priv shown: Vec<(u64, Key)> = [],
     /// The request that reads the list, and what came of it so far.
-    reading: u32 = 0,
-    part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
+    priv reading: u32 = 0,
+    priv part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
 }
 
 pub fn Sessions.clients_of(s: Sessions, session: Key) -> u64 {
@@ -40,13 +40,13 @@ pub fn Sessions.named(s: Sessions, name: str) -> Option<Key> {
     .None
 }
 
-fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
+priv fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     bphux.put_frame(mut out, HOST_READ, body)
 }
 
-fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
+priv fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     let s = c.field("session")?
     let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
     let .Some(a) = inside(s, "attrs")? else { return l }
@@ -60,12 +60,12 @@ fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     l
 }
 
-fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.Bad, std.Malformed } {
+priv fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.Bad, std.Malformed } {
     (c.field("client")?.field("id")?.as_u64()?, opt_key(c, "session")?)
 }
 
 /// One part of the list. True when all of it is here.
-fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
     let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
     if inside(c, "sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
@@ -82,14 +82,14 @@ fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.
 }
 
 /// Takes in a change of the list. False when it does not follow from what is here.
-fn Sessions.change(mut s: Sessions, live: u64, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+pub fn Sessions.change(mut s: Sessions, live: u64, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     if live <= s.live { return live == s.live && s.take(json)? }
     if live != s.live + 1 { return false }
     s.live = live
     s.take(json)?
 }
 
-fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+pub fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(json).field("change")?
     let word = word_of(c)?
     if word == "missed" { return false }
@@ -111,20 +111,20 @@ fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, std.
     true
 }
 
-fn Link.list(mut l: Link, mut out: std.bytes.Bytes) {
+pub fn Link.list(mut l: Link, mut out: std.bytes.Bytes) {
     l.sessions.part = .None
     l.sessions.reading = l.number()
     ask_sessions(mut out, l.sessions.reading)
 }
 
-fn Link.listed(mut l: Link, body: [u8]) -> News fails { std.Malformed } {
+pub fn Link.listed(mut l: Link, body: [u8]) -> News fails { std.Malformed } {
     if bphux.uint(body, 1).to_u32() != l.sessions.reading { return .Nothing }
     let whole = try { l.sessions.read(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if whole { .Changed } else { .Nothing }
 }
 
 /// An event of the server's own lists.
-fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
     if !l.sessions.here { return .Nothing }
     let was = l.sessions.live
     let live = bphux.uint(body, 7)

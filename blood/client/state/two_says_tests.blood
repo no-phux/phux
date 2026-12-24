@@ -1,18 +1,18 @@
 namespace bphux.state
 
 /// A change of the session as it is now, `live` or stored.
-fn said_two(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+priv fn said_two(mut c: Core, live: u64, change: str) fails { std.Malformed } {
     c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
 }
 
-const BOX: bphux.two.Key = bphux.two.Key { hi: 1, lo: 9 }
+priv const BOX: bphux.two.Key = bphux.two.Key { hi: 1, lo: 9 }
 
 /// A popup of client 4, as a session's reads have it.
-fn box_json(run: str) -> str {
+priv fn box_json(run: str) -> str {
     ",{\"block\":{\"key\":\"${BOX.text()}\",\"alias\":7,\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"command\"},\"name\":\"make\",\"detached\":{\"why\":{\"popup\":{\"client\":\"4\"}}},\"run\":${run}}}"
 }
 
-fn seen_as(mut c: Core, view: u64, more: str) fails { std.Malformed } {
+priv fn seen_as(mut c: Core, view: u64, more: str) fails { std.Malformed } {
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(view, leaf_json(B), more)))]))?
 }
 

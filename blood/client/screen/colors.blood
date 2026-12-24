@@ -22,15 +22,15 @@ pub fn theme_choice(layers: Vec<str>) -> ThemeChoice {
     ThemeChoice { file: t.get_str("file") ?? "", name: if usable { name.clone() } else { "" } }
 }
 
-struct Named { v: toml.Value }
+pub struct Named { priv v: toml.Value }
 
-fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
+pub fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
     for k in keys { if n.v.get_str(k) is .Some(s) { if hex_color(s) is .Some(c) { return .Some(c) } } }
     .None
 }
 
 /// `#rrggbb` or `#rrggbbaa`.
-fn hex_color(s: str) -> Option<Rgb> {
+priv fn hex_color(s: str) -> Option<Rgb> {
     let t = s.trim()
     if !t.starts_with("#") || (t.len() != 7 && t.len() != 9) { return .None }
     let v: u32 = 0

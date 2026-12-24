@@ -1,13 +1,14 @@
 namespace bphux.net
 
-fn task(tag: u64, script: str, ms: u64) -> Task { Task { tag, argv: ["/bin/sh", "-c", script.clone()], limit_ns: ms * 1000000 } }
+priv fn task(tag: u64, script: str, ms: u64) -> Task { Task { tag, argv: ["/bin/sh", "-c", script.clone()], limit_ns: ms * 1000000 } }
 
-/// Looks until every job is over, for ten seconds at most.
-fn all_done(mut j: Jobs) -> Vec<Done> needs { std.sys.Process, std.sys.Clock } {
+/// Looks until every job is over, for ten seconds at most. `heard` is what the first said till then.
+priv fn all_done(mut j: Jobs, mut heard: std.bytes.Bytes) -> Vec<Done> needs { std.sys.Process, std.sys.Clock } {
     let out: Vec<Done> = []
     let until = std.sys.Clock.now() + 10000000000
     while j.all.len() > 0 && std.sys.Clock.now() < until {
         out.append_move(j.look(std.sys.Clock.now()))
+        heard.push_bytes(j.hear(1))
         std.sys.Clock.sleep(std.time.nanos(2000000))
     }
     out.sort_by { (a: Done, b: Done) -> std.Ordering => a.tag.cmp(b.tag) }
@@ -26,10 +27,11 @@ test "jobs run side by side and say how they ended" {
         assert j.start(Task { tag: 4, argv: ["/bin/sh", "-c", "while :; do echo yyyyyyyy; done"], limit_ns: 5000000000, most: 4096 }, now)
         assert j.start(task(5, "kill -9 $$$$", 5000), now)
         assert !j.start(Task { tag: 6, argv: ["/no/such/program"], limit_ns: 5000000000 }, now)
-        let d = all_done(mut j)
+        let heard = std.bytes.Bytes.new()
+        let d = all_done(mut j, mut heard)
         j.close()
         assert d.len() == 5
-        assert d[0].out == "one\n" && d[0].status == .Some(0)
+        assert "${std.text.from_utf8_lossy(heard)}${d[0].out}" == "one\n" && d[0].status == .Some(0)
         assert d[1].out == "x\n/\n" && d[1].err == "err\n" && d[1].status == .Some(3)
         assert d[2].late && d[2].out == "begun\n" && d[2].status is .None
         assert !d[3].late && d[3].status is .None && d[3].out.starts_with("yyyyyyyy\n")
@@ -60,12 +62,7 @@ test "a job that listens is told, answers, and ends when its input does" {
         j.tell(1, "one\n", false)
         j.tell(1, "${long}\n", true)
         let heard = std.bytes.Bytes.new()
-        let done: Vec<Done> = []
-        while done.is_empty() && std.sys.Clock.now() < now + 9000000000 {
-            done.append_move(j.look(std.sys.Clock.now()))
-            heard.push_bytes(j.hear(1))
-            std.sys.Clock.sleep(std.time.nanos(1000000))
-        }
+        let done = all_done(mut j, mut heard)
         let all = "${std.text.from_utf8_lossy(heard)}${done[0].out}"
         assert done[0].status == .Some(0) && all.starts_with("<one>\n<yyy") && all.ends_with("y>\nover\n") && all.len() == 200000 + 14
         j.close()

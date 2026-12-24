@@ -19,11 +19,11 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     bind(s, f, mut v)
 }
 
-fn answering(s: State, all: [Card]) -> bool {
+priv fn answering(s: State, all: [Card]) -> bool {
     all.any({ c => c.id == chosen(s) && c.kind == "question" && c.note.is_empty() })
 }
 
-fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
+priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
     let box = v.style(ui.Style { pad: ui.Insets.all(6.0), radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) })
     v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -48,12 +48,12 @@ fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.Vie
     }
 }
 
-fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text) })
     v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { id: id.clone(), text: text.clone() })
 }
 
-fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
     if !here {
         let shown = if draft_for(s, c.id).is_empty() { "Type an answer" } else { draft_for(s, c.id) }
         v.text("field", shown, v.style(ink(f, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text })))
@@ -70,7 +70,7 @@ fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>)
     v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
 }
 
-fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let id = chosen(s)
     v.key(.Up, ui.Mods {}, .Step { by: -1 })
     v.key(.Down, ui.Mods {}, .Step { by: 1 })
@@ -82,8 +82,8 @@ fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.look.size, ui.FACE_REGULAR) }
+priv fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.look.size, ui.FACE_REGULAR) }
 
-fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: face(f), color: .Some(color) } }
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: face(f), color: .Some(color) } }
 
 

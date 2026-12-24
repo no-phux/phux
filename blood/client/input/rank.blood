@@ -3,13 +3,13 @@
 /// where it starts a word or follows the letter before it. A word with a capital is read exactly.
 namespace bphux.input
 
-const NOWHERE: i64 = -1000000000
-const DETAIL_PERCENT: i64 = 40
+priv const NOWHERE: i64 = -1000000000
+priv const DETAIL_PERCENT: i64 = 40
 
 /// A text to search, as written and in small letters.
-struct Hay { chars: Vec<u32>, small: Vec<u32> }
+pub struct Hay { priv chars: Vec<u32>, priv small: Vec<u32> }
 
-fn small(ch: u32) -> u32 {
+priv fn small(ch: u32) -> u32 {
     if ch < 128 { return if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch } }
     let all = std.text.lower(std.text.from_scalar(ch))
     let one: Option<u32> = .None
@@ -17,19 +17,19 @@ fn small(ch: u32) -> u32 {
     one ?? ch
 }
 
-fn hay(text: str) -> Hay {
+priv fn hay(text: str) -> Hay {
     let h = Hay { chars: [], small: [] }
     for c in text.chars() { let ch: u32 = c; h.chars.push(ch); h.small.push(small(ch)) }
     h
 }
 
-fn parts_words(ch: u32) -> bool {
+priv fn parts_words(ch: u32) -> bool {
     if ch == ' ' || ch >= 9 && ch <= 13 || ch == 0xa0 || ch == 0x2026 || ch == 0xb7 { return true }
     ch == '-' || ch == '_' || ch == '/' || ch == '.' || ch == ':' || ch == '(' || ch == ')' || ch == ',' || ch == '@'
 }
 
 /// What a letter at `i` is worth for where it stands.
-fn Hay.place(h: Hay, i: u64) -> i64 {
+pub fn Hay.place(h: Hay, i: u64) -> i64 {
     if i == 0 { return 32 }
     let before = h.chars[i - 1]
     if parts_words(before) { return 24 }
@@ -41,7 +41,7 @@ fn Hay.place(h: Hay, i: u64) -> i64 {
 }
 
 /// The best way to find `word` in `h`. `tight`: every letter starts a word or follows the one before.
-fn Hay.align(h: Hay, word: [u32], exact: bool, tight: bool) -> Option<i64> {
+priv fn Hay.align(h: Hay, word: [u32], exact: bool, tight: bool) -> Option<i64> {
     let n = word.len()
     if n == 0 { return .Some(0) }
     if n > h.chars.len() { return .None }
@@ -69,7 +69,7 @@ fn Hay.align(h: Hay, word: [u32], exact: bool, tight: bool) -> Option<i64> {
 }
 
 /// How well the words find a row, and whether one of them is there only as scattered letters.
-fn score(words: [Hay], whole: str, label: str, detail: str) -> Option<(i64, bool)> {
+priv fn score(words: [Hay], whole: str, label: str, detail: str) -> Option<(i64, bool)> {
     let title = hay(label)
     let more = hay(detail)
     let total: i64 = 0

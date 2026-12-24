@@ -1,10 +1,10 @@
 /// A box with something to read in full: it scrolls, and cuts no line short.
 namespace bphux.screen
 
-fn sheet_box(area: bphux.state.Rect, look: Look) -> bphux.state.Rect { centered_panel(area, look, 9, 40, 16) }
+priv fn sheet_box(area: bphux.state.Rect, look: Look) -> bphux.state.Rect { centered_panel(area, look, 9, 40, 16) }
 
 /// `line` in parts of at most `w` cells, blanks and all.
-fn broken(line: str, w: u64) -> Vec<str> {
+priv fn broken(line: str, w: u64) -> Vec<str> {
     let out: Vec<str> = []
     let now = ""
     for c in line.chars() {
@@ -16,13 +16,13 @@ fn broken(line: str, w: u64) -> Vec<str> {
     out
 }
 
-fn sheet_rows(r: bphux.state.Rect, lines: Vec<str>) -> Vec<str> {
+priv fn sheet_rows(r: bphux.state.Rect, lines: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for l in lines { out.append_move(broken(l, r.w - std.num.min(r.w, 4))) }
     out
 }
 
-fn draw_sheet(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, scroll: u64, foot: str) {
+priv fn draw_sheet(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, scroll: u64, foot: str) {
     let r = sheet_box(area, look)
     let rows = sheet_rows(r, lines)
     let high = r.h - std.num.min(r.h, 2)

@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_groups_edge() -> Vec<str> {
+priv fn golden_groups_edge() -> Vec<str> {
     [
         "80 26 cursor 60 4",
         " Agents              1 │ 0 edit   1 ● logs  +         work noon  + session   ●1 ",
@@ -60,7 +60,7 @@ fn golden_groups_edge() -> Vec<str> {
     ]
 }
 
-fn golden_groups_cut() -> Vec<str> {
+priv fn golden_groups_cut() -> Vec<str> {
     [
         "80 15 cursor 58 4",
         " Agents          7 │ 0 edit   1 ● logs  +             work noon  + session   ●1 ",
@@ -96,7 +96,7 @@ fn golden_groups_cut() -> Vec<str> {
     ]
 }
 
-fn golden_groups() -> Vec<str> {
+priv fn golden_groups() -> Vec<str> {
     [
         "80 26 cursor 58 4",
         " Agents          7 │ 0 edit   1 ● logs  +             work noon  + session   ●1 ",

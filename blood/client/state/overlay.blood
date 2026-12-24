@@ -64,3 +64,12 @@ pub struct PathsFound {
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
 pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin, Reply }
+
+/// Whether a question may take the place of what is open: nothing, or something that any key closes.
+pub fn Client.may_be_asked(c: Client) -> bool {
+    let .Some(o) = c.overlay else { return true }
+    match o {
+        .Card | .Toast | .WhichKey => true,
+        .Help | .Menu | .Prompt | .Confirm | .PaneNumbers | .SidebarCursor | .Sheet | .Link | .Sign | .Wait | .Paths => false,
+    }
+}

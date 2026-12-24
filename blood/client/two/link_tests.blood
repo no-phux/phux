@@ -1,9 +1,9 @@
 namespace bphux.two
 
-const SEED: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+priv const SEED: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 /// The frames in `out`, and empties it.
-fn sent(mut out: std.bytes.Bytes) -> Vec<(u8, Vec<u8>)> {
+priv fn sent(mut out: std.bytes.Bytes) -> Vec<(u8, Vec<u8>)> {
     let all: Vec<(u8, Vec<u8>)> = []
     let at: u64 = 0
     while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
@@ -14,13 +14,13 @@ fn sent(mut out: std.bytes.Bytes) -> Vec<(u8, Vec<u8>)> {
     all
 }
 
-fn kinds(all: Vec<(u8, Vec<u8>)>) -> Vec<u8> {
+priv fn kinds(all: Vec<(u8, Vec<u8>)>) -> Vec<u8> {
     let out: Vec<u8> = []
     for f in all { out.push(f.0) }
     out
 }
 
-fn welcome_of(client: u64) -> std.bytes.Bytes {
+priv fn welcome_of(client: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 5, ONES.bytes())
     bphux.put_field(mut b, 12, HOST.bytes())
@@ -28,20 +28,20 @@ fn welcome_of(client: u64) -> std.bytes.Bytes {
     b
 }
 
-fn named_answer(request: u64, session: Key) -> std.bytes.Bytes {
+priv fn named_answer(request: u64, session: Key) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, bphux.be(request, 4))
     bphux.put_field(mut b, 4, std.bytes.of_str("{\"session\":\"${session.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))
     b
 }
 
-fn on_stream(stream: u64) -> std.bytes.Bytes {
+priv fn on_stream(stream: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 2, bphux.be(stream, 8))
     b
 }
 
-fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
+priv fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, request)
     bphux.put_field(mut b, 2, bphux.be(stream, 8))
@@ -52,7 +52,7 @@ fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
 }
 
 /// A link that follows a session of a shell beside another.
-fn linked(mut out: std.bytes.Bytes) -> (Link, Host, Key, Key) {
+priv fn linked(mut out: std.bytes.Bytes) -> (Link, Host, Key, Key) {
     let (h, left) = with_shell()
     let right = h.open(.Beside { block: left, side: .Right })
     let l = Link.new("work")
@@ -115,7 +115,7 @@ test "a view that is over is asked for again only with another run" {
     l.fit(mut out, left, 40, 23)
     assert sent(mut out).is_empty()
     let was = h.now.clone()
-    for i in 0..h.now.blocks.len() { h.now.blocks[i].block.run = .Some(Run { id: 2, state: "running" }) }
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) }
     h.tell(was)
     let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
     l.fit(mut out, left, 40, 23)

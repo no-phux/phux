@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_menu_filtered() -> Vec<str> {
+priv fn golden_menu_filtered() -> Vec<str> {
     [
         "70 20 cursor none",
         "                                                                      ",
@@ -48,7 +48,7 @@ fn golden_menu_filtered() -> Vec<str> {
     ]
 }
 
-fn golden_menu_long() -> Vec<str> {
+priv fn golden_menu_long() -> Vec<str> {
     [
         "60 14 cursor none",
         "╭ Commands ────────────────────────────────────────────────╮",
@@ -82,7 +82,7 @@ fn golden_menu_long() -> Vec<str> {
     ]
 }
 
-fn golden_prompt() -> Vec<str> {
+priv fn golden_prompt() -> Vec<str> {
     [
         "80 12 cursor none",
         "                                                                                ",
@@ -112,7 +112,7 @@ fn golden_prompt() -> Vec<str> {
     ]
 }
 
-fn golden_prompt_empty() -> Vec<str> {
+priv fn golden_prompt_empty() -> Vec<str> {
     [
         "80 12 cursor none",
         "                                                                                ",
@@ -142,7 +142,7 @@ fn golden_prompt_empty() -> Vec<str> {
     ]
 }
 
-fn golden_card() -> Vec<str> {
+priv fn golden_card() -> Vec<str> {
     [
         "70 16 cursor none",
         "                                                                      ",
@@ -180,7 +180,7 @@ fn golden_card() -> Vec<str> {
     ]
 }
 
-fn golden_confirm() -> Vec<str> {
+priv fn golden_confirm() -> Vec<str> {
     [
         "80 12 cursor none",
         "                                                                                ",

@@ -13,7 +13,7 @@ test "a snapshot from the Rust codec names an agent and the pane it runs in" {
 test "a truncated snapshot is refused, never a trap" (seed: u64, mut t: std.Tape) {
     let b = unhex("000000000000000000000001000000170000000002000000010050001800000000000f00000000000001000000010000000001")
     let cut = t.pick(b.len())
-    let _ = (try read_snapshot(b.view_of()[0..cut])).is_ok()
+    assert (try read_snapshot(b.view_of()[0..cut])).is_err()
 }
 
 test "a snapshot says which program ended, and how" {

@@ -2,7 +2,7 @@ namespace bphux.net
 
 test "leaving turns off all that entering turned on, and leaves the cursor's shape to what goes before" {
     let out = leaving()
-    for mode in bphux.input.Input.new("").modes_on().split("\x1b[?") {
+    for mode in bphux.input.Input.new([]).modes_on().split("\x1b[?") {
         if mode.ends_with("h") { assert out.contains("\x1b[?${mode[0..mode.len() - 1]}l") }
     }
     for back in ["\x1b[<u", "\x1b]112\x07", "\x1b[?25h", "\x1b[?1049l", "\x1b[23;2t"] { assert out.contains(back) }

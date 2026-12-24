@@ -3,9 +3,9 @@
 namespace bphux.input
 
 /// Files below the config itself may nest this deep.
-const MAX_DEPTH: u64 = 4
+priv const MAX_DEPTH: u64 = 4
 
-/// The texts at and under `path`, the oldest first, for `Input.layered`. A missing config is an empty
+/// The texts at and under `path`, the oldest first, for `Input.new`. A missing config is an empty
 /// one. A layer that cannot be read is named in `problems` and left out.
 pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
@@ -16,7 +16,7 @@ pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sy
     out
 }
 
-fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen: Vec<str>, mut out: Vec<str>, mut problems: Vec<str>) needs { std.sys.Fs } {
+priv fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen: Vec<str>, mut out: Vec<str>, mut problems: Vec<str>) needs { std.sys.Fs } {
     open.push(path.clone())
     for entry in extended(text, path, mut problems) {
         let under = layer_path(entry, path)
@@ -32,7 +32,7 @@ fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen:
     out.push(text)
 }
 
-fn extended(text: str, path: str, mut problems: Vec<str>) -> Vec<str> {
+priv fn extended(text: str, path: str, mut problems: Vec<str>) -> Vec<str> {
     // A file that is not TOML is reported where its keys are read.
     let doc = try { toml.parse(text)? } catch { toml.Error { .. } => { return [] } }
     let .Some(v) = doc.get("extends") else { return [] }
@@ -46,7 +46,7 @@ fn extended(text: str, path: str, mut problems: Vec<str>) -> Vec<str> {
 }
 
 /// A path is relative to the file that names it, and a bare name `n` is `layers/n.toml` beside it.
-fn layer_path(entry: str, from: str) -> str {
+priv fn layer_path(entry: str, from: str) -> str {
     let slash = from.len()
     while slash > 0 && from.byte(slash - 1) != '/' { slash -= 1 }
     let is_path = entry.contains("/") || std.text.ascii_lower_str(entry).ends_with(".toml")
@@ -54,7 +54,7 @@ fn layer_path(entry: str, from: str) -> str {
 }
 
 /// Takes `.` and `..` out of a path.
-fn tidy(path: str) -> str {
+priv fn tidy(path: str) -> str {
     let parts: Vec<str> = []
     for p in path.split("/") {
         if p.is_empty() || p == "." { continue }

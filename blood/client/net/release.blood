@@ -6,24 +6,24 @@
 /// and writes its record once: the same id never comes to mean something else.
 namespace bphux.net
 
-const READ_ASK: u32 = 1
-const DECIDE_ASK: u32 = 2
-const CONFIRM_ASK: u32 = 3
+priv const READ_ASK: u32 = 1
+priv const DECIDE_ASK: u32 = 2
+priv const CONFIRM_ASK: u32 = 3
 /// As long as the Rust client gives the whole exchange.
-const RELEASE_NS: u64 = 10000000000
+priv const RELEASE_NS: u64 = 10000000000
 
-struct Release { id: str, sent: bool = false, refusal: Option<str> = .None }
+pub struct Release { priv id: str, priv sent: bool = false, priv refusal: Option<str> = .None }
 
-fn Release.begin(id: str, mut out: std.bytes.Bytes) -> Release {
+pub fn Release.begin(id: str, mut out: std.bytes.Bytes) -> Release {
     bphux.hello_reviewer(mut out)
     bphux.get_global(mut out, READ_ASK, "${bphux.APPROVAL_KEY}${id}")
     Release { id: id.clone() }
 }
 
-fn Release.failed(r: Release, why: str) -> bphux.state.Overlay { bphux.input.approval_failed(why, false, r.sent) }
+pub fn Release.failed(r: Release, why: str) -> bphux.state.Overlay { bphux.input.approval_failed(why, r.sent) }
 
 /// Takes in one frame. Answers what to show once it is over.
-fn Release.hear(mut r: Release, kind: u8, body: [u8], mut out: std.bytes.Bytes) -> Option<bphux.state.Overlay> {
+pub fn Release.hear(mut r: Release, kind: u8, body: [u8], mut out: std.bytes.Bytes) -> Option<bphux.state.Overlay> {
     let request = bphux.uint(body, 1).to_u32()
     if kind == bphux.ERROR {
         let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
@@ -48,7 +48,7 @@ fn Release.hear(mut r: Release, kind: u8, body: [u8], mut out: std.bytes.Bytes) 
 }
 
 /// Approves `id` at the server at `path`. The person waits for it, at most `RELEASE_NS`.
-fn release(path: str, id: str) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } {
+priv fn release(path: str, id: str) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } {
     let out = std.bytes.Bytes.new()
     let r = Release.begin(id, mut out)
     let first = dial(path)
@@ -62,7 +62,7 @@ fn release(path: str, id: str) -> bphux.state.Overlay needs { std.os.Libc, std.s
     shown
 }
 
-fn exchange(server: std.os.Fd, mut r: Release, mut out: std.bytes.Bytes) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn exchange(server: std.os.Fd, mut r: Release, mut out: std.bytes.Bytes) -> bphux.state.Overlay needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let poll = std.sys.Poll.open()?
     defer std.sys.Poll.close(mut poll) ?? {}
     std.sys.Poll.register_fd(mut poll, server.borrow(), std.sys.Token { raw: T_SERVER }, std.sys.Interest.of(.Readable))?
@@ -72,7 +72,7 @@ fn exchange(server: std.os.Fd, mut r: Release, mut out: std.bytes.Bytes) -> bphu
     loop {
         if out.len() > 0 { std.os.write_all(server, out)?; out.clear() }
         let now = std.sys.Clock.now()
-        if now >= until { return bphux.input.approval_failed("", true, r.sent) }
+        if now >= until { return bphux.input.approval_unknown() }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(until - now))?
         if ready.is_empty() { continue }
         if rx.read_from_fd(server, READ)? == 0 { return r.failed("the server went away") }

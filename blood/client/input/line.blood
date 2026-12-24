@@ -1,11 +1,11 @@
 /// One line of text being typed: a name, a filter, a search.
 namespace bphux.input
 
-struct Line { text: str = "", at: u64 = 0 }
+pub struct Line { priv text: str = "", priv at: u64 = 0 }
 
-fn Line.of(text: str, at: u64) -> Line { Line { text: text.clone(), at: std.num.min(at, text.len()) } }
+pub fn Line.of(text: str, at: u64) -> Line { Line { text: text.clone(), at: std.num.min(at, text.len()) } }
 
-fn Line.back(l: Line) -> u64 {
+pub fn Line.back(l: Line) -> u64 {
     let i = l.at
     while i > 0 {
         i -= 1
@@ -14,7 +14,7 @@ fn Line.back(l: Line) -> u64 {
     i
 }
 
-fn Line.ahead(l: Line) -> u64 {
+pub fn Line.ahead(l: Line) -> u64 {
     let i = l.at
     while i < l.text.len() {
         i += 1
@@ -23,13 +23,13 @@ fn Line.ahead(l: Line) -> u64 {
     i
 }
 
-fn Line.cut(mut l: Line, from: u64, to: u64) {
+pub fn Line.cut(mut l: Line, from: u64, to: u64) {
     l.text = "${l.text[..from]}${l.text[to..]}"
     l.at = from
 }
 
 /// Control characters are left out: a pasted line break does not end the line.
-fn Line.insert(mut l: Line, text: str) {
+pub fn Line.insert(mut l: Line, text: str) {
     let clean = ""
     for c in text.chars() {
         let n: u32 = c
@@ -40,7 +40,7 @@ fn Line.insert(mut l: Line, text: str) {
 }
 
 /// False when `k` is not an editing key.
-fn Line.key(mut l: Line, k: bphux.state.Key) -> bool {
+pub fn Line.key(mut l: Line, k: bphux.state.Key) -> bool {
     if k.mods & CTRL != 0 {
         match k.code {
             K_A => { l.at = 0 },

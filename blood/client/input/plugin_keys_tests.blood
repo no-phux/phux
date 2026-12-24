@@ -1,9 +1,9 @@
 namespace bphux.input
 
-fn wishes(rows: [(str, str)]) -> Vec<Wish> { [Wish { plugin: "tools", action: r.0.clone(), keys: r.1.clone() } for r in rows] }
+priv fn wishes(rows: [(str, str)]) -> Vec<Wish> { [Wish { plugin: "tools", action: r.0.clone(), keys: r.1.clone() } for r in rows] }
 
 /// The plugin action that the prefix and then `keys` run, `-` for none.
-fn plugin_run(mut k: Keymap, keys: str) -> str {
+priv fn plugin_run(mut k: Keymap, keys: str) -> str {
     let out = "-"
     try {
         for c in parse_chords("C-a ${keys}")? {
@@ -36,7 +36,7 @@ test "a plugin's key is listed after the prefix" {
     assert k.hints().any({ h => h.keys == "Y" && h.label.contains("summarize") })
 }
 
-fn tools() -> bphux.state.Plugin {
+priv fn tools() -> bphux.state.Plugin {
     bphux.state.Plugin {
         id: "tools", name: "Tools", root: "/p",
         actions: [bphux.state.PluginAction { id: "sum", title: "Summarize", keys: "Y" }, bphux.state.PluginAction { id: "low", title: "Lower" }],
@@ -45,7 +45,7 @@ fn tools() -> bphux.state.Plugin {
 }
 
 /// What was asked of a plugin, after `close` when the popup went first.
-fn Rig.plugged(r: Rig) -> str {
+priv fn Rig.plugged(r: Rig) -> str {
     let out: Vec<str> = []
     for a in r.did {
         match a {
@@ -90,7 +90,7 @@ test "the palette ends with the plugins, their keys beside them" {
 }
 
 /// Two plugins that ask for chords. The one listed first gets the one both want.
-fn chords() -> Vec<bphux.state.Plugin> {
+priv fn chords() -> Vec<bphux.state.Plugin> {
     let one = bphux.state.Plugin { id: "one", name: "One", root: "/p", actions: [], panes: [] }
     for c in [("free", "ctrl+alt+f"), ("own", "ctrl+alt+g"), ("off", "ctrl+alt+h"), ("lead", "ctrl+a"), ("bad", "ctrl+alt+nokey")] { one.actions.push(bphux.state.PluginAction { id: c.0.clone(), title: c.0.clone(), shortcut: c.1.clone() }) }
     let two = bphux.state.Plugin { id: "two", name: "Two", root: "/p", actions: [bphux.state.PluginAction { id: "late", title: "Late", shortcut: "ctrl+alt+f" }], panes: [] }

@@ -13,7 +13,7 @@ pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, s
 /// this one to a server that counts what was typed, and `far` is for a server on another machine.
 pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], far: bool) needs { std.sys.Env } {
     if !(core.two is .None) { return }
-    bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, resumes, far)
+    bphux.hello(mut core.out, "bphux/0.1.0", bphux.Offer { opens: opens_here(), native: !core.plain, packs: far }, resumes)
     bphux.attach_to(mut core.out, target, 1, core.role)
 }
 

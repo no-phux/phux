@@ -1,13 +1,13 @@
 /// Notes from programs, quiet panes, and what the server says unasked.
 namespace bphux.state
 
-fn note_core() -> Core {
+priv fn note_core() -> Core {
     let c = a_core()
     c.client.panes.push(Pane { id: at(1), replica: bphux.Replica.new(8, 2) })
     c
 }
 
-fn last(c: Core) -> str { if c.client.notices.is_empty() { "" } else { c.client.notices[c.client.notices.len() - 1].text.clone() } }
+priv fn last(c: Core) -> str { if c.client.notices.is_empty() { "" } else { c.client.notices[c.client.notices.len() - 1].text.clone() } }
 
 test "a note is shown with its pane, and the loud ones go on to the person" {
     let c = note_core()

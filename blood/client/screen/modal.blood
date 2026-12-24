@@ -2,19 +2,19 @@
 /// `crates/phux-tui/src/render/overlay/widgets.rs` draws it.
 namespace bphux.screen
 
-fn sheet(t: Theme, slot: u64) -> vt.Style { vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], ..vt.Style.default() } }
+priv fn sheet(t: Theme, slot: u64) -> vt.Style { vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], ..vt.Style.default() } }
 
-fn sheet_bold(t: Theme, slot: u64) -> vt.Style { vt.Style { attrs: vt.ATTR_BOLD, ..sheet(t, slot) } }
+priv fn sheet_bold(t: Theme, slot: u64) -> vt.Style { vt.Style { attrs: vt.ATTR_BOLD, ..sheet(t, slot) } }
 
 /// `outer` scaled to `tenths`, at least `w` by `h`, in the middle of it.
-fn centered(outer: bphux.state.Rect, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
-    let w = std.num.min(std.num.max(outer.w * tenths / 10, w), outer.w)
-    let h = std.num.min(std.num.max(outer.h * tenths / 10, h), outer.h)
-    bphux.state.Rect { x: outer.x + (outer.w - w) / 2, y: outer.y + (outer.h - h) / 2, w, h }
+priv fn centered(outer: bphux.state.Rect, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
+    let wide = std.num.min(std.num.max(outer.w * tenths / 10, w), outer.w)
+    let high = std.num.min(std.num.max(outer.h * tenths / 10, h), outer.h)
+    bphux.state.Rect { x: outer.x + (outer.w - wide) / 2, y: outer.y + (outer.h - high) / 2, w: wide, h: high }
 }
 
 /// The same, but a side with too few cells for a margin is used whole.
-fn centered_panel(outer: bphux.state.Rect, look: Look, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
+priv fn centered_panel(outer: bphux.state.Rect, look: Look, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
     let r = centered(outer, tenths, w, h)
     if outer.w <= look.compact_cols { r.x = outer.x; r.w = outer.w }
     if outer.h <= look.compact_rows { r.y = outer.y; r.h = outer.h }
@@ -22,14 +22,14 @@ fn centered_panel(outer: bphux.state.Rect, look: Look, tenths: u64, w: u64, h: u
 }
 
 /// A list's box: half the screen, but no taller than its rows need.
-fn list_panel(outer: bphux.state.Rect, look: Look, rows: u64, chrome: u64) -> bphux.state.Rect {
+priv fn list_panel(outer: bphux.state.Rect, look: Look, rows: u64, chrome: u64) -> bphux.state.Rect {
     let r = centered_panel(outer, look, 5, 30, 10)
     if outer.h > look.compact_rows { r.h = std.num.min(std.num.max(rows, 1) + chrome, r.h) }
     r
 }
 
 /// Clears `r` and draws the box. `keys` loses hints from the front until it fits beside `status`.
-fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status: str, keys: str) {
+priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status: str, keys: str) {
     if r.w < 2 || r.h < 2 { return }
     let line = sheet(t, BORDER)
     f.fill(r, sheet(t, TEXT))
@@ -56,14 +56,14 @@ fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status: str
 }
 
 /// The first row shown, so that `cursor` is in view and the list is not scrolled past its end.
-fn scrolled(offset: u64, cursor: u64, total: u64, height: u64) -> u64 {
+priv fn scrolled(offset: u64, cursor: u64, total: u64, height: u64) -> u64 {
     if height == 0 || total <= height { return 0 }
     let at = std.num.min(offset, total - height)
     if cursor < at { return cursor }
     if cursor >= at + height { cursor + 1 - height } else { at }
 }
 
-fn draw_scrollbar(mut f: Frame, t: Theme, x: u64, y: u64, height: u64, total: u64, offset: u64) {
+priv fn draw_scrollbar(mut f: Frame, t: Theme, x: u64, y: u64, height: u64, total: u64, offset: u64) {
     if height == 0 || total <= height { return }
     let thumb = std.num.max(height * height / total, 1)
     let top = std.num.min(offset, total - height) * (height - thumb) / (total - height)

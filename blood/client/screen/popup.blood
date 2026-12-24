@@ -1,7 +1,7 @@
 /// The box of `popup`, over the panes and under every question.
 namespace bphux.screen
 
-fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.state.Rect) {
+priv fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.state.Rect) {
     let .Some(up) = c.popup else { return }
     let (outer, inner) = bphux.state.popup_box(area)
     if outer.w < 2 || outer.h < 2 { return }

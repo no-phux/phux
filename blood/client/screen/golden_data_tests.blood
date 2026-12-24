@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_sidebar() -> Vec<str> {
+priv fn golden_sidebar() -> Vec<str> {
     [
         "80 12 cursor 58 4",
         " Agents          2 │ 0 edit   1 ● logs  +             work noon  + session   ●1 ",
@@ -32,7 +32,7 @@ fn golden_sidebar() -> Vec<str> {
     ]
 }
 
-fn golden_rail() -> Vec<str> {
+priv fn golden_rail() -> Vec<str> {
     [
         "80 12 cursor 49 4",
         " 1│ 0 edit   1 ● logs  +                              work noon  + session   ●1 ",
@@ -62,7 +62,7 @@ fn golden_rail() -> Vec<str> {
     ]
 }
 
-fn golden_exited() -> Vec<str> {
+priv fn golden_exited() -> Vec<str> {
     [
         "100 9 cursor none",
         " 0 edit ×3   1 ● logs  +                             work noon  + session   ●1  [ exited 3 · 4.2 s ]",
@@ -86,7 +86,7 @@ fn golden_exited() -> Vec<str> {
     ]
 }
 
-fn golden_narrow() -> Vec<str> {
+priv fn golden_narrow() -> Vec<str> {
     [
         "44 9 cursor 30 4",
         " 0 edit   1 ● logs  +           agents   ●1 ",
@@ -110,7 +110,7 @@ fn golden_narrow() -> Vec<str> {
     ]
 }
 
-fn golden_mono() -> Vec<str> {
+priv fn golden_mono() -> Vec<str> {
     [
         "70 8 cursor 43 4",
         " 0 edit   1 ● logs  +                   work noon  + session   copied ",
@@ -132,7 +132,7 @@ fn golden_mono() -> Vec<str> {
     ]
 }
 
-fn golden_pending() -> Vec<str> {
+priv fn golden_pending() -> Vec<str> {
     [
         "70 14 cursor 43 4",
         " 0 edit   1 ● logs  +                      work noon  + session   C-a ",

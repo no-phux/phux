@@ -9,7 +9,7 @@ pub fn opens_here() -> bool needs { std.sys.Env } {
 }
 
 /// Hands `url` to the system's opener as its one argument, without waiting for it.
-fn open_link(url: str) -> bool needs { std.sys.Process } {
+priv fn open_link(url: str) -> bool needs { std.sys.Process } {
     let c = std.sys.command("/bin/sh")
     for a in ["-c", "command -v \"$1\" >/dev/null || exit 1; \"$1\" \"$2\" </dev/null >/dev/null 2>&1 &", "sh", if std.os.macos() { "open" } else { "xdg-open" }, url.clone()] { std.sys.arg(mut c, a) }
     let ran: Option<std.sys.Output> = try std.sys.Process.run(c)

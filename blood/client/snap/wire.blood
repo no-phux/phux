@@ -20,34 +20,34 @@ priv const ENVELOPE: str = "GHOSTSNP\x01\x00"
 
 /// The bytes are not a valid snapshot, or they end early.
 @derive(Copy, Eq, Show)
-pub enum SnapError { Corrupt }
+pub enum Error { Corrupt }
 
 /// A record's payload, and how far it has been read.
-pub struct SnapIn { pub b: std.bytes.Bytes, pub at: u64 }
+pub struct Payload { pub b: std.bytes.Bytes, pub at: u64 }
 
-pub fn SnapIn.left(r: SnapIn) -> u64 { r.b.len() - r.at }
+pub fn Payload.left(r: Payload) -> u64 { r.b.len() - r.at }
 
 /// Claims the next `n` bytes and returns where they start.
-pub fn SnapIn.skip(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {
-    if n > r.b.len() - r.at { fail SnapError.Corrupt }
+pub fn Payload.skip(mut r: Payload, n: u64) -> u64 fails { Error } {
+    if n > r.b.len() - r.at { fail Error.Corrupt }
     let at = r.at
     r.at = at + n
     at
 }
 
-pub fn SnapIn.r8(mut r: SnapIn) -> u8 fails { SnapError } {
+pub fn Payload.r8(mut r: Payload) -> u8 fails { Error } {
     let at = r.skip(1)?
     r.b.view_of()[at]
 }
-pub fn SnapIn.r16(mut r: SnapIn) -> u16 fails { SnapError } { r.word(2)?.to_u16() }
-pub fn SnapIn.r32(mut r: SnapIn) -> u32 fails { SnapError } { r.word(4)?.to_u32() }
-pub fn SnapIn.r64(mut r: SnapIn) -> u64 fails { SnapError } { r.word(8)? }
-pub fn SnapIn.i32(mut r: SnapIn) -> i32 fails { SnapError } { snap_signed(r.r32()?) }
+pub fn Payload.r16(mut r: Payload) -> u16 fails { Error } { r.word(2)?.to_u16() }
+pub fn Payload.r32(mut r: Payload) -> u32 fails { Error } { r.word(4)?.to_u32() }
+pub fn Payload.r64(mut r: Payload) -> u64 fails { Error } { r.word(8)? }
+pub fn Payload.i32(mut r: Payload) -> i32 fails { Error } { signed(r.r32()?) }
 
-pub fn snap_signed(v: u32) -> i32 { (if v >= 0x8000_0000 { v.to_i64() - 0x1_0000_0000 } else { v.to_i64() }).to_i32() }
+pub fn signed(v: u32) -> i32 { (if v >= 0x8000_0000 { v.to_i64() - 0x1_0000_0000 } else { v.to_i64() }).to_i32() }
 
 /// The little-endian integer in the next `n` bytes, at most eight.
-pub fn SnapIn.word(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {
+pub fn Payload.word(mut r: Payload, n: u64) -> u64 fails { Error } {
     let at = r.skip(n)?
     let b = r.b.view_of()
     let v: u64 = 0
@@ -55,59 +55,61 @@ pub fn SnapIn.word(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {
     v
 }
 
-pub fn SnapIn.text(mut r: SnapIn) -> str fails { SnapError } {
+pub fn Payload.text(mut r: Payload) -> str fails { Error } {
     let len = r.r32()?.to_u64()
     let at = r.skip(len)?
     std.text.from_utf8_lossy(r.b.view_of()[at..at + len])
 }
 
 /// A known record must be exactly as long as its contents.
-pub fn SnapIn.done(r: SnapIn) fails { SnapError } { if r.at != r.b.len() { fail SnapError.Corrupt } }
+pub fn Payload.done(r: Payload) fails { Error } { if r.at != r.b.len() { fail Error.Corrupt } }
 
 /// The bytes of a snapshot, and how many have been read.
-pub struct SnapSource { pub b: [u8], pub offset: u64 }
+@derive(Copy)
+pub struct Source { pub b: [u8], pub offset: u64 }
 
 /// Appends exactly `n` bytes to `out`.
-priv fn pull(mut s: SnapSource, mut out: std.bytes.Bytes, n: u64) fails { SnapError } {
-    if n > s.b.len() - s.offset { fail SnapError.Corrupt }
+priv fn pull(mut s: Source, mut out: std.bytes.Bytes, n: u64) fails { Error } {
+    if n > s.b.len() - s.offset { fail Error.Corrupt }
     out.push_bytes(s.b[s.offset..s.offset + n])
     s.offset += n
 }
 
-pub fn read_envelope(mut s: SnapSource) fails { SnapError } {
+pub fn read_envelope(mut s: Source) fails { Error } {
     let b = std.bytes.Bytes.new()
     pull(mut s, mut b, 10)?
-    if !std.bytes.eq(b.view_of(), std.bytes.of_str(ENVELOPE)) { fail SnapError.Corrupt }
+    if !std.bytes.eq(b.view_of(), std.bytes.of_str(ENVELOPE)) { fail Error.Corrupt }
 }
 
 /// A record's header: what follows it, and the checksum it must have.
-pub struct SnapHead { pub tag: u16, pub len: u64, expected: u32, running: u32 }
+@derive(Copy)
+pub struct Head { pub tag: u16, pub len: u64, priv expected: u32, priv running: u32 }
 
 /// The header of the next record this reader knows. Others are checked and passed over, which is
 /// how the format grows.
-pub fn next_head(mut s: SnapSource) -> SnapHead fails { SnapError } {
+pub fn next_head(mut s: Source) -> Head fails { Error } {
     loop {
-        let r = SnapIn { b: std.bytes.Bytes.new(), at: 0 }
+        let r = Payload { b: std.bytes.Bytes.new(), at: 0 }
         pull(mut s, mut r.b, 10)?
         let running = std.hash.crc32c(r.b.view_of()[0..6])
-        let head = SnapHead { tag: r.r16()?, len: r.r32()?.to_u64(), expected: r.r32()?, running }
+        let head = Head { tag: r.r16()?, len: r.r32()?.to_u64(), expected: r.r32()?, running }
         if head.tag >= REC_TERMINAL && head.tag <= REC_PLACEMENTS { return head }
         let _ = read_body(mut s, head)?
     }
 }
 
 /// The payload `head` announced, once its checksum is right.
-pub fn read_body(mut s: SnapSource, head: SnapHead) -> SnapIn fails { SnapError } {
+pub fn read_body(mut s: Source, head: Head) -> Payload fails { Error } {
     let body = std.bytes.Bytes.new()
     pull(mut s, mut body, head.len)?
-    if std.hash.crc32c_from(head.running, body.view_of()) != head.expected { fail SnapError.Corrupt }
-    SnapIn { b: move body, at: 0 }
+    if std.hash.crc32c_from(head.running, body.view_of()) != head.expected { fail Error.Corrupt }
+    Payload { b: move body, at: 0 }
 }
 
 /// The payload of the next record, which has to be a `tag`.
-pub fn expect_record(mut s: SnapSource, tag: u16) -> SnapIn fails { SnapError } {
+pub fn expect_record(mut s: Source, tag: u16) -> Payload fails { Error } {
     let head = next_head(mut s)?
-    if head.tag != tag { fail SnapError.Corrupt }
+    if head.tag != tag { fail Error.Corrupt }
     read_body(mut s, head)?
 }
 

@@ -3,10 +3,10 @@ namespace desk.make
 priv const FIELD_W: f32 = 260.0
 priv const ASK_W: f32 = 380.0
 
-fn font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+priv fn font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
 
 /// A box at that place of the window.
-fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+priv fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
     let pad = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
     v.col(name, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
 }
@@ -30,7 +30,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 /// The name of a pane is typed where it stands. That of a session is in the middle, since it stands in several places.
-fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let x = (f.window.w - FIELD_W) / 2.0
     let y = f.window.h / 4.0
     let wide = FIELD_W
@@ -48,7 +48,7 @@ fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, .Named)
 }
 
-fn question(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+priv fn question(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let .Some(on) = o.on else { return }
     let runs = runs_in(f, on)
     let called = name_of(f, on)
@@ -73,11 +73,11 @@ fn question(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 /// One answer of a question. Only the one that Return gives has the coloured frame.
-fn answer(f: desk.base.Facts, key: str, label: str, picked: bool, move msg: Msg, mut v: ui.View<Msg>) {
+priv fn answer(f: desk.base.Facts, key: str, label: str, picked: bool, move msg: Msg, mut v: ui.View<Msg>) {
     button(f, key, label, if picked { f.look.accent } else { f.look.line }, if picked { f.look.picked } else { ui.Color.clear() }, f.look.text, move msg, mut v)
 }
 
-fn button(f: desk.base.Facts, key: str, label: str, border: ui.Color, bg: ui.Color, ink: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
+priv fn button(f: desk.base.Facts, key: str, label: str, border: ui.Color, bg: ui.Color, ink: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: font(), color: .Some(ink), bg: .Some(bg), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(border) })
     v.button_styled(key, label, style, move msg)
 }
@@ -88,7 +88,7 @@ priv const ROW: f32 = 28.0
 priv const PROPOSAL: f32 = 25.0
 
 /// The proposals have room of their own, so that nothing moves as one types.
-fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let wide = std.num.min(FORM_W, f.window.w - 16.0)
     at(mut v, "keys", (f.window.w - wide) / 2.0, std.num.max(std.num.min(f.window.h / 8.0, f.window.h - 400.0), 4.0)) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
@@ -111,7 +111,7 @@ fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.key(.Up, ui.Mods {}, .Look { back: true })
 }
 
-fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
+priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
     v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: ROW }, align: .Center }) { mut v =>
         v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
         let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(if i == s.form.at { f.look.accent } else { f.look.line }), font: font(), color: .Some(if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }) })
@@ -120,7 +120,7 @@ fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui
     }
 }
 
-fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let all = proposals(s, f)
     for i in 0..all.len() {
         v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: PROPOSAL } }) { mut v =>

@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn answer_spawn(mut c: Core, result: [u8]) {
+priv fn answer_spawn(mut c: Core, result: [u8]) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, bphux.be(c.request.to_u64(), 4))
     bphux.put_field(mut body, 2, result)
@@ -9,7 +9,7 @@ fn answer_spawn(mut c: Core, result: [u8]) {
 }
 
 /// A core with a popup of pane 9 up.
-fn popped() -> Core {
+priv fn popped() -> Core {
     let c = a_core()
     c.act(.Popup { command: "lazygit", cwd: "/tmp", host: "" })
     let r = std.bytes.Bytes.new()
@@ -54,7 +54,7 @@ test "leaving the session ends the popup" {
 }
 
 /// A core with a popup of the machine edge on its way to being shown.
-fn popped_far() -> Core {
+priv fn popped_far() -> Core {
     let c = a_core()
     c.act(.Popup { command: "htop", cwd: "", host: "edge" })
     let r = std.bytes.Bytes.new()

@@ -1,22 +1,22 @@
 /// What a program asks its terminal to tell the person (OSC 9 and 777), as the server passes it on.
 namespace bphux.two
 
-const NOTIFY: str = "notify"
-const NOTIFY_BODY: str = "terminal.notify/1"
+priv const NOTIFY: str = "notify"
+priv const NOTIFY_BODY: str = "terminal.notify/1"
 /// The server sends no more than 600 characters.
-const MOST_BODY: u64 = 8192
+priv const MOST_BODY: u64 = 8192
 
 @derive(Eq, Show)
 pub struct Note { pub title: str, pub body: str = "" }
 
 /// The note that an EVENT carries, and whose it is.
-fn note_in(body: [u8]) -> Option<(Key, Note)> {
+priv fn note_in(body: [u8]) -> Option<(Key, Note)> {
     let sent = bphux.field(body, 9)?
     let said = bphux.field(body, 8)?
     try { read_note(said, sent)? } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
 }
 
-fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.json.Bad, std.Malformed } {
+priv fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.json.Bad, std.Malformed } {
     let at: u64 = 0
     let n = bphux.read_uint(sent, mut at, 2)?
     if bphux.read_raw(sent, mut at, n)? != std.bytes.of_str(NOTIFY_BODY) || sent.len() - at > MOST_BODY { return .None }

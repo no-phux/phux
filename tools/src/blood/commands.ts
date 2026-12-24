@@ -14,7 +14,7 @@ import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { talkCheck } from "./live-talk.ts";
-import { changedFiles, hookFile, lint, lintGiven, lintWritten } from "./lint.ts";
+import { changedFiles, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
@@ -47,6 +47,7 @@ export const commands: Record<string, Command> = {
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
       if (args[0] === "--written") return lintWritten(args[1] ?? hookFile(await Bun.stdin.text()));
+      if (args[0] === "--warm") return warmFor(required(args[1], "FILE"));
       return args.length > 0 ? lintGiven(args) : lint();
     },
   },

@@ -75,7 +75,7 @@ pub fn read_snapshot(b: [u8]) -> Snapshot fails { std.Malformed } {
     out
 }
 
-fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
+priv fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
     let i: u64 = 0
     let m = bphux.state.Machine { host: read_text(r, mut i)?, away: read_some(r, mut i)? }
     if m.away { let _ = read_text(r, mut i)? }
@@ -96,7 +96,7 @@ fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
     m
 }
 
-fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {
+priv fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {
     for _ in 0..read_uint(b, mut at, 4)? {
         let r = read_block(b, mut at)?
         let i: u64 = 0
@@ -119,7 +119,7 @@ fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } 
     }
 }
 
-fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
+priv fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
     let at: u64 = 0
     while next_field(b, mut at) is .Some(f) {
         let v = b[f.from..f.to]

@@ -2,61 +2,62 @@
 namespace bphux.net
 
 /// Keys typed before the session is on screen wait this long for it.
-const PATIENCE_NS: u64 = 2000000000
+priv const PATIENCE_NS: u64 = 2000000000
 
-linear struct Ui {
-    input: bphux.input.Input,
+pub linear struct Ui {
+    priv input: bphux.input.Input,
     /// The person's own config, to which `look`'s adds what plugins put on the bar.
-    layers: Vec<str>,
-    look: Look,
+    priv layers: Vec<str>,
+    priv look: Look,
     /// When this connection began.
-    since_ns: u64 = 0,
-    pace: bphux.screen.Pace = bphux.screen.Pace.new(),
-    dirty: bool = true,
-    asked: Asked = Asked {},
+    priv since_ns: u64 = 0,
+    priv pace: bphux.screen.Pace = bphux.screen.Pace.new(),
+    priv dirty: bool = true,
+    priv asked: Asked = Asked {},
     /// The exit status, when a signal ends this.
-    status: u8 = 0,
-    known: Vec<Known> = [],
+    priv status: u8 = 0,
+    priv known: Vec<Known> = [],
     /// Where first steps are recorded, and what is still to be said about them.
-    state: str,
-    moment: Moment = .None,
-    jobs: Jobs,
-    plugins: Vec<bphux.state.Plugin> = [],
+    priv state: str,
+    priv moment: Moment = .None,
+    priv jobs: Jobs,
+    priv plugins: Vec<bphux.state.Plugin> = [],
     /// The bar's commands, their last lines and when each is next run.
-    commands: Vec<bphux.screen.Command> = [],
-    outputs: Vec<str> = [],
-    due: Vec<u64> = [],
+    priv commands: Vec<bphux.screen.Command> = [],
+    priv outputs: Vec<str> = [],
+    priv due: Vec<u64> = [],
     /// Where the server is, and what phux is being run for.
-    path: str = "",
-    out: Vec<(u64, bphux.state.Errand)> = [],
+    priv path: str = "",
+    priv out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
-    acting: Vec<(u64, bphux.state.PluginRun)> = [],
-    actions: u64 = 0,
-    talk: Option<Dialogue> = .None,
+    priv acting: Vec<(u64, bphux.state.PluginRun)> = [],
+    priv actions: u64 = 0,
+    priv talk: Option<Dialogue> = .None,
     /// The links waiting for a port of the server's machine, and the ports that are here.
-    awaited: Vec<Awaited> = [],
-    agent: Serving = Serving {},
-    ports: Vec<u16> = [],
-    renew: Renew = .No,
+    priv awaited: Vec<Awaited> = [],
+    priv agent: Serving = Serving {},
+    priv ports: Vec<u16> = [],
+    priv renew: Renew = .No,
     /// The project groups folded in the sidebar.
-    folded: Vec<str> = [],
-    filter: AgentFilter = AgentFilter {},
+    priv folded: Vec<str> = [],
+    priv filter: AgentFilter = AgentFilter {},
     /// `[notifications]`, what is known of the panes it is about, and how many were told.
-    settings: Settings,
-    notifier: Notifier = Notifier.new(0),
-    told: u64 = 0,
+    priv settings: Settings,
+    priv notifier: Notifier = Notifier.new(0),
+    priv told: u64 = 0,
     /// This attach is for replays only, and the person has not been told why.
-    tell_plain: bool = false,
+    priv tell_plain: bool = false,
     /// The machine the server is on, for one that is not this machine's.
-    far: Far = Far {},
-    typing: Typing = Typing {},
+    priv far: Far = Far {},
+    priv typing: Typing = Typing {},
     /// The person was looking at the terminal the last time round.
-    looking: bool = true,
+    priv looking: bool = true,
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
 /// `First`: they are not known at all yet. `since_ns` is when the wait for them began.
-enum Renew { No, First, Asked, Due }
+@derive(Copy)
+priv enum Renew { No, First, Asked, Due }
 
 /// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
 pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
@@ -65,12 +66,12 @@ pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, st
     bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
 }
 
-fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
     let none: Vec<bphux.state.Plugin> = []
     let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
-    let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
+    let ui = Ui { layers: layers.clone(), input: bphux.input.Input.new(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
     problems.append_move(ui.look.screen.look.icon_problems.clone())
     ui.input.problems = move problems
@@ -84,7 +85,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 }
 
 /// `layers` with what plugins put on the bar.
-fn with_bar(layers: Vec<str>, plugins: [bphux.state.Plugin]) -> Vec<str> {
+priv fn with_bar(layers: Vec<str>, plugins: [bphux.state.Plugin]) -> Vec<str> {
     let out = layers.clone()
     let bar = bphux.state.bar_config(plugins)
     if !bar.is_empty() { out.push(bar) }
@@ -92,7 +93,7 @@ fn with_bar(layers: Vec<str>, plugins: [bphux.state.Plugin]) -> Vec<str> {
 }
 
 /// Looks for the theme and the bar's items again, now that the plugins are known.
-fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let problems: Vec<str> = []
     let theme = theme_of(ui.layers, ui.plugins, true, mut problems)
     for p in problems { core.say(.Warning, p) }
@@ -103,12 +104,12 @@ fn Ui.retheme(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.s
 }
 
 /// Ends what still runs.
-fn Ui.close(move ui: Ui) needs { std.sys.Process } {
+pub fn Ui.close(move ui: Ui) needs { std.sys.Process } {
     let Ui { jobs, .. } = move ui
     jobs.close()
 }
 
-fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+pub fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let problems: Vec<str> = []
     let layers = config_layers(mut problems)
     let theme = theme_of(layers, ui.plugins, true, mut problems)
@@ -130,7 +131,7 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+pub fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
     if ui.input.serve_two(core.two is .Some(_)) { ui.look.keys(ui.input) }
     core.client.home = var("HOME")
@@ -151,33 +152,33 @@ fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
 
 /// Has pictures sent again that the terminal may have dropped, when it is time and when the person comes
 /// back to it.
-fn Ui.heal_pictures(mut ui: Ui, core: bphux.state.Core) {
+pub fn Ui.heal_pictures(mut ui: Ui, core: bphux.state.Core) {
     let back = core.client.focused && !ui.looking
     ui.looking = core.client.focused
     let due = if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { core.now_ns >= t } else { false }
     if (due || back) && ui.look.screen.pictures.heal(core.now_ns, back) { ui.dirty = true }
 }
 
-fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word == "allow" { .Allow } else { .Deny } }
+priv fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word == "allow" { .Allow } else { .Deny } }
 
 /// Says what of the config is not in use, once.
-fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
+pub fn Ui.report(mut ui: Ui, mut core: bphux.state.Core) {
     for p in ui.input.problems { core.say(.Warning, p) }
     ui.input.problems.clear()
 }
 
 /// Whether the pane that has the keyboard shows its history.
-fn scrolled(c: bphux.state.Client) -> bool {
+priv fn scrolled(c: bphux.state.Client) -> bool {
     let .Some(id) = c.focus() else { return false }
     if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
 }
 
-const PLAIN: str = "this server's panes are in a form this client cannot read; colors programs set may differ"
+priv const PLAIN: str = "this server's panes are in a form this client cannot read; colors programs set may differ"
 
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
 /// ahead of the plugins, which may be about them.
-fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.os.Libc } {
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
@@ -212,14 +213,14 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
 }
 
 /// Reads the config again when it was asked to and the plugins are known.
-fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
+pub fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
     // A plugin may be another by now.
     if ui.renew is .Due { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.
-fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
+pub fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
     ui.input.feed(bytes, core.now_ns)
     for e in ui.input.queue {
         if e is .Clipboard { base64 } { core.clipboard(base64) }
@@ -234,13 +235,13 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
 }
 
 /// Leaves word for the launcher, which attaches there once this client has ended.
-fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
+pub fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
     if ui.far.handoff.is_empty() { return false }
     try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// `rgb:ffff/8080/0000`, with one to four digits a part.
-fn rgb_of(value: [u8]) -> Option<bphux.screen.Rgb> {
+priv fn rgb_of(value: [u8]) -> Option<bphux.screen.Rgb> {
     let t = std.text.from_utf8_lossy(value)
     if !t.starts_with("rgb:") { return .None }
     let rest = t[4..t.len()].clone()
