@@ -22,6 +22,7 @@ enum Why {
     Machine,
     /// The label stored for one session.
     ProjectTag,
+    SessionOrder,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -128,6 +129,8 @@ pub struct Core {
     /// What each session's record says of it, by its live number, and the one stored label.
     origins: Vec<(u32, Vec<(str, str)>)> = [],
     tag_of: str = "",
+    /// The stored order of sessions, as the text of their keys.
+    order: Vec<str> = [],
     tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],

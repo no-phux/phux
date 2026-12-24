@@ -131,6 +131,8 @@ pub struct SessionRow {
     pub project: Option<Project> = .None,
     /// Higher for one used more recently, 0 when never or not known.
     pub used: u64 = 0,
+    /// Where the stored order has it.
+    pub place: u64 = NO_PLACE,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.

@@ -89,10 +89,7 @@ fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
 
 fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    let here: u64 = 0
-    for i in 0..c.sessions.len() {
-        let s = c.sessions[i]
-        if s.id == c.session.id { here = i }
+    for s in bphux.state.picker_order(c, true) {
         let tabs = if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }
         rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tabs }, action: .SwitchSession { name: s.name.clone() } })
     }
@@ -103,7 +100,7 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
         names.sort()
         for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
     }
-    menu("Go to session", move rows, here)
+    menu("Go to session", move rows, 0)
 }
 
 /// The panes `source` can go beside. `.None` when it is the only one.

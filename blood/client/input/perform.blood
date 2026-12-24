@@ -25,12 +25,14 @@ fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
     .Show { overlay: .Confirm { text: text.clone(), yes: yes.clone() } }
 }
 
-/// The session `by` places along from this one, going round.
+/// The session after this one by name, or before it, going round.
 fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
-    let n = c.sessions.len()
+    let names = [s.name.clone() for s in c.sessions]
+    names.sort()
+    let n = names.len()
     if n < 2 { return .None }
-    let i = c.sessions.find_index({ s => s.id == c.session.id }) ?? return .None
-    .Some(c.sessions[if ahead { (i + 1) % n } else { (i + n - 1) % n }].name.clone())
+    let i = names.find_index({ x => x == c.session.name }) ?? return .None
+    .Some(names[if ahead { (i + 1) % n } else { (i + n - 1) % n }].clone())
 }
 
 fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }

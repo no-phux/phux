@@ -43,7 +43,7 @@ fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
             rows.push(bphux.state.Choice { label: "${mark.0} ${place} ${who}", detail: listed_words([id.host.clone(), mark.1.clone(), folder]), action: .FocusPane { pane: id.to_owned() } })
         }
     }
-    for s in c.sessions {
+    for s in bphux.state.picker_order(c, false) {
         if s.id == c.session.id { continue }
         let before = rows.len()
         for a in c.far_agents {

@@ -86,7 +86,7 @@ test "Tab in the session list manages the row it is on" {
     let r = house("")
     r.send("\x01s")
     assert r.outcome() == "menu: Go to session"
-    r.send("\x1b[B\t")
+    r.send("\x1b[B\x1b[B\t")
     std.test.assert_eq(r.outcome(), r.outcome(), "menu: Session \"two\"")
     // Nowhere else, and it types nothing into the filter.
     r.send("\x1b")
@@ -197,4 +197,16 @@ test "fork-agent is phux's to do, on this machine" {
         if r.outcome() != t.2 { bad.push("${t.0} ${t.1}: ${r.outcome()}") }
     }
     std.test.assert_eq("${bad}", bad.len(), 0)
+}
+
+test "the next session is the next by name, whatever order they are listed in" {
+    let r = Rig.new("")
+    let c = r.core.client.clone()
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "b", place: 0 }, bphux.state.SessionRow { id: 2, name: "a" }, bphux.state.SessionRow { id: 3, name: "c" }]
+    c.session = c.sessions[0].clone()
+    assert session_along(c, true) == .Some("c") && session_along(c, false) == .Some("a")
+    c.session = c.sessions[2].clone()
+    assert session_along(c, true) == .Some("a")
+    c.sessions.truncate(1)
+    assert session_along(c, true) is .None
 }
