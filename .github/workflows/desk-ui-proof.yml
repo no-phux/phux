@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/desk-ui-proof.yml
       - blood/desktop/native/**
+      - blood/desktop/patches/*.patch
       - blood/desktop/patches/probe/**
 
 permissions:
