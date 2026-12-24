@@ -5,6 +5,8 @@
 //! 1.x's, and stands for the tab or pane it was opened on, whatever is on
 //! screen by the time it is answered.
 
+use std::io;
+
 use phux_client_core::blocks::{
     Divider, Done, Measure, NotDone, Outcome, Request, Spot, Then, Tiles, title,
 };
@@ -15,6 +17,7 @@ use phux_protocol::v2::server::AppliedOk;
 
 use super::acts::{Does, Place, What};
 use super::face::{Face, Fault};
+use crate::attach::copy::write_host_clipboard;
 use crate::attach::input_dispatch::args::offset_index;
 use crate::attach::resolved;
 use crate::render::overlay::{ConfirmOverlay, OverlayOutcome, OverlayState, PromptOverlay};
@@ -27,6 +30,8 @@ pub(super) enum About {
     Session(SessionKey),
     /// What to do, of everything there is.
     Commands,
+    /// Whether a program may copy.
+    Copy,
 }
 
 /// The dialog on screen, if there is one.
@@ -283,8 +288,19 @@ impl Face {
     pub(super) async fn answer(&mut self, event: InputEvent) -> Result<Option<Does>, Fault> {
         let outcome = self.dialog.hand(event);
         self.redraw_all();
-        let OverlayOutcome::RunAction(action) = outcome else {
-            return Ok(None);
+        let action = match outcome {
+            OverlayOutcome::RunAction(action) => action,
+            OverlayOutcome::SetClipboard(text) => {
+                write_host_clipboard(&mut io::stdout().lock(), &text.0)?;
+                return Ok(None);
+            }
+            _ => {
+                let is_over = !self.dialog.overlays.is_active();
+                if is_over && matches!(self.dialog.about, Some(About::Copy)) {
+                    self.person.says.denied();
+                }
+                return Ok(None);
+            }
         };
         let about = self.dialog.about.take();
         if matches!(about, Some(About::Commands)) {
@@ -359,6 +375,6 @@ fn share_at(divider: &Divider, to: u32) -> Share {
 }
 
 /// A program chooses its title. It is only to be read.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
