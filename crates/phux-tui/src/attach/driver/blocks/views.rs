@@ -225,9 +225,17 @@ impl Face {
             return Ok(());
         };
         let wants_older = pane.scroll(lines);
-        let view = pane.view;
         self.redraw();
-        if let (true, View::Open { stream, .. }) = (wants_older, view)
+        if wants_older {
+            self.send_for_older(key).await?;
+        }
+        Ok(())
+    }
+
+    /// Ask for the older lines that a pane wants.
+    pub(super) async fn send_for_older(&mut self, key: BlockKey) -> Result<(), Fault> {
+        let view = self.panes.get(&key).map(|pane| pane.view);
+        if let Some(View::Open { stream, .. }) = view
             && self.away.is_none()
         {
             let bytes = Data(older_bytes(0));

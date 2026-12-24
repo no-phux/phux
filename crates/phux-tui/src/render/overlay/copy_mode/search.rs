@@ -3,7 +3,7 @@
 
 use phux_protocol::input::key::{KeyEvent, PhysicalKey};
 
-use super::super::selection::SearchMatch;
+use super::super::selection::{SearchMatch, SelectionRect};
 use super::super::{OverlayCommand, SelectionMode};
 use super::CopyModeOverlay;
 
@@ -56,6 +56,39 @@ pub(crate) struct CopySearchView<'a> {
     pub(crate) matches: &'a [SearchMatch],
     /// The hit the selection covers, if any.
     pub(crate) current: Option<usize>,
+}
+
+impl CopySearchView<'_> {
+    /// The hits a `cols`x`rows` viewport whose first row is document row `top`
+    /// shows, as pane-local rectangles, minus the current one (the selection
+    /// already inverts it).
+    #[must_use]
+    pub(crate) fn others_in(&self, top: u32, rows: u16, cols: u16) -> Vec<SelectionRect> {
+        self.matches
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != self.current)
+            .filter_map(|(_, hit)| hit.viewport_rect(top, rows, cols))
+            .collect()
+    }
+}
+
+#[cfg(feature = "line2")]
+impl SearchState {
+    /// Every row is `by` further than before. What is not there any more goes,
+    /// and with `None` that is all of it.
+    pub(super) fn rows_moved(&mut self, by: Option<i64>) {
+        let moved = |row: u32| u32::try_from(i64::from(row).saturating_add(by?)).ok();
+        let gone = self
+            .matches
+            .partition_point(|hit| moved(hit.start_row).is_none());
+        self.matches.drain(..gone);
+        self.current = self.current.and_then(|at| at.checked_sub(gone));
+        for hit in &mut self.matches {
+            hit.start_row = moved(hit.start_row).unwrap_or_default();
+            hit.end_row = moved(hit.end_row).unwrap_or_default();
+        }
+    }
 }
 
 impl CopyModeOverlay {

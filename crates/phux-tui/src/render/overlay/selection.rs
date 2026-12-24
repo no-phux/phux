@@ -128,6 +128,19 @@ pub struct SearchMatch {
 }
 
 impl SearchMatch {
+    /// How far to scroll a viewport of `rows` rows whose first one is document
+    /// row `top` to have this in its middle, as far as the scrollback allows;
+    /// `None` when all of it is in view.
+    #[must_use]
+    pub(crate) fn scroll_from(self, top: u32, rows: u16) -> Option<isize> {
+        let rows = u32::from(rows.max(1));
+        if self.start_row >= top && self.end_row < top.saturating_add(rows) {
+            return None;
+        }
+        let want = i64::from(self.start_row.saturating_sub(rows / 2));
+        Some(isize::try_from(want - i64::from(top)).unwrap_or_default())
+    }
+
     /// The part of this match a `cols`x`rows` viewport whose first row is
     /// document row `top` shows, as a linear pane-local rectangle; `None`
     /// when it is scrolled out of view.

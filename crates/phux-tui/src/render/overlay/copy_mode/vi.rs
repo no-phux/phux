@@ -108,6 +108,9 @@ impl CopyModeOverlay {
     /// with `None` nowhere that can be told, and nothing stays selected.
     #[cfg(feature = "line2")]
     fn rows_moved(&mut self, by: Option<i64>) {
+        if let Some(search) = self.search.as_mut() {
+            search.rows_moved(by);
+        }
         let Some(by) = by else {
             self.screen_top = None;
             self.clear_selection();

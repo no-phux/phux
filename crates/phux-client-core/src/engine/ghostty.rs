@@ -49,6 +49,7 @@ mod document;
 mod native;
 mod projection;
 mod replica;
+pub use document::scan_history_for_needle;
 pub use phux_vt::snapshot;
 
 use native::{
