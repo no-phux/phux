@@ -61,7 +61,12 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
             .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
-            .Load { to, path } => if e.changed(path) { out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }); e.stamp(path) },
+            .Load { to, path } => if e.changed(path) {
+                let news = read_file(path, to.what)
+                let keep = match news { .Loaded { fault, .. } => fault.is_empty(), _ => false }
+                if keep { e.stamp(path) }
+                out.push(.Heard { to: to.clone(), news })
+            },
             .Save { to, path, edits } => {
                 let (text, fault) = commit(path, edits)
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
@@ -167,9 +172,11 @@ fn Edge.stamp(mut e: Edge, path: str) needs { std.sys.Fs } {
     e.stamps.push((path.clone(), 0, mark))
 }
 
+/// `missing` when the file is not there, empty when it could not be looked at.
 fn stamp_of(path: str) -> str needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { _ => return "" }
-    "${st.len}:${st.modified}"
+    try { let st = std.sys.Fs.stat(path)?; "${st.len}:${st.modified}" } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "" },
+    }
 }
 
 fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
