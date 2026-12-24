@@ -74,6 +74,7 @@ fn edit(s: State, mut out: desk.base.Out) {
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.what == "paste" { if s.paste is .Some(p) { paste_card(f, p, mut v) } }
+    if o.what == "find" { if s.find is .Some(x) { find_bar(f, x, mut v) } }
     if o.what == "link" { if s.link is .Some(l) { link_card(f, l, mut v) } }
 }
 

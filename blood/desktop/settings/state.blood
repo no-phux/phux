@@ -206,6 +206,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 out.asks.push(.After { area: "settings", what: "again", ms: 1000 })
             }
         },
+        .Shut { .. } => {},
     }
 }
 

@@ -74,6 +74,8 @@ pub struct Tile {
     pub arrows: bool = false,
     /// Rows that came below while the person looks further up.
     pub below: u64 = 0,
+    /// Which match of the search is in view, counted from the newest as 1, and how many there are.
+    pub found: Option<(u64, u64)> = .None,
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,
     /// The folder it is in.
@@ -165,6 +167,8 @@ pub struct Over {
     pub at: Option<(f32, f32)> = .None,
     /// The pane it is about.
     pub on: Option<PaneRef> = .None,
+    /// Which of its nodes takes its keys: a path of names.
+    pub keys: str = "keys",
 }
 
 pub fn Facts.new(look: Look, mac: bool) -> Facts { Facts { look, mac } }

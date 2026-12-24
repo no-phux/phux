@@ -19,6 +19,8 @@ pub struct Glass {
     left: Option<u64> = .None,
     /// The row and column of the last click, from the first row it ever had. Shift selects from there.
     clicked: Option<(u64, u64)> = .None,
+    /// The row at the top when a search began, counted like `left`.
+    searched: Option<u64> = .None,
     /// How many came since.
     pub below: u64 = 0,
 }
@@ -99,6 +101,7 @@ pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) 
 
 fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
+    view.own_overlays = true
     view.cursor_blink_enabled = false
     view.bold_face = p.faces.0
     view.italic_face = p.faces.1
@@ -134,6 +137,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].count_below(pane.replica.screen)
+    p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
     let fitted = p.all[i].fitted && p.all[i].view.snap.size == pane.replica.screen.size()
     if fitted && p.all[i].seen == .Some(now.clone()) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
@@ -159,10 +163,15 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
         .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
+        .By { points } => { let _ = v.scroll_by(points, now_ns) },
+        .Find { text, exact } => search(mut v, text, exact, from),
+        .Step { older } => v.find_next(if older { -1 } else { 1 }),
+        .Found => end_search(mut v, from),
         .Leave => { v.hover = .None },
     } }
     p.all[i].moved(mut pane, now_ns)

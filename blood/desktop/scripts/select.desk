@@ -2,35 +2,38 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 300; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 150); echo end
+type clear; seq 1 5; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 200); echo end
 key enter
+gone clear
 wait xend
-# A word, with two clicks. The lines are 19.6 points high and begin at 30.
-click 300 559
-click 300 559
+# A word, with two clicks.
+click cell 6 10
+click cell 6 10
 key ctrl-shift-c
 wait copied: beta_gamma
 # The line with three. It was wrapped, and is one line all the same.
-click 300 580
-click 300 580
-click 300 580
+click cell 7 3
+click cell 7 3
+click cell 7 3
 run copy
-wait xxxxxxxxend
+wait copied: xxxxxxxx
 # From one place to another.
-click 238 530
-shift click 280 559
-shot /tmp/desk-select.png
+click cell 4 1
+shift click cell 6 5
+shot select.png
 run copy
-wait copied: 300
-wait alpha
+wait copied: 4
 # Past the edge the pane scrolls.
-hold 240 500 240 20
+type clear; seq 1 300
+key enter
+wait 300
+hold cell 10 1 240 20
 wait 250
 drop 240 20
 # Looking further up, with more coming below.
 sh phux send-keys work 'echo more' Enter
 wait New output below
-shot /tmp/desk-below.png
+shot below.png
 click New output below
 gone New output below
 wait more
