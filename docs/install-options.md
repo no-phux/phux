@@ -173,6 +173,12 @@ otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 `$XDG_DATA_HOME` or `~/.local/share`. Override the app directory with
 `--applications-dir` or `PHUX_DESKTOP_APPLICATIONS_DIR`.
 
+With `--channel blood`, `--app` installs **Phux Blood** beside Phux, once the
+channel publishes it, together with that channel's CLI. `phux update` then
+keeps both on one build. On Linux it needs Vulkan and glibc 2.39. To type with
+an input method on X11, also install `libxcb-imdkit` (`libxcb-imdkit1` on
+Debian and Ubuntu); Wayland needs nothing more.
+
 ## Containers
 
 [`examples/container/`](../examples/container/Dockerfile) has a Dockerfile

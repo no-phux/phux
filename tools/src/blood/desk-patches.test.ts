@@ -42,9 +42,7 @@ test("a patch that does not apply is named", () => {
   const patches = [patch("0007-right-button.patch", "one", "two")];
   expect(() => {
     applyPatches(join(base, "source"), patches);
-  }).toThrow(
-    "0007-right-button.patch does not apply to Blood's pinned commit:\nerror: patch failed",
-  );
+  }).toThrow("0007-right-button.patch does not apply to Blood's commit:\nerror: patch failed");
 });
 
 test("a change to a file that was left out is left out too, and only that", () => {

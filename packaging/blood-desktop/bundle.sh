@@ -46,6 +46,18 @@ fits_linux() {
   [ "$(printf '%s\nGLIBC_2.39\n' "$newest" | sort -V | tail -1)" = GLIBC_2.39 ] || die "$(basename "$file") needs $newest"
 }
 
+# The window kit leaves out what it finds no headers for, and says nothing.
+whole_linux() {
+  local program=$1 name
+  for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native; do
+    readelf -d "$program" | grep -qE "NEEDED.*\[lib$name\.so" || die "built without lib$name"
+  done
+  # Input methods: opened by name when it runs on X11, and a protocol on Wayland.
+  for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3; do
+    LC_ALL=C grep -aqF "$name" "$program" || die "built without $name"
+  done
+}
+
 mac() {
   local program=$1 version=$2 build=$3 app="$4/$APP" icons size
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a version: $version"
@@ -77,6 +89,7 @@ linux() {
   local program=$1 library=$2 build=$3 dir="$4/phux-blood"
   fits_linux "$program"
   fits_linux "$library"
+  whole_linux "$program"
   # shellcheck disable=SC2016
   readelf -d "$program" | grep -qF '[$ORIGIN/lib' || die "$program does not look for libraries in lib beside itself"
   rm -rf "$dir"

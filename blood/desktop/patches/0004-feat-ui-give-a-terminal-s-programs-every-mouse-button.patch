@@ -48,7 +48,7 @@ index f0cfc3d85b153abbecae694747578c78847ab151..5d77376fc4d55f248f7b1012a51e0e20
      if ev.kind == ui.engine.EV_SCROLL {
          let delta_lines: i64 = in_scroll_lines(ev.b, ev.mods, metrics.cell_h, mut tracker)
 diff --git a/pkg/ui/terminal/input_tests.blood b/pkg/ui/terminal/input_tests.blood
-index 36d64a46cb475f998641a062c67f5f9bba5186a1..543ec2827152e16d14fa1d724091e59e8e5cca25 100644
+index 36d64a46cb475f998641a062c67f5f9bba5186a1..14f80d484df674b00d24e7859d6a0779e2e59473 100644
 --- a/pkg/ui/terminal/input_tests.blood
 +++ b/pkg/ui/terminal/input_tests.blood
 @@ -271,6 +271,29 @@ test "translate_host_event accumulates small non-precise scroll deltas and track
@@ -58,7 +58,7 @@ index 36d64a46cb475f998641a062c67f5f9bba5186a1..543ec2827152e16d14fa1d724091e59e
 +test "a press and a release name their button, and only presses of one button make a double click" {
 +    let m: CellMetrics = CellMetrics { cell_w: 10.0, cell_h: 20.0, ascent: 15.0, descent: 5.0, pad_x: 0.0, pad_y: 0.0 }
 +    let size: vt.GridSize = vt.GridSize { rows: 24u64, cols: 80u64 }
-+    let ctx: InputContext = InputContext.default()
++    let ctx: InputContext = InputContext { overlay_open: false, has_selection: false, platform: .Other }
 +    let tracker: InputTracker = InputTracker.new()
 +    let wanted: Vec<vt.MouseButton> = [.Left, .Right, .Middle, .Extra(0u8), .Extra(1u8)]
 +    for i in 0u32..5u32 {

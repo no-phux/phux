@@ -1,0 +1,430 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 18:17:25 +0000
+Subject: [PATCH] feat(ui): give screen readers the text of a terminal
+
+Only the row of the cursor had a name, and at most 80 bytes of it. Each row with
+text now says it. On macOS, groups without a name are left out of the tree, a
+group that is only text is one, and a terminal has the focus while `ui` gives it
+to nothing else (`ui.FOCUSED`).
+
+diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
+index 6ceef5689b2877bf9098a8995bd9bc66644a093a..0bfc5faf86421cd6615805ee697c0b74f8a2019a 100644
+--- a/pkg/ui/a11y.blood
++++ b/pkg/ui/a11y.blood
+@@ -83,6 +83,8 @@ pub const SELECTED: u8 = 4u8
+ pub const DISABLED: u8 = 8u8
+ pub const SELECTABLE: u8 = 16u8
+ pub const READ_ONLY: u8 = 32u8
++/// Has the keys while `ui` gives no node its focus, such as a terminal that reads `HostEvent`s itself.
++pub const FOCUSED: u8 = 64u8
+ 
+ namespace ui.engine
+ 
+diff --git a/pkg/ui/mac/a11y_mac.m b/pkg/ui/mac/a11y_mac.m
+index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee813186bce5eb2 100644
+--- a/pkg/ui/mac/a11y_mac.m
++++ b/pkg/ui/mac/a11y_mac.m
+@@ -92,6 +92,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+ @property (nonatomic, assign) void *actionCtx;
+ @property (nonatomic, assign) float uiScale;
+ @property (nonatomic, assign) uint64_t focusId;
++@property (nonatomic, assign) uint64_t keysId; // of the node with UI_A11Y_FLAG_FOCUSED
+ @property (nonatomic, assign) uint64_t updateSeq;
+ @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UiA11yElement *> *byId;
+ @property (nonatomic, strong) NSMutableArray<UiA11yElement *> *order;
+@@ -101,6 +102,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+ - (NSRect)screenFrameForElement:(UiA11yElement *)el;
+ - (void)emitAction:(uint32_t)action nodeId:(uint64_t)nodeId;
+ - (void)rebuildLinks;
++- (uint64_t)shownFocus;
+ @end
+ 
+ @implementation UiA11yElement
+@@ -117,12 +119,14 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+     return self;
+ }
+ 
++// A group without a name is layout. A screen reader is given what is in it.
+ - (BOOL)isAccessibilityElement {
+-    return YES;
++    return self.roleRaw != UI_A11Y_ROLE_GROUP || self.labelText.length > 0 || self.valueText.length > 0;
+ }
+ 
+ - (NSAccessibilityRole)accessibilityRole {
+-    return ns_role_for(self.roleRaw);
++    bool text = self.roleRaw == UI_A11Y_ROLE_GROUP && self.valueText.length > 0 && self.childList.count == 0;
++    return text ? NSAccessibilityStaticTextRole : ns_role_for(self.roleRaw);
+ }
+ 
+ - (NSAccessibilitySubrole)accessibilitySubrole {
+@@ -205,7 +209,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+ 
+ - (BOOL)isAccessibilityFocused {
+     UiA11yStore *st = self.store;
+-    return st != nil && st.focusId == self.nodeId && self.nodeId != 0uLL;
++    return st != nil && st.shownFocus == self.nodeId && self.nodeId != 0uLL;
+ }
+ 
+ - (NSInteger)accessibilityNumberOfCharacters {
+@@ -252,13 +256,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+     if (!st) return nil;
+     if (self.parentId != 0uLL) {
+         UiA11yElement *p = st.byId[@(self.parentId)];
+-        if (p && p != self) return p;
++        if (p && p != self) return NSAccessibilityUnignoredAncestor(p);
+     }
+     return st.hostView;
+ }
+ 
+ - (NSArray *)accessibilityChildren {
+-    return [self.childList copy];
++    return NSAccessibilityUnignoredChildren(self.childList);
+ }
+ 
+ - (NSRect)accessibilityFrame {
+@@ -281,7 +285,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+         id hit = [child accessibilityHitTest:point];
+         if (hit) return hit;
+     }
+-    return NSPointInRect(point, [self accessibilityFrame]) ? self : nil;
++    return self.isAccessibilityElement && NSPointInRect(point, [self accessibilityFrame]) ? self : nil;
+ }
+ 
+ @end
+@@ -300,6 +304,9 @@ static uint64_t next_update_seq(UiA11yStore *st) {
+ 
+ @implementation UiA11yStore
+ 
++- (uint64_t)shownFocus {
++    return self.focusId != 0uLL ? self.focusId : self.keysId;
++}
+ - (instancetype)initWithView:(NSView *)view cb:(UiA11yActionCb)cb ctx:(void *)ctx {
+     self = [super init];
+     if (self) {
+@@ -560,7 +567,7 @@ bool ui_mac_a11y_update(
+     if (node_count > 0 && !nodes) return false;
+     if (removed_count > 0 && !removed) return false;
+     @autoreleasepool {
+-        uint64_t prev_focus = st.focusId;
++        uint64_t prev_focus = st.shownFocus;
+         UiA11yElement *prev_focus_el = (prev_focus != 0uLL) ? st.byId[@(prev_focus)] : nil;
+         bool structure_changed = false;
+         bool bounds_changed = false;
+@@ -584,6 +591,7 @@ bool ui_mac_a11y_update(
+                 structure_changed = true;
+             }
+             if (st.focusId == removed[i]) st.focusId = 0uLL;
++            if (st.keysId == removed[i]) st.keysId = 0uLL;
+         }
+         if (deleted) {
+             NSMutableArray<UiA11yElement *> *order = st.order;
+@@ -674,6 +682,8 @@ bool ui_mac_a11y_update(
+             el.parentId = n->parent;
+             el.roleRaw = n->role;
+             el.flagsRaw = n->flags;
++            if ((n->flags & UI_A11Y_FLAG_FOCUSED) != 0u) st.keysId = n->id;
++            else if (st.keysId == n->id) st.keysId = 0uLL;
+             el.relX = n->x;
+             el.relY = n->y;
+             el.relW = n->w;
+@@ -772,6 +782,7 @@ bool ui_mac_a11y_update(
+             next_focus = (focus_id != 0uLL && st.byId[@(focus_id)] != nil) ? focus_id : 0uLL;
+         }
+         st.focusId = next_focus;
++        next_focus = st.shownFocus;
+         UiA11yElement *next_focus_el = (next_focus != 0uLL) ? st.byId[@(next_focus)] : nil;
+         bool did_focus_change = (next_focus != prev_focus) || (next_focus_el != prev_focus_el);
+ 
+@@ -855,8 +866,8 @@ void *ui_mac_a11y_root_children(UiMacA11y *a) {
+ 
+ void *ui_mac_a11y_focused_element(UiMacA11y *a) {
+     UiA11yStore *st = store_of(a);
+-    if (!st || st.focusId == 0uLL) return NULL;
+-    UiA11yElement *el = st.byId[@(st.focusId)];
++    if (!st || st.shownFocus == 0uLL) return NULL;
++    UiA11yElement *el = st.byId[@(st.shownFocus)];
+     return el ? (__bridge void *)el : NULL;
+ }
+ 
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index adfb55652214420e40ce0bf65689b5747416fd8c..4e79cd2116b9cb76fb1f467eb931d427b41ae4dd 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -1615,7 +1615,7 @@ static void side_button_drag_or_up(MacShell *s, NSEvent *e, bool up) {
+     BORROW_SHELL(s, self.shellHandle);
+     if (!s || !s->a11y) return @[];
+     NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);
+-    return kids ? [kids copy] : @[];
++    return kids ? NSAccessibilityUnignoredChildren(kids) : @[];
+ }
+ 
+ - (id)accessibilityFocusedUIElement {
+diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
+index 1710bd975f6fd71c97588715073d4815b63eb91f..6745660344ac329d7ddbb0d7fedbe7b5b25fabb3 100644
+--- a/pkg/ui/mac/smoke_mac.m
++++ b/pkg/ui/mac/smoke_mac.m
+@@ -2904,14 +2904,15 @@ static bool verify_a11y_row_updates(void) {
+     UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
+     if (!ax) return false;
+     UiA11yNode tree[] = {
+-        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 1}, // without a name it would be left out
+         {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_LIST},
+         {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM},
+         {.id = 4, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM, .flags = UI_A11Y_FLAG_SELECTED},
+         {.id = 5, .parent = 1, .role = UI_A11Y_ROLE_BUTTON},
+         {.id = 6, .role = UI_A11Y_ROLE_GROUP}
+     };
+-    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, NULL, 0, 4, true);
++    const uint8_t *name = (const uint8_t *)"G";
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, name, 1, 4, true);
+     NSArray *roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
+     NSAccessibilityElement *group = roots.firstObject;
+     NSArray *children = group.accessibilityChildren;
+@@ -2945,13 +2946,13 @@ static bool verify_a11y_row_updates(void) {
+ 
+     // A complete reordered declaration restores preorder. No duplicate after fallback.
+     UiA11yNode full[] = {tree[0], tree[1], tree[3], next[0], tree[4]};
+-    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, NULL, 0, 0, false) &&
++    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, name, 1, 0, false) &&
+         group.accessibilityChildren.count == 2 && group.accessibilityChildren.firstObject == late &&
+         late.accessibilityChildren.count == 2 && late.accessibilityChildren.firstObject == focused;
+     // Replace the focused object with a new generation of the same id.
+     uint64_t old = 4;
+     ok = ok && [focused isAccessibilitySelected] && [focused isAccessibilityFocused] &&
+-        ui_mac_a11y_update(ax, full, 5, &old, 1, NULL, 0, 4, true);
++        ui_mac_a11y_update(ax, full, 5, &old, 1, name, 1, 4, true);
+     NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
+     ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
+         ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
+@@ -2967,6 +2968,39 @@ static bool verify_a11y_row_updates(void) {
+     return ok;
+ }
+ 
++// A terminal: layout around rows of text, and the keys without a focus of `ui`.
++static bool verify_a11y_layout_and_keys(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"shellhi";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .value_len = 5, .flags = UI_A11Y_FLAG_FOCUSED},
++        {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 4, .parent = 3, .role = UI_A11Y_ROLE_GROUP, .value_at = 5, .value_len = 2},
++        {.id = 5, .parent = 3, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_TEXT_FIELD}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, text, 7, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *terminal = shown.firstObject;
++    NSAccessibilityElement *row = terminal.accessibilityChildren.firstObject;
++    ok = ok && !root.isAccessibilityElement && shown.count == 2 && terminal.accessibilityChildren.count == 1 &&
++        [row.accessibilityValue isEqual:@"hi"] && row.accessibilityParent == terminal &&
++        [row.accessibilityRole isEqual:NSAccessibilityStaticTextRole] &&
++        [terminal.accessibilityRole isEqual:NSAccessibilityGroupRole];
++    ok = ok && ui_mac_a11y_focused_element(ax) == (__bridge void *)terminal && terminal.isAccessibilityFocused;
++    // A field that `ui` gives its focus goes first, and the terminal has the keys again after it.
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)shown.lastObject && !terminal.isAccessibilityFocused;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 0, true) && terminal.isAccessibilityFocused;
++    tree[1].flags = 0;
++    ok = ok && ui_mac_a11y_update(ax, &tree[1], 1, NULL, 0, text, 7, 0, false) && !ui_mac_a11y_focused_element(ax);
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
+ // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
+ // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
+ static bool verify_a11y_headless(void) {
+@@ -3105,7 +3139,7 @@ static bool verify_a11y_headless(void) {
+         ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
+         ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
+         ui_mac_a11y_destroy(sax);
+-        return ok && verify_a11y_row_updates();
++        return ok && verify_a11y_row_updates() && verify_a11y_layout_and_keys();
+     }
+ }
+ 
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index 5e07dfb27b87524b4b36070251786debc84bc3b7..aa02d2a7936d808ac91d1eb62b268923bd3e0881 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -5,6 +5,8 @@
+ /// contain non-rect vector primitives (`Line`, `Quad`, `Tri`).
+ namespace ui.terminal
+ 
++/// Longer than any row that a person reads, so that one row cannot fill the tree of a screen reader.
++priv const rn_ROW_TEXT_MAX: u64 = 4096u64
+ priv const rn_CANVAS_KEY_BASE: u64 = 100_000u64
+ priv const rn_CURSOR_KEY_BASE: u64 = 200_000u64
+ priv const rn_IME_KEY_BASE: u64 = 300_000u64
+@@ -1514,6 +1516,28 @@ pub fn a11y_paste_desc(prompt: SafePastePrompt) -> str {
+     std.text.concat("Confirm paste: ", rn_format_paste_detail(prompt))
+ }
+ 
++/// What a screen reader says of a row: at most `budget` bytes of its text, without the blanks at the end.
++priv fn rn_row_text(row: vt.RowSnapshot, budget: u64) -> str {
++    let out: str = std.text.with_capacity(80u64)
++    let col: u64 = 0u64
++    for run in row.runs {
++        while col < run.start_col && out.len() < budget {
++            out.push(" ")
++            col += 1u64
++        }
++        col = run.end_col
++        if run.style.has_attr(vt.ATTR_HIDDEN) { continue }
++        let left: u64 = budget - out.len()
++        let end: u64 = if run.text.len() <= left { run.text.len() } else { std.text.floor_char_boundary(run.text, left) }
++        out.push(run.text[0u64..end])
++    }
++    let len: u64 = out.len()
++    while len > 0u64 && out.byte(len - 1u64) == 32u8 {
++        len -= 1u64
++    }
++    out[0u64..len].clone()
++}
++
+ priv fn rn_a11y_root_desc(state: PaneState) -> str {
+     let title: str = state.published_title()
+     let out: str = std.text.with_capacity(96u64 + title.len())
+@@ -1534,32 +1558,10 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
+             out.push(", col ")
+             std.text.push_u64(mut out, col + 1u64)
+             if row < state.snap.rows.len() {
+-                let rs: vt.RowSnapshot = state.snap.rows[row]
+-                if rs.runs.len() > 0u64 {
+-                    let snippet: str = std.text.with_capacity(80u64)
+-                    let budget: u64 = 80u64
+-                    for run in rs.runs {
+-                        if budget == 0u64 { break }
+-                        if run.style.has_attr(vt.ATTR_HIDDEN) { continue }
+-                        let n: u64 = run.text.len()
+-                        let take: u64 = if n <= budget {
+-                            n
+-                        } else {
+-                            std.text.floor_char_boundary(run.text, budget)
+-                        }
+-                        if take > 0u64 {
+-                            snippet.push(run.text[0u64..take])
+-                            budget -= take
+-                        }
+-                    }
+-                    let trimmed_len: u64 = snippet.len()
+-                    while trimmed_len > 0u64 && snippet.byte(trimmed_len - 1u64) == 32u8 {
+-                        trimmed_len -= 1u64
+-                    }
+-                    if trimmed_len > 0u64 {
+-                        out.push(": ")
+-                        out.push(snippet[0u64..trimmed_len])
+-                    }
++                let text: str = rn_row_text(state.snap.rows[row], 80u64)
++                if !text.is_empty() {
++                    out.push(": ")
++                    out.push(text)
+                 }
+             }
+         }
+@@ -1614,11 +1616,14 @@ priv fn rn_emit_row<Msg>(
+         w: .Fixed { pt: row_w },
+         h: .Fixed { pt: ch },
+     }) { mut v =>
++        let text: str = rn_row_text(row, rn_ROW_TEXT_MAX)
++        if !text.is_empty() { v.describe(0u8, text) }
+         v.stack("r", ui.Box {
+             style: clip_st,
+             w: .Fixed { pt: row_w },
+             h: .Fixed { pt: ch },
+         }) { mut v =>
++            v.decorative()
+ 
+             // 1. Background RLE spans.
+             for span in row.bg_spans {
+@@ -2553,7 +2558,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         clip_children: true,
+     })
+     v.stack("term_root", ui.Box.fill().with_style(root_st)) { mut v =>
+-        v.describe(0u8, rn_a11y_root_desc(state))
++        v.describe(if state.focused { ui.FOCUSED } else { 0u8 }, rn_a11y_root_desc(state))
+ 
+         let grid_w: f32 = cols.to_f32() * cw
+         let grid_h: f32 = rows.to_f32() * ch
+diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
+index bfda3b3156031e26280cc0871fbfdcbe95faf723..c894a6151399cdc5eb92e24c8ec493f18a9041ad 100644
+--- a/pkg/ui/terminal/render_tests.blood
++++ b/pkg/ui/terminal/render_tests.blood
+@@ -274,8 +274,27 @@ test "view_pane attaches accessibility descriptions for root, find bar, and Safe
+     let root_spoken: str = w1.a11y.speak(root_id)
+     assert root_spoken.contains("Terminal: build")
+     assert root_spoken.contains("6x40")
++    let .Some(root) = w1.a11y.node(root_id) else { assert false; return }
++    assert (root.flags & ui.FOCUSED) == ui.FOCUSED
+     w1.close()
+ 
++    // Each row with text says it, and what it is drawn with says nothing.
++    let rows: PaneState = PaneState.new(6u64, 40u64, .Dark)
++    rnt_feed(mut rows, "one\r\n  two\x1b[31m red\x1b[0m\r\n\r\nlast")
++    rows.focused = false
++    let wr: ui.Scene<u8> = ui.Scene.open<u8>(256u64, 500.0, 200.0)
++    wr.prefer(.Instant)
++    let shr: ui.Window = ui.Window.headless(.Dark)
++    let _ = wr.step_with(RntApp { pane: move rows }, mut shr, ui.OutlineText { advance: 8.4 }, rnt_app_draw)
++    let grid: ui.Id = root_id.child("term_grid")
++    assert wr.a11y.speak(grid.index(0u64)).contains("one")
++    assert wr.a11y.speak(grid.index(1u64)).contains("  two red")
++    assert wr.a11y.speak(grid.index(3u64)).contains("last")
++    assert wr.a11y.node(grid.index(0u64).child("r")) is .None
++    let .Some(quiet) = wr.a11y.node(root_id) else { assert false; return }
++    assert (quiet.flags & ui.FOCUSED) == 0u8
++    wr.close()
++
+     // Find bar speaks query and "2 of 5".
+     let s2: PaneState = PaneState.new(6u64, 40u64, .Dark)
+     rnt_feed(mut s2, "m a m b m c m d m")
+diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
+index d397fcce22efb4641be3fa82036e6d09703054ee..6b573668a80c10807f9b3747c2517072d9d65681 100644
+--- a/pkg/ui/ui_host_abi.h
++++ b/pkg/ui/ui_host_abi.h
+@@ -125,13 +125,14 @@
+ #define UI_A11Y_ROLE_SWITCH      9u
+ #define UI_A11Y_ROLE_DIALOG      10u
+ #define UI_A11Y_ROLE_EMBED       11u
+-// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY.
++// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY/FOCUSED.
+ #define UI_A11Y_FLAG_CHECKED  1u
+ #define UI_A11Y_FLAG_EXPANDED 2u
+ #define UI_A11Y_FLAG_SELECTED 4u
+ #define UI_A11Y_FLAG_DISABLED 8u
+ #define UI_A11Y_FLAG_SELECTABLE 16u
+ #define UI_A11Y_FLAG_READ_ONLY 32u
++#define UI_A11Y_FLAG_FOCUSED 64u
+ 
+ // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
+ #ifndef UI_IME_BUF_CAP
+diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
+index c788f60b79f422f3cd1e980a08c114e5d2f262e8..c98cbaba3a4c223f85c8a3604a2821b76569e431 100644
+--- a/pkg/ui/view.blood
++++ b/pkg/ui/view.blood
+@@ -3028,7 +3028,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+ }
+ 
+ /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,
+-/// `EXPANDED`, `SELECTED`, `DISABLED`, `SELECTABLE`, `READ_ONLY`) and its `value`, such as a field's text.
++/// `EXPANDED`, `SELECTED`, `DISABLED`, `SELECTABLE`, `READ_ONLY`, `FOCUSED`) and its `value`, such as a field's text.
+ /// Appends `value` in a single bulk copy into `Decl.bytes`.
+ pub fn View.describe<Msg>(mut v: ui.View<Msg>, flags: u8, value: str) {
+     let .Some(node) = last_scoped_node(v) else { return }
+diff --git a/pkg/ui/window_host_tests.blood b/pkg/ui/window_host_tests.blood
+index 7431cf221d35d6715f14411740850c4babe8065d..dccc158842cbf741e5348133b316571a6f5d7ef1 100644
+--- a/pkg/ui/window_host_tests.blood
++++ b/pkg/ui/window_host_tests.blood
+@@ -302,7 +302,7 @@ priv fn host_abi_probe_c() -> str {
+     s.push("_Static_assert(UI_KEY_INSERT == ${ui.engine.HOST_KEY_INSERT} && UI_KEY_DELETE == ${ui.engine.HOST_KEY_DELETE} && UI_KEY_HOME == ${ui.engine.HOST_KEY_HOME} && UI_KEY_END == ${ui.engine.HOST_KEY_END} && UI_KEY_PAGE_UP == ${ui.engine.HOST_KEY_PAGE_UP} && UI_KEY_PAGE_DOWN == ${ui.engine.HOST_KEY_PAGE_DOWN}, \"UI_KEY_NAV\");\n")
+     s.push("_Static_assert(UI_A11Y_ACT_PRESS == ${ui.engine.A11Y_ACT_PRESS}u && UI_A11Y_ACT_FOCUS == ${ui.engine.A11Y_ACT_FOCUS}u && UI_A11Y_ACT_VOICE == ${ui.engine.A11Y_ACT_VOICE}u, \"UI_A11Y_ACT\");\n")
+     s.push("_Static_assert(UI_A11Y_ROLE_GROUP == ${ui.engine.Role.Group.raw()}u && UI_A11Y_ROLE_EMBED == ${ui.engine.Role.Embed.raw()}u, \"UI_A11Y_ROLE\");\n")
+-    s.push("_Static_assert(UI_A11Y_FLAG_CHECKED == ${ui.CHECKED}u && UI_A11Y_FLAG_EXPANDED == ${ui.EXPANDED}u && UI_A11Y_FLAG_SELECTED == ${ui.SELECTED}u && UI_A11Y_FLAG_DISABLED == ${ui.DISABLED}u && UI_A11Y_FLAG_SELECTABLE == ${ui.SELECTABLE}u && UI_A11Y_FLAG_READ_ONLY == ${ui.READ_ONLY}u, \"UI_A11Y_FLAG\");\n")
++    s.push("_Static_assert(UI_A11Y_FLAG_CHECKED == ${ui.CHECKED}u && UI_A11Y_FLAG_EXPANDED == ${ui.EXPANDED}u && UI_A11Y_FLAG_SELECTED == ${ui.SELECTED}u && UI_A11Y_FLAG_DISABLED == ${ui.DISABLED}u && UI_A11Y_FLAG_SELECTABLE == ${ui.SELECTABLE}u && UI_A11Y_FLAG_READ_ONLY == ${ui.READ_ONLY}u && UI_A11Y_FLAG_FOCUSED == ${ui.FOCUSED}u, \"UI_A11Y_FLAG\");\n")
+     s.push("_Static_assert(UI_IME_BUF_CAP == 1024u && UI_MOD_CMD == 1u && UI_MOD_SHIFT == 2u && UI_MOD_OPT == 4u && UI_MOD_CTRL == 8u && UI_MOD_REPEAT == ${ui.engine.MOD_REPEAT}u, \"UI_IME_MOD\");\n")
+     s.push("_Static_assert(UI_CLOSE_WRONG_THREAD == ${ui.engine.CLOSE_WRONG_THREAD}uLL && UI_CLOSE_WRONG_THREAD != 0uLL, \"CLOSE_WRONG_THREAD\");\n")
+     s.push("_Static_assert(UI_WHEEL_PHASE_NONE == ${ui.engine.WHEEL_PHASE_NONE}u && UI_WHEEL_PHASE_MAY_BEGIN == ${ui.engine.WHEEL_PHASE_MAY_BEGIN}u && UI_WHEEL_PHASE_BEGAN == ${ui.engine.WHEEL_PHASE_BEGAN}u && UI_WHEEL_PHASE_CHANGED == ${ui.engine.WHEEL_PHASE_CHANGED}u && UI_WHEEL_PHASE_STATIONARY == ${ui.engine.WHEEL_PHASE_STATIONARY}u && UI_WHEEL_PHASE_ENDED == ${ui.engine.WHEEL_PHASE_ENDED}u && UI_WHEEL_PHASE_CANCELLED == ${ui.engine.WHEEL_PHASE_CANCELLED}u, \"UI_WHEEL_PHASE\");\n")
