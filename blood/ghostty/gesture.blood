@@ -71,6 +71,7 @@ priv struct CGestureEvent {
 }
 
 /// What a gesture answers: the ends of a selection and whether it is a rectangle.
+@derive(Copy)
 priv struct Picked { from: vt.AbsPoint, to: vt.AbsPoint, rectangle: bool }
 
 priv fn picked(ends: Option<(vt.AbsPoint, vt.AbsPoint)>) -> Option<Picked> {
@@ -332,7 +333,7 @@ priv fn gesture_data(gesture: Any, t: Any, data: i32, out: Any) -> i32 needs { s
             let .Some(term) = take(t) else { return INVALID }
             defer { give(t, move term) }
             let .Some(p) = anchor(term, gesture) else { return NO_VALUE }
-            store<CGridRef>(out, make_ref(t, term.vt, p.abs_row, p.col.to_u16()))
+            store<CGridRef>(out, new_ref(t, term.vt, p.abs_row, p.col.to_u16()))
         },
     }
 }

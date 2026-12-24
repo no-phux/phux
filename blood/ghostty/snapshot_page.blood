@@ -56,7 +56,7 @@ pub fn read_page(mut r: SnapIn) -> WirePage fails { SnapError } {
 /// Tables are sparse, and the first entry with an id is the one that counts.
 priv fn file_under<T>(mut table: Vec<Option<T>>, id: u64, move value: Option<T>) {
     if id == 0 { return }
-    while table.len() <= id { table.push(.None) }
+    if table.len() <= id { table.append_move([.None for _ in table.len()..=id]) }
     if table[id] is .None { table[id] = move value }
 }
 

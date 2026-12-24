@@ -129,7 +129,7 @@ pub fn row_prompt(s: vt.Screen, row: u64) -> u32 {
 }
 
 priv fn is_output_start(phase: vt.PromptPhase) -> bool {
-    match phase { .Output { exit_code } => exit_code is .None, _ => false }
+    phase is .Output { exit_code: .None }
 }
 
 /// The index of the first mark on `row` or below it. Marks are kept in the order of their rows.
@@ -241,7 +241,7 @@ pub fn grid_ref_cell(r: Any, out: Any) -> i32 {
 
 @export("ghostty_grid_ref_row")
 pub fn grid_ref_row(r: Any, out: Any) -> i32 {
-    provide { std.Unsafe } { at_ref(r) { s, row, col => store<u64>(out, row_word(s, row)) } }
+    provide { std.Unsafe } { at_ref(r) { s, row, _ => store<u64>(out, row_word(s, row)) } }
 }
 
 @export("ghostty_grid_ref_style")
@@ -280,7 +280,7 @@ pub fn terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 needs { std.Uns
     look<i32>(t, INVALID) { term =>
         if point.x.to_u64() >= term.vt.cols() { return INVALID }
         let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-        store<CGridRef>(out, make_ref(t, term.vt, row, point.x))
+        store<CGridRef>(out, new_ref(t, term.vt, row, point.x))
     }
 }
 

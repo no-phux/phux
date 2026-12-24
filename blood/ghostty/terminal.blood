@@ -102,7 +102,7 @@ pub fn take(t: Any) -> Option<Term> needs { std.Unsafe } {
     let handle = load<u64>(t)
     let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(handle, ROOM) else { return .None }
     let (lease, room) = move held
-    let term: Option<Term> = try { .Some(room.pop()?) } catch { _ => .None }
+    let term: Option<Term> = try { .Some(room.pop()?) } catch { std.NotFound { .. } => .None }
     std.hot.box_restore<Vec<Term>>(move lease, move room)
     move term
 }
@@ -164,7 +164,7 @@ pub fn point_on(term: vt.Terminal, alternate: bool, tag: i32, row: u64) -> Optio
     if row < base || row - base >= limit { .None } else { .Some((row - base).to_u32()) }
 }
 
-pub fn make_ref(t: Any, term: vt.Terminal, row: u64, x: u16) -> CGridRef needs { std.Unsafe } {
+pub fn new_ref(t: Any, term: vt.Terminal, row: u64, x: u16) -> CGridRef needs { std.Unsafe } {
     ref_on(t, term.is_alt_screen(), row, x)
 }
 

@@ -86,7 +86,7 @@ priv fn placeholder_runs(f: Frame, mut term: Term) -> Vec<(i64, vt.KittyVirtualR
 /// One row of placeholder cells, showing its part of a virtual placement.
 priv fn draw_run(term: Term, alternate: bool, row: i64, run: vt.KittyVirtualRun, mut out: Vec<Drawn>, mut anchors: Vec<Anchored>) {
     let st = term.vt.sink.kitty
-    let .Some(index) = find_placement(st, alternate, run.image_id, run.placement_id, true) else { return }
+    let .Some(index) = find_virtual(st, alternate, run.image_id, run.placement_id) else { return }
     note_anchor(mut anchors, index, row, run.col.to_i64())
     let .Some(at) = st.get_image(run.image_id) else { return }
     let cell = cell_pixels(term)

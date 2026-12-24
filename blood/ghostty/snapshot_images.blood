@@ -30,6 +30,7 @@ priv struct Pending {
     loops: u32,
     current: u32,
 }
+@derive(Copy)
 priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
 
 /// Every image the snapshot restored.
@@ -164,7 +165,7 @@ priv fn place(mut term: Term, alternate: bool, p: WirePlacement, row: Option<u64
         },
         1 => .Virtual,
         _ => {
-            if find_placement(images_on(term, alternate), alternate, p.parent, p.parent_id, false) is .None { return }
+            if find_placement(images_on(term, alternate), alternate, p.parent, p.parent_id) is .None { return }
             .Relative { parent_image_id: p.parent, parent_placement_id: p.parent_id, offset_col: p.right, offset_row: p.down }
         },
     }

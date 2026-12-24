@@ -18,6 +18,7 @@ pub const REC_PLACEMENTS: u16 = 10
 
 priv const ENVELOPE: str = "GHOSTSNP\x01\x00"
 
+@derive(Copy)
 pub enum SnapError {
     /// The bytes are not a valid snapshot, or they end early.
     Corrupt,
@@ -118,6 +119,7 @@ pub fn snap_signed(v: u32) -> i32 { (if v >= 0x8000_0000 { v.to_i64() - 0x1_0000
 pub fn snap_unsigned(v: i32) -> u32 { (if v < 0 { v.to_i64() + 0x1_0000_0000 } else { v.to_i64() }).to_u32() }
 
 /// Where a decoder's bytes come from: borrowed memory, or the host's reader.
+@derive(Copy)
 pub struct SnapSource {
     pub reader: CReader,
     pub memory: Any,
@@ -173,6 +175,7 @@ pub fn read_envelope(mut s: SnapSource) needs { std.Unsafe, Heap, Call } fails {
 }
 
 /// A record's header: what follows it, and the checksum it must have.
+@derive(Copy)
 pub struct SnapHead { pub tag: u16, pub len: u64, expected: u32, running: u32 }
 
 /// The header of the next record this reader knows. Others are checked and passed over, which is
@@ -213,7 +216,7 @@ pub const WIRE_LINKED: u64 = 1 << 45
 pub const WIRE_SEMANTIC_SHIFT: u64 = 46
 pub const WIRE_LINK_SHIFT: u64 = 48
 /// The style, link and kind of text of a cell.
-const WIRE_LOOK: u64 = (0xFFFF << WIRE_STYLE_SHIFT) | WIRE_LINKED | (3 << WIRE_SEMANTIC_SHIFT) | (0xFFFF << WIRE_LINK_SHIFT)
+priv const WIRE_LOOK: u64 = (0xFFFF << WIRE_STYLE_SHIFT) | WIRE_LINKED | (3 << WIRE_SEMANTIC_SHIFT) | (0xFFFF << WIRE_LINK_SHIFT)
 
 // ---- Character sets ----
 

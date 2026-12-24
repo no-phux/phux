@@ -38,7 +38,7 @@ priv fn open_runs(term: Term, count: u64) -> (Vec<(u64, u64)>, u64) {
     if end < s.cols && raw_cell(s, row, end - 1).width_bits() == vt.WIDE_PRIMARY { end += 1 }
     let runs: Vec<(u64, u64)> = []
     let first = col
-    for at in col..end + 1 {
+    for at in col..=end {
         if at < end && !raw_cell(s, row, at).is_protected() { continue }
         if first < at { runs.push((first, at)) }
         first = at + 1

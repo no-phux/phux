@@ -7,6 +7,7 @@ priv const FIRST_ROW: u64 = 0x100_0000_0000
 priv const FIRST_ROW_ID: u64 = 0x200_0000_0000
 
 /// What the decoder remembers about a screen it restored, to know whether its history still fits.
+@derive(Copy)
 pub struct Restored {
     pub history_rows: u64,
     pub images: u32,
@@ -21,8 +22,10 @@ pub struct Restored {
 }
 
 /// The HISTORY sequence being read.
+@derive(Copy)
 priv struct Sequence { alternate: bool, remaining: u32, applies: bool }
 
+@derive(Copy)
 pub enum Progress {
     Page { alternate: bool, rows: u64, remaining: u32 },
     Image { alternate: bool, id: u32, frame: u32, bytes: u64 },
@@ -31,10 +34,12 @@ pub enum Progress {
 /// A terminal ready to be shown, with what is needed to complete it.
 pub struct Ready { pub term: Term, pub continuation: std.bytes.Bytes, pub screens: Vec<Option<Restored>>, pub pixels: PixelPlan }
 
+@derive(Copy)
 pub struct Checkpoint { pub continuation_max: u64, pub kitty_limit: u64 }
 
 // ---- Terminal ----
 
+@derive(Copy)
 priv struct Declared { cols: u64, rows: u64, active: u16, screens: u16, last_cp: u32 }
 
 /// Settings that belong to a screen in Blood and to the terminal in the format.

@@ -38,8 +38,8 @@ pub fn get_selection(t: Any, term: Term, out: Any) -> i32 needs { std.Unsafe } {
 
 pub fn store_selection(t: Any, term: Term, out: Any, a: vt.AbsPoint, b: vt.AbsPoint, rectangle: bool) -> i32 needs { std.Unsafe } {
     store<CSelection>(out, CSelection {
-        start: make_ref(t, term.vt, a.abs_row, a.col.to_u16()),
-        end: make_ref(t, term.vt, b.abs_row, b.col.to_u16()),
+        start: new_ref(t, term.vt, a.abs_row, a.col.to_u16()),
+        end: new_ref(t, term.vt, b.abs_row, b.col.to_u16()),
         rectangle,
     })
 }
@@ -185,7 +185,6 @@ priv fn output_after(s: vt.Screen, prompt: vt.AbsPoint, end: vt.AbsPoint) -> Opt
     let to = end
     let at = prompt
     loop {
-        let raw = raw_cell(s, at.abs_row, at.col).raw()
         let output = semantic_at(s, at.abs_row, at.col) == 0
         if !output && !(from is .None) { break }
         if output && codepoint_of(s, at.abs_row, at.col) != 0 {
@@ -313,7 +312,7 @@ priv fn with_ends(t: Any, value: Any, f: (Term, vt.AbsPoint, vt.AbsPoint, bool) 
 pub fn terminal_selection_order(t: Any, value: Any, out: Any) -> i32 {
     provide { std.Unsafe } {
         if out.is_null() { return INVALID }
-        with_ends(t, value) { term, a, b, rectangle => store<i32>(out, order_of(a, b, rectangle)) }
+        with_ends(t, value) { _, a, b, rectangle => store<i32>(out, order_of(a, b, rectangle)) }
     }
 }
 
@@ -373,7 +372,7 @@ priv fn adjusted(s: vt.Screen, p: vt.AbsPoint, how: i32) -> vt.AbsPoint {
         1 => { let .Some(next) = step(s, p, true) else { return p }; seek_text(s, next, last_cell(s), []) ?? p },
         2 => if p.abs_row > 0 { vt.AbsPoint.new(p.abs_row - 1, p.col) } else { vt.AbsPoint.new(p.abs_row, 0) },
         3 => {
-            for row in p.abs_row + 1..last + 1 { if row_has_text(s, row) { return vt.AbsPoint.new(row, p.col) } }
+            for row in p.abs_row + 1..=last { if row_has_text(s, row) { return vt.AbsPoint.new(row, p.col) } }
             vt.AbsPoint.new(p.abs_row, s.cols - 1)
         },
         4 => first_cell(),

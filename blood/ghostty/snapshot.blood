@@ -43,6 +43,7 @@ pub fn snapshot_encode_alloc(t: Any, allocator: Any, out_ptr: Any, out_len: Any)
 /// The largest string any protocol of libghostty accepts, which bounds an unfinished one.
 priv const DEFAULT_CONTINUATION: u64 = 68_157_440
 
+@derive(Copy)
 priv enum Stage { Configuring, Reading, Finished, Failed }
 
 priv struct Decoder {

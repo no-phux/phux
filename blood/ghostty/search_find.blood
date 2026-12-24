@@ -68,7 +68,7 @@ pub fn append_row(s: vt.Screen, row: u64, mut hay: Haystack, mut gaps: Vec<Place
         gaps.clear()
         if tag == vt.TAG_CODEPOINT { append_scalar(mut hay, c.codepoint(), at); continue }
         let points = s.pages.pages[page].graphemes.get(c.grapheme_index())
-        for i in 0..points.len() { append_scalar(mut hay, points[i], at) }
+        for p in points { append_scalar(mut hay, p, at) }
     }
     if s.row_meta(row).is_wrapped() { return }
     gaps.clear()
