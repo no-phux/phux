@@ -114,6 +114,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Visit { computer, session, beside } => a.visit(w, computer, session, .None, beside),
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].note = text },
+            .Carry { on, drag } => { let x = desk.base.Out {}; a.windows[w].areas.carry(a.windows[w].facts, on, drag, mut x); out.asks.append_move(move x.asks) },
             .Divide { of, ratio } => a.divide(w, of, ratio),
             .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
             .Close => { let _ = try a.windows[w].facts.over.pop() },
