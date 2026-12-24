@@ -1,0 +1,207 @@
+//! Who alone may type into a block, for as long as they hold it.
+//!
+//! `LEASE_CLAIM` takes that right and gives it up. While a client holds it,
+//! what others put into the block is refused. It ends when the holder says
+//! so, when its time is up, with its connection and with the block. A person
+//! can always take it, also from another person, as in 1.x. An agent can't
+//! take it from a person.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use phux_core::Stamp;
+use phux_core::actor::PrincipalKind;
+use phux_core::block::{BlockKey, Caller};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::{Hold, LeaseClaim};
+use phux_protocol::wire::frame::ErrorCode;
+use tokio::task::AbortHandle;
+
+use super::client::Client;
+use super::host::{Server, owner};
+use super::same;
+use crate::edge2::No;
+
+/// Every block that only one client may type into.
+#[derive(Debug, Default)]
+pub(super) struct Leases {
+    all: BTreeMap<BlockKey, Lease>,
+    /// Counts what was taken, so that the end of an earlier one is known.
+    taken: u64,
+}
+
+#[derive(Debug)]
+struct Lease {
+    client: u32,
+    kind: PrincipalKind,
+    by: Caller,
+    until: Option<Stamp>,
+    number: u64,
+    /// Ends it in time.
+    _timer: Option<Timer>,
+}
+
+/// A task that stops when nobody needs it any more.
+#[derive(Debug)]
+struct Timer(AbortHandle);
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Leases {
+    pub(super) fn forget(&mut self, block: BlockKey) {
+        self.all.remove(&block);
+    }
+
+    /// Who has it, if that is not this client.
+    fn other(&self, block: BlockKey, client: u32) -> Option<&Lease> {
+        let lease = self.all.get(&block)?;
+        (lease.client != client).then_some(lease)
+    }
+}
+
+/// Whether one may take it from the other.
+const fn may_take(from: PrincipalKind, to: PrincipalKind) -> bool {
+    to.is_human() || !from.is_human()
+}
+
+impl Server {
+    /// Carry out `LEASE_CLAIM`.
+    pub(super) fn lease_claim(
+        &mut self,
+        client: u32,
+        ask: &LeaseClaim,
+        now: Stamp,
+    ) -> Result<(), No> {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let block = self.seen_block(one, ask.block)?.key;
+        match ask.claim {
+            Hold::Take => self.take_lease(block, client, one.kind, ask.for_ms, now)?,
+            Hold::Release => {
+                if let Some(no) = self.held_from(block, client) {
+                    return Err(no);
+                }
+                self.end_lease(block);
+            }
+            Hold::Pin | Hold::Unpin | Hold::Other(_) => {
+                let why = "the right to type is taken or given up, and nothing else";
+                return Err(No::new(ErrorCode::InvalidCommand, "no_such_claim", why));
+            }
+        }
+        self.done(client, ask.request_id);
+        Ok(())
+    }
+
+    fn take_lease(
+        &mut self,
+        block: BlockKey,
+        client: u32,
+        kind: PrincipalKind,
+        for_ms: Option<u32>,
+        now: Stamp,
+    ) -> Result<(), No> {
+        let flavor = self.registry.flavor_of(block);
+        if flavor.is_some_and(|flavor| flavor.input.is_empty()) {
+            let why = "nobody can type into that block";
+            return Err(No::new(ErrorCode::InvalidCommand, "no_input", why));
+        }
+        let other = self.leases.other(block, client);
+        if other.is_some_and(|other| !may_take(other.kind, kind))
+            && let Some(no) = self.held_from(block, client)
+        {
+            return Err(no);
+        }
+        self.leases.taken += 1;
+        let number = self.leases.taken;
+        // Zero is no end, as in 1.x.
+        let for_ms = for_ms.filter(|ms| *ms > 0).map(u64::from);
+        let lease = Lease {
+            client,
+            kind,
+            by: owner(),
+            until: for_ms.map(|ms| Stamp(now.as_millis().saturating_add(ms))),
+            number,
+            _timer: for_ms.and_then(|ms| self.lease_timer(block, number, ms)),
+        };
+        self.leases.all.insert(block, lease);
+        self.tell_lease(block);
+        Ok(())
+    }
+
+    fn lease_timer(&self, block: BlockKey, number: u64, ms: u64) -> Option<Timer> {
+        let host = self.host()?;
+        let task = tokio::task::spawn_local(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            host.with(|server, _| {
+                let lease = server.leases.all.get(&block);
+                if lease.is_some_and(|lease| lease.number == number) {
+                    server.end_lease(block);
+                }
+            });
+        });
+        Some(Timer(task.abort_handle()))
+    }
+
+    /// Why this client may not type into a block now, if it may not.
+    pub(super) fn held_from(&self, block: BlockKey, client: u32) -> Option<No> {
+        let lease = self.leases.other(block, client)?;
+        let holder = self.clients.get(&lease.client).map(Client::reference);
+        let who = holder.as_ref().map_or("another client", |one| &one.name);
+        let why = format!("only {who} may type into it now");
+        let mut no = No::new(ErrorCode::InputLeaseHeld, "held", why);
+        no.refusal.held_by = holder.map(Into::into);
+        Some(no)
+    }
+
+    /// Everyone may type into it again.
+    fn end_lease(&mut self, block: BlockKey) {
+        if self.leases.all.remove(&block).is_some() {
+            self.tell_lease(block);
+        }
+    }
+
+    /// A client is gone, and with it what it held.
+    pub(super) fn end_leases_of(&mut self, client: u32) {
+        let all = self.leases.all.iter();
+        let theirs = all.filter(|(_, lease)| lease.client == client);
+        let theirs: Vec<_> = theirs.map(|(block, _)| *block).collect();
+        for block in theirs {
+            self.end_lease(block);
+        }
+    }
+
+    fn tell_lease(&mut self, block: BlockKey) {
+        let lease = self.leases.all.get(&block).and_then(|lease| {
+            let lease = wire::InputLease {
+                holder: self.clients.get(&lease.client)?.reference().into(),
+                by: same::attribution(&lease.by)?,
+                until: lease.until.map(|at| wire::Stamp(at.as_millis())),
+            };
+            Some(lease.into())
+        });
+        let news = self.live.lease(&self.known, block, lease);
+        self.announce(&news);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PrincipalKind::{Agent, Automation, Human};
+    use super::may_take;
+
+    /// Everyone at the socket is a person until others can connect, so the
+    /// tests from outside can't show this.
+    #[test]
+    fn only_a_person_takes_it_from_a_person() {
+        assert!(may_take(Human, Human));
+        assert!(may_take(Agent, Human));
+        assert!(may_take(Agent, Automation));
+        assert!(!may_take(Human, Agent));
+        assert!(!may_take(Human, Automation));
+    }
+}

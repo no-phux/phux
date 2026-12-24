@@ -1,5 +1,6 @@
 //! The creator contract's small values as the wire has them.
 
+use phux_core::block::Caller;
 use phux_protocol::v2 as wire;
 use phux_resource::creator as core;
 
@@ -62,4 +63,10 @@ pub(super) fn status(status: &core::Status) -> wire::Status {
         progress: progress.map(Into::into),
         note: status.note.clone(),
     }
+}
+
+/// Who a caller is, as the wire has it.
+pub(super) fn attribution(caller: &Caller) -> Option<wire::Kept<wire::Attribution>> {
+    let who = serde_json::to_value(caller.attribution()).ok()?;
+    serde_json::from_value(who).ok()
 }
