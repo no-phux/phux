@@ -139,7 +139,7 @@ pub struct Core {
     /// Who keeps the server's records.
     authority: Vec<u8> = [],
     ephemeral: bool = false,
-    members: Vec<Member> = [],
+    pub members: Vec<Member> = [],
     /// Memory was freed and not yet given back.
     loose: bool = false,
     peers: Vec<Peer> = [],
@@ -208,6 +208,7 @@ pub struct Core {
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     ahead: Option<Ahead> = .None,
+    no_landing: bool = false,
     coming: Option<Coming> = .None,
     /// The pane told it has the focus.
     told: Option<PaneId> = .None,

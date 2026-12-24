@@ -26,7 +26,28 @@ const BUNDLED_UNITS: &[&str] = &[
 
 fn main() {
     bundle_files();
+    bundle_blood_client();
     identity::emit();
+}
+
+/// The Blood terminal client to carry (`commands/attach/blood/client.rs`).
+fn bundle_blood_client() {
+    println!("cargo::rustc-check-cfg=cfg(blood_client)");
+    println!("cargo::rerun-if-env-changed=PHUX_BLOOD_CLIENT");
+    let Some(client) = std::env::var_os("PHUX_BLOOD_CLIENT").filter(|path| !path.is_empty()) else {
+        return;
+    };
+    let client = PathBuf::from(client);
+    if !client.is_absolute() || !client.is_file() {
+        println!(
+            "cargo::error=PHUX_BLOOD_CLIENT must be the absolute path of a file, not {}",
+            client.display()
+        );
+        return;
+    }
+    println!("cargo::rerun-if-changed={}", client.display());
+    println!("cargo::rustc-env=PHUX_BLOOD_CLIENT={}", client.display());
+    println!("cargo::rustc-cfg=blood_client");
 }
 
 /// Write `$OUT_DIR/bundled_files.rs`: every shipped file under

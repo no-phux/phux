@@ -14,8 +14,8 @@ priv const ARE_LOST: str = "Keys typed as the link dropped didn't reach the pane
 priv struct Broken { token: Vec<u8>, server: Vec<u8>, sent: u64 }
 
 pub struct Typing {
-    /// Only for a server on another machine. This one's own takes what it is sent.
-    on: bool = false,
+    /// In a terminal only for a server on another machine. This one's own takes what it is sent.
+    pub on: bool = false,
     token: Vec<u8> = [],
     server: Vec<u8> = [],
     /// Keys and pastes sent on this connection, and how many of them the server vouched for.
@@ -25,9 +25,9 @@ pub struct Typing {
     probe: Option<u64> = .None,
     broken: Option<Broken> = .None,
     /// Typed while there was no server to take it.
-    unsent: u64 = 0,
+    pub unsent: u64 = 0,
     /// What is to be said once the session is on screen.
-    said: str = "",
+    pub said: str = "",
 }
 
 /// How many of these frames are keys and pastes, which is what the server counts.

@@ -20,7 +20,7 @@ pub struct State {
 struct Held { pane: desk.base.PaneRef, button: u32, theirs: bool }
 
 pub enum Msg {
-    Key { on: desk.base.PaneRef, key: bphux.state.Key },
+    Key { key: bphux.state.Key },
     /// To the newest line.
     Bottom { on: desk.base.PaneRef },
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
@@ -87,10 +87,10 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
-        .Key { on, key } => {
+        .Key { key } => {
             // Whoever types is done with what they selected.
             if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
-            out.input(on.line, .SendKey { key })
+            out.asks.push(.Type { key })
         },
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),

@@ -14,12 +14,14 @@ import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { talkCheck } from "./live-talk.ts";
+import { changedFiles, hookFile, lint, lintGiven, lintWritten } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { ACTIONS, each, repeat } from "./repeat.ts";
+import { packedCheck } from "./packed.ts";
 import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
@@ -28,8 +30,25 @@ export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
     usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG]",
-    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop.",
-    run: (args) => (args[0] === "run" ? deskRun(args.slice(1)) : desk(args)),
+    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` and `test` then lint the files that differ from origin/blooddesk/main.",
+    run(args) {
+      if (args[0] === "run") return deskRun(args.slice(1));
+      const code = desk(args);
+      if (code !== 0 || (args[0] !== "check" && args[0] !== "test")) return code;
+      return lint(changedFiles());
+    },
+  },
+  "blood-lint": {
+    summary: "Lint phux's own Blood; any finding fails, advice too",
+    usage: "[--written] [FILE...]",
+    help:
+      "Without FILE all of blood/client, blood/desktop and blood/ghostty. Findings from before this gate\n" +
+      "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
+      "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
+    async run(args) {
+      if (args[0] === "--written") return lintWritten(args[1] ?? hookFile(await Bun.stdin.text()));
+      return args.length > 0 ? lintGiven(args) : lint();
+    },
   },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
@@ -82,6 +101,20 @@ export const commands: Record<string, Command> = {
           console.log(line);
         });
       }
+      return 0;
+    },
+  },
+  "blood-packed": {
+    summary:
+      "Install a packed archive of the blood channel into a temporary HOME and attach with it",
+    usage: "ARCHIVE",
+    help: "ARCHIVE is what packaging/pack-release.sh makes for this machine, named by its commit.",
+    async run(args) {
+      const [archive, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await packedCheck(required(archive, "ARCHIVE"), (line) => {
+        console.log(line);
+      });
       return 0;
     },
   },

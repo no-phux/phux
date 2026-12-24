@@ -141,6 +141,16 @@ pub fn Core.send_key(mut c: Core, k: Key) {
     for p in c.typed_into() { bphux.send_key(mut c.out, p, k) }
 }
 
+/// A key or a paste for that pane, whether or not it has the keyboard.
+pub fn Core.type_into(mut c: Core, pane: PaneId, a: Action) {
+    if c.pane_at(pane) is .None { return }
+    match a {
+        .SendKey { key } => if c.two is .Some(_) { c.key_two(pane, key) } else { bphux.send_key(mut c.out, pane, key) },
+        .Paste { text } => if c.two is .Some(_) { c.put_two(pane, .Paste { text: text.clone(), trusted: true }) } else { bphux.send_paste(mut c.out, pane, text, true) },
+        _ => {},
+    }
+}
+
 pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
     let .Some(p) = c.focused() else { return }
     if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }

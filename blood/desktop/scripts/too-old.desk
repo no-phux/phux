@@ -1,0 +1,8 @@
+# A phux that does not know the way to other computers yet says so, and is not taken for a refusal.
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; p="$(readlink -f "$b/phux")"; phux host add box ssh://box; rm "$b/phux"; printf '#!/bin/sh\ncase "$*" in *host-pipe*) echo "phux: error: unrecognized subcommand '"'host-pipe'"'" >&2; exit 2;; esac\nexec "%s" "$@"\n' "$p" > "$b/phux"; chmod 755 "$b/phux"
+wait ended 0
+run reconnect
+run computers
+wait this phux is too old

@@ -81,6 +81,14 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
+        name: "PHUX_UI",
+        lines: &[
+            "`rust` or `blood`: the terminal UI of this attach, over",
+            "`labs.blood-ui`. Only phux from the blood channel has the",
+            "Blood UI, and uses it by default.",
+        ],
+    },
+    EnvVarSpec {
         name: TIMEOUT_ENV,
         lines: &[
             "Seconds to wait for the server to answer the handshake and",
