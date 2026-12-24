@@ -384,11 +384,6 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     }
 }
 
-/// The pixels of one cell of a window of so many pixels, as the server counts them. None without any.
-pub fn cell_of_window(cols: u64, rows: u64, wide: u64, tall: u64) -> Option<(u64, u64)> {
-    if cols == 0 || rows == 0 || wide < cols || tall < rows { .None } else { .Some((wide / cols, tall / rows)) }
-}
-
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
