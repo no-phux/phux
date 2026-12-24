@@ -5,6 +5,7 @@
 //! [`PumpGeneration`] keeps its flags private so no pump can put a live delta
 //! on the wire without asking [`PumpGeneration::forwards`].
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use phux_protocol::ids::BootstrapId;
@@ -33,20 +34,20 @@ pub(super) enum MailboxForward {
     Full,
 }
 
-/// Offer `frame` to `out_tx`; with a `room_until`, wait for capacity until then.
-/// Every chunk of output comes through here, so only a full mailbox pays for
-/// the wait: its state is on the heap, not in each pump's.
-pub(super) async fn send_frame(
+/// Offer `frame` to `out_tx`. A full mailbox with a `room_until` gives a wait
+/// for capacity until then. Every chunk of output comes through here, so the
+/// wait is made only when it is needed, and on the heap.
+pub(super) fn send_frame(
     out_tx: &tokio::sync::mpsc::Sender<Outbound>,
     frame: FrameKind,
     room_until: impl FnOnce() -> Option<std::time::Instant>,
-) -> MailboxForward {
+) -> Result<MailboxForward, Pin<Box<impl Future<Output = MailboxForward>>>> {
     match out_tx.try_send(Outbound::Frame(frame)) {
-        Ok(()) => MailboxForward::Sent,
-        Err(TrySendError::Closed(_)) => MailboxForward::Closed,
+        Ok(()) => Ok(MailboxForward::Sent),
+        Err(TrySendError::Closed(_)) => Ok(MailboxForward::Closed),
         Err(TrySendError::Full(frame)) => match room_until() {
-            Some(until) => Box::pin(send_until(out_tx, frame, until)).await,
-            None => MailboxForward::Full,
+            Some(until) => Err(Box::pin(send_until(out_tx, frame, until))),
+            None => Ok(MailboxForward::Full),
         },
     }
 }

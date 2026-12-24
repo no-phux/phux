@@ -211,7 +211,11 @@ impl OutputPumpContext {
             return ControlFlow::Continue(());
         }
         let frame = self.output_frame(generation, seq, bytes);
-        match pump::send_frame(&self.out_tx, frame, || generation.room_until()).await {
+        let sent = match pump::send_frame(&self.out_tx, frame, || generation.room_until()) {
+            Ok(sent) => sent,
+            Err(waiting) => waiting.await,
+        };
+        match sent {
             pump::MailboxForward::Sent => {
                 crate::perf::PUMP_FRAMES.incr();
                 crate::perf::PUMP_BYTES.add_len(bytes.len());
