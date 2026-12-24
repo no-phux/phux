@@ -13,6 +13,8 @@ pub enum Step {
     Run { name: str },
     /// Runs a shell command beside the app, such as another client of the server.
     Sh { text: str },
+    /// The system opens the app with this.
+    Open { item: str },
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
@@ -34,10 +36,8 @@ priv const POINTERS: [str; 8] = ["click", "right", "middle", "move", "scroll", "
 /// Reads a whole script. Says which line it could not read.
 pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     let out: Vec<Step> = []
-    let at: u64 = 0
-    for line in text.split("\n") {
-        at += 1
-        let line = line.trim()
+    let lines = repeated(text) ?? { return .Err("a repeat without its number or its end") }
+    for (at, line) in lines {
         if line.is_empty() || line.byte(0) == '#' { continue }
         let steps = read_line(line, mac)
         if in_points(line, Grid { x: 0.0, y: 0.0, cell_w: 1.0, cell_h: 1.0 }) is .Some(placed) {
@@ -49,6 +49,29 @@ pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     .Ok(out)
 }
 
+/// The lines with their numbers. Those from `repeat N` to `end` come N times, with the count for `{n}`.
+fn repeated(text: str) -> Option<Vec<(u64, str)>> {
+    let out: Vec<(u64, str)> = []
+    let again: Vec<(u64, str)> = []
+    let times: u64 = 0
+    let at: u64 = 0
+    for raw in text.split("\n") {
+        at += 1
+        let line = raw.trim()
+        if line.starts_with("repeat ") {
+            if times > 0 { return .None }
+            times = std.num.parse_u64(line[7..]) ?? 0
+            if times == 0 { return .None }
+        } else if line == "end" {
+            if times == 0 { return .None }
+            for n in 1..times + 1 { for l in again { out.push((l.0, l.1.replace("{n}", "${n}"))) } }
+            again.clear()
+            times = 0
+        } else if times > 0 { again.push((at, line.clone())) } else { out.push((at, line.clone())) }
+    }
+    if times > 0 { .None } else { .Some(out) }
+}
+
 /// The steps of one line. None when it cannot be read.
 fn read_line(line: str, mac: bool) -> Vec<Step> {
     let cut: Option<u64> = try line.find(" ")
@@ -58,6 +81,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "type" { return typed(rest) }
     if verb == "key" { return key_steps(rest, mac) }
     if verb == "run" { return [.Run { name: rest }] }
+    if verb == "open" { return [.Open { item: rest }] }
     if verb == "sh" { return [.Sh { text: rest }] }
     if verb == "wait" { return [.Wait { text: rest, gone: false }] }
     if verb == "gone" { return [.Wait { text: rest, gone: true }] }

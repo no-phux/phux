@@ -53,8 +53,8 @@ fn button(f: desk.base.Facts, key: str, label: str, name: str, mut v: ui.View<Ms
 /// There is no picture to show.
 fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
     v.col("why", ui.Box { w: .Fixed { pt: x.body.w }, h: .Fixed { pt: x.body.h }, gap: 12.0, align: .Center, justify: .Center }) { mut v =>
-        if !x.going.is_empty() { v.text("text", "Going to ${x.going}", v.style(ui.Style { color: .Some(f.look.quiet) })) }
-        else if x.notice.is_empty() && !x.session.is_empty() {
+        if x.opening { if !x.session.is_empty() { v.text("text", "Going to ${x.session}", v.style(ui.Style { color: .Some(f.look.quiet) })) } }
+        else if x.notice.is_empty() {
             v.text("text", "There is no pane in ${x.session}.", v.style(ui.Style { color: .Some(f.look.quiet) }))
             button(f, "new", "New Pane", "new-pane", mut v)
         }

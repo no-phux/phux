@@ -95,9 +95,9 @@ test "whoever types is done with what they selected" {
     let f = facts(tile_of())
     f.selection = .Some(on())
     let out = desk.base.Out {}
-    update(mut s, f, .Key { on: on(), key: desk.base.text_key("a") }, mut out)
+    update(mut s, f, .Key { key: desk.base.text_key("a") }, mut out)
     assert out.asks[0] is .Touch { touch: .Deselect, .. }
-    assert out.asks[1] is .Input { .. }
+    assert out.asks[1] is .Type { .. }
 }
 
 fn pasted(whole: bool, text: str) -> desk.base.Out {

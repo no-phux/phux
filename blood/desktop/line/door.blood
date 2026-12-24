@@ -50,7 +50,7 @@ fn Server.hear_way(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     s.rx.consume(end + 1)
     s.asking = false
     if line.is_empty() { s.unheard = true; return s.greet(mut core) }
-    let (how, why) = said_of_way(line)
+    let (how, why) = said_of_way(s.host, line)
     s.no_way(mut core, how, why)
 }
 
@@ -62,15 +62,21 @@ fn Server.late_word(mut s: Server, mut core: bphux.state.Core) -> bool needs { s
     let line = std.text.from_utf8_lossy(s.rx.view_of()[..end])
     s.unheard = false
     if !["lost ", "refused ", "sign-in "].any({ x => line.starts_with(x) }) { return false }
-    let (how, why) = said_of_way(line)
+    let (how, why) = said_of_way(s.host, line)
     let _ = s.no_way(mut core, how, why)
     true
 }
 
 fn first_break(b: [u8]) -> Option<u64> { for i in 0..b.len { if b[i] == 10 { return .Some(i) } }; .None }
 
+fn too_old(host: str) -> str { "phux on ${host} is too old" }
+
+/// What a phux says of a command that a later one has.
+const UNKNOWN: str = "unrecognized subcommand"
+
 /// `sign-in WHY`, `refused WHY` or `lost WHY`.
-fn said_of_way(line: str) -> (desk.base.Stands, str) {
+fn said_of_way(host: str, line: str) -> (desk.base.Stands, str) {
+    if line.contains(UNKNOWN) { return (.Old, too_old(host)) }
     let cut = line.find(" ") ?? line.len
     let why = line[cut..].trim()
     if line[..cut] == "sign-in" { (.Login, why) } else if line[..cut] == "refused" { (.Refused, why) } else { (.Lost, why) }
@@ -88,7 +94,8 @@ fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.Stand
 /// The program that should have called has ended without doing so.
 fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { std.os.Libc } {
     if s.door < 0 { return }
-    let _ = s.no_way(mut core, .Refused, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
+    if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, "this phux is too old"); return }
+    let _ = s.no_way(mut core, .Lost, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
 }
 
 /// The person asks for another try, now.

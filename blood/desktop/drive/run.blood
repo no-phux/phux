@@ -2,6 +2,9 @@
 namespace desk.drive
 
 priv const PATIENCE_NS: u64 = 5000000000
+
+/// The same for a command beside the app, which may start twenty servers.
+priv const COMMAND_NS: u64 = 40000000000
 /// How soon a text that is waited for is looked for again.
 priv const LOOK_NS: u64 = 10000000
 
@@ -34,8 +37,9 @@ pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .Non
     }
     if s.steps[s.at] is .Wait { text, gone } {
         if seen.contains(text) == gone {
-            if now < since + PATIENCE_NS { return .Later { ns: now + LOOK_NS } }
-            s.failed = if gone { "still there after 5 s: ${text}" } else { "not there after 5 s: ${text}" }
+            let patience = if text.starts_with("ended ") { COMMAND_NS } else { PATIENCE_NS }
+            if now < since + patience { return .Later { ns: now + LOOK_NS } }
+            s.failed = "${if gone { "still" } else { "not" }} there after ${patience / 1000000000} s: ${text}"
             return .Over
         }
     }

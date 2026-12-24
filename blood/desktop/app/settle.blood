@@ -9,9 +9,12 @@ pub fn App.settle(mut a: App) -> bool {
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     a.reach_hosts()
     a.find_kept()
-    a.bear()
     a.look_everywhere()
-    let changed = false
+    let waited = a.asked.len() + a.early.len()
+    a.open_asked()
+    a.hand_over()
+    // What became of it may have to be said.
+    let changed = waited != a.asked.len() + a.early.len()
     for w in 0..a.windows.len() {
         a.arrive(w)
         a.fill_as_kept(w)
@@ -94,13 +97,9 @@ fn App.hide(mut a: App) {
 fn App.arrive(mut a: App, w: u64) {
     let i: u64 = 0
     while i < a.windows[w].frames.len() {
-        if a.windows[w].frames[i].coming is .Some(next) {
-            let ready = if a.numbered(next) is .Some(n) { a.lines[n].core.placed || !a.lines[n].notice().is_empty() } else { false }
-            if ready { a.windows[w].frames[i] = a.windows[w].frames[i].with(next) }
-        }
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
         if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
-        if over && a.windows[w].frames[i].had && a.windows[w].frames[i].coming is .None { a.windows[w].frames[i].had = false; a.leave_ended(w) }
+        if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
         i += 1
     }
 }
@@ -108,7 +107,7 @@ fn App.arrive(mut a: App, w: u64) {
 /// The person takes the only pane of the window away. What comes next is connected to at once, and not only
 /// when the server has said that the pane is gone.
 fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
-    if a.windows[w].frames.len() != 1 || a.windows[w].frames[0].line != on.line.n || a.windows[w].frames[0].coming is .Some(_) { return }
+    if a.windows[w].frames.len() != 1 || a.windows[w].frames[0].line != on.line.n { return }
     let n = a.line(on.line) ?? { return }
     let panes: u64 = 0
     for t in a.lines[n].core.client.tabs { for s in t.root.slots() { if s.pane() != on.pane { panes += 1 } } }
@@ -127,7 +126,8 @@ fn App.leave_ended(mut a: App, w: u64) {
         a.visit(w, computer, name, .Some(desk.base.Place { line, session: name.clone(), tab: .Some(0) }), .Here)
     } else if a.lines[n].server.left {
         let at = a.windows[w].facts.at
-        a.windows[w].frames[at].coming = .Some(a.dial(computer, .Last))
+        let next = a.dial(computer, .Last)
+        a.windows[w].frames[at] = a.windows[w].frames[at].with(next)
     }
 }
 
@@ -152,14 +152,13 @@ fn App.arrange(mut a: App, w: u64) -> bool {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
         let frame = a.frame(n, head, body, a.windows[w].facts.window.scale, mut dividers)
-        let has: Option<view bphux.state.PaneId> = if shown[i] == at { a.lines[n].core.client.focus() } else { .None }
+        let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
         for t in frame.tiles {
             let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
             let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
             if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, a.now) { changed = true }
         }
-        if a.windows[w].frames[shown[i]].coming is .Some(next) { if a.numbered(next) is .Some(k) { frame.going = a.lines[k].wanted() } }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         frames.push(move frame)
     }
@@ -185,7 +184,7 @@ fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
 fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.metrics
     let id = a.lines[n].id
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), head, body, notice: a.lines[n].notice(), note: a.lines[n].note.clone() }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && a.lines[n].notice().is_empty(), head, body, notice: a.lines[n].notice(), note: a.lines[n].note.clone() }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()

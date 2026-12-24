@@ -47,6 +47,9 @@ Rules:
   far it looked; it goes on for some turns. An empty text or closing the finder ends it.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
   the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
+- A key goes to the pane that has the keyboard on screen: ask `Type`. When that pane is still coming, or away with its
+  connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
+  asks `Give`.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
@@ -100,8 +103,11 @@ A script has one step a line. `#` starts a comment.
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `run COMMAND` | `run show-beside session=other` |
+| `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
+| `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
+| `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |
 | `sleep MS` | Only when there is nothing to wait for. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |
 | `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |

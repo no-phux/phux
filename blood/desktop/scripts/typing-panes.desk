@@ -1,0 +1,42 @@
+# Types at once into new panes, without any pause. See typing.desk.
+focus
+size 1000 640
+wait $
+run toggle-list
+type old=old
+key enter
+# A new pane, and a split of one that is not there yet.
+repeat 20
+run new-pane
+type echo "[$old]t{n}x$((1+1))"
+key enter
+run split-right
+type echo "[$old]d{n}x$((1+1))"
+key enter
+wait []t{n}x2
+wait []d{n}x2
+type exit
+key enter
+gone []d{n}x2
+type exit
+key enter
+gone []t{n}x2
+end
+# A paste keeps its place among the keys.
+type clear; echo P''Q
+key enter
+wait PQ
+drag cell 1 1 cell 1 2
+run copy
+wait copied: PQ
+repeat 20
+run new-pane
+type echo "[$old]p{n}x
+run paste
+type "$((1+1))
+key enter
+wait []p{n}xPQ2
+type exit
+key enter
+gone []p{n}xPQ2
+end

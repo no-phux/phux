@@ -41,17 +41,22 @@ fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     }
 }
 
+/// Whether the program with the keyboard wants to know that a key came up.
+fn releases(f: desk.base.Facts) -> bool {
+    let .Some(on) = f.focus else { return false }
+    if f.tile(on) is .Some(t) { t.releases } else { false }
+}
+
 /// What a key does while the panes have the keyboard. One that a command is bound to is left to it.
 pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
-    let .Some(on) = f.focus else { return .Pass }
     let press: Option<bphux.state.Key> = match e.kind {
         .Key { key, repeat } => {
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(_) { return .Pass }
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
-        .KeyUp { key } => if f.tile(on) is .Some(t) && t.releases { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
+        .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
         .Text { text } => .Some(desk.base.text_key(text)),
         _ => .None,
     }
-    if press is .Some(key) { .Send(.Key { on: on.clone(), key }) } else { .Pass }
+    if press is .Some(key) { .Send(.Key { key }) } else { .Pass }
 }

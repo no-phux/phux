@@ -31,6 +31,18 @@
 - **Tabs of other sessions on a 2.0 server.** It says how many tabs a session has, but not what is in them, to
   a client that shows another session. The list has only the names there.
 
+- **Opened folders and links.** `phux://connect` links are refused with a word; the Rust app offers to pair. The window
+  is not brought to the front for a link, since `ui.Window` has no call for it. A link waits ten seconds for the server,
+  also when the person has gone on to something else.
+- **`computers.desk`, `typing-far.desk` and `typing-cut.desk` are left out with an older phux.** CI installs the
+  published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
+- **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
+  licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
+  (wayland-protocols, MIT), `wlr-layer-shell-unstable-v1` (HPND, in Blood's own notices only since #4465), and
+  `text-input-unstable-v3` from our patch 0008, which has its licence only at the top of the files. phux's
+  `THIRD-PARTY-NOTICES.md` has none of them, and `tools/src/dev/blood-notice.ts` checks only the engine. Wanted: the
+  texts in the package, and a check like the engine's. What else the app carries, such as wgpu-native, was not looked at.
+
 ## Blood's `ui`
 
 - Screen readers on Linux read the panes, the list and the dialogs, press, and hear new output. Not there: the real

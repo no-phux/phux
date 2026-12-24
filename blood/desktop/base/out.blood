@@ -41,6 +41,10 @@ pub enum Ask {
     Run { act: bphux.input.Named, on: Option<PaneRef> },
     /// What no command names: a key, the mouse, an answer. For the connection's server.
     Input { line: LineId, act: bphux.state.Action },
+    /// A key for the pane that has the keyboard, or gets it as soon as it is there.
+    Type { key: bphux.state.Key },
+    /// A paste that may go to that pane as it is. The keyboard stays where it is.
+    Give { on: PaneRef, text: str },
     Touch { on: PaneRef, touch: Touch },
     /// Gives the keyboard to a pane in view.
     Focus { on: PaneRef },

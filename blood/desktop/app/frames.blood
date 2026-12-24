@@ -12,8 +12,6 @@ pub struct Held {
     pub share: f32 = 1.0,
     /// Its part of the height, against those above and below it.
     pub tall: f32 = 1.0,
-    /// The connection that takes its place once it has something to show.
-    coming: Option<u32> = .None,
     /// It has shown a pane. An empty session that the person chose stays, one that became empty goes.
     had: bool = false,
 }
@@ -151,57 +149,6 @@ fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w
     at
 }
 
-/// What is written down of the windows. A field that an older file lacks has its usual value.
-@derive(std.Json)
-struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
-@derive(std.Json)
-struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
-@derive(std.Json)
-struct Kept { windows: Vec<KeptWindow> = [] }
-
-/// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
-pub fn App.restore(mut a: App, text: str) -> bool {
-    let all = std.json.decode<Kept>(text) ?? { return false }
-    for w in all.windows {
-        let frames: Vec<Held> = []
-        for f in w.frames {
-            if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
-            let line = a.dial(f.computer, .Name { name: f.session.clone() })
-            if !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
-            frames.push(Held { line, share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
-        }
-        if frames.is_empty() { continue }
-        let at = std.num.min(w.at, frames.len() - 1)
-        let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
-        a.windows[i].full = w.full.clone()
-        if pair(w.size) is .Some(size) { if size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) } }
-        a.windows[i].opens_at = pair(w.place)
-        a.windows[i].place = pair(w.place)
-    }
-    !a.windows.is_empty()
-}
-
-fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].to_f32(), of[1].to_f32())) } else { .None } }
-
-/// What to write down, or empty while a connection has not said what it shows.
-pub fn App.kept(a: App) -> str {
-    let all = Kept {}
-    for w in a.windows {
-        let one = KeptWindow { at: w.facts.at, list: w.list, list_width: w.list_w.to_f64(), full: w.full.clone() }
-        let info = w.facts.window
-        if info.w > 0.0 { one.size = [info.w.to_f64(), info.h.to_f64()] }
-        if w.place is .Some(at) { one.place = [at.0.to_f64(), at.1.to_f64()] }
-        for h in w.frames {
-            let n = a.numbered(h.line) ?? { return "" }
-            let session = a.lines[n].core.client.session.name.clone()
-            if session.is_empty() { return "" }
-            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64(), under: h.under, tall: h.tall.to_f64(), pane: a.lines[n].lasting_focus() })
-        }
-        all.windows.push(move one)
-    }
-    if all.windows.is_empty() { "" } else { "${std.json.encode(all)}\n" }
-}
-
 /// Closing a window ends nothing on the server.
 fn App.close_window(mut a: App, w: u64) {
     a.windows[w].closed = true
@@ -210,7 +157,7 @@ fn App.close_window(mut a: App, w: u64) {
 
 /// Whether some window shows this line or is about to.
 fn App.used(a: App, n: u32) -> bool {
-    a.windows.any({ w => !w.closed && w.frames.any({ h => h.line == n || h.coming == .Some(n) }) })
+    a.windows.any({ w => !w.closed && w.frames.any({ h => h.line == n }) })
 }
 
 /// Shows a place on a computer that there is a connection to.
@@ -241,14 +188,15 @@ fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk
         while put is .Right && i < a.windows[w].frames.len() && a.windows[w].frames[i].under { i += 1 }
         a.windows[w].frames.insert(i, Held { line, under: put is .Below }) ?? {}
         a.windows[w].facts.at = i
-    } else if free is .Some(_) { a.windows[w].frames[at] = a.windows[w].frames[at].with(line) }
-    else { a.windows[w].frames[at].coming = .Some(line) }
+    // At once, so that nobody types into what was there and means what comes.
+    } else { a.windows[w].frames[at] = a.windows[w].frames[at].with(line) }
 }
 
 fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place>, put: desk.base.Put) {
     let i = a.windows[w].frames.find_index({ h => h.line == a.lines[n].id.n }) ?? { return }
     a.windows[w].facts.at = i
     let .Some(to) = place else { return }
+    if put is .Here && a.keep_behind(w, n, .Go { place: to.clone() }) { return }
     if !(put is .Here) && to.pane is .Some(p) {
         if a.lines[n].core.client.focus() is .Some(by) { if by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned(), side: if put is .Below { .Down } else { .Right } }) } }
     }
@@ -272,6 +220,7 @@ fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
     // Who picks a pane out of several wants to go on seeing the others.
     if a.windows[w].facts.focus != .Some(on.clone()) { a.windows[w].unfill(a.lines[n].core.lasting(on.pane)) }
     if a.windows[w].frames.find_index({ h => h.line == on.line.n }) is .Some(i) { a.windows[w].facts.at = i }
+    if a.keep_behind(w, n, .Focus { pane: on.pane.clone() }) { return }
     a.lines[n].core.act(.FocusPane { pane: on.pane.clone() })
 }
 
