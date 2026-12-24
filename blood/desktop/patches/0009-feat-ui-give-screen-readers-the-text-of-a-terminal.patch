@@ -161,7 +161,7 @@ index adfb55652214420e40ce0bf65689b5747416fd8c..4e79cd2116b9cb76fb1f467eb931d427
  
  - (id)accessibilityFocusedUIElement {
 diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
-index 1710bd975f6fd71c97588715073d4815b63eb91f..6745660344ac329d7ddbb0d7fedbe7b5b25fabb3 100644
+index 1710bd975f6fd71c97588715073d4815b63eb91f..a79d75de936324b2d18a107d255d3892e9ea83b4 100644
 --- a/pkg/ui/mac/smoke_mac.m
 +++ b/pkg/ui/mac/smoke_mac.m
 @@ -2904,14 +2904,15 @@ static bool verify_a11y_row_updates(void) {
@@ -238,7 +238,34 @@ index 1710bd975f6fd71c97588715073d4815b63eb91f..6745660344ac329d7ddbb0d7fedbe7b5
  // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
  // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
  static bool verify_a11y_headless(void) {
-@@ -3105,7 +3139,7 @@ static bool verify_a11y_headless(void) {
+@@ -3059,16 +3093,18 @@ static bool verify_a11y_headless(void) {
+         // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
+         UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
+         if (!cax) return false;
++        // Named, or as layout they would be left out.
++        const uint8_t *cname = (const uint8_t *)"G";
+         UiA11yNode cyc[7] = {
+-            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
++            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
+         };
+-        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, NULL, 0u, 0uLL, false);
++        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, cname, 1u, 0uLL, false);
+         NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
+         // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
+         ok = ok && croots.count == 3;
+@@ -3105,7 +3141,7 @@ static bool verify_a11y_headless(void) {
          ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
          ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
          ui_mac_a11y_destroy(sax);

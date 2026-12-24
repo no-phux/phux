@@ -92,10 +92,18 @@ static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *
 @end
 
 @implementation PhuxNativeApp
+/* AppKit does not bring links to a method that the delegate got this late, only files. */
+- (void)openLink:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
+    (void)reply;
+    NSString *text = [event paramDescriptorForKeyword:keyDirectObject].stringValue;
+    if (text.length > 0) native_push_event('o', @[ text ]);
+}
 /* `ui` makes the app and its delegate with the first window, just before AppKit hands over what the app
  * was started with. A delegate is asked for its methods when it is set, so it is set again. */
 - (void)willLaunch:(NSNotification *)note {
     (void)note;
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(openLink:withReply:)
+                                                   forEventClass:kInternetEventClass andEventID:kAEGetURL];
     id<NSApplicationDelegate> delegate = NSApp.delegate;
     if (delegate == nil || !class_addMethod([delegate class], @selector(application:openURLs:), (IMP)app_opened, "v@:@@")) return;
     NSApp.delegate = nil;

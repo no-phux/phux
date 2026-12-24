@@ -61,6 +61,19 @@ jobs:
               -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/smoke-$tree"
             echo "== $tree"
             "$RUNNER_TEMP/smoke-$tree" --headless-render "$RUNNER_TEMP/smoke-$tree.png" --frames 180 2>&1 | tail -30 || true
+            # It says only that "hooks" failed: ask the accessibility checks in it one by one.
+            {
+              echo '#define main smoke_main'
+              echo '#include "smoke_mac.m"'
+              echo '#undef main'
+              echo 'int main(void) { @autoreleasepool {'
+              grep -o '^static bool verify_a11y_[a-z_]*(void)' pkg/ui/mac/smoke_mac.m | sed 's/.* \(verify[a-z0-9_]*\).*/printf("%s %s\\n", \1() ? "ok  " : "FAIL", "\1");/'
+              echo '} return 0; }'
+            } >pkg/ui/mac/parts_mac.m
+            xcrun clang -std=c23 -fobjc-arc -Wno-unused-function -DUI_METAL_TEST pkg/ui/mac/{parts,shell,metal,a11y}_mac.m \
+              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/parts-$tree" &&
+              "$RUNNER_TEMP/parts-$tree" || true
           done
       - name: Build the probe
         if: ${{ !cancelled() }}
