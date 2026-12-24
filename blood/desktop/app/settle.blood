@@ -99,7 +99,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
     let list: Option<f32> = if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }
-    let p = plan(a.windows[w].facts.window, list, [a.windows[w].frames[i] for i in shown])
+    let p = plan(a.windows[w].facts.window, a.windows[w].corner, list, [a.windows[w].frames[i] for i in shown])
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None

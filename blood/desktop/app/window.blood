@@ -10,6 +10,10 @@ priv const LOW_HEAD: f32 = 20.0
 /// What lies between two frames.
 priv const GAP: f32 = 8.0
 
+/// What the window's own buttons take in the top left corner: how wide, and how high the title bar is. Zero
+/// where there are none.
+struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
 /// The list on the left, then the frames beside each other.
 struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
@@ -23,12 +27,12 @@ fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
 fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
 
 /// The frames in columns beside each other, and those of a column below each other.
-fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
+fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) -> Plan {
     let out = Plan {}
     let left: f32 = 0.0
     if list is .Some(wide) {
         left = std.num.min(wide, w.w / 2.0).floor()
-        out.list = .Some(ui.Rect.new(0.0, 0.0, left, w.h))
+        out.list = .Some(ui.Rect.new(0.0, corner.h, left, std.num.max(w.h - corner.h, 0.0)))
         out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left, 0.0, GAP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
         left += GAP
     }
@@ -41,24 +45,32 @@ fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
         let share = held[heads[k]].share
         let wide = (room * share / all).floor()
         let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
-        column(mut out, held, heads[k], end, x, wide, w.h)
+        column(mut out, held, heads[k], end, x, wide, w.h, std.num.max(HEAD, corner.h))
         if k + 1 < heads.len() {
             let both = room * (share + held[end].share) / all + GAP
             out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide, HEAD, GAP, std.num.max(w.h - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, w.h) })
         }
         x += wide + GAP
     }
+    // Without the list the buttons are where the first name would be.
+    if list is .None {
+        for f in mut out.frames {
+            if f.0.y > 0.0 || f.0.x >= corner.w { continue }
+            let from = std.num.min(corner.w, f.0.x + f.0.w)
+            f.0 = ui.Rect.new(from, 0.0, f.0.x + f.0.w - from, f.0.h)
+        }
+    }
     out
 }
 
 /// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
-fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32) {
+fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32, top: f32) {
     let all: f32 = 0.0
     for i in from..end { all += held[i].tall }
     let y: f32 = 0.0
     for i in from..end {
         let tall = (high * held[i].tall / all).floor()
-        let head = if i == from { HEAD } else { LOW_HEAD }
+        let head = if i == from { top } else { LOW_HEAD }
         out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(x + EDGE, y + head, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(tall - head - EDGE, 0.0))))
         if i > from {
             let before = high * held[i - 1].tall / all
@@ -66,6 +78,13 @@ fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, h
         }
         y += tall
     }
+}
+
+/// The strip at the top that moves the window. What lies on it takes its own presses.
+fn bar(w: Window, mut v: ui.View<Msg>) {
+    if w.corner.h == 0.0 { return }
+    v.stack("bar", ui.Box.fixed(w.facts.window.w, std.num.max(HEAD, w.corner.h))) { mut v => }
+    v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } }
 }
 
 /// The one node that has the keyboard while nothing is open over the panes.
@@ -87,11 +106,14 @@ fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
     v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
+        bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
         if f.list is .Some(at) {
-            v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+            v.col("side", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
+                v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+            }
         }
         if w.top() is .Some(o) {
             v.stack("over", ui.Box.fill()) { mut v =>

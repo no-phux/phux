@@ -122,6 +122,7 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].facts.window = info
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
+        .Bar { clicks } => a.windows[w].barred = clicks,
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
