@@ -16,16 +16,19 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-            if !all.is_empty() { v.text("how", "Return sends an answer. An approval has its own key.", v.style(ink(f, f.look.quiet))) }
+            if answering(s, all) { v.text("how", "Return sends an answer. An approval has its own key.", v.style(ink(f, f.look.quiet))) }
         }
     }
-    v.on_input { move e => keys(s, f, e) }
-    v.key(.Enter, ui.Mods {}, .Send)
+    bind(s, f, mut v)
+}
+
+fn answering(s: State, all: [Card]) -> bool {
+    all.any({ c => c.id == chosen(s) && c.kind == "question" && c.note.is_empty() })
 }
 
 fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
     let box = v.style(ui.Style { pad: ui.Insets.all(6.0), radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) })
-    v.col_at("card", i, ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
+    v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.text)))
             if c.kind == "approval" { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
@@ -60,28 +63,22 @@ fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>)
     let id = c.id.clone()
     let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(f.look.accent), font: face(f), color: .Some(f.look.text) })
     v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 14.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
-    // The field has the keyboard. Return sends; Shift+Return is not this binding, and makes no line.
+    // The field has the keyboard. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
+    v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
 }
 
-fn keys(s: State, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let id = chosen(s)
-    if bound(f, e, "waiting") { return .Send(.Step { by: 1 }) }
-    if bound(f, e, "approve") { return .Send(.Decide { id: id.clone(), yes: true, shown: held_ids(s) }) }
-    if bound(f, e, "deny") { return .Send(.Decide { id: id.clone(), yes: false, shown: held_ids(s) }) }
-    match e.kind {
-        .Key { key: .Enter, .. } => if e.mods.shift { .Pass } else { .Send(.Send) },
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        // The list has the keyboard until the field is clicked. The same field keeps the text.
-        .Text { text } => .Send(.Typed { id: id.clone(), text: "${draft_for(s, id)}${text}" }),
-        _ => .Pass,
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Enter, ui.Mods {}, .Send)
+    for k in f.keys {
+        if k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Step { by: 1 }) }
+        if k.1 == "approve" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: true, shown: held_ids(s) }) }
+        if k.1 == "deny" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: false, shown: held_ids(s) }) }
     }
-}
-
-fn bound(f: desk.base.Facts, e: ui.InputEvent, name: str) -> bool {
-    let .Key { key, .. } = e.kind else { return false }
-    f.bound(desk.base.Chord.of(key, e.mods)) == .Some(name.clone())
 }
 
 fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.look.size, ui.FACE_REGULAR) }

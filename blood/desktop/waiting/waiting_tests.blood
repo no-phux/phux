@@ -70,6 +70,27 @@ test "return does not decide an approval, and its own key does" {
     assert out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[1] == "approve" })
 }
 
+test "a question out of sight is a notice, and one that leaves is withdrawn" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], [], mut out)
+    assert out.asks.any({ a => a is .Notice { id, title, .. } && id == "q1" && title == "ship" })
+    let gone = desk.base.Out {}
+    saw(mut s, [], [], mut gone)
+    assert gone.asks.any({ a => a is .Withdraw { id } && id == "q1" })
+}
+
+test "an approval is told when its list arrives, and it counts" {
+    let f = facts()
+    let s = State {}
+    let out = desk.base.Out {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut out)
+    assert out.asks.any({ a => a is .Notice { id, title, .. } && id == "aa" && title == "Approval" })
+    assert held_ids(s).len() == 1
+}
+
 test "a question on screen is not told until that pane leaves" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let w = wait(line, 1, "ship", "Ship it?")
@@ -168,6 +189,57 @@ test "ids that are no longer waiting are forgotten" {
     let names = ""
     for c in cards(s, f) { names.push("${c.name} ") }
     assert names == "new old "
+}
+
+test "a field edit is the answer, and a line break is not one" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    let change = ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "Yes\n" }
+    update(mut s, f, .Edited { id: "q1", change }, mut out)
+    assert !draft_for(s, "q1").contains("\n")
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
+    assert out.asks.any({ a => a is .Withdraw { id } && id == "q1" })
+}
+
+test "escape closes the list and keeps the draft" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    update(mut s, f, .Typed { id: "q1", text: "keep" }, mut desk.base.Out {})
+    let out = desk.base.Out {}
+    update(mut s, f, .Close, mut out)
+    assert out.asks.any({ a => a is .Close })
+    assert draft_for(s, "q1") == "keep"
+}
+
+test "opening the list gives the keyboard to that card's field" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("waiting"), .None, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/c0/answer" })
+}
+
+test "the light look still does not send an answer the agent has left" {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Light, 15.0, vt.Rgb { r: 20, g: 20, b: 20 }, vt.Rgb { r: 248, g: 248, b: 248 }), false)
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    w.gone = true
+    f.waiting = [w]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } })
+    assert cards(s, f)[0].note.contains("moved on")
 }
 
 test "a shell prompt with nothing after it is not a place to type an answer" {

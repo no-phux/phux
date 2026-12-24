@@ -19,6 +19,8 @@ pub struct State {
     answered: Vec<str> = [],
     /// An approval whose decision was refused because the held list had changed.
     stale: str = "",
+    /// The approval list has been asked for once.
+    asked: bool = false,
     fault: str = "",
 }
 
@@ -38,6 +40,10 @@ pub enum Msg {
     /// Approve or deny the approval that was shown, if `shown` is still the held list.
     Decide { id: str, yes: bool, shown: Vec<str> },
     Dismiss { id: str },
+    /// Escape. Closes the list and keeps the draft.
+    Close,
+    /// Shift+Return. Stays in the field and makes no line.
+    Hold,
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -59,10 +65,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     }
     if act.name != "waiting" { return }
     let all = cards(s, f)
-    if open(f) { s.chosen = step_id(all, s.chosen, 1); return }
+    if open(f) { s.chosen = step_id(all, s.chosen, 1); place(s, f, mut out); return }
     ensure(mut s, all)
     s.fault = ""
-    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    place(s, f, mut out)
     ask_approvals(mut out)
 }
 
@@ -73,24 +79,60 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Typed { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = "" },
         .Edited { id, change } => { edit_draft(mut s, f, id.clone(), change); s.chosen = id.clone(); s.fault = "" },
-        .Step { by } => { s.chosen = step_id(cards(s, f), s.chosen, by) },
-        .Choice { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = "" },
+        .Step { by } => { s.chosen = step_id(cards(s, f), s.chosen, by); place(s, f, mut out) },
+        .Choice { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = ""; place(s, f, mut out) },
         .Send => send(mut s, f, mut out),
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
         .Dismiss { id } => dismiss(mut s, id),
+        .Close => { out.asks.push(.Close) },
+        .Hold => {},
     }
+}
+
+/// Opens the list, or moves the keyboard, onto the chosen card's field.
+fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: field_keys(s, f) } })
+}
+
+/// The node that takes the keys: the chosen card's field, or the list when that card has none.
+fn field_keys(s: State, f: desk.base.Facts) -> str {
+    let all = cards(s, f)
+    let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
+    if all[i].kind != "question" || !all[i].note.is_empty() { return "keys" }
+    "keys/box/rows/c${i}/answer"
 }
 
 /// Records a question the first time it is seen. Tells the system once, and only when that pane is
 /// not on screen. A pane the person is looking at is not news.
 pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef], mut out: desk.base.Out) {
+    withdraw_gone(mut s, waiting, mut out)
     settle(mut s, waiting)
     for w in waiting {
         if !w.id.is_empty() && !s.order.any({ x => x == w.id }) { s.order.push(w.id.clone()) }
         if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
         if on_screen(shown, w) { continue }
         s.told.push(w.id.clone())
-        out.asks.push(.Exec { area: "waiting", what: "note", args: ["notify-send", "--app-name=Phux", w.name.clone(), w.text.clone()], cwd: "" })
+        out.asks.push(.Notice { id: w.id.clone(), title: w.name.clone(), body: w.text.clone() })
+    }
+}
+
+/// Reads the approval list again. The server announces one by an event; the first call also covers what
+/// was already held when the app started.
+pub fn poke(mut s: State, due: bool, mut out: desk.base.Out) {
+    if !due && s.asked { return }
+    s.asked = true
+    ask_approvals(mut out)
+}
+
+fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
+    let gone: Vec<str> = []
+    for id in s.told {
+        if waiting.any({ w => w.id == id }) || s.held.any({ h => h.id == id }) { continue }
+        gone.push(id.clone())
+    }
+    for id in gone {
+        out.asks.push(.Withdraw { id: id.clone() })
+        s.told.retain { x => x != id }
     }
 }
 
@@ -105,6 +147,11 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     if what == "approvals" {
         if status is .None { s.fault = "phux cannot be started. Check that it is installed, then try again."; return }
         s.held = read_held(text)
+        for h in s.held {
+            if s.told.any({ x => x == h.id }) { continue }
+            s.told.push(h.id.clone())
+            out.asks.push(.Notice { id: h.id.clone(), title: "Approval", body: h.title.clone() })
+        }
         return
     }
     if what == "decide" {
@@ -242,6 +289,8 @@ fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
     // The draft of this id goes only to this id. A card that moved into its place is not it.
     out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: id.clone(), text: .Some(text.clone()) } })
+    // Told stays, so the next redraw does not tell it again while the server still lists it.
+    out.asks.push(.Withdraw { id: id.clone() })
     s.answered.push(id.clone())
     clear_draft(mut s, id)
     s.fault = ""

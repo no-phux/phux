@@ -27,6 +27,8 @@ pub struct Facts {
     pub computers: Vec<Computer> = [],
     /// The questions of every computer, the oldest first.
     pub waiting: Vec<Waiting> = [],
+    /// Approvals held on the servers, not questions. They count with `waiting`.
+    pub held: u64 = 0,
     /// Panes that had the keyboard, oldest first. The finder shows the newest first.
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
@@ -299,6 +301,9 @@ pub fn Facts.keys_of(f: Facts, name: str) -> str {
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
     ""
 }
+
+/// How many the Waiting button counts: questions and approvals.
+pub fn Facts.waiting_n(f: Facts) -> u64 { f.waiting.len() + f.held }
 
 /// The pane in view that is next to `from` on that side: the nearest one, and of those the one most
 /// level with it. It does not matter whose split is between them.

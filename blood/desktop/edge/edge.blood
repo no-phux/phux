@@ -51,7 +51,7 @@ pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
 pub fn Edge.told(e: Edge) -> str { e.said.clone() }
 
 /// Does what the app asked for. What came of it is in the answer.
-pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io } {
+pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io, native.AppHost } {
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) {
         match x {
@@ -72,6 +72,8 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
+            .Notice { id, title, body } => e.notice(id, title, body),
+            .Withdraw { id } => e.withdraw(id),
         }
     }
     for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
@@ -113,6 +115,16 @@ fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     for more in ["${home}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "${home}/.cargo/bin"] { places.push(more.clone()) }
     for dir in places { if !dir.is_empty() && (std.sys.Fs.exists("${dir}/phux") ?? false) { return "${dir}/phux" } }
     "phux"
+}
+
+fn Edge.notice(mut e: Edge, id: str, title: str, body: str) needs { native.AppHost } {
+    if e.dry { e.said.push("notice: ${id} ${title}\n"); return }
+    let _ = try native.AppHost.show_notice(native.Notice { id: id.clone(), title: title.clone(), body: body.clone() })
+}
+
+fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
+    if e.dry { e.said.push("withdraw: ${id}\n"); return }
+    let _ = try native.AppHost.withdraw_notice(id)
 }
 
 fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
