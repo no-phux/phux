@@ -23,6 +23,8 @@ Press <kbd>⌘I</kbd> on macOS or <kbd>Ctrl+Shift+I</kbd> on Linux to open the
 Inbox. Every agent that's waiting for you is there; pick one to go to it.
 **Clear** hides a question without answering it. An answer waits 1.5 seconds
 before it's sent, so you can press <kbd>Esc</kbd> or **Undo** to take it back.
+A finished Claude shows its last reply and how many files changed in its
+working directory, for example `1 file changed +1 −1`.
 
 Quit the app whenever you like. Your programs keep running.
 

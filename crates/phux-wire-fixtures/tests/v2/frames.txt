@@ -19,7 +19,7 @@ APPLY
   1 00000001
   3 00000002
   4 0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
-  5 {"session_create":{"name":"work","lifetime":"ephemeral","attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"tabs":[{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}]}}
+  5 {"session_create":{"name":"work","lifetime":"ephemeral","attrs":{"project":"p","directory":"/work","host_label":"studio","repository":{"id":"github.com/a/b","name":"b","checkout":"/work","branch":"main","linked_worktree":true,"host":"studio"},"mission_task":"0f","project_link":"p"},"tabs":[{"name":"build","locked":true,"layout":{"split":{"axis":"row","share":5000,"first":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":"unknown","reach":"granted","external":"x","borrow":true,"start":"yes"}],"front":0}},"second":{"leaf":{"blocks":[{"key":"beeqscijbeeqscijbeeqscijbe","made_by":{"creator":"acme.board","flavor":"wide","from":"acme","base":"plain"},"name":"tests","options_digest":"aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq","on_end":"keep","bound_to":"aeaqcaibaeaqcaibaeaqcaibae","runs_in":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"},"acts_for":{"one":{"party":{"principal":"owner"},"label":"Anna"}},"reach":"granted","external":"x","borrow":true,"start":"later"}],"front":0}}}}}]}}
   6 00000010000861636d652e782f316f706171756500000010000861636d652e782f316f7061717565
   15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 RECEIPT_READ
@@ -271,6 +271,7 @@ BLOCK_CUT
   11 01
   12 64617461
   13 01
+  14 01
 BLOCK_OUTPUT
   4 0000000000000004
   5 01010101010101010101010101010101
@@ -417,6 +418,7 @@ CUT_BEGIN
   5 000000000000001e
   6 00000050000000180008001063656c6c73
   7 61636d652e612f31
+  8 01
 CUT_CHUNK
   2 0000000000000003
   4 00000001
@@ -597,3 +599,19 @@ REVIEW_START
   4 0000000000000004
   7 77696465
   8 000861636d652e782f316f7061717565
+terminal.event/1 key
+  00000000010000001400000000000100000001610100000061
+terminal.event/1 key
+  0000000001000000160002000000000100000063
+terminal.event/1 key
+  00000000010000004e00000000000000
+terminal.event/1 pointer
+  010000000000000001000040040000000000004034000000000000
+terminal.event/1 pointer
+  010000000200000000000000000000000000000000000000000000
+terminal.event/1 focus
+  0201
+terminal.event/1 paste
+  03010000000974776f0a6c696e6573
+terminal.vt/1 older
+  0100004e20

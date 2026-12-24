@@ -4,7 +4,7 @@
 use crate::attach::copy::extract_selection_text;
 use crate::attach::input_dispatch::ReattachTarget;
 use crate::attach::input_dispatch::args::{
-    focus_terminal, ordered_workspace_panes, str_arg, tab_arg, usize_arg,
+    focus_terminal, ordered_workspace_panes, scroll_lines, str_arg, tab_arg, usize_arg,
 };
 use crate::attach::input_dispatch::dispatch::{
     focused_pane_rect, open_context_menu, terminal_in_alt_screen, terminal_wants_mouse_tracking,
@@ -189,19 +189,8 @@ pub(in crate::attach) fn scroll(
         ..
     }: ActionCall<'_, '_>,
 ) {
-    /// Far enough to reach either end of any history (copy mode's `g`).
-    const FAR: isize = i32::MAX as isize;
-    let rows = focused_pane_rect(ctx, focused).h.saturating_sub(1).max(1);
-    let page = isize::try_from(rows).unwrap_or(1);
-    let half = (page / 2).max(1);
-    effects.scroll_viewport = Some(match resolved.action.as_str() {
-        "scroll-page-up" => -page,
-        "scroll-page-down" => page,
-        "scroll-half-page-up" => -half,
-        "scroll-half-page-down" => half,
-        "scroll-to-top" => -FAR,
-        _ => FAR,
-    });
+    let rows = focused_pane_rect(ctx, focused).h;
+    effects.scroll_viewport = Some(scroll_lines(&resolved.action, rows));
 }
 
 /// The keyboard route to the pane menu (the only one when the app

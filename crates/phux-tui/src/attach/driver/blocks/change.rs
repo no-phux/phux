@@ -38,6 +38,20 @@ impl Dialog {
     pub(super) const fn is_open(&self) -> bool {
         self.overlays.is_active()
     }
+
+    /// Give it what the person did.
+    pub(super) fn hand(&mut self, event: InputEvent) -> OverlayOutcome {
+        match event {
+            InputEvent::Key(key) => self.overlays.handle_key(&key),
+            InputEvent::Mouse(mouse) => self.overlays.handle_mouse(&mouse),
+            InputEvent::Paste(paste) => {
+                let text = String::from_utf8_lossy(&paste.data);
+                self.overlays.handle_paste(&text);
+                OverlayOutcome::None
+            }
+            _ => OverlayOutcome::None,
+        }
+    }
 }
 
 /// What a request is to a client that only needs to know it again.
@@ -263,16 +277,7 @@ impl Face {
 
     /// Everything that is typed is for the dialog while there is one.
     pub(super) async fn answer(&mut self, event: InputEvent) -> Result<(), Fault> {
-        let overlays = &mut self.dialog.overlays;
-        let outcome = match event {
-            InputEvent::Key(key) => overlays.handle_key(&key),
-            InputEvent::Mouse(mouse) => overlays.handle_mouse(&mouse),
-            InputEvent::Paste(paste) => {
-                overlays.handle_paste(&String::from_utf8_lossy(&paste.data));
-                OverlayOutcome::None
-            }
-            _ => return Ok(()),
-        };
+        let outcome = self.dialog.hand(event);
         self.redraw_all();
         let OverlayOutcome::RunAction(action) = outcome else {
             return Ok(());

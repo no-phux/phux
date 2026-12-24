@@ -110,10 +110,7 @@ pub const KEY_TEXT_LEN: usize = 26;
 pub const KEY_MIN_PREFIX: usize = 6;
 
 /// Write `bytes` as unpadded lowercase base32.
-pub(crate) fn write_base32(
-    bytes: &[u8; 16],
-    f: &mut core::fmt::Formatter<'_>,
-) -> core::fmt::Result {
+pub(crate) fn write_base32(bytes: &[u8], f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
     use core::fmt::Write as _;
     let mut buffer: u32 = 0;
     let mut bits = 0_u32;
@@ -146,14 +143,15 @@ const fn base32_value(digit: u8) -> Option<u32> {
     }
 }
 
-/// Parse exactly [`KEY_TEXT_LEN`] base32 digits into 16 bytes. The final
-/// digit's two padding bits must be zero, so every key has one spelling.
-pub(crate) fn parse_base32(text: &str) -> Option<[u8; 16]> {
+/// Parse exactly as many base32 digits as `N` bytes have ([`KEY_TEXT_LEN`]
+/// for 16). The bits left over in the final digit must be zero, so every key
+/// has one spelling.
+pub(crate) fn parse_base32<const N: usize>(text: &str) -> Option<[u8; N]> {
     let digits = text.as_bytes();
-    if digits.len() != KEY_TEXT_LEN {
+    if digits.len() != (N * 8).div_ceil(5) {
         return None;
     }
-    let mut out = [0_u8; 16];
+    let mut out = [0_u8; N];
     let mut buffer: u32 = 0;
     let mut bits = 0_u32;
     let mut index = 0;
@@ -167,7 +165,7 @@ pub(crate) fn parse_base32(text: &str) -> Option<[u8; 16]> {
         }
         buffer &= (1 << bits) - 1;
     }
-    (index == 16 && buffer == 0).then_some(out)
+    (index == N && buffer == 0).then_some(out)
 }
 
 /// A key's text form was not [`KEY_TEXT_LEN`] base32 digits naming a

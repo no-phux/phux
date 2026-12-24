@@ -27,6 +27,7 @@ pub(crate) mod held;
 mod inline;
 mod phone;
 use header::title;
+mod recap;
 mod reply;
 pub(super) use inline::{ask_card, ask_editing, asking};
 
@@ -248,7 +249,9 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
                 .color(t.roles.text.text.paint())
                 .wrap()
         });
-        return body.children(hint);
+        return body
+            .children(hint)
+            .children(recap::lines(waiting, phone, t));
     };
     body = body.child(
         text(ask.text.clone())
