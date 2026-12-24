@@ -120,3 +120,29 @@ pub const WIRE_PROTECTED: u64 = 1 << 44
 pub const WIRE_LINKED: u64 = 1 << 45
 pub const WIRE_SEMANTIC_SHIFT: u64 = 46
 pub const WIRE_LINK_SHIFT: u64 = 48
+
+// ---- Character sets ----
+
+/// The four sets, the one in use, and the one a shift picks for the next character alone.
+@derive(Copy)
+pub struct Charsets {
+    pub g0: vt.Charset,
+    pub g1: vt.Charset,
+    pub g2: vt.Charset,
+    pub g3: vt.Charset,
+    pub active: vt.CharsetSlot,
+    pub single: Option<vt.SingleShift>,
+}
+
+/// Two bits for each set, two for the one in use, two for the upper half's, three for the shift.
+pub fn read_charsets(word: u16) -> Charsets {
+    let at = (word >> 8) & 3
+    // Blood uses only the first two sets for more than one character. Another stands in for the second.
+    Charsets {
+        g0: charset_at(word, 0), g1: charset_at(word, if at > 1 { at } else { 1 }), g2: charset_at(word, 2), g3: charset_at(word, 3),
+        active: if at == 0 { .G0 } else { .G1 },
+        single: match (word >> 12) & 7 { 3 => .Some(.G2), 4 => .Some(.G3), _ => .None },
+    }
+}
+
+priv fn charset_at(word: u16, slot: u16) -> vt.Charset { if ((word >> (slot * 2)) & 3) == 3 { .DecSpecial } else { .Ascii } }

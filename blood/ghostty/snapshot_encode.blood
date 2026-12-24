@@ -154,20 +154,20 @@ priv fn put_screen(mut o: SnapOut, term: Term, alternate: bool) {
     o.b.push_u16_le(if alternate { 1 } else { 0 })
     o.b.push_u16_le(chunks.len().to_u16())
     o.b.push_u64_le(history)
-    put_wire_cursor(mut o.b, term, s)
+    put_wire_cursor(mut o.b, s, guard_of(term, alternate))
     o.end()
     for (first, count) in chunks { put_page(mut o, s, first, count) }
 }
 
-priv fn put_wire_cursor(mut b: std.bytes.Bytes, term: Term, s: vt.Screen) {
+priv fn put_wire_cursor(mut b: std.bytes.Bytes, s: vt.Screen, guard: u8) {
     b.push_u16_le(s.cursor.col.to_u16())
     b.push_u16_le(s.cursor.row.to_u16())
     b.push_byte(cursor_style(s.cursor.shape).to_u8())
-    b.push_byte((if s.cursor.pending_wrap { 1 } else { 0 }) | (wire_semantic(vt.SemanticKind.to_bits(s.semantic)).to_u8() << 2))
+    b.push_byte((if s.cursor.pending_wrap { 1 } else { 0 }) | (if s.protected { 2 } else { 0 }) | (wire_semantic(vt.SemanticKind.to_bits(s.semantic)).to_u8() << 2))
     put_style(mut b, s.style)
     b.push_u32_le(0)
-    b.push_u16_le(charset_word(s.g0, s.g1, s.active_charset))
-    b.push_byte(0)
+    b.push_u16_le(charset_word(Charsets { g0: s.g0, g1: s.g1, g2: s.g2, g3: s.g3, active: s.active_charset, single: s.single_shift }))
+    b.push_byte(guard)
     put_kitty_keyboard(mut b, s.kitty)
     b.push_byte(0)
     b.push_byte(0)
@@ -176,19 +176,10 @@ priv fn put_wire_cursor(mut b: std.bytes.Bytes, term: Term, s: vt.Screen) {
         b.push_u16_le(c.col.to_u16())
         b.push_u16_le(c.row.to_u16())
         put_style(mut b, c.style)
-        b.push_byte((if c.pending_wrap { 2 } else { 0 }) | (if c.origin { 4 } else { 0 }))
-        b.push_u16_le(charset_word(c.g0, c.g1, c.active_charset))
+        b.push_byte((if c.protected { 1 } else { 0 }) | (if c.pending_wrap { 2 } else { 0 }) | (if c.origin { 4 } else { 0 }))
+        b.push_u16_le(charset_word(Charsets { g0: c.g0, g1: c.g1, g2: c.g2, g3: c.g3, active: c.active_charset, single: c.single_shift }))
     }
     if s.active_link is .Some(link) { put_link(mut b, link.id, link.uri) } else { b.push_byte(0) }
-}
-
-/// Four sets of two bits, then the left, right and single-shift selections.
-priv fn charset_word(g0: vt.Charset, g1: vt.Charset, left: vt.CharsetSlot) -> u16 {
-    let word: u16 = 2 << 10
-    if g0 is .DecSpecial { word |= 3 }
-    if g1 is .DecSpecial { word |= 3 << 2 }
-    if left is .G1 { word |= 1 << 8 }
-    word
 }
 
 /// libghostty keeps a ring of eight whose entry zero is the state before any push.

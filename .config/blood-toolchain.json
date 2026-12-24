@@ -1,11 +1,11 @@
 {
-  "commit": "f08f7d3ed48f59d7d31546ffede1ee26e3f55b7d",
+  "commit": "eb15346d291b45817df527904f02d94c310f8772",
   "bootstrap": {
-    "version": "0.0.20",
+    "version": "0.0.22",
     "archives": {
-      "linux-arm64": "0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c",
-      "linux-x86_64": "84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7",
-      "macos-arm64": "37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92"
+      "linux-arm64": "2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468",
+      "linux-x86_64": "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b",
+      "macos-arm64": "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
     }
   }
 }

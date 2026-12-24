@@ -60,11 +60,23 @@ test("a compiler's version is read from its source", () => {
   expect(() => bloodVersion("pub const BLOOD_VERSION_MAJOR: u16 = 0u16")).toThrow("no MINOR");
 });
 
+const DIGEST = "d".repeat(64);
+const RELEASE = JSON.stringify({
+  assets: ["linux-arm64", "linux-x86_64", "macos-arm64"].map((host) => ({
+    name: `blood-0.0.21-${host}.tar.gz`,
+    digest: `sha256:${DIGEST}`,
+  })),
+});
+
 /** Runs `roll-blood` on a copy of the pin, with a `gh` that knows one green commit and TAGS. */
 function roll(tags: string): { code: number; out: string; err: string; files: string } {
   const root = mkdtempSync(join(tmpdir(), "roll-blood-"));
   try {
-    const files = [".config/blood-toolchain.json", "blood/ghostty/package.blood"];
+    const files = [
+      ".config/blood-toolchain.json",
+      "blood/client/package.blood",
+      "blood/ghostty/package.blood",
+    ];
     for (const file of files) cpSync(join(ROOT, file), join(root, file));
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "version"), VERSION);
@@ -72,7 +84,8 @@ function roll(tags: string): { code: number; out: string; err: string; files: st
 case "$*" in
   "run list "*) echo '[{"headSha":"${COMMIT}"}]' ;;
   *version.blood?ref=${COMMIT}) cat "${root}/version" ;;
-  *tags/v0.0.21) ${tags} ;;
+  *matching-refs/tags/v0.0.21) ${tags} ;;
+  *releases/tags/v0.0.21) echo '${RELEASE}' ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `;
@@ -100,6 +113,9 @@ test("the pin moves to a commit whose release is published", () => {
   const moved = roll(`echo '[{"ref":"refs/tags/v0.0.21"}]'`);
   expect(moved).toMatchObject({ code: 0, out: `${COMMIT}\n` });
   expect(new Set(moved.files.match(/\b[0-9a-f]{40}\b/g))).toEqual(new Set([COMMIT]));
+  // The release that builds it moves along.
+  expect(moved.files).toContain('"version": "0.0.21"');
+  expect(new Set(moved.files.match(/\b[0-9a-f]{64}\b/g))).toEqual(new Set([DIGEST]));
 });
 
 test("the pin waits for a release that is not published, and says so", () => {

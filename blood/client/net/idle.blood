@@ -1,0 +1,30 @@
+/// How often the loop looks around when nothing happens.
+namespace bphux.net
+
+/// How often the window's size is looked at, and all else that has no wake of its own.
+const LOOK_NS: u64 = 100000000
+/// Once nothing has happened for this long, only each new second is looked at, for the clock in the bar.
+/// Longer than what is waited for without a wake, such as five seconds for a pane that was asked for.
+const QUIET_NS: u64 = 6000000000
+const SECOND_NS: u64 = 1000000000
+
+/// Runs when the window has another size. It has nothing to do: a signal with a handler ends the wait of
+/// the loop, which then looks at the size.
+@c_fn("bphux_on_resize", signal_safe: true)
+priv fn on_resize(_signal: i32) {}
+
+pub shareable extern service ResizeSym {
+    @c_symbol("bphux_on_resize")
+    fn address() -> std.ffi.CFn<fn(i32)>;
+}
+
+/// Has another size of the window end a wait. Programs started from here do not get the handler.
+fn wake_on_resize() needs { std.sys.ProcSys, ResizeSym } {
+    let _ = std.sys.ProcSys.signal(std.os.SIGWINCH, std.ffi.CFn.raw(ResizeSym.address()))
+}
+
+/// How long the loop may wait; `wall_ns` is the time of day. A signal that comes just before the wait does not end it, so while things
+/// happen, as when a window is dragged to a size, the loop does not rely on one.
+fn look_after(now_ns: u64, active_ns: u64, wall_ns: u64) -> u64 {
+    if now_ns < active_ns + QUIET_NS { LOOK_NS } else { SECOND_NS - wall_ns % SECOND_NS }
+}
