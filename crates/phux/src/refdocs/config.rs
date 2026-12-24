@@ -343,6 +343,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          phux 2.0 will use and logs any difference, after `phux config reload`",
     ),
     (
+        "labs.blood-ui",
+        "unset — on in phux from the `blood` channel, which alone has the terminal UI written \
+         in Blood. `false` attaches with the Rust one; `PHUX_UI` decides for one command",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \

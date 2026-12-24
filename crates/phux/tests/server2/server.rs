@@ -1,6 +1,7 @@
 //! A server of a test's own.
 
 use std::io::Read as _;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -95,7 +96,8 @@ impl Server {
         drop(std::fs::remove_file(dir.join(SOCKET)));
         let mut command = program(home, &dir);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
-        until("a socket", || dir.join(SOCKET).exists().then_some(()));
+        // The file is there a moment before anyone listens.
+        until("a socket", || UnixStream::connect(dir.join(SOCKET)).ok());
         child
     }
 

@@ -53,11 +53,16 @@ pub struct Server {
     pub left: bool = false,
     /// It was left because its computer was paused or removed, and may come back.
     pub away: bool = false,
+    /// Knows which keys the server has taken.
+    pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
 }
 
 pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
     Server { path: path.clone(), host: host.clone(), target, rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
 }
+
+/// The session that it was told to go to, or empty when the server chooses.
+pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Create { name } => name.clone(), _ => "" } }
 
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { .Some(s.fd) } else if s.door >= 0 { .Some(s.door) } else { .None } }
@@ -67,7 +72,7 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.left { return .None }
     if s.more { return .Some(now_ns) }
     if s.door >= 0 { return .Some(now_ns + LOOK_NS) }
-    if s.fd < 0 { return if s.stands is .Login | .Refused { .None } else { .Some(s.retry_ns) } }
+    if s.fd < 0 { return if s.stands is .Login | .Refused | .Old { .None } else { .Some(s.retry_ns) } }
     if s.tx.len() > 0 { .Some(now_ns + FULL_NS) } else { .None }
 }
 
@@ -76,7 +81,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     if s.left { return false }
     core.now_ns = std.sys.Clock.now()
     if s.door >= 0 { return s.wait_at_door(mut core) }
-    if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused { false } else { s.dial(mut core) } }
+    if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused | .Old { false } else { s.dial(mut core) } }
     if s.asking { return s.hear_way(mut core) }
     let heard = s.read(mut core)
     core.settle()
@@ -84,7 +89,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     s.follow(mut core) || heard
 }
 
-fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
     let got = try std.os.unix_connect(s.path)
     match move got {
@@ -105,19 +110,19 @@ fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
 }
 
 /// Says who this is and which session it wants, over a way that is open.
-fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.tx.clear()
     let two = std.mem.take(mut core.two)
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
     let role = if core.role == bphux.TAKE { 0 } else { core.role }
     if s.dials > 0 { core = bphux.net.renewed(mut core, move two, role) }
     s.dials += 1
-    bphux.net.ask_for(mut core, s.target, [], false)
+    bphux.net.ask_for(mut core, s.target, s.typing.resumes(), true)
     s.send(mut core)
     true
 }
 
-fn Server.wait(mut s: Server, now_ns: u64) {
+pub fn Server.wait(mut s: Server, now_ns: u64) {
     // Each try to another computer costs a program and a good deal of network.
     s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 8) }
     s.tries += 1
@@ -131,7 +136,7 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     s.shut_door()
 }
 
-fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc, std.sys.Clock } {
+pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc, std.sys.Clock } {
     let until = core.now_ns + TURN_NS
     let heard = false
     s.more = false
@@ -146,24 +151,27 @@ fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os
         }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, "the server went away") }
         heard = true
-        if (try frames(mut s.rx, mut core)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
+        if (try frames(mut s.rx, mut core, mut s.typing)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
         if s.rx.len() == 0 { s.unheard = false }
         if std.sys.Clock.now() >= until { s.more = true; return true }
     }
 }
 
-fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
+pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: bphux.net.Typing) fails { std.Malformed } {
     let at: u64 = 0
     while bphux.frame_len(rx, at)? is .Some(n) {
         let kind = rx.view_of()[at + 4]
-        if kind != bphux.PONG { core.apply(kind, rx.view_of()[at + 5..at + 4 + n])? }
+        let body = rx.view_of()[at + 5..at + 4 + n]
+        if kind == bphux.HELLO_OK { typing.greeted(body) }
+        if kind == bphux.PONG { typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
         at += 4 + n
     }
     rx.consume(at)
 }
 
-fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
+priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()
+    s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
     if core.stopping { core.client.connection = .Attached }
     if core.client.connection is .Ended { .. } { return true }
@@ -175,7 +183,17 @@ fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool need
     true
 }
 
+/// The connection broke. The next one asks what came of the keys.
+priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
+    s.typing.leaves(mut core.out, false)
+    core.out.clear()
+    s.typing.lost()
+    if core.two is .Some(l) { s.typing.unsent += l.unopened() }
+    s.typing.unsent += core.left_behind()
+}
+
 pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
+    s.typing.leaves(mut core.out, s.fd >= 0)
     s.tx.push_bytes(core.out)
     core.out.clear()
     if s.fd < 0 { s.tx.clear(); return }
@@ -191,11 +209,12 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 }
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
-fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed { s.refused = false; s.stands = .Here }
+pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here }
     if core.other_version {
         if s.refused {
             core.other_version = false
+            if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
             return s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
         }
         s.refused = true
@@ -210,14 +229,15 @@ fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io }
         if had is .Some(l) { core.two = .Some(l.towards(bphux.net.named(to))) }
         return s.again(mut core)
     }
-    if core.retry { core.retry = false; return s.again(mut core) }
+    if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
     if core.stopping { return s.lose(mut core, "the server has stopped") }
     if core.client.connection is .Ended { .. } { s.close(); s.left = true; return true }
     false
 }
 
 /// Another connection, at once.
-fn Server.again(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+pub fn Server.again(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.close()
+    s.typing.anew()
     s.dial(mut core)
 }

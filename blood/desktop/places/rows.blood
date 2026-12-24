@@ -30,6 +30,7 @@ pub fn state_of(c: desk.base.Computer) -> str {
         .Lost => "not reached",
         .Login => "wants you to sign in",
         .Refused => "does not let this computer in",
+        .Old => c.why.clone(),
         .Paused => "paused",
     }
 }
@@ -48,7 +49,7 @@ fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
     for c in f.computers {
         // This one has nothing to choose, but is told of.
         if c.name.is_empty() { out.push(Row { title: "This computer", detail: state_of(c), run: if c.up { .None } else { with("reconnect-one", "name", "") } }); continue }
-        out.push(Row { title: c.name.clone(), detail: state_of(c), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Login | .Refused })
+        out.push(Row { title: c.name.clone(), detail: state_of(c), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Login | .Refused | .Old })
     }
     out
 }

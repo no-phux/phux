@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
+use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::AgentEvent;
 use phux_resource::creator::{
@@ -129,7 +130,8 @@ impl Run {
 }
 
 /// `last`, or what a terminal looks like now with so many lines of history, 0
-/// for all, or with as many as fit.
+/// for all, or with as many as fit. Images go only when no history is left to
+/// leave out.
 async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Option<Cut> {
     if last.is_some() {
         return last;
@@ -139,13 +141,32 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
     }
     .div_ceil(HISTORY_STEP);
+    if let Some(drawn) = draw_most(terminal, steps, ImageProtocolSet::all()).await {
+        return Some(drawn);
+    }
+    let drawn = draw_most(terminal, steps, ImageProtocolSet::new()).await;
+    if drawn.is_some() {
+        tracing::warn!(
+            "the images of a terminal are too large for a picture of it and are left out"
+        );
+    }
+    drawn
+}
+
+/// What it looks like with these images and at most so many steps of history.
+async fn draw_most(terminal: &TerminalHandle, steps: u32, images: ImageProtocolSet) -> Option<Cut> {
     let (mut fits, mut not) = (steps, steps + 1);
+    let mut bare = None;
     let mut best = loop {
         if fits == 0 {
-            return draw_with(terminal, None).await;
+            return bare;
         }
-        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP)).await {
+        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP), images).await {
             break drawn;
+        }
+        if bare.is_none() {
+            // Less history is no help where the screen alone does not fit.
+            bare = Some(draw_with(terminal, None, images).await?);
         }
         not = fits;
         fits /= 2;
@@ -155,7 +176,7 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         if middle == fits {
             break;
         }
-        match draw_with(terminal, Some(middle * HISTORY_STEP)).await {
+        match draw_with(terminal, Some(middle * HISTORY_STEP), images).await {
             Some(drawn) => (best, fits) = (drawn, middle),
             None => not = middle,
         }
@@ -164,11 +185,15 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
 }
 
 /// What it looks like with exactly so many lines of history, if that fits.
-async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut> {
+async fn draw_with(
+    terminal: &TerminalHandle,
+    lines: Option<u32>,
+    images: ImageProtocolSet,
+) -> Option<Cut> {
     let (reply, answer) = oneshot::channel();
     let asked = SnapshotRequest {
         scrollback: lines,
-        image_protocols: phux_protocol::caps::ImageProtocolSet::default(),
+        image_protocols: images,
         max_bytes: PICTURE_BYTES,
         max_frames: usize::MAX,
         chunk_bytes: PICTURE_BYTES,

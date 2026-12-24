@@ -12,7 +12,11 @@ pub struct Line {
     /// Where to go once it is attached.
     goal: Option<desk.base.Place> = .None,
     runs: Vec<Run> = [],
+    last: Option<Keyed> = .None,
 }
+
+/// The pane that had the keyboard, by its lasting name, and the run of its program.
+pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
 
 /// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
 struct Run { pane: bphux.state.PaneId, instance: Vec<u8>, activation: u64 }
@@ -31,6 +35,7 @@ pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, mo
 
 /// Serves it once. A new connection gets another `gen`.
 pub fn Line.turn(mut l: Line) -> bool needs { Io } {
+    if l.core.placed { l.last = l.keyed() }
     let dials = l.server.dials
     // Something of the core's own is over now, which only the picture has to say.
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
@@ -39,6 +44,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     l.keep_failures()
     if l.core.placed {
         if changed { l.look_for_new() }
+        l.say(std.mem.take(mut l.server.typing.said))
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
     }
     changed
@@ -47,7 +53,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
 /// client without room for it.
 fn Line.keep_failures(mut l: Line) {
-    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning { l.note = n.text.clone() } }
+    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning { l.say(n.text) } }
 }
 
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
@@ -66,7 +72,7 @@ fn Line.look_for_new(mut l: Line) {
             .None => l.runs.push(move run),
         }
     }
-    if n > 0 { l.note = started_again(n, name) }
+    if n > 0 { l.say(started_again(n, name)) }
 }
 
 fn started_again(n: u64, name: str) -> str {
@@ -74,7 +80,31 @@ fn started_again(n: u64, name: str) -> str {
 }
 
 /// Whether it shows that session.
-pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.core.client.session.name == session }
+pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.session() == session }
+
+/// It shows its session, and what is sent now gets there.
+pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
+
+/// Nothing that waits for it has a chance. One that never got there is given up at the first no.
+pub fn Line.is_hopeless(l: Line) -> bool {
+    if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }
+    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None, _ => false }
+}
+
+/// The pane that has the keyboard here, or had it when the connection was lost.
+pub fn Line.keyed(l: Line) -> Option<Keyed> {
+    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p) }) } }
+    l.last.clone()
+}
+
+/// The session it shows, or the one it goes to.
+pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() { l.server.goes_to() } else { l.core.client.session.name.clone() } }
+
+/// Adds to what is said until the person puts it away.
+pub fn Line.say(mut l: Line, text: str) {
+    if text.is_empty() || l.note.contains(text) { return }
+    l.note = if l.note.is_empty() { text.clone() } else { "${l.note} ${text}" }
+}
 
 /// The lasting name of the pane that has the keyboard here, or empty.
 pub fn Line.lasting_focus(l: Line) -> str { if l.core.client.focus() is .Some(p) { l.core.lasting(p) } else { "" } }
@@ -97,9 +127,6 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }
-
-/// The session that it asked for by name, or empty.
-pub fn Line.wanted(l: Line) -> str { match l.server.target { .Name { name } => name.clone(), .Create { name, .. } => name.clone(), _ => "" } }
 
 /// Why there is no connection, or empty.
 pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), _ => "" } }

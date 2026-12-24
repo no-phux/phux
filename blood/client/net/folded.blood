@@ -1,6 +1,5 @@
 /// The project groups that are folded in the sidebar, in the Rust client's own file
-/// (`crates/phux-tui/src/attach/client_state.rs`). One that is newer or cannot be read folds none,
-/// and trouble with writing it means that they are open the next time.
+/// (`crates/phux-tui/src/attach/client_state.rs`). One that is newer or cannot be read folds none.
 namespace bphux.net
 
 const FOLDED_VERSION: i64 = 1
@@ -18,9 +17,4 @@ fn folded_of(text: str) -> Vec<str> {
     bphux.state.words(v, "collapsed")
 }
 
-fn write_folded(dir: str, keys: [str]) needs { std.sys.Fs } {
-    try {
-        make_dirs(dir)
-        std.sys.Fs.write_atomic("${dir}/collapsed-projects.json", std.bytes.of_str(folded_text(keys)))?
-    } catch { std.sys.IoError { .. } => {} }
-}
+fn write_folded(dir: str, keys: [str]) -> bool needs { std.sys.Fs } { write_state(dir, "collapsed-projects.json", folded_text(keys)) }

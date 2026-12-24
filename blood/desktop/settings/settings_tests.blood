@@ -92,12 +92,12 @@ test "dark and light are stored, and scrollback does not wrap" {
     assert !again.asks.any({ a => a is .Save { .. } })
 }
 
-test "a change before the file is read writes nothing" {
+test "a change before the file is read writes nothing yet, and is no fault" {
     let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
     assert !out.asks.any({ a => a is .Save { .. } })
-    assert fault_of(s).contains("loaded")
+    assert fault_of(s).is_empty()
 }
 
 test "a file that cannot be read is said, with no pane in front" {
@@ -133,12 +133,14 @@ test "a refused write is in the sheet and said, with no pane in front" {
     let f = facts()
     f.focus = .None
     f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
+    let before = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "file", text: .None, fault: "permission denied" }, mut before)
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
-    assert fault_of(s).contains("loaded")
+    assert fault_of(s).contains("Could not read")
     assert !out.asks.any({ a => a is .Save { .. } })
     let said = false
-    for a in out.asks { if a is .Say { text, .. } { if text.contains("loaded") { said = true } } }
+    for a in out.asks { if a is .Say { text, .. } { if text.contains("Could not read") { said = true } } }
     assert said
 }
 
@@ -324,4 +326,30 @@ fn sh(text: str) -> str needs { std.sys.Process } {
     }
     let .Some(out) = ran else { return "" }
     "${out.stdout}${out.stderr}"
+}
+
+test "a change made before the files are read is written once they are" {
+    let s = State { themes: house() }
+    let f = facts()
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
+    write_desk(mut s, f, [set_string("start", "home")], mut out)
+    assert out.asks.is_empty() && s.fault.is_empty()
+    s.path = "/x/config.toml"
+    s.desk_path = "/x/desktop.toml"
+    heard(mut s, f, .Loaded { what: "file", text: .Some("[rune]\nfont-size = 20\n"), fault: "" }, mut out)
+    assert saved_text("[rune]\nfont-size = 20\n", out).contains("font-size = 21")
+    let later = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "desk", text: .None, fault: "" }, mut later)
+    assert later.asks.any({ a => a is .Save { what, .. } && what == "desk" })
+    assert s.early.is_empty()
+}
+
+test "a change is refused only when the file cannot be read" {
+    let s = State { themes: house(), path: "/x/config.toml", desk_path: "/x/desktop.toml" }
+    let out = desk.base.Out {}
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
+    assert s.fault.contains("Could not read") && s.early.is_empty()
+    assert !out.asks.any({ a => a is .Save { .. } })
 }

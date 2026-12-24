@@ -201,8 +201,14 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
     }
     if std.mem.take(mut core.welcome) { welcome(ui.look, mut core); ui.dirty = true }
     if std.mem.take(mut core.reporting) is .Some(note) { core.errands.push(report(core.client, note)) }
-    if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
-    if std.mem.take(mut core.filtered) { ui.filter = AgentFilter { scope: core.client.agents_shown, on: core.client.agents_on.clone() }; write_filter(ui.state, ui.filter) }
+    if std.mem.take(mut core.folded) {
+        ui.folded = core.client.collapsed.clone()
+        if !write_folded(ui.state, ui.folded) { core.say(.Warning, "Could not keep which projects are folded") }
+    }
+    if std.mem.take(mut core.filtered) {
+        ui.filter = AgentFilter { scope: core.client.agents_shown, on: core.client.agents_on.clone() }
+        if !write_filter(ui.state, ui.filter) { core.say(.Warning, "Could not keep which agents are listed") }
+    }
 }
 
 /// Reads the config again when it was asked to and the plugins are known.

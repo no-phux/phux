@@ -191,7 +191,7 @@ fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> N
 }
 
 fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
-    let part = try { read_view(bphux.field(body, 4) ?? b"")? } catch { _ => { fail std.Malformed { at: 0 } } }
+    let part = try { read_view(bphux.field(body, 4) ?? b"")? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     let whole = match move std.mem.take(mut l.part) {
         .None => part,
         .Some(had) => {

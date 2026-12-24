@@ -112,6 +112,7 @@ fn stand_word(c: desk.base.Computer) -> str {
         .Lost => "lost",
         .Login => "sign in",
         .Refused => "refused",
+        .Old => "too old",
         .Paused => "paused",
     }
 }

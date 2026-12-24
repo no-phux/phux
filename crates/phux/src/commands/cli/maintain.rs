@@ -54,7 +54,8 @@ pub(crate) struct UpdateArgs {
     long_about = "Show or switch the release channel\n\n\
             Bare `phux channel` reports the rail this install follows and what \
             is published there. `phux channel next` follows green `main`; \
-            `phux channel blood` the same phux on the Blood terminal engine; \
+            `phux channel blood` the same phux on the Blood terminal engine and \
+            terminal UI; \
             `phux channel latest` (also `stable`) the numbered releases. \
             Switching persists the choice and updates as `phux update \
             --channel` does.",

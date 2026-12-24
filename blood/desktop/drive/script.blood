@@ -13,6 +13,8 @@ pub enum Step {
     Run { name: str },
     /// Runs a shell command beside the app, such as another client of the server.
     Sh { text: str },
+    /// The system opens the app with this.
+    Open { item: str },
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
@@ -34,10 +36,8 @@ priv const POINTERS: [str; 8] = ["click", "right", "middle", "move", "scroll", "
 /// Reads a whole script. Says which line it could not read.
 pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     let out: Vec<Step> = []
-    let at: u64 = 0
-    for line in text.split("\n") {
-        at += 1
-        let line = line.trim()
+    let lines = repeated(text) ?? { return .Err("a repeat without its number or its end") }
+    for (at, line) in lines {
         if line.is_empty() || line.byte(0) == '#' { continue }
         let steps = read_line(line, mac)
         if in_points(line, Grid { x: 0.0, y: 0.0, cell_w: 1.0, cell_h: 1.0 }) is .Some(placed) {
@@ -49,8 +49,31 @@ pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     .Ok(out)
 }
 
+/// The lines with their numbers. Those from `repeat N` to `end` come N times, with the count for `{n}`.
+priv fn repeated(text: str) -> Option<Vec<(u64, str)>> {
+    let out: Vec<(u64, str)> = []
+    let again: Vec<(u64, str)> = []
+    let times: u64 = 0
+    let at: u64 = 0
+    for raw in text.split("\n") {
+        at += 1
+        let line = raw.trim()
+        if line.starts_with("repeat ") {
+            if times > 0 { return .None }
+            times = std.num.parse_u64(line[7..]) ?? 0
+            if times == 0 { return .None }
+        } else if line == "end" {
+            if times == 0 { return .None }
+            for n in 1..times + 1 { for l in again { out.push((l.0, l.1.replace("{n}", "${n}"))) } }
+            again.clear()
+            times = 0
+        } else if times > 0 { again.push((at, line.clone())) } else { out.push((at, line.clone())) }
+    }
+    if times > 0 { .None } else { .Some(out) }
+}
+
 /// The steps of one line. None when it cannot be read.
-fn read_line(line: str, mac: bool) -> Vec<Step> {
+priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     let cut: Option<u64> = try line.find(" ")
     let verb = if cut is .Some(n) { line[..n].clone() } else { line.clone() }
     let rest = if cut is .Some(n) { line[n + 1..].trim().clone() } else { "" }
@@ -58,6 +81,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "type" { return typed(rest) }
     if verb == "key" { return key_steps(rest, mac) }
     if verb == "run" { return [.Run { name: rest }] }
+    if verb == "open" { return [.Open { item: rest }] }
     if verb == "sh" { return [.Sh { text: rest }] }
     if verb == "wait" { return [.Wait { text: rest, gone: false }] }
     if verb == "gone" { return [.Wait { text: rest, gone: true }] }
@@ -83,7 +107,7 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
 }
 
 /// `X Y PATH, PATH`
-fn given(rest: str) -> Vec<Step> {
+pub fn given(rest: str) -> Vec<Step> {
     let words = rest.split(" ")
     if words.len() < 3 { return [] }
     let n = numbers("${words[0]} ${words[1]}")
@@ -92,14 +116,14 @@ fn given(rest: str) -> Vec<Step> {
     [.Give { x: n[0], y: n[1], items: [p.trim().clone() for p in paths.split(",")] }]
 }
 
-fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }
+pub fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }
 
 /// Where the rows and columns of a pane are, in points.
 pub struct Grid { pub x: f32, pub y: f32, pub cell_w: f32, pub cell_h: f32 }
 
 /// The same line with the middle of each `cell ROW COLUMN` in points, both counted from 1. None when it has
 /// no such place.
-fn in_points(line: str, g: Grid) -> Option<str> {
+priv fn in_points(line: str, g: Grid) -> Option<str> {
     let words = std.text.split(line, " ")
     let i: u64 = 0
     while i < words.len() && HELD.any({ h => h.0 == words[i] }) { i += 1 }
@@ -119,7 +143,7 @@ fn in_points(line: str, g: Grid) -> Option<str> {
 }
 
 /// The whole numbers in `text`, or none when there is anything else in it.
-fn numbers(text: str) -> Vec<i32> {
+pub fn numbers(text: str) -> Vec<i32> {
     let out: Vec<i32> = []
     for word in text.split(" ") {
         if word.is_empty() { continue }
@@ -131,7 +155,7 @@ fn numbers(text: str) -> Vec<i32> {
 }
 
 /// `x` and `y` in points.
-fn pointer(kind: u32, button: u32, x: i32, y: i32) -> Step {
+priv fn pointer(kind: u32, button: u32, x: i32, y: i32) -> Step {
     .Post { kind, mods: button << ui.engine.BUTTON_SHIFT, a: x * 16, b: y * 16 }
 }
 
@@ -139,13 +163,13 @@ pub fn click_at(button: u32, x: i32, y: i32) -> Vec<Step> {
     [pointer(ui.engine.EV_MOVE, 0, x, y), pointer(ui.engine.EV_DOWN, button, x, y), pointer(ui.engine.EV_UP, button, x, y)]
 }
 
-fn click(rest: str, n: [i32], button: u32) -> Vec<Step> {
+pub fn click(rest: str, n: [i32], button: u32) -> Vec<Step> {
     if n.len() == 2 { return click_at(button, n[0], n[1]) }
     if rest.is_empty() { [] } else { [.Press { name: rest.clone(), button }] }
 }
 
 /// With a stop half way, as a hand makes.
-fn dragged(n: [i32]) -> Vec<Step> {
+pub fn dragged(n: [i32]) -> Vec<Step> {
     [
         pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), pointer(ui.engine.EV_DOWN, 0, n[0], n[1]),
         pointer(ui.engine.EV_MOVE, 0, (n[0] + n[2]) / 2, (n[1] + n[3]) / 2),
@@ -153,13 +177,13 @@ fn dragged(n: [i32]) -> Vec<Step> {
     ]
 }
 
-fn typed(text: str) -> Vec<Step> {
+pub fn typed(text: str) -> Vec<Step> {
     let out: Vec<Step> = []
     for ch in text.chars() { out.push(.Post { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: ch.to_i32() }) }
     out
 }
 
-fn key_steps(text: str, mac: bool) -> Vec<Step> {
+priv fn key_steps(text: str, mac: bool) -> Vec<Step> {
     let out: Vec<Step> = []
     for word in text.split(" ") {
         let chord = desk.base.parse_chord(word, mac) ?? { return [] }
@@ -174,7 +198,7 @@ fn key_steps(text: str, mac: bool) -> Vec<Step> {
 }
 
 /// The number the system's window kit gives that key.
-fn host_code(key: ui.KeyIn) -> i32 {
+priv fn host_code(key: ui.KeyIn) -> i32 {
     match key {
         .Char { ch } => ch.to_i32(),
         .Space => ui.engine.HOST_KEY_SPACE, .Tab => ui.engine.HOST_KEY_TAB, .Enter => ui.engine.HOST_KEY_ENTER,
