@@ -1,0 +1,211 @@
+/// Records of pictures put into a snapshot that has none, and what comes of them.
+namespace bphux.snap
+
+fn w16(mut b: std.bytes.Bytes, v: u64) { b.push_byte((v & 255).to_u8()); b.push_byte(((v >> 8) & 255).to_u8()) }
+fn w32(mut b: std.bytes.Bytes, v: u64) { w16(mut b, v & 0xFFFF); w16(mut b, (v >> 16) & 0xFFFF) }
+fn w64(mut b: std.bytes.Bytes, v: u64) { w32(mut b, v & 0xFFFF_FFFF); w32(mut b, v >> 32) }
+
+fn record(tag: u64, body: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, tag)
+    w32(mut b, body.len())
+    w32(mut b, std.hash.crc32c_from(std.hash.crc32c(b.view_of()), body).to_u64())
+    b.push_bytes(body)
+    b.view_of().to_vec()
+}
+
+/// One picture as the server announces it: `len` bytes for `w` by `h` pixels of the first format, RGB.
+fn announced(mut b: std.bytes.Bytes, id: u64, w: u64, h: u64, len: u64) {
+    for v in [id, 0, w, h] { w32(mut b, v) }
+    b.push_bytes(b"\x00\x00")
+    w64(mut b, len)
+    b.push_byte(0)
+}
+
+/// Picture `id` at row `y` and column 2 of the first page.
+fn placed(mut b: std.bytes.Bytes, id: u64, y: u64, paged: bool) {
+    w32(mut b, id)
+    b.push_byte(0)
+    w32(mut b, 0)
+    b.push_byte(0)
+    if paged { w16(mut b, 0) }
+    w16(mut b, y)
+    w16(mut b, 2)
+    for _ in 0..9 { w32(mut b, 0) }
+}
+
+/// The body of an announcement of one picture that is shown once.
+fn one(w: u64, h: u64, len: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 1, 1] { w32(mut b, v) }
+    b.push_byte(0)
+    announced(mut b, 7, w, h, len)
+    placed(mut b, 7, 1, true)
+    b
+}
+
+/// A snapshot of a program's screen, with `body` for its pictures.
+fn with_images(body: [u8]) -> Vec<u8> {
+    let b = scrolled_bytes()
+    let at: u64 = 10
+    let end: u64 = 10
+    while at + 10 <= b.len() {
+        let tag = std.bytes.load_u16_le(b, at)
+        at += 10 + std.bytes.load_u32_le(b, at + 2).to_u64()
+        // Behind the pages of the last screen.
+        if tag == REC_PAGE { end = at }
+    }
+    let out = b[0..end].to_vec()
+    for x in record(8, body) { out.push(x) }
+    for x in b[end..] { out.push(x) }
+    out
+}
+
+fn pixels_of(id: u64, len: u64, given: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    w32(mut b, id)
+    w32(mut b, 1)
+    w64(mut b, len)
+    for i in 0..given { b.push_byte((i & 255).to_u8()) }
+    record(9, b.view_of())
+}
+
+fn restored(body: [u8]) -> Restored fails { SnapError } { decode(with_images(body), fresh(5, 24))? }
+
+test "a picture in the server's state waits for its pixels and then shows where it was" {
+    let r = restored(one(16, 32, 1536).view_of())?
+    assert r.pictures.awaits(r.term.sink.kitty, 7) && r.pictures.awaits_any(r.term.sink.kitty)
+    let before = r.term.sink.kitty.placements.clone()
+    assert before.len() == 1 && before[0].cols == 2 && before[0].rows == 2
+    r.past.add(mut r.term, mut r.pictures, pixels_of(7, 1536, 1536))?
+    let now: view vt.KittyGraphicsStore = r.term.sink.kitty
+    assert !r.pictures.awaits(now, 7) && now.images.len() == 1 && now.images[0].width == 16 && now.images[0].height == 32
+    assert now.placements.len() == 1 && now.placements == before && now.used_bytes() == 1536
+    if now.images[0].root is .Rgb(b) { assert b.view_of()[255] == 255 && b.len() == 1536 } else { assert false }
+    // A second time they are not taken.
+    r.past.add(mut r.term, mut r.pictures, pixels_of(7, 1536, 1536))?
+    assert r.term.sink.kitty.images.len() == 1
+}
+
+test "a record that lies about a picture's size takes no memory and shows nothing" {
+    // Sizes that do not fit each other, or are more than a terminal keeps.
+    for (w, h, len) in [(16u64, 32u64, 1535u64), (16, 32, 1 << 40), (0, 5, 0), (0xFFFF_FFFF, 0xFFFF_FFFF, 3), (8192, 8192, 8192 * 8192 * 3)] {
+        let r = restored(one(w, h, len).view_of())?
+        assert r.term.sink.kitty.images.is_empty() && r.term.sink.kitty.placements.is_empty()
+    }
+    // A possible one, close to the limit: only the announcement is here.
+    let r = restored(one(4096, 5000, 4096 * 5000 * 3).view_of())?
+    assert r.term.sink.kitty.used_bytes() == 4 && r.pictures.awaits(r.term.sink.kitty, 7)
+    // Pixels of another length than announced are passed over, and fewer than said are no record.
+    r.past.add(mut r.term, mut r.pictures, pixels_of(7, 300, 300))?
+    assert (try r.past.add(mut r.term, mut r.pictures, pixels_of(7, 4096 * 5000 * 3, 300))) is .Err(.Corrupt)
+    assert r.term.sink.kitty.used_bytes() == 4 && r.pictures.awaits(r.term.sink.kitty, 7)
+}
+
+test "announcements of more than a terminal keeps leave the newest" {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 5, 0] { w32(mut b, v) }
+    b.push_byte(0)
+    for i in 1..6 { announced(mut b, i, 2000, 4000, 24_000_000) }
+    let r = restored(b.view_of())?
+    assert r.term.sink.kitty.images.len() == 2 && r.term.sink.kitty.images[0].id == 4
+}
+
+test "a picture too large to keep costs no other one its place" {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 2, 0] { w32(mut b, v) }
+    b.push_byte(0)
+    announced(mut b, 1, 10, 10, 300)
+    announced(mut b, 2, 8192, 8192, 8192 * 8192 * 3)
+    let r = restored(b.view_of())?
+    assert r.term.sink.kitty.images.len() == 1 && r.term.sink.kitty.images[0].id == 1
+}
+
+test "a picture on rows that did not fit goes with them, and one below keeps its row" {
+    let small = vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(5, 24), scrollback: .Bytes(0) })
+    let whole = restored(one(16, 32, 1536).view_of())?
+    let all = whole.term.primary.pages.total_rows
+    assert all > 5
+    let r = decode(with_images(one(16, 32, 1536).view_of()), move small)?
+    assert r.term.sink.kitty.placements.is_empty()
+    // The same with the picture two rows above the end.
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 1, 1] { w32(mut b, v) }
+    b.push_byte(0)
+    announced(mut b, 7, 16, 32, 1536)
+    placed(mut b, 7, all - 2, true)
+    let low = decode(with_images(b.view_of()), vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(5, 24), scrollback: .Bytes(0) }))?
+    assert low.term.sink.kitty.placements.len() == 1
+    if low.term.sink.kitty.placements[0].anchor is .Absolute { abs_row, .. } { assert abs_row == low.term.primary.evicted_rows + 3 } else { assert false }
+}
+
+test "a picture the program has replaced or removed since keeps what the program did" {
+    let r = restored(one(16, 32, 1536).view_of())?
+    r.term.feed_str("\x1b_Ga=t,f=24,s=1,v=1,i=7,q=2;AAAA\x1b\\")
+    assert !r.pictures.awaits(r.term.sink.kitty, 7)
+    r.past.add(mut r.term, mut r.pictures, pixels_of(7, 1536, 1536))?
+    assert r.term.sink.kitty.images[0].width == 1
+    let q = restored(one(16, 32, 1536).view_of())?
+    q.term.feed_str("\x1b_Ga=d,d=I,i=7,q=2\x1b\\")
+    q.past.add(mut q.term, mut q.pictures, pixels_of(7, 1536, 1536))?
+    assert q.term.sink.kitty.images.is_empty()
+}
+
+test "a picture on a page of older rows moves with them" {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 1, 0] { w32(mut b, v) }
+    b.push_byte(0)
+    announced(mut b, 7, 8, 16, 384)
+    let r = restored(b.view_of())?
+    let places = std.bytes.Bytes.new()
+    w16(mut places, 0)
+    w32(mut places, 1)
+    placed(mut places, 7, 3, false)
+    let more = page(24, 30, 10)
+    for x in record(10, places.view_of()) { more.push(x) }
+    for x in pixels_of(7, 384, 384) { more.push(x) }
+    assert r.past.add(mut r.term, mut r.pictures, more)? == 10
+    let st: view vt.KittyGraphicsStore = r.term.sink.kitty
+    assert st.placements.len() == 1 && !r.pictures.awaits(st, 7)
+    if st.placements[0].anchor is .Absolute { abs_row, col, .. } { assert abs_row == r.term.primary.evicted_rows + 3 && col == 2 } else { assert false }
+}
+
+test "a picture that was half sent is completed by what the program sends next" {
+    let b = std.bytes.Bytes.new()
+    w16(mut b, 0)
+    for v in [0u64, 0, 0, 0] { w32(mut b, v) }
+    b.push_byte(1)
+    for v in [9u64, 0, 2, 2] { w32(mut b, v) }
+    b.push_bytes(b"\x00\x00\x00\x02")
+    w64(mut b, 0)
+    w32(mut b, 0)
+    w32(mut b, 0)
+    b.push_bytes(b"\x00\x00")
+    w32(mut b, 6)
+    b.push_bytes(b"abcdef")
+    let r = restored(b.view_of())?
+    assert r.term.sink.kitty.images.is_empty()
+    r.term.feed_str("\x1b_Gm=0;Z2hpamts\x1b\\")
+    assert r.term.sink.kitty.images.len() == 1 && r.term.sink.kitty.images[0].id == 9
+    if r.term.sink.kitty.images[0].root is .Rgb(d) { assert d.view_of() == b"abcdefghijkl" } else { assert false }
+}
+
+test "no wrong byte in a record of pictures does harm" {
+    let whole = one(16, 32, 1536)
+    for at in 0..whole.len() {
+        for v in [0u8, 1, 127, 255] {
+            let b = whole.view_of().to_vec()
+            b[at] = v
+            let .Ok(r) = (try restored(b)) else { continue }
+            let _ = try r.past.add(mut r.term, mut r.pictures, pixels_of(7, 1536, 1536))
+            assert r.term.sink.kitty.used_bytes() <= 1536
+            for more in LATER { r.term.feed_str(more) }
+        }
+    }
+}

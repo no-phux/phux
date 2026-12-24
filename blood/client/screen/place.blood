@@ -54,6 +54,12 @@ fn sides(p: vt.KittyPlacement, w: u64, h: u64, at: (i64, i64), cell: (u64, u64))
     (x, y)
 }
 
+/// The cells that `p` covers in `t`: columns and rows.
+pub fn cells_covered(p: vt.KittyPlacement, w: u64, h: u64, t: vt.Terminal) -> (u64, u64) {
+    let (x, y) = sides(p, w, h, (0, 0), cell_of(t))
+    (x.cells, y.cells)
+}
+
 fn rest(from: u32, asked: u32, whole: u64) -> u64 {
     let left = whole - std.num.min(whole, from.to_u64())
     if asked > 0 { std.num.min(asked.to_u64(), left) } else { left }

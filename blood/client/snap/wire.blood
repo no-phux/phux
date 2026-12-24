@@ -42,6 +42,9 @@ pub fn SnapIn.r8(mut r: SnapIn) -> u8 fails { SnapError } {
 pub fn SnapIn.r16(mut r: SnapIn) -> u16 fails { SnapError } { r.word(2)?.to_u16() }
 pub fn SnapIn.r32(mut r: SnapIn) -> u32 fails { SnapError } { r.word(4)?.to_u32() }
 pub fn SnapIn.r64(mut r: SnapIn) -> u64 fails { SnapError } { r.word(8)? }
+pub fn SnapIn.i32(mut r: SnapIn) -> i32 fails { SnapError } { snap_signed(r.r32()?) }
+
+pub fn snap_signed(v: u32) -> i32 { (if v >= 0x8000_0000 { v.to_i64() - 0x1_0000_0000 } else { v.to_i64() }).to_i32() }
 
 /// The little-endian integer in the next `n` bytes, at most eight.
 pub fn SnapIn.word(mut r: SnapIn, n: u64) -> u64 fails { SnapError } {

@@ -139,7 +139,7 @@ fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.
     let first: i64 = if alternate { 0 } else { (t.primary.evicted_rows + top_row(p)).to_i64() }
     for img in store.images {
         let version = version_of(t, img)
-        if p.replica.awaits(img.id, version.count) { continue }
+        if p.replica.awaits(img.id) { continue }
         let w = Want { pane: p.id.clone(), image: img.id, version, places: "", text: false }
         let any = false
         for q in store.placements {
