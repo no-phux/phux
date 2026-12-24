@@ -332,6 +332,7 @@ fn Core.place(mut c: Core) {
     c.client.panes.retain { p => kept.contains(p.id) }
     c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
+    c.watch_hidden()
     for i in 0..c.client.panes.len() {
         for m in c.members {
             if m.live is .Some(p) {
