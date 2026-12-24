@@ -17,13 +17,13 @@ pub fn App.hear_programs(mut a: App) {
 }
 
 /// The window in use, when it has the keyboard in a pane of that connection.
-fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
-    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) { if p.line == line { return .Some(w.id) } } } }
+priv fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
+    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) && p.line == line { return .Some(w.id) } } }
     .None
 }
 
 /// The clipboard's part in what the client has for a terminal: `52;c;BASE64`, or `?` to read it.
-fn clips(said: str) -> Vec<desk.base.Wants> {
+priv fn clips(said: str) -> Vec<desk.base.Wants> {
     let out: Vec<desk.base.Wants> = []
     let parts = said.split("\x1b]52;c;")
     for i in 1..parts.len() {
@@ -37,14 +37,14 @@ fn clips(said: str) -> Vec<desk.base.Wants> {
 }
 
 /// The clipboard, for the program that waits for it.
-fn App.answer(mut a: App, line: str, text: str) {
+pub fn App.answer(mut a: App, line: str, text: str) {
     let n = std.num.parse_u64(line) ?? { return }
     let k = a.numbered(n.to_u32()) ?? { return }
     a.lines[k].core.clipboard(std.bytes.of_str(std.enc.base64_str(std.bytes.of_str(text), .Standard)))
 }
 
 /// What the program in a pane waits to be allowed. The connection has one such question at a time.
-fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
+priv fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
     let .Some(.Confirm { yes, .. }) = c.client.overlay else { return .None }
     if yes is .ReadClipboard { pane: p } { if p == pane { return .Some(.Read) } }
     if yes is .CopyText { text } { if c.client.focus() == .Some(pane) { return .Some(.Write { text: text.clone() }) } }
@@ -52,7 +52,7 @@ fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Want
 }
 
 /// How the program of a pane ended, or why it is out of reach. True when nothing went wrong.
-fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
+priv fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
     if ended is .Some(e) { return (bphux.screen.ended_text(e), e.status == .Some(0)) }
     if down { return (if host.is_empty() { "its computer does not answer" } else { "${host} does not answer" }, false) }
     ("", true)

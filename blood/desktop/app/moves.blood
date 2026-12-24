@@ -6,9 +6,9 @@ priv const MOST_UNDO: u64 = 50
 
 /// One thing done to a pane, and how it was before.
 /// `frames` and `at` are what the window showed.
-struct Undo { computer: str, session: str, pane: bphux.state.PaneId, name: str, how: How, win: u32, frames: Vec<Held>, at: u64 }
+pub struct Undo { pub computer: str, pub session: str, pub pane: bphux.state.PaneId, pub name: str, pub how: How, pub win: u32, pub frames: Vec<Held>, pub at: u64 }
 
-enum How {
+pub enum How {
     Closed,
     /// It runs on out of sight. It stood on that side of that pane, or in a tab of its own.
     Hidden { by: Option<(bphux.state.PaneId, bphux.state.Direction)> },
@@ -20,13 +20,13 @@ enum How {
     Frames,
 }
 
-fn Undo.said(u: Undo) -> str {
+pub fn Undo.said(u: Undo) -> str {
     let name = short(u.name)
     match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", _ => "Moved ${name}" }
 }
 
 /// As much of a name as fits a corner of a small window.
-fn short(name: str) -> str {
+priv fn short(name: str) -> str {
     let out = ""
     let n: u64 = 0
     for c in name.chars() {
@@ -37,18 +37,18 @@ fn short(name: str) -> str {
     out
 }
 
-fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move how: How) {
-    let name = if a.lines[n].core.client.pane(pane) is .Some(p) { bphux.screen.pane_name(p) } else { "" }
+priv fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move how: How) {
+    let name = name_in(a.windows[w].facts.computers, a.lines[n].computer, pane) ?? ""
     a.undo.push(Undo { computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), pane: pane.clone(), name, how: move how, win: a.windows[w].id, frames: a.windows[w].frames.clone(), at: a.windows[w].facts.at })
     if a.undo.len() > MOST_UNDO { let _ = a.undo.remove(0) ?? { return } }
 }
 
 /// How a session is arranged, to be put back. A 2.0 server keeps that to itself, so only the neighbour is known.
-fn App.arranged(a: App, n: u64, pane: bphux.state.PaneId) -> How {
+priv fn App.arranged(a: App, n: u64, pane: bphux.state.PaneId) -> How {
     if a.lines[n].core.two is .Some(_) { .Beside { by: a.lines[n].core.neighbour_of(pane) } } else { .Layout { doc: a.lines[n].core.layout_now() } }
 }
 
-fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
+pub fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let n = a.line(on.line) ?? { return }
     let back = undo && a.lines[n].core.can_reopen()
     if back { a.remember(w, n, on.pane, .Closed) }
@@ -56,14 +56,14 @@ fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     a.go_on_from(w, on)
 }
 
-fn App.keep_running(mut a: App, w: u64, on: desk.base.PaneRef) {
+pub fn App.keep_running(mut a: App, w: u64, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
     a.remember(w, n, on.pane, .Hidden { by: a.lines[n].core.neighbour_of(on.pane) })
     a.lines[n].core.act(.HidePane { pane: on.pane.clone() })
     a.go_on_from(w, on)
 }
 
-fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {
+pub fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {
     if on == beside { return }
     let from = a.line(on.line) ?? { return }
     let to = a.line(beside.line) ?? { return }
@@ -79,7 +79,7 @@ fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.
 }
 
 /// Gives a pane from one session of a server to another.
-fn App.give(mut a: App, from: u64, to: u64, pane: bphux.state.PaneId, by: Option<(bphux.state.PaneId, bphux.state.Direction)>) {
+priv fn App.give(mut a: App, from: u64, to: u64, pane: bphux.state.PaneId, by: Option<(bphux.state.PaneId, bphux.state.Direction)>) {
     let session = a.lines[to].core.client.session.name.clone()
     let key: Vec<u8> = if a.lines[from].core.client.pane(pane) is .Some(p) { p.key.clone() } else { [] }
     a.lines[from].core.act(.SendPane { pane: pane.clone(), session })
@@ -89,7 +89,7 @@ fn App.give(mut a: App, from: u64, to: u64, pane: bphux.state.PaneId, by: Option
 
 /// No server has panes of two computers, so the pane gets a frame of its own in this window. It leaves
 /// its tab for that when it shares one.
-fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {
+priv fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {
     let from = a.line(on.line) ?? { return }
     let i = a.windows[w].frames.find_index({ h => h.line == on.line.n }) ?? { return }
     let sibling = a.sibling(from, on.pane)
@@ -111,7 +111,7 @@ fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.P
 }
 
 /// Puts a frame next to the one at `k`: beside its whole column, or in it.
-fn App.place_frame(mut a: App, w: u64, line: u32, k: u64, side: bphux.state.Direction) {
+priv fn App.place_frame(mut a: App, w: u64, line: u32, k: u64, side: bphux.state.Direction) {
     let head = k
     while head > 0 && a.windows[w].frames[head].under { head -= 1 }
     let end = k + 1
@@ -133,7 +133,7 @@ fn App.place_frame(mut a: App, w: u64, line: u32, k: u64, side: bphux.state.Dire
 }
 
 /// Takes back the newest close or move, and goes to its pane.
-fn App.undo_last(mut a: App, w: u64) {
+pub fn App.undo_last(mut a: App, w: u64) {
     let last = try a.undo.pop()
     let .Ok(u) = last else { return }
     if u.how is .Frames { a.show_again(u); return }
@@ -147,7 +147,7 @@ fn App.undo_last(mut a: App, w: u64) {
 }
 
 /// Gives the window what it showed then, where all of that is still connected.
-fn App.show_again(mut a: App, u: Undo) {
+priv fn App.show_again(mut a: App, u: Undo) {
     let w = a.window(u.win) ?? { return }
     for h in u.frames { if a.numbered(h.line) is .None { return } }
     a.windows[w].frames = u.frames.clone()
@@ -156,7 +156,7 @@ fn App.show_again(mut a: App, u: Undo) {
     a.windows[w].facts.at = u.at
 }
 
-fn App.take_back(mut a: App, n: u64, u: Undo) {
+priv fn App.take_back(mut a: App, n: u64, u: Undo) {
     match u.how {
         .Closed => a.lines[n].core.act(.Reopen { panes: [u.pane.clone()] }),
         // Without a connection to its session, going there shows it.
@@ -177,7 +177,7 @@ fn App.take_back(mut a: App, n: u64, u: Undo) {
 }
 
 /// Opens a pane there. The session need not exist, nor be connected to.
-fn App.make(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str]) {
+pub fn App.make(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str]) {
     let known = a.lines.any({ l => l.computer == computer && l.core.client.sessions.any({ s => s.name == session }) })
     let at = a.windows[w].facts.at
     if !known {

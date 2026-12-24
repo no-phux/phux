@@ -5,35 +5,38 @@ namespace desk.app
 pub struct App {
     pub lines: Vec<desk.line.Line> = [],
     /// The number of the next connection, and of the next window.
-    next: u32 = 1,
+    pub next: u32 = 1,
     pub windows: Vec<Window> = [],
     pub panes: desk.pane.Panes,
     pub look: desk.base.Look,
     /// The keymap of the shared client, which carries out what a command `does`.
-    shared: bphux.input.Keymap,
-    mac: bool,
+    priv shared: bphux.input.Keymap,
+    pub mac: bool,
     pub effects: Vec<Effect> = [],
     /// Where to go in the connections that are still to be made.
-    goals: Vec<(u32, desk.base.Place)> = [],
+    priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.
-    early: Vec<Early> = [],
+    pub early: Vec<Early> = [],
     /// What the system opened this app with, until it can be shown.
-    asked: Vec<Opening> = [],
-    hosts: Vec<Host> = [],
-    seeking: Option<Search> = .None,
+    pub asked: Vec<Opening> = [],
+    priv hosts: Vec<Host> = [],
+    pub local: Local = .New,
+    /// Which panes are told apart by a number.
+    priv numbers: Vec<Number> = [],
+    priv seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
-    seek: Vec<(u32, str)> = [],
+    priv seek: Vec<(u32, str)> = [],
     /// What was closed and moved, the newest last.
-    undo: Vec<Undo> = [],
+    pub undo: Vec<Undo> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
     /// Something was told since the last `settle`, which works out what is drawn of it.
-    behind: bool = false,
+    priv behind: bool = false,
     pub quit: bool = false,
     /// The app is to be started once more when it has ended.
     pub again: bool = false,
     /// Copy a selection when the button comes up.
-    copy_select: bool = false,
+    priv copy_select: bool = false,
     /// The window where something was opened though the person did nothing just then.
     pub opened: Option<u32> = .None,
     /// The clock of this turn.
@@ -88,6 +91,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
+            if to.area == START { a.heard_start(news); return }
             if to.area == EARLY { a.pasted(to, news); return }
             let w = a.window(to.win) ?? { return }
             let top = a.windows[w].top()
@@ -130,7 +134,7 @@ priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.
     if a.windows[w].closed { return }
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
-    if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } }
+    if now is .Some(o) && now != top { cmds.focus(over_keys(o)) }
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }

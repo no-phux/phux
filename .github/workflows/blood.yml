@@ -85,7 +85,7 @@ jobs:
     if: github.repository == 'no-phux/phux'
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 110
+    timeout-minutes: 120
     continue-on-error: true
     outputs:
       # Only the last step names the commit, so one that failed anywhere is never committed.

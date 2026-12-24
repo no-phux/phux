@@ -82,6 +82,8 @@ pub struct Core {
     priv early: Vec<Early> = [],
     /// The server announced an approval, and the list has not been read since.
     pub approvals_due: bool = false,
+    /// Panes whose folder was asked for, since the server says it only when it changes.
+    folders: Vec<PaneId> = [],
     /// Events were lost and not yet read back, which is not done before `missed_ns`.
     priv missed: bool = false,
     priv missed_ns: u64 = 0,

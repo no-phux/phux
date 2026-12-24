@@ -6,12 +6,12 @@ pub const VERSION: str = "0.1.0"
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-fn option(args: [str], name: str) -> Option<str> {
+priv fn option(args: [str], name: str) -> Option<str> {
     for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
     .None
 }
 
-fn socket() -> str needs { std.sys.Env } {
+priv fn socket() -> str needs { std.sys.Env } {
     let given = std.sys.Env.var("PHUX_SOCKET") ?? ""
     if given.is_empty() { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/phux/phux.sock" } else { given }
 }
@@ -139,12 +139,12 @@ pub fn main() -> u8 needs { Io } {
 }
 
 /// True when the system will say what it opens the app with. Without that the app works all the same.
-fn started() -> bool needs { native.AppHost } {
+priv fn started() -> bool needs { native.AppHost } {
     (try native.AppHost.start()) is .Ok(_)
 }
 
 /// Takes all that the system has for the app. The answer is the notices that were clicked.
-fn hear_system(mut a: desk.app.App) -> Vec<str> needs { native.AppHost, std.sys.Fs } {
+priv fn hear_system(mut a: desk.app.App) -> Vec<str> needs { native.AppHost, std.sys.Fs } {
     let ids: Vec<str> = []
     loop {
         let got = native.AppHost.poll_app_event() ?? .None
@@ -159,9 +159,9 @@ fn hear_system(mut a: desk.app.App) -> Vec<str> needs { native.AppHost, std.sys.
 }
 
 /// How often the windows are asked where they are. Moving one makes no event.
-const LOOK_NS: u64 = 1000000000
+priv const LOOK_NS: u64 = 1000000000
 
-fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+priv fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
     for w in mut a.windows {
         let at: Option<(f32, f32)> = .None
         let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
@@ -170,7 +170,7 @@ fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs {
 }
 
 /// Asks where the buttons of each window are, and does what was asked of its title bar.
-fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { native.AppSys } {
+priv fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { native.AppSys } {
     let changed = false
     for w in mut a.windows {
         if !r.is_open(w.id) { continue }
@@ -183,28 +183,28 @@ fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool ne
 }
 
 /// The window with the focus of those that are open.
-fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> {
+priv fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> {
     let last: Option<u32> = .None
     for w in a.windows { if r.is_open(w.id) { last = .Some(w.id); if w.facts.window.focused { return last } } }
     last
 }
 
-fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
 /// The desktop app's own file, beside config.toml. A missing file is not an error.
-fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
     std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
 }
 
 /// Writes to a file, or to standard output for `-`.
-fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
+priv fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
     if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
 }
 
 /// The rows and columns of the pane with the keyboard.
-fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
+priv fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
     let i = a.windows.find_index({ w => w.id == win })?
     let t = a.windows[i].facts.tile(a.windows[i].facts.focus.clone()?)?
     if t.cols == 0 || t.rows == 0 { return .None }
@@ -212,7 +212,7 @@ fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
 }
 
 /// One step of a script.
-fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
     match step {
         .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
         .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
@@ -237,7 +237,7 @@ fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.E
 }
 
 /// `800x500`, in points.
-fn size_named(text: str) -> Option<(f32, f32)> {
+priv fn size_named(text: str) -> Option<(f32, f32)> {
     let at = text.find("x") ?? { return .None }
     let w = std.num.parse_u64(text[..at]) ?? { return .None }
     let h = std.num.parse_u64(text[at + 1..]) ?? { return .None }
@@ -245,7 +245,7 @@ fn size_named(text: str) -> Option<(f32, f32)> {
 }
 
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.
-fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<u32, desk.app.Event>) {
+priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<u32, desk.app.Event>) {
     for w in a.windows {
         let win = w.id
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
@@ -263,7 +263,7 @@ fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: 
 }
 
 /// The size of a cell of the font, in points.
-fn measure(mut w: ui.Window, size: f32, scale: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+priv fn measure(mut w: ui.Window, size: f32, scale: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
     let plain = ui.terminal.CellMetrics.default_mono()
     let ten = w.measure_text("MMMMMMMMMM", size, ui.FACE_MONO, "")
     let out = ui.terminal.CellMetrics { pad_x: 0.0, pad_y: 0.0, scale_factor: scale, ..plain }

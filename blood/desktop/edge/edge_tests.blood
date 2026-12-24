@@ -1,6 +1,6 @@
 namespace desk.edge
 
-fn heard(events: [desk.app.Event]) -> u64 {
+priv fn heard(events: [desk.app.Event]) -> u64 {
     let n: u64 = 0
     for e in events { if e is .Heard { .. } { n += 1 } }
     n

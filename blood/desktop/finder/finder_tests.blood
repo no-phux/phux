@@ -40,10 +40,10 @@ priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all],
 
 priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
 
-test "an empty finder shows what waits, then recent panes, and not the one already open" {
+test "an empty finder shows what waits, then sessions, panes and commands, and not the pane already open" {
     let f = some_facts()
     let all = rows(State {}, f, open_all())
-    assert names(all) == "Waiting desk Recent desk Sessions work"
+    assert names(all) == "Waiting desk Sessions work Panes desk Commands Split Right"
     assert all[1].go is .Show { .. }
 }
 

@@ -1,0 +1,11 @@
+namespace desk.line
+
+test "a line that was never up has hope again once its server is reached" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.client.connection = .Lost { why: "closed", tries: 1 }
+    assert l.is_hopeless()
+    l.server.fd = 7
+    assert !l.is_hopeless()
+    // It is no descriptor of this test.
+    l.server.fd = -1
+}

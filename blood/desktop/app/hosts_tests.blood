@@ -1,8 +1,8 @@
 namespace desk.app
 
-fn registry(mut a: App, move text: str) { a.hosts_said(.Ran { what: "hosts", status: .Some(0), out: text, err: "" }) }
+priv fn registry(mut a: App, move text: str) { a.hosts_said(.Ran { what: "hosts", status: .Some(0), out: text, err: "" }) }
 
-fn dials(a: App) -> str {
+priv fn dials(a: App) -> str {
     let out = ""
     for e in a.effects { match e { .Dial { computer, .. } => out.push("${computer} "), .Leave { n } => out.push("-${n} "), _ => {} } }
     out

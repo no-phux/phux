@@ -10,16 +10,18 @@ import { Server } from "./rig.ts";
 /** The app must be done by then, or it hangs. Each wait of a script has a limit of its own. */
 const LIMIT_MS = 180_000;
 
+/** Ends the server that answers at a socket of this run, if one does. */
+async function stopAt(server: Server, socket: string): Promise<void> {
+  if (!existsSync(socket)) return;
+  const { stdout } = await server.try("status", "--json", "--socket", socket);
+  const pid = Number(/"pid":\s*(\d+)/.exec(stdout)?.[1] ?? 0);
+  if (pid > 1) process.kill(pid, "SIGTERM");
+}
+
 /** Ends the servers that the script started as other computers, each at `NAME/s` in its home. */
 async function stopOthers(server: Server, home: string): Promise<void> {
   if (!existsSync(home)) return;
-  for (const name of readdirSync(home)) {
-    const socket = join(home, name, "s");
-    if (!existsSync(socket)) continue;
-    const { stdout } = await server.try("status", "--json", "--socket", socket);
-    const pid = Number(/"pid":\s*(\d+)/.exec(stdout)?.[1] ?? 0);
-    if (pid > 1) process.kill(pid, "SIGTERM");
-  }
+  for (const name of readdirSync(home)) await stopAt(server, join(home, name, "s"));
 }
 
 /** The command that a script says it needs, `# needs COMMAND`, when this phux is older than that. */
@@ -53,13 +55,16 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT)}-`));
   const server = await Server.start(phux, folder, extra);
   try {
-    await server.create("work");
+    // A script that says `# no server` begins as the app does for a person who never ran phux.
+    const alone = /^# no server$/m.test(await Bun.file(path).text());
+    if (alone) await server.stop();
+    else await server.create("work");
     const bin = join(folder, "bin");
     mkdirSync(bin);
     symlinkSync(phux, join(bin, "phux"));
     // Only this server's environment: one of the person's own is never reached.
     const env = { ...server.env, PATH: `${bin}:${server.env["PATH"] ?? ""}` };
-    const app = Bun.spawn([program, "--session", "work", "--script", path], {
+    const app = Bun.spawn([program, ...(alone ? [] : ["--session", "work"]), "--script", path], {
       env,
       stdio: ["ignore", "inherit", "inherit"],
       timeout: LIMIT_MS,
@@ -70,6 +75,8 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   } finally {
     await stopOthers(server, join(folder, "home"));
     await server.stop();
+    // The app may have started another in its place.
+    await stopAt(server, server.env["PHUX_SOCKET"] ?? "");
     rmSync(folder, { recursive: true, force: true });
     process.umask(mask);
   }
