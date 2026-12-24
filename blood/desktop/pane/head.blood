@@ -1,0 +1,31 @@
+/// The strip above a pane: what it is called, what it does and where it is.
+namespace desk.pane
+
+/// The name of each pane, above it: at the top in the strip, further down in the row of the line. The one
+/// with the keyboard also says what its program does and what session it is in.
+fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
+    // A message of the connection has the strip.
+    let taken = !x.notice.is_empty() || !x.note.is_empty()
+    let top: f32 = 0.0
+    for k in 0..x.tiles.len() { if k == 0 || x.tiles[k].at.y < top { top = x.tiles[k].at.y } }
+    v.stack_at("names", i, ui.Box.fill()) { mut v =>
+        for k in 0..x.tiles.len() {
+            let t: view desk.base.Tile = x.tiles[k]
+            if taken && t.at.y <= top { continue }
+            let row = if t.rows == 0 { 0.0 } else { t.at.h / t.rows.to_f32() }
+            let strip = if t.at.y > top { ui.Rect.new(t.at.x, t.at.y - row, t.at.w, row) } else { ui.Rect.new(t.at.x, x.head.y, t.at.w, x.head.h) }
+            at(mut v, "name", k, strip) { mut v =>
+                let here = f.focus == .Some(t.pane.clone())
+                v.row("strip", ui.Box { w: .Fixed { pt: strip.w }, h: .Fixed { pt: strip.h }, gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("name", t.name, .Fill, .Hug, v.style(small(if here { f.look.text } else { f.look.quiet })))
+                    if here {
+                        if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
+                        v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }

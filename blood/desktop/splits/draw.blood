@@ -1,11 +1,11 @@
 namespace desk.splits
 
-/// Draws the strip above each frame and the lines between panes.
+/// Draws the messages above the frames and the lines between panes. The names there are `pane`'s.
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let _ = s
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
-        if x.notice.is_empty() && x.note.is_empty() { names(f, x, i, mut v) } else { at(mut v, "message", i, x.head) { mut v => message(f, x, mut v) } }
+        if !x.notice.is_empty() || !x.note.is_empty() { at(mut v, "message", i, x.head) { mut v => message(f, x, mut v) } }
         if x.tiles.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
     }
     for i in 0..f.dividers.len() {
@@ -21,29 +21,6 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
     let pad = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     v.col_at(name, i, ui.Box.fill().with_style(pad)) { mut v => body(mut v) }
-}
-
-/// The name of each pane that has the strip right above it. The one with the keyboard also says what its
-/// program does and what session it is in.
-fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
-    let top: f32 = 0.0
-    for k in 0..x.tiles.len() { if k == 0 || x.tiles[k].at.y < top { top = x.tiles[k].at.y } }
-    v.stack_at("names", i, ui.Box.fill()) { mut v =>
-        for k in 0..x.tiles.len() {
-            let t: view desk.base.Tile = x.tiles[k]
-            if t.at.y > top { continue }
-            at(mut v, "name", k, ui.Rect.new(t.at.x, x.head.y, t.at.w, x.head.h)) { mut v =>
-                let here = f.focus == .Some(t.pane.clone())
-                v.row("strip", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: x.head.h }, gap: 10.0, align: .Center }) { mut v =>
-                    v.text_box("name", t.name, .Fill, .Hug, v.style(small(if here { f.look.text } else { f.look.quiet })))
-                    if here {
-                        if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
-                        v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
@@ -76,7 +53,7 @@ fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     let ink = f.look.line
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, (d.at.h / 2.0).floor(), d.at.w, 1.0) }
+        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.on_drag { e =>
