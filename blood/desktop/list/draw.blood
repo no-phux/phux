@@ -23,30 +23,12 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-/// What this area has open over the window: the rename field, on the list.
+/// Naming is `rename-pane`, drawn on the row. This area opens nothing of its own.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    let _ = f
     let _ = o
-    let wide = if f.list is .Some(r) { r.w } else { 280.0 }
-    let left = if f.list is .Some(r) { r.x } else { 8.0 }
-    let top = if f.list is .Some(r) { r.y + 40.0 } else { 40.0 }
-    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
-            v.text("title", "Rename", v.style(ink(f, f.look.text)))
-            let shown = if editing(s).is_empty() { "Type a name" } else { editing(s) }
-            let field = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 6.0), border_w: 1.0, border: .Some(f.look.accent), ..ink(f, if editing(s).is_empty() { f.look.quiet } else { f.look.text }) })
-            v.text("field", shown, field)
-            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
-            v.text("how", "Return keeps it. Escape leaves it.", v.style(quiet(f, f.look.quiet)))
-        }
-    }
-    v.on_input { move e => match e.kind {
-        .Key { key: .Enter, .. } => .Send(.Keep),
-        .Key { key: .Backspace, .. } => .Send(.Typed { text: drop_last(editing(s)) }),
-        .Text { text } => .Send(.Typed { text: "${editing(s)}${text}" }),
-        _ => .Pass,
-    } }
+    let _ = v
 }
 
 fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -71,12 +53,12 @@ fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v
 }
 
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let style = v.style(row_style(f, r.here, r.depth))
+    let style = v.style(row_style(f, r.here, r.depth, r.dim))
     v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        let color = if r.here { f.look.text } else { f.look.quiet }
+        let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
         v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
         if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
@@ -94,11 +76,12 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
-fn row_style(f: desk.base.Facts, here: bool, depth: u64) -> ui.Style {
+fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
         radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text),
+        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if dim { f.look.quiet } else { f.look.text }),
+        opacity: if dim { 0.45 } else { 1.0 },
     }
 }
 
@@ -108,13 +91,4 @@ fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
 fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
     if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
-}
-
-fn drop_last(text: str) -> str {
-    let n = text.len()
-    if n == 0 { return "" }
-    let i = n
-    while i > 0 && (text.byte(i - 1) & 0xc0) == 0x80 { i -= 1 }
-    if i > 0 { i -= 1 }
-    text[..i].clone()
 }
