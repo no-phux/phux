@@ -35,7 +35,9 @@ pub fn main() -> u8 needs { Io } {
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
         let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
-        if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) } else if !a.restore(kept) { a.open_window("", .Last) }
+        if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
+        else if desk.settings.wants_home(config_text()) { a.open_window("", .Create { name: "shell" }) }
+        else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
         let looked: u64 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
@@ -85,7 +87,7 @@ pub fn main() -> u8 needs { Io } {
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
-                    match script.next(seen, now) {
+                    match script.next(seen, now, grid(a, win)) {
                         .Later { ns } => { wake = .Some(ns) },
                         .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
                         .Over => {
@@ -132,9 +134,24 @@ fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> 
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
+/// The same file phux reads. A missing file is not an error.
+fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
+    std.sys.Fs.read_text("${base}/phux/config.toml") ?? ""
+}
+
 /// Writes to a file, or to standard output for `-`.
 fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
     if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
+}
+
+/// The rows and columns of the pane with the keyboard.
+fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
+    let i = a.windows.find_index({ w => w.id == win })?
+    let t = a.windows[i].facts.tile(a.windows[i].facts.focus.clone()?)?
+    if t.cols == 0 || t.rows == 0 { return .None }
+    .Some(desk.drive.Grid { x: t.at.x, y: t.at.y, cell_w: t.at.w / t.cols.to_f32(), cell_h: t.at.h / t.rows.to_f32() })
 }
 
 /// One step of a script.
@@ -151,7 +168,7 @@ fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.E
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
         .Tree { path } => put(path, r.access_text(win)),
         .Screen { path } => put(path, a.screens()),
-        .Press { .. } | .Wait { .. } | .Sleep { .. } => {},
+        .Press { .. } | .Cells { .. } | .Wait { .. } | .Sleep { .. } => {},
     }
 }
 

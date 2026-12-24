@@ -76,6 +76,7 @@ A script has one step a line. `#` starts a comment.
 | `type TEXT`, `key CHORD...` | `key ctrl-shift-d enter` |
 | `click X Y`, `right`, `middle` | Or a name instead of a place: `click New Pane`. |
 | `move X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y DY` | In points. |
+| `click cell ROW COLUMN` | Any place `X Y` in these steps may be a place in the pane that has the keyboard, counted from 1: `drag cell 3 5 cell 4 10`. Fonts differ, so use this inside a pane. |
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
 | `size W H` | |
@@ -83,7 +84,7 @@ A script has one step a line. `#` starts a comment.
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
 | `sleep MS` | Only when there is nothing to wait for. |
-| `shot FILE` | A picture. Look at it. |
+| `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |
 | `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |
 
 It exits with 1 when a wait fails, and prints what was there. Nothing is copied to the clipboard or opened under a
