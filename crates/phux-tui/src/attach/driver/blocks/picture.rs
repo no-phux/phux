@@ -6,7 +6,7 @@ use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::Screen;
 use libghostty_vt::terminal::ScrollViewport;
 
-use phux_protocol::v2::terminal::{USUAL_HISTORY, leaves_out};
+use phux_protocol::v2::terminal::USUAL_HISTORY;
 
 use super::says::Copied;
 use crate::attach::outcome::AttachError;
@@ -24,7 +24,7 @@ pub(super) struct Picture {
     pub(super) terminal: Terminal<'static>,
     /// Tells it from the one before, for the renderer.
     pub(super) number: u128,
-    /// It came without some older lines, as far as can be told.
+    /// There are older lines than it came with, or it can't be told.
     pub(super) leaves_out: bool,
     /// It came with more lines than one that nobody asked for.
     pub(super) is_deep: bool,
@@ -78,7 +78,7 @@ impl Picture {
     pub(super) fn complete(&mut self) {
         let history = self.lines().saturating_sub(self.extent.1.into());
         // What is behind a program's own screen can't be counted.
-        self.leaves_out = self.is_other_screen() || leaves_out(history);
+        self.leaves_out |= self.is_other_screen();
         self.is_deep = history > USUAL_HISTORY.into();
         self.copied.listen(&mut self.terminal);
     }
