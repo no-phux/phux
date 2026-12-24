@@ -21,6 +21,7 @@ mod draw;
 mod face;
 mod keys;
 mod look;
+mod next;
 mod note;
 mod open;
 mod pane;

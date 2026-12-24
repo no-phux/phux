@@ -115,6 +115,9 @@ fn what_is_typed_for_a_session_that_ended_runs_nowhere() {
     desk.types(b"echo wrong\r");
     desk.shows("Can't go there");
     runs_only_this(&mut desk, "echo $((4+1))work", "5work");
+    // It would have been seen.
+    desk.runs("echo wrong", "wrong");
+    assert!(desk.was_written("wrong"));
     desk.detaches();
 }
 

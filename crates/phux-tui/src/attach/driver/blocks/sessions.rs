@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::time::Duration;
 
-use phux_client::attach::input::StdinParser;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::rename::check_session_name;
 use phux_client_core::blocks::{OpenTab, Own, Request, Tiles};
@@ -24,6 +23,7 @@ use super::acts::Go;
 use super::away::TRY;
 use super::change::{About, plain};
 use super::face::{Face, Fault};
+use super::next::Typing;
 use super::pane::MOST_WAITING;
 use super::{Left, join, shell};
 use crate::attach::input_dispatch::pickers::{needs_you, new_session_item};
@@ -171,9 +171,10 @@ impl Face {
         }
         let request = match to {
             Go::Last => {
-                match self.sessions.last {
-                    Some(last) => self.come(last)?,
-                    None => self.stay("There is no session before this one.".to_owned()),
+                if let Some(last) = self.sessions.last {
+                    self.come(last)?;
+                } else {
+                    self.stay("There is no session before this one.".to_owned());
                 }
                 return Ok(());
             }
@@ -247,13 +248,11 @@ impl Face {
         if self.sessions.take(done.request_id).is_none() {
             return Ok(());
         }
-        match done.applied.session {
-            Some(made) => self.come(SessionKey::from_bytes(*made.as_bytes())),
-            None => {
-                self.stay("The server does not say which session it made.".to_owned());
-                Ok(())
-            }
+        if let Some(made) = done.applied.session {
+            return self.come(SessionKey::from_bytes(*made.as_bytes()));
         }
+        self.stay("The server does not say which session it made.".to_owned());
+        Ok(())
     }
 
     /// The one on screen first, then those that wait for a person.
@@ -337,21 +336,23 @@ impl Face {
     pub(super) async fn leave_out(
         &mut self,
         input: &mut TtyInput,
-        parser: &mut StdinParser,
+        typing: &mut Typing,
     ) -> Result<Option<Left>, Fault> {
-        let mut some = [0; 8192];
-        while let Ok(read) = timeout(QUIET, input.read(&mut some)).await {
+        typing.escape = None;
+        while let Ok(read) = timeout(QUIET, input.read(&mut typing.bytes)).await {
             let read = read?;
             if read == 0 {
                 return Ok(Some(Left::Told));
             }
-            let left = self.typed(parser.feed(&some[..read])).await?;
-            crate::attach::cursor_shape::hear_cursor_shape(parser);
+            let left = self
+                .typed(typing.parser.feed(&typing.bytes[..read]))
+                .await?;
+            crate::attach::cursor_shape::hear_cursor_shape(&mut typing.parser);
             if left.is_some() {
                 return Ok(left);
             }
         }
-        let left = self.typed(parser.flush()).await?;
+        let left = self.typed(typing.parser.flush()).await?;
         if let Some(lost) = self.sessions.lost.take() {
             let typed = if lost.dropped {
                 " What was typed for it is left out."
