@@ -311,8 +311,23 @@ pub enum Action {
     NextSplitTab,
     PreviousSplitTab,
     RenamePane { name: str },
-    /// Puts `pane` to the right of `beside`, or below it, in whatever tab that is.
-    MovePane { pane: PaneId, beside: PaneId, dir: SplitDir = .Horizontal },
+    /// Puts `pane` on that side of `beside`, in whatever tab that is.
+    MovePane { pane: PaneId, beside: PaneId, side: Direction = .Right },
+    /// Gives a pane a tab of its own, right after the one it was in.
+    PaneToTab { pane: PaneId },
+    /// The same for one that no tab shows.
+    ShowPane { pane: PaneId },
+    /// Gives `pane` to another session of this server, whose own connection takes it with `TakePane`.
+    SendPane { pane: PaneId, session: str },
+    TakePane { pane: PaneId, beside: Option<PaneId>, side: Direction },
+    /// Gives every pane of the tab in view the same room.
+    EvenOut,
+    /// The layout as it was, if it has the same panes still.
+    PutBack { doc: Doc, pane: PaneId },
+    /// Closes panes at once. With `undo` the server keeps them for a while, for `Reopen`.
+    ClosePanes { panes: Vec<PaneId>, undo: bool },
+    Reopen { panes: Vec<PaneId> },
+    NamePane { pane: PaneId, name: str },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.

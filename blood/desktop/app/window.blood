@@ -74,8 +74,9 @@ fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
     v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
-        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
+        // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
         if f.list is .Some(at) {
             v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
         }

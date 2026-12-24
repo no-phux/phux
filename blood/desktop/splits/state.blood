@@ -35,3 +35,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+
+/// A pane is dragged by its header.
+pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {}
