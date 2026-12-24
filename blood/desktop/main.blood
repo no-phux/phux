@@ -58,9 +58,20 @@ pub fn main() -> u8 needs { Io } {
                     let _ = r.with_window(win) { mut w => got = measure(mut w, size, scale) }
                     a.panes.measure(got, size)
                 }
+                for to in std.mem.take(mut edge.pasting) {
+                    let text = ui.engine.host_clipboard_read(r.window_handle(win))
+                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+                }
                 if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
-            for e in waits { a.hear(e); changed = true }
+            if std.mem.take(mut a.opened) is .Some(win) {
+                let _ = r.send(mut a, win, .Focus { win }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+            }
+            for e in waits {
+                let .Heard { to, .. } = e else { continue }
+                let _ = r.send(mut a, to.win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+                changed = true
+            }
             if a.tick() { changed = true }
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
@@ -70,7 +81,7 @@ pub fn main() -> u8 needs { Io } {
             if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
             if changed { r.invalidate_all() }
             let wake = edge.wake(now)
-            if !a.effects.is_empty() { wake = .Some(now) }
+            if !a.effects.is_empty() || a.opened is .Some(_) { wake = .Some(now) }
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"

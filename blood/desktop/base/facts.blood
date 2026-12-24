@@ -72,6 +72,10 @@ pub struct Tile {
     pub arrows: bool = false,
     /// Rows that came below while the person looks further up.
     pub below: u64 = 0,
+    /// It takes a paste as a whole, and runs none of it by itself.
+    pub whole: bool = false,
+    /// The folder it is in.
+    pub cwd: str = "",
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }
