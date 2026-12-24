@@ -80,6 +80,7 @@ pub struct NewBlock {
     /// of JSON written again: the order of its members is up to the build,
     /// and a retry with another digest is another request. The options travel beside the command, so
     /// receipts never hold secrets and core never has to redact them.
+    #[serde(with = "crate::block::digest")]
     pub options_digest: [u8; 32],
     /// What happens to the record when its run ends.
     pub on_end: OnEnd,

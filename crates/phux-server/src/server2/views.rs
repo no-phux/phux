@@ -176,6 +176,7 @@ impl Server {
             after: cut.after,
             size: cut.size.map(same::size),
             format: view.format.as_str().into(),
+            leaves_out: cut.leaves_out.then_some(true),
         });
         let body = Bytes::clone(&cut.body);
         for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {

@@ -147,6 +147,10 @@ pub struct Cut {
     pub size: Option<Size>,
     /// Every chunk up to this number is in it.
     pub after: u64,
+    /// It leaves out older output that the creator still has, and that a
+    /// viewer may ask for in the terms of the format.
+    #[serde(default)]
+    pub leaves_out: bool,
     /// The picture.
     #[serde(default)]
     pub body: Body,

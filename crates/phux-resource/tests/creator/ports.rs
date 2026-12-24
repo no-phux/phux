@@ -125,6 +125,7 @@ fn a_stream_counts_every_chunk_once_and_goes_on_after_an_upgrade() {
             format: "a/1".parse().unwrap(),
             size: None,
             after: screen.seq(),
+            leaves_out: false,
             body: Body::default(),
         },
     );

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::v2::terminal::{HISTORY_STEP, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::AgentEvent;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
@@ -27,6 +27,10 @@ use super::start::cells;
 use super::typing;
 use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
 use crate::server2::before;
+
+/// A picture has a multiple of this many lines of history, so that few are
+/// tried until one fits.
+const HISTORY_STEP: u32 = 1000;
 
 /// Most lines of history in any picture.
 const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
@@ -186,6 +190,7 @@ async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut>
             cell: None,
         }),
         after,
+        leaves_out: drawn.leaves_out,
         body: body.into(),
     })
 }

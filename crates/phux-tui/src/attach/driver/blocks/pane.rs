@@ -183,7 +183,8 @@ impl Pane {
         let size = cut.size.as_ref().unwrap_or(&self.size);
         let whole = |n: u32| u16::try_from(n).unwrap_or(u16::MAX).max(1);
         let cell = size.cell.unwrap_or(HOST_CELL_PX_FALLBACK);
-        let picture = Picture::new((whole(size.width), whole(size.height)), cell, number)?;
+        let mut picture = Picture::new((whole(size.width), whole(size.height)), cell, number)?;
+        picture.leaves_out = cut.leaves_out == Some(true);
         self.coming = Some(picture);
         Ok(())
     }

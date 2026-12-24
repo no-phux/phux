@@ -85,6 +85,8 @@ pub struct NewBlock {
     pub name: Option<String>,
     /// SHA-256 of the options. The options travel beside the command, so
     /// receipts never hold secrets and core never has to redact them.
+    #[serde(with = "super::digest")]
+    #[schemars(with = "String", extend("pattern" = "^[a-z2-7]{52}$"))]
     pub options_digest: [u8; 32],
     /// What happens to the record when its run ends.
     pub on_end: OnEnd,
@@ -350,6 +352,8 @@ pub enum Op {
         /// The revision the caller saw.
         expected: Revision,
         /// SHA-256 of new options; absent keeps the stored ones.
+        #[serde(default, with = "super::digest")]
+        #[schemars(with = "Option<String>", extend("pattern" = "^[a-z2-7]{52}$"))]
         options_digest: Option<[u8; 32]>,
     },
     /// Undo an earlier request that only organized things, exactly: a tab

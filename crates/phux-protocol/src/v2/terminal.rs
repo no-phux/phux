@@ -33,23 +33,35 @@ pub const EVENT: &str = "terminal.event/1";
 /// What [`older_bytes`] starts with.
 const OLDER: u8 = 1;
 
-/// A picture that leaves older lines out has a multiple of this many lines
-/// above the screen, so that who draws it can tell: [`leaves_out`]. It is no
-/// number that a person would choose for how much is kept.
-pub const HISTORY_STEP: u32 = 1021;
-
 /// The most lines above the screen in a picture that nobody asked more of.
-pub const USUAL_HISTORY: u32 = 5 * HISTORY_STEP;
+pub const USUAL_HISTORY: u32 = 5_000;
 
-/// Whether there are older lines than the so many in a new picture.
-#[must_use]
-pub const fn leaves_out(lines: u64) -> bool {
-    lines > 0 && lines.is_multiple_of(HISTORY_STEP as u64)
-}
-
-/// An event as [`EVENT`] has it. The body is the 1.x input event: its tag
-/// byte, then the event, with no length before it. A body of another kind
-/// would be `terminal.event/2`.
+/// An event as [`EVENT`] has it. The body is the 1.x input event, with no
+/// length before it. A body of another kind would be `terminal.event/2`.
+///
+/// It starts with one byte that says what it is, and all numbers are big
+/// endian:
+///
+/// - 0, a key: `u32` action ([`KeyAction`]), `u32` key ([`PhysicalKey`]),
+///   `u16` modifiers ([`ModSet`]), `u16` those that its text used up, one byte
+///   whether it composes, its text, then the character it has without shift.
+///   Both of the last are one byte, 0 when there is none, and after a 1 the
+///   text as `u32` length and UTF-8, or the character as `u32`.
+/// - 1, the pointer: `u32` action ([`MouseAction`]), `u32` button
+///   ([`MouseButton`]), `u16` modifiers, then `x` and `y` as `f64`, in pixels
+///   from the corner of the screen.
+/// - 2, focus: one byte, 0 when it came and 1 when it left.
+/// - 3, a paste: one byte, 0 when the client vouches for it and 1 when not,
+///   then `u32` length and the bytes.
+///
+/// `docs/spec/wire-schema-2.json` has this too, with the number of every key,
+/// and `frames.txt` beside the tests of `phux-wire-fixtures` has one of each.
+///
+/// [`KeyAction`]: crate::input::key::KeyAction
+/// [`PhysicalKey`]: crate::input::key::PhysicalKey
+/// [`ModSet`]: crate::input::key::ModSet
+/// [`MouseAction`]: crate::input::mouse::MouseAction
+/// [`MouseButton`]: crate::input::mouse::MouseButton
 #[must_use]
 pub fn event_bytes(event: &InputEvent) -> Bytes {
     let mut out = BytesMut::new();
@@ -96,10 +108,7 @@ pub const fn act_of(event: &InputEvent) -> Act {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        HISTORY_STEP, USUAL_HISTORY, act_of, event_bytes, leaves_out, older_bytes, read_event,
-        read_older,
-    };
+    use super::{act_of, event_bytes, older_bytes, read_event, read_older};
     use crate::input::InputEvent;
     use crate::input::focus::FocusEvent;
     use crate::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -168,17 +177,6 @@ mod tests {
         assert_eq!(read_event(&bytes), None);
         assert_eq!(read_event(&[]), None);
         assert_eq!(read_event(&[200]), None);
-    }
-
-    #[test]
-    fn a_picture_that_was_cut_short_says_so_by_its_length() {
-        for cut_short in [HISTORY_STEP, USUAL_HISTORY, 128 * HISTORY_STEP] {
-            assert!(leaves_out(cut_short.into()), "{cut_short}");
-        }
-        // All there is, or as many as a person would have kept.
-        for full in [0, 1, 24, 1000, 5000, 10_000, 50_000, 65_536, 100_000] {
-            assert!(!leaves_out(full), "{full}");
-        }
     }
 
     #[test]

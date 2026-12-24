@@ -212,6 +212,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                 rows: rows_n,
                 bytes: Vec::new(),
                 scrollback: Vec::new(),
+                leaves_out: false,
             };
         }
         let changed_row_count = reference.changed_scratch.len();
@@ -239,6 +240,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             rows: rows_n,
             bytes: out,
             scrollback: Vec::new(),
+            leaves_out: false,
         }
     }
 

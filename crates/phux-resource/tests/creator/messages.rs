@@ -210,7 +210,7 @@ fn about_itself() -> Vec<Value> {
         typed(
             "block_cut",
             &json!({"request": 1, "answer": {"ok": {
-                "format": "a/1", "size": null, "after": 4, "body": "aGk=",
+                "format": "a/1", "size": null, "after": 4, "leaves_out": true, "body": "aGk=",
             }}}),
         ),
         typed(
@@ -242,7 +242,7 @@ fn reports() -> Vec<Value> {
         about("block_status", &status),
         output(json!({"chunk": {"seq": 1, "body": "aGk="}})),
         output(json!({"cut": {"why": "resized", "cut": {
-            "format": "a/1", "after": 1, "body": "aGk=",
+            "format": "a/1", "after": 1, "leaves_out": false, "body": "aGk=",
             "size": {"width": 1, "height": 1, "unit": "cells", "cell": null},
         }}})),
         output(json!({"record": {
