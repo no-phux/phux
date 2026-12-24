@@ -62,6 +62,6 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Nothing => "",
         .Pane => if f.focus is .Some(_) { "" } else { "no pane has the focus" },
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
-        .Selection => if f.selected { "" } else { "nothing is selected" },
+        .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },
     }
 }

@@ -20,8 +20,8 @@ pub struct Facts {
     pub at: u64 = 0,
     /// The pane that has the keyboard when nothing is open over it.
     pub focus: Option<PaneRef> = .None,
-    /// Something is selected in it.
-    pub selected: bool = false,
+    /// The pane in view that has text selected.
+    pub selection: Option<PaneRef> = .None,
     /// It has the window to itself, and others are out of sight.
     pub filled: bool = false,
     pub computers: Vec<Computer> = [],
@@ -66,6 +66,12 @@ pub struct Tile {
     pub state: str = "",
     /// The program wants the mouse for itself.
     pub mouse: bool = false,
+    /// Also where it moves with no button down.
+    pub moves: bool = false,
+    /// It fills the screen, and reads the wheel as arrow keys.
+    pub arrows: bool = false,
+    /// Rows that came below while the person looks further up.
+    pub below: u64 = 0,
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }

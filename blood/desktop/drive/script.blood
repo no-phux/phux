@@ -20,6 +20,9 @@ pub enum Step {
     Screen { path: str },
 }
 
+/// Held down during the step after it, as the system gives them.
+priv const HELD: [(str, u32); 3] = [("shift", 2), ("alt", 4), ("ctrl", 8)]
+
 priv const BUTTONS: [(str, u32); 3] = [("left", 0), ("right", 1), ("middle", 2)]
 
 /// Reads a whole script. Says which line it could not read.
@@ -61,9 +64,15 @@ fn read_line(line: str, mac: bool) -> Vec<Step> {
         return [pointer(ui.engine.EV_MOVE, 0, n[0], n[1]), .Post { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: n[2] * 16 }]
     }
     if verb == "drag" && n.len() == 4 { return dragged(n) }
+    // The same with the button still down, until `drop`.
+    if verb == "hold" && n.len() == 4 { let s = dragged(n); let _ = try s.pop(); return s }
+    if verb == "drop" && n.len() == 2 { return [pointer(ui.engine.EV_UP, 0, n[0], n[1])] }
+    for h in HELD { if verb == h.0 { return [held(s, h.1) for s in read_line(rest, mac)] } }
     for b in BUTTONS { if (verb == "click" && b.0 == "left") || verb == b.0 { return click(rest, n, b.1) } }
     []
 }
+
+fn held(s: Step, bits: u32) -> Step { if s is .Post { kind, mods, a, b } { .Post { kind, mods: mods | bits, a, b } } else { s.clone() } }
 
 /// The whole numbers in `text`, or none when there is anything else in it.
 fn numbers(text: str) -> Vec<i32> {

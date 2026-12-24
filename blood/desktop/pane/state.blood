@@ -2,14 +2,21 @@
 namespace desk.pane
 
 pub struct State {
-    /// The pane a button went down in, and whether its program has the mouse until it comes up.
-    held: Option<(desk.base.PaneRef, bool)> = .None,
+    /// A button that went down in a pane.
+    held: Option<Held> = .None,
     /// Less than a row of the wheel, kept for the next turn of it.
     wheel: f32 = 0.0,
+    /// The cell where a program last saw the pointer.
+    told: Option<(desk.base.PaneRef, u64, u64)> = .None,
 }
+
+/// `theirs`: the program of the pane has the mouse until the button comes up.
+struct Held { pane: desk.base.PaneRef, button: u32, theirs: bool }
 
 pub enum Msg {
     Key { on: desk.base.PaneRef, key: bphux.state.Key },
+    /// To the newest line.
+    Bottom { on: desk.base.PaneRef },
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
     Rename { on: desk.base.PaneRef },
@@ -17,28 +24,43 @@ pub enum Msg {
     Pull { on: desk.base.PaneRef, drag: ui.DragEvent },
 }
 
-/// Rows that one notch of a wheel scrolls, and the points in it.
-const NOTCH_ROWS: f32 = 3.0
-const NOTCH: f32 = 40.0
-
 pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
-        desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane, does: "scroll-page-up" },
-        desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane, does: "scroll-page-down" },
+        desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
+        desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
+        desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, needs: .Pane },
+        desk.base.Command { name: "next-prompt", title: "Next Prompt", group: .Pane, needs: .Pane },
     ]
 }
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    if act.name == "copy" && on is .Some(p) { out.asks.push(.Point { on: p.clone(), input: .Copy }) }
+    // What is selected may be in another pane than the one with the keyboard.
+    if act.name == "copy" { if f.selection is .Some(p) { touch(p, .Copy, mut out) }; return }
+    let .Some(p) = on else { return }
+    let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
+    match act.name {
+        "scroll-up" => scroll(p, page, mut out),
+        "scroll-down" => scroll(p, -page, mut out),
+        "previous-prompt" => touch(p, .JumpPrompt(-1), mut out),
+        "next-prompt" => touch(p, .JumpPrompt(1), mut out),
+        _ => {},
+    }
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
-        .Key { on, key } => out.input(on.line, .SendKey { key }),
+        .Key { on, key } => {
+            // Whoever types is done with what they selected.
+            if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
+            out.input(on.line, .SendKey { key })
+        },
+        .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),
         .Pull { on, drag } => {
             if drag.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }
@@ -46,79 +68,5 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Mouse { on, event } => if f.tile(on) is .Some(t) { mouse(mut s, f, t, event, mut out) },
-    }
-}
-
-fn menu(on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
-    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "menu", at: .Some((x, y)), on: .Some(on.clone()) } })
-}
-
-fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
-    match b {
-        .Left => (bphux.input.B_LEFT, .Left), .Right => (bphux.input.B_RIGHT, .Right), .Middle => (bphux.input.B_MIDDLE, .Middle),
-        // Eight and nine, as the server and xterm number them.
-        .Back => (8, .Extra(8)), .Forward => (9, .Extra(9)),
-    }
-}
-
-fn terminal_mods(m: ui.Mods, mac: bool) -> vt.KeyMods {
-    let bits = desk.base.mod_bits(m, mac)
-    vt.KeyMods { shift: m.shift, alt: m.opt, ctrl: bits & bphux.input.CTRL != 0, super_key: bits & bphux.input.SUPER != 0 }
-}
-
-/// The cell under a point of the pane, held inside it.
-fn cell_at(t: desk.base.Tile, x: f32, y: f32) -> (u64, u64) {
-    if t.cols == 0 || t.rows == 0 { return (0, 0) }
-    let col = std.num.max(x, 0.0) * t.cols.to_f32() / t.at.w
-    let row = std.num.max(y, 0.0) * t.rows.to_f32() / t.at.h
-    (std.num.min(col.to_u64(), t.cols - 1), std.num.min(row.to_u64(), t.rows - 1))
-}
-
-fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
-    let (col, row) = cell_at(t, e.x, e.y)
-    let mods = terminal_mods(e.mods, f.mac)
-    let bits = desk.base.mod_bits(e.mods, f.mac)
-    // With Shift the mouse is the person's own, whatever the program wants.
-    let theirs = t.mouse && !e.mods.shift
-    if s.held is .Some(h) { if h.0 == t.pane { theirs = h.1 } }
-    let send = bphux.state.Mouse { kind: .Move, mods: bits, col, row }
-    match e.kind {
-        .Down { button, clicks } => {
-            if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
-            s.held = .Some((t.pane.clone(), theirs))
-            let (b, vb) = button_of(button)
-            if theirs { out.input(t.pane.line, .SendMouse { pane: t.pane.pane.clone(), mouse: bphux.state.Mouse { kind: .Down, button: b, ..send } }); return }
-            if button is .Right { menu(t.pane, t.at.x + e.x, t.at.y + e.y, mut out); return }
-            let kind: ui.terminal.ClickKind = if clicks % 3 == 2 { .Double } else if clicks % 3 == 0 { .Triple } else { .Single }
-            out.asks.push(.Point { on: t.pane.clone(), input: .PointerDown { button: vb, col, row, x_pt: e.x, y_pt: e.y, clicks: kind, mods } })
-        },
-        .Up { button } => {
-            s.held = .None
-            let (b, vb) = button_of(button)
-            if theirs { out.input(t.pane.line, .SendMouse { pane: t.pane.pane.clone(), mouse: bphux.state.Mouse { kind: .Up, button: b, ..send } }); return }
-            out.asks.push(.Point { on: t.pane.clone(), input: .PointerUp { button: vb, col, row, x_pt: e.x, y_pt: e.y, mods } })
-        },
-        .Move => {
-            if theirs { out.input(t.pane.line, .SendMouse { pane: t.pane.pane.clone(), mouse: bphux.state.Mouse { button: if s.held is .Some(_) { bphux.input.B_LEFT } else { bphux.input.B_NONE }, ..send } }); return }
-            out.asks.push(.Point { on: t.pane.clone(), input: .PointerMove { col, row, x_pt: e.x, y_pt: e.y, mods } })
-        },
-        .Wheel { dy, .. } => {
-            s.wheel += dy * NOTCH_ROWS / NOTCH
-            let rows = s.wheel.to_i64()
-            s.wheel -= rows.to_f32()
-            wheel(t, rows, theirs, send, mut out)
-        },
-        .Cancel => { s.held = .None },
-        _ => {},
-    }
-}
-
-/// `rows` down, or up when negative.
-fn wheel(t: desk.base.Tile, rows: i64, theirs: bool, at: bphux.state.Mouse, mut out: desk.base.Out) {
-    if rows == 0 { return }
-    if !theirs { out.input(t.pane.line, .Scroll { pane: t.pane.pane.clone(), rows: -rows }); return }
-    let button = if rows < 0 { bphux.input.B_WHEEL_UP } else { bphux.input.B_WHEEL_DOWN }
-    for _ in 0..(if rows < 0 { -rows } else { rows }) {
-        out.input(t.pane.line, .SendMouse { pane: t.pane.pane.clone(), mouse: bphux.state.Mouse { kind: .Down, button, ..at } })
     }
 }

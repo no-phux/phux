@@ -43,6 +43,7 @@ pub fn main() -> u8 needs { Io } {
             // there is a window to show it in.
             let changed = false
             let now = std.sys.Clock.now()
+            a.now = now
             let waits: Vec<desk.app.Event> = []
             let front = shown(r, a)
             if front is .Some(win) {
@@ -59,6 +60,7 @@ pub fn main() -> u8 needs { Io } {
                 if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
             for e in waits { a.hear(e); changed = true }
+            if a.tick() { changed = true }
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
@@ -80,6 +82,7 @@ pub fn main() -> u8 needs { Io } {
                     }
                 } else { wake = .Some(now) }
             }
+            if a.panes.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) }
             for l in a.lines { if l.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) } }
             let host = r.now_ns()
             let more = r.next(mut a,
