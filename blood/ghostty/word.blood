@@ -3,13 +3,15 @@
 /// choose a type by target, so a wasm32 build replaces this file with `word.wasm32`.
 namespace gvt
 
+// The fields stay `pub`: an exported function traps on a null argument whose type has a `priv` one.
+
 /// `void *` and `const void *`.
 @repr(transparent) @derive(Copy)
-pub struct Any { priv n: u64 }
+pub struct Any { pub n: u64 }
 
 /// `size_t`.
 @repr(transparent) @derive(Copy)
-pub struct Word { priv n: u64 }
+pub struct Word { pub n: u64 }
 
 pub fn address(n: u64) -> Any { Any { n } }
 pub fn null() -> Any { address(0) }
