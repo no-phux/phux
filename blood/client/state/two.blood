@@ -97,6 +97,7 @@ fn Core.show_two(mut c: Core) {
     c.list_unseen()
     c.end_box()
     c.land_two()
+    c.choose_due()
 }
 
 fn Core.show_tabs(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
@@ -259,7 +260,9 @@ fn Core.focus_two(mut c: Core, id: PaneId) -> bool {
 }
 
 fn Core.select_two(mut c: Core, index: u64) {
-    if index >= c.client.tabs.len() || index == c.client.active { return }
+    if index >= c.client.tabs.len() { c.choose_later(index); return }
+    c.choose_no_more()
+    if index == c.client.active { return }
     let k = try { bphux.two.Key.of(c.client.tabs[index].id)? } catch { std.Malformed { .. } => { return } }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     if l.mirror.view is .Some(v) { let _ = l.own.show_tab(v, k) }

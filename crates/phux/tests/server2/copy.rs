@@ -82,3 +82,95 @@ fn a_selection_holds_while_older_lines_come() {
     desk.shows("Copied 12001 lines.");
     desk.detaches();
 }
+
+/// Wait for what a copy says only after an earlier one said the same.
+fn sets(desk: &Desk, text: &str) {
+    desk.until(text, |_| desk.was_written(&set(text)));
+}
+
+#[test]
+fn three_clicks_copy_a_line() {
+    let server = server();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    desk.runs("clear; echo one two; echo $((1+1))end", "2end");
+    for _ in 0..3 {
+        desk.types(b"\x1b[<0;6;2M\x1b[<0;6;2m");
+    }
+    sets(&desk, "b25lIHR3bw==");
+    desk.detaches();
+}
+
+#[test]
+fn alt_selects_a_block() {
+    let server = server();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    desk.runs("clear; printf 'abcd\\nefgh\\n'; echo $((1+1))end", "2end");
+    desk.types(b"\x1b[<8;2;2M\x1b[<40;3;3M\x1b[<8;3;3m");
+    copies(&desk, 2, "YmMKZmc=");
+    desk.detaches();
+}
+
+#[test]
+fn control_selects_over_a_program_that_uses_the_pointer() {
+    let server = server();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    let asks = "clear; echo one two; printf '\\033[?1000h\\033[?1006h'; echo $((1+1))end; cat";
+    desk.runs(asks, "2end");
+    // Without control it is the program's. Its terminal shows what it gets.
+    desk.types(b"\x1b[<0;5;2M\x1b[<0;5;2m");
+    desk.shows("[<0;5;1m");
+    desk.types(b"\x1b[<16;1;2M\x1b[<48;3;2M\x1b[<16;3;2m");
+    copies(&desk, 1, "b25l");
+    let screen = desk.screen().join("\n");
+    assert!(!screen.contains("[<16;"), "{screen}");
+    desk.types(b"\x03");
+    desk.detaches();
+}
+
+#[test]
+fn a_search_goes_from_hit_to_hit() {
+    let server = server();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    // The line that is typed has none of the words.
+    desk.runs("clear; printf 'o%s\\n' ne wt ne; echo $((1+1))end", "2end");
+    desk.types(b"\x01[?one\r");
+    desk.shows("?one 2/2");
+    desk.types(b"n");
+    desk.shows("?one 1/2");
+    desk.types(b"N");
+    desk.shows("?one 2/2");
+    desk.types(b"/none such\r");
+    desk.shows("/none such: no match");
+    desk.types(b"/owt\ry");
+    copies(&desk, 1, "b3d0");
+    desk.detaches();
+}
+
+/// The hit is in lines that are not here when the search begins.
+#[test]
+fn a_search_looks_in_older_lines() {
+    let server = server();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    desk.runs(
+        "clear; echo $((1+1))needle; seq 1 12000; echo $((40+2))end",
+        "42end",
+    );
+    desk.detaches();
+    drop(desk);
+
+    let mut desk = Desk::new(&server, "work");
+    desk.shows("42end");
+    desk.types(b"\x01[?2needle\r");
+    desk.shows("?2needle 1/1");
+    desk.until("the hit", |screen| {
+        screen.iter().any(|line| line.starts_with("2needle"))
+    });
+    desk.types(b"y");
+    copies(&desk, 1, "Mm5lZWRsZQ==");
+    desk.detaches();
+}

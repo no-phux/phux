@@ -468,7 +468,8 @@ impl Face {
             whole: self.whole,
             news: news.as_deref(),
             dialog: &self.dialog.overlays,
-            copies: self.copying.map(|copying| copying.block),
+            copies: self.copying.as_ref().map(|copying| copying.block),
+            looks: self.copying.as_ref().is_some_and(Copying::is_looking),
             theme: &self.person.theme,
         };
         frame.write(&mut out)?;
