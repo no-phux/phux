@@ -92,19 +92,31 @@ fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
 fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
     let out: Vec<desk.base.Waiting> = []
     for l in a.lines { for p in l.core.client.panes {
-        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q, p.asker_gone) }
+        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q, shell_back(p)) }
     } }
     for l in a.lines { for f in l.core.client.far_agents {
         if !f.asks { continue }
         let name = f.name.clone()
         let ask = bphux.state.Question { id: "", text: "" }
+        let gone = false
         if l.core.pane_elsewhere(f.pane) is .Some(p) {
             name = bphux.screen.name_elsewhere(p, name)
             if p.ask is .Some(q) { ask = q.clone() }
+            gone = p.asker_gone
         }
-        add_waiting(mut out, l, f.session, f.pane, name, ask, false)
+        add_waiting(mut out, l, f.session, f.pane, name, ask, gone)
     } }
     out
+}
+
+/// The asker has gone: the occupant record says so, or the cursor sits on a shell prompt.
+/// Dash is in line mode at its prompt, so the record alone would still type the answer.
+fn shell_back(p: view bphux.state.Pane) -> bool {
+    if p.asker_gone { return true }
+    let name = p.foreground
+    if !name.is_empty() && name != "sh" && name != "bash" && name != "zsh" && name != "fish" && name != "dash" { return false }
+    let row = p.replica.screen.cursor().row
+    desk.base.at_prompt(p.replica.screen.row_text(row))
 }
 
 /// Two connections to one computer tell of the same pane. The one that knows the question is kept.
