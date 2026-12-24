@@ -1,0 +1,64 @@
+namespace bphux.state
+
+fn here_and_there() -> (Core, Vec<SessionRecord>) {
+    let c = a_core()
+    c.session = id16(200)
+    c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
+    c.keys = [(1, id16(200)), (2, id16(201))]
+    c.members.push(Member { session: id16(201), name: "build", ..member(8) })
+    c.members.push(Member { session: id16(201), ..member(9) })
+    (c, [SessionRecord { key: id16(200), name: "here", live: .Some(1), layout: id16(210) }, SessionRecord { key: id16(201), name: "there", live: .Some(2), layout: id16(211) }])
+}
+
+fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
+
+fn their_layout() -> Layout {
+    Layout { key: id16(211), revision: 1, doc: Doc { groups: [DocGroup { id: id16(90), name: .Some("work"), root: .Split { dir: .Vertical, ratio: 0.5, first: one(8), second: one(9) } }] } }
+}
+
+test "nothing of other sessions is asked for by a client that does not list them" {
+    let (c, all) = here_and_there()
+    c.watch_peers()
+    c.out.clear()
+    let waits = c.waiting.len()
+    c.watch_elsewhere(all, id16(0))
+    assert c.out.len() == 0 && c.waiting.len() == waits && c.tabs_elsewhere(2).is_empty()
+}
+
+test "the tabs and panes of another session are known, and asked for once" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    assert c.waiting.count({ w => w.why is .LayoutElsewhere { .. } }) == 1
+    c.layout_elsewhere(2, their_layout())
+    let tabs = c.tabs_elsewhere(2)
+    assert tabs.len() == 1 && tabs[0].name == "work" && tabs[0].panes == [at(8), at(9)]
+    assert c.session_of(at(9)) == .Some("there")
+    c.titled_elsewhere(at(9), true, "/src/phux")
+    c.record(at(9), OCCUPANT_KEY, b"{\"foreground\":\"make\"}")
+    std.test.assert_eq("names", "${named(c, 8)}, ${named(c, 9)}", "build, make · phux")
+    c.out.clear()
+    c.watch_elsewhere(all, id16(0))
+    assert c.out.len() == 0
+    c.stale_elsewhere(id16(211))
+    c.watch_elsewhere(all, id16(0))
+    assert c.out.len() > 0 && c.tabs_elsewhere(2).len() == 1
+    c.members.truncate(5)
+    c.watch_elsewhere([], id16(0))
+    assert c.pane_elsewhere(at(9)) is .None && c.tabs_elsewhere(2).is_empty()
+}
+
+test "a question of another session is answered there, and only while it stands" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    c.asked_before(at(9), "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}")
+    assert c.client.waiting == [(at(9), "there")]
+    c.out.clear()
+    c.act(.Answer { pane: at(9), id: "older", text: .Some("no") })
+    assert c.out.len() == 0
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    assert c.out.len() > 0 && c.client.waiting.is_empty() && c.question_of(at(9)) is .None
+}

@@ -12,10 +12,18 @@ pub fn pane_name(p: bphux.state.Pane) -> str {
     if name.is_empty() { work_name(p, p.cwd) } else { name }
 }
 
+/// The same for a pane of a session that is not attached.
+pub fn name_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
+    let name = p.title.trim()
+    if name.is_empty() { work_of(p.program_title, if p.foreground.is_empty() { agent } else { p.foreground }, p.cwd) } else { name }
+}
+
 /// What the pane is doing: its program's own words, else what runs, in `cwd` when that is worth saying.
-fn work_name(p: bphux.state.Pane, cwd: str) -> str {
-    let title = p.program_title.trim()
-    let runs = program(p).trim()
+fn work_name(p: bphux.state.Pane, cwd: str) -> str { work_of(p.program_title, program(p), cwd) }
+
+fn work_of(said: str, ran: str, cwd: str) -> str {
+    let title = said.trim()
+    let runs = ran.trim()
     let task = task_of(title, runs, cwd)
     if !task.is_empty() { return task }
     let at = if cwd.trim().is_empty() { "" } else { folder(cwd.trim()) }
