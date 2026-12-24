@@ -26,6 +26,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | terminal's text | macOS screen readers: every row, the focus on the terminal, no groups without a name |
 | X11 input methods | The same two events through XIM, for the input method in `XMODIFIERS`; needs `libxcb-imdkit` |
 | terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
+| accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 are under the MIT license of `wayland-protocols`.
 
