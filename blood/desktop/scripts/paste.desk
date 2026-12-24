@@ -6,7 +6,7 @@ type clear; printf 'echo a$((1+1))\necho b$((1+1))\n'
 key enter
 gone clear
 wait echo b
-drag cell 1 1 cell 2 12
+drag cell 1 1 cell 2 20
 key ctrl-shift-c
 wait copied: echo a
 key ctrl-shift-v
