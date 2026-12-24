@@ -1,0 +1,82 @@
+/// Where the app meets the system. `App` says what it wants in `effects`, and this does it: connections,
+/// programs, files, the clipboard. Only here and in `main` is there a platform.
+namespace desk.edge
+
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
+
+/// A program that an area starts may run this long and say this much.
+priv const LIMIT_NS: u64 = 60000000000
+priv const MOST: u64 = 4194304
+
+pub linear struct Edge {
+    jobs: bphux.net.Jobs,
+    /// Who asked for each program that runs. Its place is the tag.
+    asked: Vec<desk.app.Asker>,
+    /// What is due, and when.
+    timers: Vec<(u64, desk.app.Asker)>,
+    /// The server of this computer.
+    socket: str,
+    /// Runs under a script: nothing is copied or opened, and it is said instead.
+    dry: bool,
+    /// For the clipboard, which only a window can write.
+    pub copied: Option<str>,
+    /// What a dry run would have done, for the script to look at.
+    said: str,
+}
+
+pub fn Edge.new(socket: str, dry: bool) -> Edge { Edge { jobs: bphux.net.Jobs.new(), asked: [], timers: [], socket: socket.clone(), dry, copied: .None, said: "" } }
+
+pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
+    let Edge { jobs, .. } = move e
+    jobs.close()
+}
+
+/// When a program that runs is looked at again.
+pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
+    let at = e.jobs.wake(now_ns)
+    for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
+    at
+}
+
+pub fn Edge.told(e: Edge) -> str { e.said.clone() }
+
+/// Does what the app asked for. What came of it is in the answer.
+pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io } {
+    let out: Vec<desk.app.Event> = []
+    for x in std.mem.take(mut a.effects) {
+        match x {
+            .Dial { n, computer, target } => a.lines.push(desk.line.Line.open(n, computer, e.socket, target.clone())),
+            .Copy { text } => if e.dry { e.said.push("copied: ${text}\n") } else { e.copied = .Some(text.clone()) },
+            .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
+            .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
+            .Load { to, path } => {
+                let text: Option<str> = try std.sys.Fs.read_text(path)
+                out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+            },
+            .Save { path, text } => save(path, text),
+            .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
+        }
+    }
+    for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
+    e.timers.retain { t => t.0 > now_ns }
+    for d in e.jobs.look(now_ns) {
+        let to = e.asked[d.tag].clone()
+        if e.dry && to.area.is_empty() { e.said.push(if d.status is .Some(n) { "ended ${n}: ${d.out}${d.err}\n" } else { "ended badly\n" }); continue }
+        out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
+    }
+    out
+}
+
+fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
+
+fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process } {
+    let task = bphux.net.Task { tag: e.asked.len(), argv: args.to_vec(), cwd: cwd.clone(), limit_ns: LIMIT_NS, errors: true, most: MOST }
+    if e.jobs.start(task, now_ns) { e.asked.push(to.clone()) }
+    else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
+}
+
+pub fn save(path: str, text: str) needs { std.sys.Fs } {
+    let cut = path.rfind("/") ?? 0
+    bphux.net.make_dirs(path[..cut])
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? {}
+}

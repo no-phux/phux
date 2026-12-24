@@ -14,29 +14,44 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub struct Facts {
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
+    /// The lines between panes, whatever is on each side.
+    pub dividers: Vec<Divider> = [],
+    /// The frame that has the keyboard, or had it last.
+    pub at: u64 = 0,
     /// The pane that has the keyboard when nothing is open over it.
     pub focus: Option<PaneRef> = .None,
     /// Something is selected in it.
     pub selected: bool = false,
+    /// It has the window to itself, and others are out of sight.
+    pub filled: bool = false,
     pub computers: Vec<Computer> = [],
+    /// The questions of every computer, the oldest first.
+    pub waiting: Vec<Waiting> = [],
+    /// Where the list is, when it is shown.
+    pub list: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
     pub over: Vec<Over> = [],
     pub commands: Vec<Command> = [],
     pub keys: Vec<(Chord, str)> = [],
-    pub look: Look = Look {},
+    pub look: Look,
     pub mac: bool = false,
     pub window: ui.WindowInfo = ui.WindowInfo {},
 }
 
-/// One tab of one session, with its splits. Places are points within the frame's panes.
+/// One tab of one session, with its splits. All places are points within the window.
 pub struct Frame {
     pub line: LineId,
     pub computer: str = "",
     pub session: str = "",
+    /// The strip above the panes, for the name and for messages.
+    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
+    /// Where the panes are.
+    pub body: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub tiles: Vec<Tile> = [],
-    pub dividers: Vec<Divider> = [],
-    /// What to say in place of panes, or over the last picture of them: no server, a line that broke.
+    /// What is wrong with the connection, or empty. It says so until it is no longer so.
     pub notice: str = "",
+    /// A message that stays until the person puts it away.
+    pub note: str = "",
 }
 
 pub struct Tile {
@@ -53,9 +68,20 @@ pub struct Tile {
     pub releases: bool = false,
 }
 
-/// The line between two sides of a split. `path` leads to it from the root, true for each second side.
+/// What a divider moves. A person sees no difference.
+@derive(Eq, Show)
+pub enum Edge {
+    /// The two sides of a split of the server's, which every client shows. `path` leads to it from the
+    /// root, true for each second side.
+    Split { line: LineId, path: Vec<bool> },
+    /// This frame and the next one of this window.
+    Frames { left: u64 },
+    /// The list and what is beside it.
+    List,
+}
+
 pub struct Divider {
-    pub path: Vec<bool>,
+    pub of: Edge,
     /// It stands upright, between left and right.
     pub upright: bool,
     pub at: ui.Rect,
@@ -67,21 +93,46 @@ pub struct Computer { pub name: str, pub up: bool, pub sessions: Vec<Session> = 
 
 pub struct Session {
     pub name: str,
-    /// The connection that shows it.
-    pub line: Option<LineId> = .None,
+    /// A connection to its computer: its own, or one that shows another session there.
+    pub line: LineId,
+    /// Empty while no connection is to this session.
     pub tabs: Vec<Tab> = [],
+    pub in_view: bool = false,
 }
 
-pub struct Tab { pub index: u64, pub name: str, pub here: bool = false, pub panes: Vec<PaneRow> = [] }
+pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub panes: Vec<PaneRow> = [] }
 
 pub struct PaneRow { pub pane: PaneRef, pub name: str, pub agent: str = "", pub state: str = "", pub asks: bool = false }
 
+/// A question that a program put to the person.
+pub struct Waiting {
+    pub place: Place,
+    pub computer: str,
+    pub name: str,
+    /// Empty when only its state says that it waits.
+    pub id: str = "",
+    pub text: str = "",
+    pub answers: Vec<str> = [],
+}
+
+/// Somewhere to go: a session of the computer that `line` is to, one of its tabs, or a pane.
+@derive(Eq, Show)
+pub struct Place { pub line: LineId, pub session: str = "", pub tab: Option<u64> = .None, pub pane: Option<bphux.state.PaneId> = .None }
+
+pub fn Place.of(pane: PaneRef) -> Place { Place { line: pane.line, pane: .Some(pane.pane.clone()) } }
+
 /// Something open over the window: its area, and what that area calls it. The state is the area's.
 @derive(Eq, Show)
-pub struct Over { pub area: str, pub what: str = "" }
+pub struct Over {
+    pub area: str,
+    pub what: str = "",
+    /// Where the pointer was, for a menu.
+    pub at: Option<(f32, f32)> = .None,
+    /// The pane it is about.
+    pub on: Option<PaneRef> = .None,
+}
 
-@derive(Copy)
-pub struct Look { pub dark: bool = true, pub size: f32 = 13.0 }
+pub fn Facts.new(look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
     let n: u64 = 0
@@ -91,7 +142,6 @@ pub fn Facts.panes_shown(f: Facts) -> u64 {
 
 pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     for i in 0..f.frames.len() {
-        if f.frames[i].line != pane.line { continue }
         for k in 0..f.frames[i].tiles.len() { if f.frames[i].tiles[k].pane == pane { return .Some(f.frames[i].tiles[k]) } }
     }
     .None
@@ -101,4 +151,40 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
 pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
     for k in f.keys { if k.0 == chord { return .Some(k.1.clone()) } }
     .None
+}
+
+/// How the first keys of a command are written, or empty.
+pub fn Facts.keys_of(f: Facts, name: str) -> str {
+    for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
+    ""
+}
+
+/// The pane in view that is next to `from` on that side: the nearest one, and of those the one most
+/// level with it. It does not matter whose split is between them.
+pub fn Facts.beside(f: Facts, from: PaneRef, to: bphux.state.Direction) -> Option<PaneRef> {
+    let a = f.tile(from)?.at
+    let best: Option<PaneRef> = .None
+    let least: f32 = 0.0
+    for x in f.frames { for t in x.tiles {
+        let b = t.at
+        // How far it is, and how far off to the side its middle is.
+        let (gap, overlap, off) = match to {
+            .Left => (a.x - (b.x + b.w), level(a.y, a.h, b.y, b.h), aside(a.y, a.h, b.y, b.h)),
+            .Right => (b.x - (a.x + a.w), level(a.y, a.h, b.y, b.h), aside(a.y, a.h, b.y, b.h)),
+            .Up => (a.y - (b.y + b.h), level(a.x, a.w, b.x, b.w), aside(a.x, a.w, b.x, b.w)),
+            .Down => (b.y - (a.y + a.h), level(a.x, a.w, b.x, b.w), aside(a.x, a.w, b.x, b.w)),
+        }
+        if gap < -1.0 || !overlap { continue }
+        let far = gap * 1000.0 + off
+        if best is .None || far < least { best = .Some(t.pane.clone()); least = far }
+    } }
+    best
+}
+
+fn level(a: f32, a_len: f32, b: f32, b_len: f32) -> bool { a < b + b_len && b < a + a_len }
+
+/// How far the start of `a` is outside `b`.
+fn aside(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
+    let _ = a_len
+    if a < b { b - a } else if a > b + b_len { a - b - b_len } else { 0.0 }
 }

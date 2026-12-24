@@ -1,19 +1,20 @@
 namespace desk.pane
 
-/// Draws one frame: its panes and the lines between them, each at its place.
-pub fn draw(f: desk.base.Facts, frame: desk.base.Frame, panes: Panes, mut v: ui.View<Msg>) {
-    for i in 0..frame.tiles.len() {
-        let t: view desk.base.Tile = frame.tiles[i]
-        at(mut v, "pane", i, t.at) { mut v => tile(f, t, panes, mut v) }
-    }
-    for i in 0..frame.dividers.len() {
-        let d: view desk.base.Divider = frame.dividers[i]
-        at(mut v, "divider", i, d.at) { mut v => divider(frame.line, d, mut v) }
-    }
-    if !frame.notice.is_empty() {
-        v.text("notice", frame.notice, v.style(ui.Style { pad: ui.Insets.all(8.0), bg: .Some(ui.Color.srgb(17, 19, 24, 1.0)), color: .Some(ui.Color.srgb(230, 200, 120, 1.0)) }))
+/// Draws the panes in view, each at its place.
+pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
+    let _ = s
+    for i in 0..f.frames.len() {
+        v.stack_at("frame", i, ui.Box.fill()) { mut v =>
+            for k in 0..f.frames[i].tiles.len() {
+                let t: view desk.base.Tile = f.frames[i].tiles[k]
+                at(mut v, "pane", k, t.at) { mut v => tile(f, t, panes, mut v) }
+            }
+        }
     }
 }
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
 
 /// A box at that place of a stack.
 fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
@@ -32,18 +33,6 @@ fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
         _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
     } }
-}
-
-fn divider(line: desk.base.LineId, d: desk.base.Divider, mut v: ui.View<Msg>) {
-    let ink = ui.Color.srgb(70, 74, 82, 1.0)
-    v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new(d.at.w / 2.0, 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.at.h / 2.0, d.at.w, 1.0) }
-        let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
-    }
-    v.on_drag { e =>
-        let across = if d.upright { (e.x - e.rect.x + d.at.x - d.area.x) / d.area.w } else { (e.y - e.rect.y + d.at.y - d.area.y) / d.area.h }
-        if e.kind is .Move { .Some(.Divide { line, path: d.path.clone(), ratio: across.to_f64() }) } else { .None }
-    }
 }
 
 /// What a key does while the panes have the keyboard. One that a command is bound to is left to it.

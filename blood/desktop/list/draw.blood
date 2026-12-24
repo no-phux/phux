@@ -1,0 +1,26 @@
+namespace desk.list
+
+pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let _ = s
+    let ground = v.style(ui.Style { pad: ui.Insets.all(6.0) })
+    v.scroll("rows", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, gap: 1.0, style: ground }) { mut v =>
+        let all = rows(f)
+        for i in 0..all.len() { row(f, all[i], i, mut v) }
+    }
+}
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
+
+fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+    let ink = if r.asks { f.look.warn } else if r.here { f.look.text } else { f.look.quiet }
+    let style = ui.Style {
+        pad: ui.Insets { left: 6.0 + 12.0 * r.depth.to_f32(), top: 4.0, right: 6.0, bottom: 4.0 }
+        radius: 4.0, color: .Some(ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+    }
+    v.row_at("row", i, ui.Box { h: .Hug }) { mut v =>
+        if r.to is .Some(to) {
+            v.button_box("go", r.text, .Fill, .Hug, v.style(ui.Style { bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), ..style }), .Go { to: to.clone(), beside: false })
+        } else { v.text_box("name", r.text, .Fill, .Hug, v.style(style)) }
+    }
+}

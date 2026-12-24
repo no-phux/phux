@@ -1,51 +1,124 @@
 /// Works out, once after every change, what the areas are told and what the servers are.
 namespace desk.app
 
-/// True when the window has to be drawn again though the person did nothing.
+/// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
-    let frames: Vec<desk.base.Frame> = []
+    a.windows.retain { w => !w.closed }
+    a.hide()
+    for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     let changed = false
-    let focus: Option<desk.base.PaneRef> = .None
-    for i in 0..a.shown.len() {
-        let n = a.lines.find_index({ l => l.id.n == a.shown[i] }) ?? { continue }
-        let frame = a.frame(n)
-        let has: Option<view bphux.state.PaneId> = if i == a.at { a.lines[n].core.client.focus() } else { .None }
-        if has is .Some(p) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p.to_owned() }) }
-        for t in frame.tiles {
-            let k = a.lines[n].core.client.panes.find_index({ p => p.id == t.pane.pane }) ?? { continue }
-            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], focus == .Some(t.pane.clone()) && a.facts.window.focused) { changed = true }
-        }
-        frames.push(move frame)
+    for w in 0..a.windows.len() {
+        a.arrive(w)
+        if a.arrange(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for f in frames { for t in f.tiles { kept.push(t.pane.clone()) } }
+    for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
     a.panes.all.retain { g => kept.any({ p => p == g.pane }) }
-    a.facts.selected = if focus is .Some(p) { a.panes.selected(p) } else { false }
-    a.facts.focus = move focus
-    a.facts.frames = move frames
+    let computers = a.computers()
+    let waiting = a.waiting()
+    for w in mut a.windows {
+        w.facts.look = a.look
+        w.facts.waiting = waiting.clone()
+        w.facts.computers = seen_from(computers, w.facts.frames)
+        w.facts.selected = if w.facts.focus is .Some(p) { a.panes.selected(p) } else { false }
+    }
+    changed
+}
+
+/// Marks what one window has in view.
+fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<desk.base.Computer> {
+    let out = computers.to_vec()
+    for c in mut out {
+        let name = c.name.clone()
+        for s in mut c.sessions {
+            let session = s.name.clone()
+            let here = frames.any({ f => f.computer == name && f.session == session })
+            s.in_view = here
+            for t in mut s.tabs { t.in_view = here && t.in_view }
+        }
+    }
+    out
+}
+
+/// A line that no window shows any more is told that nobody looks at it.
+fn App.hide(mut a: App) {
+    for n in 0..a.lines.len() {
+        if !a.used(a.lines[n].id.n) && a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
+    }
+}
+
+/// Puts connections in view that have something to show by now. Until then the last picture stays. A
+/// frame whose session has ended or became empty goes when there are others.
+fn App.arrive(mut a: App, w: u64) {
+    let i: u64 = 0
+    while i < a.windows[w].frames.len() {
+        if a.windows[w].frames[i].coming is .Some(next) {
+            let ready = if a.numbered(next) is .Some(n) { a.lines[n].core.placed || !a.lines[n].notice().is_empty() } else { false }
+            if ready { a.windows[w].frames[i] = Held { line: next, share: a.windows[w].frames[i].share } }
+        }
+        let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
+        if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i) } else { i += 1 }
+    }
+}
+
+/// Lays one window out. True when a pane has to be drawn again.
+fn App.arrange(mut a: App, w: u64) -> bool {
+    let at = a.windows[w].facts.at
+    let filled = a.windows[w].facts.filled
+    let shown: Vec<u64> = []
+    for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
+    let shares: Vec<f32> = []
+    for i in shown { shares.push(a.windows[w].frames[i].share) }
+    let list: Option<f32> = if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }
+    let p = plan(a.windows[w].facts.window, list, shares)
+    let frames: Vec<desk.base.Frame> = []
+    let dividers = p.dividers.clone()
+    let focus: Option<desk.base.PaneRef> = .None
+    let changed = false
+    for i in 0..shown.len() {
+        let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
+        let (head, body) = p.frames[i]
+        let frame = a.frame(n, head, body, a.windows[w].facts.window.scale, mut dividers)
+        let has: Option<view bphux.state.PaneId> = if shown[i] == at { a.lines[n].core.client.focus() } else { .None }
+        if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
+        for t in frame.tiles {
+            let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
+            let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
+            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed) { changed = true }
+        }
+        if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
+        frames.push(move frame)
+    }
+    if focus is .Some(f) { a.windows[w].visited(f) }
+    a.windows[w].facts.focus = move focus
+    a.windows[w].facts.frames = move frames
+    a.windows[w].facts.dividers = move dividers
+    a.windows[w].facts.list = p.list
     changed
 }
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-fn App.frame(mut a: App, n: u64) -> desk.base.Frame {
+fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.metrics
-    let r = room(a.facts.window)
     let id = a.lines[n].id
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), notice: a.lines[n].notice() }
-    if r.w < m.cell_w || r.h < m.cell_h { return out }
-    let cols = (r.w / m.cell_w).to_u64()
-    let rows = (r.h / m.cell_h).to_u64()
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), head, body, notice: a.lines[n].notice(), note: a.lines[n].note.clone() }
+    if body.w < m.cell_w || body.h < m.cell_h { return out }
+    a.lines[n].core.host_colors(a.panes.colors())
+    let cols = (body.w / m.cell_w).to_u64()
+    let rows = (body.h / m.cell_h).to_u64()
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
-    let scale = a.facts.window.scale
     a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))
     let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     a.lines[n].core.fit(spots)
+    // What is left of a cell goes to both sides, on whole pixels.
+    let x = body.x + ((body.w - cols.to_f32() * m.cell_w) / 2.0 * scale).floor() / scale
+    let y = body.y + ((body.h - rows.to_f32() * m.cell_h) / 2.0 * scale).floor() / scale
     for t in tiling.tiles {
-        let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m), cols: t.rect.w, rows: t.rect.h }
+        let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = bphux.screen.pane_name(p)
             tile.agent = p.agent.clone()
@@ -58,11 +131,75 @@ fn App.frame(mut a: App, n: u64) -> desk.base.Frame {
     for g in tiling.grabs {
         let len = g.to - g.from + 1
         let at = if g.upright { bphux.state.Rect { x: g.cross, y: g.from, w: 1, h: len } } else { bphux.state.Rect { x: g.from, y: g.cross, w: len, h: 1 } }
-        out.dividers.push(desk.base.Divider { path: g.path.clone(), upright: g.upright, at: points(at, m), area: points(g.area, m) })
+        dividers.push(desk.base.Divider { of: .Split { line: id, path: g.path.clone() }, upright: g.upright, at: points(at, m, x, y), area: points(g.area, m, x, y) })
     }
     out
 }
 
-fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics) -> ui.Rect {
-    ui.Rect.new(r.x.to_f32() * m.cell_w, r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
+fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics, x: f32, y: f32) -> ui.Rect {
+    ui.Rect.new(x + r.x.to_f32() * m.cell_w, y + r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
+}
+
+/// The computers that there are connections to, with their sessions. Tabs are known where a connection
+/// is to the session itself.
+fn App.computers(a: App) -> Vec<desk.base.Computer> {
+    let out: Vec<desk.base.Computer> = []
+    for l in a.lines {
+        let at = out.find_index({ c => c.name == l.computer }) ?? {
+            out.push(desk.base.Computer { name: l.computer.clone(), up: false })
+            out.len() - 1
+        }
+        if l.core.client.connection is .Attached { out[at].up = true }
+        for s in l.core.client.sessions {
+            if out[at].sessions.any({ x => x.name == s.name }) { continue }
+            out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id })
+        }
+    }
+    for l in a.lines {
+        let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
+        let s = out[c].sessions.find_index({ s => s.name == l.core.client.session.name }) ?? { continue }
+        if !out[c].sessions[s].tabs.is_empty() { continue }
+        out[c].sessions[s].line = l.id
+        out[c].sessions[s].tabs = tabs_of(l)
+    }
+    out
+}
+
+fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
+    let out: Vec<desk.base.Tab> = []
+    for i in 0..l.core.client.tabs.len() {
+        let t: view bphux.state.Tab = l.core.client.tabs[i]
+        let tab = desk.base.Tab { index: i, name: t.name.clone(), in_view: i == l.core.client.active }
+        for slot in t.root.slots() { for e in slot.entries {
+            let id = e.pane.clone()
+            let .Some(p) = l.core.client.pane(id) else { continue }
+            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_) })
+        } }
+        if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
+        out.push(move tab)
+    }
+    out
+}
+
+/// What asks for the person, on every computer.
+fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
+    let out: Vec<desk.base.Waiting> = []
+    for l in a.lines {
+        for p in l.core.client.panes {
+            let .Some(q) = p.ask else { continue }
+            let place = desk.base.Place { line: l.id, session: l.core.client.session.name.clone(), pane: .Some(p.id.clone()) }
+            add_waiting(mut out, desk.base.Waiting { place, computer: l.computer.clone(), name: bphux.screen.pane_name(p), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone() })
+        }
+    }
+    for l in a.lines { for f in l.core.client.far_agents {
+        if !f.asks { continue }
+        let place = desk.base.Place { line: l.id, session: f.session.clone(), pane: .Some(f.pane.clone()) }
+        add_waiting(mut out, desk.base.Waiting { place, computer: l.computer.clone(), name: f.name.clone() })
+    } }
+    out
+}
+
+/// Two connections to one computer tell of the same pane.
+fn add_waiting(mut out: Vec<desk.base.Waiting>, move one: desk.base.Waiting) {
+    if !out.any({ x => x.computer == one.computer && x.place.pane == one.place.pane }) { out.push(move one) }
 }
