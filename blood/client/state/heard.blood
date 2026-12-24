@@ -14,7 +14,7 @@ priv enum At { Text, Escape, Osc, OscEscape, Csi }
 /// Finds OSC 52 writes in a pane's output, however it is cut up.
 /// `block`: it asked for a block as its cursor, which is also what a terminal has unasked.
 /// `wants` is set by a program that asks to read the clipboard; `asked_ns` is when that was last heeded.
-pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [], wants: bool = false, pub block: bool = false, asked_ns: Option<u64> = .None }
+pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [], priv wants: bool = false, pub block: bool = false, priv asked_ns: Option<u64> = .None }
 
 /// The texts whose sequences end in `bytes`.
 pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {

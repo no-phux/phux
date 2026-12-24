@@ -6,13 +6,13 @@ priv const TALK_NS: u64 = 120000000000
 
 /// One dialogue: `number` is what `Core` calls it, `place` the directory that is its own.
 pub struct Dialogue {
-    number: u64,
-    tag: u64,
-    run: bphux.state.PluginRun,
-    talk: bphux.state.Talk,
-    place: str,
+    priv number: u64,
+    priv tag: u64,
+    priv run: bphux.state.PluginRun,
+    priv talk: bphux.state.Talk,
+    priv place: str,
     /// It said that it is done, and its input is closed.
-    closing: bool = false,
+    priv closing: bool = false,
 }
 
 pub fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {

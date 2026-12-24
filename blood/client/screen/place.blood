@@ -5,17 +5,17 @@ namespace bphux.screen
 /// One side of a placement. `at` counts cells from the pane's first one and can lie outside.
 @derive(Copy, Eq, Show)
 pub struct Side1 {
-    at: i64,
+    priv at: i64,
     /// What it covers: cells, and pixels of the terminal.
-    cells: u64,
-    pixels: u64,
+    priv cells: u64,
+    priv pixels: u64,
     /// The part of the picture shown.
-    from: u64,
-    len: u64,
+    priv from: u64,
+    priv len: u64,
     /// The cells the program asked for, 0 for none.
-    asked: u64,
+    priv asked: u64,
     /// Pixels between the cell's edge and the picture.
-    off: u64,
+    priv off: u64,
 }
 
 priv fn up(n: u64, by: u64) -> u64 { if by == 0 { 0 } else { (n + by - 1) / by } }

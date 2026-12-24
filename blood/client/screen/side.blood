@@ -26,23 +26,23 @@ priv enum SideRow {
 
 pub struct SideData {
     /// Those the filter lets through.
-    agents: Vec<Agent>,
-    scope: bphux.state.AgentScope = .All,
+    priv agents: Vec<Agent>,
+    priv scope: bphux.state.AgentScope = .All,
     /// The machine whose agents are listed, as `Client.agents_on` has it, and the linked ones that have any.
-    on: str = "",
-    hosts: Vec<str> = [],
+    priv on: str = "",
+    priv hosts: Vec<str> = [],
     /// How many of this session's agents wait and are done, listed or not.
-    waiting: u64 = 0,
-    done: u64 = 0,
+    priv waiting: u64 = 0,
+    priv done: u64 = 0,
     /// The sessions with an agent whose state is known.
-    staffed: Vec<u32> = [],
-    tabs: Vec<TabInfo>,
-    active_tab: u64,
+    priv staffed: Vec<u32> = [],
+    priv tabs: Vec<TabInfo>,
+    priv active_tab: u64,
     /// In the order they are listed, and what each stands under.
-    sessions: Vec<bphux.state.SessionRow>,
-    seats: Vec<Seat> = [],
-    sections: Vec<bphux.state.SideSection> = [],
-    current: u64,
+    priv sessions: Vec<bphux.state.SessionRow>,
+    priv seats: Vec<Seat> = [],
+    priv sections: Vec<bphux.state.SideSection> = [],
+    priv current: u64,
 }
 
 pub fn side_data(c: bphux.state.Client) -> SideData {

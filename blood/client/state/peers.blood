@@ -13,7 +13,7 @@ pub struct Peer {
     pub question: str = "",
     pub seen: bool = false,
     /// It asks something on a linked machine, which does not say what.
-    asks_there: bool = false,
+    priv asks_there: bool = false,
 }
 
 /// Follows the panes of other sessions that are new since the last look, and forgets those gone.

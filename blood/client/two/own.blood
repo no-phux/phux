@@ -22,26 +22,26 @@ pub struct Own {
     /// This client's number, whose popups are drawn here.
     pub us: Option<u64> = .None,
     /// The popup on top, when that is not the newest, and the one that had the keyboard last.
-    raised: Option<Key> = .None,
-    popup: Option<Key> = .None,
+    priv raised: Option<Key> = .None,
+    priv popup: Option<Key> = .None,
     /// Popups that are to end, by the request that said so.
-    shut: Vec<(u32, Key)> = [],
+    priv shut: Vec<(u32, Key)> = [],
     /// A block in no tab, shown by itself.
-    alone: Option<Key> = .None,
-    tab: Option<Key> = .None,
+    priv alone: Option<Key> = .None,
+    priv tab: Option<Key> = .None,
     /// Where that tab was in the order, for when it goes.
-    index: u64 = 0,
-    tabs: Vec<InTab> = [],
-    fronts: Vec<Front> = [],
-    guests: Vec<Guest> = [],
+    priv index: u64 = 0,
+    priv tabs: Vec<InTab> = [],
+    priv fronts: Vec<Front> = [],
+    priv guests: Vec<Guest> = [],
     /// Counts choices, to tell the later of two.
-    choices: u64 = 0,
+    priv choices: u64 = 0,
     /// Blocks that had the keyboard, the last one last, in any tab.
-    used: Vec<Key> = [],
+    priv used: Vec<Key> = [],
     /// Dividers that stand elsewhere than the layout says.
-    dividers: Vec<Moved> = [],
+    priv dividers: Vec<Moved> = [],
     /// Where the keyboard goes once that is here.
-    wish: Option<Wish> = .None,
+    priv wish: Option<Wish> = .None,
 }
 
 priv const MOST_USED: u64 = 256

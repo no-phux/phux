@@ -40,14 +40,14 @@ priv enum Unmet { Cancelled, Unsupported, Refused, Stale, UnknownDelivery }
 
 pub struct Talk {
     /// The capabilities the manifest names and this client has.
-    can: Vec<str> = [],
-    partial: Vec<u8> = [],
-    total: u64 = 0,
+    pub can: Vec<str> = [],
+    pub partial: Vec<u8> = [],
+    pub total: u64 = 0,
     /// The last request's id, and whether it is still to be answered.
-    id: u64 = 0,
-    open: bool = false,
+    pub id: u64 = 0,
+    pub open: bool = false,
     /// It said that it is done, and what it said of that.
-    complete: Option<str> = .None,
+    pub complete: Option<str> = .None,
 }
 
 /// What an action sent.

@@ -4,16 +4,16 @@ namespace bphux.net
 priv const TITLE: str = "{session}: {window}"
 
 pub struct Look {
-    screen: bphux.screen.Screen,
-    outer: bphux.screen.Outer,
-    config: Vec<str>,
+    priv screen: bphux.screen.Screen,
+    priv outer: bphux.screen.Outer,
+    priv config: Vec<str>,
     /// The second last drawn, for the clock.
-    second: i64 = 0,
+    priv second: i64 = 0,
     /// `[chrome] title`, and the window title last sent.
-    title: str = "",
-    titled: str = "",
+    priv title: str = "",
+    priv titled: str = "",
     /// The cursor colour a program chose, as last passed on.
-    cursor: Option<vt.Rgb> = .None,
+    priv cursor: Option<vt.Rgb> = .None,
 }
 
 pub fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look needs { std.sys.Env } {

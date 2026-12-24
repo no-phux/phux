@@ -32,9 +32,9 @@ pub struct Frame {
     /// `.None` hides it.
     pub cursor: Option<Cursor>,
     /// What is drawn from now on: 0 the panes, 1 the popup, 2 what lies over both.
-    layer: u8 = 0,
+    priv layer: u8 = 0,
     /// The layer of each cell, while anybody asks.
-    covered: Vec<u8> = [],
+    priv covered: Vec<u8> = [],
 }
 
 pub fn Frame.new(cols: u64, rows: u64) -> Frame {
@@ -88,7 +88,7 @@ pub fn width(s: str) -> u64 {
 /// Finds the characters that belong to the one before: a mark, a skin tone, and whatever follows a
 /// zero-width joiner. Terminals draw those as one.
 @derive(Copy)
-pub struct Joining { begun: bool = false, joined: bool = false }
+pub struct Joining { priv begun: bool = false, priv joined: bool = false }
 
 /// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.
 pub fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {

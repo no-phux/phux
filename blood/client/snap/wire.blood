@@ -83,7 +83,7 @@ pub fn read_envelope(mut s: Source) fails { Error } {
 
 /// A record's header: what follows it, and the checksum it must have.
 @derive(Copy)
-pub struct Head { pub tag: u16, pub len: u64, expected: u32, running: u32 }
+pub struct Head { pub tag: u16, pub len: u64, priv expected: u32, priv running: u32 }
 
 /// The header of the next record this reader knows. Others are checked and passed over, which is
 /// how the format grows.

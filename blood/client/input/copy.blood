@@ -9,25 +9,25 @@ priv struct Remap { from: Chord, to: Option<(Chord, str)> }
 
 /// What copy mode remembers that no one draws.
 pub struct CopyKeys {
-    remaps: Vec<Remap> = [],
+    priv remaps: Vec<Remap> = [],
     /// `y` copies without leaving.
-    stay: bool = false,
+    priv stay: bool = false,
     /// `v` was pressed: every move extends the selection.
-    selecting: bool = false,
+    priv selecting: bool = false,
     /// `i` or `a` (true) waits for the object's letter.
-    object: Option<bool> = .None,
+    priv object: Option<bool> = .None,
     /// The caret in the search being typed.
-    caret: u64 = 0,
+    priv caret: u64 = 0,
     /// The last search that ran and its direction.
-    searched: str = "",
-    searched_back: bool = false,
+    priv searched: str = "",
+    priv searched_back: bool = false,
     /// The clicks a mouse selection began with: 2 takes the word, 3 the line.
-    taking: u64 = 0,
+    priv taking: u64 = 0,
 }
 
 /// The part of a pane's history on screen.
 @derive(Copy)
-pub struct Eye { history: u64, rows: u64, cols: u64, scroll: u64 }
+pub struct Eye { priv history: u64, priv rows: u64, priv cols: u64, priv scroll: u64 }
 
 priv enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
 

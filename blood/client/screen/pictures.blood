@@ -59,14 +59,14 @@ pub struct Pictures {
     pub now_ns: u64 = 0,
     /// Numbers used for the first time: a crash has to delete those too.
     pub fresh_ids: Vec<u32> = [],
-    used: Vec<bool> = [],
-    wants: Vec<Want> = [],
-    held: Vec<Held> = [],
+    priv used: Vec<bool> = [],
+    priv wants: Vec<Want> = [],
+    priv held: Vec<Held> = [],
     /// Numbers that cells already show, for pictures not yet sent.
-    promised: Vec<(bphux.state.PaneId, u32, u64)> = [],
-    moving: Option<Transfer> = .None,
-    healed_ns: u64 = 0,
-    owed: bool = false,
+    priv promised: Vec<(bphux.state.PaneId, u32, u64)> = [],
+    priv moving: Option<Transfer> = .None,
+    priv healed_ns: u64 = 0,
+    priv owed: bool = false,
 }
 
 pub fn Pictures.new() -> Pictures { Pictures {} }

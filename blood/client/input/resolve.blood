@@ -8,29 +8,29 @@ priv struct Binding { keys: Vec<Chord>, act: Named, plugin: bool = false }
 priv struct Mode { name: str, bindings: Vec<Binding>, exclusive: bool }
 
 pub struct Keymap {
-    prefix: Chord,
-    root: Vec<Binding> = [],
-    modes: Vec<Mode> = [],
+    priv prefix: Chord,
+    priv root: Vec<Binding> = [],
+    priv modes: Vec<Mode> = [],
     /// What of an unfinished binding has been pressed.
-    pressed: Vec<Chord> = [],
+    priv pressed: Vec<Chord> = [],
     /// `pressed` began in the key mode's own table.
-    in_mode: bool = false,
+    priv in_mode: bool = false,
     /// The key mode that is on, empty for none.
-    mode: str = "",
+    priv mode: str = "",
     /// The session is one of 2.0, which has not every action: see `Keymap.offers`.
-    two: bool = false,
+    pub two: bool = false,
     /// Leave the mode after one of its keys.
-    once: bool = false,
+    priv once: bool = false,
     pub which_key: bool = true,
     pub which_key_ms: u64 = 400,
     pub copy_stay: bool = false,
     pub mouse: bool = true,
     /// Keys after the prefix that the config took away with "none".
-    unbound: Vec<Vec<Chord>> = [],
+    priv unbound: Vec<Vec<Chord>> = [],
     /// Keys for everywhere that it took away.
-    unbound_everywhere: Vec<Vec<Chord>> = [],
+    priv unbound_everywhere: Vec<Vec<Chord>> = [],
     /// The `copy-mode` table, which names copy mode's keys as well.
-    copy_rows: Vec<Row> = [],
+    priv copy_rows: Vec<Row> = [],
     /// What of the config is not in use, for the person to read.
     pub problems: Vec<str> = [],
 }

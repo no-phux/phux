@@ -17,34 +17,34 @@ pub struct Link {
     pub name: str,
     pub host: Key = Key {},
     /// The server process. Every event of this connection is from it.
-    server: Key = Key {},
+    priv server: Key = Key {},
     pub mirror: Mirror = Mirror {},
     pub own: Own = Own {},
     pub sessions: Sessions = Sessions {},
-    session: Option<Key> = .None,
-    stage: Stage = .Greeting,
-    asked: u32 = 0,
+    priv session: Option<Key> = .None,
+    priv stage: Stage = .Greeting,
+    priv asked: u32 = 0,
     /// Changes of a commit, and parts of a read, that are not all here.
-    gathered: Vec<Change> = [],
-    part: Option<Read> = .None,
+    priv gathered: Vec<Change> = [],
+    priv part: Option<Read> = .None,
     /// A view of each block that is drawn.
-    looks: Vec<Look> = [],
+    priv looks: Vec<Look> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
     /// Every terminal keeps the size it has here.
-    locked: bool = false,
-    typed: u64 = 0,
-    told: Option<Showing> = .None,
+    priv locked: bool = false,
+    priv typed: u64 = 0,
+    priv told: Option<Showing> = .None,
     /// A tab was asked for because the session had none.
-    filled: bool = false,
-    opening: Option<Opening> = .None,
-    dragged: Option<Dragged> = .None,
+    priv filled: bool = false,
+    priv opening: Option<Opening> = .None,
+    priv dragged: Option<Dragged> = .None,
     /// Answers to questions that nothing was heard of yet, by their request.
-    replies: Vec<Answering> = [],
+    priv replies: Vec<Answering> = [],
     /// Questions whose answer went out, and nobody can say whether it arrived.
-    unsure: Vec<Asked> = [],
+    priv unsure: Vec<Asked> = [],
     /// The request that reads the session.
-    reading: u32 = 0,
+    priv reading: u32 = 0,
 }
 
 /// What a frame came to.

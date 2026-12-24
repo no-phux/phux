@@ -9,11 +9,11 @@ priv struct Place { pane: bphux.state.PaneId, session: u32 }
 
 /// The panes visited, oldest first, and which one this is.
 pub struct Visits {
-    places: Vec<Place> = [],
-    at: u64 = 0,
+    priv places: Vec<Place> = [],
+    priv at: u64 = 0,
     /// The session now and the one before it, 0 for none.
-    session: u32 = 0,
-    session_before: u32 = 0,
+    priv session: u32 = 0,
+    priv session_before: u32 = 0,
 }
 
 /// Arriving at `pane`. Arriving where it already is, as after a step back, changes nothing; anywhere

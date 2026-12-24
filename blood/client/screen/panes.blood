@@ -12,7 +12,7 @@ priv struct Marks {
 
 /// A selection in the history's own rows, both ends included, `from` not after `to`.
 @derive(Copy, Eq, Show)
-pub struct Span { shape: bphux.state.Shape, from: bphux.state.Pos, to: bphux.state.Pos }
+pub struct Span { priv shape: bphux.state.Shape, priv from: bphux.state.Pos, priv to: bphux.state.Pos }
 
 pub fn Span.of(c: bphux.state.Copy) -> Span {
     let a = c.anchor ?? c.cursor

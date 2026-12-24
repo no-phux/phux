@@ -9,17 +9,17 @@ priv const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
 priv struct Who { client: i64 = 0, credential: Option<str> = .None, name: Option<str> = .None }
 
 pub struct Approval {
-    id: str,
-    who: Who,
-    method: str,
-    signal: Option<str> = .None,
-    subjects: Vec<str> = [],
-    credential: Option<Credential> = .None,
-    asked_ms: i64 = 0,
-    ends_ms: i64 = 0,
+    priv id: str,
+    priv who: Who,
+    priv method: str,
+    priv signal: Option<str> = .None,
+    priv subjects: Vec<str> = [],
+    priv credential: Option<Credential> = .None,
+    priv asked_ms: i64 = 0,
+    priv ends_ms: i64 = 0,
 }
 
-pub struct Credential { provider: str, references: Vec<str>, purpose: str, from: Who }
+pub struct Credential { priv provider: str, priv references: Vec<str>, priv purpose: str, priv from: Who }
 
 priv fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
 

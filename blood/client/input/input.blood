@@ -11,31 +11,31 @@ namespace bphux.input
 pub struct Input {
     /// What of the config is not in use, in words for the person.
     pub problems: Vec<str>,
-    map: Keymap,
-    copy_keys: CopyKeys,
-    decoder: Decoder,
+    priv map: Keymap,
+    priv copy_keys: CopyKeys,
+    priv decoder: Decoder,
     /// Read and not yet handled, from `done` on.
-    queue: Vec<Event> = [],
-    done: u64 = 0,
-    out: Vec<bphux.state.Action> = [],
+    priv queue: Vec<Event> = [],
+    priv done: u64 = 0,
+    priv out: Vec<bphux.state.Action> = [],
     /// When silence settles a lone Escape, and when the which-key list opens.
-    escape_at: Option<u64> = .None,
-    which_at: Option<u64> = .None,
+    priv escape_at: Option<u64> = .None,
+    priv which_at: Option<u64> = .None,
     /// Keys the pane saw go down, whose release it should see too.
-    held: Vec<u32> = [],
-    drag: Drag = .None,
-    click: Click = Click {},
-    visits: Visits = Visits {},
-    trip: Option<Trip> = .None,
-    pick: Option<Pick> = .None,
-    origin: Option<Place> = .None,
-    landed: Option<Landed> = .None,
+    priv held: Vec<u32> = [],
+    priv drag: Drag = .None,
+    priv click: Click = Click {},
+    priv visits: Visits = Visits {},
+    priv trip: Option<Trip> = .None,
+    priv pick: Option<Pick> = .None,
+    priv origin: Option<Place> = .None,
+    priv landed: Option<Landed> = .None,
     /// Panes that take no mouse, and what the terminal was last told to report.
-    quiet: Vec<bphux.state.PaneId> = [],
-    sent: Reports = .None,
+    priv quiet: Vec<bphux.state.PaneId> = [],
+    priv sent: Reports = .None,
     /// An action that waits for the popup to be gone, so that it is about the pane beneath.
-    after: Option<Named> = .None,
-    now_ns: u64 = 0,
+    priv after: Option<Named> = .None,
+    priv now_ns: u64 = 0,
 }
 
 /// `layers` are the texts of config.toml and of those it extends, oldest first.

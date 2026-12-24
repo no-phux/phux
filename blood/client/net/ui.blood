@@ -5,53 +5,53 @@ namespace bphux.net
 priv const PATIENCE_NS: u64 = 2000000000
 
 pub linear struct Ui {
-    input: bphux.input.Input,
+    priv input: bphux.input.Input,
     /// The person's own config, to which `look`'s adds what plugins put on the bar.
-    layers: Vec<str>,
-    look: Look,
+    priv layers: Vec<str>,
+    priv look: Look,
     /// When this connection began.
-    since_ns: u64 = 0,
-    pace: bphux.screen.Pace = bphux.screen.Pace.new(),
-    dirty: bool = true,
-    asked: Asked = Asked {},
+    priv since_ns: u64 = 0,
+    priv pace: bphux.screen.Pace = bphux.screen.Pace.new(),
+    priv dirty: bool = true,
+    priv asked: Asked = Asked {},
     /// The exit status, when a signal ends this.
-    status: u8 = 0,
-    known: Vec<Known> = [],
+    priv status: u8 = 0,
+    priv known: Vec<Known> = [],
     /// Where first steps are recorded, and what is still to be said about them.
-    state: str,
-    moment: Moment = .None,
-    jobs: Jobs,
-    plugins: Vec<bphux.state.Plugin> = [],
+    priv state: str,
+    priv moment: Moment = .None,
+    priv jobs: Jobs,
+    priv plugins: Vec<bphux.state.Plugin> = [],
     /// The bar's commands, their last lines and when each is next run.
-    commands: Vec<bphux.screen.Command> = [],
-    outputs: Vec<str> = [],
-    due: Vec<u64> = [],
+    priv commands: Vec<bphux.screen.Command> = [],
+    priv outputs: Vec<str> = [],
+    priv due: Vec<u64> = [],
     /// Where the server is, and what phux is being run for.
-    path: str = "",
-    out: Vec<(u64, bphux.state.Errand)> = [],
+    priv path: str = "",
+    priv out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
-    acting: Vec<(u64, bphux.state.PluginRun)> = [],
-    actions: u64 = 0,
-    talk: Option<Dialogue> = .None,
+    priv acting: Vec<(u64, bphux.state.PluginRun)> = [],
+    priv actions: u64 = 0,
+    priv talk: Option<Dialogue> = .None,
     /// The links waiting for a port of the server's machine, and the ports that are here.
-    awaited: Vec<Awaited> = [],
-    agent: Serving = Serving {},
-    ports: Vec<u16> = [],
-    renew: Renew = .No,
+    priv awaited: Vec<Awaited> = [],
+    priv agent: Serving = Serving {},
+    priv ports: Vec<u16> = [],
+    priv renew: Renew = .No,
     /// The project groups folded in the sidebar.
-    folded: Vec<str> = [],
-    filter: AgentFilter = AgentFilter {},
+    priv folded: Vec<str> = [],
+    priv filter: AgentFilter = AgentFilter {},
     /// `[notifications]`, what is known of the panes it is about, and how many were told.
-    settings: Settings,
-    notifier: Notifier = Notifier.new(0),
-    told: u64 = 0,
+    priv settings: Settings,
+    priv notifier: Notifier = Notifier.new(0),
+    priv told: u64 = 0,
     /// This attach is for replays only, and the person has not been told why.
-    tell_plain: bool = false,
+    priv tell_plain: bool = false,
     /// The machine the server is on, for one that is not this machine's.
-    far: Far = Far {},
-    typing: Typing = Typing {},
+    priv far: Far = Far {},
+    priv typing: Typing = Typing {},
     /// The person was looking at the terminal the last time round.
-    looking: bool = true,
+    priv looking: bool = true,
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.

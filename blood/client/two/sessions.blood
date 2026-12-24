@@ -20,13 +20,13 @@ pub struct Line {
 pub struct Sessions {
     /// Until the first read there is nothing to change.
     pub here: bool = false,
-    live: u64 = 0,
+    priv live: u64 = 0,
     pub lines: Vec<Line> = [],
     /// Clients by number, with the session that each shows.
-    shown: Vec<(u64, Key)> = [],
+    priv shown: Vec<(u64, Key)> = [],
     /// The request that reads the list, and what came of it so far.
-    reading: u32 = 0,
-    part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
+    priv reading: u32 = 0,
+    priv part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
 }
 
 pub fn Sessions.clients_of(s: Sessions, session: Key) -> u64 {

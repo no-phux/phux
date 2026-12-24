@@ -11,7 +11,7 @@ pub struct FarSession { pub name: str, pub tabs: u64 = 0, pub panes: u64 = 0, pu
 pub struct Machine { pub host: str, pub away: bool = false, pub sessions: Vec<FarSession> = [] }
 
 /// Where a pane goes once it is here: into a new tab of this name, or beside the entry `beside`.
-pub struct Berth { name: str = "", beside: Vec<u8> = [], dir: SplitDir = .Horizontal, spawned: bool = false }
+pub struct Berth { priv name: str = "", priv beside: Vec<u8> = [], priv dir: SplitDir = .Horizontal, priv spawned: bool = false }
 
 priv const MACHINES_NS: u64 = 10000000000
 /// ErrorCode CodecUnavailable.

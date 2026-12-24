@@ -253,7 +253,7 @@ priv fn View.holds_together(v: View, t: Touched) -> bool {
 pub struct Mirror {
     pub view: Option<View> = .None,
     /// Came since a read was asked for.
-    held: Vec<Update> = [],
+    priv held: Vec<Update> = [],
     /// Nothing is known to be missing.
     pub current: bool = false,
     pub gone: bool = false,

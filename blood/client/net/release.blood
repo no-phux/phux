@@ -12,7 +12,7 @@ priv const CONFIRM_ASK: u32 = 3
 /// As long as the Rust client gives the whole exchange.
 priv const RELEASE_NS: u64 = 10000000000
 
-pub struct Release { id: str, sent: bool = false, refusal: Option<str> = .None }
+pub struct Release { priv id: str, priv sent: bool = false, priv refusal: Option<str> = .None }
 
 pub fn Release.begin(id: str, mut out: std.bytes.Bytes) -> Release {
     bphux.hello_reviewer(mut out)
