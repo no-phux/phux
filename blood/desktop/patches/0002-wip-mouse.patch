@@ -1,0 +1,163 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:21:19 +0000
+Subject: [PATCH] wip mouse
+
+
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 17cd2bd830cb434c3a366125a298642d08360a45..8c287d62759ded307bea0526b880db8aef52d43a 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -149,7 +149,7 @@ typedef struct LinuxShell {
+     uint32_t              cur_kind;
+     uint32_t              ptr_serial;
+     bool                  ptr_inside;
+-    bool                  ptr_down;
++    uint8_t               ptr_held; // one bit for each UI_BUTTON_* that is down
+     struct wl_output     *wl_out[MAX_OUTPUTS];
+     int32_t               out_x[MAX_OUTPUTS];
+     int32_t               out_y[MAX_OUTPUTS];
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index e9cc9222329a27629cc08d419bb6a2678da3eed1..233607ab70325d6787016195730685130e832f99 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -545,11 +545,11 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     s->ptr_y = wl_fixed_to_double(y) / us;
+ }
+ // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
+-// not while the button is down, when the move would drag what it holds there.
++// not while a button is down, when the move would drag what it holds there.
+ static void pointer_left(LinuxShell *s) {
+-    bool dragging = s->ptr_down;
++    bool dragging = s->ptr_held != 0u;
+     s->ptr_inside = false;
+-    s->ptr_down = false;
++    s->ptr_held = 0u;
+     if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
+ }
+ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+@@ -566,15 +566,28 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x,
+     s->ptr_y = wl_fixed_to_double(y) / us;
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
++// Linux input codes (linux/input-event-codes.h) as UI_BUTTON_*; -1 for a button no window reports.
++static int32_t wl_button(uint32_t code) {
++    switch (code) {
++    case 0x110u: return UI_BUTTON_LEFT;
++    case 0x111u: return UI_BUTTON_RIGHT;
++    case 0x112u: return UI_BUTTON_MIDDLE;
++    case 0x113u: case 0x116u: return UI_BUTTON_BACK;    // BTN_SIDE, BTN_BACK
++    case 0x114u: case 0x115u: return UI_BUTTON_FORWARD; // BTN_EXTRA, BTN_FORWARD
++    default: return -1;
++    }
++}
+ // A press and a release carry the point they happened at, so the host can tell a click from a drag.
+ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
+     (void)p; (void)t;
+     LinuxShell *s = d;
+-    if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
+-    if (button == 0x110u) {
+-        s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+-        push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+-    }
++    bool down = state == WL_POINTER_BUTTON_STATE_PRESSED;
++    if (down) wl_clip_set_serial(s, ser);
++    int32_t b = wl_button(button);
++    if (b < 0) return;
++    uint8_t bit = (uint8_t)(1u << b);
++    s->ptr_held = (uint8_t)(down ? s->ptr_held | bit : s->ptr_held & ~bit);
++    push_point(s, down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | ((uint32_t)b << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
+ }
+ // Wayland scrolls down by positive points; the Mac's deltas run the other way, a wheel notch at 24.
+ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 3d807a5cd4ea063de20683ab4ebaf8d94a1822f7..6ced151c079c40ddc8f2a71a0f949cb7ab89740c 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1156,6 +1156,18 @@ static uint32_t x11_pointer_mods(const LinuxShell *s, uint16_t state) {
+          | ((mods & XCB_MOD_MASK_4) ? MOD_SUPER : 0u);
+ }
+ 
++// X11 button numbers as UI_BUTTON_*; -1 for the wheel (4 to 7) and buttons no window reports.
++static int32_t x11_button(uint8_t detail) {
++    switch (detail) {
++    case 1u: return UI_BUTTON_LEFT;
++    case 2u: return UI_BUTTON_MIDDLE;
++    case 3u: return UI_BUTTON_RIGHT;
++    case 8u: return UI_BUTTON_BACK;
++    case 9u: return UI_BUTTON_FORWARD;
++    default: return -1;
++    }
++}
++
+ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+     X11ClipState *cs = x11_clip_find(s);
+     xcb_generic_event_t *ev;
+@@ -1218,9 +1230,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+         } else if (type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE) {
+             if (!s->ignores_mouse) {
+                 const xcb_button_press_event_t *bp = (const xcb_button_press_event_t *)ev;
+-                if (bp->detail == 1) {
+-                    push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state),
+-                               bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
++                int32_t b = x11_button(bp->detail);
++                if (b >= 0) {
++                    push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP,
++                               x11_pointer_mods(s, bp->state) | ((uint32_t)b << UI_BUTTON_SHIFT), bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
+                 } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
+                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = x11_pointer_mods(s, bp->state),
+                                                  .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = mono_ns() });
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 9d92b24db700909743d16370cbf92f2f847d943c..560a62484656ce1ce156a160dcdd8ea76b6f9e8d 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -2245,6 +2245,29 @@ int main(void) {
+     expect(&s, EV_BLUR, 0);
+     expect(&s, EV_DOWN, 0);
+     expect(&s, EV_UP, 0);
++
++    // Each button by the number each system gives it. X11's 4 to 7 are the wheel, and its 10 is nothing.
++    static const struct { uint32_t x11, evdev, button; } buttons[] = {
++        { 1, 0x110, UI_BUTTON_LEFT }, { 3, 0x111, UI_BUTTON_RIGHT }, { 2, 0x112, UI_BUTTON_MIDDLE },
++        { 8, 0x113, UI_BUTTON_BACK }, { 9, 0x114, UI_BUTTON_FORWARD },
++        { 8, 0x116, UI_BUTTON_BACK }, { 9, 0x115, UI_BUTTON_FORWARD },
++    };
++    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++) {
++        uint32_t code = buttons[i].button << UI_BUTTON_SHIFT;
++        send_x11(&s, XCB_BUTTON_PRESS, (uint8_t)buttons[i].x11, XCB_MOD_MASK_SHIFT);
++        send_x11(&s, XCB_BUTTON_RELEASE, (uint8_t)buttons[i].x11, 0);
++        ptr_button(&s, NULL, 0, 0, buttons[i].evdev, WL_POINTER_BUTTON_STATE_PRESSED);
++        assert(s.ptr_held == 1u << buttons[i].button);
++        ptr_button(&s, NULL, 0, 0, buttons[i].evdev, WL_POINTER_BUTTON_STATE_RELEASED);
++        assert(s.ptr_held == 0u);
++        expect(&s, EV_DOWN, code | UI_MOD_SHIFT);
++        expect(&s, EV_UP, code);
++        expect(&s, EV_DOWN, code);
++        expect(&s, EV_UP, code);
++    }
++    send_x11(&s, XCB_BUTTON_PRESS, 10, 0);
++    ptr_button(&s, NULL, 0, 0, 0x117, WL_POINTER_BUTTON_STATE_PRESSED);
++    assert(s.head == s.tail && s.ptr_held == 0u);
+     xkb_state_unref(s.xkb_st);
+     xkb_keymap_unref(s.xkb_map);
+     xkb_context_unref(s.xkb_ctx);
+@@ -4095,7 +4118,18 @@ int main(void) {
+     HostEvent down;
+     assert(drain_inbox(&s, &down, 1uLL) == 1uLL && down.kind == EV_DOWN);
+     ptr_l.leave(&s, s.wl_ptr, 6, s.wl_surf);
+-    assert(!s.ptr_inside && !s.ptr_down && s.head == s.tail);
++    assert(!s.ptr_inside && s.ptr_held == 0u && s.head == s.tail);
++
++    // Letting one button go does not end the drag of another.
++    hover(&s);
++    expect_move(&s, MOD_SHIFT, 7, 8);
++    ptr_l.button(&s, s.wl_ptr, 5, 0, 0x110u, WL_POINTER_BUTTON_STATE_PRESSED);
++    ptr_l.button(&s, s.wl_ptr, 5, 0, 0x111u, WL_POINTER_BUTTON_STATE_PRESSED);
++    ptr_l.button(&s, s.wl_ptr, 5, 0, 0x111u, WL_POINTER_BUTTON_STATE_RELEASED);
++    HostEvent pressed[3];
++    assert(drain_inbox(&s, pressed, 3uLL) == 3uLL);
++    ptr_l.leave(&s, s.wl_ptr, 6, s.wl_surf);
++    assert(s.ptr_held == 0u && s.head == s.tail);
+ 
+     // Hiding the window need not wait for the compositor's leave.
+     hover(&s);

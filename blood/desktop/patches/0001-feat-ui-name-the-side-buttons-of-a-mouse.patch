@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): name the side buttons of a mouse
 codes, and the C hosts get the names of all five.
 
 diff --git a/pkg/ui/input_handler_tests.blood b/pkg/ui/input_handler_tests.blood
-index 4397b003f9838a854a1807d159007bc41f8e2b56..a8ee60ac1d260656bcc2ba5bd8c9bb58215c83a3 100644
+index 65db3c303835743d4ca7adf1d96ef51a0c04339e..e6f251df39a7ad52c9c79a12cc46775e41f2af04 100644
 --- a/pkg/ui/input_handler_tests.blood
 +++ b/pkg/ui/input_handler_tests.blood
 @@ -1142,7 +1142,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
@@ -22,10 +22,10 @@ index 4397b003f9838a854a1807d159007bc41f8e2b56..a8ee60ac1d260656bcc2ba5bd8c9bb58
      assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
  
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index fda1a03ee3911b05f61e44b3b028f7af1ad776d7..7b3ad53852eb8dc938837a1a41a885e7fc294998 100644
+index 98b3d20854125e95621ee4172f7fab6c7a193f83..d397fcce22efb4641be3fa82036e6d09703054ee 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
-@@ -173,6 +173,16 @@
+@@ -174,6 +174,16 @@
  #define UI_WHEEL_MOMENTUM_MASK    (0x7u << UI_WHEEL_MOMENTUM_SHIFT)
  #define UI_WHEEL_PRECISE          (1u << 22)
  
@@ -43,7 +43,7 @@ index fda1a03ee3911b05f61e44b3b028f7af1ad776d7..7b3ad53852eb8dc938837a1a41a885e7
  #define UI_ICON_SYMBOL     0u
  #define UI_ICON_FILE       1u
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 80251c40bb1bb281cd542eb297d95dbf764a9220..432e06b31303482637b4d17d8745cc8afbaa4b93 100644
+index 9149eb73ebacb192544960f0717ed365be6512fd..c788f60b79f422f3cd1e980a08c114e5d2f262e8 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
@@ -63,7 +63,7 @@ index 80251c40bb1bb281cd542eb297d95dbf764a9220..432e06b31303482637b4d17d8745cc8a
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index 880830047841c8185f57ebc357d2f03d7af39d8a..fbf05016c27074756ed9b4cdf5f442895a63b1e0 100644
+index 30555829706fd320e8b0885fb314a2669b5cbd2e..e181bfc9a843777b910dae73b73562c1143528a9 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
 @@ -52,9 +52,10 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32

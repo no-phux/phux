@@ -1,5 +1,4 @@
 import { UsageError, type Command } from "../lib/command.ts";
-import { bloodPackages } from "./blood-packages.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
@@ -63,17 +62,6 @@ export const commands: Record<string, Command> = {
         throw new UsageError("takes a DIRECTORY and at most one Blood TARGET, such as ios-arm64");
       }
       return bloodEngine(directory, target);
-    },
-  },
-  "blood-packages": {
-    summary: "Put Blood's packages with phux's patches into blood/pkg; keeps them under DIRECTORY.",
-    usage: "DIRECTORY",
-    run(args) {
-      const [directory, ...rest] = args;
-      if (directory === undefined || rest.length > 0) {
-        throw new UsageError("takes one DIRECTORY (prints the directory of the packages)");
-      }
-      return bloodPackages(directory);
     },
   },
   "roll-blood": {
