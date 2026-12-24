@@ -29,6 +29,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
 | a terminal's overlays | `PaneState.own_overlays`: the app draws the find bar and the paste question itself |
 | words in a terminal | two clicks select a whole path, flag or version, also over a wrapped line; `:`, quotes and brackets end it |
+| wakes without a frame | `Shell.wake_fd` and `Shell.wake_at` end the wait of `Runner.next`; nothing is sent or drawn |
 | drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
