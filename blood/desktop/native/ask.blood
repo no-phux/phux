@@ -76,7 +76,7 @@ priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, need: bool) fa
 }
 
 /// The texts of a notice as `app_native.h` has them.
-fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
+priv fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
     if n.buttons.len() > MAX_NOTICE_BUTTONS { fail .InvalidInput { message: "too many buttons" } }
     let out = std.bytes.Bytes.new()
     ask_push(mut out, "notice id", n.id, true)?
@@ -92,14 +92,14 @@ fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
     out
 }
 
-fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
+priv fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
     let out = std.bytes.Bytes.new()
     ask_push(mut out, "notice id", id, true)?
     out
 }
 
 /// The texts of a choice as `app_native.h` has them.
-fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
+priv fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
     if c.extensions.len() > MAX_CHOICE_EXTENSIONS { fail .InvalidInput { message: "too many extensions" } }
     if !c.folder.is_empty() && !std.text.starts_with(c.folder, "/") {
         fail .InvalidInput { message: "folder is not an absolute path" }

@@ -184,7 +184,7 @@ pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
 }
 
 /// Reads one event as the C side writes it: a kind byte, then texts that each end in NUL.
-fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
+priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
     if raw.len() < 2u64 || raw[raw.len() - 1u64] != 0u8 || !std.bytes.is_valid_utf8(raw) {
         fail .Failed { message: "malformed app event" }
     }

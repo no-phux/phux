@@ -1,8 +1,8 @@
 namespace desk.pane
 
-fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
+priv fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
 
-fn pull(kind: ui.DragKind) -> Msg {
+priv fn pull(kind: ui.DragKind) -> Msg {
     .Pull { on: on(), drag: ui.DragEvent { kind, x: 1.0, y: 1.0, start_x: 1.0, start_y: 1.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0) } }
 }
 
@@ -18,7 +18,7 @@ test "a press on a name gives its pane the keyboard, and pulling it carries the 
     assert out.asks[2] is .Carry { .. }
 }
 
-fn facts(t: desk.base.Tile) -> desk.base.Facts {
+priv fn facts(t: desk.base.Tile) -> desk.base.Facts {
     let panes = desk.pane.Panes.new()
     let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
     f.focus = .Some(t.pane.clone())
@@ -26,13 +26,13 @@ fn facts(t: desk.base.Tile) -> desk.base.Facts {
     f
 }
 
-fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
+priv fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
 
-fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
+priv fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
     .Mouse { on: on(), event: ui.InputEvent { kind, x, y, rect: ui.Rect.new(0.0, 0.0, 800.0, 480.0), mods: ui.Mods { shift }, time_ns: 0 } }
 }
 
-fn sent(out: desk.base.Out) -> str {
+priv fn sent(out: desk.base.Out) -> str {
     let s = ""
     for a in out.asks { if a is .Input { act: .SendMouse { mouse, .. }, .. } { s.push("${mouse.kind}${mouse.button}@${mouse.col},${mouse.row} ") } }
     s
@@ -100,7 +100,7 @@ test "whoever types is done with what they selected" {
     assert out.asks[1] is .Type { .. }
 }
 
-fn pasted(whole: bool, text: str) -> desk.base.Out {
+priv fn pasted(whole: bool, text: str) -> desk.base.Out {
     let s = State {}
     let t = tile_of()
     t.whole = whole
@@ -119,7 +119,7 @@ test "a paste asks only when the program would run it" {
     assert pasted(false, "\n").asks.is_empty()
 }
 
-fn followed(target: ui.terminal.LinkTarget) -> Link {
+priv fn followed(target: ui.terminal.LinkTarget) -> Link {
     let s = State {}
     let t = tile_of()
     t.cwd = "/work"
@@ -152,7 +152,7 @@ test "the text of a link may say anything but another address" {
 }
 
 /// A pane of a server whose terminal shows `text`.
-fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
+priv fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
     let p = bphux.state.Pane { id: on().pane, replica: bphux.Replica.new(20, 4) }
     p.replica.screen.feed(std.bytes.of_str(text))
     p.replica.gen = bphux.Generation { stream: 1, bootstrap: gen }
@@ -198,7 +198,7 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
     assert s.find is .None
 }
 
-fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
+priv fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
 
 test "a dropped path is quoted when a shell would read it otherwise" {
     assert quoted(["/a/b.txt", "/a b", "/it's", "-rf"]) == "/a/b.txt '/a b' '/it'\\''s' '-rf' "

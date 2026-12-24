@@ -29,11 +29,11 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     } }
 }
 
-fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
     v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
 }
 
-fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
+priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
     words_box(mut v, "title", title(what), 14.0, f.look.text)
     if !s.typed.is_empty() { words_box(mut v, "typed", s.typed, 14.0, f.look.text); return }
     let said = words(s, f, what)
@@ -41,12 +41,12 @@ fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
 }
 
 /// What is being done, or what came of it.
-fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", 12.0, f.look.quiet) }
     else if !s.said.is_empty() { words_box(mut v, "said", s.said, 12.0, if s.failed { f.look.warn } else { f.look.quiet }) }
 }
 
-fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
+priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
         let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }

@@ -10,7 +10,7 @@ pub struct Row {
     pub warns: bool = false,
 }
 
-fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
+priv fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
     let act = desk.base.named(name)
     act.args.push(toml.Entry { key: key.clone(), value: .Str(value.clone()) })
     .Some(act)
@@ -42,7 +42,7 @@ pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     []
 }
 
-fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
+priv fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     let typed = s.typed.trim()
     if !typed.is_empty() { out.push(Row { title: "Add ${typed}", detail: "over ssh", run: with("add-computer", "address", typed) }) }
@@ -54,7 +54,7 @@ fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
     out
 }
 
-fn one_computer(c: desk.base.Computer) -> Vec<Row> {
+priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
     let out: Vec<Row> = []
     let paused = c.stands == .Paused
     if !c.up && c.stands is .Login { out.push(Row { title: "Sign In", detail: "in a new tab", run: with("sign-in", "name", c.name) }) }
@@ -65,7 +65,7 @@ fn one_computer(c: desk.base.Computer) -> Vec<Row> {
     out
 }
 
-fn update_rows(s: State) -> Vec<Row> {
+priv fn update_rows(s: State) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     match s.update {
         .Newer { next, .. } => [Row { title: "Install ${next}", detail: "everything goes on running", run: .Some(desk.base.named("install-update")) }],

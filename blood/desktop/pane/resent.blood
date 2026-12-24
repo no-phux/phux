@@ -3,22 +3,22 @@
 namespace desk.pane
 
 /// What was in view of a terminal, to be found again in the one that takes its place.
-struct Hold {
+pub struct Hold {
     gen: bphux.Generation,
     /// Rows between the view and the end.
     back: u64 = 0,
     picked: Option<Picked> = .None,
 }
 
-struct Picked { sel: vt.Selection, text: str, from_end: u64 }
+pub struct Picked { sel: vt.Selection, text: str, from_end: u64 }
 
 /// A selection of more than this is not looked for again.
-const MOST_PICKED: u64 = 100000
+priv const MOST_PICKED: u64 = 100000
 /// How many places a text is looked for in, nearest first.
-const TRIES: u64 = 6
+priv const TRIES: u64 = 6
 
 /// Remembers what is in view, for when the terminal is replaced.
-fn Glass.hold(mut g: Glass, t: vt.Terminal, gen: bphux.Generation) {
+pub fn Glass.hold(mut g: Glass, t: vt.Terminal, gen: bphux.Generation) {
     let picked: Option<Picked> = .None
     if t.selection() is .Some(sel) {
         let had: Option<Picked> = if std.mem.take(mut g.held) is .Some(h) { h.picked } else { Option<Picked>.None }
@@ -27,7 +27,7 @@ fn Glass.hold(mut g: Glass, t: vt.Terminal, gen: bphux.Generation) {
     g.held = .Some(Hold { gen, back: t.viewport_offset(), picked: move picked })
 }
 
-fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
+priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
     let text = text_of(t, sel)
     if text.is_empty() || text.len() > MOST_PICKED { return .None }
     .Some(Picked { sel, text, from_end: t.primary.pages.total_rows.saturating_sub(std.num.min(sel.anchor.abs_row, sel.focus.abs_row)) })
@@ -35,7 +35,7 @@ fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
 
 /// Puts back what was held, in a terminal that came in place of another. Its older rows may still be on
 /// their way: until then nothing is let go.
-fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
+pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     let gen = pane.replica.gen
     if g.held is .Some(h) { if h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) } }
     let .Some(l) = std.mem.take(mut g.lost) else { return }
@@ -52,7 +52,7 @@ fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
 }
 
 /// Where the text is now: of the places nearest to the one it had, counted from the end.
-fn again(t: vt.Terminal, p: Picked) -> Option<vt.Selection> {
+priv fn again(t: vt.Terminal, p: Picked) -> Option<vt.Selection> {
     let lines = p.text.trim_end().split("\n")
     if lines[0].trim().is_empty() { return .None }
     let want = t.primary.pages.total_rows.saturating_sub(p.from_end)
@@ -67,10 +67,10 @@ fn again(t: vt.Terminal, p: Picked) -> Option<vt.Selection> {
 }
 
 /// The nearest few.
-fn near(move all: Vec<vt.SearchMatch>, row: u64) -> Vec<vt.SearchMatch> {
+priv fn near(move all: Vec<vt.SearchMatch>, row: u64) -> Vec<vt.SearchMatch> {
     all.sort_by { (a: vt.SearchMatch, b: vt.SearchMatch) -> std.Ordering => apart(a.abs_row, row).cmp(apart(b.abs_row, row)) }
     all.truncate(TRIES)
     all
 }
 
-fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }

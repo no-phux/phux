@@ -28,11 +28,11 @@ pub struct State {
     pressed: bool = false,
 }
 
-const QUIET_MS: u64 = 500
+priv const QUIET_MS: u64 = 500
 
-struct Draft { id: str, field: ui.TextField, name: str, ask: str }
-struct Held { id: str, title: str, who: str, credential: bool }
-struct Left { id: str, name: str, text: str }
+pub struct Draft { id: str, field: ui.TextField, name: str, ask: str }
+pub struct Held { id: str, title: str, who: str, credential: bool }
+pub struct Left { id: str, name: str, text: str }
 
 pub enum Msg {
     /// Keys for the card that was shown. The id is that card's, not whichever is chosen now.
@@ -101,12 +101,12 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 }
 
 /// Opens the list, or moves the keyboard, onto the chosen card's field.
-fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: field_keys(s, f) } })
 }
 
 /// The node that takes the keys: the chosen card's field, or the list when that card has none.
-fn field_keys(s: State, f: desk.base.Facts) -> str {
+priv fn field_keys(s: State, f: desk.base.Facts) -> str {
     let all = cards(s, f)
     let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
     if all[i].kind != "question" || !all[i].note.is_empty() { return "keys" }
@@ -135,7 +135,7 @@ pub fn poke(mut s: State, due: bool, mut out: desk.base.Out) {
     ask_approvals(mut out)
 }
 
-fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
+priv fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
     let gone: Vec<str> = []
     for id in s.told {
         if waiting.any({ w => w.id == id }) || s.held.any({ h => h.id == id }) { continue }
@@ -147,7 +147,7 @@ fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.
     }
 }
 
-fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
+priv fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
     let .Some(pane) = w.place.pane else { return false }
     shown.any({ p => p.line == w.place.line && p.pane == pane })
 }
@@ -214,7 +214,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
 
 /// A question that left is a row only when the person had typed or chosen something for it.
 /// Ids that are no longer waiting are forgotten, so the lists do not grow without end.
-fn settle(mut s: State, waiting: [desk.base.Waiting]) {
+priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     let kept: Vec<Draft> = []
     for d in s.drafts {
         if waiting.any({ w => w.id == d.id }) { kept.push(d.clone()); continue }
@@ -229,21 +229,21 @@ fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     s.answered.retain { id => waiting.any({ w => w.id == id }) }
 }
 
-fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }
+priv fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }
 
-fn open(f: desk.base.Facts) -> bool {
+priv fn open(f: desk.base.Facts) -> bool {
     if f.over.is_empty() { return false }
     let o = f.over[f.over.len() - 1].clone()
     o.area == "waiting"
 }
 
 /// The chosen id, or the first card when that id has gone. Never an index.
-fn ensure(mut s: State, all: [Card]) {
+priv fn ensure(mut s: State, all: [Card]) {
     if all.any({ c => c.id == s.chosen }) { return }
     s.chosen = if all.is_empty() { "" } else { all[0].id.clone() }
 }
 
-fn step_id(all: [Card], chosen: str, by: i64) -> str {
+priv fn step_id(all: [Card], chosen: str, by: i64) -> str {
     if all.is_empty() { return "" }
     let i = all.find_index({ c => c.id == chosen }) ?? 0
     let n = all.len()
@@ -251,16 +251,16 @@ fn step_id(all: [Card], chosen: str, by: i64) -> str {
     all[next].id.clone()
 }
 
-fn card_of(all: [Card], id: str) -> Option<Card> {
+priv fn card_of(all: [Card], id: str) -> Option<Card> {
     let i = all.find_index({ c => c.id == id }) ?? { return .None }
     .Some(all[i].clone())
 }
 
-fn named(f: desk.base.Facts, id: str) -> (str, str) {
+priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
     if f.waiting.find_index({ w => w.id == id }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone()) } else { ("", "") }
 }
 
-fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
+priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
     let (name, ask) = named(f, id)
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) {
         if !name.is_empty() { s.drafts[i].name = name.clone(); s.drafts[i].ask = ask.clone() }
@@ -272,7 +272,7 @@ fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
     s.drafts.push(Draft { id: id.clone(), field, name, ask })
 }
 
-fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
+priv fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
     if s.drafts.find_index({ d => d.id == id }) is .None {
         let (name, ask) = named(f, id)
         s.drafts.push(Draft { id: id.clone(), field: ui.TextField {}, name, ask })
@@ -280,7 +280,7 @@ fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange)
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) { let _ = s.drafts[i].field.apply_change(change) }
 }
 
-fn draft_text(s: State, id: str) -> str {
+priv fn draft_text(s: State, id: str) -> str {
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.value.clone() } else { "" }
 }
 
@@ -289,11 +289,11 @@ pub fn field_of(s: State, id: str) -> ui.TextField {
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.clone() } else { ui.TextField {} }
 }
 
-fn clear_draft(mut s: State, id: str) {
+priv fn clear_draft(mut s: State, id: str) {
     s.drafts.retain { d => d.id != id }
 }
 
-fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let id = s.chosen.clone()
     if id.is_empty() { return }
     let all = cards(s, f)
@@ -322,12 +322,12 @@ fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 }
 
 /// The question is still the one on that pane, and the program has not gone back to its prompt.
-fn still(f: desk.base.Facts, row: Card) -> bool {
+priv fn still(f: desk.base.Facts, row: Card) -> bool {
     f.waiting.any({ w => w.id == row.id && w.place.pane == row.pane && w.open() })
 }
 
 /// Acts on the approval that was shown. If the held list is no longer `shown`, nothing is sent.
-fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.base.Out) {
+priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.base.Out) {
     if s.fresh { s.pressed = true; return }
     if id.is_empty() { return }
     let now = held_ids(s)
@@ -344,19 +344,19 @@ fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.base.
     s.fault = ""
 }
 
-fn wait_quiet(mut s: State, mut out: desk.base.Out) {
+priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
     if s.fresh { s.pressed = true; return }
     s.pressed = false
     s.fresh = true
     out.asks.push(.After { area: "waiting", what: "quiet", ms: QUIET_MS })
 }
 
-fn dismiss(mut s: State, id: str) {
+priv fn dismiss(mut s: State, id: str) {
     s.moved.retain { m => m.id != id }
     s.fault = ""
 }
 
-fn ask_approvals(mut out: desk.base.Out) {
+priv fn ask_approvals(mut out: desk.base.Out) {
     out.asks.push(.Exec { area: "waiting", what: "approvals", args: ["phux", "approvals", "--json"], cwd: "" })
 }
 
