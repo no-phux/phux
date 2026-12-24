@@ -33,7 +33,8 @@ pub fn named(text: str) -> bphux.input.Named {
         if name.is_empty() { name = word.clone(); continue }
         let at = word.find("=") ?? continue
         let value = word[at + 1..].clone()
-        args.push(toml.Entry { key: word[..at].clone(), value: if (try std.num.parse_i64(value)) is .Ok(n) { .Int(n) } else { .Str(value) } })
+        let number: Option<i64> = try std.num.parse_i64(value)
+        args.push(toml.Entry { key: word[..at].clone(), value: if number is .Some(n) { .Int(n) } else { .Str(value) } })
     }
     bphux.input.Named { name, args }
 }

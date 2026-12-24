@@ -36,3 +36,6 @@ pub fn Line.notice(l: Line) -> str {
         .Ended { why } => if why.is_empty() { "this session ended" } else { why.clone() },
     }
 }
+
+/// Sends what the core has for the server.
+pub fn Line.send(mut l: Line) needs { Io } { l.server.send(mut l.core) }

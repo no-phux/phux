@@ -13,13 +13,19 @@ import { applyPatches, patchFiles } from "./desk-patches.ts";
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
 const WORK = join(ROOT, "blood/.work/desk");
-/** Blood's packages that are members, and what of them no desktop needs. */
-const PACKAGES = ["pkg/ui", "pkg/vt"];
-const LEFT_OUT = ["web", "android", "examples", "inbox", "*_tests.blood", ".blood"];
+/**
+ * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
+ * of the last release may not fit a newer standard library.
+ */
+const PACKAGES = ["abi", "html", "http", "image", "pty", "schedule", "tls", "toml", "ui", "vt"].map(
+  (name) => `pkg/${name}`,
+);
+const LEFT_OUT = [
+  ...["web", "android", "examples", "inbox", "cabi", "h3", "export_tests", "refusals"],
+  ...["*_tests.blood", ".blood"],
+];
 /** The same, as a patch names them: Blood's patches change its tests too. */
 const UNPATCHED = LEFT_OUT.map((name) => (name.includes("*") ? name : `*/${name}/*`));
-/** Those that are fetched as phux's other packages are. */
-const FETCHED = "abi|image|pty|http";
 
 function done(argv: readonly string[], cwd: string): void {
   const ran = sh(argv, { cwd });
@@ -47,7 +53,18 @@ export function asMember(manifest: string): string {
   return manifest
     .replaceAll(/\n *test_(?:deps|caps): \[[^]*?\](?=,?\n)/g, "")
     .replaceAll(/\n *Batch \{ name: "tests"[^\n]*(?=\n)/g, "")
-    .replaceAll(new RegExp(`Dep \\{ name: "(?:${FETCHED})"`, "g"), "$&, source: .Blood");
+    .replaceAll(/\n *unloaded: [^\n]*(?=\n)/g, "");
+}
+
+/** The client's manifest with Blood's packages taken from the workspace, not fetched. */
+export function withMembers(manifest: string): string {
+  const source = /(name: "[\w.]+"), source: \.(?:Blood|Git \{[^}]*\})(?:, caps: \[[^\]]*\])?/g;
+  const out = manifest.replaceAll(source, "$1");
+  if (out === manifest || out.includes("source:"))
+    throw new Failure(
+      "blood/client/package.blood: its packages are named in a way desk.ts does not know",
+    );
+  return out;
 }
 
 /** Blood's packages in the workspace, with phux's patches. Kept until the pin or a patch changes. */
@@ -90,23 +107,13 @@ export function desk(args: string[]): number {
   ];
   done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
   const client = join(WORK, "client/package.blood");
-  writeFileSync(
-    client,
-    readFileSync(client, "utf8").replace(
-      /name: "vt", source: \.Blood, caps: \[\.Env\]/,
-      'name: "vt"',
-    ),
-  );
-  const own = join(DESKTOP, "workspace");
-  const lock = join(own, "package.lock");
-  cpSync(join(own, "workspace.blood"), join(WORK, "workspace.blood"));
-  if (existsSync(lock)) cpSync(lock, join(WORK, "package.lock"));
+  writeFileSync(client, withMembers(readFileSync(client, "utf8")));
+  cpSync(join(DESKTOP, "workspace/workspace.blood"), join(WORK, "workspace.blood"));
   const run = Bun.spawnSync(["nice", "-n", "10", compiler, ...args], {
     cwd: join(WORK, "desktop"),
     // Several of these run on one machine.
     env: { BLOOD_JOBS: "4", ...process.env },
     stdio: ["inherit", "inherit", "inherit"],
   });
-  if (args[0] === "pkg" && run.exitCode === 0) cpSync(join(WORK, "package.lock"), lock);
   return run.exitCode;
 }

@@ -44,7 +44,7 @@ pub fn main() -> u8 needs { Io } {
             }
             if a.settle() { changed = true }
             // Sizes and what the person did leave at once.
-            for l in mut a.lines { l.server.send(mut l.core) }
+            for l in mut a.lines { l.send() }
             if changed { r.invalidate_all() }
             if shot is .Some(path) { if std.sys.Clock.now() > started + 3000000000 {
                 let _ = r.with_window(.Main) { mut w => { let _ = w.screenshot(path) } }

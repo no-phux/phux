@@ -62,7 +62,7 @@ pub fn key_press(key: ui.KeyIn, mods: ui.Mods, press: bphux.state.Press, mac: bo
         .Char { ch } => return .Some(typed_key(ch, bits, press)),
         .Space => return .Some(typed_key(' ', bits, press)),
         .Tab => bphux.input.K_TAB, .Enter => bphux.input.K_ENTER, .Escape => bphux.input.K_ESCAPE,
-        .Backspace => bphux.input.K_BACKSPACE, .Delete => bphux.input.K_DELETE,
+        .Backspace => bphux.input.K_BACKSPACE, .Delete => bphux.input.K_DELETE, .Insert => bphux.input.K_INSERT,
         .Home => bphux.input.K_HOME, .End => bphux.input.K_END,
         .PageUp => bphux.input.K_PAGE_UP, .PageDown => bphux.input.K_PAGE_DOWN,
         .Left => bphux.input.K_LEFT, .Right => bphux.input.K_RIGHT, .Up => bphux.input.K_UP, .Down => bphux.input.K_DOWN,
