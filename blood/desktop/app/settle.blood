@@ -6,9 +6,11 @@ pub fn App.settle(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
     a.hide()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
+    a.find_kept()
     let changed = false
     for w in 0..a.windows.len() {
         a.arrive(w)
+        a.fill_as_kept(w)
         if a.arrange(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
@@ -23,6 +25,15 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.selected = if w.facts.focus is .Some(p) { a.panes.selected(p) } else { false }
     }
     changed
+}
+
+/// Goes to the panes that had the keyboard when the app was last closed.
+fn App.find_kept(mut a: App) {
+    for s in std.mem.take(mut a.seek) {
+        let n = a.numbered(s.0) ?? { a.seek.push(s.clone()); continue }
+        if !a.lines[n].core.placed { a.seek.push(s.clone()); continue }
+        if a.lines[n].core.called(s.1) is .Some(p) { a.lines[n].core.go_to_pane(p) }
+    }
 }
 
 /// Marks what one window has in view.
@@ -87,12 +98,20 @@ fn App.arrange(mut a: App, w: u64) -> bool {
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         frames.push(move frame)
     }
-    if focus is .Some(f) { a.windows[w].visited(f) }
+    end_level(frames, mut dividers)
+    if focus is .Some(f) { if a.past(f) is .Some(p) { a.windows[w].visited(p) } }
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
     changed
+}
+
+/// The lines between sessions end where those between the panes of one do: below the last row.
+fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
+    let end: f32 = 0.0
+    for f in frames { for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) } }
+    for d in mut dividers { if d.upright && d.of is .Frames { .. } && end > d.at.y { d.at.h = std.num.min(d.at.h, end - d.at.y) } }
 }
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets

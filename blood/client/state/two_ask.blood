@@ -130,13 +130,6 @@ fn Core.even_two(mut c: Core) {
     for m in all { c.divide_two(m) }
 }
 
-fn Node.along(n: Node, dir: SplitDir) -> u64 {
-    match n {
-        .Leaf { .. } => 1,
-        .Split { dir: d, first, second, .. } => if d == dir { first.along(dir) + second.along(dir) } else { 1 },
-    }
-}
-
 fn even_moves(n: Node, mut out: Vec<Moved>) {
     let .Split { dir, first, second, .. } = n else { return }
     let (a, b) = (first.along(dir), second.along(dir))

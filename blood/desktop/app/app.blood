@@ -15,6 +15,8 @@ pub struct App {
     pub effects: Vec<Effect> = [],
     /// Where to go in the connections that are still to be made.
     goals: Vec<(u32, desk.base.Place)> = [],
+    /// The pane that has the keyboard in a connection still to be made, by its lasting name.
+    seek: Vec<(u32, str)> = [],
     pub quit: bool = false,
 }
 
@@ -153,7 +155,7 @@ fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.Pane
         if !c.does.is_empty() {
             does = desk.base.named(c.does)
             does.args.append_move(act.args.clone())
-        } else if c.area.is_empty() { a.own(w, act.name); return }
+        } else if c.area.is_empty() { a.own(w, act.name, where); return }
         else { a.windows[w].command(c.area, act, where, mut out); return }
     }
     let at: Option<u64> = if a.windows[w].facts.at < a.windows[w].frames.len() { a.numbered(a.windows[w].frames[a.windows[w].facts.at].line) } else { .None }

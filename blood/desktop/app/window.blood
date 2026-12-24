@@ -13,6 +13,15 @@ priv const GAP: f32 = 8.0
 /// The list on the left, then the frames beside each other.
 struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
+/// What `n` columns share.
+fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
+    let left = if list is .Some(wide) { std.num.min(wide, w.w / 2.0).floor() + GAP } else { 0.0 }
+    std.num.max(w.w - left - GAP * (std.num.max(n, 1) - 1).to_f32(), 0.0)
+}
+
+/// What a column has beside its panes: its edges, and a cell between two panes.
+fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
+
 /// The frames in columns beside each other, and those of a column below each other.
 fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
     let out = Plan {}
@@ -26,7 +35,7 @@ fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
     let heads: Vec<u64> = []
     let all: f32 = 0.0
     for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
-    let room = std.num.max(w.w - left - GAP * (std.num.max(heads.len(), 1) - 1).to_f32(), 0.0)
+    let room = room_of(w, list, heads.len())
     let x = left
     for k in 0..heads.len() {
         let share = held[heads[k]].share

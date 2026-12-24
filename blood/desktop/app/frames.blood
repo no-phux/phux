@@ -18,6 +18,10 @@ pub struct Held {
     had: bool = false,
 }
 
+/// A pane that had the keyboard. It is found again whichever connection shows it by then.
+@derive(Eq, Show)
+struct Past { computer: str, session: str, pane: bphux.state.PaneId }
+
 pub struct Window {
     pub id: u32,
     pub frames: Vec<Held> = [],
@@ -25,8 +29,15 @@ pub struct Window {
     pub list_w: f32 = 220.0,
     pub facts: desk.base.Facts,
     pub areas: Areas = Areas {},
-    /// The panes that had the keyboard, the last one last.
-    trail: Vec<desk.base.PaneRef> = [],
+    /// The panes that had the keyboard, each once, the last one last.
+    trail: Vec<Past> = [],
+    /// What fills the window whenever it has the keyboard, by its lasting name.
+    full: Vec<str> = [],
+    /// The size and place it opens with. None: the usual size, where the system likes.
+    pub opens: Option<(f32, f32)> = .None,
+    pub opens_at: Option<(f32, f32)> = .None,
+    /// Where it is now, as far as the system says.
+    pub place: Option<(f32, f32)> = .None,
     closed: bool = false,
 }
 
@@ -34,6 +45,7 @@ priv const TRAIL: u64 = 50
 /// A frame is never narrower than this part of what two share.
 priv const LEAST: f32 = 0.1
 priv const LEAST_LIST: f32 = 120.0
+priv const LEAST_WINDOW: f32 = 100.0
 
 /// The same place, showing something else.
 fn Held.with(h: Held, line: u32) -> Held { Held { line, under: h.under, share: h.share, tall: h.tall } }
@@ -53,6 +65,8 @@ fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "go-back", title: "Go Back", group: .Window, mac: "cmd-[", linux: "ctrl-shift-[" },
         desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, mac: "cmd-b", linux: "ctrl-shift-b" },
         desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
+        desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
+        desk.base.Command { name: "move-to-window", title: "Move to New Window", group: .Pane, needs: .Pane, menu: true },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
@@ -61,11 +75,13 @@ fn own_commands() -> Vec<desk.base.Command> {
 }
 
 /// The commands that no area can carry out, since they are about the window itself.
-fn App.own(mut a: App, w: u64, name: str) {
+fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     if name == "quit" { a.quit = true }
     else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
     else if name == "fill-window" { a.fill(w) }
-    else if name == "go-back" { a.go_back(w) }
+    else if name == "go-back" { let _ = a.go_back(w) }
+    else if name == "even-out" { a.even_out(w) }
+    else if name == "move-to-window" { if on is .Some(p) { a.move_to_window(w, p) } }
     else if name == "close-window" { a.close_window(w) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = "" } }
     else if name == "new-window" {
@@ -92,10 +108,11 @@ fn App.dial(mut a: App, computer: str, move target: bphux.Target) -> u32 {
 
 pub fn App.open_window(mut a: App, computer: str, move target: bphux.Target) {
     let line = a.dial(computer, move target)
-    a.open_with([Held { line }], 0, true, 220.0)
+    let _ = a.open_with([Held { line }], 0, true, 220.0)
 }
 
-fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w: f32) {
+/// Gives the place of the new window in `windows`.
+fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w: f32) -> u64 {
     let id = a.next
     a.next += 1
     let facts = desk.base.Facts.new(a.look, a.mac)
@@ -105,13 +122,14 @@ fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, list_w
     }
     facts.at = at
     a.windows.push(Window { id, frames, facts, list, list_w })
+    a.windows.len() - 1
 }
 
 /// What is written down of the windows. A field that an older file lacks has its usual value.
 @derive(std.Json)
-struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0 }
+struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
 @derive(std.Json)
-struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [] }
+struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
 @derive(std.Json)
 struct Kept { windows: Vec<KeptWindow> = [] }
 
@@ -122,25 +140,36 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         let frames: Vec<Held> = []
         for f in w.frames {
             if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
-            frames.push(Held { line: a.dial(f.computer, .Name { name: f.session.clone() }), share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
+            let line = a.dial(f.computer, .Name { name: f.session.clone() })
+            if !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
+            frames.push(Held { line, share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
         }
         if frames.is_empty() { continue }
         let at = std.num.min(w.at, frames.len() - 1)
-        a.open_with(move frames, at, w.list, w.list_width.to_f32())
+        let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
+        a.windows[i].full = w.full.clone()
+        if pair(w.size) is .Some(size) { if size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) } }
+        a.windows[i].opens_at = pair(w.place)
+        a.windows[i].place = pair(w.place)
     }
     !a.windows.is_empty()
 }
+
+fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].to_f32(), of[1].to_f32())) } else { .None } }
 
 /// What to write down, or empty while a connection has not said what it shows.
 pub fn App.kept(a: App) -> str {
     let all = Kept {}
     for w in a.windows {
-        let one = KeptWindow { at: w.facts.at, list: w.list, list_width: w.list_w.to_f64() }
+        let one = KeptWindow { at: w.facts.at, list: w.list, list_width: w.list_w.to_f64(), full: w.full.clone() }
+        let info = w.facts.window
+        if info.w > 0.0 { one.size = [info.w.to_f64(), info.h.to_f64()] }
+        if w.place is .Some(at) { one.place = [at.0.to_f64(), at.1.to_f64()] }
         for h in w.frames {
             let n = a.numbered(h.line) ?? { return "" }
             let session = a.lines[n].core.client.session.name.clone()
             if session.is_empty() { return "" }
-            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64(), under: h.under, tall: h.tall.to_f64() })
+            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64(), under: h.under, tall: h.tall.to_f64(), pane: a.lines[n].lasting_focus() })
         }
         all.windows.push(move one)
     }
@@ -185,7 +214,6 @@ fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk
         while put is .Right && i < a.windows[w].frames.len() && a.windows[w].frames[i].under { i += 1 }
         a.windows[w].frames.insert(i, Held { line, under: put is .Below }) ?? {}
         a.windows[w].facts.at = i
-        a.windows[w].facts.filled = false
     } else if free is .Some(_) { a.windows[w].frames[at] = a.windows[w].frames[at].with(line) }
     else { a.windows[w].frames[at].coming = .Some(line) }
 }
@@ -210,22 +238,90 @@ fn App.drop_frame(mut a: App, w: u64, at: u64) {
     }
     let had = a.windows[w].facts.at
     a.windows[w].facts.at = std.num.min(if had > at { had - 1 } else { had }, a.windows[w].frames.len() - 1)
-    a.windows[w].facts.filled = false
 }
 
 fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
     let n = a.line(on.line) ?? { return }
+    // Who picks a pane out of several wants to go on seeing the others.
+    if a.windows[w].facts.focus != .Some(on.clone()) { a.windows[w].unfill(a.lines[n].core.lasting(on.pane)) }
     if a.windows[w].frames.find_index({ h => h.line == on.line.n }) is .Some(i) { a.windows[w].facts.at = i }
     a.lines[n].core.act(.FocusPane { pane: on.pane.clone() })
 }
 
-/// Gives the window to one pane, whatever is beside it, and back.
+fn Window.unfill(mut w: Window, lasting: str) { w.full.retain { x => x != lasting } }
+
+/// Gives the window to one pane, whatever is beside it, and back. Each pane keeps it for when one returns.
 fn App.fill(mut a: App, w: u64) {
     let n = a.showing(w) ?? { return }
-    let zoomed = if a.lines[n].core.client.tab() is .Some(t) { t.zoomed } else { false }
-    let fill = !(zoomed || a.windows[w].facts.filled)
-    if zoomed != fill { a.lines[n].core.act(.ToggleZoom) }
-    a.windows[w].facts.filled = fill && a.windows[w].frames.len() > 1
+    let name = a.lines[n].lasting_focus()
+    if name.is_empty() { return }
+    if a.windows[w].facts.filled { a.windows[w].unfill(name); return }
+    let alone = if a.lines[n].core.client.tab() is .Some(t) { t.root is .Leaf { .. } } else { true }
+    if a.windows[w].frames.len() > 1 || !alone { a.windows[w].full.push(name) }
+}
+
+/// Lets the pane with the keyboard have the window if it is one that fills it. Every other tab in view is whole.
+fn App.fill_as_kept(mut a: App, w: u64) {
+    let filled = false
+    for i in 0..a.windows[w].frames.len() {
+        let n = a.numbered(a.windows[w].frames[i].line) ?? { continue }
+        let name = a.lines[n].lasting_focus()
+        let fills = i == a.windows[w].facts.at && !name.is_empty() && a.windows[w].full.contains(name)
+        let .Some(t) = a.lines[n].core.client.tab() else { continue }
+        let alone = t.root is .Leaf { .. }
+        if t.zoomed != (fills && !alone) { a.lines[n].core.act(.ToggleZoom) }
+        if fills { filled = a.windows[w].frames.len() > 1 || !alone }
+    }
+    a.windows[w].facts.filled = filled
+}
+
+/// Every pane gets the same room, whoever made the splits.
+fn App.even_out(mut a: App, w: u64) {
+    let cell = a.panes.metrics.cell_w
+    // For each column, how many panes are side by side in it.
+    let columns: Vec<(u64, u64)> = []
+    for i in 0..a.windows[w].frames.len() {
+        let n = a.numbered(a.windows[w].frames[i].line) ?? { continue }
+        let (wide, tall): (u64, u64) = if a.lines[n].core.client.tab() is .Some(t) { (t.root.along(.Horizontal), t.root.along(.Vertical)) } else { (1, 1) }
+        a.lines[n].core.act(.EvenOut)
+        a.windows[w].frames[i].tall = tall.to_f32()
+        let last = columns.len()
+        if a.windows[w].frames[i].under && last > 0 { columns[last - 1].1 = std.num.max(columns[last - 1].1, wide) } else { columns.push((i, wide)) }
+    }
+    let room = room_of(a.windows[w].facts.window, if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }, columns.len())
+    let panes: u64 = 0
+    for c in columns { panes += c.1; room -= rest_of(c.1, cell) }
+    if panes == 0 { return }
+    let each = std.num.max(room / panes.to_f32(), 1.0)
+    for c in columns { a.windows[w].frames[c.0].share = c.1.to_f32() * each + rest_of(c.1, cell) }
+}
+
+/// The pane leaves this window for one of its own. This one goes on with what is left, or with what was
+/// there before.
+fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef) {
+    let n = a.line(on.line) ?? { return }
+    let computer = a.lines[n].computer.clone()
+    let session = a.lines[n].core.client.session.name.clone()
+    let sibling = a.sibling(n, on.pane)
+    if sibling is .Some(other) {
+        a.lines[n].core.act(.PaneToTab { pane: on.pane.clone() })
+        a.lines[n].core.go_to_pane(other)
+    } else if a.windows[w].frames.len() > 1 {
+        if a.windows[w].frames.find_index({ h => h.line == on.line.n }) is .Some(i) { a.drop_frame(w, i) }
+    } else if !a.go_back(w) { return }
+    a.open_window(computer, .Name { name: session })
+    let last = a.windows.len() - 1
+    a.goals.push((a.windows[last].frames[0].line, desk.base.Place { line: on.line, pane: .Some(on.pane.clone()) }))
+}
+
+/// Another pane of the tab that this one is in.
+fn App.sibling(a: App, n: u64, pane: bphux.state.PaneId) -> Option<bphux.state.PaneId> {
+    for t in a.lines[n].core.client.tabs {
+        let slots = t.root.slots()
+        if !slots.any({ s => s.pane() == pane }) { continue }
+        for s in slots { if s.pane() != pane { return .Some(s.pane().to_owned()) } }
+    }
+    .None
 }
 
 fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
@@ -246,16 +342,42 @@ fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
     }
 }
 
-/// To the pane that had the keyboard before this one.
-fn App.go_back(mut a: App, w: u64) {
-    let _ = try a.windows[w].trail.pop()
-    let last = try a.windows[w].trail.pop()
-    let .Ok(to) = last else { return }
-    a.show(w, desk.base.Place.of(to), .Here)
+/// To the pane that had the keyboard before this one, and again back to this. False when there is none.
+fn App.go_back(mut a: App, w: u64) -> bool {
+    let now: Option<Past> = if a.windows[w].facts.focus is .Some(f) { a.past(f) } else { .None }
+    let all = a.windows[w].trail.len()
+    for i in 0..all {
+        let to = a.windows[w].trail[all - 1 - i].clone()
+        if now is .Some(p) { if to.is_same(p) { continue } }
+        let session = a.still_in(to) ?? { continue }
+        let from = a.lines.find_index({ l => l.computer == to.computer })
+        let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
+        a.visit(w, to.computer, session, place, .Here)
+        return true
+    }
+    false
 }
 
-fn Window.visited(mut w: Window, pane: desk.base.PaneRef) {
-    if !w.trail.is_empty() { if w.trail[w.trail.len() - 1] == pane { return } }
-    w.trail.push(pane.clone())
+fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.pane == q.pane }
+
+fn App.past(a: App, on: desk.base.PaneRef) -> Option<Past> {
+    let n = a.line(on.line)?
+    .Some(Past { computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), pane: on.pane.clone() })
+}
+
+/// The session that a pane is in now. None when it has ended.
+fn App.still_in(a: App, p: Past) -> Option<str> {
+    for l in a.lines {
+        if l.computer != p.computer || !l.core.placed { continue }
+        if l.core.session_with(p.pane) is .Some(s) { return .Some(s) }
+        if l.core.knows_all() || l.core.client.session.name == p.session { return .None }
+    }
+    .Some(p.session.clone())
+}
+
+fn Window.visited(mut w: Window, move now: Past) {
+    if !w.trail.is_empty() { if w.trail[w.trail.len() - 1] == now { return } }
+    w.trail.retain { p => !p.is_same(now) }
+    w.trail.push(move now)
     if w.trail.len() > TRAIL { let _ = w.trail.remove(0) ?? { return } }
 }

@@ -1,0 +1,38 @@
+# Split, move between panes, fill, go back, even out, across two sessions.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+key ctrl-shift-d
+type echo b$((1+1))
+key enter
+wait b2
+key ctrl-shift-e
+type echo c$((1+1))
+key enter
+wait c2
+# The pane fills the window, and again when one comes back to it.
+key ctrl-shift-enter
+gone a2
+sh phux new -s other --json
+wait ended 0
+run show-beside session=other
+wait other, text
+type echo d$((1+1))
+key enter
+wait d2
+key ctrl-shift-[
+gone a2
+wait c2
+key ctrl-shift-[
+wait a2
+wait d2
+key ctrl-alt-=
+# To the left into the other session, and type there.
+key ctrl-alt-left
+type echo e$((1+1))
+key enter
+wait e2
+shot /tmp/phux-desk-splits.png

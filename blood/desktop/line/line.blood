@@ -64,11 +64,14 @@ fn started_again(n: u64, name: str) -> str {
 /// Whether it shows that session.
 pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.core.client.session.name == session }
 
+/// The lasting name of the pane that has the keyboard here, or empty.
+pub fn Line.lasting_focus(l: Line) -> str { if l.core.client.focus() is .Some(p) { l.core.lasting(p) } else { "" } }
+
 /// To a tab or a pane of its session, now or as soon as it is attached.
 pub fn Line.go(mut l: Line, to: desk.base.Place) {
     if !l.core.placed { l.goal = .Some(to.clone()); return }
     if to.tab is .Some(index) { l.core.act(.SelectTab { index }) }
-    if to.pane is .Some(p) { l.core.act(.FocusPane { pane: p.clone() }) }
+    if to.pane is .Some(p) { l.core.go_to_pane(p) }
 }
 
 /// When it next has something to do, on the clock of `core.now_ns`.
