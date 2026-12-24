@@ -43,7 +43,7 @@ fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" }
 test "an empty finder shows what waits, then recent panes, and not the one already open" {
     let f = some_facts()
     let all = rows(State {}, f, open_all())
-    assert names(all) == "Waiting desk Recent desk"
+    assert names(all) == "Waiting desk Recent desk Sessions work"
     assert all[1].go is .Show { .. }
 }
 
@@ -115,4 +115,12 @@ test "the keys page is the commands that have a key" {
 
 test "the history of panes is asked for, and is empty until the server can search" {
     assert history(some_facts(), "needle").is_empty()
+    let f = some_facts()
+    f.mac = true
+    f.keys = [(desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find")]
+    assert f.keys_of("find") == "Cmd+K"
+    let hit = desk.base.Hit { place: desk.base.Place { line: desk.base.LineId { n: 1, gen: 1 }, session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
+    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
+    let past = history(f, "needle")
+    assert past.len() == 1 && past[0].title == "needle here"
 }

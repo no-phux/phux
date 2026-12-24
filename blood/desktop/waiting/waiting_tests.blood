@@ -18,7 +18,7 @@ test "return sends the answer, and does not send one the agent has left" {
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
     update(mut s, f, .Send, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
     f.waiting = []
@@ -32,7 +32,7 @@ test "a question that leaves before return is not sent, and the row says so" {
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
     f.waiting = []
     update(mut s, f, .Send, mut out)
     assert !out.asks.any({ a => a is .Input { .. } })
@@ -46,11 +46,12 @@ test "a question whose program is back at its prompt is not answered" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let w = wait(line, 1, "ship", "Ship it?")
     w.gone = true
+    assert !w.open()
     f.waiting = [w]
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Typed { text: "Yes" }, mut out)
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
     update(mut s, f, .Send, mut out)
     assert !out.asks.any({ a => a is .Input { .. } })
     assert cards(s, f)[0].note.contains("moved on")
@@ -79,6 +80,109 @@ test "a question on screen is not told until that pane leaves" {
     assert out.asks.is_empty()
     saw(mut s, [w.clone()], [], mut out)
     assert out.asks.len() == 1
+}
+
+test "a choice fills the card it came from, not the one the key is on" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "first", "One?"), wait(line, 2, "second", "Two?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, f.waiting, [], mut desk.base.Out {})
+    update(mut s, f, .Choice { id: "q2", text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("Yes") })
+    assert !out.asks.any({ a => a is .Input { act: .Answer { id, .. }, .. } && id == "q1" })
+}
+
+test "a draft stays with its question when another arrives in its place" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let first = wait(line, 1, "first", "One?")
+    let second = wait(line, 2, "second", "Two?")
+    let s = State {}
+    let out = desk.base.Out {}
+    // The older question is seen first, so it takes the place an index would have kept.
+    saw(mut s, [first.clone()], [], mut desk.base.Out {})
+    f.waiting = [second.clone()]
+    update(mut s, f, .Typed { id: "q2", text: "for-two" }, mut out)
+    f.waiting = [first.clone(), second.clone()]
+    assert cards(s, f)[0].id == "q1"
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("for-two") })
+    update(mut s, f, .Typed { id: "q1", text: "for-one" }, mut out)
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert chosen(s) == "q2"
+    assert draft_for(s, "q1") == "for-one"
+}
+
+test "approve acts on the approval that was shown, and says so if the list changed" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    let out = desk.base.Out {}
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    let said = ""
+    for c in cards(s, f) { if c.id == "aa" { said.push(c.note) } }
+    assert said.contains("changed")
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa", "bb"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, args, .. } && what == "decide" && args.len() > 2 && args[args.len() - 1] == "aa" })
+    assert !out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[args.len() - 1] == "bb" })
+}
+
+test "a question answered elsewhere is not a row, unless something was typed for it" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let q = wait(line, 1, "ship", "Ship it?")
+    f.waiting = [q.clone()]
+    let s = State {}
+    update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
+    f.waiting = []
+    assert !cards(s, f).any({ c => c.kind == "moved" })
+    f.waiting = [q.clone()]
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut desk.base.Out {})
+    f.waiting = []
+    update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
+    assert cards(s, f).any({ c => c.kind == "moved" && c.note.contains("moved on") })
+}
+
+test "ids that are no longer waiting are forgotten" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let old = wait(line, 1, "old", "First?")
+    let new = wait(line, 2, "new", "Second?")
+    let s = State {}
+    let told = desk.base.Out {}
+    saw(mut s, [old.clone()], [], mut told)
+    assert told.asks.len() == 1
+    saw(mut s, [], [], mut desk.base.Out {})
+    let again = desk.base.Out {}
+    saw(mut s, [old.clone()], [], mut again)
+    assert again.asks.len() == 1
+    saw(mut s, [], [], mut desk.base.Out {})
+    saw(mut s, [new.clone()], [], mut desk.base.Out {})
+    saw(mut s, [new.clone(), old.clone()], [], mut desk.base.Out {})
+    let f = facts()
+    f.waiting = [old.clone(), new.clone()]
+    let names = ""
+    for c in cards(s, f) { names.push("${c.name} ") }
+    assert names == "new old "
+}
+
+test "a shell prompt with nothing after it is not a place to type an answer" {
+    assert desk.base.at_prompt("$") && desk.base.at_prompt("  $ ") && desk.base.at_prompt("phall@box:~$")
+    assert !desk.base.at_prompt("") && !desk.base.at_prompt("Ship it?") && !desk.base.at_prompt("heard:Yes")
+}
+
+fn open_facts() -> desk.base.Facts {
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f
+}
+
+fn approvals(list: str) -> desk.base.News {
+    .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":${list}}", err: "" }
 }
 
 fn facts() -> desk.base.Facts {

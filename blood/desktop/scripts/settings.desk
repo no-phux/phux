@@ -3,10 +3,10 @@ focus
 key ctrl-shift-,
 wait Settings
 wait Theme
-shot /tmp/opencode/settings-dark.png
+shot settings-dark.png
 click Theme
-wait keeps it
-shot /tmp/opencode/theme-dark.png
+wait Return keeps it
+shot theme-dark.png
 click Light
 wait Settings
-shot /tmp/opencode/settings-light.png
+shot settings-light.png

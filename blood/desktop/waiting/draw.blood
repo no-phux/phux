@@ -17,7 +17,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             }
             if all.is_empty() { v.text("empty", "Nothing is waiting.", v.style(ink(f, f.look.quiet))) }
             v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
-                for i in 0..all.len() { card(s, f, all[i], i, i == at(s), mut v) }
+                for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
             v.text("how", "Return sends an answer. An approval has its own key.", v.style(ink(f, f.look.quiet)))
@@ -38,41 +38,41 @@ fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.Vie
         if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
         if !c.choices.is_empty() {
             v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-                for k in 0..c.choices.len() { choice(f, c.choices[k], k, mut v) }
+                for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) }
             }
         }
         if c.kind == "question" && c.note.is_empty() { field(s, f, c, here, mut v) }
         if c.kind == "approval" && here {
             v.text("keys", "${f.keys_of("approve")} approve    ${f.keys_of("deny")} deny", v.style(ink(f, f.look.quiet)))
         }
-        if c.kind == "moved" { v.button("ok", "OK", .Dismiss) }
+        if c.kind == "moved" { v.button("ok", "OK", .Dismiss { id: c.id.clone() }) }
     }
 }
 
-fn choice(f: desk.base.Facts, text: str, k: u64, mut v: ui.View<Msg>) {
+fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text) })
-    v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { text: text.clone() })
+    v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { id: id.clone(), text: text.clone() })
 }
 
 fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
-    let typed = here && draft(s).len() > 0
-    let shown = if !here { "Type an answer" } else if draft(s).is_empty() { "Type an answer" } else { draft(s) }
+    let typed = draft_for(s, c.id).len() > 0
+    let shown = if draft_for(s, c.id).is_empty() { "Type an answer" } else { draft_for(s, c.id) }
     let color = if typed { f.look.text } else { f.look.quiet }
     let style = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 6.0), border_w: 1.0, border: .Some(if here { f.look.accent } else { f.look.line }), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(color) })
     v.text("field", shown, style)
-    let _ = c
 }
 
 fn keys(s: State, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    let id = chosen(s)
     if bound(f, e, "waiting") { return .Send(.Step { by: 1 }) }
-    if bound(f, e, "approve") { return .Send(.Decide { yes: true }) }
-    if bound(f, e, "deny") { return .Send(.Decide { yes: false }) }
+    if bound(f, e, "approve") { return .Send(.Decide { id: id.clone(), yes: true, shown: held_ids(s) }) }
+    if bound(f, e, "deny") { return .Send(.Decide { id: id.clone(), yes: false, shown: held_ids(s) }) }
     match e.kind {
         .Key { key: .Enter, .. } => .Send(.Send),
         .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
         .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Backspace, .. } => .Send(.Typed { text: drop_last(draft(s)) }),
-        .Text { text } => .Send(.Typed { text: "${draft(s)}${text}" }),
+        .Key { key: .Backspace, .. } => .Send(.Typed { id: id.clone(), text: drop_last(draft_for(s, id)) }),
+        .Text { text } => .Send(.Typed { id: id.clone(), text: "${draft_for(s, id)}${text}" }),
         _ => .Pass,
     }
 }

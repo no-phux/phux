@@ -13,7 +13,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let room = std.num.max(((f.window.h - 180.0) / ROW).to_u64(), 4)
     let shown = if all.is_empty() { 1 } else { std.num.min(all.len(), room) }
     let high = shown.to_f32() * ROW + (if menu { 2.0 } else { 3.0 }) * PAD + (if menu { 0.0 } else { 36.0 })
-    let (x, y) = if o.at is .Some(p) { p } else { ((f.window.w - wide) / 2.0, std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
+    let (x, y) = if o.at is .Some(p) { p } else { (over_panes(f, wide), std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
     let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
     let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
     let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
@@ -25,11 +25,12 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
                 for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
             }
-            if !menu { hint(f, all, s.at, mut v) }
+            if !menu { hint(s, f, all, mut v) }
         }
     }
     v.on_input { move e => match e.kind {
         .Key { key, .. } => {
+            if armed(s) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }
             }
@@ -61,9 +62,16 @@ fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
 }
 
-fn hint(f: desk.base.Facts, all: [Row], at: u64, mut v: ui.View<Msg>) {
-    let verb = if at < all.len() && all[at].why.is_empty() { "open" } else { "" }
-    let text = if verb.is_empty() { "esc close" } else { "up and down to move, return to ${verb}, esc to close" }
+fn over_panes(f: desk.base.Facts, wide: f32) -> f32 {
+    let side = if f.list is .Some(r) { r.x + r.w + 24.0 } else { 24.0 }
+    let room = std.num.max(f.window.w - side, wide + 24.0)
+    side + std.num.max((room - wide) / 2.0, 0.0)
+}
+
+fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {
+    let _ = f
+    let verb = if s.at < all.len() && all[s.at].why.is_empty() { "open" } else { "" }
+    let text = if armed(s) { "Press the new key. Esc closes." } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
     v.text("hint", text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
 }
 

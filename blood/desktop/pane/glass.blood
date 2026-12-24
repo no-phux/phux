@@ -108,7 +108,8 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         p.palette.base_cursor = c.cursor
         p.palette.base_ansi = c.ansi
     }
-    p.keep([])
+    // Open panes keep their place. The next look paints these colours under the program's own.
+    for g in mut p.all { g.seen = .None; g.fitted = false }
     desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
 }
 

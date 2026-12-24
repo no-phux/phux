@@ -1,0 +1,25 @@
+# A question the asker is still reading, then one whose asker has ended.
+# The first pane is work:0.0. An answer must not run as a shell command.
+focus
+size 1100 700
+wait This computer
+type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer && echo heard:$answer
+key enter
+wait Ship it?
+key ctrl-shift-j
+wait Ship it?
+type Yes
+key enter
+wait heard:Yes
+gone not found
+key escape
+sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
+wait ended 0
+wait asks
+key ctrl-shift-j
+wait Still there?
+type No
+key enter
+wait moved on
+gone not found
+shot waiting-live.png
