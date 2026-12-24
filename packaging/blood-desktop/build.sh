@@ -15,7 +15,11 @@ out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 case "$(uname -s)" in
   # The oldest that Blood can build for. It takes 15.0, and does not say so, when asked for an older one.
   Darwin) export MACOSX_DEPLOYMENT_TARGET=14.4 ;;
-  Linux) BLOOD_CC="$(bash "$here/wgpu.sh" "$out-wgpu")" && export BLOOD_CC ;;
+  Linux)
+    # Without it notifications and file dialogs are left out, and nothing says so.
+    pkg-config --exists dbus-1 || { echo "build.sh: install libdbus-1-dev" >&2; exit 1; }
+    BLOOD_CC="$(bash "$here/wgpu.sh" "$out-wgpu")" && export BLOOD_CC
+    ;;
 esac
 cd "$root"
 bun tools/main.ts desk build desk.main --release -o "$out"
