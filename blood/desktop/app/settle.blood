@@ -23,9 +23,14 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.look = a.look
         w.facts.waiting = waiting.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
-        w.facts.selected = if w.facts.focus is .Some(p) { a.panes.selected(p) } else { false }
+        w.facts.selection = selection_in(a.panes, w.facts.frames)
     }
     changed
+}
+
+fn selection_in(panes: desk.pane.Panes, frames: [desk.base.Frame]) -> Option<desk.base.PaneRef> {
+    for f in frames { for t in f.tiles { if panes.selected(t.pane) { return .Some(t.pane.clone()) } } }
+    .None
 }
 
 /// Goes to the panes that had the keyboard when the app was last closed.
@@ -94,7 +99,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
         for t in frame.tiles {
             let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
             let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
-            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed) { changed = true }
+            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, a.now) { changed = true }
         }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         frames.push(move frame)
@@ -142,9 +147,15 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.name = bphux.screen.pane_name(p)
             tile.agent = p.agent.clone()
             tile.state = p.agent_state.clone()
-            tile.mouse = !(p.replica.screen.modes().mouse_tracking is .None)
+            let modes = p.replica.screen.modes()
+            tile.mouse = !(modes.mouse_tracking is .None)
+            tile.moves = modes.mouse_tracking is .Any
+            tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
+            tile.below = if a.panes.of(tile.pane) is .Some(g) { g.below } else { 0 }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
+        // At the top it is the strip, further down the row of the line.
+        tile.head = if t.rect.y == 0 { ui.Rect.new(tile.at.x, head.y, tile.at.w, head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - m.cell_h, tile.at.w, m.cell_h) }
         out.tiles.push(move tile)
     }
     for g in tiling.grabs {

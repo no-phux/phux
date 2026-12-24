@@ -27,6 +27,12 @@ test "a click is the way there, a press and a release of its button" {
     assert posted(s[1]) == (ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 160, 320)
 }
 
+test "a key is held during a click" {
+    let s = steps_of("shift click 10 20")
+    assert s.len() == 3
+    assert posted(s[1]) == (ui.engine.EV_DOWN, 2, 160, 320)
+}
+
 test "a click on a name finds the middle of what is called so" {
     let s = Script.new(steps_of("click New pane\nsleep 5"))
     let seen = "group, window @ 0,0 100x100\n  New pane, button @ 10,20 40x10\n"
