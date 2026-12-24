@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
+import { desk } from "./desk.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -22,6 +23,12 @@ import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
+  desk: {
+    summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
+    usage: "build desk.main -o FILE | check | test | pkg lock",
+    help: "Everything after `desk` goes to the compiler, whose paths are relative to blood/desktop.",
+    run: (args) => desk(args),
+  },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
     usage: "CLIENT PHUX",

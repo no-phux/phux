@@ -1,0 +1,109 @@
+// Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
+// can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Failure } from "../lib/command.ts";
+import { status } from "../lib/output.ts";
+import { ROOT } from "../lib/repo.ts";
+import { parseBloodPin } from "../dev/blood.ts";
+import { sh } from "../dev/shell.ts";
+
+const DESKTOP = join(ROOT, "blood/desktop");
+const PATCHES = join(DESKTOP, "patches");
+const WORK = join(ROOT, "blood/.work/desk");
+/** Blood's packages that are members, and what of them no desktop needs. */
+const PACKAGES = ["pkg/ui", "pkg/vt"];
+const LEFT_OUT = ["web", "android", "examples", "inbox", "*_tests.blood", ".blood"];
+/** Those that are fetched as phux's other packages are. */
+const FETCHED = "abi|image|pty|http";
+
+function done(argv: readonly string[], cwd: string): void {
+  const ran = sh(argv, { cwd });
+  if (ran.code === 0) return;
+  process.stderr.write(ran.stdout + ran.stderr);
+  throw new Failure(`${argv.slice(0, 3).join(" ")} failed (exit ${ran.code})`);
+}
+
+/** Blood's own packages at the pinned commit, fetched once for this machine. */
+function source(cache: string, commit: string): string {
+  const directory = join(cache, `source-${commit.slice(0, 10)}`);
+  if (existsSync(join(directory, "pkg/ui/package.blood"))) return directory;
+  status(`fetching Blood's packages at ${commit.slice(0, 10)}`);
+  mkdirSync(directory, { recursive: true });
+  done(["git", "init", "-q"], directory);
+  done(["git", "sparse-checkout", "set", ...PACKAGES], directory);
+  const url = "https://github.com/anomalyco/blood.git";
+  done(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
+  done(["git", "checkout", "-q", commit], directory);
+  return directory;
+}
+
+/** A package's manifest without its tests, whose packages would be fetched too. */
+export function asMember(manifest: string): string {
+  return manifest
+    .replaceAll(/\n *test_(?:deps|caps): \[[^]*?\](?=,?\n)/g, "")
+    .replaceAll(/\n *Batch \{ name: "tests"[^\n]*(?=\n)/g, "")
+    .replaceAll(new RegExp(`Dep \\{ name: "(?:${FETCHED})"`, "g"), "$&, source: .Blood");
+}
+
+/** Blood's packages in the workspace, with phux's patches. Kept until the pin or a patch changes. */
+function packages(cache: string, commit: string): void {
+  const patches = existsSync(PATCHES) ? readdirSync(PATCHES).toSorted() : [];
+  const text = patches.map((name) => readFileSync(join(PATCHES, name), "utf8"));
+  const stamp = Bun.hash([commit, asMember.toString(), ...LEFT_OUT, ...text].join("\0")).toString();
+  const mark = join(WORK, "packages");
+  if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
+  const from = source(cache, commit);
+  const exclude = LEFT_OUT.map((name) => `--exclude=${name}`);
+  mkdirSync(join(WORK, "pkg"), { recursive: true });
+  for (const name of PACKAGES) {
+    done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
+  }
+  for (const name of patches) {
+    done(["patch", "-s", "-p1", "--forward", "-i", join(PATCHES, name)], WORK);
+  }
+  for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
+    const path = join(WORK, file);
+    writeFileSync(path, asMember(readFileSync(path, "utf8")));
+  }
+  writeFileSync(mark, stamp);
+}
+
+/** Puts the workspace together and runs the compiler in it. Answers its status. */
+export function desk(args: string[]): number {
+  const pin = readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8");
+  const { commit } = parseBloodPin(pin);
+  const cache = join(process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "phux/blood");
+  const compiler = process.env["BLOOD"] ?? join(cache, `blood-${commit.slice(0, 10)}`, "blood");
+  if (!existsSync(compiler)) throw new Failure(`no compiler at ${compiler}; set BLOOD`);
+  mkdirSync(WORK, { recursive: true });
+  packages(cache, commit);
+  const out = [
+    "--exclude=.blood",
+    "--exclude=package.lock",
+    "--exclude=workspace",
+    "--exclude=patches",
+  ];
+  done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
+  const client = join(WORK, "client/package.blood");
+  writeFileSync(
+    client,
+    readFileSync(client, "utf8").replace(
+      /name: "vt", source: \.Blood, caps: \[\.Env\]/,
+      'name: "vt"',
+    ),
+  );
+  const own = join(DESKTOP, "workspace");
+  const lock = join(own, "package.lock");
+  cpSync(join(own, "workspace.blood"), join(WORK, "workspace.blood"));
+  if (existsSync(lock)) cpSync(lock, join(WORK, "package.lock"));
+  const run = Bun.spawnSync(["nice", "-n", "10", compiler, ...args], {
+    cwd: join(WORK, "desktop"),
+    // Several of these run on one machine.
+    env: { BLOOD_JOBS: "4", ...process.env },
+    stdio: ["inherit", "inherit", "inherit"],
+  });
+  if (args[0] === "pkg" && run.exitCode === 0) cpSync(join(WORK, "package.lock"), lock);
+  return run.exitCode;
+}
