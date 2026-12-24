@@ -141,7 +141,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     let refused: u64 = 0
     loop {
         if core.two is .None {
-            bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, ui.typing.resumes())
+            bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, ui.typing.resumes(), !ui.far.name.is_empty())
             bphux.attach_to(mut core.out, target, 1, core.role)
         }
         // Taking the wheel is one deliberate act: a later attach does not seize it again.

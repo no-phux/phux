@@ -1,0 +1,32 @@
+namespace bphux
+
+fn packed(way: u8, n: u64, bytes: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    put_field(mut b, 1, [way])
+    put_field(mut b, 2, be(n, 4))
+    put_field(mut b, 3, bytes)
+    b
+}
+
+test "a compressed frame holds one other, and exactly as much as it says" {
+    // 127 and then 300 times 7, as zlib deflates it.
+    let bytes: Vec<u8> = [171, 103, 31, 5, 236, 196, 2, 0]
+    let inner = unpacked(packed(DEFLATE, 301, bytes))?
+    assert inner.len() == 301 && inner[0] == 127 && inner[300] == 7
+    let wrong: Vec<(u8, u64)> = [(DEFLATE, 300), (DEFLATE, 302), (DEFLATE, 0), (DEFLATE, MAX_FRAME + 1), (2, 301)]
+    for (way, n) in wrong {
+        assert (try unpacked(packed(way, n, bytes))) is .Err(_)
+    }
+    assert (try unpacked(packed(DEFLATE, 301, b"no such thing"))) is .Err(_)
+    // Another one in it.
+    let twice: Vec<u8> = [155, 197, 200, 4, 0]
+    assert (try unpacked(packed(DEFLATE, 3, twice))) is .Err(_)
+}
+
+test "only a client on another machine asks for compression" {
+    for packs in [true, false] {
+        let out = std.bytes.Bytes.new()
+        hello(mut out, "x", false, true, [], packs)
+        assert (field(out.view_of()[5..], 6) is .Some(_)) == packs
+    }
+}
