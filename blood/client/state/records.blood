@@ -32,6 +32,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
         if key == AGENT_KEY { c.peer_record(id, v) }
+        if key == OCCUPANT_KEY { c.occupied_elsewhere(id, v) }
         if key == ASKED_KEY { if c.peers.find_index({ p => p.pane == id }) is .Some(k) { c.peers[k].asks_there = json == b"1"; c.count_peers() } }
         return
     }
@@ -39,7 +40,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == OCCUPANT_KEY {
         c.client.panes[i].foreground = word(v, "foreground")
         c.client.panes[i].icon = word(v, "icon")
-        c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
+        c.client.panes[i].asker_gone = shell_waits(v)
     } else {
         c.client.panes[i].agent = word(v, "name")
         c.client.panes[i].high = word(v, "attention") == "high"
@@ -49,6 +50,9 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
         c.client.panes[i].agent_state = move state
     }
 }
+
+/// The shell is at its prompt, so it and no program would take what is typed.
+fn shell_waits(v: std.json.Value) -> bool { yes(v, "is_pane_shell") && !yes(v, "line_mode") }
 
 fn yes(v: std.json.Value, key: str) -> bool {
     let .Some(x) = v.get_view(key) else { return false }
