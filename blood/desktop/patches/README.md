@@ -23,8 +23,9 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | drops | `Window.accept_drops`, `EV_DROP`, `Window.take_drop`: files, links and text from other apps |
 | chords | `Window.app_chords`: Ctrl+Q, F11 and Ctrl+Super+F reach the app on Linux |
 | Wayland input methods | `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 |
+| terminal's text | macOS screen readers: every row, the focus on the terminal, no groups without a name |
 
-The generated Wayland bindings in the last one are under the MIT license of `wayland-protocols`.
+The generated Wayland bindings in 0008 are under the MIT license of `wayland-protocols`.
 
 ## To change one
 
@@ -43,5 +44,4 @@ workflow `desk-ui-proof` runs that.
 - X11 input methods. Dead keys work.
 - Releases of keys on Linux, which the kitty keyboard protocol can report.
 - Scrolling by less than a line in `ui.terminal`.
-- The text of a terminal for screen readers: only the line of the cursor has one.
 - Linux: accessibility is off, and notifications, file dialogs and credentials are stubs.
