@@ -124,7 +124,8 @@ pub fn main() -> u8 {
                     let _ = sh.set_ime_cursor(ui.ImeCursor { x: cursor_x, y: 20.0, w: 1.0, h: 16.0, sel_start: 0u32, sel_end: 0u32, active: 1u32, pad: 0u32 })
                 }
                 if ui.drop_phase(e) is .Some(.Done) { show_drop(sh) }
-                if e.kind == ui.engine.EV_TEXT { ask(e.b) }
+                // A Mac gives a letter as text an input method is done with; `b` is its first character in both.
+                if e.kind == ui.engine.EV_TEXT || e.kind == ui.engine.EV_COMMIT { ask(e.b) }
                 let pressed = app.presses
                 let _ = sh.route_event_with(e, mut w, mut app, draw, on)
                 if app.presses != pressed { std.sys.Stdio.eprintln("pressed ${app.presses}") }

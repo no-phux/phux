@@ -49,6 +49,7 @@ func mouse() {
   post(up, to, 1, .maskShift)
   let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -12, wheel2: 7, wheel3: 0)!
   scroll.location = from
+  scroll.flags = [] // or it has the Shift of the drag before it
   scroll.post(tap: .cghidEventTap)
 }
 
