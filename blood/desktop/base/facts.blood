@@ -91,6 +91,9 @@ pub struct Divider {
 
 pub struct Computer { pub name: str, pub up: bool, pub sessions: Vec<Session> = [] }
 
+/// Where a session stands when the stored order does not name it. Those follow the ones it does.
+pub const UNPLACED: u64 = 0xFFFFFFFF
+
 pub struct Session {
     pub name: str,
     /// A connection to its computer: its own, or one that shows another session there.
@@ -98,11 +101,27 @@ pub struct Session {
     /// Empty while no connection is to this session.
     pub tabs: Vec<Tab> = [],
     pub in_view: bool = false,
+    /// Its key in the stored order, or empty until the server has said it.
+    pub key: str = "",
+    /// Where that order puts it. `UNPLACED` when it does not name it.
+    pub place: u64 = UNPLACED,
 }
 
 pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub panes: Vec<PaneRow> = [] }
 
-pub struct PaneRow { pub pane: PaneRef, pub name: str, pub agent: str = "", pub state: str = "", pub asks: bool = false }
+pub struct PaneRow {
+    pub pane: PaneRef,
+    pub name: str,
+    pub agent: str = "",
+    pub state: str = "",
+    pub asks: bool = false,
+    /// working, asks, finished, failed, or empty. Worked out once, so a row does not guess.
+    pub mark: str = "",
+    /// The folder, added to a name only when a twin would otherwise look the same.
+    pub folder: str = "",
+    /// A person gave this pane its name. Twins of those are not rewritten.
+    pub given: bool = false,
+}
 
 /// A question that a program put to the person.
 pub struct Waiting {
@@ -113,6 +132,8 @@ pub struct Waiting {
     pub id: str = "",
     pub text: str = "",
     pub answers: Vec<str> = [],
+    /// The program that asked has gone back to its prompt. An answer must not be typed.
+    pub gone: bool = false,
 }
 
 /// Somewhere to go: a session of the computer that `line` is to, one of its tabs, or a pane.

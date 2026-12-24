@@ -1,7 +1,7 @@
 namespace desk.list
 
 test "a tab with one pane is one row, and with more its panes are below it" {
-    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let tabs: Vec<desk.base.Tab> = [
         desk.base.Tab { index: 0, name: "single", panes: [pane_row(line, 1)] },
@@ -13,6 +13,94 @@ test "a tab with one pane is one row, and with more its panes are below it" {
     assert out == "0This computer 1work 2single 2split 3p2 3p3 "
 }
 
+test "only the pane with the keyboard is marked, not its tab and not the other session" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let other = desk.base.LineId { n: 2, gen: 0 }
+    let focus = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }
+    f.focus = .Some(focus.clone())
+    let split = desk.base.Tab { index: 1, name: "split", in_view: true, panes: [marked(line, 2, "asks"), marked(line, 3, "working")] }
+    let one = desk.base.Tab { index: 0, name: "single", in_view: true, panes: [marked(other, 1, "finished")] }
+    f.computers = [
+        desk.base.Computer { name: "", up: true, sessions: [
+            desk.base.Session { name: "work", line, in_view: true, tabs: [split] },
+            desk.base.Session { name: "side", line: other, in_view: true, tabs: [one] },
+        ] },
+    ]
+    let marked_rows = ""
+    for r in rows(f) { if r.here { marked_rows.push("${r.text} ") } }
+    assert marked_rows == "p2 "
+}
+
+test "twins that nobody named gain their folder, and a given name does not" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let a = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }, name: "claude", folder: "desk" }
+    let b = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }, name: "claude", folder: "client" }
+    let c = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 3 } }, name: "logs", folder: "client", given: true }
+    let tab = desk.base.Tab { index: 0, name: "split", panes: [a, b, c] }
+    f.computers = [desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
+    let out = ""
+    for r in rows(f) { if r.depth == 3 { out.push("${r.text} ") } }
+    assert out == "claude · desk claude · client logs "
+}
+
+test "a drag puts the session where it was dropped, and the order is what is written" {
+    let keys = ["a", "b", "c"]
+    assert moved(keys, 0, 2) == ["b", "c", "a"]
+    assert moved(keys, 2, 0) == ["c", "a", "b"]
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [
+        desk.base.Session { name: "a", line, key: "a" },
+        desk.base.Session { name: "b", line, key: "b" },
+        desk.base.Session { name: "c", line, key: "c" },
+    ] }]
+    let s = State {}
+    let out = desk.base.Out {}
+    let all = rows(f)
+    update(mut s, f, .Drop { from: 1, to: 3 }, mut out)
+    assert out.asks.len() == 1
+    let keys_out = if out.asks[0] is .Order { keys } { keys.clone() } else { [] }
+    assert keys_out == ["b", "c", "a"]
+    let _ = all
+}
+
+test "return renames the pane, and an empty name is not sent" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }
+    f.focus = .Some(pane.clone())
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "shell", panes: [desk.base.PaneRow { pane: pane.clone(), name: "shell" }] }] }] }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Rename { row: current(f) }, mut out)
+    assert editing(s) == "shell"
+    update(mut s, f, .Typed { text: "" }, mut out)
+    update(mut s, f, .Keep, mut out)
+    assert fault(s).contains("Type a name")
+    assert !out.asks.any({ a => a is .Input { .. } })
+    update(mut s, f, .Typed { text: "logs" }, mut out)
+    update(mut s, f, .Keep, mut out)
+    assert out.asks.any({ a => a is .Input { act: .RenamePane { name }, .. } && name == "logs" })
+}
+
+test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
+    assert shown_from(0, 4, 10, 20, true) == 7
+    assert shown_from(2, 4, 3, 20, true) == 2
+    assert shown_from(2, 4, 10, 20, false) == 2
+    assert shift(7, 1, 4, 20) == 8
+    assert shift(0, -1, 4, 20) == 0
+}
+
+fn facts() -> desk.base.Facts {
+    desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+}
+
 fn pane_row(line: desk.base.LineId, id: u32) -> desk.base.PaneRow {
     desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}" }
+}
+
+fn marked(line: desk.base.LineId, id: u32, mark: str) -> desk.base.PaneRow {
+    desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark: mark.clone() }
 }

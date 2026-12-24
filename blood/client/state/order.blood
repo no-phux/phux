@@ -8,6 +8,35 @@ const ORDER_KEY: str = "phux.session-order/v1"
 /// The place of a session the stored order does not name.
 pub const NO_PLACE: u64 = 0xFFFFFFFF
 
+/// The stored key of the session `id`, or empty when this connection has not heard it.
+pub fn Core.order_key(c: Core, id: u32) -> str {
+    let .Some(i) = c.keys.find_index({ k => k.0 == id }) else { return "" }
+    key_text(c.keys[i].1)
+}
+
+/// Writes the order people dragged, and takes it here at once. Keys it does not name follow it.
+pub fn Core.keep_order(mut c: Core, keys: [str]) {
+    let text = json_keys(keys)
+    bphux.set_metadata(mut c.out, .None, ORDER_KEY, std.bytes.of_str(text))
+    c.session_order(std.bytes.of_str(text))
+}
+
+fn json_keys(keys: [str]) -> str {
+    let parts: Vec<str> = []
+    for k in keys { parts.push(quoted(k)) }
+    "[${std.text.join(parts, ",")}]"
+}
+
+fn quoted(text: str) -> str {
+    let out = "\""
+    for ch in text.chars() {
+        if ch == '"' || ch == '\\' { out.push("\\") }
+        std.text.push_scalar(mut out, ch)
+    }
+    out.push("\"")
+    out
+}
+
 /// Takes the stored order. One that is gone or cannot be read is none.
 fn Core.session_order(mut c: Core, value: [u8]) {
     c.order.clear()

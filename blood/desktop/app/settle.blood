@@ -22,6 +22,13 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.selected = if w.facts.focus is .Some(p) { a.panes.selected(p) } else { false }
     }
+    if !a.windows.is_empty() {
+        let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
+        let waiting = a.windows[front].facts.waiting.clone()
+        let told = desk.base.Out {}
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, mut told)
+        a.carry_out(front, mut told)
+    }
     changed
 }
 
@@ -152,9 +159,10 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         if l.core.client.connection is .Attached { out[at].up = true }
         for s in l.core.client.sessions {
             if out[at].sessions.any({ x => x.name == s.name }) { continue }
-            out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id })
+            out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: l.core.order_key(s.id), place: s.place })
         }
     }
+    for c in mut out { place_sessions(mut c.sessions) }
     for l in a.lines {
         let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
         let s = out[c].sessions.find_index({ s => s.name == l.core.client.session.name }) ?? { continue }
@@ -165,6 +173,28 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
     out
 }
 
+/// The word a row shows. A question outranks a finish; a plain shell says nothing.
+fn mark_of(p: view bphux.state.Pane) -> str {
+    if p.ask is .Some(_) { return "asks" }
+    match bphux.screen.pane_state(p) {
+        .Some(.Working) => "working",
+        .Some(.NeedsYou) => "asks",
+        .Some(.Failed) => "failed",
+        .Some(.Done) => "finished",
+        _ => "",
+    }
+}
+
+/// The stored order, first on top. One it does not name keeps the place the server gave it.
+fn place_sessions(mut sessions: Vec<desk.base.Session>) {
+    if !sessions.any({ s => s.place != desk.base.UNPLACED }) { return }
+    let tagged: Vec<(u64, desk.base.Session)> = []
+    for i in 0..sessions.len() { tagged.push((i, sessions[i].clone())) }
+    tagged.sort_by { (a: (u64, desk.base.Session), b: (u64, desk.base.Session)) -> std.Ordering => a.1.place.cmp(b.1.place).then(a.0.cmp(b.0)) }
+    sessions.clear()
+    for t in tagged { sessions.push(t.1.clone()) }
+}
+
 fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
     let out: Vec<desk.base.Tab> = []
     for i in 0..l.core.client.tabs.len() {
@@ -173,7 +203,10 @@ fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
-            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_) })
+            tab.panes.push(desk.base.PaneRow {
+                pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(),
+                asks: p.ask is .Some(_), mark: mark_of(p), folder: if p.cwd.trim().is_empty() { "" } else { bphux.screen.folder(p.cwd) }, given: !p.title.trim().is_empty(),
+            })
         } }
         if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
         out.push(move tab)
@@ -188,7 +221,7 @@ fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
         for p in l.core.client.panes {
             let .Some(q) = p.ask else { continue }
             let place = desk.base.Place { line: l.id, session: l.core.client.session.name.clone(), pane: .Some(p.id.clone()) }
-            add_waiting(mut out, desk.base.Waiting { place, computer: l.computer.clone(), name: bphux.screen.pane_name(p), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone() })
+            add_waiting(mut out, desk.base.Waiting { place, computer: l.computer.clone(), name: bphux.screen.pane_name(p), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone(), gone: p.asker_gone })
         }
     }
     for l in a.lines { for f in l.core.client.far_agents {
