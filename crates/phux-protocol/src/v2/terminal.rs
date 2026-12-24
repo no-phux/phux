@@ -5,6 +5,7 @@
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
 use bytes::{BufMut as _, Bytes, BytesMut};
+use serde::{Deserialize, Serialize};
 
 use super::client::Act;
 use crate::input::InputEvent;
@@ -30,11 +31,29 @@ pub const TYPED: &str = "terminal.bytes/1";
 /// The terminal turns it into what the program asked for: which keys it wants told apart, whether it wants the
 /// mouse, and whether pastes are bracketed. Only the terminal knows that.
 pub const EVENT: &str = "terminal.event/1";
+/// The event of a program that asks for a notification (OSC 9 or 777). Its body
+/// is a [`Notify`]. Who listens later does not hear of it.
+pub const NOTIFY: &str = "notify";
+/// How a [`Notify`] is written: JSON.
+pub const NOTIFY_BODY: &str = "terminal.notify/1";
+/// The event of a program that rings. The server makes it
+/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+pub const BELL: &str = "bell";
 /// What [`older_bytes`] starts with.
 const OLDER: u8 = 1;
 
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
+
+/// What a program wants a person to be told: plain text, one line each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notify {
+    /// At most 120 characters, and never none.
+    pub title: String,
+    /// At most 480 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
 /// length before it. A body of another kind would be `terminal.event/2`.

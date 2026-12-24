@@ -23,6 +23,7 @@ use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::last::Last;
+use super::says::Says;
 use super::start::cells;
 use super::typing;
 use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
@@ -66,6 +67,7 @@ impl Run {
         engine: EngineBundle,
         port: BlockPort,
         last: Last,
+        notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
@@ -88,6 +90,7 @@ impl Run {
             events: engine.events,
             status: Status::default(),
             last,
+            says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
             runs,
@@ -203,6 +206,7 @@ struct Follow {
     /// What was last said of it.
     status: Status,
     last: Last,
+    says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
@@ -242,6 +246,7 @@ impl Follow {
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
                 () = owed => self.keep(),
+                due = self.says.due() => self.says.tell(due, &self.run.port),
             }
         };
         self.end(outcome).await;
@@ -286,6 +291,7 @@ impl Follow {
                 }
                 self.status.directory = fits.then(|| cwd.into());
             }
+            AgentEvent::Bell => return self.says.ring(),
             _ => return,
         }
         self.run.port.status(self.status.clone());
@@ -301,6 +307,10 @@ impl Follow {
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
+        while let Some(said) = self.events.try_recv() {
+            self.event(said.event);
+        }
+        self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
         *lock(&self.run.last) = self.run.picture().await;

@@ -50,18 +50,18 @@ fn scrollback_snapshot_round_trips_history_and_viewport() {
 }
 
 #[test]
-fn a_snapshot_says_whether_it_leaves_out_history() {
+fn a_snapshot_says_whether_it_leaves_out_history() -> Result<(), SynthesisError> {
     let mut source = fresh(20, 4);
-    let synth = SnapshotSynthesizer::new().expect("synth");
+    let synth = SnapshotSynthesizer::new()?;
     let leaves_out = |source: &GhosttyTerminal<'_>, scrollback| {
-        let snap = synth.synthesize_with_scrollback(source, scrollback);
-        snap.expect("synthesize_with_scrollback").leaves_out
+        let snap = synth.synthesize_with_scrollback(source, scrollback)?;
+        Ok::<_, SynthesisError>(snap.leaves_out)
     };
     for scrollback in [None, Some(SCROLLBACK_ALL), Some(1)] {
-        assert!(!leaves_out(&source, scrollback), "none of {scrollback:?}");
+        assert!(!leaves_out(&source, scrollback)?, "none of {scrollback:?}");
     }
     source.vt_write(&b"line\r\n".repeat(10));
-    assert_eq!(source.scrollback_rows().expect("source history"), 7);
+    assert_eq!(source.scrollback_rows()?, 7);
     for (scrollback, says) in [
         (None, true),
         (Some(6), true),
@@ -69,8 +69,9 @@ fn a_snapshot_says_whether_it_leaves_out_history() {
         (Some(8), false),
         (Some(SCROLLBACK_ALL), false),
     ] {
-        assert_eq!(leaves_out(&source, scrollback), says, "{scrollback:?}");
+        assert_eq!(leaves_out(&source, scrollback)?, says, "{scrollback:?}");
     }
+    Ok(())
 }
 
 #[test]

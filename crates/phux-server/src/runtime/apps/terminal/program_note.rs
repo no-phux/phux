@@ -15,12 +15,6 @@ use crate::state::SharedState;
 /// notification, so a burst lands as its last word, not as a queue.
 const MIN_GAP: Duration = Duration::from_secs(1);
 
-/// Longest title and body, in characters, so a note fits the reader's cap
-/// (`phux_client_core::note::MAX_NOTE_BYTES`) even when every character
-/// is escaped.
-const MAX_TITLE_CHARS: usize = 120;
-const MAX_BODY_CHARS: usize = 480;
-
 /// Write each notification the pane's engine reports as its note, while
 /// the server was started with `from-programs = "notes"`.
 pub(in crate::runtime) fn spawn_drain(
@@ -51,35 +45,17 @@ pub(in crate::runtime) fn spawn_drain(
     });
 }
 
-/// The `phux.note/v1` value for `note`, level `info` and `notify`: OSC 9
-/// carries only a body, so it becomes the title. `None` when there is
-/// nothing to show.
+/// The `phux.note/v1` value for `note`, level `info` and `notify`. `None` when there
+/// is nothing to show. The engine's limits keep it under
+/// `phux_client_core::note::MAX_NOTE_BYTES` even when every character is escaped.
 fn note_json(note: &ProgramNote, at: u64) -> Option<Vec<u8>> {
-    let title = clip(&note.title, MAX_TITLE_CHARS);
-    let body = clip(&note.body, MAX_BODY_CHARS);
-    let (title, body) = if title.is_empty() {
-        (clip(&body, MAX_TITLE_CHARS), String::new())
-    } else {
-        (title, body)
-    };
-    if title.is_empty() {
-        return None;
-    }
+    let (title, body) = note.plain()?;
     let mut value =
         serde_json::json!({ "level": "info", "title": title, "at": at, "notify": true });
-    if !body.is_empty() {
+    if let Some(body) = body {
         value["body"] = body.into();
     }
     serde_json::to_vec(&value).ok()
-}
-
-/// `text` on one line, trimmed, at most `max` characters.
-fn clip(text: &str, max: usize) -> String {
-    let flat: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    flat.trim().chars().take(max).collect()
 }
 
 #[cfg(test)]

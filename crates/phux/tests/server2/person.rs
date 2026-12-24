@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::life::{made, session, sh, shell, state};
 use crate::server::{Server, refused};
 
-fn configure(home: &Path, text: &str) -> std::io::Result<()> {
+pub fn configure(home: &Path, text: &str) -> std::io::Result<()> {
     fs::create_dir_all(home.join(".config/phux"))?;
     fs::write(home.join(".config/phux/config.toml"), text)
 }

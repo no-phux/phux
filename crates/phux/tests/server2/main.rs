@@ -22,5 +22,6 @@ mod life;
 mod open;
 mod person;
 mod place;
+mod says;
 mod server;
 mod watch;
