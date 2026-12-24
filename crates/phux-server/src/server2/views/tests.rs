@@ -10,7 +10,7 @@ use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
 use tokio::task::LocalSet;
 
-use super::{COMES_WITHIN, Held, State, View, ViewId};
+use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::server2::client::{Client, Out, Written};
@@ -95,7 +95,14 @@ impl Waiting {
         let rest = Rest::default();
         let registry = Registry::new(opened.model, stored, rest, server, Box::new(OsKeys));
         let registry = registry.map_err(|why| why.to_string())?;
-        let host = Host::new(registry, known, server, "test".to_owned(), Vec::new());
+        let host = Host::new(
+            registry,
+            known,
+            server,
+            "test".to_owned(),
+            Vec::new(),
+            crate::server2::JUDGES_WITHIN,
+        );
         let (out, written) = Out::new();
         let id = (1, StreamId::new(1).ok_or("no stream")?);
         let client = Client {
@@ -162,6 +169,38 @@ impl Waiting {
         }
         Ok(sent)
     }
+}
+
+/// One that reads nothing is held one large picture, however many come, and
+/// gets the newest once it has read that.
+#[tokio::test(start_paused = true)]
+async fn pictures_do_not_pile_up() -> Tested {
+    let pile = async {
+        let mut waiting = Waiting::new()?;
+        for after in 9..29 {
+            let why = phux_resource::creator::CutWhy::Resized;
+            let cut = Cut {
+                body: vec![0; 3 * BEHIND_BYTES].into(),
+                ..cut(after)?
+            };
+            waiting.says(&Item::Cut { why, cut })?;
+        }
+        assert_eq!(waiting.sent()?, ["chunk 4", "picture after 9", "ready"]);
+        // Only a picture waits after this one, so it goes on.
+        let mut waiting = Waiting::new()?;
+        let why = phux_resource::creator::CutWhy::Resized;
+        let cut = Cut {
+            body: vec![0; 3 * BEHIND_BYTES].into(),
+            ..cut(9)?
+        };
+        waiting.says(&Item::Cut { why, cut })?;
+        let body = Body::default();
+        waiting.says(&Item::Chunk { seq: 10, body })?;
+        let all = ["chunk 4", "picture after 9", "ready", "chunk 10"];
+        assert_eq!(waiting.sent()?, all);
+        Ok(())
+    };
+    LocalSet::new().run_until(pile).await
 }
 
 async fn soon() {

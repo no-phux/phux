@@ -170,7 +170,7 @@ impl Server {
                 }
             }
             State::Follows(last) if seq <= *last => {}
-            State::Follows(_) if client.out.waits() > BEHIND_BYTES => view.state = State::Behind,
+            State::Follows(_) if client.out.is_behind() => view.state = State::Behind,
             State::Follows(last) if seq == *last + 1 && body.len() <= client.chunk => {
                 *last = seq;
                 client.out.say(Output {
@@ -198,7 +198,7 @@ impl Server {
         if cut.format != view.format {
             return self.draw(id);
         }
-        if matches!(view.state, State::Behind) || client.out.waits() > BEHIND_BYTES {
+        if matches!(view.state, State::Behind) || client.out.is_full() {
             view.state = State::Behind;
             return;
         }
@@ -235,7 +235,7 @@ impl Server {
         let body = Bytes::clone(&cut.body);
         for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {
             let to = body.len().min(from + client.chunk);
-            client.out.say(CutChunk {
+            client.out.say_picture(CutChunk {
                 stream,
                 cut: number,
                 index: u32::try_from(index).unwrap_or(u32::MAX),
