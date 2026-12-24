@@ -73,9 +73,9 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
 /// The node that has it while something is.
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
-    let keys = ui.Id.root().child("w").child("window").child("over").child("area").child("keys")
-    if !o.field.is_empty() { for name in o.field.split("/") { keys = keys.child(name) } }
-    keys
+    let id = ui.Id.root().child("w").child("window").child("over").child("area")
+    for name in o.keys.split("/") { id = id.child(name) }
+    id
 }
 
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {

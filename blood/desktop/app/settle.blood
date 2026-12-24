@@ -4,6 +4,7 @@ namespace desk.app
 /// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
+    for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.hide()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     a.find_kept()
@@ -27,6 +28,15 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.undo = undo.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.selection = selection_in(a.panes, w.facts.frames)
+    }
+    if !a.windows.is_empty() {
+        let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
+        let waiting = a.windows[front].facts.waiting.clone()
+        let shown: Vec<desk.base.PaneRef> = []
+        if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
+        let told = desk.base.Out {}
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
+        a.carry_out(front, mut told)
     }
     changed
 }
@@ -132,6 +142,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
     }
     end_level(frames, mut dividers)
     if focus is .Some(f) { if a.past(f) is .Some(p) { a.windows[w].visited(p) } }
+    a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
@@ -177,9 +188,11 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.folder = p.cwd.clone()
             let modes = p.replica.screen.modes()
             tile.mouse = !(modes.mouse_tracking is .None)
+            tile.whole = modes.bracketed_paste
+            tile.cwd = p.cwd.clone()
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
-            tile.below = if a.panes.of(tile.pane) is .Some(g) { g.below } else { 0 }
+            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
         // At the top it is the strip, further down the row of the line.
@@ -197,3 +210,4 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
 fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics, x: f32, y: f32) -> ui.Rect {
     ui.Rect.new(x + r.x.to_f32() * m.cell_w, y + r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
 }
+

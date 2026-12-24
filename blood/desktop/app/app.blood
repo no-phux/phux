@@ -22,6 +22,10 @@ pub struct App {
     /// What was closed and moved, the newest last.
     undo: Vec<Undo> = [],
     pub quit: bool = false,
+    /// Copy a selection when the button comes up.
+    copy_select: bool = false,
+    /// The window where something was opened though the person did nothing just then.
+    pub opened: Option<u32> = .None,
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -31,6 +35,7 @@ pub enum Effect {
     /// Connect to a session of a computer, as line `n`.
     Dial { n: u32, computer: str, target: bphux.Target },
     Copy { text: str },
+    Paste { to: Asker },
     Link { url: str },
     Exec { to: Asker, args: Vec<str>, cwd: str },
     Load { to: Asker, path: str },
@@ -47,6 +52,8 @@ pub enum Event {
     /// A server said something, or a time came.
     Wake,
     Heard { to: Asker, news: desk.base.News },
+    /// Gives the keyboard to what was opened there, now that it is drawn.
+    Focus { win: u32 },
     Quit,
 }
 
@@ -60,22 +67,33 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     match move e {
         .Wake => {},
         .Quit => { a.quit = true },
-        .Heard { to, news } => a.heard(to, move news),
+        .Heard { to, news } => {
+            let top = a.over_of(to.win)
+            a.heard(to, move news)
+            // What came may have opened something. It can have the keyboard once it is drawn.
+            let now = a.over_of(to.win)
+            if now is .Some(_) && now != top { a.opened = .Some(to.win) }
+        },
+        .Focus { win } => {
+            if a.over_of(win) is .Some(o) { cmds.focus(over_keys(o)) }
+        },
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
             let top = a.windows[w].top()
+            // A press on the pane under an open search took the keyboard away from it.
+            let aside = msg is .Pane(.Mouse { .. })
             a.told(w, move msg)
             // A press gives the keyboard to what it hit. While nothing is open over the panes they share one node.
             if a.windows[w].closed { return }
             let now = a.windows[w].top()
-            if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } } else { cmds.focus(keyboard()) }
+            if now is .None { cmds.focus(keyboard()) }
+            if now is .Some(o) { if now != top || aside { cmds.focus(over_keys(o)) } }
         },
     }
     if a.quit { cmds.quit() }
 }
 
-/// What `main` has for an area.
-pub fn App.hear(mut a: App, e: Event) { if e is .Heard { to, news } { a.heard(to, news.clone()) } }
+fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
 fn App.heard(mut a: App, to: Asker, move news: desk.base.News) {
     let w = a.window(to.win) ?? { return }
@@ -103,7 +121,10 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
 pub fn App.command(mut a: App, name: str) {
     let out = desk.base.Out {}
     out.run(name)
-    if a.front() is .Some(w) { a.carry_out(w, mut out) }
+    let w = a.front() ?? { return }
+    let top = a.windows[w].top()
+    a.carry_out(w, mut out)
+    if a.windows[w].top() is .Some(o) { if top != .Some(o.clone()) { a.opened = .Some(a.windows[w].id) } }
 }
 
 /// Does what an area asked for, and what that asks for in turn.
@@ -128,15 +149,23 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Shut { on, undo } => a.shut(w, on, undo),
             .Hide { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.act(.HidePane { pane: on.pane.clone() }) },
             .Divide { of, ratio } => a.divide(w, of, ratio),
+            .Order { line, keys } => if a.line(line) is .Some(n) { a.lines[n].core.keep_order(keys) },
             .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
-            .Close => { let _ = try a.windows[w].facts.over.pop() },
+            .Close => {
+                let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
+                if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
+            },
             .Copy { text } => a.effects.push(.Copy { text }),
+            .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { path, text } => a.effects.push(.Save { path, text }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
+            .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
+            .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
+            .Cursor { shape } => a.panes.cursor(shape),
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
         }
     }

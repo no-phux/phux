@@ -5,12 +5,12 @@ wait $
 type echo a$((1+1))
 key enter
 wait a2
-key ctrl-shift-t
+run new-pane
 gone a2
 type echo b$((1+1))
 key enter
 wait b2
-key ctrl-shift-o
+run new-pane-in
 wait Open Pane
 type /
 wait etc
@@ -20,7 +20,7 @@ key down enter tab
 type echo in $PWD; cat
 key tab
 type fresh
-shot /tmp/phux-desk-new.png
+shot new.png
 key enter
 wait fresh, text
 wait in /etc

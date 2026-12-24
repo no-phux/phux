@@ -4,16 +4,12 @@ Date: Thu, 24 Dec 2026 18:00:16 +0000
 Subject: [PATCH] feat(ui): give a window's accessibility tree as text
 
 For tests that drive an app and look at what it shows.
----
- pkg/ui/a11y.blood       | 32 ++++++++++++++++++++++++++++++++
- pkg/ui/app/runner.blood |  6 ++++++
- 2 files changed, 38 insertions(+)
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 6ceef5689b2877bf9098a8995bd9bc66644a093a..3dc57c69db5b68c650c56203e60a1a43bb726473 100644
+index 0bfc5faf86421cd6615805ee697c0b74f8a2019a..d9dc1927c74f27bdd27daa4b0b7d9687f5788499 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -1407,3 +1407,35 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
+@@ -1409,3 +1409,35 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
      }
      out
  }
@@ -66,6 +62,3 @@ index b6a8fd3f15a30e08d0702e361108e7bb6b1f027d..4d00e5cc2929b0d01546c5b527ad4ca9
  /// Latest monotonic timestamp (ns) observed across all live and previously closed windows.
  /// On live hosts `Runner.now_ns()` advances from `ui.WindowHost.now_ns()` across opens, polls
  /// (including empty timeouts), and `Runner.send`, without ever rewinding. `ui.WindowHost.now_ns()`
--- 
-2.53.0
-

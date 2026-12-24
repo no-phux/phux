@@ -27,6 +27,8 @@ pub struct Facts {
     pub computers: Vec<Computer> = [],
     /// The questions of every computer, the oldest first.
     pub waiting: Vec<Waiting> = [],
+    /// Panes that had the keyboard, oldest first. The finder shows the newest first.
+    pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
@@ -77,6 +79,12 @@ pub struct Tile {
     pub arrows: bool = false,
     /// Rows that came below while the person looks further up.
     pub below: u64 = 0,
+    /// Which match of the search is in view, counted from the newest as 1, and how many there are.
+    pub found: Option<(u64, u64)> = .None,
+    /// It takes a paste as a whole, and runs none of it by itself.
+    pub whole: bool = false,
+    /// The folder it is in.
+    pub cwd: str = "",
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
 }
@@ -107,12 +115,15 @@ pub struct Computer {
     pub up: bool,
     pub sessions: Vec<Session> = [],
     /// A connection to it, for what is not about one session.
-    pub line: LineId,
+    pub line: LineId = LineId { n: 0, gen: 0 },
     /// The home directory there, once it has been asked for.
     pub home: str = "",
     /// The answer to the last `Browse`, and what was asked for.
     pub folder: Option<(str, bphux.state.Folder)> = .None,
 }
+
+/// Where a session stands when the stored order does not name it. Those follow the ones it does.
+pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
@@ -123,11 +134,29 @@ pub struct Session {
     /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
     pub hidden: Vec<PaneRow> = [],
     pub in_view: bool = false,
+    /// Its key in the stored order, or empty until the server has said it.
+    pub key: str = "",
+    /// Where that order puts it. `UNPLACED` when it does not name it.
+    pub place: u64 = UNPLACED,
 }
 
 pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub panes: Vec<PaneRow> = [] }
 
-pub struct PaneRow { pub pane: PaneRef, pub name: str, pub agent: str = "", pub state: str = "", pub asks: bool = false, pub runs: str = "" }
+pub struct PaneRow {
+    pub pane: PaneRef,
+    pub name: str,
+    pub agent: str = "",
+    pub state: str = "",
+    pub asks: bool = false,
+    /// working, asks, finished, failed, or empty. Worked out once, so a row does not guess.
+    pub mark: str = "",
+    /// The folder, added to a name only when a twin would otherwise look the same.
+    pub folder: str = "",
+    /// A person gave this pane its name. Twins of those are not rewritten.
+    pub given: bool = false,
+    /// What runs in it, or empty at an idle prompt.
+    pub runs: str = "",
+}
 
 /// A question that a program put to the person.
 pub struct Waiting {
@@ -138,6 +167,8 @@ pub struct Waiting {
     pub id: str = "",
     pub text: str = "",
     pub answers: Vec<str> = [],
+    /// The program that asked has gone back to its prompt. An answer must not be typed.
+    pub gone: bool = false,
 }
 
 /// Somewhere to go: a session of the computer that `line` is to, one of its tabs, or a pane.
@@ -155,8 +186,8 @@ pub struct Over {
     pub at: Option<(f32, f32)> = .None,
     /// The pane it is about.
     pub on: Option<PaneRef> = .None,
-    /// The field within `keys` that has the keyboard, as the nodes that lead to it: `box/name`. Empty: `keys` itself.
-    pub field: str = "",
+    /// Which of its nodes takes its keys: a path of names.
+    pub keys: str = "keys",
 }
 
 pub fn Facts.new(look: Look, mac: bool) -> Facts { Facts { look, mac } }

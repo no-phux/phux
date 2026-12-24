@@ -1,16 +1,221 @@
-/// The questions that wait for the person, and answering them.
+/// The questions that wait for the person, across every session, and answering them.
+/// Finished and failed are marks on the pane, not rows here.
 namespace desk.waiting
 
-pub struct State {}
+pub struct State {
+    /// The row the key last jumped to.
+    at: u64 = 0,
+    /// What is typed for the row that has the keyboard.
+    draft: str = "",
+    /// The question that draft belongs to. A different row starts empty.
+    draft_id: str = "",
+    /// Question ids in the order they were first seen, so the oldest stays first.
+    order: Vec<str> = [],
+    /// Ones already told to the system, so a redraw does not tell them again.
+    told: Vec<str> = [],
+    /// Approvals read from the server. They are not questions.
+    held: Vec<Held> = [],
+    /// A question the agent left. The row stays so it can say nothing was sent.
+    moved: Vec<Left> = [],
+    /// Questions this window has seen, so one that vanishes still has a row.
+    seen_q: Vec<Left> = [],
+    /// Ones this window already answered. They are not "the agent moved on".
+    answered: Vec<str> = [],
+    fault: str = "",
+}
 
-pub enum Msg { Nothing }
+struct Held { id: str, title: str }
+struct Left { id: str, name: str, text: str }
 
-pub fn commands() -> Vec<desk.base.Command> { [] }
+pub enum Msg {
+    Typed { text: str },
+    Step { by: i64 },
+    /// Puts a choice into the field. Return is what sends it.
+    Choice { text: str },
+    Send,
+    Decide { yes: bool },
+    Dismiss,
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "waiting", title: "Waiting", group: .Window, mac: "cmd-j", linux: "ctrl-shift-j" },
+        desk.base.Command { name: "approve", title: "Approve", group: .Window, mac: "cmd-y", linux: "ctrl-shift-y" },
+        desk.base.Command { name: "deny", title: "Deny", group: .Window, mac: "cmd-shift-x", linux: "ctrl-shift-x" },
+    ]
+}
 
 /// Carries out one of this area's commands.
-pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {}
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let _ = on
+    if act.name == "approve" { decide(mut s, f, true, mut out); return }
+    if act.name == "deny" { decide(mut s, f, false, mut out); return }
+    if act.name != "waiting" { return }
+    if open(f) { s.at = step_at(cards(s, f).len(), s.at, 1); return }
+    s.at = 0
+    s.fault = ""
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    ask_approvals(mut out)
+}
 
-pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {}
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    remember(mut s, f)
+    if !open(f) && !(msg is .Decide { .. }) { return }
+    let all = cards(s, f)
+    match move msg {
+        .Typed { text } => { s.draft = text; s.draft_id = id_at(all, s.at); s.fault = "" },
+        .Step { by } => { s.at = step_at(all.len(), s.at, by); if id_at(all, s.at) != s.draft_id { s.draft = ""; s.draft_id = "" } },
+        .Choice { text } => { s.draft = text; s.draft_id = id_at(all, s.at); s.fault = "" },
+        .Send => send(mut s, f, all, mut out),
+        .Decide { yes } => decide(mut s, f, yes, mut out),
+        .Dismiss => dismiss(mut s, all),
+    }
+}
 
-/// What became of a program or a file that this area asked for.
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+/// Records a question the first time it is seen. Tells the system once, and only when that pane is
+/// not on screen. A pane the person is looking at is not news.
+pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef], mut out: desk.base.Out) {
+    for w in waiting {
+        if !w.id.is_empty() && !s.order.any({ x => x == w.id }) { s.order.push(w.id.clone()) }
+        if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
+        if on_screen(shown, w) { continue }
+        s.told.push(w.id.clone())
+        out.asks.push(.Exec { area: "waiting", what: "note", args: ["notify-send", "--app-name=Phux", w.name.clone(), w.text.clone()], cwd: "" })
+    }
+}
+
+fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
+    let .Some(pane) = w.place.pane else { return false }
+    shown.any({ p => p.line == w.place.line && p.pane == pane })
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    let _ = f
+    let .Ran { what, status, out: text, err } = news else { return }
+    if what == "approvals" {
+        if status is .None { s.fault = "phux cannot be started. Check that it is installed, then try again."; return }
+        s.held = read_held(text)
+        return
+    }
+    if what == "decide" {
+        if status == .Some(0) { s.held = []; s.fault = ""; ask_approvals(mut out) }
+        else { s.fault = if err.is_empty() { "Could not decide. Read the pane, then try again." } else { err.clone() } }
+    }
+}
+
+/// One row of the waiting list. Questions lead, oldest first. An approval is not sent by Return.
+pub struct Card {
+    pub kind: str,
+    pub name: str,
+    pub text: str,
+    pub choices: Vec<str> = [],
+    pub id: str = "",
+    pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
+    pub pane: Option<bphux.state.PaneId> = .None,
+    pub note: str = "",
+}
+
+pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
+    let out: Vec<Card> = []
+    let questions = f.waiting.clone()
+    questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id).cmp(age(s, b.id)) }
+    for w in questions {
+        out.push(Card { kind: "question", name: w.name.clone(), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), note: if w.gone { "The agent moved on. Nothing was sent." } else { "" } })
+    }
+    for h in s.held { out.push(Card { kind: "approval", name: "Approval", text: h.title.clone(), id: h.id.clone() }) }
+    for m in s.moved { out.push(Card { kind: "moved", name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
+    for q in s.seen_q {
+        if f.waiting.any({ w => w.id == q.id }) || s.moved.any({ m => m.id == q.id }) || s.answered.any({ a => a == q.id }) { continue }
+        out.push(Card { kind: "moved", name: q.name.clone(), text: q.text.clone(), id: q.id.clone(), note: "The agent moved on. Nothing was sent." })
+    }
+    out
+}
+
+fn remember(mut s: State, f: desk.base.Facts) {
+    for w in f.waiting {
+        if w.id.is_empty() || s.seen_q.any({ q => q.id == w.id }) { continue }
+        s.seen_q.push(Left { id: w.id.clone(), name: w.name.clone(), text: w.text.clone() })
+    }
+}
+
+fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }
+
+fn open(f: desk.base.Facts) -> bool {
+    if f.over.is_empty() { return false }
+    let o = f.over[f.over.len() - 1].clone()
+    o.area == "waiting"
+}
+
+fn step_at(n: u64, at: u64, by: i64) -> u64 {
+    if n == 0 { return 0 }
+    if by < 0 { (at + n - 1) % n } else { (at + 1) % n }
+}
+
+fn id_at(all: [Card], at: u64) -> str { if at < all.len() { all[at].id.clone() } else { "" } }
+
+fn send(mut s: State, f: desk.base.Facts, all: [Card], mut out: desk.base.Out) {
+    if s.at >= all.len() { return }
+    let row = all[s.at].clone()
+    if row.kind == "approval" { s.fault = "An approval is not sent with Return. Use its own key."; return }
+    if row.kind != "question" { return }
+    let text = s.draft.trim()
+    if text.is_empty() { return }
+    if text.len() > 4096 { s.fault = "The answer is too long. The limit is 4096 bytes."; return }
+    if text.contains("\n") { s.fault = "The answer has a line break, so it was not sent."; return }
+    if !still(f, row) {
+        // Still listed, the row itself says so. Gone from the list, a row is kept so the words have a place.
+        if !f.waiting.any({ w => w.id == row.id }) { s.moved.push(Left { id: row.id.clone(), name: row.name.clone(), text: row.text.clone() }) }
+        s.draft = ""
+        s.fault = ""
+        return
+    }
+    let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
+    out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: row.id.clone(), text: .Some(text.clone()) } })
+    s.answered.push(row.id.clone())
+    s.draft = ""
+    s.draft_id = ""
+    s.fault = ""
+}
+
+/// The question is still the one on that pane, and the program has not gone back to its prompt.
+fn still(f: desk.base.Facts, row: Card) -> bool {
+    f.waiting.any({ w => w.id == row.id && w.place.pane == row.pane && !w.gone && !w.id.is_empty() })
+}
+
+fn decide(mut s: State, f: desk.base.Facts, yes: bool, mut out: desk.base.Out) {
+    let all = cards(s, f)
+    if s.at >= all.len() || all[s.at].kind != "approval" { return }
+    let id = all[s.at].id.clone()
+    let args: Vec<str> = if yes { ["phux", "approve", "--yes", "--json", id.clone()] } else { ["phux", "deny", "--json", id.clone()] }
+    out.asks.push(.Exec { area: "waiting", what: "decide", args, cwd: "" })
+}
+
+fn dismiss(mut s: State, all: [Card]) {
+    if s.at >= all.len() || all[s.at].kind != "moved" { return }
+    let id = all[s.at].id.clone()
+    s.moved.retain { m => m.id != id }
+    s.fault = ""
+}
+
+fn ask_approvals(mut out: desk.base.Out) {
+    out.asks.push(.Exec { area: "waiting", what: "approvals", args: ["phux", "approvals", "--json"], cwd: "" })
+}
+
+fn read_held(json: str) -> Vec<Held> {
+    let out: Vec<Held> = []
+    let v = std.json.decode<std.json.Value>(json) ?? { return out }
+    let list = v.get_view("approvals") ?? { return out }
+    let n: u64 = 0
+    while list.at_view(n) is .Some(a) {
+        n += 1
+        let id = match a.get_view("id") { .Some(x) => x.as_str() ?? "", .None => "" }
+        if id.is_empty() { continue }
+        let method = match a.get_view("method") { .Some(m) => m.as_str() ?? "", .None => "" }
+        out.push(Held { id: id.clone(), title: if method.is_empty() { "Approval ${id}" } else { "${method} ${id}" } })
+    }
+    out
+}
+
+pub fn at(s: State) -> u64 { s.at }
+pub fn draft(s: State) -> str { s.draft.clone() }
+pub fn fault(s: State) -> str { s.fault.clone() }

@@ -2,30 +2,30 @@
 size 1000 640
 focus
 wait $
-key ctrl-shift-d
+run split-right
 type echo b$((1+1))
 key enter
 wait b2
-key ctrl-shift-r
+run rename-pane
 wait Name of the pane
 type my build
 key enter
 wait my build, text
-key ctrl-shift-w
+run close-pane
 wait Closed my build
 gone b2
-key ctrl-shift-z
+run undo
 wait b2
 gone Closed
-key ctrl-shift-d
+run split-right
 type cat
 key enter
 # Its name says so once the server knows what runs.
-wait cat, text
-key ctrl-shift-w
+wait cat ·
+run close-pane
 wait still running
-shot /tmp/phux-desk-close.png
+shot close.png
 # Return keeps it: it is off the screen and not ended.
 key enter
 gone still running
-gone cat, text
+gone cat ·

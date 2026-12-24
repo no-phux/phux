@@ -21,7 +21,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Folder</string>
 <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.folder</string><string>public.data</string></array></dict></array>
-<key>NSServices</key><array><dict><key>NSMessage</key><string>bloodService</string><key>NSPortName</key><string>Probe</string>
+<key>NSServices</key><array><dict><key>NSMessage</key><string>phuxService</string><key>NSPortName</key><string>Probe</string>
 <key>NSUserData</key><string>tab-at-folder</string><key>NSSendFileTypes</key><array><string>public.folder</string></array>
 <key>NSMenuItem</key><dict><key>default</key><string>New phux Tab at Folder</string></dict></dict></array>
 </dict></plist>
@@ -71,6 +71,17 @@ act drag "some text"
 check "text dropped" "dropped text some text"
 act service "New phux Tab at Folder" "$out/a folder"
 check "a Services entry" "tab-at-folder"
+act press "Press me"
+check "a button pressed by a screen reader" "pressed 1"
+# The system asks the person first, which nobody answers here: only that it is asked.
+act key n plain
+check "a notice is handed to the system" "asked ok=true"
+screencapture -x "$out/notice.png"
+act key o plain
+sleep 2
+screencapture -x "$out/dialog.png"
+act key escape plain
+check "a file dialog, closed" "AppEvent.Chosen { request: pick, items: [] }"
 screencapture -x "$out/screen.png"
 kill "$pid"
 echo "--- the probe said"

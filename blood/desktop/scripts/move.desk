@@ -17,9 +17,9 @@ run move-left
 gone other, text
 wait work, text
 wait d2
-key ctrl-shift-z
+run undo
 wait other, text
 wait a2
 wait d2
 gone Could not
-shot /tmp/phux-desk-move.png
+shot move.png

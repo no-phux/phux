@@ -5,16 +5,16 @@ wait $
 type echo a$((1+1))
 key enter
 wait a2
-key ctrl-shift-d
+run split-right
 type echo b$((1+1))
 key enter
 wait b2
-key ctrl-shift-e
+run split-down
 type echo c$((1+1))
 key enter
 wait c2
 # The pane fills the window, and again when one comes back to it.
-key ctrl-shift-enter
+run fill-window
 gone a2
 sh phux new -s other --json
 wait ended 0
@@ -23,16 +23,16 @@ wait other, text
 type echo d$((1+1))
 key enter
 wait d2
-key ctrl-shift-[
+run go-back
 gone a2
 wait c2
-key ctrl-shift-[
+run go-back
 wait a2
 wait d2
-key ctrl-alt-=
+run even-out
 # To the left into the other session, and type there.
-key ctrl-alt-left
+run focus-left
 type echo e$((1+1))
 key enter
 wait e2
-shot /tmp/phux-desk-splits.png
+shot splits.png

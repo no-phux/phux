@@ -1,0 +1,117 @@
+/// What an app asks the system to show: notifications (`Notice`) and file dialogs (`Choice`). The answers
+/// are `AppEvent`s.
+///
+/// The app shows a notice only for what is in its waiting list:
+/// 1. Call `AppHost.start()` once, before the first window. When it fails, the system has no notices here.
+/// 2. An item comes into the list out of sight: `show_notice` with the item's id as `Notice.id`.
+/// 3. It is answered, or comes into view: `withdraw_notice(id)`. A gone id does no harm.
+/// 4. Wake for `wake_fd()` (`Shell.fd`), and after each turn take `poll_app_event()` until it is `.None`.
+/// 5. `.Notice { id, button: "", .. }` is a click: go to the item. Linux does not bring the window forward.
+/// 6. `button` is one of yours, or `reply` with `text`. Check that the item still waits before you act.
+/// 7. `.Failed { id, message }`: not shown, such as when the person said no on a Mac. The list still has it.
+/// 8. Nothing is held back: no quiet time after connecting, no limit for repeats. That is the caller's.
+/// 9. macOS shows them only from an app bundle. Few Linux desktops have the text field.
+/// 10. In tests wire `AppHost.Memory`: `notices()` is what is shown, `push_app_event` answers.
+namespace native
+
+/// A button of a notification. Its press comes back as `AppEvent.Notice { button: id }`.
+@derive(Eq, Show)
+pub struct NoticeButton {
+    id: str,
+    title: str,
+}
+
+/// A notification of the system.
+@derive(Eq, Show)
+pub struct Notice {
+    /// Comes back with the answer. A second notice with the same id takes the place of the first.
+    id: str,
+    title: str,
+    body: str,
+    /// Empty for none, `default` for the system's, or a sound's name; on Linux a file's path too.
+    sound: str = "",
+    /// Title of a text field to answer in, or empty for none. The text comes back with the button `reply`.
+    /// Few Linux desktops have it (KDE does); the others show the notice without.
+    reply: str = "",
+    buttons: Vec<NoticeButton> = [],
+}
+
+/// Buttons more than this many are refused.
+pub const MAX_NOTICE_BUTTONS: u64 = 4u64
+
+@derive(Eq, Show)
+pub enum ChoiceKind {
+    File,
+    Files,
+    Folder,
+    Save,
+}
+
+/// A file dialog of the system.
+@derive(Eq, Show)
+pub struct Choice {
+    /// Comes back with the answer.
+    request: str,
+    kind: ChoiceKind = .File,
+    title: str = "",
+    /// Title of the button that confirms, or empty for the system's.
+    button: str = "",
+    /// Absolute path of the folder to begin in, or empty.
+    folder: str = "",
+    /// The name to begin with when saving.
+    name: str = "",
+    /// Without the dot; none for any file.
+    extensions: Vec<str> = [],
+}
+
+/// Extensions more than this many are refused.
+pub const MAX_CHOICE_EXTENSIONS: u64 = 32u64
+
+priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, need: bool) fails { Error } {
+    if need && text.is_empty() { fail .InvalidInput { message: "$field must not be empty" } }
+    let bs: [u8] = text
+    if std.bytes.find_byte_opt(bs, 0u8) is .Some(_) { fail .InvalidInput { message: "$field contains a NUL" } }
+    out.push_str(text)
+    out.push_byte(0u8)
+}
+
+/// The texts of a notice as `app_native.h` has them.
+fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
+    if n.buttons.len() > MAX_NOTICE_BUTTONS { fail .InvalidInput { message: "too many buttons" } }
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "notice id", n.id, true)?
+    ask_push(mut out, "notice title", n.title, true)?
+    ask_push(mut out, "notice body", n.body, false)?
+    ask_push(mut out, "notice sound", n.sound, false)?
+    ask_push(mut out, "notice reply", n.reply, false)?
+    for b in n.buttons {
+        if b.id == "reply" || b.id == "default" { fail .InvalidInput { message: "button id ${b.id} is taken" } }
+        ask_push(mut out, "button id", b.id, true)?
+        ask_push(mut out, "button title", b.title, true)?
+    }
+    out
+}
+
+fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "notice id", id, true)?
+    out
+}
+
+/// The texts of a choice as `app_native.h` has them.
+fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
+    if c.extensions.len() > MAX_CHOICE_EXTENSIONS { fail .InvalidInput { message: "too many extensions" } }
+    if !c.folder.is_empty() && !std.text.starts_with(c.folder, "/") {
+        fail .InvalidInput { message: "folder is not an absolute path" }
+    }
+    let flags = match c.kind { .File => "", .Files => "m", .Folder => "d", .Save => "s" }
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "request", c.request, true)?
+    ask_push(mut out, "flags", flags, false)?
+    ask_push(mut out, "title", c.title, false)?
+    ask_push(mut out, "button", c.button, false)?
+    ask_push(mut out, "folder", c.folder, false)?
+    ask_push(mut out, "name", c.name, false)?
+    for e in c.extensions { ask_push(mut out, "extension", e, true)? }
+    out
+}

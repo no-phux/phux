@@ -19,6 +19,8 @@ pub struct Glass {
     left: Option<u64> = .None,
     /// The row and column of the last click, from the first row it ever had. Shift selects from there.
     clicked: Option<(u64, u64)> = .None,
+    /// The row at the top when a search began, counted like `left`.
+    searched: Option<u64> = .None,
     /// How many came since.
     pub below: u64 = 0,
 }
@@ -34,6 +36,10 @@ pub struct Panes {
     kind: ui.terminal.ThemeKind = .Dark,
     /// The theme's own colours, under those that programs set.
     palette: vt.Palette,
+    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
+    shape: str = "",
+    /// A theme file's colours are in use, so a text-size change must not put the house colours back.
+    custom: bool = false,
 }
 
 pub fn Panes.new() -> Panes {
@@ -50,13 +56,34 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
     if p.of(pane) is .Some(g) { g.selected() } else { false }
 }
 
-/// Another theme. The window takes its colours from it too.
+/// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
 pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
+    if p.custom && p.kind == kind { return desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg) }
+    p.custom = false
+    p.wear(kind, size, .None)
+}
+
+/// The same, with the colours of a theme file when there are some.
+pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Option<desk.base.Ink>) -> desk.base.Look {
     let one = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
     p.kind = kind
     p.palette = one.term.palette.clone()
+    p.custom = ink is .Some(_)
+    if ink is .Some(c) {
+        p.palette.base_fg = c.fg
+        p.palette.base_bg = c.bg
+        p.palette.base_cursor = c.cursor
+        p.palette.base_ansi = c.ansi
+    }
     p.all.clear()
     desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+}
+
+/// The cursor the person asked for, until they leave it to the program.
+pub fn Panes.cursor(mut p: Panes, shape: str) { p.shape = shape.clone() }
+
+fn forced(name: str) -> Option<vt.CursorShape> {
+    if name == "block" { .Some(.Block) } else if name == "bar" { .Some(.Bar) } else if name == "underline" { .Some(.Underline) } else { .None }
 }
 
 /// What the server tells programs that ask for the terminal's colours: text, then background.
@@ -74,6 +101,7 @@ pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) 
 
 fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
+    view.own_overlays = true
     view.cursor_blink_enabled = false
     view.bold_face = p.faces.0
     view.italic_face = p.faces.1
@@ -109,13 +137,16 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].count_below(pane.replica.screen)
+    p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
     let fitted = p.all[i].fitted && p.all[i].view.snap.size == pane.replica.screen.size()
-    if fitted && p.all[i].seen == .Some(now.clone()) && !pane.replica.screen.has_dirty() { return changed }
+    if fitted && p.all[i].seen == .Some(now.clone()) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
     let metrics = p.metrics
     let size = p.size
+    let shape = p.shape.clone()
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }
+        if forced(shape) is .Some(s) { v.term.primary.cursor.shape = s; v.term.alt.cursor.shape = s }
         v.snap_dirty = true
         v.flush_snapshot()
     }
@@ -132,10 +163,15 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
-        .Deselect => { v.term.clear_selection(); v.selection = .None },
-        .Bottom => v.term.scroll(.Bottom),
+        .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
+        .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
+        .By { points } => { let _ = v.scroll_by(points, now_ns) },
+        .Find { text, exact } => search(mut v, text, exact, from),
+        .Step { older } => v.find_next(if older { -1 } else { 1 }),
+        .Found => end_search(mut v, from),
         .Leave => { v.hover = .None },
     } }
     p.all[i].moved(mut pane, now_ns)
@@ -178,10 +214,9 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     changed
 }
 
-/// The picture is made anew, and the connection learns how far up the person looks.
+/// The connection learns how far up the person looks.
 fn Glass.moved(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
     pane.scroll = pane.replica.screen.viewport_offset()
-    g.seen = .None
     g.plan(mut pane, now_ns)
 }
 

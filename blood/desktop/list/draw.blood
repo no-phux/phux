@@ -1,26 +1,114 @@
 namespace desk.list
 
+/// Draws the list. The heading and New pane stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let _ = s
     let ground = v.style(ui.Style { pad: ui.Insets.all(6.0) })
-    v.scroll("rows", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, gap: 1.0, style: ground }) { mut v =>
+    v.col("list", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, gap: 4.0, style: ground }) { mut v =>
+        head(f, mut v)
+        if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
         let all = rows(f)
-        for i in 0..all.len() { row(f, all[i], i, mut v) }
+        let vis = tree_rows(at.h)
+        let follow = s.seen != f.focus
+        let start = shown_from(s.anchor, vis, current(f), all.len(), follow)
+        let end = std.num.min(start + vis + 2, all.len())
+        let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
+        v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
+            for i in start..end { row(f, all[i], i, mut v) }
+        }
+        v.on_input { move e => match e.kind {
+            .Wheel { dy, .. } => .Send(.Scroll { by: if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 } }),
+            _ => .Pass,
+        } }
+        v.button("new", "+ New pane", .Run { name: "new-pane" })
     }
 }
 
-/// What this area has open over the window.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
+/// What this area has open over the window: the rename field, on the list.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = o
+    let wide = if f.list is .Some(r) { r.w } else { 280.0 }
+    let left = if f.list is .Some(r) { r.x } else { 8.0 }
+    let top = if f.list is .Some(r) { r.y + 40.0 } else { 40.0 }
+    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
+    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
+            v.text("title", "Rename", v.style(ink(f, f.look.text)))
+            let shown = if editing(s).is_empty() { "Type a name" } else { editing(s) }
+            let field = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 6.0), border_w: 1.0, border: .Some(f.look.accent), ..ink(f, if editing(s).is_empty() { f.look.quiet } else { f.look.text }) })
+            v.text("field", shown, field)
+            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
+            v.text("how", "Return keeps it. Escape leaves it.", v.style(quiet(f, f.look.quiet)))
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key: .Enter, .. } => .Send(.Keep),
+        .Key { key: .Backspace, .. } => .Send(.Typed { text: drop_last(editing(s)) }),
+        .Text { text } => .Send(.Typed { text: "${editing(s)}${text}" }),
+        _ => .Pass,
+    } }
+}
+
+fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let n = f.waiting.len()
+    let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
+    v.row("head", ui.Box { h: .Hug, align: .Center }) { mut v =>
+        v.button("wait", label, .Run { name: "waiting" })
+        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        v.button("hide", "Hide", .Run { name: "toggle-list" })
+    }
+    v.row("keys", ui.Box { h: .Hug, align: .Center }) { mut v =>
+        v.text("wait-key", f.keys_of("waiting"), v.style(quiet(f, f.look.quiet)))
+        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        v.text("hide-key", f.keys_of("toggle-list"), v.style(quiet(f, f.look.quiet)))
+    }
+}
 
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let ink = if r.asks { f.look.warn } else if r.here { f.look.text } else { f.look.quiet }
-    let style = ui.Style {
-        pad: ui.Insets { left: 6.0 + 12.0 * r.depth.to_f32(), top: 4.0, right: 6.0, bottom: 4.0 }
-        radius: 4.0, color: .Some(ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let style = v.style(row_style(f, r.here, r.depth))
+    v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
+        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
+        if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
+        else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
+        let color = if r.here { f.look.text } else { f.look.quiet }
+        v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
+        if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
-    v.row_at("row", i, ui.Box { h: .Hug }) { mut v =>
-        if r.to is .Some(to) {
-            v.button_box("go", r.text, .Fill, .Hug, v.style(ui.Style { bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), ..style }), .Go { to: to.clone(), put: .Here })
-        } else { v.text_box("name", r.text, .Fill, .Hug, v.style(style)) }
+    if r.drag {
+        v.on_drag { e =>
+            if e.kind is .End {
+                let by = (e.dy / ROW).round().to_i64()
+                if by == 0 { .None } else { .Some(.Drop { from: i, to: landed(rows(f), i, by) }) }
+            } else { .None }
+        }
     }
+    v.on_input { move e => match e.kind {
+        .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
+        _ => .Pass,
+    } }
+}
+
+fn row_style(f: desk.base.Facts, here: bool, depth: u64) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
+        radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text),
+    }
+}
+
+fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(color) } }
+
+fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
+
+fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
+    if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
+}
+
+fn drop_last(text: str) -> str {
+    let n = text.len()
+    if n == 0 { return "" }
+    let i = n
+    while i > 0 && (text.byte(i - 1) & 0xc0) == 0x80 { i -= 1 }
+    if i > 0 { i -= 1 }
+    text[..i].clone()
 }
