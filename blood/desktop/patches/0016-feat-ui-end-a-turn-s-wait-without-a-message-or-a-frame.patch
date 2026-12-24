@@ -98,7 +98,7 @@ index a9cc8c651886746039093c1beecc7a4999acff3d..055bebbd7d0e89386549d1189f205a1b
 +    }
 +}
 diff --git a/pkg/ui/app/sinks.blood b/pkg/ui/app/sinks.blood
-index 68817b2e701c2d8dae1399ab435fa610d2665100..f9662a51ff3226837f0e91990bb1ec33991c854c 100644
+index 6b4d3789b4afb4195c1ad8ef7e743094663e6330..c7c299eeef328f5568ecaf0fbf7f88be12ce85e2 100644
 --- a/pkg/ui/app/sinks.blood
 +++ b/pkg/ui/app/sinks.blood
 @@ -31,7 +31,8 @@ struct AtDecl {
@@ -119,7 +119,7 @@ index 68817b2e701c2d8dae1399ab435fa610d2665100..f9662a51ff3226837f0e91990bb1ec33
      priv last_win: Option<u64> = .None
      priv probe: ShellProbe<WinId> = .None
      priv probe_win: Option<WinId> = .None
-@@ -74,6 +76,7 @@ pub fn Shell.clear<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>) {
+@@ -73,6 +75,7 @@ pub fn Shell.clear<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>) {
      sh.ats.clear()
      sh.fds.clear()
      sh.hint = .Idle
@@ -127,7 +127,7 @@ index 68817b2e701c2d8dae1399ab435fa610d2665100..f9662a51ff3226837f0e91990bb1ec33
      sh.last_win = .None
      sh.probe = .None
      sh.probe_win = .None
-@@ -259,15 +262,35 @@ pub fn Shell.at<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, name: str, deadlin
+@@ -254,15 +257,35 @@ pub fn Shell.at<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, name: str, deadlin
  pub fn Shell.fd<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, fd: i32, move msg: Msg) {
      if !(sh.probe is .None) { return }
      let m = push_msg(mut sh, move msg)

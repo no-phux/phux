@@ -64,10 +64,10 @@ index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca
  
          emit_scrollbar(mut v, state, pad_y, ch)
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index c894a6151399cdc5eb92e24c8ec493f18a9041ad..edbe6933899e1572e0394d6f6502cc230c376ed8 100644
+index 58a970d85db618d1b82e07a83b7af995af86da93..d3b787b03589b05f5b51a3d974bde9013268162a 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1639,3 +1639,47 @@ test "OSC 133 prompt marks snapshot exit status, render gutter marks, and coales
+@@ -1662,3 +1662,47 @@ test "OSC 133 prompt marks snapshot exit status, render gutter marks, and coales
      assert same_row_pane.snap_prompts.len() == 1
      assert same_row_pane.snap_prompts[0] == PromptEntry { abs_row: 0, status: .Pending }
  }

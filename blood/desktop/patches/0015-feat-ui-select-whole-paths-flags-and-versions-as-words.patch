@@ -137,10 +137,10 @@ index 6328a41262a6eec1b8edcbb574106699308e9367..16efc523779848a568f0c753243278ed
  }
  
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index ed8b3978a28e699ba949d6ae07b685a84d131926..9cf7201b8310c0c69d3ed883f472aa0ff72a13e8 100644
+index 58257f2f3f37478d1ce9617f861e8a5bf55b410e..9329782b293ca31298571ce19a15d28fc2936f07 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1711,3 +1711,17 @@ test "own_overlays leaves the find bar and the paste card to the app" {
+@@ -1734,3 +1734,17 @@ test "own_overlays leaves the find bar and the paste card to the app" {
          assert rnt_shows(move paste, root.child("term_paste_backdrop").child("term_paste_card")) != own
      }
  }
