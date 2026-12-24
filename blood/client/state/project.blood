@@ -7,15 +7,21 @@ pub enum Edit {
     Ratio { a: Vec<u8>, b: Vec<u8>, ratio: f32 },
     Move { tab: Vec<u8>, to: u64 },
     Rename { tab: Vec<u8>, name: str },
-    /// `entry` leaves its place and shares the one of `beside`, on its right.
-    Beside { entry: Vec<u8>, beside: Vec<u8>, dir: SplitDir },
+    /// `entry` leaves its place and shares the one of `beside`, on that side of it.
+    Beside { entry: Vec<u8>, beside: Vec<u8>, side: Direction },
+    /// `entry` leaves its place for the new tab `tab`, right after the one it was in.
+    Alone { entry: Vec<u8>, tab: Vec<u8> },
+    /// All panes of a tab get the same room.
+    Even { tab: Vec<u8> },
+    /// Another layout of the same entries. Nothing happens when they are not the same.
+    Whole { doc: Doc },
     Hide { entry: Vec<u8> },
     /// New tabs at the end, one for each entry; `tab` and `entry` are new ids.
     Show { tabs: Vec<NewTab> },
     /// A new tab at the end.
     Open { tab: Vec<u8>, entry: DocEntry, name: str },
-    /// Half of the place `beside` has, on its right or below.
-    Join { entry: DocEntry, beside: Vec<u8>, dir: SplitDir },
+    /// Half of the place `beside` has, on that side of it.
+    Join { entry: DocEntry, beside: Vec<u8>, side: Direction },
 }
 
 pub struct NewTab { pub tab: Vec<u8>, pub entry: Vec<u8>, pub key: Vec<u8> }
@@ -78,14 +84,34 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
         .Open { tab, entry, name } => {
             d.groups.push(DocGroup { id: tab.clone(), name: if name.is_empty() { .None } else { .Some(name.clone()) }, root: .Leaf { slot: DocSlot { entries: [entry.clone()] } } })
         },
-        .Join { entry, beside, dir } => {
+        .Join { entry, beside, side } => {
             let groups = std.mem.take(mut d.groups)
             for g in move groups {
                 let DocGroup { id, name, root, locked } = move g
-                d.groups.push(DocGroup { id, name, root: with_beside(move root, beside, entry, dir), locked })
+                d.groups.push(DocGroup { id, name, root: with_beside(move root, beside, entry, side), locked })
             }
         },
-        .Beside { entry, beside, dir } => {
+        .Whole { doc } => { if doc.entries() == d.entries() { d.groups = doc.groups.clone() } },
+        .Even { tab } => {
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                let ours = id == tab
+                d.groups.push(DocGroup { id, name, root: if ours { evened(move root) } else { root }, locked })
+            }
+        },
+        .Alone { entry, tab } => {
+            let groups = std.mem.take(mut d.groups)
+            for g in move groups {
+                let DocGroup { id, name, root, locked } = move g
+                let .Some(e) = root.find(entry) else { d.groups.push(DocGroup { id, name, root, locked }); continue }
+                let rest = without(move root, entry)
+                let alone = rest is .None
+                if rest is .Some(r) { d.groups.push(DocGroup { id: id.clone(), name: name.clone(), root: r.clone(), locked }) }
+                d.groups.push(DocGroup { id: if alone { id } else { tab.clone() }, name: if alone { name } else { .None }, root: .Leaf { slot: DocSlot { entries: [e] } }, locked: alone && locked })
+            }
+        },
+        .Beside { entry, beside, side } => {
             let e: Option<DocEntry> = .None
             let there = false
             for g in d.groups {
@@ -99,7 +125,7 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
                 let DocGroup { id, name, root, locked } = move g
                 // A tab left with nothing goes.
                 if without(move root, entry) is .Some(rest) {
-                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, dir), locked })
+                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, side), locked })
                 }
             }
         },
@@ -143,16 +169,18 @@ fn without(move n: DocNode, entry: [u8]) -> Option<DocNode> {
     }
 }
 
-fn with_beside(move n: DocNode, beside: [u8], e: DocEntry, way: SplitDir) -> DocNode {
+fn with_beside(move n: DocNode, beside: [u8], e: DocEntry, side: Direction) -> DocNode {
     match move n {
         .Leaf { slot } => {
             if !slot.has(beside) { return .Leaf { slot } }
-            let right: DocNode = .Leaf { slot: DocSlot { entries: [e.clone()] } }
-            .Split { dir: way, ratio: 0.5, first: .Leaf { slot }, second: right }
+            let old: DocNode = .Leaf { slot }
+            let new: DocNode = .Leaf { slot: DocSlot { entries: [e.clone()] } }
+            if side is .Left | .Up { .Split { dir: dir_of(side), ratio: 0.5, first: new, second: old } }
+            else { .Split { dir: dir_of(side), ratio: 0.5, first: old, second: new } }
         },
         .Split { dir, ratio, first, second } => {
-            let a = with_beside(move first, beside, e, way)
-            let b = with_beside(move second, beside, e, way)
+            let a = with_beside(move first, beside, e, side)
+            let b = with_beside(move second, beside, e, side)
             .Split { dir, ratio, first: a, second: b }
         },
     }

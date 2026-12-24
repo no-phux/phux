@@ -195,7 +195,7 @@ fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place>, pu
     a.windows[w].facts.at = i
     let .Some(to) = place else { return }
     if !(put is .Here) && to.pane is .Some(p) {
-        if a.lines[n].core.client.focus() is .Some(by) { if by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned(), dir: if put is .Below { .Vertical } else { .Horizontal } }) } }
+        if a.lines[n].core.client.focus() is .Some(by) { if by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned(), side: if put is .Below { .Down } else { .Right } }) } }
     }
     a.lines[n].go(to)
 }
