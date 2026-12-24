@@ -72,7 +72,11 @@ fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, h
 pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
 /// The node that has it while something is.
-pub fn over_keys() -> ui.Id { ui.Id.root().child("w").child("window").child("over").child("area").child("keys") }
+pub fn over_keys(o: desk.base.Over) -> ui.Id {
+    let id = ui.Id.root().child("w").child("window").child("over").child("area")
+    for name in o.keys.split("/") { id = id.child(name) }
+    id
+}
 
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     let id = w.id

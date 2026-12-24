@@ -153,7 +153,7 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.cwd = p.cwd.clone()
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
-            tile.below = if a.panes.of(tile.pane) is .Some(g) { g.below } else { 0 }
+            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
         // At the top it is the strip, further down the row of the line.

@@ -64,9 +64,9 @@ fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEv
         .Cancel => touch(t.pane, .PointerUp { button: .Left, col, row, x_pt: e.x, y_pt: e.y, mods }, mut out),
         .Leave => out.asks.push(.Touch { on: t.pane.clone(), touch: .Leave }),
         .Wheel { dy, precise, .. } => {
+            if !t.arrows { out.asks.push(.Touch { on: t.pane.clone(), touch: .By { points: -points(t, dy, precise) } }); return }
             let rows = turned(mut s, t, dy, precise)
             // A pager reads the arrow keys, which only the pane with the keyboard gets.
-            if !t.arrows { if rows != 0 { scroll(t.pane, -rows, mut out) }; return }
             if f.focus != .Some(t.pane.clone()) { return }
             let key = desk.base.key_press(if rows < 0 { .Up } else { .Down }, ui.Mods {}, .Down, f.mac)
             if key is .Some(k) { for _ in 0..size_of(rows) { out.input(t.pane.line, .SendKey { key: k.clone() }) } }
@@ -101,9 +101,13 @@ fn for_program(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputE
 
 fn size_of(rows: i64) -> u64 { (if rows < 0 { -rows } else { rows }).to_u64() }
 
-/// Whole rows that the wheel turned, down or up when negative. A touchpad moves the text with the fingers.
+/// How far the text moves. It stays under the fingers on a touchpad; a wheel turns by whole rows.
+fn points(t: desk.base.Tile, dy: f32, precise: bool) -> f32 { if precise || t.rows == 0 { dy } else { dy * NOTCH_ROWS / NOTCH * t.at.h / t.rows.to_f32() } }
+
+/// Whole rows that the wheel turned, down or up when negative.
 fn turned(mut s: State, t: desk.base.Tile, dy: f32, precise: bool) -> i64 {
-    s.wheel += if precise && t.rows > 0 { dy * t.rows.to_f32() / t.at.h } else { dy * NOTCH_ROWS / NOTCH }
+    if t.rows == 0 { return 0 }
+    s.wheel += points(t, dy, precise) * t.rows.to_f32() / t.at.h
     let rows = s.wheel.to_i64()
     s.wheel -= rows.to_f32()
     rows
