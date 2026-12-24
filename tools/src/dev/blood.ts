@@ -15,6 +15,7 @@ import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
 import { checkBloodNotice } from "./blood-notice.ts";
+import { dropDeadStores } from "./blood-stores.ts";
 import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
@@ -116,6 +117,7 @@ function bootstrapCompiler(pin: BloodPin, stage: string): string {
 
 /** Get the pinned commit's compiler under DIRECTORY and print ONLY the directory that holds `blood`. */
 export function installBlood(directory: string): number {
+  for (const folder of dropDeadStores()) status("info", `dropped the store of ${folder}`);
   console.log(compiler(directory));
   return 0;
 }
