@@ -10,6 +10,10 @@ pub struct LinkAsk {
     pub host: str,
     /// Who asks, as a sentence.
     pub who: str,
+    /// What it needs of the machine it was made on, which is not this one.
+    pub back: Option<WayBack> = .None,
+    /// What the person is told of that.
+    pub note: str = "",
     /// Rows scrolled away.
     pub top: u64 = 0,
     /// Since when it has been up with no key pressed.
@@ -17,8 +21,8 @@ pub struct LinkAsk {
     pub until_ns: u64,
 }
 
-/// A link the person agreed to, for the event loop to open.
-pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str }
+/// A link the person agreed to, for the event loop to open once `port` is forwarded, if any.
+pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str, pub port: Option<u16> = .None }
 
 const QUIET_NS: u64 = 1000000000
 /// A little before the server takes silence for a no.
@@ -45,19 +49,7 @@ fn web_link(raw: str) -> Option<(str, str)> {
     .Some((url, u.host.clone()))
 }
 
-/// Whether a link reaches a port only on the machine it was made on: its host is that machine, or the
-/// page it leads to sends the browser back there, as a sign-in does.
-pub fn stays_there(url: str) -> bool {
-    let l = web_link(url) ?? { return false }
-    let host = std.text.lower(l.1)
-    if loops(host) { return true }
-    let low = std.text.lower(url)
-    let at = low.find("redirect") ?? { return false }
-    let rest = low[at..low.len()]
-    for back in ["localhost", "127.0.0.1", "%5b%3a%3a1%5d", "[::1]"] { if rest.contains("//${back}") || rest.contains("%2f%2f${back}") { return true } }
-    false
-}
-
+/// Whether `host` names the machine that says it.
 fn loops(host: str) -> bool {
     let digits = host.starts_with("127.")
     for ch in host.chars() { if ch != '.' && (ch < '0' || ch > '9') { digits = false } }
@@ -100,8 +92,11 @@ fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
     let on = if c.machine.is_empty() { "this server" } else { plain_name(c.machine) }
     let from = if pane.host.is_empty() { "${pane.id}" } else { "${plain_name(pane.host)}/${pane.id}" }
     let who = "pane ${from} in ${plain_name(c.client.session.name)} on ${on} asks to open this link here:"
+    // The pane of a linked machine is beyond the server, out of a forward's reach.
+    let back: Option<WayBack> = if c.client.away.is_empty() || !pane.host.is_empty() { .None } else { way_back(l.0) }
+    let note = if back is .Some(w) { w.note(c.client.away) } else { "" }
     c.link = .Some((pane.clone(), id))
-    c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, quiet_ns: c.now_ns, until_ns: c.now_ns + LINK_NS } })
+    c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, back, note, quiet_ns: c.now_ns, until_ns: c.now_ns + LINK_NS } })
 }
 
 /// Tells the server how a request ended.
@@ -114,7 +109,7 @@ pub fn Core.answer_link(mut c: Core, pane: PaneId, id: u64, opened: bool) {
 fn legible(c: Client, l: LinkAsk) -> bool {
     let width = std.num.min(c.cols, 40) - std.num.min(c.cols, 6)
     if width < 10 { return false }
-    l.who.len() / width + l.host.len() / width + 8 < c.rows
+    l.who.len() / width + l.host.len() / width + l.note.len() / width + 8 + (if l.note.is_empty() { 0 } else { 2 }) < c.rows
 }
 
 fn Core.act_on_link(mut c: Core, a: Action) {
@@ -126,7 +121,8 @@ fn Core.act_on_link(mut c: Core, a: Action) {
             if armed && l.top == 0 && c.now_ns < l.until_ns && legible(c.client, l) {
                 c.link = .None
                 c.client.overlay = .None
-                c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url: l.url.clone() })
+                let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
+                c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
                 return
             }
         },

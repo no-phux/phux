@@ -97,6 +97,7 @@ fn Core.show_two(mut c: Core) {
     c.list_unseen()
     c.end_box()
     c.land_two()
+    c.choose_due()
 }
 
 fn Core.show_tabs(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
@@ -259,7 +260,9 @@ fn Core.focus_two(mut c: Core, id: PaneId) -> bool {
 }
 
 fn Core.select_two(mut c: Core, index: u64) {
-    if index >= c.client.tabs.len() || index == c.client.active { return }
+    if index >= c.client.tabs.len() { c.choose_later(index); return }
+    c.choose_no_more()
+    if index == c.client.active { return }
     let k = try { bphux.two.Key.of(c.client.tabs[index].id)? } catch { std.Malformed { .. } => { return } }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     if l.mirror.view is .Some(v) { let _ = l.own.show_tab(v, k) }
@@ -272,12 +275,11 @@ fn Core.select_two(mut c: Core, index: u64) {
 fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
-            if c.type_ahead(a) { return true }
             if !(key.press is .Release) { c.scroll_to(.Bottom) }
             let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
             for p in c.typed_into() { if !(enter && c.enter_two(p)) { c.put_two(p, .Key { key: key.clone() }) } }
         },
-        .Paste { text } => { if c.type_ahead(a) { return true }; for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
+        .Paste { text } => { for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
         .PasteTo { pane, text } => c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }),
         .SendMouse { pane, mouse } => c.put_two(pane, .Mouse { mouse }),
         .FocusDirection { to } => { if c.beside_two(to) is .Some(p) { let _ = c.focus_two(p) } },
@@ -289,6 +291,7 @@ fn Core.act_two(mut c: Core, a: Action) -> bool {
         .TypedReply { text } => c.typed_reply(text),
         .Answer { pane, id, text: .None } => c.put_away_question(pane, id),
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
         // The two that are asked for by themselves need no word about it.
         .ListFolder { .. } | .FindPaths { .. } => {},

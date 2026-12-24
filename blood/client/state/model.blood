@@ -327,7 +327,8 @@ pub enum Action {
     GiveInput,
 
     /// Runs a shell command in a box over the panes, in `cwd` or where the focused pane is.
-    Popup { command: str, cwd: str },
+    /// Without a `host` it is the focused pane's.
+    Popup { command: str, cwd: str, host: str },
     ClosePopup,
     /// By the ids in `Client.plugins`.
     RunPlugin { plugin: str, action: str, from: PluginFrom },
@@ -355,6 +356,8 @@ pub enum Action {
 
     // Sessions.
     SwitchSession { name: str },
+    /// The session `name` of another machine that phux knows, in place of this client.
+    SwitchHost { host: str, name: str },
     NewSession { name: str },
     RenameSession { name: str },
     KillSession,
@@ -420,6 +423,12 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// The same on "Use your ssh key?".
+    SignLeft,
+    SignEnter,
+    SignRefuse,
+    SignPress { yes: bool },
+    SignTouch,
     /// A plain notice.
     Say { text: str },
     /// An action this client does not do yet, by its config name. It becomes a notice.

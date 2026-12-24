@@ -23,8 +23,11 @@ pub struct Far {
     /// Empty for this machine's own server.
     pub name: str = "",
     pub transport: str = "uds",
-    /// What the launcher has to say to the person.
-    pub notice: str = "",
+    /// Whether this machine's ssh-agent is served there.
+    pub agent: bool = false,
+    /// The file in which the launcher looks for another machine's session to go to, once this client
+    /// has ended. Empty when there is no launcher.
+    pub handoff: str = "",
 }
 
 /// Why the loop over one connection stopped.
@@ -95,7 +98,7 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
     core.client.recorded = recorded
     ui.path = path.clone()
     ui.typing.on = !far.name.is_empty()
-    if !far.notice.is_empty() { core.say(.Warning, far.notice) }
+    ui.agent.wanted = far.agent
     ui.far = move far
     ui.settle(mut core)
     ui.since_ns = core.now_ns
@@ -145,7 +148,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     let refused: u64 = 0
     loop {
         if core.two is .None {
-            bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, ui.typing.resumes())
+            bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, ui.typing.resumes(), !ui.far.name.is_empty())
             bphux.attach_to(mut core.out, target, 1, core.role)
         }
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
@@ -181,6 +184,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 core.client.connection = .Lost { why: why.clone(), tries }
                 ui.typing.lost()
+                if two is .Some(l) { ui.typing.unsent += l.unopened() }
             },
         }
         // Until a server answers, keep the last screen up and listen for the person leaving.
@@ -211,6 +215,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 .Lost { .. } | .Other => {},
             }
         }
+        ui.typing.unsent += core.left_behind()
         let sidebar = core.client.sidebar
         let locked = core.locked
         let seen = core.seen_here()
@@ -255,8 +260,7 @@ fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
 /// Sends what is waiting for the server. One on its way out may take no more and still have said
 /// why: the next read tells.
 fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
-    // A 2.0 link answers for its input itself.
-    if core.two is .None { typing.leaves(mut core.out, server is .Some(_)) }
+    typing.leaves(mut core.out, server is .Some(_))
     if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
     core.out.clear()
 }
@@ -284,7 +288,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         core.settle()
         if core.placed && !ui.typing.said.is_empty() { core.say(.Warning, std.mem.take(mut ui.typing.said)); ui.dirty = true }
         ui.announce(mut core)
-        if std.mem.take(mut core.opening) is .Some(o) { core.answer_link(o.pane, o.id, ui.open_for(o, mut core)) }
+        if std.mem.take(mut core.opening) is .Some(o) { ui.open_for(o, mut core) }
         if ui.far.name.is_empty() && name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
         send(server, mut core, mut ui.typing)
@@ -300,6 +304,11 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         send(server, mut core, mut ui.typing)
         if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
+        if std.mem.take(mut core.leave_for) is .Some(to) {
+            if ui.hand_off(to.0, to.1) { return .Over { why: "" } }
+            core.say(.Warning, "cannot go to ${to.0}: ${if ui.far.handoff.is_empty() { "only `phux attach` can" } else { "its name could not be passed on" }}")
+            continue
+        }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
         if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
@@ -355,9 +364,8 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 while bphux.frame_len(rx, at)? is .Some(n) {
                     let kind = rx.view_of()[at + 4]
                     let body = rx.view_of()[at + 5..at + 4 + n]
-                    let one = core.two is .None
-                    if one && kind == bphux.HELLO_OK { ui.typing.greeted(body) }
-                    if one && kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
+                    if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
+                    if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
                     at += 4 + n
                 }
                 rx.consume(at)

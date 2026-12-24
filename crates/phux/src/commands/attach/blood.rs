@@ -71,8 +71,13 @@ pub(super) async fn attach(
         warn!("the recording is not complete: {why}");
     }
     match end {
-        Err(Unusable::Refused(error)) => Err(error),
-        Err(Unusable::Client(reason)) => {
+        Err(NotOver::Refused(error)) => Err(error),
+        // This process becomes another, which knows nothing of the recording.
+        Err(NotOver::Elsewhere(to)) => {
+            super::finalize_recording(rec);
+            go_to(&to)
+        }
+        Err(NotOver::Client(reason)) => {
             super::finalize_recording(rec);
             fail(&reason)
         }
@@ -80,15 +85,17 @@ pub(super) async fn attach(
     }
 }
 
-/// Why an attach came to nothing.
-enum Unusable {
+/// Why an attach did not end with a detach.
+enum NotOver {
     /// What the caller reports as it does for the built-in TUI.
     Refused(AttachError),
     /// The client cannot do it, or failed.
     Client(String),
+    /// It goes on as an attach to another machine.
+    Elsewhere(String),
 }
 
-impl From<AttachError> for Unusable {
+impl From<AttachError> for NotOver {
     fn from(error: AttachError) -> Self {
         Self::Refused(error)
     }
@@ -99,7 +106,7 @@ async fn attached(
     dial: &Dial,
     target: &AttachTarget,
     tap: Option<record::Tap>,
-) -> Result<AttachEnd, Unusable> {
+) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
         && let Ok(view) = phux_client::state::get_state(socket).await
         && super::local::session_is_missing(view.snapshot(), name)
@@ -107,7 +114,7 @@ async fn attached(
         return Err(AttachError::Refused(format!("no session named {name}")).into());
     }
     // Refused before anything is dialed.
-    let asked = arguments(target).map_err(Unusable::Client)?;
+    let asked = arguments(target).map_err(NotOver::Client)?;
     // Dialed before anything else, so that a server that cannot be reached is
     // said on an untouched terminal.
     let first = match dial {
@@ -126,7 +133,7 @@ async fn attached(
         (Some(bridge), _) => (bridge.socket(), host_arguments(dial)),
         (None, _) => {
             let reason = "it only attaches over a Unix socket";
-            return Err(Unusable::Client(reason.to_owned()));
+            return Err(NotOver::Client(reason.to_owned()));
         }
     };
     let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
@@ -135,8 +142,13 @@ async fn attached(
         args.push("--recorded".into());
     }
     args.extend(host);
+    let handoff = phux_config::instance::state_dir()
+        .join(format!("switch-{}", uuid::Uuid::new_v4().simple()));
+    args.extend(["--handoff".into(), handoff.clone().into()]);
     // The socket is gone from here on, whatever is said next.
     let (ran, ending) = run(client, &args, bridge, signals, tap).await;
+    let elsewhere = std::fs::read_to_string(&handoff).ok();
+    let _ = std::fs::remove_file(&handoff);
     match ending {
         Some(Ending::NeverAttached(error)) => return Err(error.into()),
         Some(Ending::Over(outcome)) => {
@@ -146,22 +158,37 @@ async fn attached(
         }
         None => {}
     }
+    if let Some(elsewhere) = elsewhere {
+        return Err(NotOver::Elsewhere(elsewhere));
+    }
     match ran {
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
-        Ok(status) => Err(Unusable::Client(format!(
+        Ok(status) => Err(NotOver::Client(format!(
             "{} {}",
             client.display(),
             ending_of(status)
         ))),
-        Err(err) => Err(Unusable::Client(format!(
+        Err(err) => Err(NotOver::Client(format!(
             "could not run {}: {err}",
             client.display()
         ))),
     }
 }
 
-/// What the client is told of a server on another machine: its name, and
-/// what the person's config asks for that this client does not do yet.
+/// Become `phux attach` for the machine and its session that the client was
+/// asked to go to, as the built-in TUI does.
+fn go_to(elsewhere: &str) -> ! {
+    use std::os::unix::process::CommandExt as _;
+    let (host, session) = elsewhere.split_once('\n').unwrap_or((elsewhere, ""));
+    let phux = std::env::current_exe().unwrap_or_else(|_| "phux".into());
+    let error = std::process::Command::new(phux)
+        .args(hosts::switch_args(host, session))
+        .exec();
+    fail(&format!("could not go to {session} on {host}: {error}"))
+}
+
+/// What the client is told of a server on another machine: its name, how it
+/// is reached, and whether this machine's ssh-agent is served to it.
 fn host_arguments(dial: &Dial) -> Vec<OsString> {
     let name = match hosts::recorded_origin() {
         Some(hosts::AttachOrigin::Remote(name)) => Some(name),
@@ -179,10 +206,7 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
         dial.transport_name().into(),
     ];
     if forwards_agent {
-        args.extend([
-            "--notice".into(),
-            "forward-agent: the Blood client does not forward this machine's ssh-agent yet".into(),
-        ]);
+        args.push("--agent".into());
     }
     args
 }

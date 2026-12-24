@@ -1,7 +1,8 @@
 //! Copying what a pane shows, with the keys or with the pointer.
 //!
 //! The selection, its keys and how it looks are 1.x's copy mode. It is told
-//! here what the pane has, and stays on its text when the pane moves.
+//! here what the pane has, and stays on its text when the pane moves. A search
+//! looks in every line there is, also those that are not here yet.
 
 use std::io;
 use std::time::Instant;
@@ -12,22 +13,34 @@ use phux_protocol::input::key::ModSet;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
 use super::face::{Face, Fault};
-use super::pane::Pane;
+use super::pane::{Pane, Then};
 use super::{draw, note};
-use crate::attach::copy::{copy_to_host_clipboard, viewport_row_cells, viewport_screen_top};
+use crate::attach::copy::{
+    copy_to_host_clipboard, pick_match, search_terminal, viewport_row_cells, viewport_screen_top,
+};
 use crate::attach::render::TerminalRenderer;
 use crate::render::overlay::{
-    CopyModeOverlay, OverlayOutcome, ScreenSelectionPoint, SelectionGrab, SelectionMode,
-    pointer_cell,
+    CopyMarks, CopyModeOverlay, CopySearchRequest, CopySearchResult, OverlayOutcome, OverlayState,
+    ScreenSelectionPoint, SelectionGrab, SelectionMode, pointer_cell,
 };
 
 /// The pane that is copied from, and where it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Copying {
     pub(super) block: BlockKey,
     /// Its first cell on the host's screen.
     at: (u16, u16),
     size: (u16, u16),
+    /// A search that waits for older lines.
+    looks: Option<Looks>,
+}
+
+/// A search, and the row and column it starts from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Looks {
+    needle: String,
+    backward: bool,
+    from: (u32, u16),
 }
 
 impl Face {
@@ -87,13 +100,13 @@ impl Face {
 
     fn copy(&mut self, block: BlockKey, how: impl FnOnce((u16, u16)) -> CopyModeOverlay) {
         self.copying = self.copied_from(block);
-        let Some(copying) = self.copying else {
+        let Some(size) = self.copying.as_ref().map(|copying| copying.size) else {
             return;
         };
         if let Some(pane) = self.panes.get_mut(&block) {
             pane.moved = 0;
         }
-        self.dialog.overlays.push(Box::new(how(copying.size)));
+        self.dialog.overlays.push(Box::new(how(size)));
         self.follow_copy();
         self.redraw();
     }
@@ -105,19 +118,25 @@ impl Face {
         let tile = spots.find(|tile| tile.spot.drawn == block)?;
         let (at, size) = draw::place(tile.area);
         let (at, size) = TerminalRenderer::inner(at, size, extent);
-        Some(Copying { block, at, size })
+        let looks = None;
+        Some(Copying {
+            block,
+            at,
+            size,
+            looks,
+        })
     }
 
     /// Keep the selection on its text when the pane scrolled, has another
     /// size, or was drawn anew. It ends when the pane is not there any more.
     pub(super) fn follow_copy(&mut self) {
-        let Some(had) = self.copying else {
+        let Some(mut had) = self.copying.take() else {
             return;
         };
         let has_keyboard = self.focus == Some(had.block);
         let now = self.copied_from(had.block).filter(|_| has_keyboard);
         let pane = self.panes.get_mut(&had.block);
-        let (Some(now), Some(pane)) = (now, pane) else {
+        let (Some(mut now), Some(pane)) = (now, pane) else {
             self.dialog.overlays.dismiss();
             self.end_copy();
             return;
@@ -130,6 +149,12 @@ impl Face {
         } else if moved != 0 {
             overlays.move_copy_rows(Some(moved));
         }
+        if let Some(looks) = &mut had.looks {
+            let row = i64::from(looks.from.0).saturating_add(moved).max(0);
+            looks.from.0 = u32::try_from(row).unwrap_or(u32::MAX);
+        }
+        let ready = had.looks.take_if(|_| !pane.waits_for_older());
+        now.looks = had.looks;
         let top = pane
             .seen()
             .and_then(|seen| viewport_screen_top(&seen.terminal));
@@ -137,6 +162,9 @@ impl Face {
             overlays.set_copy_viewport_top(top);
         }
         self.copying = Some(now);
+        if let Some(looks) = ready {
+            self.find(had.block, &looks);
+        }
     }
 
     fn end_copy(&mut self) {
@@ -147,7 +175,7 @@ impl Face {
     /// Everything the person does while they copy.
     pub(super) async fn copies(&mut self, event: InputEvent) -> Result<(), Fault> {
         self.follow_copy();
-        let Some(from) = self.copying else {
+        let Some(from) = self.copying.clone() else {
             return Ok(());
         };
         let outcome = match event {
@@ -155,7 +183,7 @@ impl Face {
             event => self.dialog.hand(event),
         };
         self.redraw();
-        self.copied(from, outcome).await?;
+        self.copied(from.block, outcome).await?;
         if self.dialog.is_open() {
             self.follow_copy();
         } else {
@@ -164,11 +192,13 @@ impl Face {
         Ok(())
     }
 
-    async fn copied(&mut self, from: Copying, outcome: OverlayOutcome) -> Result<(), Fault> {
-        if let OverlayOutcome::ScrollViewport(lines) = outcome {
-            return self.scroll(from.block, lines).await;
-        }
-        let seen = self.panes.get(&from.block).and_then(Pane::seen);
+    async fn copied(&mut self, block: BlockKey, outcome: OverlayOutcome) -> Result<(), Fault> {
+        let outcome = match outcome {
+            OverlayOutcome::ScrollViewport(lines) => return self.scroll(block, lines).await,
+            OverlayOutcome::Search(asked) => return self.look_for(block, asked).await,
+            other => other,
+        };
+        let seen = self.panes.get(&block).and_then(Pane::seen);
         let Some(terminal) = seen.map(|seen| &seen.terminal) else {
             return Ok(());
         };
@@ -186,16 +216,98 @@ impl Face {
                 let rows: Vec<_> = rows.collect();
                 self.dialog.overlays.apply_copy_motion(asked.motion, &rows);
             }
-            OverlayOutcome::Search(_) => {
-                self.say("This terminal UI has no search yet.".to_owned());
-            }
             _ => {}
         }
         Ok(())
     }
+
+    /// Search now, or once every older line is here.
+    async fn look_for(&mut self, block: BlockKey, asked: CopySearchRequest) -> Result<(), Fault> {
+        let Some(pane) = self.panes.get_mut(&block) else {
+            return Ok(());
+        };
+        let looks = Looks {
+            needle: asked.needle,
+            backward: asked.backward,
+            from: (
+                first_row(pane) + u32::from(asked.cursor_row),
+                asked.cursor_col,
+            ),
+        };
+        if pane.want_older(Then::Stay) {
+            self.send_for_older(block).await?;
+        }
+        // The search itself follows, also when nothing is to be waited for.
+        if let Some(copying) = &mut self.copying {
+            copying.looks = Some(looks);
+        }
+        Ok(())
+    }
+
+    /// Go to what is looked for, in the lines that are here.
+    fn find(&mut self, block: BlockKey, looks: &Looks) {
+        let Some(pane) = self.panes.get_mut(&block) else {
+            return;
+        };
+        let Some(seen) = pane.seen() else {
+            return;
+        };
+        let rows = seen.extent().1;
+        let is_short = seen.leaves_out && !seen.is_other_screen();
+        let matches = search_terminal(&seen.terminal, &looks.needle);
+        let current = pick_match(&matches, looks.from, looks.backward);
+        let hit = current.and_then(|at| Some((at, *matches.get(at)?)));
+        let result = if let Some((current, hit)) = hit {
+            if let Some(lines) = hit.scroll_from(first_row(pane), rows) {
+                pane.scroll(lines);
+            }
+            let top = first_row(pane);
+            self.dialog.overlays.set_copy_viewport_top(top);
+            CopySearchResult::Found {
+                matches,
+                current,
+                top,
+            }
+        } else {
+            if is_short {
+                self.say("It may be in older lines, which are not here.".to_owned());
+            }
+            CopySearchResult::NotFound
+        };
+        self.dialog.overlays.apply_copy_search(result);
+        self.redraw();
+    }
+}
+
+/// The row of all its lines that a pane shows first.
+fn first_row(pane: &Pane) -> u32 {
+    let top = pane
+        .seen()
+        .and_then(|seen| viewport_screen_top(&seen.terminal));
+    top.unwrap_or(0)
+}
+
+/// What is marked on the pane that is copied from.
+pub(super) fn marks(copy: &OverlayState, pane: &Pane) -> CopyMarks {
+    let others = pane
+        .seen()
+        .zip(copy.copy_search_view())
+        .map(|(seen, view)| {
+            let (cols, rows) = seen.extent();
+            view.others_in(first_row(pane), rows, cols)
+        });
+    CopyMarks {
+        matches: others.unwrap_or_default(),
+        ..CopyMarks::selection(copy.copy_selection())
+    }
 }
 
 impl Copying {
+    /// Whether a search waits for older lines.
+    pub(super) const fn is_looking(&self) -> bool {
+        self.looks.is_some()
+    }
+
     /// An event in the pane's own cells. One outside it is at its edge.
     fn within(&self, event: &MouseEvent) -> MouseEvent {
         MouseEvent {

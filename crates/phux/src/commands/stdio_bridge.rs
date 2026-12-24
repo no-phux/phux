@@ -26,6 +26,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 // Idle reads are unlimited. A wedged peer must not keep the bridge alive
 // forever after its SSH/WSL launcher closes while a write is backpressured.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a server that takes nothing more may go on saying why.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 /// Run the bridge until either side closes: exit 0 on a clean close, 1 when
 /// the socket cannot be connected or the splice fails.
@@ -101,20 +103,12 @@ fn endpoint(ip: &str, port: &str) -> Option<SocketAddr> {
 
 /// Splice both ways until one direction finishes. Client-to-server first
 /// goes through [`forward_hello`]; server-to-client runs from the start so a
-/// `PONG` is never held back. The other direction is dropped, not drained; the
-/// dialer owns reconnection.
+/// `PONG` is never held back. A server that stopped reading may still have said
+/// why it refuses this client, so that is read to its end; otherwise the other
+/// direction is dropped, not drained. The dialer owns reconnection.
 async fn bridge(stream: tokio::net::UnixStream, origin: Option<SshOrigin>) -> ExitCode {
-    let (mut from_server, mut to_server) = stream.into_split();
-    let mut stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
-    let inbound = async {
-        forward_hello(&mut stdin, &mut to_server, origin).await?;
-        copy_with_write_deadline(&mut stdin, &mut to_server, WRITE_TIMEOUT).await
-    };
-    let result = tokio::select! {
-        inbound = inbound => inbound,
-        outbound = copy_with_write_deadline(&mut from_server, &mut stdout, WRITE_TIMEOUT) => outbound,
-    };
+    let result = splice(tokio::io::stdin(), &mut stdout, stream, origin).await;
     // Flush what the winning (or losing) copy already buffered toward
     // the remote peer before exiting; stdout may be a pipe with bytes
     // in flight.
@@ -133,6 +127,33 @@ async fn bridge(stream: tokio::net::UnixStream, origin: Option<SshOrigin>) -> Ex
             error!("stdio-bridge: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+async fn splice<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    mut input: R,
+    output: &mut W,
+    stream: tokio::net::UnixStream,
+    origin: Option<SshOrigin>,
+) -> io::Result<u64> {
+    let (mut from_server, mut to_server) = stream.into_split();
+    let inbound = async {
+        forward_hello(&mut input, &mut to_server, origin).await?;
+        copy_with_write_deadline(&mut input, &mut to_server, WRITE_TIMEOUT).await
+    };
+    let mut outbound = std::pin::pin!(copy_with_write_deadline(
+        &mut from_server,
+        output,
+        WRITE_TIMEOUT
+    ));
+    tokio::select! {
+        inbound = inbound => {
+            if inbound.is_err() {
+                let _ = tokio::time::timeout(LAST_WORDS, outbound).await;
+            }
+            inbound
+        }
+        outbound = &mut outbound => outbound,
     }
 }
 
@@ -305,6 +326,22 @@ mod tests {
         let mut bytes = Vec::new();
         destination.read_to_end(&mut bytes).await.unwrap();
         assert_eq!(bytes, b"hello");
+    }
+
+    /// A server that refuses the HELLO closes before it read what the client
+    /// sent next, and writing that fails. Its answer still arrives.
+    #[tokio::test]
+    async fn a_refusal_arrives_when_the_server_stopped_reading() -> std::io::Result<()> {
+        use tokio::io::AsyncWriteExt as _;
+
+        let (stream, mut server) = tokio::net::UnixStream::pair()?;
+        server.write_all(b"why it refuses").await?;
+        drop(server);
+        let hello = hello(ClientCapabilities::new());
+        let mut output = Vec::new();
+        let ended = super::splice(&hello[..], &mut output, stream, None).await;
+        assert_eq!(output, b"why it refuses", "{ended:?}");
+        Ok(())
     }
 
     fn origin(client: &str, server: Option<&str>) -> SshOrigin {

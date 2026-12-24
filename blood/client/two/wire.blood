@@ -143,6 +143,9 @@ pub fn input(mut out: std.bytes.Bytes, stream: u64, seq: u64, act: u8, format: u
     bphux.put_frame(mut out, INPUT, body)
 }
 
+/// Whether the body of an `INPUT` is a key or a paste. The mouse and the focus are no loss.
+pub fn is_typing(body: [u8]) -> bool { let act = bphux.uint(body, 5); act == TYPED.to_u64() || act == PASTED.to_u64() }
+
 /// What the person has before them. Nothing is `visible` while the window is out of sight.
 @derive(Eq, Show)
 pub struct Showing { pub session: Key, pub tab: Option<Key> = .None, pub block: Option<Key> = .None, pub zoomed: bool = false, pub visible: Vec<Key> = [] }

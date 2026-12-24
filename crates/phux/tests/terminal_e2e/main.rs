@@ -25,6 +25,8 @@ mod cursor_color_e2e;
 mod decision;
 mod ending_signals_e2e;
 mod far_host_e2e;
+mod far_links_e2e;
+mod far_ssh_e2e;
 mod fleet_sidebar_e2e;
 mod ghostty_theme_e2e;
 mod native_e2e;

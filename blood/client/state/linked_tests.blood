@@ -98,9 +98,9 @@ test "agents of linked machines are followed and listed after those here" {
 }
 
 test "a pane on a linked machine is not kept after its program, and a popup's is" {
-    for (host, kept) in [("edge", false), ("", true)] {
+    for kept in [false, true] {
         let out = std.bytes.Bytes.new()
-        bphux.spawn_on(mut out, 7, bphux.Launch {}, 80, 24, host)
+        bphux.spawn_on(mut out, 7, bphux.Launch { stays: kept }, 80, 24, "edge")
         assert (bphux.field(out.view_of()[5..], 16) is .Some(_)) == kept
     }
 }

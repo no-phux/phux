@@ -1,0 +1,53 @@
+/// Links to a port of the machine they were made on. From another machine that port has to be
+/// brought here first (`docs/ssh.md#opening-links`).
+namespace bphux.state
+
+/// What a link needs of the machine it was made on: a port, and what to open once that is here.
+/// `returns` is a sign-in somewhere else that sends the browser back to that port.
+@derive(Eq)
+pub struct WayBack { pub port: u16, pub url: str, pub returns: bool = false }
+
+/// The query parameters a sign-in names its way back in, in lower case.
+const REDIRECTS: Vec<str> = ["redirect_uri", "redirecturi", "redirect_url", "redirecturl", "redirect", "redirect_to", "callback", "callback_url", "callbackurl", "return_to", "returnto", "return_url", "returnurl", "next", "continue"]
+
+/// What `url` needs, or `.None` when it is the same wherever it is opened.
+fn way_back(url: str) -> Option<WayBack> {
+    let u = std.url.parse(url) ?? { return .None }
+    if sent_back(u) is .Some(port) { return .Some(WayBack { port, url: url.clone(), returns: true }) }
+    if !loops(u.host) { return .None }
+    let port = u.port ?? (if u.scheme == "https" { 443 } else { 80 })
+    .Some(WayBack { port, url: reached(u) })
+}
+
+/// The port a sign-in comes back to, when it names one.
+fn sent_back(u: std.url.Url) -> Option<u16> {
+    let .Some(query) = u.query else { return .None }
+    let at: u64 = 0
+    loop {
+        let p = std.url.next_param(query, mut at) ?? { return .None }
+        if !REDIRECTS.contains(std.text.lower(p.key)) { continue }
+        let back = web_link(p.value) ?? { continue }
+        let to = std.url.parse(back.0) ?? { continue }
+        // The browser goes to exactly this host, and a forward listens on 127.0.0.1 and [::1] only.
+        if to.port is .Some(port) { if loops(to.host) && listens_on(to.host) == to.host { return .Some(port) } }
+    }
+}
+
+/// The host a forward listens on, for one that names this machine.
+fn listens_on(host: str) -> str {
+    if host == "0.0.0.0" || host == "[::]" { "localhost" } else if host.starts_with("127.") { "127.0.0.1" } else { host.clone() }
+}
+
+fn reached(u: std.url.Url) -> str {
+    let out = "${u.scheme}://${listens_on(u.host)}"
+    if u.port is .Some(p) { out.push(":${p}") }
+    out.push(u.path)
+    if u.query is .Some(q) { out.push("?${q}") }
+    if u.fragment is .Some(f) { out.push("#${f}") }
+    out
+}
+
+/// What the question says about it.
+fn WayBack.note(w: WayBack, away: str) -> str {
+    "${if w.returns { "It comes back to" } else { "It opens" }} port ${w.port} on this machine. Opening it forwards that port from ${plain_name(away)} first."
+}

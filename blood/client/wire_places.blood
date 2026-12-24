@@ -7,11 +7,11 @@ pub const PATH_QUERY: u8 = 0x56
 pub const PATH_RESULTS: u8 = 0xD4
 
 /// The features of HELLO_OK's server that this client asks about.
-pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false, pub receipts: bool = false, pub colors: bool = false }
+pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false, pub receipts: bool = false, pub colors: bool = false, pub agent: bool = false }
 
 pub fn server_can(hello_ok: [u8]) -> ServerCan {
     let caps = field(hello_ok, 4) ?? b""
-    ServerCan { list: caps.len() >= 5 && caps[3] & 0x80 != 0, list_far: caps.len() >= 5 && caps[2] & 8 != 0, paths: caps.len() >= 9 && caps[8] & 1 != 0, receipts: caps.len() >= 5 && caps[4] & 0x10 != 0, colors: caps.len() >= 9 && caps[5] & 0x20 != 0 }
+    ServerCan { list: caps.len() >= 5 && caps[3] & 0x80 != 0, list_far: caps.len() >= 5 && caps[2] & 8 != 0, paths: caps.len() >= 9 && caps[8] & 1 != 0, receipts: caps.len() >= 5 && caps[4] & 0x10 != 0, colors: caps.len() >= 9 && caps[5] & 0x20 != 0, agent: caps.len() >= 9 && caps[5] & 4 != 0 }
 }
 
 /// An empty `path` is the home directory.
