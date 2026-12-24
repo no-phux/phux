@@ -206,14 +206,15 @@ priv fn update_line(f: Frame, term: Term, s: vt.Screen, y: u64, row: u64, redraw
         return true
     }
     free_extras(f, y)
-    for x in 0..f.cols { copy_cell(f, s, y, row, x) }
+    let loc = s.pages.locate(row)
+    let page = s.pages.pages[loc.page_id.to_u64()]
+    for x in 0..f.cols { copy_cell(f, cell_in(s, page, row, loc.cell_off + x), y * f.cols + x) }
     let _ = store<Line>(at, Line { word: row_word(s, row), id: meta.id, gen: meta.gen, dirty: true, from, to })
     true
 }
 
-priv fn copy_cell(f: Frame, s: vt.Screen, y: u64, row: u64, x: u64) needs { std.Unsafe, Heap } {
-    let info = cell_info(s, row, x)
-    let i = y * f.cols + x
+/// Copies a cell to place `i` of the frame.
+priv fn copy_cell(f: Frame, info: CellInfo, i: u64) needs { std.Unsafe, Heap } {
     let _ = store<u64>(f.cells.at(i * 8), info.raw)
     let _ = store<CStyle>(f.styles.at(i * STYLE_BYTES), c_style(info.style))
     if info.extra.len() == 0 { return }

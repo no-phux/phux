@@ -42,8 +42,12 @@ priv fn wide_below(s: vt.Screen, row: u64) -> bool {
 
 pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
     let loc = s.pages.locate(row)
-    let page = s.pages.pages[loc.page_id.to_u64()]
-    let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, loc.cell_off + col))
+    cell_in(s, s.pages.pages[loc.page_id.to_u64()], row, loc.cell_off + col)
+}
+
+/// The cell at `at` in `page`, which holds row `row`, for a caller that reads the whole row.
+pub fn cell_in(s: vt.Screen, page: vt.Page, row: u64, at: u64) -> CellInfo {
+    let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, at))
     if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
         let own = cell_info(s, row + 1, 0)
         let kind = vt.CELL_SEMANTIC_MASK << vt.CELL_SEMANTIC_SHIFT
