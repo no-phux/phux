@@ -49,7 +49,8 @@ sleep 2
 DISPLAY=:77 use x11 x_look x_type "$@"
 
 w_look() { grim "$1"; }
-w_type() { wtype -d 20 "$1" && wtype -k Return; }
+# In one call: the keyboard comes and goes with wtype, and there is no other.
+w_type() { wtype -s 500 -d 20 "$1" -k Return -s 500; }
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 # shellcheck disable=SC2016
 echo 'exec sh -c "echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"
