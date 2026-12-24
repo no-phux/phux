@@ -41,3 +41,12 @@ test "every action is done or refused by its own name" {
     }
     assert refused > 0
 }
+
+test "the commands mark a recording only while there is one" {
+    let c = bphux.state.Client.new(80, 24)
+    for on in [false, true] {
+        c.recorded = on
+        let there = if palette(c, .None, Keymap.read([]), .None) is .Show { overlay } && overlay is .Menu { rows, .. } { rows.any({ r => r.label == "Mark recording" }) } else { !on }
+        assert there == on
+    }
+}

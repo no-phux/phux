@@ -25,7 +25,7 @@ fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
-        if t.1 == "insert-path" { continue }
+        if t.1 == "insert-path" || t.1 == "rec-mark" && !c.recorded { continue }
         // The one program that can be ended while the box is up is the box's.
         if t.1 == "kill-pane" && c.popup is .Some(_) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .ClosePopup }); continue }
         if OWN.any({ n => n == t.1 }) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .Bound { name: t.1.clone(), args: t.2.clone() } }); continue }

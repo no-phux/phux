@@ -56,6 +56,8 @@ test "managing a session asks first and never hits another" {
         ("\"lock-size\"", "", "lock true"),
         ("\"unlock-size\"", "", "lock false"),
         ("\"restore-sessions\"", "", "phux restore; ; ; Then.SayLast"),
+        ("\"rec-mark\"", "", "phux rec|mark|--|; ; ; Then.Nothing"),
+        ("{ action = \"rec-mark\", label = \"-x y\" }", "", "phux rec|mark|--|-x y; ; ; Then.Nothing"),
         ("\"organize\"", "", "phux organize; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
         ("\"organize-session\"", "", "phux organize|--|one; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
         ("\"organize-undo\"", "", "phux organize|--undo; Undoing the last organize run…; Organize failed; Then.ShowAll"),

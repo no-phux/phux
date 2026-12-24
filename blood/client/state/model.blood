@@ -184,7 +184,7 @@ pub struct Copy {
 /// all, or the session its JSON names is gone to. The last three are about approvals: their list is
 /// shown, or one of them in full, or what came of deciding one.
 @derive(Eq, Show)
-pub enum Then { SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
+pub enum Then { Nothing, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
 
 /// Which agents the sidebar lists.
 @derive(Copy, Eq, Show)
@@ -228,6 +228,8 @@ pub struct Client {
     /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
     /// the panes' directories and programs here too.
     pub away: str = "",
+    /// The launcher records this attach (`--rec`).
+    pub recorded: bool = false,
     /// How it is reached, in the words of a plugin's context.
     pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.

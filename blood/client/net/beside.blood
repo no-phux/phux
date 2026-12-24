@@ -177,6 +177,7 @@ fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
         return
     }
     match e.then {
+        .Nothing => {},
         .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
         .SayAfter { before } => core.say(.Info, "${before}${last}"),
         .Approvals | .Review { .. } | .Decided { .. } => {},

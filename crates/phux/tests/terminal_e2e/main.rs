@@ -33,6 +33,7 @@ mod open_url_e2e;
 mod plugin_surfaces_e2e;
 mod popup_e2e;
 mod quic_restore_e2e;
+mod recorded_e2e;
 mod resize_e2e;
 mod spatial_e2e;
 mod update_notice_e2e;
