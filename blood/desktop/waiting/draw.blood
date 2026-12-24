@@ -23,7 +23,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
-    all.any({ c => c.id == chosen(s) && c.kind == "question" && c.note.is_empty() })
+    all.any({ c => c.id == chosen(s) && c.about is .Question && c.note.is_empty() })
 }
 
 priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
@@ -31,23 +31,23 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
     v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.text)))
-            if c.kind == "approval" { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
+            if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
         }
         if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.quiet))) }
         if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
-        if c.kind == "question" && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
+        if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
         if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
         if !c.choices.is_empty() && c.note.is_empty() {
             v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
                 for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) }
             }
         }
-        if c.kind == "question" && c.note.is_empty() { field(s, f, c, here, mut v) }
-        if c.kind == "approval" && here {
+        if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
+        if c.about is .Approval && here {
             let yes = if c.credential { "Approve it in the terminal client" } else { "${f.keys_of("approve")} approve" }
             v.text("keys", "${yes}    ${f.keys_of("deny")} deny", v.style(ink(f, f.look.quiet)))
         }
-        if c.kind == "moved" { v.button("ok", "OK", .Dismiss { id: c.id.clone() }) }
+        if c.about is .Moved { v.button("ok", "OK", .Dismiss { id: c.id.clone() }) }
     }
 }
 
