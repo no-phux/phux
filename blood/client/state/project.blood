@@ -8,7 +8,7 @@ pub enum Edit {
     Move { tab: Vec<u8>, to: u64 },
     Rename { tab: Vec<u8>, name: str },
     /// `entry` leaves its place and shares the one of `beside`, on its right.
-    Beside { entry: Vec<u8>, beside: Vec<u8> },
+    Beside { entry: Vec<u8>, beside: Vec<u8>, dir: SplitDir },
     Hide { entry: Vec<u8> },
     /// New tabs at the end, one for each entry; `tab` and `entry` are new ids.
     Show { tabs: Vec<NewTab> },
@@ -85,7 +85,7 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
                 d.groups.push(DocGroup { id, name, root: with_beside(move root, beside, entry, dir), locked })
             }
         },
-        .Beside { entry, beside } => {
+        .Beside { entry, beside, dir } => {
             let e: Option<DocEntry> = .None
             let there = false
             for g in d.groups {
@@ -99,7 +99,7 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
                 let DocGroup { id, name, root, locked } = move g
                 // A tab left with nothing goes.
                 if without(move root, entry) is .Some(rest) {
-                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, .Horizontal), locked })
+                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, dir), locked })
                 }
             }
         },

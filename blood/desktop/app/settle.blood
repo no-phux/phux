@@ -54,7 +54,7 @@ fn App.arrive(mut a: App, w: u64) {
     while i < a.windows[w].frames.len() {
         if a.windows[w].frames[i].coming is .Some(next) {
             let ready = if a.numbered(next) is .Some(n) { a.lines[n].core.placed || !a.lines[n].notice().is_empty() } else { false }
-            if ready { a.windows[w].frames[i] = Held { line: next, share: a.windows[w].frames[i].share } }
+            if ready { a.windows[w].frames[i] = a.windows[w].frames[i].with(next) }
         }
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
         if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i) } else { i += 1 }
@@ -67,10 +67,8 @@ fn App.arrange(mut a: App, w: u64) -> bool {
     let filled = a.windows[w].facts.filled
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
-    let shares: Vec<f32> = []
-    for i in shown { shares.push(a.windows[w].frames[i].share) }
     let list: Option<f32> = if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }
-    let p = plan(a.windows[w].facts.window, list, shares)
+    let p = plan(a.windows[w].facts.window, list, [a.windows[w].frames[i] for i in shown])
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
@@ -114,9 +112,10 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
     let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
     a.lines[n].core.fit(spots)
-    // What is left of a cell goes to both sides, on whole pixels.
+    // What is left of a cell goes to both sides, on whole pixels. Below the last row it cannot be seen, and
+    // the first rows of all frames are level.
     let x = body.x + ((body.w - cols.to_f32() * m.cell_w) / 2.0 * scale).floor() / scale
-    let y = body.y + ((body.h - rows.to_f32() * m.cell_h) / 2.0 * scale).floor() / scale
+    let y = body.y
     for t in tiling.tiles {
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {

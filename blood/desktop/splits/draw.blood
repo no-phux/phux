@@ -53,7 +53,7 @@ fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     let ink = f.look.line
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, (d.at.h / 2.0).floor(), d.at.w, 1.0) }
+        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.on_drag { e =>

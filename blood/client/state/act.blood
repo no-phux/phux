@@ -197,11 +197,11 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
         },
         .HidePane { pane } => { if c.entry_of(pane) is .Some(entry) { c.edit(.Hide { entry }) } },
-        .MovePane { pane, beside } => {
+        .MovePane { pane, beside, dir } => {
             let .Some(entry) = c.entry_of(pane) else { return }
             let .Some(to) = c.entry_of(beside) else { return }
             c.want = .Some(pane.clone())
-            c.edit(.Beside { entry, beside: to })
+            c.edit(.Beside { entry, beside: to, dir })
         },
         .NextSplitTab => c.step_split_tab(focus, true),
         .PreviousSplitTab => c.step_split_tab(focus, false),
