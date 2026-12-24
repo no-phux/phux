@@ -127,6 +127,8 @@ pub struct SessionRow {
     pub blocked: u64 = 0,
     pub finished: u64 = 0,
     pub project: Option<Project> = .None,
+    /// Higher for one used more recently, 0 when never or not known.
+    pub used: u64 = 0,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -238,6 +240,8 @@ pub struct Client {
     /// Panes of other sessions whose agent waits for the person, and their session.
     pub waiting: Vec<(PaneId, str)> = [],
     pub far_agents: Vec<FarAgent> = [],
+    /// `[sidebar] recent-first`: the sidebar lists the session used last on top.
+    pub recent_first: bool = false,
     /// The machines this server is linked to.
     pub machines: Vec<Machine> = [],
 }

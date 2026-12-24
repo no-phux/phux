@@ -225,3 +225,15 @@ test "the sidebar's filter lists who it says, and its cursor stops where a press
     c.sidebar = false
     assert s.side_stops(c).is_empty()
 }
+
+fn names_of(c: bphux.state.Client) -> Vec<str> { let d = side_data(c); [s.name.clone() for s in d.sessions] }
+
+test "the sidebar lists the session used last on top when the config says so" {
+    let c = two_panes(80, 24)
+    c.sessions.clear()
+    for x in [(1u32, "never", 0u64), (2, "old", 3), (3, "nor this", 0), (4, "new", 7)] { c.sessions.push(bphux.state.SessionRow { id: x.0, name: x.1.clone(), used: x.2 }) }
+    c.session = c.sessions[1].clone()
+    assert names_of(c) == ["never", "old", "nor this", "new"] && side_data(c).current == 1
+    c.recent_first = true
+    assert names_of(c) == ["new", "old", "never", "nor this"] && side_data(c).current == 1
+}

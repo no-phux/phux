@@ -41,6 +41,8 @@ pub struct Look {
     pub rail: bool = false,
     /// The Agents list's percent of the sidebar.
     pub agents_share: u64 = 50,
+    /// Sessions list the one used last on top.
+    pub recent_first: bool = false,
     pub compact_cols: u64 = 64,
     pub compact_rows: u64 = 18,
     pub min_pane_cols: u64 = 40,
@@ -135,6 +137,7 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
         side: if (sidebar.get_str("position") ?? "left") == "right" { .Right } else { .Left },
         rail: sidebar.get_bool("rail") ?? true,
         agents_share: std.num.min(count_of(sidebar, "agents-share", 50), 100),
+        recent_first: sidebar.get_bool("recent-first") ?? false,
         compact_cols: count_of(chrome, "compact-cols", 64),
         compact_rows: count_of(chrome, "compact-rows", 18),
         min_pane_cols: count_of(chrome, "min-pane-cols", 40),

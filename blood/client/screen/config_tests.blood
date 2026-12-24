@@ -3,9 +3,9 @@ namespace bphux.screen
 fn red() -> vt.PackedColor { vt.PackedColor.rgb(255, 0, 0) }
 
 test "a config changes colors, sides and sizes" {
-    let l = Look.read("[theme]\naccent = \"#ff0000\"\n[status]\nposition = \"bottom\"\n[sidebar]\nposition = \"right\"\nwidth = 24\n[chrome]\ndim-unfocused = true", Outer {})
+    let l = Look.read("[theme]\naccent = \"#ff0000\"\n[status]\nposition = \"bottom\"\n[sidebar]\nposition = \"right\"\nwidth = 24\nrecent-first = true\n[chrome]\ndim-unfocused = true", Outer {})
     assert l.theme.slots[ACCENT] == red()
-    assert l.edge == .Bottom && l.side == .Right && l.width == 24 && l.dim_unfocused && l.rail
+    assert l.edge == .Bottom && l.side == .Right && l.width == 24 && l.dim_unfocused && l.rail && l.recent_first && !Look.read("", Outer {}).recent_first
     assert l.left.len() == 2 && l.right.len() == 4
 }
 
