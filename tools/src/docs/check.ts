@@ -379,6 +379,7 @@ const HIDDEN = new Set([
   "gen-reference-docs",
   "stdio-bridge",
   "agent-pipe",
+  "host-pipe",
   "bootstrap",
   "idea",
 ]);
