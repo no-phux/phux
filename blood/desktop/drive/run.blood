@@ -1,0 +1,67 @@
+/// Carries a script out, a step or so each time the app has nothing else to do.
+namespace desk.drive
+
+priv const PATIENCE_NS: u64 = 5000000000
+/// How soon a text that is waited for is looked for again.
+priv const LOOK_NS: u64 = 10000000
+
+pub struct Script {
+    steps: Vec<Step>,
+    at: u64 = 0,
+    /// When the step at `at` was first looked at.
+    since: Option<u64> = .None,
+    pub failed: str = "",
+}
+
+pub fn Script.new(move steps: Vec<Step>) -> Script { Script { steps: move steps } }
+
+/// What the window has to do now.
+pub enum Do {
+    /// Look again at this time.
+    Later { ns: u64 },
+    Now(Step),
+    Over,
+}
+
+/// `seen` is what the window shows, as text: its accessibility tree, then the screens of its panes.
+pub fn Script.next(mut s: Script, seen: str, now: u64) -> Do {
+    if s.at >= s.steps.len() || !s.failed.is_empty() { return .Over }
+    let since = s.since ?? now
+    s.since = .Some(since)
+    if s.steps[s.at] is .Sleep { ms } {
+        if now < since + ms * 1000000 { return .Later { ns: since + ms * 1000000 } }
+    }
+    if s.steps[s.at] is .Wait { text, gone } {
+        if seen.contains(text) == gone {
+            if now < since + PATIENCE_NS { return .Later { ns: now + LOOK_NS } }
+            s.failed = if gone { "still there after 5 s: ${text}" } else { "not there after 5 s: ${text}" }
+            return .Over
+        }
+    }
+    let step = s.steps[s.at].clone()
+    s.at += 1
+    s.since = .None
+    match move step {
+        .Press { name, button } => {
+            let .Some(p) = place(seen, name) else { s.failed = "nothing is called ${name}"; return .Over }
+            for x in click_at(button, p.0, p.1) { s.steps.insert(s.at, x.clone()) ?? {}; s.at += 1 }
+            s.at -= 3
+            .Later { ns: now }
+        },
+        .Sleep { .. } | .Wait { .. } => .Later { ns: now },
+        other => .Now(move other),
+    }
+}
+
+/// The middle of the first node of the tree whose line has `name` in it.
+fn place(tree: str, name: str) -> Option<(i32, i32)> {
+    for line in tree.split("\n") {
+        let end: Option<u64> = try line.find(" @ ")
+        let .Some(end) = end else { continue }
+        if !line[..end].contains(name) { continue }
+        let at = line[end + 3..].clone()
+        let n = numbers(at.replace(",", " ").replace("x", " "))
+        if n.len() == 4 { return .Some((n[0] + n[2] / 2, n[1] + n[3] / 2)) }
+    }
+    .None
+}

@@ -11,7 +11,7 @@ pub fn draw(f: desk.base.Facts, frame: desk.base.Frame, panes: Panes, mut v: ui.
         at(mut v, "divider", i, d.at) { mut v => divider(frame.line, d, mut v) }
     }
     if !frame.notice.is_empty() {
-        v.text("notice", frame.notice, v.style(ui.Style { pad: ui.Insets.all(12.0), color: .Some(ui.Color.srgb(230, 200, 120, 1.0)) }))
+        v.text("notice", frame.notice, v.style(ui.Style { pad: ui.Insets.all(8.0), bg: .Some(ui.Color.srgb(17, 19, 24, 1.0)), color: .Some(ui.Color.srgb(230, 200, 120, 1.0)) }))
     }
 }
 

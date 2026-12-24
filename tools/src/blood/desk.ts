@@ -20,10 +20,8 @@ const WORK = join(ROOT, "blood/.work/desk");
 const PACKAGES = ["abi", "html", "http", "image", "pty", "schedule", "tls", "toml", "ui", "vt"].map(
   (name) => `pkg/${name}`,
 );
-const LEFT_OUT = [
-  ...["web", "android", "examples", "inbox", "cabi", "h3", "export_tests", "refusals"],
-  ...["*_tests.blood", ".blood"],
-];
+const LEFT_OUT =
+  "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
 /** The same, as a patch names them: Blood's patches change its tests too. */
 const UNPATCHED = LEFT_OUT.map((name) => (name.includes("*") ? name : `*/${name}/*`));
 

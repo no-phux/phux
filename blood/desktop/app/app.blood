@@ -37,7 +37,6 @@ pub fn App.update(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Window { info } => {
             a.facts.window = info
             for l in mut a.lines { l.core.act(.WindowFocus { focused: info.focused }) }
-            cmds.focus(keyboard())
         },
         .CloseWindow => { a.quit = true },
         .Wake => {},
@@ -45,7 +44,30 @@ pub fn App.update(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         other => a.areas.update(a.facts, move other, mut out),
     }
     a.carry_out(mut out)
+    // A press gives the keyboard to what it hit. While nothing is open over the panes they all share one node.
+    if a.facts.over.is_empty() { cmds.focus(keyboard()) }
     if a.quit { cmds.quit() }
+}
+
+/// Runs a command as a key would.
+pub fn App.command(mut a: App, name: str) {
+    let out = desk.base.Out {}
+    out.run(name)
+    a.carry_out(mut out)
+}
+
+/// What the panes in view show, for tests.
+pub fn App.screens(a: App) -> str {
+    let out = ""
+    for f in a.facts.frames {
+        if !f.notice.is_empty() { out.push("${f.notice}\n") }
+        for t in f.tiles {
+            let n = a.line(t.pane.line) ?? { continue }
+            let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { continue }
+            for row in 0..t.rows { out.push("${p.replica.screen.row_text(row).trim_end()}\n") }
+        }
+    }
+    out
 }
 
 /// Does what an area asked for, and what that asks for in turn.

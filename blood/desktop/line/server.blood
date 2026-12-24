@@ -127,7 +127,8 @@ fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malfo
 
 fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) needs { std.os.Libc } {
     s.close()
-    // One that ends the attach as it should said so first.
+    // One that ends the attach as it should said so first. The socket may close in the same read.
+    if core.stopping { core.client.connection = .Attached }
     if core.client.connection is .Ended { .. } { return }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
@@ -172,6 +173,7 @@ fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io }
         return s.again(mut core)
     }
     if core.retry { core.retry = false; return s.again(mut core) }
+    if core.stopping { s.lose(mut core, "the server has stopped"); return true }
     if core.client.connection is .Ended { .. } { s.close(); s.left = true; return true }
     false
 }

@@ -1,4 +1,5 @@
-/// `desk [--socket PATH] [--session NAME] [--shot FILE]`: the phux desktop app.
+/// `desk [--socket PATH] [--session NAME] [--script FILE]`: the phux desktop app. With a script it runs
+/// without a display, as `drive` says.
 namespace desk
 
 @derive(Copy, Eq, Show)
@@ -6,7 +7,7 @@ enum Win { Main }
 
 pub const VERSION: str = "0.1.0"
 
-bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio }
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs }
 
 fn option(args: [str], name: str) -> Option<str> {
     for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
@@ -20,20 +21,29 @@ fn socket() -> str needs { std.sys.Env } {
 
 pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
-    if args.len() > 1 && args[1] == "--version" { std.sys.Stdio.write_out("phux-blood ${VERSION}\n") ?? {}; return 0 }
-    let shot = option(args, "--shot")
+    if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${VERSION}\n") ?? {}; return 0 }
+    let mac = ui.terminal.HostPlatform.current() is .MacOs
+    let script = desk.drive.Script.new([])
+    let scripted = option(args, "--script") is .Some(_)
+    if option(args, "--script") is .Some(path) {
+        match desk.drive.read_script(std.sys.Fs.read_text(path) ?? "", mac) {
+            .Ok(steps) => { script = desk.drive.Script.new(steps.clone()) },
+            .Err(why) => { say("${path}, ${why}"); return 2 },
+        }
+    }
+    let status: u8 = 0
     provide { ui.WindowHost } {
-        let r = if shot is .Some(_) { ui.app.Runner.open_headless<Win, desk.app.Msg>() } else { ui.app.Runner.open<Win, desk.app.Msg>() }
-        let a = desk.app.App.new(ui.terminal.HostPlatform.current() is .MacOs)
+        let r = if scripted { ui.app.Runner.open_headless<Win, desk.app.Msg>() } else { ui.app.Runner.open<Win, desk.app.Msg>() }
+        let a = desk.app.App.new(mac)
         let target: bphux.Target = if option(args, "--session") is .Some(name) { .Name { name } } else { .Last }
         a.lines.push(desk.line.Line.open(1, "", option(args, "--socket") ?? socket(), move target))
         a.shown.push(1)
         let measured: f32 = 0.0
-        let started = std.sys.Clock.now()
         loop {
-            // The servers are read between turns; the window draws and waits inside one.
+            // The servers are read between turns; the window draws and waits inside one. None is called before
+            // there is a window to show it in.
             let changed = false
-            for l in mut a.lines { if l.turn() { changed = true } }
+            if r.is_open(.Main) { for l in mut a.lines { if l.turn() { changed = true } } }
             if a.facts.window.scale != measured && r.is_open(.Main) {
                 measured = a.facts.window.scale
                 let scale = measured
@@ -46,12 +56,21 @@ pub fn main() -> u8 needs { Io } {
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             if changed { r.invalidate_all() }
-            if shot is .Some(path) { if std.sys.Clock.now() > started + 3000000000 {
-                let _ = r.with_window(.Main) { mut w => { let _ = w.screenshot(path) } }
-                break
-            } }
             let now = std.sys.Clock.now()
-            let wake: Option<u64> = if shot is .Some(_) { .Some(now + 100000000) } else { .None }
+            let wake: Option<u64> = .None
+            if scripted {
+                if !r.is_open(.Main) { wake = .Some(now) } else {
+                    let seen = "${r.access_text(.Main)}${a.screens()}"
+                    match script.next(seen, now) {
+                        .Later { ns } => { wake = .Some(ns) },
+                        .Now(step) => { wake = .Some(now); perform(step, mut r, mut a) },
+                        .Over => {
+                            if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
+                            break
+                        },
+                    }
+                }
+            }
             for l in a.lines { if l.wake() is .Some(t) { wake = .Some(std.num.min(wake ?? t, t)) } }
             let host = r.now_ns()
             let more = r.next(mut a,
@@ -59,11 +78,36 @@ pub fn main() -> u8 needs { Io } {
                 |_w: Win, a: desk.app.App, mut v: ui.View<desk.app.Msg>| desk.app.draw(a, mut v),
                 |mut a: desk.app.App, move m: desk.app.Msg, mut c: ui.Cmds<desk.app.Msg>| a.update(move m, mut c))
             if !more { break }
+            if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
         }
         for l in mut a.lines { l.server.close() }
         r.close()
     }
-    0
+    status
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// Writes to a file, or to standard output for `-`.
+fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
+    if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
+}
+
+/// One step of a script.
+fn perform(step: desk.drive.Step, mut r: ui.app.Runner<Win, desk.app.Msg>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+    match step {
+        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(.Main) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
+        .Size { w: x, h: y } => { let _ = r.with_window(.Main) { mut w =>
+            w.set_logical_size(x, y)
+            // The system would say so. The host is silent about a size that the program gave.
+            let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
+        } },
+        .Run { name } => { a.command(name); r.invalidate_all() },
+        .Shot { path } => { let _ = r.with_window(.Main) { mut w => { let _ = w.screenshot(path) } } },
+        .Tree { path } => put(path, r.access_text(.Main)),
+        .Screen { path } => put(path, a.screens()),
+        .Press { .. } | .Wait { .. } | .Sleep { .. } => {},
+    }
 }
 
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.
