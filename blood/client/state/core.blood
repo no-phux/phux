@@ -6,6 +6,7 @@ namespace bphux.state
 enum Why {
     Page,
     Layout,
+    LayoutElsewhere { session: u32 },
     /// The first `edits` waiting edits, which made `doc`.
     Replace { edits: u64, doc: Doc },
     /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
@@ -136,6 +137,7 @@ pub struct Core {
     /// Memory was freed and not yet given back.
     loose: bool = false,
     peers: Vec<Peer> = [],
+    elsewhere: Elsewhere = Elsewhere {},
     /// The durable key of each session, by its live number.
     keys: Vec<(u32, Vec<u8>)> = [],
     /// What each session's record says of it, by its live number, and the one stored label.

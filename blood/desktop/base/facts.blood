@@ -95,7 +95,7 @@ pub struct Session {
     pub name: str,
     /// A connection to its computer: its own, or one that shows another session there.
     pub line: LineId,
-    /// Empty while no connection is to this session.
+    /// Empty while they are not known.
     pub tabs: Vec<Tab> = [],
     pub in_view: bool = false,
 }
