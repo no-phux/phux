@@ -2,7 +2,7 @@
 //! and questions to this machine's ssh-agent.
 
 use crate::common;
-use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp};
+use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp, with_blood};
 
 use std::io::Write as _;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -156,4 +156,106 @@ fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
     client.await_painted(&["signed=0"], DEADLINE);
     client.send(b"\x01d");
     assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
+}
+
+/// Nothing is offered unless the entry says so, and an agent that is not
+/// there is said once. Either way the pane is told no at once.
+#[test]
+#[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
+fn no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up() {
+    let far = Far::start("far-no-agent");
+    let dir = tmp();
+    let _agent = Agent::start(dir.path());
+    for (entry, socket, said) in [
+        ("", "agent", None),
+        ("forward-agent = false\n", "agent", None),
+        (
+            "forward-agent = true\n",
+            "none",
+            Some("ssh-agent not forwarded"),
+        ),
+    ] {
+        let mut client = attached(&far, entry, |command| {
+            command.env("SSH_AUTH_SOCK", dir.path().join(socket));
+        });
+        if let Some(said) = said {
+            client.await_painted(&[said], DEADLINE);
+        }
+        client.send(b"clear; ssh-add -l; echo rc-$?-\r");
+        client.await_painted(&["rc-"], Duration::from_secs(10));
+        let painted = client.painted();
+        assert!(!painted.contains("rc-0-"), "{painted}");
+        assert!(!painted.contains("me@here"), "{painted}");
+        assert!(!painted.contains("Use your ssh key?"), "{painted}");
+        far.types(&mut client, "still");
+        client.send(b"\x01d");
+        assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
+    }
+}
+
+/// The child of `parent` whose command line has `name` in it.
+fn child_of(parent: u32, name: &str) -> Option<u32> {
+    let found = Command::new("pgrep")
+        .args(["-P", &parent.to_string(), "-f", name])
+        .output()
+        .expect("pgrep");
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn runs(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn kill(pid: u32) {
+    let killed = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    assert!(killed.is_ok_and(|status| status.success()), "kill {pid}");
+}
+
+/// The Blood client has the agent served by a process of its own.
+#[test]
+#[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
+fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
+    if !with_blood() {
+        return;
+    }
+    let far = Far::start("far-agent-dies");
+    let dir = tmp();
+    let _agent = Agent::start(dir.path());
+    let start = || {
+        let mut client = attached(&far, "forward-agent = true\n", |command| {
+            command.env("SSH_AUTH_SOCK", dir.path().join("agent"));
+        });
+        client.send(b"clear; ssh-add -l; echo listed=$?\r");
+        client.await_painted(&["me@here", "listed=0"], DEADLINE);
+        let blood = child_of(client.pid(), "--agent").expect("the Blood client");
+        let serving = child_of(blood, "agent-pipe").expect("what serves the agent");
+        (client, blood, serving)
+    };
+
+    let (mut client, _, serving) = start();
+    let public = dir.path().join("key.pub");
+    client.send(format!("clear; ssh-add -T '{}'; echo signed=$?\r", public.display()).as_bytes());
+    client.await_painted(&["Use your ssh key?"], DEADLINE);
+    kill(serving);
+    client.await_painted(&["signed=1"], Duration::from_secs(10));
+    assert!(!client.painted().contains("Use your ssh key?"));
+    far.types(&mut client, "still");
+    client.send(b"\x01d");
+    assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
+
+    let (client, blood, serving) = start();
+    kill(blood);
+    assert!(
+        common::eventually(DEADLINE, || !runs(serving)),
+        "it outlived the client"
+    );
+    drop(client);
 }

@@ -29,6 +29,8 @@ pub struct Signing {
     shown: Option<u64> = .None,
 }
 
+/// ssh-agent's word for no.
+const AGENT_FAILURE: u8 = 5
 const ARMING_NS: u64 = 500000000
 /// A little before the server stops waiting.
 const SIGN_NS: u64 = 59000000000
@@ -82,9 +84,13 @@ pub fn Core.agent_replied(mut c: Core, id: u64, message: [u8]) {
     bphux.agent_reply(mut c.out, n, id, message)
 }
 
-/// phux beside the loop is gone: nothing more is answered.
+/// phux beside the loop is gone: what was asked of it has failed, so that no pane waits for it.
 pub fn Core.agent_gone(mut c: Core) {
-    c.signing.open.clear()
+    for x in std.mem.take(mut c.signing.open) {
+        let n = c.ask(.Plain { what: "Could not answer for the ssh-agent" })
+        bphux.agent_reply(mut c.out, n, x.0, [AGENT_FAILURE])
+    }
+    c.signing.lines.clear()
     c.signing.held = .None
     if c.signing.shown is .Some(_) && c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }
     c.signing.shown = .None

@@ -34,6 +34,7 @@ fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, st
         }
         if ui.agent.ready { core.signing.settled = true; core.offer_agent() }
     }
+    if !ui.jobs.busy(AGENT) { core.agent_gone(); return }
     for l in std.mem.take(mut core.signing.lines) {
         let line = match l { .Request { id, message } => "request ${id} ${hex(message)}\n", .Answer { id, yes } => "${if yes { "yes" } else { "no" }} ${id}\n" }
         ui.jobs.tell(AGENT, line, false)

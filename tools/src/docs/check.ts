@@ -374,7 +374,14 @@ function shellCalls(line: number, content: string): Call[] {
 }
 
 /** Hidden machine-invoked commands (crates/phux/src/tests/aliases.rs). */
-const HIDDEN = new Set(["help", "gen-reference-docs", "stdio-bridge", "agent-pipe", "bootstrap", "idea"]);
+const HIDDEN = new Set([
+  "help",
+  "gen-reference-docs",
+  "stdio-bridge",
+  "agent-pipe",
+  "bootstrap",
+  "idea",
+]);
 
 interface Known {
   readonly paths: ReadonlySet<string>;

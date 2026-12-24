@@ -234,7 +234,7 @@ pub(crate) fn tmp() -> tempfile::TempDir {
         .expect("temporary directory")
 }
 
-fn with_blood() -> bool {
+pub(crate) fn with_blood() -> bool {
     std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
 }
 
