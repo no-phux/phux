@@ -92,7 +92,7 @@ jobs:
           find data -maxdepth 5 -type f
           # Only names of the trial's own may be new outside its folder.
           theirs | tee "$RUNNER_TEMP/try/outside.log"
-          grep -v 'sh\.phux\.rune\.blood-try' "$RUNNER_TEMP/try/outside.log" | diff "$RUNNER_TEMP/before" -
+          sed '/sh\.phux\.rune\.blood-try/d' "$RUNNER_TEMP/try/outside.log" | diff "$RUNNER_TEMP/before" -
       - name: Start it against its server, as releases are checked
         run: |
           cd clients/rune
