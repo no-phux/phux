@@ -9,7 +9,7 @@ wait xend
 # A word, with two clicks.
 click cell 6 10
 click cell 6 10
-key ctrl-shift-c
+run copy
 wait copied: beta_gamma
 # The line with three. It was wrapped, and is one line all the same.
 click cell 7 3
