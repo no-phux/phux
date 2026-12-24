@@ -17,7 +17,7 @@ pub struct State {
 }
 
 /// `theirs`: the program of the pane has the mouse until the button comes up.
-struct Held { pane: desk.base.PaneRef, button: u32, theirs: bool }
+pub struct Held { pane: desk.base.PaneRef, button: u32, theirs: bool }
 
 pub enum Msg {
     Key { key: bphux.state.Key },

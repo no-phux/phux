@@ -2,7 +2,7 @@
 /// each run of keys does.
 namespace bphux.input
 
-const KEYMAP_GOLDEN: str = r#"
+priv const KEYMAP_GOLDEN: str = r#"
 ----
 C-a " -> more split-pane(direction="horizontal")
 C-a % -> more split-pane(direction="vertical")
@@ -251,11 +251,11 @@ C-a z -> more toggle-zoom()
 ====
 "#
 
-fn show_value(v: toml.Value) -> str {
+priv fn show_value(v: toml.Value) -> str {
     match v { .Str(s) => "\"${s}\"", .Int(n) => "${n}", .Bool(b) => "${b}", _ => "?" }
 }
 
-fn show_pressed(p: Pressed) -> str {
+priv fn show_pressed(p: Pressed) -> str {
     match p {
         .Pass => "none",
         .More => "more",
@@ -267,7 +267,7 @@ fn show_pressed(p: Pressed) -> str {
     }
 }
 
-fn show_line(mut map: Keymap, line: str) -> str {
+priv fn show_line(mut map: Keymap, line: str) -> str {
     if line.starts_with("!mode ") {
         let name = line[6..].clone()
         return if map.enter_mode(name, false) { "true" } else { "false" }

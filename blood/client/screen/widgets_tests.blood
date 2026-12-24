@@ -1,12 +1,12 @@
 namespace bphux.screen
 
-fn said(right: str) -> str {
-    let line = Look.read("[status]\nright = [${right}]\n", Outer {}).problem
+priv fn said(right: str) -> str {
+    let line = Look.read(["[status]\nright = [${right}]\n"], Outer {}).problem
     line.replace("config error: ", "").replace(" (run: phux config check)", "").replace("invalid option for widget ", "")
 }
 
 test "the shipped bar and every option it documents are in order" {
-    assert Look.read("", Outer {}).problem == ""
+    assert Look.read([], Outer {}).problem == ""
     assert said("\"spacer\", { kind = \"exec\", command = [\"uptime\"], interval = \"30s\", parse-ansi = false, max-cols = 90 }") == ""
     assert said("{ kind = \"button\", action = \"new-window\", style = { bold = true } }, { kind = \"cwd\", truncate = 12 }") == ""
 }
@@ -28,7 +28,7 @@ test "a mistake in a widget is told in the Rust client's words" {
 test "a mistake takes the whole bar, and a press on it does nothing" {
     let c = bphux.state.Client.new(80, 6)
     c.connection = .Attached
-    let s = Screen.new("[status]\nright = [\"clock\"]\n[sidebar]\nrail = false\n", Outer {})
+    let s = Screen.new(["[status]\nright = [\"clock\"]\n[sidebar]\nrail = false\n"], Outer {})
     let f = s.frame(c, 0)
     assert f.row_text(0).trim() == "config error: unknown widget kind: clock (run: phux config check)"
     assert f.at(79, 0).style != f.at(79, 1).style

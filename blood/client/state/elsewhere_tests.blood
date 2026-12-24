@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn here_and_there() -> (Core, Vec<SessionRecord>) {
+priv fn here_and_there() -> (Core, Vec<SessionRecord>) {
     let c = a_core()
     c.session = id16(200)
     c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
@@ -10,9 +10,9 @@ fn here_and_there() -> (Core, Vec<SessionRecord>) {
     (c, [SessionRecord { key: id16(200), name: "here", live: .Some(1), layout: id16(210) }, SessionRecord { key: id16(201), name: "there", live: .Some(2), layout: id16(211) }])
 }
 
-fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
+priv fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
 
-fn their_layout() -> Layout {
+priv fn their_layout() -> Layout {
     Layout { key: id16(211), revision: 1, doc: Doc { groups: [DocGroup { id: id16(90), name: .Some("work"), root: .Split { dir: .Vertical, ratio: 0.5, first: one(8), second: one(9) } }] } }
 }
 
@@ -77,7 +77,7 @@ test "a question of another session is answered there, and only while it stands"
 
 test "what runs in a pane that was taken off the screen here is still known" {
     let c = a_core()
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     c.placed = true
     c.elsewhere.on = true
     c.act(.HidePane { pane: at(4) })

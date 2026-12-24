@@ -78,8 +78,8 @@ pub struct Pane {
     /// Its agent wants attention, whatever its state.
     pub urgent: bool = false,
     /// The two reasons for that.
-    high: bool = false,
-    asks_there: bool = false,
+    pub high: bool = false,
+    pub asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
@@ -491,7 +491,7 @@ pub fn Node.slots(n: Node) -> Vec<view Slot> {
 }
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
-    for i in 0..c.panes.len() { if c.panes[i].id == id { return .Some(c.panes[i]) } }
+    for p in c.panes { if p.id == id { return .Some(p) } }
     .None
 }
 

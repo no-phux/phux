@@ -2,7 +2,7 @@
 /// for cell with what the Rust client drew.
 namespace bphux.screen
 
-const GOLDEN_CONFIG: str = """
+priv const GOLDEN_CONFIG: str = """
 [status]
 right = [
   { kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } },
@@ -12,7 +12,7 @@ right = [
 ]
 """
 
-const THEME_FILE: str = """
+priv const THEME_FILE: str = """
 background = "#0b0e14"
 foreground = "#c9d1d9"
 color0 = "#1b1f27"
@@ -27,20 +27,20 @@ selection_background = "#264f78"
 """
 
 /// The first runs, the second must show nothing a program can use to redraw the screen.
-const FEEDS: str = """
+priv const FEEDS: str = """
 right = [
   { kind = "exit", format = "[{code}] ", style = { fg = "theme.error" } },
   { kind = "exec", command = "status", style = { fg = "theme.dim", italic = true } },
   { kind = "exec", command = ["raw"], interval = "2m", parse-ansi = false },
 """
 
-const POPUP_OUTPUT: str = "\x1b[31mmake\x1b[0m: *** [all] Error 2"
+priv const POPUP_OUTPUT: str = "\x1b[31mmake\x1b[0m: *** [all] Error 2"
 
-const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
-const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
-const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
+priv const LEFT_OUTPUT: str = "$ ls\r\n\x1b[1;34msrc\x1b[0m  \x1b[4mREADME\x1b[0m  \x1b[48;2;40;40;90mtall\x1b[0m\r\n$ "
+priv const RIGHT_OUTPUT: str = "\x1b[31mred\x1b[0m \x1b[7mflip\x1b[0m 日本\r\ne\u{301} \u{1f980}!\r\n\x1b[2mfaint\x1b[0m> "
+priv const WIDE_OUTPUT: str = "\x1b[44m012345678901234567890123456日本"
 
-fn color_text(c: vt.PackedColor) -> str {
+priv fn color_text(c: vt.PackedColor) -> str {
     match c.to_color() {
         .Default => "-",
         .Indexed(n) => "${n}",
@@ -54,10 +54,10 @@ fn color_text(c: vt.PackedColor) -> str {
     }
 }
 
-fn has_attr(s: vt.Style, bit: u16) -> bool { s.attrs & bit != 0 }
+priv fn has_attr(s: vt.Style, bit: u16) -> bool { s.attrs & bit != 0 }
 
 /// `fg/bg/attributes`. A blank shows no foreground, so it has none here.
-fn style_text(f: Frame, x: u64, y: u64) -> str {
+priv fn style_text(f: Frame, x: u64, y: u64) -> str {
     let s = f.at(x, y).style
     let hidden = f.text_at(x, y).trim().is_empty() && !has_attr(s, vt.ATTR_REVERSE) && s.underline == .None
     let out = "${if hidden { "-" } else { color_text(s.fg) }}/${color_text(s.bg)}/"
@@ -69,7 +69,7 @@ fn style_text(f: Frame, x: u64, y: u64) -> str {
     out
 }
 
-fn lines_of(f: Frame) -> Vec<str> {
+priv fn lines_of(f: Frame) -> Vec<str> {
     let at = if f.cursor is .Some(c) { "${c.x} ${c.y}" } else { "none" }
     let out: Vec<str> = ["${f.cols} ${f.rows} cursor ${at}"]
     for y in 0..f.rows {
@@ -89,7 +89,7 @@ fn lines_of(f: Frame) -> Vec<str> {
 }
 
 /// Each line that differs, theirs first.
-fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
+priv fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     let out = ""
     if ours.len() != theirs.len() { out.push("${name}: ${ours.len()} lines, not ${theirs.len()}\n") }
     for i in 0..std.num.min(ours.len(), theirs.len()) {
@@ -99,13 +99,13 @@ fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     out
 }
 
-struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
+priv struct Scene { cols: u64 = 80, rows: u64 = 12, strip: u64 = 0, depth: Depth = .True, third: bool = false, exited: bool = false, pending: bool = false, notice: str = "", mirrored: bool = false, light: bool = false, themed: bool = false, over: Over = .Nothing }
 
 @derive(Copy, Eq)
-enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Groups, OneMachine, Colors, Feeds, Popup }
+priv enum Over { Nothing, Copy, Numbers, Alarm, Held, Down, Peers, Groups, OneMachine, Colors, Feeds, Popup }
 
 /// Puts a pane of the first tab on a machine called `edge`.
-fn move_to_edge(mut c: bphux.state.Client, at: u64) {
+priv fn move_to_edge(mut c: bphux.state.Client, at: u64) {
     let id = bphux.state.PaneId { host: "edge", id: at.to_u32() + 1 }
     c.panes[at].id = id.clone()
     let leaf = bphux.state.Node.Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: id.clone() }] } }
@@ -115,29 +115,29 @@ fn move_to_edge(mut c: bphux.state.Client, at: u64) {
     if at == 1 { c.tabs[0].focus = id }
 }
 
-fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.state.SessionRow {
+priv fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.state.SessionRow {
     bphux.state.SessionRow { id, name: name.clone(), project: .Some(bphux.state.Project { key: project.clone(), name: project.clone(), linked }) }
 }
 
 /// Every color a program can ask for, as `golden/colors.rs` has it.
-const COLOR_OUTPUTS: [str; 3] = [
+priv const COLOR_OUTPUTS: [str; 3] = [
     "\x1b[30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[91mj\x1b[92mk\x1b[93ml\x1b[94mm\x1b[95mn\x1b[96mo\x1b[97mp\x1b[0m\r\n\x1b[1;30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[97mp\x1b[0m\r\n\x1b[40ma\x1b[41mb\x1b[42mc\x1b[43md\x1b[44me\x1b[45mf\x1b[46mg\x1b[47mh\x1b[100mi\x1b[101mj\x1b[107mp\x1b[0m\r\n\x1b[38;5;1ma\x1b[38;5;16mb\x1b[38;5;21mc\x1b[38;5;67md\x1b[38;5;208me\x1b[38;5;231mf\x1b[38;5;232mg\x1b[38;5;255mh\x1b[48;5;130mi\x1b[0m\r\n\x1b[4;58;5;1mline\x1b[0m \x1b[7;31mflip\x1b[0m \x1b[7;38;5;30;42mboth\x1b[0m",
     "\x1b]4;1;#102030;208;#405060\x07\x1b]4;2;#ffffff\x07\x1b]104;2\x07\x1b]10;#aabbcc\x07\x1b]11;#223344\x07plain \x1b[31mone \x1b[32mtwo \x1b[38;5;208mfar \x1b[41mbed\x1b[0m\r\n\x1b[41m\x1b[K",
     "\x1b]4;1;#102030;208;#405060\x07\x1b]104\x07\x1b[31mone \x1b[38;5;208mfar",
 ]
 
-fn far_agent(session: u32, of: str, host: str, name: str, state: str) -> bphux.state.FarAgent {
+priv fn far_agent(session: u32, of: str, host: str, name: str, state: str) -> bphux.state.FarAgent {
     bphux.state.FarAgent { pane: bphux.state.PaneId { host: host.clone(), id: 40 + session }, session: of.clone(), session_id: session, name: name.clone(), state: state.clone(), asks: state == "asks", seen: true }
 }
 
-fn staged(s: Scene) -> Vec<str> {
+priv fn staged(s: Scene) -> Vec<str> {
     let config = "${GOLDEN_CONFIG}\n[sidebar]\nrail = ${s.strip == 3}\nwidth = ${if s.strip > 3 { s.strip } else { 20 }}\n"
     let outer = Outer { depth: s.depth }
     if s.mirrored { config = config.replace("[status]", "[status]\nposition = \"bottom\"").replace("[sidebar]", "[sidebar]\nposition = \"right\"") }
     if s.light { outer.background = .Some(house_look(false).ground) }
     if s.themed { outer.theme = Palette.read(THEME_FILE, false) }
     if s.over == .Feeds { config = config.replace("right = [", FEEDS) }
-    let screen = Screen.new(config, outer)
+    let screen = Screen.new([config.clone()], outer)
     let c = bphux.state.Client.new(s.cols, s.rows)
     c.connection = .Attached
     c.session = bphux.state.SessionRow { id: 1, name: "work" }

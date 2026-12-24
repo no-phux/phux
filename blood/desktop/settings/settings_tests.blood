@@ -1,6 +1,6 @@
 namespace desk.settings
 
-fn facts() -> desk.base.Facts {
+priv fn facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.commands = commands()
     f.over = [desk.base.Over { area: "settings", what: "sheet" }]
@@ -8,7 +8,7 @@ fn facts() -> desk.base.Facts {
     f
 }
 
-fn loaded(config: str, desk: str) -> State {
+priv fn loaded(config: str, desk: str) -> State {
     let s = State { path: "/tmp/opencode/desk-settings/config.toml", desk_path: "/tmp/opencode/desk-settings/desktop.toml" }
     let out = desk.base.Out {}
     heard(mut s, facts(), .Loaded { what: "file", text: .Some(config.clone()), fault: "" }, mut out)
@@ -57,7 +57,7 @@ test "highlighting a theme does not change the window" {
     assert out.asks.is_empty()
 }
 
-fn house_for_test() -> Vec<Theme> {
+priv fn house_for_test() -> Vec<Theme> {
     let out: Vec<Theme> = []
     out.push(Theme { title: "System", kind: "system" })
     out.push(Theme { title: "Dark", kind: "dark" })
@@ -271,7 +271,7 @@ test "a symbolic link stays, and its target keeps its owner and mode" {
     }
 }
 
-fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
+priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     let s = State { path: path.clone(), desk_path: own.clone() }
     let f = facts()
     let out = desk.base.Out {}
@@ -296,13 +296,13 @@ fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     out
 }
 
-fn press(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+priv fn press(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
     let rows = sheet()
     for i in 0..rows.len() { if rows[i] == name { s.at = i } }
     update(mut s, f, .Take, mut out)
 }
 
-fn saved_text(start: str, out: desk.base.Out) -> str {
+priv fn saved_text(start: str, out: desk.base.Out) -> str {
     let text = start.clone()
     for a in out.asks {
         if a is .Save { edits, .. } { text = patch(text, edits) }
@@ -310,13 +310,13 @@ fn saved_text(start: str, out: desk.base.Out) -> str {
     text
 }
 
-fn apply_saves(out: desk.base.Out) needs { std.sys.Fs } {
+priv fn apply_saves(out: desk.base.Out) needs { std.sys.Fs } {
     for a in out.asks {
         if a is .Save { path, edits, .. } { let _ = desk.edge.commit(path, edits) }
     }
 }
 
-fn sh(text: str) -> str needs { std.sys.Process } {
+priv fn sh(text: str) -> str needs { std.sys.Process } {
     let c = std.sys.command("/bin/sh")
     std.sys.arg(mut c, "-c")
     std.sys.arg(mut c, text)

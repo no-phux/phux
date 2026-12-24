@@ -1,7 +1,7 @@
 /// What packing a full history costs: 80 columns, all the rows a pane keeps.
 namespace bphux
 
-fn full_history() -> vt.Terminal {
+priv fn full_history() -> vt.Terminal {
     let t = blank(30, 80)
     for n in 0..17000u64 { t.feed_str("line ${n} and some more words to fill the pane with, see https\r\n") }
     t

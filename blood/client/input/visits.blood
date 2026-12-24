@@ -2,23 +2,23 @@
 /// way to a pane that is not on screen yet (crates/phux-tui/src/attach/focus.rs).
 namespace bphux.input
 
-const MAX_PLACES: u64 = 64
+priv const MAX_PLACES: u64 = 64
 
 /// A pane and the session it is in.
-struct Place { pane: bphux.state.PaneId, session: u32 }
+priv struct Place { pane: bphux.state.PaneId, session: u32 }
 
 /// The panes visited, oldest first, and which one this is.
-struct Visits {
-    places: Vec<Place> = [],
-    at: u64 = 0,
+pub struct Visits {
+    priv places: Vec<Place> = [],
+    priv at: u64 = 0,
     /// The session now and the one before it, 0 for none.
-    session: u32 = 0,
-    session_before: u32 = 0,
+    priv session: u32 = 0,
+    priv session_before: u32 = 0,
 }
 
 /// Arriving at `pane`. Arriving where it already is, as after a step back, changes nothing; anywhere
 /// else drops what lay forward.
-fn Visits.visit(mut v: Visits, pane: bphux.state.PaneId, session: u32) {
+pub fn Visits.visit(mut v: Visits, pane: bphux.state.PaneId, session: u32) {
     if session != v.session {
         v.session_before = v.session
         v.session = session
@@ -32,7 +32,7 @@ fn Visits.visit(mut v: Visits, pane: bphux.state.PaneId, session: u32) {
 
 /// The nearest place back or forward that is still there, and goes to it. Of another session only
 /// the session is known to be there.
-fn Visits.step(mut v: Visits, c: bphux.state.Client, back: bool) -> Option<Place> {
+pub fn Visits.step(mut v: Visits, c: bphux.state.Client, back: bool) -> Option<Place> {
     let i = v.at
     loop {
         if back { if i == 0 { return .None }; i -= 1 } else { i += 1; if i >= v.places.len() { return .None } }
@@ -44,10 +44,10 @@ fn Visits.step(mut v: Visits, c: bphux.state.Client, back: bool) -> Option<Place
     }
 }
 
-fn shows(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.any({ t => t.root.holds(pane) }) }
+priv fn shows(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.any({ t => t.root.holds(pane) }) }
 
 /// A pane to go to once it is there, and what to find in it.
-struct Trip {
+priv struct Trip {
     pane: bphux.state.PaneId,
     /// Empty when it goes to the pane alone. `nth` counts from the last match.
     text: str = "",
@@ -57,11 +57,11 @@ struct Trip {
     look_ns: u64,
 }
 
-const TRIP_NS: u64 = 10000000000
-const LOOK_NS: u64 = 50000000
+priv const TRIP_NS: u64 = 10000000000
+priv const LOOK_NS: u64 = 50000000
 
 /// Goes to `pane`, by way of its session when that is another one. `text` is what to find there.
-fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, session: str, text: str, nth: u64) {
+pub fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, session: str, text: str, nth: u64) {
     if !shows(c, pane) && !pane.host.is_empty() {
         // Its session's name could be that of one here, so it is opened and not switched to.
         i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane_label(pane) } else { "${pane.host}/${session}" } })
@@ -77,7 +77,7 @@ fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, s
 }
 
 /// Ends the trip under way if its pane is there, or its time is up.
-fn Input.arrive(mut i: Input, c: bphux.state.Client) {
+pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     let .Some(t) = i.trip.clone() else { return }
     let late = i.now_ns >= t.until_ns
     if !shows(c, t.pane) {
@@ -107,14 +107,14 @@ fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     } })
 }
 
-fn Input.look_again(mut i: Input) { if i.trip is .Some(t) { let u = t.clone(); u.look_ns = i.now_ns + LOOK_NS; i.trip = .Some(u) } }
+pub fn Input.look_again(mut i: Input) { if i.trip is .Some(t) { let u = t.clone(); u.look_ns = i.now_ns + LOOK_NS; i.trip = .Some(u) } }
 
 /// A place in a session that is not on screen yet: a tab by its index, and a pane in it by its turn,
 /// both from 0.
-struct Pick { session: str, tab: u64, turn: Option<u64>, until_ns: u64, look_ns: u64 }
+priv struct Pick { session: str, tab: u64, turn: Option<u64>, until_ns: u64, look_ns: u64 }
 
 /// `switch-session` that names more than the session: its `id`, a `tab` and `pane`, or a `resource`.
-fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
+pub fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
     let name = a.str_arg("name") ?? ""
     if a.args.any({ e => e.key == "id" }) {
         match session_meant(c, a) { .Ok(s) => { name = s.name.clone() }, .Err(why) => { i.out.push(.Say { text: why }); return } }
@@ -133,7 +133,7 @@ fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
 }
 
 /// Ends the pick under way if its session is there, or its time is up.
-fn Input.land(mut i: Input, c: bphux.state.Client) {
+pub fn Input.land(mut i: Input, c: bphux.state.Client) {
     let .Some(p) = i.pick else { return }
     if c.session.name != p.session || c.tabs.is_empty() {
         i.pick = if i.now_ns >= p.until_ns { .None } else { .Some(Pick { session: p.session.clone(), tab: p.tab, turn: p.turn, until_ns: p.until_ns, look_ns: i.now_ns + LOOK_NS }) }
@@ -151,14 +151,14 @@ fn Input.land(mut i: Input, c: bphux.state.Client) {
 }
 
 /// Notes where the person is. Not on the way to somewhere: what is passed is not visited.
-fn Input.observe(mut i: Input, c: bphux.state.Client, now_ns: u64) {
+pub fn Input.observe(mut i: Input, c: bphux.state.Client, now_ns: u64) {
     i.now_ns = now_ns
     if c.session.id == 0 || i.trip is .Some(_) || i.pick is .Some(_) { return }
     if c.focus() is .Some(p) { i.visits.visit(p, c.session.id) }
 }
 
 /// `navigate-back` and `navigate-forward`.
-fn Input.navigate(mut i: Input, c: bphux.state.Client, back: bool) {
+pub fn Input.navigate(mut i: Input, c: bphux.state.Client, back: bool) {
     let .Some(p) = i.visits.step(c, back) else {
         i.out.push(.Say { text: if back { "nowhere further back" } else { "nowhere further forward" } })
         return
@@ -168,7 +168,7 @@ fn Input.navigate(mut i: Input, c: bphux.state.Client, back: bool) {
 }
 
 /// The session used before this one, while there still is one.
-fn Input.last_session(i: Input, c: bphux.state.Client) -> Option<str> {
+pub fn Input.last_session(i: Input, c: bphux.state.Client) -> Option<str> {
     let n = c.sessions.find_index({ s => s.id == i.visits.session_before && s.id != c.session.id }) ?? return .None
     .Some(c.sessions[n].name.clone())
 }

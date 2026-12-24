@@ -3,7 +3,7 @@ namespace bphux.screen
 
 /// `slot`'s color as a fill, moved `percent` towards white or black. Terminals without enough
 /// colors show the moved fill in reverse.
-fn moved(t: Theme, slot: u64, light: bool, percent: u64, ink: u64) -> vt.Style {
+priv fn moved(t: Theme, slot: u64, light: bool, percent: u64, ink: u64) -> vt.Style {
     let to: u64 = if light { 255 } else { 0 }
     let c = if t.slots[slot].to_color() is .Rgb { r, g, b } { Rgb { r, g, b } }
         else if t.slots[slot].to_color() is .Indexed(n) && n >= 16 && t.depth == .Palette256 { xterm(n.to_u64()) }
@@ -13,17 +13,17 @@ fn moved(t: Theme, slot: u64, light: bool, percent: u64, ink: u64) -> vt.Style {
     vt.Style { fg: t.slots[ink], bg, ..vt.Style.default() }
 }
 
-fn shift(v: u8, to: u64, percent: u64) -> u8 { ((v.to_u64() * (100 - percent) + to * percent + 50) / 100).to_u8() }
+priv fn shift(v: u8, to: u64, percent: u64) -> u8 { ((v.to_u64() * (100 - percent) + to * percent + 50) / 100).to_u8() }
 
 /// Dark chrome has light text, and raises things by lightening them.
-fn dark_sheet(t: Theme) -> bool {
+priv fn dark_sheet(t: Theme) -> bool {
     let c = t.slots[SURFACE].to_color()
     if c is .Rgb { r, g, b } { return is_dark(Rgb { r, g, b }) }
     if c is .Indexed(n) { if n >= 16 { return is_dark(xterm(n.to_u64())) } }
     true
 }
 
-fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
+priv fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
     if r.w < 2 || r.h < 2 { return }
     let line = sheet(t, ACCENT)
     let right = r.x + r.w - 1
@@ -39,7 +39,7 @@ fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
 }
 
 /// A line of typed text that keeps the cursor, a byte offset, in view. `on` is the cursor's cell.
-fn draw_field(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, text: str, cursor: u64, empty: str, plain: vt.Style, on: vt.Style) {
+priv fn draw_field(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, text: str, cursor: u64, empty: str, plain: vt.Style, on: vt.Style) {
     if x >= end { return }
     f.fill(bphux.state.Rect { x, y, w: end - x, h: 1 }, plain)
     if text.is_empty() {
@@ -63,22 +63,22 @@ fn draw_field(mut f: Frame, t: Theme, x: u64, y: u64, end: u64, text: str, curso
     if next < text.len() { let _ = f.write(to, y, end, text[next..], plain) }
 }
 
-fn draw_button(mut f: Frame, r: bphux.state.Rect, label: str, s: vt.Style) {
+priv fn draw_button(mut f: Frame, r: bphux.state.Rect, label: str, s: vt.Style) {
     f.fill(r, s)
     let text = clip(label, r.w)
     let _ = f.write(r.x + (r.w - width(text)) / 2, r.y, r.x + r.w, text, s)
 }
 
-fn is_stacked(w: u64, no: str, yes: str) -> bool { width(no) + width(yes) + 10 > w - std.num.min(w, 4) }
+priv fn is_stacked(w: u64, no: str, yes: str) -> bool { width(no) + width(yes) + 10 > w - std.num.min(w, 4) }
 
 /// `no`, then `yes`, at the box's lower right, or one over the other in a narrow box.
-fn draw_buttons(mut f: Frame, r: bphux.state.Rect, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
+priv fn draw_buttons(mut f: Frame, r: bphux.state.Rect, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
     let .Some(at) = buttons(r, no, yes) else { return }
     draw_button(mut f, at.0, no, plain)
     draw_button(mut f, at.1, yes, loud)
 }
 
-fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
+priv fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
     if r.w < 5 || r.h < 5 { return .None }
     let y = r.y + r.h - 3
     if is_stacked(r.w, no, yes) {
@@ -92,7 +92,7 @@ fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, 
 }
 
 /// What a click in the box `r` presses.
-fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit {
+priv fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit {
     if !holds(r, col, row) { return .Nothing }
     if buttons(r, no, yes) is .Some(at) {
         if holds(at.0, col, row) { return .Answer { yes: false } }
@@ -102,7 +102,7 @@ fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit
 }
 
 /// The title, the button that agrees, and what an empty field says.
-fn wording(ask: bphux.state.Ask) -> (str, str, str) {
+priv fn wording(ask: bphux.state.Ask) -> (str, str, str) {
     match ask {
         .RenameTab => ("Rename tab", "Rename", "Tab name"),
         .RenameSession => ("Rename session", "Rename", "Session name"),
@@ -118,18 +118,18 @@ fn wording(ask: bphux.state.Ask) -> (str, str, str) {
     }
 }
 
-fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect {
+priv fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect {
     let w = centered_panel(area, look, 5, 40, 0).w
     centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", yes) { 1 } else { 0 }))
 }
 
-fn field_cursor(t: Theme) -> vt.Style {
+priv fn field_cursor(t: Theme) -> vt.Style {
     if t.slots[TEXT].is_default() { return vt.Style { attrs: vt.ATTR_REVERSE, ..vt.Style.default() } }
     vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
 }
 
-fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str, title: str) {
-    let t = look.theme
+priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str, title: str) {
+    let t: view Theme = look.theme
     let words = wording(ask)
     let r = prompt_box(look, area, words.1)
     draw_dialog(mut f, t, r, if title.is_empty() { words.0 } else { title })
@@ -145,7 +145,7 @@ fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.stat
 }
 
 /// The title, the button that agrees, and the one that does not.
-fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
+priv fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
     match yes {
         .ClosePane { .. } => ("Kill pane", "Kill pane", "Cancel"),
         .CloseTab { .. } => ("Kill tab", "Kill tab", "Cancel"),
@@ -157,14 +157,14 @@ fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
     }
 }
 
-fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
+priv fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
     let w = centered_panel(area, look, 5, 40, 0).w
     let lines = wrapped(text, w - std.num.min(w, 4)).len()
     centered(area, 0, w, lines + 6 + (if is_stacked(w, no, yes) { 1 } else { 0 }))
 }
 
-fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
-    let t = look.theme
+priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
+    let t: view Theme = look.theme
     let words = confirm_words(yes)
     let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
     let r = confirm_box(look, area, text, words.2, words.1)
@@ -179,8 +179,8 @@ fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes
 }
 
 /// "Use your ssh key?". Refuse is on the right and lit until Left moves off it.
-fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.SignAsk) {
-    let t = look.theme
+priv fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.SignAsk) {
+    let t: view Theme = look.theme
     let r = confirm_box(look, area, s.text, "Sign", "Refuse")
     let lines = wrapped(s.text, r.w - std.num.min(r.w, 4))
     draw_dialog(mut f, t, r, "Use your ssh key?")
@@ -193,10 +193,10 @@ fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.Si
 }
 
 /// Its left button is the one that agrees.
-fn Hit.turned(h: Hit) -> Hit { match h { .Answer { yes } => .Answer { yes: !yes }, _ => h } }
+pub fn Hit.turned(h: Hit) -> Hit { if h is .Answer { yes } { .Answer { yes: !yes } } else { h } }
 
 /// `text` in lines of at most `w` columns, broken at spaces where it can be.
-fn wrapped(text: str, w: u64) -> Vec<str> {
+priv fn wrapped(text: str, w: u64) -> Vec<str> {
     let out: Vec<str> = []
     for line in text.split("\n") {
         // Its leading spaces are its indent.

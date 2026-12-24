@@ -1,6 +1,6 @@
 namespace bphux.screen
 
-fn listed(scope: bphux.state.AgentScope) -> str {
+priv fn listed(scope: bphux.state.AgentScope) -> str {
     let c = bphux.state.Client.new(80, 24)
     c.session = bphux.state.SessionRow { id: 2, name: "here" }
     c.sessions = [bphux.state.SessionRow { id: 1, name: "before" }, c.session.clone(), bphux.state.SessionRow { id: 3, name: "after" }]
@@ -23,7 +23,7 @@ test "agents of other sessions stand where their session does, and count for the
     assert listed(.NeedsYou) == "early:before 0"
 }
 
-fn on_machines(on: str) -> SideData {
+priv fn on_machines(on: str) -> SideData {
     let c = bphux.state.Client.new(80, 24)
     c.session = bphux.state.SessionRow { id: 2, name: "here" }
     c.far_agents = [far_agent(0, "x", "farm", "zed", "done"), far_agent(0, "y", "edge", "zed", "asks"), far_agent(0, "z", "farm", "abe", "working"), far_agent(3, "after", "", "late", "done")]
@@ -32,7 +32,7 @@ fn on_machines(on: str) -> SideData {
     side_data(c)
 }
 
-fn places_on(on: str) -> str {
+priv fn places_on(on: str) -> str {
     let out = ""
     for a in on_machines(on).agents { out.push("${a.place}@${a.pane.host} ") }
     out
@@ -59,7 +59,7 @@ test "the machine's button goes round all machines that have agents" {
 
 test "an agent on another machine is led by the machine's name" {
     let a = Agent { pane: bphux.state.PaneId { host: "edge", id: 4 }, place: "site", name: "druid", state: .Working }
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let f = Frame.new(24, 1)
     draw_agent(mut f, s.look.theme, a, 0, 0, 24, vt.Style.default())
     assert f.row_text(0) == "◔ edge site        druid"

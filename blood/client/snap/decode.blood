@@ -18,8 +18,9 @@ pub struct Restored { pub term: vt.Terminal, pub past: Past, pub pictures: Pictu
 
 /// Where the history of a restored terminal goes on, and whether it still fits there.
 @derive(Copy)
-pub struct Past { oldest: u64, lowest_id: u64, cols: u64, cleared: bool = false, escape: u8 = 0 }
+pub struct Past { priv oldest: u64, priv lowest_id: u64, priv cols: u64, priv cleared: bool = false, priv escape: u8 = 0 }
 
+@derive(Copy)
 priv struct Declared { cols: u64, rows: u64, active: u64, screens: u64, last_cp: u32 }
 
 /// Settings that belong to a screen in Blood and to the terminal in the format.
@@ -27,19 +28,19 @@ priv struct Shared { top: u64, bottom: u64, left: u64, right: u64, tabs: Vec<u64
 
 /// Reads `bytes`, everything the server sent up to READY, into `term`: a blank terminal of the
 /// announced size, with the history the caller allows.
-pub fn decode(bytes: [u8], move term: vt.Terminal) -> Restored fails { SnapError } {
-    let src = SnapSource { b: bytes, offset: 0 }
+pub fn decode(bytes: [u8], move term: vt.Terminal) -> Restored fails { Error } {
+    let src = Source { b: bytes, offset: 0 }
     read_envelope(mut src)?
     let r = expect_record(mut src, REC_TERMINAL)?
     let (d, shared) = read_terminal(mut r, mut term)?
     let seen: Vec<bool> = [false, false]
-    let announced: Vec<(SnapIn, bool, Vec<u64>)> = []
+    let announced: Vec<(Payload, bool, Vec<u64>)> = []
     let head = next_head(mut src)?
     for _ in 0..d.screens {
-        if head.tag != REC_SCREEN { fail SnapError.Corrupt }
+        if head.tag != REC_SCREEN { fail Error.Corrupt }
         let r = read_body(mut src, head)?
         let key = r.r16()?.to_u64()
-        if key > 1 || seen[key] { fail SnapError.Corrupt }
+        if key > 1 || seen[key] { fail Error.Corrupt }
         seen[key] = true
         let s = if key == 1 { vt.Screen.new(d.rows, d.cols, 0, false, FIRST_ROW_ID) } else {
             vt.Screen.new(d.rows, d.cols, term.primary.max_bytes, term.primary.has_scrollback, FIRST_ROW_ID + 1)
@@ -51,16 +52,16 @@ pub fn decode(bytes: [u8], move term: vt.Terminal) -> Restored fails { SnapError
         head = next_head(mut src)?
         if head.tag == REC_IMAGES {
             let r = read_body(mut src, head)?
-            if (r.r16()? == 1) != (key == 1) { fail SnapError.Corrupt }
+            if (r.r16()? == 1) != (key == 1) { fail Error.Corrupt }
             announced.push((move r, key == 1, move heights))
             head = next_head(mut src)?
         }
     }
-    if !seen[0] || !seen[d.active] { fail SnapError.Corrupt }
+    if !seen[0] || !seen[d.active] { fail Error.Corrupt }
     if d.active == 1 { term.modes.screen = .Alternate; term.alt.last_cp = d.last_cp } else { term.primary.last_cp = d.last_cp }
-    if head.tag != REC_CONTINUATION { fail SnapError.Corrupt }
+    if head.tag != REC_CONTINUATION { fail Error.Corrupt }
     let open = read_body(mut src, head)?
-    if !is_unfinished(open.b.view_of()) { fail SnapError.Corrupt }
+    if !is_unfinished(open.b.view_of()) { fail Error.Corrupt }
     expect_record(mut src, REC_READY)?.done()?
     settle_cursor(term.modes, mut term.primary)
     settle_cursor(term.modes, mut term.alt)
@@ -76,8 +77,8 @@ pub fn decode(bytes: [u8], move term: vt.Terminal) -> Restored fails { SnapError
 /// Puts the rows of a history page in front of the oldest ones and returns how many. None once
 /// something has cleared, cut or wrapped the rows they belong to: older ones do not fit either. Pixels
 /// of pictures come among them and are taken in any case.
-pub fn Past.add(mut p: Past, mut term: vt.Terminal, mut pictures: Pictures, bytes: [u8]) -> u64 fails { SnapError } {
-    let src = SnapSource { b: bytes, offset: 0 }
+pub fn Past.add(mut p: Past, mut term: vt.Terminal, mut pictures: Pictures, bytes: [u8]) -> u64 fails { Error } {
+    let src = Source { b: bytes, offset: 0 }
     let rows: u64 = 0
     let alternate = false
     // The last page's height, and how many of its rows were kept.
@@ -122,29 +123,29 @@ pub fn Past.hear(mut p: Past, output: [u8]) {
 // ---- Rows ----
 
 /// A page as wide as the terminal. The width is checked first: it decides what a page takes.
-priv fn page_of(mut body: SnapIn, cols: u64) -> WirePage fails { SnapError } {
+priv fn page_of(mut body: Payload, cols: u64) -> WirePage fails { Error } {
     let b = body.b.view_of()
-    if b.len() < 2 || std.bytes.load_u16_le(b, 0).to_u64() != cols { fail SnapError.Corrupt }
+    if b.len() < 2 || std.bytes.load_u16_le(b, 0).to_u64() != cols { fail Error.Corrupt }
     read_page(mut body)?
 }
 
 /// Reads `count` PAGE records into a fresh screen, oldest first, one at a time. The rows above the
 /// visible ones become its history as far as its limits allow. Returns the rows of each record.
-priv fn read_rows(mut src: SnapSource, mut s: vt.Screen, count: u64) -> Vec<u64> fails { SnapError } {
-    let bodies: Vec<SnapIn> = []
+priv fn read_rows(mut src: Source, mut s: vt.Screen, count: u64) -> Vec<u64> fails { Error } {
+    let bodies: Vec<Payload> = []
     let heights: Vec<u64> = []
     let total: u64 = 0
     for _ in 0..count {
         let body = expect_record(mut src, REC_PAGE)?
-        if body.b.len() < 4 { fail SnapError.Corrupt }
+        if body.b.len() < 4 { fail Error.Corrupt }
         let rows = std.bytes.load_u16_le(body.b.view_of(), 2).to_u64()
         // A row takes three bytes at least, so none is made before its bytes are here.
-        if rows * 3 > body.b.len() { fail SnapError.Corrupt }
+        if rows * 3 > body.b.len() { fail Error.Corrupt }
         total += rows
         heights.push(rows)
         bodies.push(move body)
     }
-    if total < s.rows || total > MOST_ROWS { fail SnapError.Corrupt }
+    if total < s.rows || total > MOST_ROWS { fail Error.Corrupt }
     let lost: u64 = 0
     if s.has_scrollback { for _ in s.rows..total { lost += s.pages.append_blank_row(0) }; s.evicted_rows += lost } else { lost = total - s.rows }
     let at: u64 = 0

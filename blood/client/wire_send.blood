@@ -147,7 +147,7 @@ pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, r
 
 pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.Key) { to_pane(mut out, INPUT_KEY, p, key_event(k)) }
 
-fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
+priv fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_u32_be(match k.press { .Release => 0u32, .Down => 1u32, .Repeat => 2u32 })
     ev.push_u32_be(k.code)
@@ -169,7 +169,7 @@ fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
 /// would run it.
 pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], trusted: bool) { to_pane(mut out, INPUT_PASTE, p, paste_event(text, trusted)) }
 
-fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
+priv fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_byte(if trusted { 0 } else { 1 })
     ev.push_u32_be(text.len().to_u32())
@@ -201,14 +201,14 @@ pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.stat
 }
 
 /// A cell has the pixels that the server was told, or those it takes when no client says.
-fn middle(m: bphux.state.Mouse, cell: Option<(u64, u64)>) -> (f64, f64) {
+priv fn middle(m: bphux.state.Mouse, cell: Option<(u64, u64)>) -> (f64, f64) {
     let (w, h) = cell ?? (8, 16)
     ((m.col.to_f64() + 0.5) * w.to_f64(), (m.row.to_f64() + 0.5) * h.to_f64())
 }
 
-fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) { to_pane(mut out, INPUT_MOUSE, p, mouse_event(m, x, y)) }
+priv fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) { to_pane(mut out, INPUT_MOUSE, p, mouse_event(m, x, y)) }
 
-fn mouse_event(m: bphux.state.Mouse, x: f64, y: f64) -> std.bytes.Bytes {
+priv fn mouse_event(m: bphux.state.Mouse, x: f64, y: f64) -> std.bytes.Bytes {
     let ev = std.bytes.Bytes.new()
     ev.push_u32_be(match m.kind { .Down => 0u32, .Up => 1u32, .Move => 2u32 })
     ev.push_u32_be(m.button)
@@ -222,7 +222,7 @@ pub fn send_focus(mut out: std.bytes.Bytes, p: bphux.state.PaneId, gained: bool)
     to_pane(mut out, INPUT_FOCUS, p, if gained { b"\x00" } else { b"\x01" })
 }
 
-fn to_pane(mut out: std.bytes.Bytes, kind: u8, p: bphux.state.PaneId, event: [u8]) {
+priv fn to_pane(mut out: std.bytes.Bytes, kind: u8, p: bphux.state.PaneId, event: [u8]) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, pane_bytes(p))
     put_field(mut body, 2, event)
@@ -245,7 +245,7 @@ pub fn ping(mut out: std.bytes.Bytes, nonce: u64) {
     put_frame(mut out, PING, body)
 }
 
-fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
+priv fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, be(request.to_u64(), 4))
     put_field(mut body, 2, what)

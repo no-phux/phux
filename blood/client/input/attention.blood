@@ -3,13 +3,13 @@
 namespace bphux.input
 
 /// The place an excursion began, until `return-from-attention` goes back there.
-fn Input.save_origin(mut i: Input, c: bphux.state.Client) {
+pub fn Input.save_origin(mut i: Input, c: bphux.state.Client) {
     if i.origin is .Some(_) { return }
     if c.focus() is .Some(p) { i.origin = .Some(Place { pane: p.to_owned(), session: c.session.id }) }
 }
 
 /// `return-from-attention`. A place that is gone is forgotten.
-fn Input.return_from_attention(mut i: Input, c: bphux.state.Client) {
+pub fn Input.return_from_attention(mut i: Input, c: bphux.state.Client) {
     let .Some(p) = std.mem.take(mut i.origin) else { i.out.push(.Say { text: "nowhere to return to" }); return }
     let here = p.session == c.session.id
     let n = c.sessions.find_index({ s => s.id == p.session })
@@ -18,7 +18,7 @@ fn Input.return_from_attention(mut i: Input, c: bphux.state.Client) {
 }
 
 /// A pane as a config names it: `@3`, or `host/@3` for one on another machine.
-fn pane_named(text: str) -> Option<bphux.state.PaneId> {
+priv fn pane_named(text: str) -> Option<bphux.state.PaneId> {
     let at = text.rfind("@") ?? return .None
     let digits = text[at + 1..]
     let n: Option<u64> = try std.text.parse_u64(digits)
@@ -30,7 +30,7 @@ fn pane_named(text: str) -> Option<bphux.state.PaneId> {
 }
 
 /// `find-jump { resource, text, nth, session }`.
-fn find_jump(c: bphux.state.Client, a: Named) -> bphux.state.Action {
+priv fn find_jump(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let pane = pane_named(a.str_arg("resource") ?? "") ?? { return unsupported("find-jump without a pane") }
     let text = a.str_arg("text") ?? { return unsupported("find-jump without a text") }
 
@@ -40,15 +40,15 @@ fn find_jump(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 
 /// A stop of the `next-unseen` walk. `rank` is 0 for a pane that waits for a person, 1 for one that
 /// finished or rang, 2 for one that only printed.
-struct Stop { pane: bphux.state.PaneId, session: str, rank: u64 = 0, since_ns: u64 = 0 }
+priv struct Stop { pane: bphux.state.PaneId, session: str, rank: u64 = 0, since_ns: u64 = 0 }
 
 /// The marked pane the walk last went to. Being looked at takes its mark, and the walk goes on from
 /// where it stood.
-struct Landed { pane: bphux.state.PaneId, rank: u64, since_ns: u64 }
+priv struct Landed { pane: bphux.state.PaneId, rank: u64, since_ns: u64 }
 
 /// Every stop in order: panes that wait here in tab order, then elsewhere, then the marked ones,
 /// oldest first within a rank.
-fn unseen_stops(c: bphux.state.Client) -> Vec<Stop> {
+priv fn unseen_stops(c: bphux.state.Client) -> Vec<Stop> {
     let out: Vec<Stop> = []
     for t in c.tabs { for s in t.root.slots() {
         let id = s.pane()
@@ -68,7 +68,7 @@ fn unseen_stops(c: bphux.state.Client) -> Vec<Stop> {
 }
 
 /// `next-unseen`.
-fn Input.next_unseen(mut i: Input, c: bphux.state.Client) {
+pub fn Input.next_unseen(mut i: Input, c: bphux.state.Client) {
     let stops = unseen_stops(c)
     if stops.is_empty() { i.out.push(.Say { text: "nothing new to look at" }); return }
     let after: u64 = 0

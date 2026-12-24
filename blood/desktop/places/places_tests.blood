@@ -1,12 +1,12 @@
 namespace desk.places
 
-fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
+priv fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.computers = [desk.base.Computer { name: "", up: true }, desk.base.Computer { name: "box", up: false, stands, why: why.clone() }]
     f
 }
 
-fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
+priv fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
 
 test "a computer offers what can be done as it stands" {
     std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Remove")

@@ -2,7 +2,7 @@
 /// does and what nobody has seen; and the box of a popup.
 namespace bphux.state
 
-fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
+pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
     let b: view bphux.two.Block = r.block
     let activity = if r.live.status is .Some(s) { s.activity.clone() } else { "unknown" }
     // A terminal is no agent until something in it says what it does.
@@ -15,14 +15,14 @@ fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
     c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
 }
 
-fn ended_two(b: bphux.two.Block) -> Option<Ended> {
+priv fn ended_two(b: bphux.two.Block) -> Option<Ended> {
     let .Some(run) = b.run else { return .None }
     if run.state != "ended" && run.state != "failed" && run.state != "lost" { return .None }
     .Some(Ended { status: run.code, signal: run.signal })
 }
 
 /// A word this client does not know still means that nobody looked.
-fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
+priv fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
     let at = c.marks.find_index { m => m.pane == id }
     let .Some(u) = unseen else { if at is .Some(_) { c.marks.retain { m => m.pane != id } }; return }
     let mark: UnseenMark = if u.0 == "finished" { .Finished } else if u.0 == "bell" { .Bell } else { .Output }
@@ -30,7 +30,7 @@ fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
 }
 
 /// Told like the notes of 1.x, by the person's own settings.
-fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
+pub fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
     let .Some(i) = c.pane_of(block) else { return }
     let title = one_line(n.title)
     if title.is_empty() { return }
@@ -39,7 +39,7 @@ fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
 }
 
 /// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
-fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
+pub fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
     if !host.is_empty() { c.say(.Warning, "a 2.0 server opens no popup on another machine yet"); return }
     let .Some(s) = c.session_two() else { return }
     let us = match c.two { .Some(l) => l.own.us ?? 0, .None => return }
@@ -53,14 +53,14 @@ fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
     c.open_two(bphux.two.run_in_box(s, us, bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true))
 }
 
-fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
+priv fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
     let .Some(k) = c.block_of(pane) else { return true }
     let .Some(l) = c.two else { return true }
     let .Some(v) = l.mirror.view else { return true }
     match v.row(k) { .Some(r) => r.block.home is .Here, .None => true }
 }
 
-fn Core.close_box_two(mut c: Core) {
+pub fn Core.close_box_two(mut c: Core) {
     let .Some(p) = c.client.popup else { return }
     let .Some(k) = c.block_of(p.pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -70,7 +70,7 @@ fn Core.close_box_two(mut c: Core) {
 }
 
 /// A box whose command ended well goes away. One that failed stays until a key.
-fn Core.end_box(mut c: Core) {
+pub fn Core.end_box(mut c: Core) {
     let .Some(p) = c.client.popup else { return }
     let .Some(i) = c.pane_at(p.pane) else { return }
     if c.client.panes[i].ended is .Some(e) { if e.status == .Some(0) { c.close_box_two() } }

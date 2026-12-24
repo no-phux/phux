@@ -2,7 +2,7 @@
 namespace bphux.input
 
 /// The keys and words of the tables under `## Pane`, `## Tab`, `## Session` and `## phux`.
-fn page_rows(page: str) -> Vec<str> {
+priv fn page_rows(page: str) -> Vec<str> {
     let out: Vec<str> = []
     let group = ""
     for line in page.lines() {

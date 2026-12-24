@@ -1,7 +1,7 @@
 /// The clipboard, when a program wants it. Reading it takes a yes each time.
 namespace desk.pane
 
-fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: desk.base.Out) {
+priv fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: desk.base.Out) {
     let .Some(t) = f.tile(on) else { return }
     let .Some(w) = t.wants else { return }
     out.input(on.line, .Dismiss)
@@ -13,7 +13,7 @@ fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: desk.bas
 }
 
 /// The question lies over its own pane and never takes the keyboard, so that nobody answers it by typing.
-fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, mut v: ui.View<Msg>) {
+priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, mut v: ui.View<Msg>) {
     v.row("wants", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
         let style = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, radius: 8.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
         v.row("ask", ui.Box { w: .Hug, h: .Hug, max_w: t.at.w, gap: 8.0, align: .Center, style }) { mut v =>
@@ -25,7 +25,7 @@ fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, mut v: ui.V
     }
 }
 
-fn is_plain(x: str) -> bool {
+priv fn is_plain(x: str) -> bool {
     for i in 0..x.len() {
         let c = x.byte(i)
         if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '/' || c == '.' || c == '_' || c == '-') { return false }

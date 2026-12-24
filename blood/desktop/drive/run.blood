@@ -73,16 +73,16 @@ pub fn Script.goes_on(s: Script) -> bool {
     next == ui.engine.EV_DOWN || next == ui.engine.EV_UP || next == ui.engine.EV_MOVE && (let_go || s.steps[s.at - 1] is .Cells { .. })
 }
 
-fn kind_of(s: Step) -> u32 { if s is .Post { kind, .. } { kind } else { 0 } }
+priv fn kind_of(s: Step) -> u32 { if s is .Post { kind, .. } { kind } else { 0 } }
 
-fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
+priv fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
 
 /// The middle of the first node of the tree whose line has `name` in it.
-fn place(tree: str, name: str) -> Option<(i32, i32)> {
+priv fn place(tree: str, name: str) -> Option<(i32, i32)> {
     if placed(tree, name, true) is .Some(p) { .Some(p) } else { placed(tree, name, false) }
 }
 
-fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
+priv fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
     for line in tree.split("\n") {
         let end: Option<u64> = try line.find(" @ ")
         let .Some(end) = end else { continue }

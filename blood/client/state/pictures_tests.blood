@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn with_picture(id: u32, pixels: u64) -> Pane {
+priv fn with_picture(id: u32, pixels: u64) -> Pane {
     let p = Pane { id: PaneId.local(id), replica: bphux.Replica.new(20, 5) }
     let b = std.bytes.Bytes.zeroed(pixels * 4)
     for n in 1..3 {
@@ -9,7 +9,7 @@ fn with_picture(id: u32, pixels: u64) -> Pane {
     p
 }
 
-fn left(c: Core) -> Vec<u64> {
+priv fn left(c: Core) -> Vec<u64> {
     let out: Vec<u64> = []
     for p in c.client.panes { out.push(p.replica.screen.sink.kitty.images.len()) }
     out

@@ -7,7 +7,7 @@ pub const BELOW: str = "below"
 pub const LEFT: str = "left"
 pub const ABOVE: str = "above"
 
-fn begun(what: str) -> std.json.Writer {
+priv fn begun(what: str) -> std.json.Writer {
     let w = std.json.Writer.new()
     w.begin_object()
     w.key(what)
@@ -15,14 +15,14 @@ fn begun(what: str) -> std.json.Writer {
     w
 }
 
-fn done(move w: std.json.Writer) -> Request {
+priv fn done(move w: std.json.Writer) -> Request {
     let all = move w
     all.end_object()
     all.end_object()
     Request { op: all.finish() }
 }
 
-fn put_beside(mut w: std.json.Writer, block: Key, side: str) {
+priv fn put_beside(mut w: std.json.Writer, block: Key, side: str) {
     w.key("at")
     w.begin_object()
     w.key("beside")
@@ -106,7 +106,7 @@ pub fn undo_close() -> Request { done(begun("undo_close")) }
 /// Ends a session, or with `empty` only one that holds nothing.
 pub fn end_session(session: Key, empty: bool) -> Request { close_if(.Session { key: session }, empty, 0) }
 
-fn close_if(what: Target, empty: bool, undo_for_ms: u64) -> Request {
+priv fn close_if(what: Target, empty: bool, undo_for_ms: u64) -> Request {
     let w = begun("close")
     w.key("target")
     w.begin_object()

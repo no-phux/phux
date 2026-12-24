@@ -5,10 +5,10 @@
 /// does not parse is left as it was.
 namespace desk.settings
 
-const SIZE_LEAST: i64 = 8
-const SIZE_MOST: i64 = 32
-const SIZE_USUAL: i64 = 13
-const SCROLL_USUAL: i64 = 50000
+priv const SIZE_LEAST: i64 = 8
+priv const SIZE_MOST: i64 = 32
+priv const SIZE_USUAL: i64 = 13
+priv const SCROLL_USUAL: i64 = 50000
 
 pub struct State {
     path: str = "",
@@ -35,7 +35,7 @@ pub struct State {
     moved: Vec<desk.base.Edit> = [],
 }
 
-enum Early {
+pub enum Early {
     /// Those edits, of `file` or `desk`.
     Edits { what: str, edits: Vec<desk.base.Edit> },
     /// A command that goes by the value that is there now, which the file says.
@@ -117,12 +117,12 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     }
 }
 
-fn step_of(from: u64, n: u64, by: i64) -> u64 {
+priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
     if n == 0 { return 0 }
     if by < 0 { (from + n - 1) % n } else { (from + 1) % n }
 }
 
-fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
+priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
     if o.what == "themes" { keep_theme(mut s, f, mut out); return }
     if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
     let rows = sheet()
@@ -140,7 +140,7 @@ fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.
     }
 }
 
-fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.themes.is_empty() || s.pick >= s.themes.len() { return }
     let t = s.themes[s.pick].clone()
     let edits: Vec<desk.base.Edit> = []
@@ -166,7 +166,7 @@ fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     out.asks.push(.Close)
 }
 
-fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
     if s.at >= sheet().len() { return }
     match sheet()[s.at] {
         "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
@@ -175,9 +175,9 @@ fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
     }
 }
 
-const SCROLLS: [i64; 4] = [2000, 10000, 50000, 100000]
+priv const SCROLLS: [i64; 4] = [2000, 10000, 50000, 100000]
 
-fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+priv fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
     let now = read_now(s).scrollback
     let i: u64 = 0
     for k in 0..SCROLLS.len() { if SCROLLS[k] <= now { i = k } }
@@ -186,7 +186,7 @@ fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out
     write_config(mut s, f, [set_value("defaults.history-limit", "${SCROLLS[next]}")], mut out)
 }
 
-fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let shapes = ["block", "bar", "underline"]
     if s.pick >= shapes.len() { return }
     let next = shapes[s.pick].clone()
@@ -195,9 +195,9 @@ fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     out.asks.push(.Close)
 }
 
-fn cursor_at(name: str) -> u64 { if name == "bar" { 1 } else if name == "underline" { 2 } else { 0 } }
+priv fn cursor_at(name: str) -> u64 { if name == "bar" { 1 } else if name == "underline" { 2 } else { 0 } }
 
-fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
+priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
     let name = desk.base.argument(act, "command")
     let spell = desk.base.argument(act, "chord")
     if name.is_empty() { return }
@@ -205,7 +205,7 @@ fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: d
     write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
 }
 
-fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let had = s.fault.clone()
     let read = read_now(s)
     read.keys = keys_of(f, s.own_text.clone())
@@ -216,7 +216,7 @@ fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.themes.len() < 3 { s.themes = house() }
 }
 
-fn keys_of(f: desk.base.Facts, text: str) -> Vec<(desk.base.Chord, str)> {
+priv fn keys_of(f: desk.base.Facts, text: str) -> Vec<(desk.base.Chord, str)> {
     let out: Vec<(desk.base.Chord, str)> = []
     for c in f.commands {
         let spell = if f.mac { c.mac.clone() } else { c.linux.clone() }
@@ -242,12 +242,12 @@ fn keys_of(f: desk.base.Facts, text: str) -> Vec<(desk.base.Chord, str)> {
     out
 }
 
-fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
+priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
     let line = if f.focus is .Some(p) { p.line } else if !f.frames.is_empty() { f.frames[0].line } else { return }
     out.asks.push(.Say { line, text: fault.clone() })
 }
 
-fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
+priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     let kind = if read.theme_dark is .Some(dark) { if dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { f.look.kind }
     out.asks.push(.Restyle { kind, size: read.size.to_f32() })
     if read.ink is .Some(ink) { out.asks.push(.Paint { ink }) }
@@ -256,7 +256,7 @@ fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     out.asks.push(.Rebind { keys: read.keys.clone() })
 }
 
-fn got_theme(mut s: State, name: str, text: str) {
+priv fn got_theme(mut s: State, name: str, text: str) {
     let light = false
     let .Some(p) = bphux.screen.Palette.read(text, light) else { return }
     let title = name.clone()
@@ -267,7 +267,7 @@ fn got_theme(mut s: State, name: str, text: str) {
     if i == s.themes.len() { s.themes.push(theme) } else { s.themes[i] = theme }
 }
 
-fn ask_themes(text: str, mut out: desk.base.Out) {
+priv fn ask_themes(text: str, mut out: desk.base.Out) {
     let v = std.json.decode<std.json.Value>(text) ?? { return }
     let list = v.get_view("themes") ?? { return }
     let n: u64 = 0
@@ -280,9 +280,9 @@ fn ask_themes(text: str, mut out: desk.base.Out) {
     }
 }
 
-fn rgb(c: bphux.screen.Rgb) -> vt.Rgb { vt.Rgb { r: c.r, g: c.g, b: c.b } }
+priv fn rgb(c: bphux.screen.Rgb) -> vt.Rgb { vt.Rgb { r: c.r, g: c.g, b: c.b } }
 
-fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
+priv fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
     let out = [vt.Rgb { r: 0, g: 0, b: 0 }; 16]
     for i in 0..16 { out[i] = rgb(all[i]) }
     out
@@ -291,7 +291,7 @@ fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
 /// Whether a new window should be a shell at home, rather than what was open last.
 pub fn wants_home(text: str) -> bool { read_of("", text).start == "home" }
 
-fn house() -> Vec<Theme> {
+priv fn house() -> Vec<Theme> {
     let dark = vt.Palette.default_dark()
     let out: Vec<Theme> = []
     out.push(Theme { title: "System", kind: "system" })
@@ -300,7 +300,7 @@ fn house() -> Vec<Theme> {
     out
 }
 
-fn picked_theme(s: State, read: Read) -> u64 {
+priv fn picked_theme(s: State, read: Read) -> u64 {
     for i in 0..s.themes.len() {
         let t = s.themes[i].clone()
         if !read.theme_file.is_empty() && t.kind == "file" && t.id == read.theme_file { return i }
@@ -352,4 +352,4 @@ pub fn text_of(s: State) -> str { s.config_text.clone() }
 
 pub fn desk_of(s: State) -> str { s.own_text.clone() }
 
-fn read_now(s: State) -> Read { read_of(text_of(s), desk_of(s)) }
+priv fn read_now(s: State) -> Read { read_of(text_of(s), desk_of(s)) }

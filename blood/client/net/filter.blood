@@ -2,18 +2,18 @@
 /// (`crates/phux-tui/src/attach/client_state.rs`). One that is newer or cannot be read lists all.
 namespace bphux.net
 
-struct AgentFilter { scope: bphux.state.AgentScope = .All, on: str = "" }
+priv struct AgentFilter { scope: bphux.state.AgentScope = .All, on: str = "" }
 
-fn read_filter(dir: str) -> AgentFilter needs { std.sys.Fs } { filter_of(std.sys.Fs.read_text("${dir}/agents-filter.json") ?? "") }
+priv fn read_filter(dir: str) -> AgentFilter needs { std.sys.Fs } { filter_of(std.sys.Fs.read_text("${dir}/agents-filter.json") ?? "") }
 
-fn filter_text(f: AgentFilter) -> str {
+priv fn filter_text(f: AgentFilter) -> str {
     let scope = match f.scope { .All => "all", .Session => "session", .NeedsYou => "attention" }
     "{\"version\":${FOLDED_VERSION},\"scope\":\"${scope}\",\"host\":${std.json.encode(if f.on.is_empty() { "all" } else { f.on.clone() })}}"
 }
 
-fn word_of(v: std.json.Value, key: str) -> str { match v.get_view(key) { .Some(w) => w.as_str() ?? "", .None => "" } }
+priv fn word_of(v: std.json.Value, key: str) -> str { match v.get_view(key) { .Some(w) => w.as_str() ?? "", .None => "" } }
 
-fn filter_of(text: str) -> AgentFilter {
+priv fn filter_of(text: str) -> AgentFilter {
     let v = std.json.decode<std.json.Value>(text) ?? { return AgentFilter {} }
     let version = match v.get_view("version") { .Some(n) => n.as_i64() ?? FOLDED_VERSION + 1, .None => FOLDED_VERSION + 1 }
     if version > FOLDED_VERSION { return AgentFilter {} }
@@ -24,4 +24,4 @@ fn filter_of(text: str) -> AgentFilter {
     }
 }
 
-fn write_filter(dir: str, f: AgentFilter) -> bool needs { std.sys.Fs } { write_state(dir, "agents-filter.json", filter_text(f)) }
+priv fn write_filter(dir: str, f: AgentFilter) -> bool needs { std.sys.Fs } { write_state(dir, "agents-filter.json", filter_text(f)) }

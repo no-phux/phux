@@ -4,25 +4,26 @@
 namespace bphux.net
 
 @derive(Copy, Eq, Show)
-enum Mode { Terminal, System, Bell, Off }
+priv enum Mode { Terminal, System, Bell, Off }
 
 /// The number of the OSC a terminal understands.
 @derive(Copy, Eq, Show)
-enum Dialect { Osc9, Osc777, Osc99 }
+priv enum Dialect { Osc9, Osc777, Osc99 }
 
 /// `[notifications]`. Without a `dialect` the terminal's name decides.
 @derive(Copy, Eq, Show)
-struct Settings { mode: Mode = .Terminal, dialect: Option<Dialect> = .None, waits: bool = true, done: bool = true, quiet_in_view: bool = true, sound: bool = false }
+priv struct Settings { mode: Mode = .Terminal, dialect: Option<Dialect> = .None, waits: bool = true, done: bool = true, quiet_in_view: bool = true, sound: bool = false }
 
 /// The terminal this client runs in.
-struct Outer { dialect: Dialect = .Osc9, tmux: bool = false, mac: bool = false }
+@derive(Copy)
+priv struct Outer { dialect: Dialect = .Osc9, tmux: bool = false, mac: bool = false }
 
-enum Delivery { Bytes { text: str }, Run { argv: Vec<str> } }
+priv enum Delivery { Bytes { text: str }, Run { argv: Vec<str> } }
 
-const MOST_WORDS: u64 = 160
+priv const MOST_WORDS: u64 = 160
 
 /// The newest file that says a thing wins, and a word that means nothing is passed over.
-fn read_settings(layers: [str]) -> Settings {
+priv fn read_settings(layers: [str]) -> Settings {
     let s = Settings {}
     for text in layers {
         let v = toml.parse(text) ?? { continue }
@@ -37,16 +38,20 @@ fn read_settings(layers: [str]) -> Settings {
     s
 }
 
-fn outer_of(term: str, program: str, kitty: str, tmux: str) -> Outer {
-    let p = std.text.lower(program)
-    let d: Dialect = if !kitty.is_empty() || term == "xterm-kitty" { .Osc99 }
+/// What the environment says of the terminal, "" for what is not set.
+priv struct Vars { term: str = "", program: str = "", kitty: str = "", tmux: str = "" }
+
+priv fn read_outer(v: Vars) -> Outer {
+    let term: view str = v.term
+    let p = std.text.lower(v.program)
+    let d: Dialect = if !v.kitty.is_empty() || term == "xterm-kitty" { .Osc99 }
         else if p == "ghostty" || p == "wezterm" || term == "xterm-ghostty" || term.starts_with("foot") { .Osc777 }
         else { .Osc9 }
-    Outer { dialect: d, tmux: !tmux.is_empty(), mac: std.os.macos() }
+    Outer { dialect: d, tmux: !v.tmux.is_empty(), mac: std.os.macos() }
 }
 
 /// Text that can neither leave an OSC string nor be read as an option.
-fn harmless(text: str) -> str {
+priv fn harmless(text: str) -> str {
     let out = ""
     let all = bphux.state.one_line(text)
     let count: u64 = 0
@@ -61,9 +66,9 @@ fn harmless(text: str) -> str {
     out
 }
 
-fn base64(text: str) -> str { std.enc.base64_str(std.bytes.of_str(text), .Standard) }
+priv fn base64(text: str) -> str { std.enc.base64_str(std.bytes.of_str(text), .Standard) }
 
-fn plan(a: Alert, s: Settings, o: Outer, seq: u64) -> Option<Delivery> {
+priv fn plan(a: Alert, s: Settings, o: Outer, seq: u64) -> Option<Delivery> {
     let title = harmless(a.title)
     let body = harmless(a.body)
     if s.mode == .Off { return .None }
@@ -84,7 +89,7 @@ fn plan(a: Alert, s: Settings, o: Outer, seq: u64) -> Option<Delivery> {
 }
 
 /// macOS takes the text as arguments of a fixed script, so that none of it is read as one.
-fn notifier(title: str, body: str, sound: bool, mac: bool) -> Vec<str> {
+priv fn notifier(title: str, body: str, sound: bool, mac: bool) -> Vec<str> {
     if mac {
         let show = "display notification (item 2 of argv) with title (item 1 of argv)"
         if sound { show = "${show} sound name \"Glass\"" }
@@ -97,9 +102,9 @@ fn notifier(title: str, body: str, sound: bool, mac: bool) -> Vec<str> {
 }
 
 /// A desktop without a notifier is not worth a word.
-fn Ui.deliver(mut ui: Ui, a: Alert, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+pub fn Ui.deliver(mut ui: Ui, a: Alert, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
     ui.told += 1
-    let o = outer_of(var("TERM"), var("TERM_PROGRAM"), var("KITTY_WINDOW_ID"), var("TMUX"))
+    let o = read_outer(Vars { term: var("TERM"), program: var("TERM_PROGRAM"), kitty: var("KITTY_WINDOW_ID"), tmux: var("TMUX") })
     match plan(a, ui.settings, o, ui.told) {
         .Some(.Bytes { text }) => { core.tty.push_str(text); ui.dirty = true },
         .Some(.Run { argv }) => { let _ = ui.jobs.start(Task { tag: NOTIFIER, argv: argv.clone(), limit_ns: LIST_NS }, core.now_ns) },

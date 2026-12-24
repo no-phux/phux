@@ -3,34 +3,34 @@
 namespace bphux.input
 
 /// `plugin` for one that no config asked for.
-struct Binding { keys: Vec<Chord>, act: Named, plugin: bool = false }
+priv struct Binding { keys: Vec<Chord>, act: Named, plugin: bool = false }
 
-struct Mode { name: str, bindings: Vec<Binding>, exclusive: bool }
+priv struct Mode { name: str, bindings: Vec<Binding>, exclusive: bool }
 
 pub struct Keymap {
-    prefix: Chord,
-    root: Vec<Binding> = [],
-    modes: Vec<Mode> = [],
+    priv prefix: Chord,
+    priv root: Vec<Binding> = [],
+    priv modes: Vec<Mode> = [],
     /// What of an unfinished binding has been pressed.
-    pressed: Vec<Chord> = [],
+    priv pressed: Vec<Chord> = [],
     /// `pressed` began in the key mode's own table.
-    in_mode: bool = false,
+    priv in_mode: bool = false,
     /// The key mode that is on, empty for none.
-    mode: str = "",
+    priv mode: str = "",
     /// The session is one of 2.0, which has not every action: see `Keymap.offers`.
-    two: bool = false,
+    pub two: bool = false,
     /// Leave the mode after one of its keys.
-    once: bool = false,
+    priv once: bool = false,
     pub which_key: bool = true,
     pub which_key_ms: u64 = 400,
     pub copy_stay: bool = false,
     pub mouse: bool = true,
     /// Keys after the prefix that the config took away with "none".
-    unbound: Vec<Vec<Chord>> = [],
+    priv unbound: Vec<Vec<Chord>> = [],
     /// Keys for everywhere that it took away.
-    unbound_everywhere: Vec<Vec<Chord>> = [],
+    priv unbound_everywhere: Vec<Vec<Chord>> = [],
     /// The `copy-mode` table, which names copy mode's keys as well.
-    copy_rows: Vec<Row> = [],
+    priv copy_rows: Vec<Row> = [],
     /// What of the config is not in use, for the person to read.
     pub problems: Vec<str> = [],
 }
@@ -46,13 +46,13 @@ pub enum Pressed {
     Run { act: Named },
 }
 
-fn valid_mode_name(s: str) -> bool {
+priv fn valid_mode_name(s: str) -> bool {
     let b: [u8] = s
     for c in b { if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return false } }
     b.len() > 0
 }
 
-fn starts_with(long: Vec<Chord>, short: Vec<Chord>) -> bool {
+priv fn starts_with(long: Vec<Chord>, short: Vec<Chord>) -> bool {
     if short.len() > long.len() { return false }
     for i in 0..short.len() { if long[i] != short[i] { return false } }
     true
@@ -104,7 +104,7 @@ pub fn Keymap.read(layers: [str]) -> Keymap {
     map
 }
 
-fn add_bindings(mut into: Vec<Binding>, rows: Vec<Row>, first: [Chord], label: str, modes: Vec<str>, mut problems: Vec<str>) {
+priv fn add_bindings(mut into: Vec<Binding>, rows: Vec<Row>, first: [Chord], label: str, modes: Vec<str>, mut problems: Vec<str>) {
     for r in rows {
         let name = "${label}${r.key}"
         try {
@@ -122,7 +122,7 @@ fn add_bindings(mut into: Vec<Binding>, rows: Vec<Row>, first: [Chord], label: s
     }
 }
 
-fn check_action(act: Named, modes: Vec<str>) fails { BadBinding } {
+priv fn check_action(act: Named, modes: Vec<str>) fails { BadBinding } {
     if !is_action(act.name) {
         fail BadBinding { why: "unknown action `${act.name}`${did_you(suggest_action(act.name))}" }
     }
@@ -133,18 +133,18 @@ fn check_action(act: Named, modes: Vec<str>) fails { BadBinding } {
     }
 }
 
-fn did_you(hit: Option<str>) -> str {
+priv fn did_you(hit: Option<str>) -> str {
     if hit is .Some(h) { " (did you mean `${h}`?)" } else { "" }
 }
 
-fn Keymap.mode_index(k: Keymap) -> Option<u64> {
+priv fn Keymap.mode_index(k: Keymap) -> Option<u64> {
     if k.mode.is_empty() { return .None }
     for i in 0..k.modes.len() { if k.modes[i].name == k.mode { return .Some(i) } }
     .None
 }
 
 /// The action bound to exactly `keys`, or whether more keys could reach one.
-fn lookup(table: Vec<Binding>, keys: Vec<Chord>) -> (Option<Named>, bool) {
+priv fn lookup(table: Vec<Binding>, keys: Vec<Chord>) -> (Option<Named>, bool) {
     let more = false
     for b in table {
         if starts_with(b.keys, keys) {

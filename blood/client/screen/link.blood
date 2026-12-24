@@ -2,7 +2,7 @@
 namespace bphux.screen
 
 /// ASCII `text` cut every `w` cells.
-fn in_rows(text: str, w: u64) -> Vec<str> {
+priv fn in_rows(text: str, w: u64) -> Vec<str> {
     let out: Vec<str> = []
     let i: u64 = 0
     while i < text.len() {
@@ -13,7 +13,7 @@ fn in_rows(text: str, w: u64) -> Vec<str> {
     out
 }
 
-fn link_box(area: bphux.state.Rect, look: Look, l: bphux.state.LinkAsk) -> (bphux.state.Rect, Vec<(str, bool)>) {
+priv fn link_box(area: bphux.state.Rect, look: Look, l: bphux.state.LinkAsk) -> (bphux.state.Rect, Vec<(str, bool)>) {
     let r = centered_panel(area, look, 7, 40, 6)
     let w = std.num.max(r.w - std.num.min(r.w, 4), 1)
     let lines: Vec<(str, bool)> = []
@@ -30,7 +30,7 @@ fn link_box(area: bphux.state.Rect, look: Look, l: bphux.state.LinkAsk) -> (bphu
     (r, lines)
 }
 
-fn draw_link(mut f: Frame, look: Look, area: bphux.state.Rect, l: bphux.state.LinkAsk) {
+priv fn draw_link(mut f: Frame, look: Look, area: bphux.state.Rect, l: bphux.state.LinkAsk) {
     let b = link_box(area, look, l)
     let r = b.0
     if r.w < 5 || r.h < 3 { return }

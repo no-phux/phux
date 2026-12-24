@@ -29,10 +29,10 @@ pub enum Step {
 }
 
 /// Blocks bound to each other in a longer row than this are no longer followed.
-const MOST_BOUND: u64 = 64
+priv const MOST_BOUND: u64 = 64
 pub const MOST_LEFT: u64 = 32
 
-fn before(a: Key, b: Key) -> bool { a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo) }
+priv fn before(a: Key, b: Key) -> bool { a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo) }
 
 pub fn View.of(move r: Read) -> View {
     let v = View { host: r.host, server: r.server, view: r.view, live: r.live, session: r.session.clone(), left: r.left.clone() }
@@ -42,21 +42,21 @@ pub fn View.of(move r: Read) -> View {
     v
 }
 
-fn View.drop_tab(mut v: View, key: Key) { v.tabs.retain { t => t.key != key } }
-fn View.drop_row(mut v: View, key: Key) { v.blocks.retain { r => r.block.key != key } }
-fn View.drop_close(mut v: View, key: Key) { v.closes.retain { c => c.key != key } }
+priv fn View.drop_tab(mut v: View, key: Key) { v.tabs.retain { t => t.key != key } }
+priv fn View.drop_row(mut v: View, key: Key) { v.blocks.retain { r => r.block.key != key } }
+priv fn View.drop_close(mut v: View, key: Key) { v.closes.retain { c => c.key != key } }
 
-fn View.put_tab(mut v: View, tab: Tab) {
+priv fn View.put_tab(mut v: View, tab: Tab) {
     v.drop_tab(tab.key)
     v.tabs.insert(v.tabs.count({ t => before(t.key, tab.key) }), tab.clone()) ?? {}
 }
 
-fn View.put_row(mut v: View, row: Row) {
+pub fn View.put_row(mut v: View, row: Row) {
     v.drop_row(row.block.key)
     v.blocks.insert(v.blocks.count({ r => before(r.block.key, row.block.key) }), row.clone()) ?? {}
 }
 
-fn View.put_close(mut v: View, close: Close) {
+priv fn View.put_close(mut v: View, close: Close) {
     v.drop_close(close.key)
     v.closes.insert(v.closes.count({ c => before(c.key, close.key) }), close) ?? {}
 }
@@ -66,7 +66,7 @@ pub fn View.tab(v: View, key: Key) -> Option<view Tab> {
     .Some(v.tabs[i])
 }
 
-fn View.row_at(v: View, key: Key) -> Option<u64> { v.blocks.find_index { r => r.block.key == key } }
+pub fn View.row_at(v: View, key: Key) -> Option<u64> { v.blocks.find_index { r => r.block.key == key } }
 
 /// A block and what is true of it. `.None` also for one in a tab that this client may not see; its
 /// spot is there.
@@ -106,14 +106,14 @@ pub fn View.drawn(v: View, tab: Key) -> Option<Layout> {
     v.open_part(t)
 }
 
-fn View.open_part(v: View, t: Tab) -> Option<Layout> {
+priv fn View.open_part(v: View, t: Tab) -> Option<Layout> {
     if v.closes.is_empty() { return .Some(t.layout.clone()) }
     let gone: Vec<Key> = []
     for b in t.layout.blocks() { if v.closing(b) is .Some(_) { gone.push(b) } }
     t.layout.without(gone)
 }
 
-fn shown_with(r: Row) -> Option<Key> { if r.block.detached is .Some(.ShownWith { block }) { .Some(block) } else { .None } }
+priv fn shown_with(r: Row) -> Option<Key> { if r.block.detached is .Some(.ShownWith { block }) { .Some(block) } else { .None } }
 
 /// The block in a tab whose spot `key` is drawn in, when it has none of its own.
 pub fn View.drawn_in(v: View, key: Key) -> Option<Key> {
@@ -147,7 +147,7 @@ pub fn View.popups_of(v: View, client: u64) -> Vec<Key> {
 }
 
 /// What an update touched, to see whether all of it came.
-struct Touched { blocks: Vec<Key> = [], order: bool = false }
+priv struct Touched { blocks: Vec<Key> = [], order: bool = false }
 
 /// Takes in what one commit changed, all of it or nothing.
 pub fn View.take(mut v: View, u: Update) -> Step {
@@ -166,7 +166,7 @@ pub fn View.take(mut v: View, u: Update) -> Step {
 }
 
 /// Makes one change. False when it is about something that is not here.
-fn View.change(mut v: View, c: Change, mut touched: Touched) -> bool {
+pub fn View.change(mut v: View, c: Change, mut touched: Touched) -> bool {
     match c {
         .Session { session } => {
             if session.key != v.session.key { return false }
@@ -202,7 +202,7 @@ fn View.change(mut v: View, c: Change, mut touched: Touched) -> bool {
 }
 
 /// A change of what is stored nowhere.
-fn View.now(mut v: View, c: Change) -> bool {
+pub fn View.now(mut v: View, c: Change) -> bool {
     let key = match c {
         .Status { block, .. } => block,
         .Ask { block, .. } => block,
@@ -232,11 +232,10 @@ fn View.now(mut v: View, c: Change) -> bool {
 }
 
 /// Whether everything an update touched is in one place. If not, part of it was lost on the way.
-fn View.holds_together(v: View, t: Touched) -> bool {
+priv fn View.holds_together(v: View, t: Touched) -> bool {
     if t.order {
         if v.session.tabs.len() != v.tabs.len() { return false }
-        for i in 0..v.session.tabs.len() {
-            let key = v.session.tabs[i]
+        for key in v.session.tabs {
             if v.tab(key) is .None || v.session.tabs.count({ k => k == key }) != 1 { return false }
         }
     }
@@ -254,7 +253,7 @@ fn View.holds_together(v: View, t: Touched) -> bool {
 pub struct Mirror {
     pub view: Option<View> = .None,
     /// Came since a read was asked for.
-    held: Vec<Update> = [],
+    priv held: Vec<Update> = [],
     /// Nothing is known to be missing.
     pub current: bool = false,
     pub gone: bool = false,
@@ -272,7 +271,7 @@ pub enum Heard {
 }
 
 /// The oldest go first. If a read does not have them, the gap they leave asks for another one.
-const MOST_HELD: u64 = 1024
+priv const MOST_HELD: u64 = 1024
 
 /// The server says that updates were dropped, or the connection is another one.
 pub fn Mirror.missed(mut m: Mirror) -> Heard {

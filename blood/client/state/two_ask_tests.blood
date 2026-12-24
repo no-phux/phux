@@ -1,12 +1,12 @@
 namespace bphux.state
 
-fn asked(mut c: Core) -> Vec<str> {
+priv fn asked(mut c: Core) -> Vec<str> {
     let out: Vec<str> = []
     for f in gone_out(mut c) { if f.0 == bphux.two.APPLY { out.push(text_of(f.1, 5)) } }
     out
 }
 
-fn typed_a() -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: "a" } } }
+priv fn typed_a() -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: "a" } } }
 
 test "what is typed for a pane that is refused goes to no other" {
     let c = met()?
@@ -53,7 +53,7 @@ test "a divider that is dragged is asked for once at a time, the last place last
     assert gone_out(mut c).is_empty()
 }
 
-const NEW: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
+priv const NEW: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
 
 test "a split waits for its pane, which gets the keyboard and what was typed for it" {
     let c = met()?

@@ -1,10 +1,10 @@
 /// The keyboard in the sidebar and the agents filter.
 namespace bphux.input
 
-const FILTER_KEYS: str = "[keybindings.global]\n\"F1\" = \"agents-filter\"\n\"F2\" = { action = \"agents-filter\", scope = \"needs-you\" }\n\"F3\" = { action = \"agents-filter\", host = \"next\" }\n"
+priv const FILTER_KEYS: str = "[keybindings.global]\n\"F1\" = \"agents-filter\"\n\"F2\" = { action = \"agents-filter\", scope = \"needs-you\" }\n\"F3\" = { action = \"agents-filter\", host = \"next\" }\n"
 
 /// The terminal wide enough for a sidebar.
-fn Rig.wide(config: str) -> Rig {
+pub fn Rig.wide(config: str) -> Rig {
     let r = Rig.new(config)
     r.core.client.cols = 120
     r.core.client.rows = 40
@@ -12,7 +12,7 @@ fn Rig.wide(config: str) -> Rig {
 }
 
 /// What the cursor stands on.
-fn Rig.stop(r: Rig) -> str {
+pub fn Rig.stop(r: Rig) -> str {
     let .Some(o) = r.core.client.overlay else { return "none" }
     let .SidebarCursor { row } = o else { return "another overlay" }
     for t in r.screen.side_stops(r.core.client) {

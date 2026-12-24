@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// A client showing the two tabs of `doc()`, as after an attach.
-fn a_core() -> Core {
+priv fn a_core() -> Core {
     let c = Core.new(80, 24, id16(7))
     c.client.connection = .Attached
     c.doc = doc()
@@ -41,7 +41,7 @@ test "a pane moves to the right of another, and an emptied tab goes" {
 
 test "a hidden pane leaves the layout and comes back in a tab of its own" {
     let c = a_core()
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     c.act(.HidePane { pane: at(4) })
     assert c.client.tabs.len() == 1 && !c.client.tabs[0].root.holds(at(4))
     c.act(.ShowHidden)
@@ -58,7 +58,7 @@ test "a window that changes size says so only pane by pane" {
 }
 
 /// The tabs' ids after a new one is there for the pane `n`, seen from the first of three.
-fn opened(next: bool, n: u8, name: str) -> Vec<u8> {
+priv fn opened(next: bool, n: u8, name: str) -> Vec<u8> {
     let c = a_core()
     c.doc.groups.push(DocGroup { id: id16(102), root: one(5) })
     c.members.push(member(5))
@@ -83,7 +83,7 @@ test "a new tab goes right after the one in view when the config says so" {
 }
 
 /// The panes of the tab in view, left to right and top to bottom.
-fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }
+priv fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }
 
 test "a pane goes to any side of another, and its old layout can be put back" {
     let c = a_core()
@@ -122,7 +122,7 @@ test "evening out gives three in a row a third each" {
 
 test "a pane that comes from another session goes beside the one it was dropped on" {
     let c = a_core()
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     c.act(.TakePane { pane: at(9), key: [], beside: .Some(at(4)), side: .Left })
     c.settle_expected()
     assert c.expected.len() == 1
@@ -134,7 +134,7 @@ test "a pane that comes from another session goes beside the one it was dropped 
 test "a closed pane is not one that was hidden, before or after it comes back" {
     let c = a_core()
     c.can.reopen = true
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     c.act(.HidePane { pane: at(4) })
     assert c.hidden().len() == 1
     c.act(.ClosePanes { panes: [at(4)], undo: true })
@@ -145,7 +145,7 @@ test "a closed pane is not one that was hidden, before or after it comes back" {
 
 test "a place for a pane that has left for another session is not written" {
     let c = a_core()
-    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    for m in mut c.members { m.session = c.session.clone() }
     let key = c.members[0].key.clone()
     c.members[0].session = [9, 9]
     c.edits = [.Open { tab: [7], entry: DocEntry { entry: [8], key }, name: "" }]
