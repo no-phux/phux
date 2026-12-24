@@ -25,6 +25,8 @@ const MACOS_BUDGET = [
   "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
+  "cli-mac-time.yml engine aarch64-apple-darwin on xcode-27 | push branches bloodtui/mac-build",
+  "cli-mac-time.yml build aarch64-apple-darwin on xcode-27 | push branches bloodtui/mac-build",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
