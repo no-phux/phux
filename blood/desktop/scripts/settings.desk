@@ -3,6 +3,7 @@ focus
 key ctrl-shift-,
 wait Settings
 wait Theme
+gone Could not find the settings file
 shot settings-dark.png
 click Theme
 wait Return keeps it
