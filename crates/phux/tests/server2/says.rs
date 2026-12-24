@@ -203,7 +203,7 @@ fn a_picture_in_place_of_what_was_missed_copies_nothing() -> Tested {
 /// nobody was sent yet. It is heard all the same, and once.
 #[test]
 fn every_copy_is_heard_once_while_the_size_changes() {
-    const COPIES: usize = 4000;
+    const COPIES: usize = 100_000;
     let server = Server::new();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
@@ -218,7 +218,7 @@ fn every_copy_is_heard_once_while_the_size_changes() {
     client.type_in(view, "\n");
     let first = client.views[&view].cuts;
     let mut asked = first;
-    while !client.views[&view].text().contains("all-of-it") {
+    while !client.output.ends_with(b"all-of-it") {
         let cuts = client.views[&view].cuts;
         if cuts >= asked {
             asked = cuts + 1;
@@ -227,14 +227,18 @@ fn every_copy_is_heard_once_while_the_size_changes() {
         client.hear();
     }
     assert!(
-        client.views[&view].cuts > first,
-        "no picture came meanwhile"
+        client.views[&view].cuts > first + 3,
+        "too few pictures came meanwhile"
     );
     let output = String::from_utf8_lossy(&client.output);
     let heard = output.split("\x1b]52;c;").skip(1);
     let heard: Vec<&str> = heard.filter_map(|copy| copy.split('\x07').next()).collect();
     let all: Vec<String> = (1..=COPIES).map(|copy| copy.to_string()).collect();
-    assert_eq!(heard, all);
+    let lost = all
+        .iter()
+        .zip(&heard)
+        .position(|(copy, heard)| copy != heard);
+    assert_eq!((heard.len(), lost), (COPIES, None));
 }
 
 /// Two people on one session: each has their own clipboard, and it follows
