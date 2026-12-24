@@ -49,8 +49,7 @@ export const commands: Record<string, Command> = {
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
     usage: "CLIENT PHUX PHUX2-SERVER PHUX2-ATTACH",
-    help:
-      "PHUX is built with `--features blood-tui`, the last two with `--features line2`.",
+    help: "PHUX is built with `--features blood-tui`, the last two with `--features line2`.",
     async run(args) {
       const [client, phux, server, rust, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
