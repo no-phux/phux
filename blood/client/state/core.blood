@@ -295,7 +295,7 @@ fn Core.place(mut c: Core) {
         }
     }
     let want = c.want.clone()
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab() } }
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(); if !c.on_its_way() { c.landed() } } }
     if first { c.client.last_tab = c.client.active }
     c.watch_unseen()
 }

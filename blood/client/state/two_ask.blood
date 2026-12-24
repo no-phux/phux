@@ -1,13 +1,6 @@
 /// What a person changes of a 2.0 session: panes and tabs that open, close, move and are named.
 namespace bphux.state
 
-/// How long what is typed waits for a pane that was asked for, and how much of it.
-const AHEAD_NS: u64 = 5_000_000_000
-const MOST_AHEAD: u64 = 1024
-
-/// What was typed for a pane that is not here yet.
-pub struct Ahead { until_ns: u64, typed: Vec<Action> = [] }
-
 /// Sends one request about the session on screen.
 fn Core.ask_two(mut c: Core, r: bphux.two.Request) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -23,20 +16,6 @@ fn Core.open_two(mut c: Core, r: bphux.two.Request) {
     c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS })
 }
 
-/// Keeps what is typed for a pane that is on its way. False when there is none.
-fn Core.type_ahead(mut c: Core, a: Action) -> bool {
-    let .Some(w) = std.mem.take(mut c.ahead) else { return false }
-    if c.now_ns >= w.until_ns {
-        c.say(.Warning, "The new pane is not here yet.${left_out(w)}")
-        return false
-    }
-    if w.typed.len() < MOST_AHEAD { w.typed.push(a.clone()) }
-    c.ahead = .Some(move w)
-    true
-}
-
-fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What was typed for it is left out." } }
-
 /// After the session changed: hands over what was typed ahead, or drops it when its pane never came.
 fn Core.land_two(mut c: Core) {
     if c.ahead is .None { return }
@@ -44,12 +23,7 @@ fn Core.land_two(mut c: Core) {
     let how = l.landing()
     c.two = .Some(move l)
     if how is .Waits { return }
-    let .Some(w) = std.mem.take(mut c.ahead) else { return }
-    if how is .Never {
-        if !w.typed.is_empty() { c.say(.Warning, "The new pane does not have the keyboard.${left_out(w)}") }
-        return
-    }
-    for a in w.typed { let _ = c.act_two(a) }
+    if how is .Never { c.never_landed() } else { c.landed() }
 }
 
 fn Core.session_two(c: Core) -> Option<bphux.two.Key> {

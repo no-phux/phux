@@ -67,7 +67,7 @@ fn Core.berth_pane(mut c: Core, id: PaneId, move berth: Berth) {
 
 /// The machine answered with a new pane, or did not.
 fn Core.spawned_far(mut c: Core, host: str, move berth: Berth, pane: Option<PaneId>, why: str) {
-    if pane is .Some(id) { c.berth_pane(id, move berth) } else { c.say(.Warning, "could not open a pane on ${one_line(host)}: ${why}") }
+    if pane is .Some(id) { c.berth_pane(id, move berth) } else { c.say(.Warning, "could not open a pane on ${one_line(host)}: ${why}"); c.never_landed() }
 }
 
 /// The pane is here: the layout takes it in.
@@ -94,6 +94,7 @@ fn Core.not_berthed(mut c: Core, id: PaneId, berth: Berth, code: u64, why: str) 
         return
     }
     if c.entry_of(id) is .None { c.client.panes.retain { p => p.id != id } }
+    c.never_landed()
     // Nothing shows what this client started, so it is ended.
     if berth.spawned { let n = c.ask(.Gone); bphux.kill_pane(mut c.out, n, id) }
 }

@@ -204,6 +204,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 .Lost { .. } | .Other => {},
             }
         }
+        ui.typing.unsent += core.left_behind()
         let sidebar = core.client.sidebar
         let locked = core.locked
         let seen = core.seen_here()
