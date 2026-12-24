@@ -63,6 +63,10 @@ pub(super) enum State {
 #[derive(Debug, Default)]
 pub(super) struct Held {
     asked: u64,
+    /// The last chunk its client has, if it was following.
+    from: Option<u64>,
+    /// Its picture, while a chunk that it stands for is still to come.
+    drawn: Option<Cut>,
     chunks: VecDeque<(u64, Body)>,
     bytes: usize,
     /// The newest chunk that was not kept. A picture without it won't do.
@@ -78,6 +82,28 @@ impl Held {
             self.chunks.clear();
             self.bytes = 0;
         }
+    }
+
+    /// Whether a picture came before a chunk that it stands for, which a
+    /// client that was following has to get.
+    fn is_early(&self, after: u64) -> bool {
+        let last = self.chunks.back().map_or(self.lost, |(seq, _)| *seq);
+        self.from.is_some_and(|from| after > from.max(last))
+    }
+
+    /// What a client that was following still has to get before a picture: a
+    /// copy is in what a program says, never in a picture. One that missed
+    /// something gets only the picture.
+    fn before(&mut self, after: u64) -> Vec<(u64, Body)> {
+        let mut next = self.from.map(|from| from + 1);
+        let mut before = Vec::new();
+        while let Some((seq, body)) = self.chunks.pop_front_if(|(seq, _)| *seq <= after) {
+            if Some(seq) == next {
+                next = Some(seq + 1);
+                before.push((seq, body));
+            }
+        }
+        before
     }
 }
 
@@ -132,7 +158,12 @@ impl Server {
         };
         match &mut view.state {
             State::Behind => {}
-            State::Waits(held) => held.keep(seq, body.clone()),
+            State::Waits(held) => {
+                held.keep(seq, body.clone());
+                if let Some(cut) = held.drawn.take_if(|cut| cut.after <= seq) {
+                    self.cut(id, &cut);
+                }
+            }
             State::Follows(last) if seq <= *last => {}
             State::Follows(_) if client.out.waits() > BEHIND_BYTES => view.state = State::Behind,
             State::Follows(last) if seq == *last + 1 && body.len() <= client.chunk => {
@@ -145,7 +176,11 @@ impl Server {
                 });
             }
             // A gap, or more in one piece than the client takes.
-            State::Follows(_) => self.draw(id),
+            State::Follows(_) => {
+                self.draw(id);
+                // It waits now, and the picture may have this one too.
+                self.chunk(id, seq, body);
+            }
         }
     }
 
@@ -162,14 +197,28 @@ impl Server {
             view.state = State::Behind;
             return;
         }
+        let stream = id.1;
         let chunks = match &mut view.state {
             State::Waits(held) if held.lost > cut.after => return self.draw(id),
-            State::Waits(held) => std::mem::take(&mut held.chunks),
+            State::Waits(held) => {
+                for (seq, body) in held.before(cut.after) {
+                    if body.len() > client.chunk {
+                        break;
+                    }
+                    client.out.say(Output {
+                        stream,
+                        cut: view.cuts,
+                        seq,
+                        bytes: wire::Data(Bytes::clone(&body)),
+                    });
+                }
+                std::mem::take(&mut held.chunks)
+            }
             State::Follows(_) | State::Behind => VecDeque::new(),
         };
         view.cuts += 1;
         view.state = State::Follows(cut.after);
-        let (stream, number) = (id.1, view.cuts);
+        let number = view.cuts;
         client.out.say(CutBegin {
             stream,
             cut: number,
@@ -205,10 +254,16 @@ impl Server {
         };
         self.views.asked += 1;
         let asked = self.views.asked;
-        let held = Held {
-            asked,
-            ..Held::default()
+        let mut held = match std::mem::replace(&mut view.state, State::Behind) {
+            State::Waits(held) => held,
+            State::Follows(last) => Held {
+                from: Some(last),
+                ..Held::default()
+            },
+            State::Behind => Held::default(),
         };
+        held.asked = asked;
+        held.drawn = None;
         view.state = State::Waits(held);
         let open = OpenView {
             output: view.output.clone(),
@@ -255,6 +310,13 @@ impl Server {
             Some(Ok(cut)) => {
                 if let Some(view) = self.views.all.get_mut(&id) {
                     view.up = None;
+                    if let State::Waits(held) = &mut view.state
+                        && view.ending.is_none()
+                        && held.is_early(cut.after)
+                    {
+                        held.drawn = Some(cut);
+                        return;
+                    }
                 }
                 self.cut(id, &cut);
             }
@@ -285,6 +347,14 @@ impl Server {
                 continue;
             };
             view.ending = Some(why);
+            let drawn = match &mut view.state {
+                State::Waits(held) => held.drawn.take(),
+                State::Follows(_) | State::Behind => None,
+            };
+            if let Some(cut) = drawn {
+                // Nothing more comes before it.
+                self.cut(id, &cut);
+            }
             if why == EndWhy::RunEnded {
                 self.end_if_done(id);
             } else {
@@ -317,5 +387,50 @@ impl Server {
             });
         }
         self.unsized_by(view.block, id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_resource::creator::Body;
+
+    use super::Held;
+
+    fn held(from: Option<u64>, chunks: &[u64]) -> Held {
+        let mut held = Held {
+            from,
+            ..Held::default()
+        };
+        for seq in chunks {
+            held.keep(*seq, Body::default());
+        }
+        held
+    }
+
+    fn seqs<'a>(chunks: impl IntoIterator<Item = &'a (u64, Body)>) -> Vec<u64> {
+        chunks.into_iter().map(|(seq, _)| *seq).collect()
+    }
+
+    #[test]
+    fn who_was_following_gets_what_a_picture_stands_for_first() {
+        let mut following = held(Some(3), &[4, 5, 6]);
+        assert_eq!(seqs(&following.before(5)), [4, 5]);
+        assert_eq!(seqs(&following.chunks), [6]);
+    }
+
+    #[test]
+    fn who_was_not_there_gets_only_the_picture() {
+        for mut other in [held(None, &[4, 5, 6]), held(Some(2), &[4, 5, 6])] {
+            assert_eq!(seqs(&other.before(5)), [0; 0]);
+            assert_eq!(seqs(&other.chunks), [6]);
+        }
+    }
+
+    #[test]
+    fn a_picture_waits_for_what_it_stands_for() {
+        assert!(held(Some(3), &[4]).is_early(5));
+        assert!(!held(Some(3), &[4, 5]).is_early(5));
+        assert!(!held(Some(3), &[]).is_early(3));
+        assert!(!held(None, &[]).is_early(5));
     }
 }

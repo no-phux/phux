@@ -213,6 +213,31 @@ struct Follow {
     runs: Runs,
 }
 
+/// What an engine said after `last` and up to `after`, which is what a picture
+/// stands for and nobody was sent yet. A copy is heard only in what a program
+/// says, never in a picture. The engine said all of it before it drew. After a
+/// gap there is nothing to go on from.
+fn missed(
+    output: &mut broadcast::Receiver<ResourceOutput>,
+    mut last: u64,
+    after: u64,
+) -> Vec<bytes::Bytes> {
+    let mut missed = Vec::new();
+    while last < after {
+        match output.try_recv() {
+            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
+            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
+                missed.push(bytes);
+                last = seq;
+            }
+            // The picture is newer than whatever asked for one meanwhile.
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    missed
+}
+
 impl Follow {
     async fn all(mut self) {
         let mut exit = self.exit.take();
@@ -270,7 +295,10 @@ impl Follow {
         let Some(cut) = self.run.picture().await else {
             return;
         };
-        if let Some(screen) = self.screen.take() {
+        if let Some(mut screen) = self.screen.take() {
+            for bytes in missed(&mut self.output, screen.seq(), cut.after) {
+                screen.write(bytes);
+            }
             let screen = screen.after(cut.after);
             screen.cut(why, cut);
             self.screen = Some(screen);
@@ -410,5 +438,43 @@ impl BlockIo for Run {
             })?;
             Ok(ViewStart::Shared { cut, adapt: None })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use phux_resource::ResourceOutput;
+    use tokio::sync::broadcast;
+
+    use super::missed;
+
+    fn said(output: &broadcast::Sender<ResourceOutput>, seqs: std::ops::RangeInclusive<u64>) {
+        for seq in seqs {
+            let live = ResourceOutput::Live {
+                seq,
+                bytes: Bytes::from(seq.to_string()),
+                at: std::time::Instant::now(),
+            };
+            drop(output.send(live));
+        }
+    }
+
+    /// The engine drew after it had said more than was passed on.
+    #[test]
+    fn what_was_said_before_a_picture_was_drawn_is_passed_on_once() {
+        let (output, mut heard) = broadcast::channel(16);
+        said(&output, 2..=5);
+        assert_eq!(missed(&mut heard, 2, 4), ["3", "4"]);
+        assert_eq!(missed(&mut heard, 4, 4), [""; 0]);
+        assert_eq!(missed(&mut heard, 4, 5), ["5"]);
+    }
+
+    /// Something was lost, so what came long after that is not heard.
+    #[test]
+    fn nothing_is_passed_on_after_a_gap() {
+        let (output, mut heard) = broadcast::channel(4);
+        said(&output, 1..=9);
+        assert_eq!(missed(&mut heard, 0, 9), [""; 0]);
     }
 }

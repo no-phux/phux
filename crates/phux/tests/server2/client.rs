@@ -73,6 +73,8 @@ pub struct Client {
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
+    /// All output of every view, without the pictures.
+    pub output: Vec<u8>,
 }
 
 impl Client {
@@ -92,6 +94,7 @@ impl Client {
             views: BTreeMap::new(),
             said: Vec::new(),
             refused: Vec::new(),
+            output: Vec::new(),
         };
         client.send(ask::Hello::new("a test"));
         let ToClient::HelloOk(hello) = client.hear() else {
@@ -169,6 +172,7 @@ impl Client {
                 assert!(view.ready, "output in the middle of a picture");
                 assert_eq!((output.cut, output.seq), (view.cuts, view.last + 1));
                 view.last = output.seq;
+                self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
