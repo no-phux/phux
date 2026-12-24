@@ -21,6 +21,6 @@ sh phux new -s other --json
 wait ended 0
 wait other, text
 run show-beside session=other
-wait other, text
+wait other, text @ 9
 drag 260 15 960 300
 shot drag-session.png
