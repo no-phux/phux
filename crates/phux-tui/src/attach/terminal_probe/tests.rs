@@ -251,11 +251,12 @@ fn drain_swallows_late_replies_through_da1() {
 fn leaving_soon_after_a_question_hears_the_terminal_out() -> std::io::Result<()> {
     let (reader, mut writer) = std::io::pipe()?;
     let mut late = writer.try_clone()?;
+    // Before the thread, whose wait may begin at once.
+    let started = Instant::now();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
         late.write_all(b"\x1bP1$r4 q\x1b\\\x1b]10;rgb:eded/eded/eded\x1b\\\x1b[?5u\x1b[0n")
     });
-    let started = Instant::now();
     let mut out = Vec::new();
     let heard = hear_out_since(Some(started), &reader, &mut out);
     let shape = heard.and_then(|mut parser| parser.take_cursor_shape());
