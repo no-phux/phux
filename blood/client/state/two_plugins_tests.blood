@@ -1,0 +1,43 @@
+namespace bphux.state
+
+fn view_at(id: str, place: PluginPlace) -> PluginPane { PluginPane { id: id.clone(), title: "View", place, command: ["sh", "x"] } }
+
+fn with_plugin() -> Core fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    c.state_dir = "/s"
+    c.client.plugins.push(Plugin { id: "a", name: "A", root: "/p", panes: [view_at("tab", .Tab), view_at("side", .Split), view_at("box", .Overlay)] })
+    let _ = gone_out(mut c)
+    c
+}
+
+test "a plugin's pane opens where the plugin says, with what it is told" {
+    for (pane, want) in [("tab", "{\"tab_open\""), ("side", "\"side\":\"right\""), ("box", "\"popup\":{\"client\":\"4\"}")] {
+        // One that is asked for while another is on its way waits for that.
+        let c = with_plugin()?
+        c.act(.OpenPluginPane { plugin: "a", pane: pane.clone() })
+        let out = gone_out(mut c)
+        let n = out.find_index({ f => f.0 == bphux.two.APPLY }) ?? 99
+        assert text_of(out[n].1, 5).contains(want)
+        let options = text_of(out[n].1, 6)
+        assert options.contains("\"argv\":[\"sh\",\"x\"],\"cwd\":\"/p\"") && options.contains("[\"PHUX_PLUGIN_STATE\",\"/s/plugin-state/id-61\"]")
+    }
+    let c = with_plugin()?
+    c.act(.OpenPluginPane { plugin: "a", pane: "none" })
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.APPLY })
+}
+
+test "a plugin's tab may be chosen before it is here, as any new tab" {
+    let c = with_plugin()?
+    let after = c.client.tabs.len()
+    c.act(.OpenPluginPane { plugin: "a", pane: "tab" })
+    c.act(.SelectTab { index: after })
+    assert c.waits_for_tab()
+    c.act(typed_a())
+    assert inputs(mut c) == 0
+    // One beside a pane brings no tab.
+    let c = with_plugin()?
+    c.act(.OpenPluginPane { plugin: "a", pane: "side" })
+    c.act(.SelectTab { index: after })
+    assert !c.waits_for_tab()
+}

@@ -138,6 +138,7 @@ fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
 /// which would make it anew if it ended meanwhile.
 pub fn Link.towards(l: Link, name: str) -> Link {
     let to = Link.new(name)
+    to.locked = l.locked
     if l.sessions.named(name) is .Some(key) { to.host = l.host; to.session = .Some(key) }
     to
 }

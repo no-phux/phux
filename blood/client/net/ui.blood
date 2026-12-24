@@ -128,8 +128,9 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
+    if ui.input.serve_two(core.two is .Some(_)) { ui.look.keys(ui.input) }
     core.client.home = var("HOME")
     core.client.away = ui.far.name.clone()
     core.client.transport = ui.far.transport.clone()

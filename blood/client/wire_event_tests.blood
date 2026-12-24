@@ -3,12 +3,14 @@ namespace bphux
 /// The bytes that `crates/phux-protocol/src/v2/terminal.rs` promises.
 test "an event has the bytes 2.0 promises" {
     let ctrl_a = bphux.state.Key { press: .Down, code: 20, mods: 2, text: "a", unshifted: .Some(97) }
-    assert Typed.Key { key: ctrl_a }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x02\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
+    assert Typed.Key { key: ctrl_a }.bytes(.None) == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x02\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
     let press = bphux.state.Mouse { kind: .Down, button: 1, mods: 1, col: 0, row: 1 }
     // The middle of the cell: 4 by 24.
-    assert Typed.Mouse { mouse: press }.bytes() == b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x40\x10\x00\x00\x00\x00\x00\x00\x40\x38\x00\x00\x00\x00\x00\x00"
-    assert Typed.Paste { text: [104, 105], trusted: true }.bytes() == b"\x03\x00\x00\x00\x00\x02hi"
-    assert Typed.Focus { gained: true }.bytes() == b"\x02\x00"
+    assert Typed.Mouse { mouse: press }.bytes(.None) == b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x40\x10\x00\x00\x00\x00\x00\x00\x40\x38\x00\x00\x00\x00\x00\x00"
+    // With a cell of 10 by 20 pixels it is 5 by 30.
+    assert Typed.Mouse { mouse: press }.bytes(.Some((10, 20))) == b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x40\x14\x00\x00\x00\x00\x00\x00\x40\x3e\x00\x00\x00\x00\x00\x00"
+    assert Typed.Paste { text: [104, 105], trusted: true }.bytes(.None) == b"\x03\x00\x00\x00\x00\x02hi"
+    assert Typed.Focus { gained: true }.bytes(.None) == b"\x02\x00"
 }
 
 test "a note goes under what a terminal shows, word by word" {
@@ -21,15 +23,15 @@ test "a note goes under what a terminal shows, word by word" {
 /// Those under `terminal.event/1` in crates/phux-wire-fixtures/tests/v2/frames.txt.
 test "events have the bytes of the fixtures" {
     let key = bphux.state.Key { press: .Down, code: 20, mods: 0, text: "a", unshifted: .Some(97) }
-    assert Typed.Key { key }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
+    assert Typed.Key { key }.bytes(.None) == b"\x00\x00\x00\x00\x01\x00\x00\x00\x14\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01a\x01\x00\x00\x00\x61"
     let ctrl_c = bphux.state.Key { press: .Down, code: 22, mods: 2, unshifted: .Some(99) }
-    assert Typed.Key { key: ctrl_c }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x16\x00\x02\x00\x00\x00\x00\x01\x00\x00\x00\x63"
+    assert Typed.Key { key: ctrl_c }.bytes(.None) == b"\x00\x00\x00\x00\x01\x00\x00\x00\x16\x00\x02\x00\x00\x00\x00\x01\x00\x00\x00\x63"
     let bare = bphux.state.Key { press: .Down, code: 78, mods: 0 }
-    assert Typed.Key { key: bare }.bytes() == b"\x00\x00\x00\x00\x01\x00\x00\x00\x4e\x00\x00\x00\x00\x00\x00\x00"
+    assert Typed.Key { key: bare }.bytes(.None) == b"\x00\x00\x00\x00\x01\x00\x00\x00\x4e\x00\x00\x00\x00\x00\x00\x00"
     let press = bphux.state.Mouse { kind: .Down, button: 1, mods: 0, col: 0, row: 0 }
     assert mouse_event(press, 2.5, 20.0) == b"\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x40\x04\x00\x00\x00\x00\x00\x00\x40\x34\x00\x00\x00\x00\x00\x00"
     let moved = bphux.state.Mouse { kind: .Move, button: 0, mods: 0, col: 0, row: 0 }
     assert mouse_event(moved, 0.0, 0.0) == b"\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
-    assert Typed.Focus { gained: false }.bytes() == b"\x02\x01"
-    assert Typed.Paste { text: b"two\nlines".to_vec(), trusted: false }.bytes() == b"\x03\x01\x00\x00\x00\x09two\nlines"
+    assert Typed.Focus { gained: false }.bytes(.None) == b"\x02\x01"
+    assert Typed.Paste { text: b"two\nlines".to_vec(), trusted: false }.bytes(.None) == b"\x03\x01\x00\x00\x00\x09two\nlines"
 }

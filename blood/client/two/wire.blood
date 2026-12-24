@@ -82,18 +82,20 @@ pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key
     bphux.put_frame(mut out, SUBSCRIBE, body)
 }
 
-/// So many cells of a size that only the terminal knows.
-fn cells(cols: u64, rows: u64) -> std.bytes.Bytes {
+/// So many cells, and the pixels of one if they are known.
+fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
+    let (w, h) = cell ?? (0, 0)
     let b = std.bytes.Bytes.new()
     b.push_u32_be(cols.to_u32())
     b.push_u32_be(rows.to_u32())
-    b.push_u32_be(0)
+    b.push_u16_be(w.to_u16())
+    b.push_u16_be(h.to_u16())
     b.push_str("cells")
     b
 }
 
 /// Asks for a terminal's screen, `cols` by `rows`.
-pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, cols: u64, rows: u64) {
+pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, cols: u64, rows: u64, cell: Option<(u64, u64)>) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
@@ -103,7 +105,7 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     let formats = std.bytes.Bytes.new()
     put_word(mut formats, VT)
     bphux.put_field(mut body, 6, formats)
-    bphux.put_field(mut body, 7, cells(cols, rows))
+    bphux.put_field(mut body, 7, cells(cols, rows, cell))
     bphux.put_frame(mut out, VIEW_OPEN, body)
 }
 
@@ -118,10 +120,10 @@ pub fn close_view(mut out: std.bytes.Bytes, stream: u64) {
     bphux.put_frame(mut out, VIEW_CLOSE, body)
 }
 
-pub fn resize_view(mut out: std.bytes.Bytes, stream: u64, cols: u64, rows: u64) {
+pub fn resize_view(mut out: std.bytes.Bytes, stream: u64, cols: u64, rows: u64, cell: Option<(u64, u64)>) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 2, stream, 8)
-    bphux.put_field(mut body, 4, cells(cols, rows))
+    bphux.put_field(mut body, 4, cells(cols, rows, cell))
     bphux.put_frame(mut out, RESIZE, body)
 }
 

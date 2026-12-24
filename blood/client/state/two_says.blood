@@ -50,7 +50,7 @@ fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
         if !c.is_here_two(id) { c.say(.Warning, "a popup cannot open over a pane of another machine"); return }
         dir = c.shell_two(id).cwd.clone()
     } }
-    c.open_two(bphux.two.open_popup(s, us, command, dir))
+    c.open_two(bphux.two.run_in_box(s, us, bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true))
 }
 
 fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
