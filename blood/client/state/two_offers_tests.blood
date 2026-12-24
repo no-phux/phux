@@ -1,0 +1,25 @@
+namespace bphux.state
+
+/// Why `a` came to nothing, if this client lacks it for 2.0.
+fn lacks(mut c: Core, a: Action) -> bool {
+    c.client.notices.clear()
+    // What a question leads to is as good as offered.
+    let meant = if a is .Show { overlay } { if overlay is .Confirm { yes, .. } { yes.clone() } else { a.clone() } } else { a.clone() }
+    c.act(meant)
+    c.client.notices.any { n => n.text.contains("not in this client") }
+}
+
+test "everything that is offered in a 2.0 session is done" {
+    let map = bphux.input.Keymap.read([])
+    map.two = true
+    let tried: u64 = 0
+    for t in bphux.input.TITLES {
+        let c = met()?
+        if !map.offers(t.1) { continue }
+        let act = bphux.input.perform(c.client, c.focused(), map, .Some("other"), bphux.input.bound_as(t.1, t.2)) ?? continue
+        if act is .Unsupported { .. } { continue }
+        std.test.assert_eq(t.1, lacks(mut c, act), false)
+        tried += 1
+    }
+    assert tried > 40
+}

@@ -151,6 +151,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
 
   /** Another session: made, gone to and from, and ended. */
   const switches = async (): Promise<void> => {
+    keys("C-a", ":");
+    keys("session");
+    await step(
+      "the palette has what 2.0 can do and no more",
+      () => text().includes("New session…") && !text().includes("Restore sessions"),
+    );
+    keys("Escape");
+    await step("and goes away", () => !text().includes("New session…"));
     keys("C-a", "C");
     await step("a name for a session is asked for", () => /session/i.test(text()));
     keys("side", "Enter");

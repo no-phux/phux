@@ -1,0 +1,29 @@
+namespace bphux.input
+
+fn labels_of(a: bphux.state.Action) -> Vec<str> {
+    let out: Vec<str> = []
+    if a is .Show { overlay } { if overlay is .Menu { rows, .. } { for r in rows { out.push(r.label.clone()) } } }
+    out
+}
+
+test "what 2.0 has not is in no list, and is said to be missing by name" {
+    let c = bphux.state.Client.new(80, 24)
+    let pane = bphux.state.PaneId.local(1)
+    c.tabs.push(bphux.state.Tab { id: [], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [], pane: pane.clone() }], shown: 0 } }, focus: pane.clone() })
+    c.plugins.push(bphux.state.Plugin { id: "a", name: "A", root: "", actions: [bphux.state.PluginAction { id: "b", title: "B" }] })
+    let map = Keymap.read([])
+    let all = labels_of(palette(c, .Some(pane.clone()), map, .None))
+    let keys = map.hints()
+    map.two = true
+    let some = labels_of(palette(c, .Some(pane.clone()), map, .None))
+    assert some.contains("Split right") && some.contains("New session…") && some.contains("Detach")
+    for l in ["Find in all panes…", "Take the wheel", "Lock view size", "New worktree…", "plugin: A: B"] { assert all.contains(l) && !some.contains(l) }
+    for l in some { assert all.contains(l) }
+    let fewer = map.hints()
+    assert fewer.len() < keys.len() && fewer.any({ h => h.label == "Split right" })
+    assert !labels_of(chrome_actions(c, map)).contains("Organize") && labels_of(chrome_actions(c, map)).contains("New tab")
+    for name in ONE_ONLY {
+        assert ACTION_NAMES.any({ n => n == name })
+        assert perform(c, .Some(pane.clone()), map, .None, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } && said == name
+    }
+}

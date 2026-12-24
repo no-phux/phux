@@ -1,0 +1,13 @@
+/// What a 2.0 session has not got yet. This list is the only one: the palette, the menus and the key
+/// lists leave these out, and a key of one says so.
+namespace bphux.input
+
+/// By the action's config name.
+const ONE_ONLY: [str; 21] = [
+    "approvals", "approval-review", "approval-decide", "find-in-panes", "find-jump", "find-path", "insert-path", "go-to-directory",
+    "fork-agent", "new-worktree", "restore-sessions", "organize", "organize-session", "organize-undo", "signal-terminal", "take-input", "give-input",
+    "lock-size", "unlock-size", "plugin-action", "plugin-pane",
+]
+
+/// Whether the session at hand has this action.
+fn Keymap.offers(k: Keymap, action: str) -> bool { !k.two || !ONE_ONLY.any({ n => n == action }) }

@@ -47,6 +47,7 @@ fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Actio
 /// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
 /// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
 fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
+    if !map.offers(a.name) { return .Some(unsupported(a.name)) }
     match a.name {
         "split-pane" => {
             // `vertical` is the divider, as in tmux's split-window -h.
