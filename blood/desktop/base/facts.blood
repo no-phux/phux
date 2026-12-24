@@ -218,7 +218,25 @@ pub struct Waiting {
     pub text: str = "",
     pub answers: Vec<str> = [],
     /// The program that asked has gone back to its prompt. An answer must not be typed.
+    /// The same rule as the terminal client and `phux agent answer`: the pane's own shell has the
+    /// foreground and is not reading a line (`is_pane_shell && !line_mode`). Missing occupant data
+    /// is not this.
     pub gone: bool = false,
+}
+
+/// The question is still the one to answer: it has an id, a pane, and the asker has not gone back
+/// to its prompt. An answer typed then would run as a command.
+pub fn Waiting.open(w: Waiting) -> bool {
+    !w.id.is_empty() && !w.gone && w.place.pane is .Some(_)
+}
+
+/// A shell prompt with nothing typed after it. Enter would run a command.
+/// Dash stays in line mode at its prompt, so the occupant rule alone does not say the asker has gone.
+pub fn at_prompt(row: str) -> bool {
+    let t = row.trim()
+    t == "$" || t == "#" || t == "%" || t == ">"
+        || t.ends_with(" $") || t.ends_with(" #") || t.ends_with(" %") || t.ends_with(" >")
+        || t.ends_with("~$") || t.ends_with("/$") || t.ends_with("]#")
 }
 
 /// Somewhere to go: a session of the computer that `line` is to, one of its tabs, or a pane.
