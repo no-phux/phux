@@ -134,7 +134,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             .Go { target: to } => {
                 target = move to
                 at_once = true
-                if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+                if two is .Some(l) { two = .Some(l.towards(named(target))) }
             },
             .Other => {
                 refused += 1
@@ -167,7 +167,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+                    if two is .Some(l) { two = .Some(l.towards(named(target))) }
                 },
                 .Lost { .. } | .Other => {},
             }

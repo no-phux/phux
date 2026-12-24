@@ -20,6 +20,7 @@ pub struct Link {
     server: Key = Key {},
     pub mirror: Mirror = Mirror {},
     pub own: Own = Own {},
+    pub sessions: Sessions = Sessions {},
     session: Option<Key> = .None,
     stage: Stage = .Greeting,
     asked: u32 = 0,
@@ -35,7 +36,9 @@ pub struct Link {
     opening: Option<Opening> = .None,
     dragged: Option<Dragged> = .None,
     /// Answers to questions that nothing was heard of yet, by their request.
-    replies: Vec<(u32, Asked)> = [],
+    replies: Vec<Answering> = [],
+    /// Questions whose answer went out, and nobody can say whether it arrived.
+    unsure: Vec<Asked> = [],
     /// The request that reads the session.
     reading: u32 = 0,
 }
@@ -55,8 +58,6 @@ pub enum News {
     Over { block: Key, why: str },
     /// Something for the person to read.
     Say { text: str },
-    /// Nobody can say whether this was answered, so it must not be answered again.
-    Unsure { to: Asked },
     /// A program wants the person told of something, wherever they are. The session changed too.
     Note { block: Key, note: Note },
 }
@@ -68,13 +69,13 @@ pub fn Link.renew(mut l: Link) {
     l.stage = .Greeting
     l.gathered.clear()
     l.part = .None
+    l.sessions.here = false
     l.looks.clear()
     l.typed = 0
     l.told = .None
     l.opening = .None
     l.dragged = .None
     l.own.shut.clear()
-    l.replies.clear()
     let _ = l.mirror.missed()
 }
 
@@ -103,6 +104,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == ANSWERED { return l.answered(body) }
     if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
     if kind == APPLIED { return l.done(mut out, seed, body)? }
+    if kind == HOST_VIEW { return l.listed(body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
     if kind == EVENT { return l.event(mut out, body) }
     if kind == VIEW_OPENED { l.opened(mut out, opened(body)?); return .Nothing }
@@ -129,11 +131,11 @@ fn end_of(why: u64) -> str {
 fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
     let w = welcome(body)?
     // Another server at the same socket has other sessions.
-    if l.host != w.host { l.session = .None; l.mirror = Mirror {} }
+    if l.host != w.host { l.session = .None; l.mirror = Mirror {}; l.replies.clear() }
     l.host = w.host
     l.server = w.server
     l.own.us = .Some(w.client)
-    if l.session is .Some(s) { l.watch(mut out, s); return }
+    if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
     l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, Shell {})) }
 }
 
@@ -144,6 +146,7 @@ fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
     subscribe(mut out, l.number(), l.host, session)
     l.reading = l.number()
     ask_session(mut out, l.reading, session)
+    l.list(mut out)
 }
 
 fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
@@ -212,12 +215,13 @@ fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
         .ReadAgain => l.read_again(mut out),
         .Changed => {},
     }
-    if l.mirror.view is .Some(v) { l.own.settle(v) }
+    if l.mirror.view is .Some(v) { l.own.settle(v); l.unsure.retain { a => v.is_open(a) } }
     .Changed
 }
 
 fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
     if l.session is .None { return .Nothing }
+    if bphux.field(body, 5) is .None { return l.list_event(mut out, body) }
     let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
     if of != l.session { return .Nothing }
     l.gathered.append_move(read_event(bphux.field(body, 8) ?? b""))

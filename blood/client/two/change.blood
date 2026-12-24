@@ -93,7 +93,12 @@ pub fn move_divider(a: Key, b: Key, share: u64) -> Request {
 }
 
 /// Closes a block, a tab with everything in it, or a session, at once.
-pub fn close(what: Target) -> Request {
+pub fn close(what: Target) -> Request { close_if(what, false) }
+
+/// Ends a session, or with `empty` only one that holds nothing.
+pub fn end_session(session: Key, empty: bool) -> Request { close_if(.Session { key: session }, empty) }
+
+fn close_if(what: Target, empty: bool) -> Request {
     let w = begun("close")
     w.key("target")
     w.begin_object()
@@ -104,7 +109,7 @@ pub fn close(what: Target) -> Request {
     }
     w.end_object()
     w.field_u64("undo_for_ms", 0)
-    w.field_bool("only_if_empty", false)
+    w.field_bool("only_if_empty", empty)
     w.field_bool("force", false)
     done(move w)
 }

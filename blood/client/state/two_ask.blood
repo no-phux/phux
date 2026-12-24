@@ -169,6 +169,9 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         },
         .RenameTab { name } => { if tab is .Some(key) { c.ask_two(bphux.two.rename(.Tab { key }, name)) } },
         .LockTab { locked } => { if tab is .Some(k) { c.ask_two(bphux.two.lock_tab(k, locked)) } },
+        .KillSession => c.end_session_two(c.client.session.id, false),
+        .KillSessionId { id } => c.end_session_two(id, false),
+        .DeleteSession { id } => c.end_session_two(id, true),
         .RenameSession { name } => { if !name.is_empty() { c.ask_two(bphux.two.rename(.Session { key: s }, name)) } },
         _ => return false,
     }

@@ -1,0 +1,73 @@
+namespace bphux.state
+
+const OTHER: bphux.two.Key = bphux.two.Key { hi: 1, lo: 77 }
+
+fn line_json(k: bphux.two.Key, name: str, unseen: u64) -> str {
+    "{\"host\":\"${S.text()}\",\"session\":{\"key\":\"${k.text()}\",\"name\":\"${name}\",\"tabs\":[\"${T.text()}\"],\"attrs\":{\"project\":\"web\"}},\"blocks\":1,\"needs_you\":1,\"unseen\":${unseen}}"
+}
+
+/// A core that has the list of two sessions, `live` 5.
+fn listed_two() -> Core fails { std.Malformed } {
+    let c = met()?
+    let out = gone_out(mut c)
+    let asked = out.find_index({ f => f.0 == bphux.two.HOST_READ }) ?? { return c }
+    let view = "{\"live\":5,\"sessions\":[${line_json(S, "work", 0)},${line_json(OTHER, "side", 2)}],\"clients\":[{\"client\":{\"id\":4,\"name\":\"ui\"},\"session\":\"${S.text()}\"},{\"client\":{\"id\":9,\"name\":\"ui\"},\"session\":\"${OTHER.text()}\"}]}"
+    c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[asked].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(view))]))?
+    c
+}
+
+fn of_list(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+    c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+}
+
+fn names_of(c: Core) -> Vec<str> { c.client.sessions.map { s => s.name.clone() } }
+
+test "the list of sessions follows the server's" {
+    let c = listed_two()?
+    assert names_of(c) == ["work", "side"] && c.client.session.id == id_of_two(S)
+    assert c.client.sessions[1].blocked == 1 && c.client.sessions[1].finished == 2 && c.client.sessions[1].clients == 1
+    // This one's own are counted from its panes.
+    assert c.client.sessions[0].blocked == 0
+    assert c.client.sessions[1].project is .Some(p) && p.name == "web"
+    of_list(mut c, 6, "{\"line\":${line_json(OTHER, "other", 0)}}")?
+    assert names_of(c) == ["work", "other"] && c.client.sessions[1].finished == 0
+    of_list(mut c, 7, "{\"client_gone\":{\"client\":9}}")?
+    assert c.client.sessions[1].clients == 0
+    of_list(mut c, 8, "{\"line_gone\":{\"host\":\"${S.text()}\",\"session\":\"${OTHER.text()}\"}}")?
+    assert names_of(c) == ["work"]
+}
+
+test "a list that misses a change is read again, and stands until then" {
+    let c = listed_two()?
+    let _ = gone_out(mut c)
+    of_list(mut c, 9, "{\"line\":${line_json(OTHER, "other", 0)}}")?
+    assert names_of(c) == ["work", "side"]
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.HOST_READ
+}
+
+test "a session is ended by its key, and deleted only when it is empty" {
+    let c = listed_two()?
+    let _ = gone_out(mut c)
+    c.act(.KillSessionId { id: id_of_two(OTHER) })
+    c.act(.DeleteSession { id: id_of_two(OTHER) })
+    c.act(.KillSession)
+    let ops = asked(mut c)
+    assert ops.len() == 3 && ops[0].contains(OTHER.text()) && ops[0].contains("\"only_if_empty\":false")
+    assert ops[1].contains("\"only_if_empty\":true") && ops[2].contains(S.text())
+    c.act(.KillSessionId { id: 3 })
+    assert asked(mut c).is_empty()
+}
+
+test "a session of the list is gone to by its key, and another by its name" {
+    let c = listed_two()?
+    let l = std.mem.take(mut c.two) ?? { return }
+    for name in ["side", "new"] {
+        let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        to.meet(l.towards(name))
+        let _ = gone_out(mut to)
+        to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+        let first = gone_out(mut to)[0]
+        assert first.0 == (if name == "side" { bphux.two.SUBSCRIBE } else { bphux.two.APPLY })
+    }
+}

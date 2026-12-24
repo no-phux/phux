@@ -70,38 +70,73 @@ pub fn reply_typed(text: str, custom: bool) -> str {
 @derive(Eq, Show)
 pub struct Asked { pub block: Key, pub ask: str, pub revision: u64 }
 
+/// An answer that nothing was heard of yet. `operation` is its id: the server gives the block no more
+/// than one answer with it, so that it can go out again. `again`: it did, on another connection.
+struct Answering { request: u32, to: Asked, operation: Key, reply: str, again: bool = false }
+
 pub fn Link.reply(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], to: Asked, reply: str) {
-    let n = l.number()
-    let body = std.bytes.Bytes.new()
-    put_uint(mut body, 1, n.to_u64(), 4)
-    let at = l.host.bytes()
-    to.block.put(mut at)
-    bphux.put_field(mut body, 4, at)
-    bphux.put_field(mut body, 5, std.bytes.of_str(to.ask))
-    put_uint(mut body, 6, to.revision, 8)
-    bphux.put_field(mut body, 7, operation(seed, n).bytes())
-    bphux.put_field(mut body, 8, std.bytes.of_str(reply))
-    bphux.put_frame(mut out, ASK_ANSWER, body)
-    l.replies.push((n, to.clone()))
+    // The server takes one at a time.
+    if l.is_answering(to) { return }
+    l.unsure.retain { a => a != to }
+    let request = l.number()
+    let a = Answering { request, to: to.clone(), operation: operation(seed, request), reply: reply.clone() }
+    put_reply(mut out, l.host, a)
+    l.replies.push(move a)
 }
 
-fn Link.take_reply(mut l: Link, request: u32) -> Option<Asked> {
-    let i = l.replies.find_index({ r => r.0 == request })?
-    let r = l.replies.remove(i) ?? { return .None }
-    .Some(r.1.clone())
+fn put_reply(mut out: std.bytes.Bytes, host: Key, a: Answering) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, a.request.to_u64(), 4)
+    let at = host.bytes()
+    a.to.block.put(mut at)
+    bphux.put_field(mut body, 4, at)
+    bphux.put_field(mut body, 5, std.bytes.of_str(a.to.ask))
+    put_uint(mut body, 6, a.to.revision, 8)
+    bphux.put_field(mut body, 7, a.operation.bytes())
+    bphux.put_field(mut body, 8, std.bytes.of_str(a.reply))
+    bphux.put_frame(mut out, ASK_ANSWER, body)
+}
+
+/// Sends the answers again whose verdict was lost with the connection, each with the id it had.
+fn Link.reply_again(mut l: Link, mut out: std.bytes.Bytes) {
+    for i in 0..l.replies.len() {
+        let request = l.number()
+        l.replies[i].request = request
+        l.replies[i].again = true
+        put_reply(mut out, l.host, l.replies[i])
+    }
+}
+
+fn Link.take_reply(mut l: Link, request: u32) -> Option<Answering> {
+    let i = l.replies.find_index({ r => r.request == request })?
+    .Some(l.replies.remove(i) ?? { return .None })
 }
 
 /// What became of an answer. The server takes the question away itself when it was taken.
 fn Link.answered(mut l: Link, body: [u8]) -> News {
-    let .Some(to) = l.take_reply(bphux.uint(body, 1).to_u32()) else { return .Nothing }
+    let .Some(a) = l.take_reply(bphux.uint(body, 1).to_u32()) else { return .Nothing }
     let verdict = bphux.uint(body, 4)
-    if verdict == 1 { return .Nothing }
+    if verdict == 1 { return .Changed }
     if verdict == 2 {
         let why = std.text.from_utf8_lossy(bphux.field(body, 5) ?? b"")
         return .Say { text: if why.is_empty() { "Your answer was refused" } else { "Your answer was refused: ${why}" } }
     }
-    if verdict == 3 { return .Say { text: "Someone else answered first, or the question changed" } }
-    .Unsure { to }
+    if verdict == 3 {
+        // After a restart the server does not know that the first one was this client's own.
+        return .Say { text: if a.again { "The question was closed meanwhile. Your answer may have arrived" } else { "Someone else answered first, or the question changed" } }
+    }
+    l.unsure.push(a.to.clone())
+    .Say { text: "Nobody can say whether your answer arrived. The question stays until the program that asks says more" }
+}
+
+pub fn Link.is_answering(l: Link, to: Asked) -> bool { l.replies.any { a => a.to == to } }
+
+pub fn Link.is_unsure(l: Link, to: Asked) -> bool { l.unsure.contains(to) }
+
+/// Whether a block still asks just that.
+fn View.is_open(v: View, a: Asked) -> bool {
+    let .Some(r) = v.row(a.block) else { return false }
+    r.live.asks.any { q => q.id == a.ask && q.revision == a.revision }
 }
 
 /// Why an answer did not get as far as the block. The question stays.

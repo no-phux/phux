@@ -5,20 +5,22 @@ namespace bphux.state
 pub struct Typing { to: bphux.two.Asked, custom: bool }
 
 /// The first question that the person did not put away here.
-fn Core.question_two(c: Core, block: bphux.two.Key, asks: Vec<bphux.two.Ask>) -> Option<Question> {
+fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks: Vec<bphux.two.Ask>) -> Option<Question> {
     for q in asks {
         let to = bphux.two.Asked { block, ask: q.id.clone(), revision: q.revision }
         if c.put_away.contains(to) { continue }
         let title = one_line(q.title)
-        return .Some(Question { id: q.id.clone(), text: if title.is_empty() { "It asks something" } else { title }, choices: choices_of(q, to) })
+        if title.is_empty() { title = "It asks something" }
+        let sent = l.is_answering(to)
+        if sent || l.is_unsure(to) { title = "Answer sent, not confirmed · ${title}" }
+        return .Some(Question { id: q.id.clone(), text: title, choices: if sent { [read_all(q)] } else { choices_of(q, to) } })
     }
     .None
 }
 
 fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
-    let out: Vec<Choice> = []
     // First, so that Enter pressed too soon agrees to nothing.
-    out.push(Choice { label: "Read all of it", action: .Show { overlay: .Card { title: one_line(q.title), lines: in_full(q) } } })
+    let out: Vec<Choice> = [read_all(q)]
     if !q.takes_answer() { return out }
     match q.form {
         .Confirm => {
@@ -35,6 +37,8 @@ fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
     out
 }
 
+fn read_all(q: bphux.two.Ask) -> Choice { Choice { label: "Read all of it", action: .Show { overlay: .Card { title: one_line(q.title), lines: in_full(q) } } } }
+
 fn in_full(q: bphux.two.Ask) -> Vec<str> {
     let out: Vec<str> = []
     for line in q.body.split("\n") { out.push(one_line(line)) }
@@ -47,6 +51,7 @@ fn Core.reply_two(mut c: Core, to: bphux.two.Asked, reply: str) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.reply(mut c.out, c.seed, to, reply)
     c.two = .Some(move l)
+    c.show_two()
 }
 
 fn Core.type_reply(mut c: Core, to: bphux.two.Asked, custom: bool, title: str) {

@@ -69,16 +69,35 @@ test "a server that takes no answers yet says so, and the question stays" {
     assert answers_of(c).len() == 3
 }
 
-test "an answer that may have arrived is not given twice" {
+test "nobody knows of an answer whether it arrived: it says so, and only the person answers again" {
+    let c = met()?
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"confirm\"")?
+    c.act(answers_of(c)[1].action)
+    // While it is on its way there is nothing to answer.
+    assert answers_of(c).len() == 1
+    let out = sent_reply(mut c)
+    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(out[0], 1) ?? b"").to_vec()), (4, num(4, 1))]))?
+    assert c.client.panes[0].ask is .Some(q) && q.text.starts_with("Answer sent, not confirmed")
+    assert answers_of(c).len() == 3 && sent_reply(mut c).is_empty()
+    c.act(answers_of(c)[2].action)
+    let more = sent_reply(mut c)
+    assert more.len() == 1 && bphux.field(more[0], 7) != bphux.field(out[0], 7)
+}
+
+test "an answer whose verdict is lost with the link goes out once more under its own id" {
     let c = met()?
     asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"confirm\"")?
     c.act(answers_of(c)[1].action)
     let out = sent_reply(mut c)
-    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(out[0], 1) ?? b"").to_vec()), (4, num(4, 1))]))?
-    assert c.client.panes[0].ask is .None
-    // Asked anew, it can be.
-    asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":\"confirm\"")?
-    assert answers_of(c).len() == 3
+    let l = std.mem.take(mut c.two) ?? { return }
+    l.renew()
+    c.two = .Some(move l)
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(5, 4))]))?
+    let more = sent_reply(mut c)
+    assert more.len() == 1 && bphux.uint(more[0], 1) != bphux.uint(out[0], 1)
+    for id in 4..9u64 { assert bphux.field(more[0], id) == bphux.field(out[0], id) }
+    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(more[0], 1) ?? b"").to_vec()), (4, num(3, 1))]))?
+    assert c.client.notices[c.client.notices.len() - 1].text.contains("Your answer may have arrived")
 }
 
 test "a question put away here stays away until it changes" {

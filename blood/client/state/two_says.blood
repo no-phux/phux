@@ -2,7 +2,7 @@
 /// does and what nobody has seen; and the box of a popup.
 namespace bphux.state
 
-fn Core.say_state(mut c: Core, i: u64, r: bphux.two.Row) {
+fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
     let b: view bphux.two.Block = r.block
     let activity = if r.live.status is .Some(s) { s.activity.clone() } else { "unknown" }
     // A terminal is no agent until something in it says what it does.
@@ -11,7 +11,7 @@ fn Core.say_state(mut c: Core, i: u64, r: bphux.two.Row) {
     // Every client of the person clears it, not only this one.
     c.client.panes[i].seen = match r.live.unseen { .Some(u) => u.0 != "finished", .None => true }
     c.client.panes[i].ended = ended_two(b)
-    c.client.panes[i].ask = c.question_two(b.key, r.live.asks)
+    c.client.panes[i].ask = c.question_two(l, b.key, r.live.asks)
     c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
 }
 

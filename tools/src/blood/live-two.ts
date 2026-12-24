@@ -149,6 +149,28 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("and the newest are back", () => right().some((line) => line.trim() === "8000"));
   };
 
+  /** Another session: made, gone to and from, and ended. */
+  const switches = async (): Promise<void> => {
+    keys("C-a", "C");
+    await step("a name for a session is asked for", () => /session/i.test(text()));
+    keys("side", "Enter");
+    await step("it is made and shown", () => /side \w{3} \d/.test(text()) && !divided());
+    await step("the list has both", () => /○ side/.test(text()) && /○ work/.test(text()));
+    keys("echo asi''de", "Enter");
+    await step("typing reaches it", () => text().includes("aside"));
+    keys("C-a", ")");
+    await step("and back", () => /work \w{3} \d/.test(text()) && divided());
+    keys("C-a", "s");
+    keys("side", "Enter");
+    await step("the picker goes there", () => text().includes("aside") && !divided());
+    keys("C-a", ")");
+    await step("back once more", () => divided());
+    keys("C-a", "Q");
+    await step("ending it asks first", () => /kill session side/i.test(text()));
+    keys("y");
+    await step("and it leaves the list", () => !text().includes("side") && divided());
+  };
+
   /** A client in a terminal of its own, to see what it writes to it. */
   const watch = () => {
     const wrote: Uint8Array[] = [];
@@ -267,7 +289,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       join(desk.dir, "CONFIG/phux/config.toml"),
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
-        `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n`,
+        `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n` +
+        'Q = { action = "kill-session", name = "side" }\n',
     );
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
@@ -323,6 +346,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await copies();
     await tells();
     await boxes();
+    await switches();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
     keys("stty -a", "Enter");

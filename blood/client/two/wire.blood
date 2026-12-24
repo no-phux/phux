@@ -59,11 +59,11 @@ pub fn ask_session(mut out: std.bytes.Bytes, request: u32, session: Key) {
     bphux.put_frame(mut out, SESSION_READ, body)
 }
 
-/// Hears of every change of one session.
+/// Hears of every change of one session, and of the server's list of all.
 pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key) {
     let w = std.json.Writer.new()
     w.begin_object()
-    w.field_bool("host", false)
+    w.field_bool("host", true)
     w.field_bool("every_session", false)
     w.key("sessions")
     w.begin_array()

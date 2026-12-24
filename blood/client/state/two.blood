@@ -45,7 +45,6 @@ fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         .Refused { why } => { c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => c.picture(block, kind, body),
-        .Unsure { to } => { c.say(.Warning, "Nobody can say whether your answer arrived, so it is not sent again"); c.put_away_two(to) },
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
         .Over { block, why } => c.view_over(block, one_line(why)),
     }
@@ -89,11 +88,10 @@ fn Core.show_two(mut c: Core) {
     if l.mirror.view is .Some(v) {
         c.client.connection = .Attached
         c.placed = true
-        c.client.session = SessionRow { id: 1, name: v.session.name.clone(), tabs: v.session.tabs.len() }
-        c.client.sessions = [c.client.session.clone()]
+        c.show_sessions(l, v)
         c.show_tabs(l, v)
         c.show_box(l, v)
-        c.show_panes(v)
+        c.show_panes(l, v)
     }
     c.two = .Some(move l)
     c.list_unseen()
@@ -162,7 +160,7 @@ fn Core.show_box(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
 
 /// A pane for every block of a tab, and for the box. What one showed last is kept while it is not on
 /// screen.
-fn Core.show_panes(mut c: Core, v: bphux.two.View) {
+fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     let here: Vec<bphux.two.Key> = []
     for t in v.tabs { here.append_move(t.layout.blocks()) }
     for r in v.blocks { if !here.contains(r.block.key) { here.push(r.block.key) } }
@@ -185,7 +183,7 @@ fn Core.show_panes(mut c: Core, v: bphux.two.View) {
         let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
         // The box says it in its title.
         c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" })
-        c.say_state(i, r)
+        c.say_state(i, l, r)
     }
 }
 
