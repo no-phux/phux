@@ -6,6 +6,10 @@ name: rune-try-macos
 on:
   push:
     branches: [bloodtui/mac-build]
+    # A push for something else does not take a Mac for an hour.
+    paths:
+      - .github/workflows/rune-try-macos.yml
+      - clients/rune/packaging/*try-macos.sh
   workflow_dispatch:
 
 permissions:
