@@ -255,7 +255,7 @@ test("restore downloads exactly the pinned public archive and reinstalls it", as
     join(root, "brand.lock.json"),
     JSON.stringify({ ...lock, url: "https://evil.test/x.zip" }),
   );
-  expect(fetchRelease(root, download)).rejects.toThrow("unsupported brand download URL");
+  await expect(fetchRelease(root, download)).rejects.toThrow("unsupported brand download URL");
 });
 
 test("unflagged names decode as code page 437, cut at a NUL", () => {
