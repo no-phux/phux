@@ -293,7 +293,6 @@
   "blood/desktop/make/draw.blood": {"ui_hoisted_style":3},
   "blood/desktop/make/kept.blood": {"shadowed_param":1},
   "blood/desktop/make/state.blood": {"shadowed_param":1},
-  "blood/desktop/native/ask.blood": {"unmarked_copy":1},
   "blood/desktop/pane/ask.blood": {"shadowed_param":1},
   "blood/desktop/pane/draw.blood": {"ui_hoisted_style":1},
   "blood/desktop/pane/find.blood": {"unused_closure_param":1},
