@@ -111,7 +111,10 @@ impl Face {
         match message {
             ToClient::ViewOpened(answer) => self.opened(&answer).await?,
             ToClient::Failed(failed) => self.failed(failed),
-            ToClient::AppliedOk(done) if self.made(&done) || self.changed(&done) => {}
+            ToClient::AppliedOk(done) if self.made(&done) || self.changed(&done) => {
+                self.made_session(&done).await?;
+            }
+            ToClient::HostViewed(answer) => self.host_viewed(answer).await?,
             ToClient::AppliedOk(done) => {
                 let mut panes = self.panes.values_mut();
                 let pane = panes.find(|pane| pane.doing == Some(done.request_id));
@@ -184,6 +187,7 @@ impl Face {
         let Some(id) = failed.request_id else {
             return;
         };
+        self.sessions.not_there(id);
         if self.not_made(id, &failed.message) || self.not_changed(id, &failed.message) {
             return;
         }

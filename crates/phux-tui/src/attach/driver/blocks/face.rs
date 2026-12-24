@@ -28,6 +28,7 @@ use super::open::Opens;
 use super::pane::Pane;
 use super::person::Person;
 use super::point::Drag;
+use super::sessions::Sessions;
 use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
@@ -127,7 +128,8 @@ async fn at(when: Option<Instant>) {
 /// The session as this client shows it.
 pub(super) struct Face {
     pub(super) link: Link,
-    place: Place,
+    pub(super) place: Place,
+    pub(super) sessions: Sessions,
     /// The server is away, and this is what waits for it. Until then `link`
     /// is only good for its records.
     pub(super) away: Option<Pin<Box<dyn Future<Output = Back>>>>,
@@ -166,6 +168,7 @@ impl Face {
         Ok(Self {
             link,
             place,
+            sessions: Sessions::default(),
             away: None,
             own,
             viewport: current_viewport()?,
@@ -347,7 +350,8 @@ impl Face {
         }
         self.hear(message).await?;
         self.follow_commands();
-        let held = self.landed();
+        let mut held = self.landed();
+        held.extend(self.sessions.held());
         if held.is_empty() {
             return self.settled().await;
         }
@@ -367,6 +371,7 @@ impl Face {
             pane.unlink();
         }
         self.opens = None;
+        self.sessions.stay();
         self.asked.clear();
         let Place {
             socket,
@@ -489,6 +494,9 @@ impl Face {
                 opens.hold(event);
                 continue;
             }
+            let Some(event) = self.sessions.hold(event) else {
+                continue;
+            };
             if self.ends_popup(&event) {
                 continue;
             }

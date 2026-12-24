@@ -97,7 +97,7 @@ impl Face {
     }
 
     /// Where the block with the keyboard is now, if that is still there.
-    fn directory(&self) -> Option<PathBuf> {
+    pub(super) fn directory(&self) -> Option<PathBuf> {
         let live = self.link.mirror().view()?.live_of(self.focus?)?;
         let directory = live.status.as_ref()?.directory.as_ref()?;
         Some(PathBuf::from(directory)).filter(|path| path.is_dir())

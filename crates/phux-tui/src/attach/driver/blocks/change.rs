@@ -216,6 +216,10 @@ impl Face {
             (What::Pane, _) => (CloseTarget::Block(focus), "kill-pane", "Kill pane"),
             (What::Tab, Some(tab)) => (CloseTarget::Tab(tab), "close-tab", "Kill tab"),
             (What::Tab, None) => return,
+            (What::Session, _) => {
+                let session = CloseTarget::Session(view.session().key);
+                (session, "kill-session", "Kill session")
+            }
         };
         let along = view.takes_along(target);
         let mut lines = vec![match target {
@@ -223,7 +227,13 @@ impl Face {
                 let name = view.tab(tab).and_then(|tab| tab.name.clone());
                 ConfirmOverlay::ends_in_tab(&plain(&name.unwrap_or_default()), along.ends.len())
             }
-            _ => format!("End {} and what runs in it.", plain(&title(view, focus))),
+            CloseTarget::Session(_) => {
+                let name = plain(&view.session().name);
+                format!("End session {name} and everything that runs in it.")
+            }
+            CloseTarget::Block(_) => {
+                format!("End {} and what runs in it.", plain(&title(view, focus)))
+            }
         }];
         let others = along.ends.len().saturating_sub(1);
         if what == What::Pane && others > 0 {
@@ -272,7 +282,7 @@ impl Face {
         Ok(())
     }
 
-    fn prompt(&mut self, about: About, dialog: PromptOverlay) {
+    pub(super) fn prompt(&mut self, about: About, dialog: PromptOverlay) {
         self.dialog.about = Some(about);
         self.dialog.overlays.push(Box::new(dialog));
         self.redraw_all();
@@ -311,7 +321,7 @@ impl Face {
     }
 
     /// Ask for something that the person is told of if it can't be done.
-    async fn ask(&mut self, request: &Request) -> Result<u32, Fault> {
+    pub(super) async fn ask(&mut self, request: &Request) -> Result<u32, Fault> {
         let request = self.link.ask(request).await?;
         self.asked.push(request);
         Ok(request)
@@ -341,7 +351,7 @@ impl Face {
         is_it
     }
 
-    fn was_asked(&mut self, request: u32) -> bool {
+    pub(super) fn was_asked(&mut self, request: u32) -> bool {
         self.asked.extract_if(.., |asked| *asked == request).count() > 0
     }
 
