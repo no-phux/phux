@@ -114,7 +114,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             // With no server to answer, leaving is up to this client.
             if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false }
         },
-        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } => c.act_on_place(a),
+        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } | .NewPaneIn { .. } | .NewPaneBeside { .. } | .Browse { .. } => c.act_on_place(a),
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }

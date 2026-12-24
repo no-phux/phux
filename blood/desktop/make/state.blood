@@ -1,18 +1,141 @@
 /// New panes and sessions, names, closing and bringing back.
 namespace desk.make
 
-pub struct State {}
+pub struct State {
+    /// The new name as it is typed.
+    name: ui.TextField = ui.TextField {},
+    /// Which answer Return gives to the question about closing.
+    ends: bool = false,
+    /// The corner says that a pane was closed. Each time has a number, and only its own timer ends it.
+    said: Option<u64> = .None,
+    count: u64 = 0,
+    form: Form = Form {},
+}
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    Typed { change: ui.FieldChange },
+    Named,
+    Pick { ends: bool },
+    /// The answer that is picked, or this one.
+    Answer { ends: Option<bool> },
+    Undo,
+    /// What was typed in a field of the form.
+    Filled { at: u64, change: ui.FieldChange },
+    /// To the next field, or back.
+    Step { back: bool },
+    /// To the next proposal, or back.
+    Look { back: bool },
+    /// Takes that proposal.
+    Take { row: u64 },
+    /// Takes the proposal that is picked, or else opens the pane.
+    Enter,
+    Open,
+}
+
+/// As `git` finds an editor.
+priv const EDITOR: str = "exec $${VISUAL:-$${EDITOR:-vi}}"
+
+/// How long the corner says that a pane was closed. Undo works long after.
+priv const SAID_MS: u64 = 8000
 
 pub fn commands() -> Vec<desk.base.Command> {
-    [desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" }]
+    [
+        desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
+        desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, mac: "cmd-o", linux: "ctrl-shift-o" },
+        desk.base.Command { name: "edit-file", title: "Edit a File", group: .Pane, needs: .Pane, given: "file" },
+        desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
+        desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
+        desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
+    ]
 }
 
 /// Carries out one of this area's commands.
-pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {}
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "new-pane-in" { open_form(mut s, f, on, mut out); return }
+    let on = on ?? { return }
+    if act.name == "edit-file" { edit(act, on, mut out); return }
+    if act.name == "close-pane" { close(mut s, f, on, mut out); return }
+    s.name.set(if act.name == "rename-pane" { name_of(f, on) } else { session_of(f, on) })
+    s.name.select_all()
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(on.clone()), field: "name" } })
+}
 
-pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {}
+fn all_digits(text: str) -> bool {
+    for ch in text.chars() { if ch < '0' || ch > '9' { return false } }
+    true
+}
+
+/// Opens a file in the person's editor beside a pane. The name comes from the output of a program, so it is
+/// an argument and never part of what the shell reads.
+fn edit(act: bphux.input.Named, on: desk.base.PaneRef, mut out: desk.base.Out) {
+    let file = desk.base.argument(act, "file")
+    if file.is_empty() { return }
+    if file.starts_with("-") { file = "./${file}" }
+    let line = desk.base.argument(act, "line")
+    let side = desk.base.argument(act, "side")
+    let argv: Vec<str> = if line.is_empty() || !all_digits(line) { ["/bin/sh", "-c", "${EDITOR} \"$$1\"", "sh", file] } else { ["/bin/sh", "-c", "${EDITOR} +\"$$1\" \"$$2\"", "sh", line, file] }
+    out.input(on.line, .NewPaneBeside { pane: on.pane.clone(), side: if side == "down" { .Down } else { .Right }, cwd: desk.base.argument(act, "cwd"), argv })
+}
+
+/// At once when nothing runs there.
+fn close(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.base.Out) {
+    if !runs_in(f, on).is_empty() {
+        // Return by itself never ends work.
+        s.ends = false
+        out.asks.push(.Open { over: desk.base.Over { area: "make", what: "close-pane", on: .Some(on.clone()) } })
+        return
+    }
+    s.count += 1
+    s.said = .Some(s.count)
+    out.asks.push(.Shut { on: on.clone(), undo: true })
+    out.asks.push(.After { area: "make", what: "${s.count}", ms: SAID_MS })
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    let over: Option<desk.base.Over> = if f.over.is_empty() { .None } else { .Some(f.over[f.over.len() - 1].clone()) }
+    match move msg {
+        .Typed { change } => { let _ = s.name.apply_change(change) },
+        .Pick { ends } => { s.ends = ends },
+        .Named => {
+            out.asks.push(.Close)
+            if over is .Some(o) { if o.on is .Some(on) { rename(s, f, o.what, on, mut out) } }
+        },
+        .Answer { ends } => {
+            out.asks.push(.Close)
+            let .Some(o) = over else { return }
+            let .Some(on) = o.on else { return }
+            out.asks.push(if ends ?? s.ends { .Shut { on: on.clone(), undo: false } } else { .Hide { on: on.clone() } })
+        },
+        .Undo => { s.said = .None; out.run("undo") },
+        other => fill(mut s, f, move other, mut out),
+    }
+}
+
+/// An empty name gives a pane its program's own again. A session keeps the one it has.
+fn rename(s: State, f: desk.base.Facts, what: str, on: desk.base.PaneRef, mut out: desk.base.Out) {
+    let name = s.name.value.trim().clone()
+    if what == "rename-pane" { if name != name_of(f, on) { out.input(on.line, .NamePane { pane: on.pane.clone(), name }) } }
+    else if !name.is_empty() && name != session_of(f, on) { out.input(on.line, .RenameSession { name }) }
+}
+
+pub fn name_of(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    if f.tile(on) is .Some(t) { return t.name.clone() }
+    if f.row(on) is .Some(r) { r.name.clone() } else { "" }
+}
+
+fn session_of(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    for x in f.frames { if x.line == on.line { return x.session.clone() } }
+    ""
+}
+
+pub fn runs_in(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    if f.tile(on) is .Some(t) { return t.runs.clone() }
+    if f.row(on) is .Some(r) { r.runs.clone() } else { "" }
+}
 
 /// What became of a program or a file that this area asked for.
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Ran { what: "agents", out: said, .. } { s.form.agents = found_agents(said); return }
+    let .Due { what } = news else { return }
+    if s.said is .Some(n) { if what == "${n}" { s.said = .None } }
+}

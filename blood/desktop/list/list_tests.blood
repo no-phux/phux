@@ -7,7 +7,7 @@ test "a tab with one pane is one row, and with more its panes are below it" {
         desk.base.Tab { index: 0, name: "single", panes: [pane_row(line, 1)] },
         desk.base.Tab { index: 1, name: "split", panes: [pane_row(line, 2), pane_row(line, 3)] },
     ]
-    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs }] }]
+    f.computers = [desk.base.Computer { name: "", up: true, line, sessions: [desk.base.Session { name: "work", line, tabs }] }]
     let out = ""
     for r in rows(f) { out.push("${r.depth}${r.text} ") }
     assert out == "0This computer 1work 2single 2split 3p2 3p3 "

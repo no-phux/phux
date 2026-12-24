@@ -46,6 +46,10 @@ Rules:
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and open it only after a yes.
+- A field that takes the keyboard when it opens is named in `Over.field`, as the nodes from `keys` to it: `box/name`.
+- `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
+  closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
+- To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
 - A person must not see whether a split is the server's or this window's.
 
 To add to an area, change only its folder. When it needs a fact or an ask that is not there, add it to `base/` and

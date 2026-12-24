@@ -72,7 +72,11 @@ fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, h
 pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
 /// The node that has it while something is.
-pub fn over_keys() -> ui.Id { ui.Id.root().child("w").child("window").child("over").child("area").child("keys") }
+pub fn over_keys(o: desk.base.Over) -> ui.Id {
+    let keys = ui.Id.root().child("w").child("window").child("over").child("area").child("keys")
+    if !o.field.is_empty() { for name in o.field.split("/") { keys = keys.child(name) } }
+    keys
+}
 
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     let id = w.id
@@ -89,6 +93,9 @@ fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         if f.list is .Some(at) {
             v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
         }
+        // Above all panes, since these are about them.
+        v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, f, mut v))
+        v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
         if w.top() is .Some(o) {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())

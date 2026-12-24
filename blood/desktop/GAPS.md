@@ -8,6 +8,12 @@
   the line's text, and how far back it looked, with a cursor for more.
 - **Sizes stay.** A view cannot take back the size it gave a pane. After it hides or closes, the pane keeps
   it until another client sends one, and typing there does not.
+- **Which agents are installed.** The server does not say. The form for a new pane looks on this computer itself;
+  for another one it proposes the agents that run there now.
+- **2.0: a program for a new pane.** This client only knows how to start the shell there, and says so.
+- **2.0: what runs in a pane.** The server does not say, so closing always asks. Its undo takes back the newest
+  close only.
+- **Panes of two computers** share a window, never a tab: such a move is kept by this window.
 
 ## Blood's `ui`
 

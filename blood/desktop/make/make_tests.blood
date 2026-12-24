@@ -1,0 +1,128 @@
+namespace desk.make
+
+fn one_pane(runs: str) -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId.local(7) }
+    f.frames = [desk.base.Frame { line, session: "work", tiles: [desk.base.Tile { pane: pane.clone(), at: ui.Rect.new(0.0, 0.0, 100.0, 100.0), name: "sh", runs: runs.clone() }] }]
+    f.focus = .Some(pane)
+    f
+}
+
+fn run(mut s: State, mut f: desk.base.Facts, name: str) -> desk.base.Out {
+    let out = desk.base.Out {}
+    let on = f.focus.clone()
+    command(mut s, f, desk.base.named(name), on, mut out)
+    for a in out.asks { if a is .Open { over } { f.over.push(over.clone()) } }
+    out
+}
+
+fn say(mut s: State, f: desk.base.Facts, move msg: Msg) -> desk.base.Out {
+    let out = desk.base.Out {}
+    update(mut s, f, move msg, mut out)
+    out
+}
+
+test "a pane at its prompt closes at once, and the corner says so for its own time only" {
+    let s = State {}
+    let f = one_pane("")
+    assert run(mut s, mut f, "close-pane").asks[0] is .Shut { undo: true, .. }
+    let _ = run(mut s, mut f, "close-pane")
+    let out = desk.base.Out {}
+    heard(mut s, f, .Due { what: "1" }, mut out)
+    assert s.said is .Some(_)
+    heard(mut s, f, .Due { what: "2" }, mut out)
+    assert s.said is .None
+}
+
+test "one that runs something is asked about, and Return by itself keeps it" {
+    let s = State {}
+    let f = one_pane("vim")
+    assert run(mut s, mut f, "close-pane").asks[0] is .Open { .. }
+    let kept = say(mut s, f, .Answer { ends: .None })
+    assert kept.asks[0] is .Close && kept.asks[1] is .Hide { .. }
+    let _ = say(mut s, f, .Pick { ends: true })
+    assert say(mut s, f, .Answer { ends: .None }).asks[1] is .Shut { undo: false, .. }
+}
+
+test "a name goes out once, and only when it is another" {
+    let s = State {}
+    let f = one_pane("")
+    let _ = run(mut s, mut f, "rename-pane")
+    assert s.name.value == "sh"
+    assert say(mut s, f, .Named).asks.len() == 1
+    s.name.set("  build ")
+    let out = say(mut s, f, .Named)
+    assert out.asks.len() == 2 && out.asks[1] is .Input { act: .NamePane { name, .. }, .. } && name == "build"
+}
+
+test "a session is not left without a name" {
+    let s = State {}
+    let f = one_pane("")
+    let _ = run(mut s, mut f, "rename-session")
+    assert s.name.value == "work"
+    s.name.set("")
+    assert say(mut s, f, .Named).asks.len() == 1
+}
+
+/// A computer with one session, whose home has two folders.
+fn at_home() -> desk.base.Facts {
+    let f = one_pane("")
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let folder = bphux.state.Folder { path: "/home/me", entries: [("src", false), ("Sound", false), (".cache", false)] }
+    f.frames[0].tiles[0].folder = "/home/me/src"
+    f.computers = [desk.base.Computer { name: "", up: true, line, sessions: [desk.base.Session { name: "work", line }], home: "/home/me", folder: .Some(("/home/me", folder)) }]
+    f
+}
+
+fn typed(mut s: State, f: desk.base.Facts, at: u64, text: str) {
+    s.form.fields[at].select_all()
+    let selection = s.form.fields[at].selection
+    let _ = say(mut s, f, .Filled { at, change: ui.FieldChange { operation: .Type, selection, text: text.clone() } })
+}
+
+test "Return alone opens the shell here" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    let out = say(mut s, f, .Enter)
+    assert out.asks[1] is .Make { computer, session, cwd, argv } && computer == "" && session == "work" && cwd == "/home/me/src" && argv.is_empty()
+}
+
+test "folders are proposed by their first letters, and those with a dot only when asked for" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    typed(mut s, f, FOLDER, "~/s")
+    assert [p.0.clone() for p in proposals(s, f)] == ["src", "Sound"]
+    typed(mut s, f, FOLDER, "~/.")
+    assert [p.0.clone() for p in proposals(s, f)] == [".cache"]
+    let _ = say(mut s, f, .Look { back: false })
+    let _ = say(mut s, f, .Enter)
+    assert s.form.text(FOLDER) == "/home/me/.cache/"
+    assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/.cache"
+}
+
+test "a pane is not opened on a computer that is not there, or in a session without a name" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    typed(mut s, f, COMPUTER, "nowhere")
+    assert say(mut s, f, .Enter).asks.is_empty() && !wrong(s, f).is_empty()
+    typed(mut s, f, COMPUTER, HERE)
+    s.form.set(SESSION, "")
+    assert say(mut s, f, .Enter).asks.is_empty()
+}
+
+test "installed agents are found by their paths and as aliases" {
+    assert found_agents("/usr/bin/claude\nalias codex='codex -a'\nwelcome to goose land\n") == ["claude", "codex"]
+}
+
+test "the name of a file is never read by a shell" {
+    let s = State {}
+    let f = one_pane("")
+    let out = desk.base.Out {}
+    let act = bphux.input.Named { name: "edit-file", args: [toml.Entry { key: "file", value: .Str("a'; rm -rf b") }, toml.Entry { key: "line", value: .Str("12;x") }] }
+    command(mut s, f, act, f.focus, mut out)
+    assert out.asks[0] is .Input { act: .NewPaneBeside { argv, .. }, .. } && argv.len() == 5 && argv[4] == "a'; rm -rf b" && !argv[2].contains("rm")
+}

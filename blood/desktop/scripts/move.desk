@@ -1,0 +1,25 @@
+# Move a pane into another session and take that back, then pull one by its name.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+sh phux new -s other --json
+wait ended 0
+run show-beside session=other
+wait other, text
+type echo d$((1+1))
+key enter
+wait d2
+# The other session is empty now, so its place in the window goes.
+run move-left
+gone other, text
+wait work, text
+wait d2
+key ctrl-shift-z
+wait other, text
+wait a2
+wait d2
+gone Could not
+shot /tmp/phux-desk-move.png

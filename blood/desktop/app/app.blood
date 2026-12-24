@@ -17,6 +17,10 @@ pub struct App {
     goals: Vec<(u32, desk.base.Place)> = [],
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     seek: Vec<(u32, str)> = [],
+    /// Panes to open in connections that are still to be made.
+    births: Vec<Birth> = [],
+    /// What was closed and moved, the newest last.
+    undo: Vec<Undo> = [],
     pub quit: bool = false,
     /// The clock of this turn.
     pub now: u64 = 0,
@@ -64,7 +68,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             // A press gives the keyboard to what it hit. While nothing is open over the panes they share one node.
             if a.windows[w].closed { return }
             let now = a.windows[w].top()
-            if now is .None { cmds.focus(keyboard()) } else if now != top { cmds.focus(over_keys()) }
+            if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } } else { cmds.focus(keyboard()) }
         },
     }
     if a.quit { cmds.quit() }
@@ -118,7 +122,11 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Visit { computer, session, put } => a.visit(w, computer, session, .None, put),
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].note = text },
-            .Carry { on, drag } => { let x = desk.base.Out {}; a.windows[w].areas.carry(a.windows[w].facts, on, drag, mut x); out.asks.append_move(move x.asks) },
+            .Carry { on, drag } => a.windows[w].carry(on, drag, mut out),
+            .Make { computer, session, cwd, argv } => a.make(w, computer, session, cwd, argv),
+            .Move { on, beside, side } => a.move_beside(w, on, beside, side),
+            .Shut { on, undo } => a.shut(w, on, undo),
+            .Hide { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.act(.HidePane { pane: on.pane.clone() }) },
             .Divide { of, ratio } => a.divide(w, of, ratio),
             .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
             .Close => { let _ = try a.windows[w].facts.over.pop() },

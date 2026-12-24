@@ -1,0 +1,22 @@
+# Drag a pane by its name to another side of its neighbour, and then beside one of another session.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+key ctrl-shift-d
+type echo b$((1+1))
+key enter
+wait b2
+hold 650 15 420 560
+shot /tmp/phux-desk-drag.png
+drop 420 560
+tree /tmp/phux-desk-drag.tree
+key ctrl-shift-z
+sh phux new -s other --json
+wait ended 0
+run show-beside session=other
+wait other, text
+drag 260 15 960 300
+shot /tmp/phux-desk-drag-session.png

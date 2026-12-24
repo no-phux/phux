@@ -1,0 +1,26 @@
+# A new pane here, and one in another folder and a session that is made by naming it.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+key ctrl-shift-t
+gone a2
+type echo b$((1+1))
+key enter
+wait b2
+key ctrl-shift-o
+wait Open Pane
+type /
+wait etc
+type et
+gone boot, button
+key down enter tab
+type echo in $PWD; cat
+key tab
+type fresh
+shot /tmp/phux-desk-new.png
+key enter
+wait fresh, text
+wait in /etc

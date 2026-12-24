@@ -17,10 +17,12 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
     let out: Vec<desk.base.Computer> = []
     for l in a.lines {
         let at = out.find_index({ c => c.name == l.computer }) ?? {
-            out.push(desk.base.Computer { name: l.computer.clone(), up: false })
+            out.push(desk.base.Computer { name: l.computer.clone(), up: false, line: l.id })
             out.len() - 1
         }
-        if l.core.client.connection is .Attached { out[at].up = true }
+        if l.core.client.connection is .Attached { if !out[at].up { out[at].line = l.id }; out[at].up = true }
+        if out[at].home.is_empty() { out[at].home = l.core.client.home.clone() }
+        if l.id == out[at].line { out[at].folder = l.core.browsed.clone() }
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
                 out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id })
@@ -41,6 +43,7 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         had.push((c, s))
         out[c].sessions[s].line = l.id
         out[c].sessions[s].tabs = tabs_of(l)
+        out[c].sessions[s].hidden = hidden_of(l)
     }
     out
 }
@@ -53,10 +56,20 @@ fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
-            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_) })
+            tab.panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(), asks: p.ask is .Some(_), runs: p.runs() })
         } }
         if tab.name.is_empty() && !tab.panes.is_empty() { tab.name = tab.panes[0].name.clone() }
         out.push(move tab)
+    }
+    out
+}
+
+fn hidden_of(l: desk.line.Line) -> Vec<desk.base.PaneRow> {
+    let out: Vec<desk.base.PaneRow> = []
+    for h in l.core.hidden() {
+        let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
+        if l.core.client.pane(h.0) is .Some(p) { row.name = bphux.screen.pane_name(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs() }
+        out.push(move row)
     }
     out
 }

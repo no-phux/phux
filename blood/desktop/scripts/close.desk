@@ -1,0 +1,31 @@
+# Name a pane, close it and have it back, and be asked about one that runs something.
+size 1000 640
+focus
+wait $
+key ctrl-shift-d
+type echo b$((1+1))
+key enter
+wait b2
+key ctrl-shift-r
+wait Name of the pane
+type my build
+key enter
+wait my build, text
+key ctrl-shift-w
+wait Closed my build
+gone b2
+key ctrl-shift-z
+wait b2
+gone Closed
+key ctrl-shift-d
+type cat
+key enter
+# Its name says so once the server knows what runs.
+wait cat, text
+key ctrl-shift-w
+wait still running
+shot /tmp/phux-desk-close.png
+# Return keeps it: it is off the screen and not ended.
+key enter
+gone still running
+gone cat, text
