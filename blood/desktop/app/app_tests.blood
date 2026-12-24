@@ -248,3 +248,12 @@ test "the clipboard's part of what a program sends is found" {
     assert got.len() == 2
     assert got[0] == .Write { text: "hi" } && got[1] == .Read
 }
+
+test "closing the only pane goes to the next session without waiting for the server" {
+    let a = app_with("")
+    let pane = bphux.state.PaneId.local(1)
+    a.windows[0].facts.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "next", line: a.lines[0].id, tabs: [desk.base.Tab { index: 0, name: "x" }] }] }]
+    a.shut(0, desk.base.PaneRef { line: a.lines[0].id, pane }, true)
+    assert a.windows[0].frames[0].coming is .Some(_)
+    assert a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "next" })
+}

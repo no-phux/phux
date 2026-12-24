@@ -28,6 +28,7 @@ pub fn App.settle(mut a: App) -> bool {
     for w in mut a.windows {
         w.facts.look = a.look
         w.facts.waiting = waiting.clone()
+        w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
         w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
@@ -38,7 +39,10 @@ pub fn App.settle(mut a: App) -> bool {
         let waiting = a.windows[front].facts.waiting.clone()
         let shown: Vec<desk.base.PaneRef> = []
         if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
+        let due = false
+        for l in mut a.lines { if l.core.approvals_due { l.core.approvals_due = false; due = true } }
         let told = desk.base.Out {}
+        desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
     }
@@ -92,9 +96,19 @@ fn App.arrive(mut a: App, w: u64) {
         }
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
         if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
-        if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
+        if over && a.windows[w].frames[i].had && a.windows[w].frames[i].coming is .None { a.windows[w].frames[i].had = false; a.leave_ended(w) }
         i += 1
     }
+}
+
+/// The person takes the only pane of the window away. What comes next is connected to at once, and not only
+/// when the server has said that the pane is gone.
+fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
+    if a.windows[w].frames.len() != 1 || a.windows[w].frames[0].line != on.line.n || a.windows[w].frames[0].coming is .Some(_) { return }
+    let n = a.line(on.line) ?? { return }
+    let panes: u64 = 0
+    for t in a.lines[n].core.client.tabs { for s in t.root.slots() { if s.pane() != on.pane { panes += 1 } } }
+    if panes == 0 { a.leave_ended(w) }
 }
 
 /// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
@@ -141,6 +155,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
             let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
             if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, a.now) { changed = true }
         }
+        if a.windows[w].frames[shown[i]].coming is .Some(next) { if a.numbered(next) is .Some(k) { frame.going = a.lines[k].wanted() } }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         frames.push(move frame)
     }

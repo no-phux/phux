@@ -27,6 +27,8 @@ pub struct Facts {
     pub computers: Vec<Computer> = [],
     /// The questions of every computer, the oldest first.
     pub waiting: Vec<Waiting> = [],
+    /// Approvals held on the servers, not questions. They count with `waiting`.
+    pub held: u64 = 0,
     /// Panes that had the keyboard, oldest first. The finder shows the newest first.
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
@@ -49,6 +51,8 @@ pub struct Frame {
     pub line: LineId,
     pub computer: str = "",
     pub session: str = "",
+    /// The session that takes its place once it is here, or empty.
+    pub going: str = "",
     /// The strip above the panes, for the name and for messages.
     pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     /// Where the panes are.
@@ -273,6 +277,9 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     .None
 }
 
+/// Whether some pane was kept running off the screen.
+pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }
+
 /// What the list knows of a pane, whether it is in view or not.
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
     for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
@@ -294,6 +301,9 @@ pub fn Facts.keys_of(f: Facts, name: str) -> str {
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
     ""
 }
+
+/// How many the Waiting button counts: questions and approvals.
+pub fn Facts.waiting_n(f: Facts) -> u64 { f.waiting.len() + f.held }
 
 /// The pane in view that is next to `from` on that side: the nearest one, and of those the one most
 /// level with it. It does not matter whose split is between them.

@@ -376,6 +376,7 @@ fn App.go_back(mut a: App, w: u64) -> bool {
     for i in 0..all {
         let to = a.windows[w].trail[all - 1 - i].clone()
         if now is .Some(p) { if to.is_same(p) { continue } }
+        if a.out_of_sight(to) { continue }
         let session = a.still_in(to) ?? { continue }
         let from = a.lines.find_index({ l => l.computer == to.computer })
         let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
@@ -383,6 +384,11 @@ fn App.go_back(mut a: App, w: u64) -> bool {
         return true
     }
     false
+}
+
+/// Whether the person took it off the screen. Going back is no wish to see it again.
+fn App.out_of_sight(a: App, p: Past) -> bool {
+    a.lines.any({ l => l.computer == p.computer && l.core.client.session.name == p.session && l.core.hidden().any({ h => h.0 == p.pane }) })
 }
 
 fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.pane == q.pane }
