@@ -52,6 +52,7 @@ fn topology() -> Topology {
             ports: None,
             password: false,
             sized_by: None,
+            recap: None,
         }],
         agent_sessions: vec![AgentSessionDescriptor {
             id: ResourceId::local(8),

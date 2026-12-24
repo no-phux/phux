@@ -8,11 +8,11 @@ use phux_protocol::v2::server::{CutBegin, ViewOpened};
 use phux_protocol::v2::terminal::{EVENT, SCREEN, VT};
 use phux_protocol::v2::{BlockRef, Size, SizeUnit};
 
-use super::acts::By;
 use super::picture::Picture;
 use crate::attach::driver::viewport::HOST_CELL_PX_FALLBACK;
 use crate::attach::outcome::AttachError;
 use crate::attach::render::TerminalRenderer;
+use crate::render::overlay::copy_mode::FAR;
 
 /// Most input kept for a view that is not open yet.
 pub(super) const MOST_WAITING: usize = 1024;
@@ -57,6 +57,9 @@ pub(super) struct Pane {
     back: Option<Picture>,
     /// A picture that is not all here.
     coming: Option<Picture>,
+    /// How many lines further down everything is since this was last 0: a
+    /// newer picture may have more before it.
+    pub(super) moved: i64,
     /// A picture with all history is asked for.
     older: Option<Then>,
     pub(super) renderer: TerminalRenderer<'static>,
@@ -113,6 +116,7 @@ impl Pane {
             shown: None,
             back: None,
             coming: None,
+            moved: 0,
             older: None,
             renderer: renderer.map_err(|why| AttachError::Terminal(why.to_string()))?,
             why: None,
@@ -210,11 +214,18 @@ impl Pane {
         if let Some(old) = old {
             match older {
                 _ if !old.is_back() => {}
-                Some(Then::Top) => new.top(),
-                Some(Then::Stay) => new.go_where(&old),
+                Some(_) => new.go_where(&old),
                 // It has less history than the one they read in.
-                None if old.extent() == new.extent() => self.back = Some(old),
+                None if old.extent() == new.extent() => {
+                    self.back = Some(old);
+                    self.shown = Some(new);
+                    return;
+                }
                 None => new.go_back(old.below()),
+            }
+            self.moved += new.first() - old.first();
+            if older == Some(Then::Top) && old.is_back() {
+                new.top();
             }
         }
         self.shown = Some(new);
@@ -237,41 +248,32 @@ impl Pane {
         Some((picture, &mut self.renderer))
     }
 
-    /// Move through its history. Whether there may be more than is here, and
-    /// it is to be asked for.
-    pub(super) fn scroll(&mut self, by: By) -> bool {
+    /// Move through its history, up when it is less than 0. Whether there may
+    /// be more than is here, and it is to be asked for.
+    pub(super) fn scroll(&mut self, lines: isize) -> bool {
         let is_open = matches!(self.view, View::Open { .. });
         let Some(seen) = self.back.as_mut().or(self.shown.as_mut()) else {
             return false;
         };
-        let height = isize::try_from(seen.extent().1).unwrap_or(1);
-        let up = match by {
-            By::Top => {
-                seen.top();
-                true
-            }
-            By::Lines(lines) => {
-                seen.scroll(lines);
-                lines < 0
-            }
-            By::Halves(halves) => {
-                seen.scroll(halves * (height / 2).max(1));
-                halves < 0
-            }
-        };
+        let to_top = lines <= -FAR;
+        if to_top {
+            seen.top();
+        } else {
+            seen.scroll(lines);
+        }
         let is_back = seen.is_back();
         let may_come = seen.leaves_out && !seen.is_deep && !seen.is_other_screen();
-        let wants = up && is_open && may_come && seen.is_at_top();
+        let wants = lines < 0 && is_open && may_come && seen.is_at_top();
         if !is_back {
             self.back = None;
         }
         if !wants || self.older.is_some() {
-            if by == By::Top && self.older.is_some() {
+            if to_top && self.older.is_some() {
                 self.older = Some(Then::Top);
             }
             return false;
         }
-        self.older = Some(if by == By::Top { Then::Top } else { Then::Stay });
+        self.older = Some(if to_top { Then::Top } else { Then::Stay });
         true
     }
 

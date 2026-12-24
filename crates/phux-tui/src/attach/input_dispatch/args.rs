@@ -1,6 +1,7 @@
 //! `ResolvedAction` argument parsers and the pure workspace/kill
 //! helpers they feed.
 
+use crate::render::overlay::copy_mode::FAR;
 use phux_protocol::ResourceId;
 use phux_protocol::ids::SessionId;
 use phux_protocol::wire::frame::{Command, FrameKind, TerminalSignal};
@@ -114,6 +115,21 @@ pub(in crate::attach) fn offset_index(from: usize, delta: i64, len: usize) -> us
         from.saturating_sub(magnitude)
     } else {
         from.saturating_add(magnitude).min(last)
+    }
+}
+
+/// How many lines a scroll action moves a pane of so many rows, up when it is
+/// less than 0. A page is the rows less one, as copy mode pages.
+pub(in crate::attach) fn scroll_lines(action: &str, rows: u16) -> isize {
+    let page = isize::try_from(rows.saturating_sub(1).max(1)).unwrap_or(1);
+    let half = (page / 2).max(1);
+    match action {
+        "scroll-page-up" => -page,
+        "scroll-page-down" => page,
+        "scroll-half-page-up" => -half,
+        "scroll-half-page-down" => half,
+        "scroll-to-top" => -FAR,
+        _ => FAR,
     }
 }
 
