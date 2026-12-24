@@ -10,7 +10,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         let vis = tree_rows(at.h)
         let follow = s.seen != f.focus
         let start = shown_from(s.anchor, vis, current(f), all.len(), follow)
-        let end = std.num.min(start + vis + 2, all.len())
+        let end = window_end(start, vis, all.len())
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
             for i in start..end { row(f, all[i], i, mut v) }
