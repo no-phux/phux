@@ -103,14 +103,14 @@ priv fn hidden_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.PaneR
 
 priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.PaneRow {
     let (agent, state) = l.core.agent_elsewhere(id)
-    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: word_of(false, state) }
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: mark_from(false, state) }
     if l.core.pane_elsewhere(id) is .Some(p) {
         row.name = bphux.screen.name_elsewhere(p, row.agent)
         row.runs = p.foreground.clone()
         row.path = p.cwd.trim()
         row.given = !p.title.trim().is_empty()
         row.asks = p.ask is .Some(_)
-        row.mark = word_of(row.asks, row.state)
+        row.mark = mark_from(row.asks, row.state)
     }
     row
 }
@@ -156,21 +156,21 @@ priv fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session:
     }
 }
 
-/// The word a row shows. A question outranks a finish; a plain shell says nothing.
-priv fn mark_of(p: view bphux.state.Pane) -> str {
-    if p.ask is .Some(_) { return "asks" }
+/// A question outranks a finish; a plain shell says nothing.
+priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
+    if p.ask is .Some(_) { return .Asks }
     match bphux.screen.pane_state(p) {
-        .Some(.Working) => "working",
-        .Some(.NeedsYou) => "asks",
-        .Some(.Failed) => "failed",
-        .Some(.Done) => "finished",
-        _ => "",
+        .Some(.Working) => .Working,
+        .Some(.NeedsYou) => .Asks,
+        .Some(.Failed) => .Failed,
+        .Some(.Done) => .Finished,
+        _ => .Quiet,
     }
 }
 
-priv fn word_of(asks: bool, state: str) -> str {
-    if asks || state == "blocked" { return "asks" }
-    if state == "working" { "working" } else if state == "done" { "finished" } else if state == "failed" { "failed" } else { "" }
+priv fn mark_from(asks: bool, state: str) -> desk.base.Mark {
+    if asks || state == "blocked" { return .Asks }
+    match state { "working" => .Working, "done" => .Finished, "failed" => .Failed, _ => .Quiet }
 }
 
 /// The stored order, first on top. One it does not name keeps the place the server gave it.

@@ -164,7 +164,7 @@ priv fn chord(text: str, mac: bool) -> desk.base.Chord {
 test "a key can be changed, a conflict is named, and backspace puts the usual one back" {
     let f = some_facts()
     let page = desk.base.Over { area: "finder", what: "keys" }
-    f.over = [page.clone()]
+    f.over = [page]
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Take { row: .Some(3) }, mut out)

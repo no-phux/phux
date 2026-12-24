@@ -123,7 +123,7 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.
     }
     match all[i].go.clone() {
         .None => {},
-        .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on.clone()) },
+        .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put: .Here }) },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put: .Here }) },
     }
@@ -279,7 +279,7 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
     if words.is_empty() { return out }
     order(mut scored)
     let picked: Vec<Row> = []
-    for s in scored { picked.push(out[s.1].clone()) }
+    for (_, i) in scored { picked.push(out[i].clone()) }
     if picked.is_empty() { picked.push(Row { title: "Nothing matches", detail: "Try a command or a key", why: "none", go: .None }) }
     picked
 }

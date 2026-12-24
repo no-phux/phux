@@ -190,8 +190,8 @@ pub struct PaneRow {
     pub agent: str = "",
     pub state: str = "",
     pub asks: bool = false,
-    /// working, asks, finished, failed, or empty. Worked out once, so a row does not guess.
-    pub mark: str = "",
+    /// Worked out once, so a row does not guess.
+    pub mark: Mark = .Quiet,
     /// The whole folder it is in. It tells twins apart.
     pub path: str = "",
     /// A person gave this pane its name. Twins of those are not rewritten.
@@ -341,4 +341,27 @@ pub fn Facts.over_panes(f: Facts, wide: f32) -> f32 {
     let side = if f.list is .Some(r) { r.x + r.w + 24.0 } else { 24.0 }
     let room = std.num.max(f.window.w - side, wide + 24.0)
     side + std.num.max((room - wide) / 2.0, 0.0)
+}
+
+/// What a row says of a pane, the later the more it matters.
+@derive(Copy, Eq)
+pub enum Mark {
+    Quiet,
+    /// It runs out of sight.
+    Hidden,
+    Working,
+    Finished,
+    Failed,
+    Asks,
+}
+
+pub fn Mark.word(m: Mark) -> str {
+    match m {
+        .Quiet => "",
+        .Hidden => "hidden",
+        .Working => "working",
+        .Finished => "finished",
+        .Failed => "failed",
+        .Asks => "asks",
+    }
 }

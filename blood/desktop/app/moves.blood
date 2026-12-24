@@ -22,7 +22,7 @@ pub enum How {
 
 pub fn Undo.said(u: Undo) -> str {
     let name = short(u.name)
-    match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", _ => "Moved ${name}" }
+    match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", .Layout { .. } | .Beside { .. } | .Frames => "Moved ${name}" }
 }
 
 /// As much of a name as fits a corner of a small window.
@@ -177,7 +177,7 @@ priv fn App.take_back(mut a: App, n: u64, u: Undo) {
 }
 
 /// Opens a pane there. The session need not exist, nor be connected to.
-pub fn App.make(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str]) {
+pub fn App.open_pane(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str]) {
     let known = a.lines.any({ l => l.computer == computer && l.core.client.sessions.any({ s => s.name == session }) })
     let at = a.windows[w].facts.at
     if !known {

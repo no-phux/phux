@@ -144,11 +144,11 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     }
     facts.at = at
     a.windows.push(Window { id, frames, facts, list, list_w })
-    let at = a.windows.len() - 1
+    let w = a.windows.len() - 1
     let out = desk.base.Out {}
-    desk.settings.begin(mut a.windows[at].areas.settings, mut out)
-    a.carry_out(at, mut out)
-    at
+    desk.settings.begin(mut a.windows[w].areas.settings, mut out)
+    a.carry_out(w, mut out)
+    w
 }
 
 /// Closing a window ends nothing on the server.
@@ -348,7 +348,7 @@ priv fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.p
 pub fn App.recents(a: App, w: u64) -> Vec<desk.base.PaneRef> {
     let out: Vec<desk.base.PaneRef> = []
     for p in a.windows[w].trail {
-        let .Some(session) = a.still_in(p.clone()) else { continue }
+        let .Some(session) = a.still_in(p) else { continue }
         let n = a.lines.find_index({ l => l.computer == p.computer && l.core.client.session.name == session })
         let .Some(n) = n else { continue }
         out.push(desk.base.PaneRef { line: a.lines[n].id, pane: p.pane.clone() })
