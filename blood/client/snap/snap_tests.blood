@@ -111,24 +111,32 @@ fn seal(mut b: Vec<u8>) {
     }
 }
 
-test "a lie with the right checksum does no harm" {
+/// Puts `v` in place of every byte in turn.
+fn lie(v: u8) {
     for m in all_made() {
         for at in 10..m.snapshot.len() {
-            for v in [0u8, 1, 127, 255] {
-                let b = m.snapshot.clone()
-                b[at] = v
-                seal(mut b)
-                let .Ok(got) = (try decode(b, fresh(5, 24))) else { continue }
-                // It may look odd, but it can be drawn and written to.
-                let t = move got.term
-                assert t.rows() == 5 && t.cols() == 24
-                assert unlike(t, t) == ""
-                for more in LATER { t.feed_str(more) }
-                assert unlike(t, t) == ""
-            }
+            let b = m.snapshot.clone()
+            b[at] = v
+            seal(mut b)
+            let .Ok(got) = (try decode(b, fresh(5, 24))) else { continue }
+            // It may look odd, but it can be drawn and written to.
+            let t = move got.term
+            assert t.rows() == 5 && t.cols() == 24
+            assert unlike(t, t) == ""
+            for more in LATER { t.feed_str(more) }
+            assert unlike(t, t) == ""
         }
     }
 }
+
+// One test each, as all together take too long for one.
+test "a zero with the right checksum does no harm" { lie(0) }
+
+test "a one with the right checksum does no harm" { lie(1) }
+
+test "a 127 with the right checksum does no harm" { lie(127) }
+
+test "a 255 with the right checksum does no harm" { lie(255) }
 
 test "a page that claims more rows or columns than it has bytes for is refused" {
     let r = scrolled()

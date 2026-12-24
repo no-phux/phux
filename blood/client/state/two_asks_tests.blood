@@ -37,13 +37,18 @@ test "one of a list is chosen by its id, or something else is typed" {
     let rows = answers_of(c)
     assert rows.len() == 4
     c.act(rows[1].action)
+    let out = sent_reply(mut c)
+    assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\\\"\"]}}"
+    // The server takes one at a time, so another has to wait for what became of it.
+    c.act(rows[3].action)
+    c.act(.TypedReply { text: "too soon" })
+    assert sent_reply(mut c).is_empty()
+    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(out[0], 1) ?? b"").to_vec()), (4, num(2, 1)), (5, b"no".to_vec())]))?
     c.act(rows[3].action)
     assert c.client.overlay is .Some(.Prompt { ask, title, .. }) && ask == .Reply && title == "Delete it?"
     c.act(.TypedReply { text: "keep \"y\"" })
-    let out = sent_reply(mut c)
-    assert out.len() == 2
-    assert text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\\\"\"]}}"
-    assert text_of(out[1], 8) == "{\"choice\":{\"chosen\":[],\"custom\":\"keep \\\"y\\\"\"}}"
+    let more = sent_reply(mut c)
+    assert more.len() == 1 && text_of(more[0], 8) == "{\"choice\":{\"chosen\":[],\"custom\":\"keep \\\"y\\\"\"}}"
 }
 
 test "what cannot be answered here is only shown" {
