@@ -8,6 +8,11 @@ fn draw(_s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         v.text("t", "phux ui probe", ui.StyleId.none())
         v.button("press", "Press me", .Press)
+        // Without names, but not layout: a screen reader must find both groups.
+        v.col("chosen", ui.Box {}, |mut v| { v.text("t", "in a chosen group", ui.StyleId.none()) })
+        v.describe(ui.SELECTED, "")
+        v.col("keys", ui.Box {}, |mut v| { v.text("t", "takes input", ui.StyleId.none()) })
+        v.on_input(|move _e| .Pass)
     })
 }
 
