@@ -196,17 +196,19 @@ fn Core.note_stop(mut c: Core, i: u64, text: str) {
     if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
 }
 
-/// Enter on a pane whose program does not run. False when it runs.
+/// Enter on a pane whose program does not run. False when it runs, or was asked to: then it is typed.
 fn Core.enter_two(mut c: Core, id: PaneId) -> bool {
     let .Some(i) = c.pane_at(id) else { return false }
     if c.client.panes[i].stopped.is_empty() { return false }
     let .Some(k) = c.block_of(id) else { return false }
     let .Some(l) = std.mem.take(mut c.two) else { return false }
-    let what: Option<bphux.two.Request> = .None
-    if l.mirror.view is .Some(v) { if v.stopped(k) is .Some(s) { what = s.then.clone() } }
-    if what is .Some(r) { let _ = l.ask(mut c.out, c.seed, r) }
+    let starting = l.is_starting(k)
+    if !starting {
+        let what: Option<bphux.two.Stopped> = if l.mirror.view is .Some(v) { v.stopped(k) } else { .None }
+        if what is .Some(s) { if s.then.clone() is .Some(r) { if s.starts { l.start(mut c.out, c.seed, k, r) } else { let _ = l.ask(mut c.out, c.seed, r) } } }
+    }
     c.two = .Some(move l)
-    true
+    !starting
 }
 
 fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us == .Some(client) } else { client == c.me } }

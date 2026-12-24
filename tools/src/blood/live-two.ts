@@ -3,7 +3,6 @@
 import {
   appendFileSync,
   mkdtempSync,
-  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -62,6 +61,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const right = (): string[] => half(1);
   const divided = (): boolean =>
     desk.screen(OURS).lines.filter((line) => line.split("│").length > 2).length > 12;
+  /** Whether the right half has one pane above another. */
+  const stacked = (): boolean =>
+    desk.screen(OURS).lines.filter((line) => line.includes("├")).length > 1;
   const pidFile = join(dir, "client.pid");
   const start = (): void =>
     keys(
@@ -92,16 +94,20 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     let high = 0;
     await step("it is half as high", () => (high = rows()) > 5 && high < 14);
     keys("C-a", "K");
-    await step("its divider moves up", () => rows() > high + 3);
+    // The one above it says 22, and is all there is while this one is cleared.
+    await step("its divider moves up", () => {
+      const now = rows();
+      return now > high + 3 && now < 20;
+    });
     keys("C-a", "x");
-    await step("closing it asks first", () => /close|kill|end/i.test(text()));
+    await step("closing it asks first", () => text().includes("Kill pane @"));
     keys("y");
-    await step("and then it is gone", () => rows() > 20);
+    await step("and then it is gone", () => !stacked() && rows() > 20);
     keys("C-a", "c");
     keys("echo ta''b", "Enter");
     await step("a tab opens with the keyboard", () => /^.*│\s*tab\s*$/m.test(text()) && !divided());
     keys("C-a", ",");
-    await step("a name is asked for", () => /rename/i.test(text()));
+    await step("a name is asked for", () => text().includes("Tab name"));
     keys("C-u", "extra", "Enter");
     await step(
       "both clients show it",
@@ -110,7 +116,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "<");
     await step("it moves to the front", () => text().includes("0 extra"));
     keys("C-a", "X");
-    await step("closing a tab asks too", () => /close|kill|end/i.test(text()));
+    await step("closing a tab asks too", () => text().includes("Kill tab extra"));
     keys("y");
     await step("and leaves the other one", () => !text().includes("extra") && divided());
   };
@@ -153,7 +159,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   /** Another session: made, gone to and from, and ended. */
   const switches = async (): Promise<void> => {
     keys("C-a", "C");
-    await step("a name for a session is asked for", () => /session/i.test(text()));
+    await step("a name for a session is asked for", () => text().includes("Session name"));
     keys("side", "Enter");
     await step("it is made and shown", () => /side \w{3} \d/.test(text()) && !divided());
     await step("the list has both", () => /○ side/.test(text()) && /○ work/.test(text()));
@@ -196,10 +202,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("q");
     await step("any key takes it away", () => !box() && divided());
     keys("C-a", "O");
-    await step(
-      "one that ends well leaves nothing",
-      () => existsSync(join(home, "box-ran")) && !box(),
-    );
+    await step("one that ends well opens too", box);
+    writeFileSync(join(home, "box-end"), "");
+    await step("and leaves nothing", () => !box());
   };
 
   /** A bell and a notification from a tab that nobody shows. */
@@ -209,8 +214,15 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       await until("a second client", () => outside.sent().includes("+ session"));
       keys("C-a", "c");
       await step("a tab to ring in", () => !divided());
-      keys("sleep 2; printf '\\a\\033]777;notify;Hey;there\\007'", "Enter");
+      // It rings when the server knows that the other tab is in view, however long that takes: what
+      // is typed there comes after that.
+      const away = join(home, "away");
+      keys(
+        `until test -e ${away}; do sleep .1; done; printf '\\a\\033]777;notify;Hey;there\\007'`,
+        "Enter",
+      );
       keys("C-a", "0");
+      keys(`touch ${away}; clear; echo le''ft`, "Enter");
       await step("its bell marks the tab", () => divided() && /│ 0 .*1 [^+]*•/.test(text()));
       await step("its notification reaches the person's terminal", () =>
         /\](9|777;notify);Hey[:;] ?there/.test(outside.sent()),
@@ -218,7 +230,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       keys("C-a", "1");
       await step("looking takes the mark away", () => !divided() && !text().includes("•"));
       keys("C-a", "X");
-      await step("closing it asks", () => /close|kill|end/i.test(text()));
+      await step("closing it asks", () => text().includes("Kill this tab"));
       keys("y");
       await step("and it is gone", () => divided());
     } finally {
@@ -290,7 +302,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       join(desk.dir, "CONFIG/phux/config.toml"),
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
-        `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n` +
+        `O = { action = "popup", command = "until test -e ${join(home, "box-end")}; do sleep .1; done" }\n` +
         'Q = { action = "kill-session", name = "side" }\n',
     );
     await desk.start();
@@ -365,16 +377,24 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && divided(),
     );
-    await step("its programs ended with it, and it says so", () => text().includes("Press Enter"));
-    await step("what they showed last is still there", () => text().includes("left"));
-    keys("Enter");
-    await step("Enter starts one again", () =>
-      half(0)
-        .concat(right())
-        .some((line) => line.trim() === "$"),
+    await step("its programs ended with it, and it says so", () =>
+      half(0).join("").includes("Press Enter"),
     );
+    await step("what they showed last is still there", () =>
+      half(0).some((line) => line.trim() === "left"),
+    );
+    // What is typed at once comes before the program runs, and is for it.
+    keys("Enter", "echo at o''nce", "Enter");
+    await step("Enter starts one again, with what was typed at once", () =>
+      half(0).some((line) => line.trim() === "at once"),
+    );
+    keys("C-a", "l");
+    keys("Enter");
+    const prompt = (): boolean =>
+      right().some((line) => line.trim() === "$") && !right().join("").includes("Press Enter");
+    await step("the other one starts too", prompt);
     keys("echo ba''ck", "Enter");
-    await step("typing works again", () => /back/.test(text()));
+    await step("typing works again", () => right().some((line) => line.trim() === "back"));
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
     await step("SIGTERM gives the terminal back", () => left(143));
   } finally {
