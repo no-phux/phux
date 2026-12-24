@@ -6,8 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-__asm__(".section .deplibs,\"MS\",%0x6fff4c04,1\n.asciz \"dbus-1\"\n.previous");
-
 /* ---- Events ---- */
 
 typedef struct Event { struct Event *next; size_t len; uint8_t bytes[]; } Event;
@@ -154,6 +152,7 @@ static DBusHandlerResult on_message(DBusConnection *bus, DBusMessage *msg, void 
 
 int32_t phux_native_app_start(void) {
     if (native_bus != NULL) return NATIVE_OK;
+    if (!native_bus_load()) return NATIVE_ERR_UNSUPPORTED;
     DBusConnection *bus = dbus_bus_get_private(DBUS_BUS_SESSION, NULL);
     if (bus == NULL) return NATIVE_ERR_UNSUPPORTED;
     dbus_connection_set_exit_on_disconnect(bus, FALSE);

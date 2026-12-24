@@ -6,8 +6,8 @@ priv const WIDE: f32 = 520.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let wide = std.num.min(WIDE, std.num.max(f.window.w - 24.0, 280.0))
-    let themes = o.what == "themes"
-    let n = if themes { themes_of(s).len() } else { sheet().len() }
+    let themes = o.what == "themes" || o.what == "cursors"
+    let n = if o.what == "cursors" { 3 } else if themes { themes_of(s).len() } else { sheet().len() }
     let extra = if themes { 92.0 } else { 28.0 }
     let high = n.to_f32() * ROW + extra + 48.0
     let left = std.num.max((f.window.w - wide) / 2.0, 8.0)
@@ -16,19 +16,21 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - 8.0, gap: 4.0, style: box }) { mut v =>
-            v.text("title", if themes { "Theme" } else { "Settings" }, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
+            v.text("title", if o.what == "cursors" { "Cursor" } else if themes { "Theme" } else { "Settings" }, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
             let fault = fault_of(s)
             if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.bad), pad: ui.Insets.all(8.0) })) }
-            if themes { preview(s, mut v) }
+            if o.what == "themes" { preview(s, mut v) }
             let at = if themes { picked(s) } else { at_of(s) }
-            for i in 0..n { line(s, f, i, i == at, themes, mut v) }
-            v.text("hint", if themes { "return keeps it   esc close" } else { "return changes it   esc close" }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
+            for i in 0..n { line(s, f, o.what, i, i == at, mut v) }
+            v.text("hint", if themes { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
         }
     }
     v.on_input { move e => match e.kind {
         .Key { key, .. } => match key {
             .Down => .Send(.Step { by: 1 }),
             .Up => .Send(.Step { by: -1 }),
+            .Left => .Send(.Nudge { by: -1 }),
+            .Right => .Send(.Nudge { by: 1 }),
             .Enter => .Send(.Take),
             _ => .Pass,
         },
@@ -58,9 +60,12 @@ fn chip(color: ui.Color, mut v: ui.View<Msg>) {
     v.rect("chip", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 10.0 }, style: fill })
 }
 
-fn line(s: State, f: desk.base.Facts, i: u64, here: bool, themes: bool, mut v: ui.View<Msg>) {
+fn line(s: State, f: desk.base.Facts, what: str, i: u64, here: bool, mut v: ui.View<Msg>) {
     let read = read_now(s)
-    let (title, value) = if themes {
+    let themes = what == "themes" || what == "cursors"
+    let (title, value) = if what == "cursors" {
+        (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "")
+    } else if what == "themes" {
         let all = themes_of(s)
         (all[i].title.clone(), if all[i].dark { "dark" } else { "light" })
     } else {

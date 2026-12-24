@@ -4,25 +4,62 @@ Date: Thu, 24 Dec 2026 18:17:25 +0000
 Subject: [PATCH] feat(ui): give screen readers the text of a terminal
 
 Only the row of the cursor had a name, and at most 80 bytes of it. Each row with
-text now says it. On macOS, groups without a name are left out of the tree, a
-group that is only text is one, and a terminal has the focus while `ui` gives it
-to nothing else (`ui.FOCUSED`).
+text now says it. On macOS a group that carries
+nothing is left out of the tree, though not what is in it: it has no name, text,
+state or focus, and takes no input (`ui.TAKES_INPUT`, new for this). A group that
+is only text is text, and a terminal has the focus while `ui` gives it to nothing
+else (`ui.FOCUSED`).
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 6ceef5689b2877bf9098a8995bd9bc66644a093a..0bfc5faf86421cd6615805ee697c0b74f8a2019a 100644
+index 6ceef5689b2877bf9098a8995bd9bc66644a093a..ef55a87648940419f076bbfb07854c4edcaf1f01 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -83,6 +83,8 @@ pub const SELECTED: u8 = 4u8
+@@ -83,6 +83,10 @@ pub const SELECTED: u8 = 4u8
  pub const DISABLED: u8 = 8u8
  pub const SELECTABLE: u8 = 16u8
  pub const READ_ONLY: u8 = 32u8
 +/// Has the keys while `ui` gives no node its focus, such as a terminal that reads `HostEvent`s itself.
 +pub const FOCUSED: u8 = 64u8
++/// A group that takes input itself. `ui` sets it, so that a host does not leave the group out as layout.
++pub const TAKES_INPUT: u8 = 128u8
  
  namespace ui.engine
  
+@@ -1031,6 +1035,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
+             let (label_at, label_len) = field_label ?? (decl.text_at[i], raw_llen)
+             let (lat, llen) = if label_len != 0u32 { put_text(mut a.curr, decl.bytes, label_at, label_len) } else { (0u32, 0u32) }
+             let final_role = if field_label is .Some(_) { ui.engine.Role.TextField } else if is_switch { ui.engine.Role.Switch } else if is_dialog { ui.engine.Role.Dialog } else { value }
++            let takes_input = final_role is .Group && decl.has_routes && is_input_handler
+             let (vstart, vcopied) = if vlen == 0u32 { (0u32, 0u32) } else { put_text(mut a.curr, decl.bytes, vat, vlen) }
+             let pos: u64 = if seat is ui.engine.Seat.Row { pos, of: _ } { pos } else { 0 }
+             let of: u64 = if seat is ui.engine.Seat.Row { pos: _, of } { of } else { 0 }
+@@ -1047,7 +1052,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
+                 value_at: vstart
+                 value_len: vcopied
+                 value: if vcopied == 0u32 { std.hash.FNV_BASIS } else { text_hash(decl.bytes, vat, vcopied) }
+-                flags
++                flags: if takes_input { flags | ui.TAKES_INPUT } else { flags }
+                 pos_in_set: pos
+                 set_size: of
+                 bounds: ui.Rect { x: r.x - o.x, y: r.y - o.y, w: r.w, h: r.h }
+diff --git a/pkg/ui/input_handler_tests.blood b/pkg/ui/input_handler_tests.blood
+index e6f251df39a7ad52c9c79a12cc46775e41f2af04..06c0c47a026e47c936e650548607c71e058ab5d6 100644
+--- a/pkg/ui/input_handler_tests.blood
++++ b/pkg/ui/input_handler_tests.blood
+@@ -1595,7 +1595,11 @@ test "canvas_static on_input exposes a Group a11y node and drag probe cleanup cl
+     for nd in w.a11y.curr.nodes {
+         if nd.id == c_id {
+             assert nd.role == ui.engine.Role.Group
++            // A host leaves out groups that carry nothing. This one is not layout, the one around it is.
++            assert nd.flags == ui.TAKES_INPUT
+             found = true
++        } else if nd.id == ui.key("root") {
++            assert nd.flags == 0u8
+         }
+     }
+     assert found
 diff --git a/pkg/ui/mac/a11y_mac.m b/pkg/ui/mac/a11y_mac.m
-index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee813186bce5eb2 100644
+index 4a3964ee1420349e77e3c980054b0c00d6cd6607..ca41faa27eeb3ef23c0db1ece8c977075c1d4cd2 100644
 --- a/pkg/ui/mac/a11y_mac.m
 +++ b/pkg/ui/mac/a11y_mac.m
 @@ -92,6 +92,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
@@ -41,14 +78,16 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  @end
  
  @implementation UiA11yElement
-@@ -117,12 +119,14 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+@@ -117,12 +119,16 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
      return self;
  }
  
-+// A group without a name is layout. A screen reader is given what is in it.
++// A group is layout when it has no name, no text, no state, takes no input and is not focused. A screen
++// reader is then given what is in it. A disabled group has marked everything in it as disabled too.
  - (BOOL)isAccessibilityElement {
 -    return YES;
-+    return self.roleRaw != UI_A11Y_ROLE_GROUP || self.labelText.length > 0 || self.valueText.length > 0;
++    return self.roleRaw != UI_A11Y_ROLE_GROUP || self.labelText.length > 0 || self.valueText.length > 0
++        || (self.flagsRaw & ~UI_A11Y_FLAG_DISABLED) != 0u || self.isAccessibilityFocused;
  }
  
  - (NSAccessibilityRole)accessibilityRole {
@@ -58,7 +97,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  }
  
  - (NSAccessibilitySubrole)accessibilitySubrole {
-@@ -205,7 +209,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+@@ -205,7 +211,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
  
  - (BOOL)isAccessibilityFocused {
      UiA11yStore *st = self.store;
@@ -67,7 +106,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  }
  
  - (NSInteger)accessibilityNumberOfCharacters {
-@@ -252,13 +256,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+@@ -252,13 +258,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
      if (!st) return nil;
      if (self.parentId != 0uLL) {
          UiA11yElement *p = st.byId[@(self.parentId)];
@@ -83,7 +122,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  }
  
  - (NSRect)accessibilityFrame {
-@@ -281,7 +285,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
+@@ -281,7 +287,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
          id hit = [child accessibilityHitTest:point];
          if (hit) return hit;
      }
@@ -92,7 +131,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  }
  
  @end
-@@ -300,6 +304,9 @@ static uint64_t next_update_seq(UiA11yStore *st) {
+@@ -300,6 +306,9 @@ static uint64_t next_update_seq(UiA11yStore *st) {
  
  @implementation UiA11yStore
  
@@ -102,7 +141,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
  - (instancetype)initWithView:(NSView *)view cb:(UiA11yActionCb)cb ctx:(void *)ctx {
      self = [super init];
      if (self) {
-@@ -560,7 +567,7 @@ bool ui_mac_a11y_update(
+@@ -560,7 +569,7 @@ bool ui_mac_a11y_update(
      if (node_count > 0 && !nodes) return false;
      if (removed_count > 0 && !removed) return false;
      @autoreleasepool {
@@ -111,7 +150,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
          UiA11yElement *prev_focus_el = (prev_focus != 0uLL) ? st.byId[@(prev_focus)] : nil;
          bool structure_changed = false;
          bool bounds_changed = false;
-@@ -584,6 +591,7 @@ bool ui_mac_a11y_update(
+@@ -584,6 +593,7 @@ bool ui_mac_a11y_update(
                  structure_changed = true;
              }
              if (st.focusId == removed[i]) st.focusId = 0uLL;
@@ -119,7 +158,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
          }
          if (deleted) {
              NSMutableArray<UiA11yElement *> *order = st.order;
-@@ -674,6 +682,8 @@ bool ui_mac_a11y_update(
+@@ -674,6 +684,8 @@ bool ui_mac_a11y_update(
              el.parentId = n->parent;
              el.roleRaw = n->role;
              el.flagsRaw = n->flags;
@@ -128,7 +167,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
              el.relX = n->x;
              el.relY = n->y;
              el.relW = n->w;
-@@ -772,6 +782,7 @@ bool ui_mac_a11y_update(
+@@ -772,6 +784,7 @@ bool ui_mac_a11y_update(
              next_focus = (focus_id != 0uLL && st.byId[@(focus_id)] != nil) ? focus_id : 0uLL;
          }
          st.focusId = next_focus;
@@ -136,7 +175,7 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..885cdb75111b0fb91b956a992ee81318
          UiA11yElement *next_focus_el = (next_focus != 0uLL) ? st.byId[@(next_focus)] : nil;
          bool did_focus_change = (next_focus != prev_focus) || (next_focus_el != prev_focus_el);
  
-@@ -855,8 +866,8 @@ void *ui_mac_a11y_root_children(UiMacA11y *a) {
+@@ -855,8 +868,8 @@ void *ui_mac_a11y_root_children(UiMacA11y *a) {
  
  void *ui_mac_a11y_focused_element(UiMacA11y *a) {
      UiA11yStore *st = store_of(a);
@@ -161,7 +200,7 @@ index adfb55652214420e40ce0bf65689b5747416fd8c..4e79cd2116b9cb76fb1f467eb931d427
  
  - (id)accessibilityFocusedUIElement {
 diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
-index 1710bd975f6fd71c97588715073d4815b63eb91f..a79d75de936324b2d18a107d255d3892e9ea83b4 100644
+index 1710bd975f6fd71c97588715073d4815b63eb91f..3f964c3dc379322daa81a165c415aae99585abf2 100644
 --- a/pkg/ui/mac/smoke_mac.m
 +++ b/pkg/ui/mac/smoke_mac.m
 @@ -2904,14 +2904,15 @@ static bool verify_a11y_row_updates(void) {
@@ -198,7 +237,7 @@ index 1710bd975f6fd71c97588715073d4815b63eb91f..a79d75de936324b2d18a107d255d3892
      NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
      ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
          ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
-@@ -2967,6 +2968,39 @@ static bool verify_a11y_row_updates(void) {
+@@ -2967,6 +2968,63 @@ static bool verify_a11y_row_updates(void) {
      return ok;
  }
  
@@ -235,10 +274,34 @@ index 1710bd975f6fd71c97588715073d4815b63eb91f..a79d75de936324b2d18a107d255d3892
 +    return ok;
 +}
 +
++// Only a group that carries nothing goes, and never what is in it.
++static bool verify_a11y_groups(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"Go";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 2},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_SELECTED},
++        {.id = 3, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_TAKES_INPUT},
++        {.id = 4, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 5, .parent = 4, .role = UI_A11Y_ROLE_BUTTON, .label_len = 2, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_GROUP}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, text, 2, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *button = shown.lastObject;
++    ok = ok && shown.count == 3 && [button.accessibilityTitle isEqual:@"Go"] && button.accessibilityParent == root;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) && root.accessibilityChildren.count == 4 &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)root.accessibilityChildren.lastObject;
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
  // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
  // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
  static bool verify_a11y_headless(void) {
-@@ -3059,16 +3093,18 @@ static bool verify_a11y_headless(void) {
+@@ -3059,16 +3117,18 @@ static bool verify_a11y_headless(void) {
          // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
          UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
          if (!cax) return false;
@@ -265,12 +328,12 @@ index 1710bd975f6fd71c97588715073d4815b63eb91f..a79d75de936324b2d18a107d255d3892
          NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
          // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
          ok = ok && croots.count == 3;
-@@ -3105,7 +3141,7 @@ static bool verify_a11y_headless(void) {
+@@ -3105,7 +3165,7 @@ static bool verify_a11y_headless(void) {
          ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
          ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
          ui_mac_a11y_destroy(sax);
 -        return ok && verify_a11y_row_updates();
-+        return ok && verify_a11y_row_updates() && verify_a11y_layout_and_keys();
++        return ok && verify_a11y_row_updates() && verify_a11y_layout_and_keys() && verify_a11y_groups();
      }
  }
  
@@ -410,15 +473,15 @@ index bfda3b3156031e26280cc0871fbfdcbe95faf723..c894a6151399cdc5eb92e24c8ec493f1
      let s2: PaneState = PaneState.new(6u64, 40u64, .Dark)
      rnt_feed(mut s2, "m a m b m c m d m")
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index d397fcce22efb4641be3fa82036e6d09703054ee..6b573668a80c10807f9b3747c2517072d9d65681 100644
+index d397fcce22efb4641be3fa82036e6d09703054ee..0192ab52b039e923d5566189051aca98181d027d 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
-@@ -125,13 +125,14 @@
+@@ -125,13 +125,15 @@
  #define UI_A11Y_ROLE_SWITCH      9u
  #define UI_A11Y_ROLE_DIALOG      10u
  #define UI_A11Y_ROLE_EMBED       11u
 -// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY.
-+// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY/FOCUSED.
++// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY/FOCUSED/TAKES_INPUT.
  #define UI_A11Y_FLAG_CHECKED  1u
  #define UI_A11Y_FLAG_EXPANDED 2u
  #define UI_A11Y_FLAG_SELECTED 4u
@@ -426,6 +489,7 @@ index d397fcce22efb4641be3fa82036e6d09703054ee..6b573668a80c10807f9b3747c2517072
  #define UI_A11Y_FLAG_SELECTABLE 16u
  #define UI_A11Y_FLAG_READ_ONLY 32u
 +#define UI_A11Y_FLAG_FOCUSED 64u
++#define UI_A11Y_FLAG_TAKES_INPUT 128u
  
  // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
  #ifndef UI_IME_BUF_CAP
@@ -443,7 +507,7 @@ index c788f60b79f422f3cd1e980a08c114e5d2f262e8..c98cbaba3a4c223f85c8a3604a2821b7
  pub fn View.describe<Msg>(mut v: ui.View<Msg>, flags: u8, value: str) {
      let .Some(node) = last_scoped_node(v) else { return }
 diff --git a/pkg/ui/window_host_tests.blood b/pkg/ui/window_host_tests.blood
-index 7431cf221d35d6715f14411740850c4babe8065d..dccc158842cbf741e5348133b316571a6f5d7ef1 100644
+index 7431cf221d35d6715f14411740850c4babe8065d..365faaceeb1c52ab1b4b8d6938ad25611cdd9300 100644
 --- a/pkg/ui/window_host_tests.blood
 +++ b/pkg/ui/window_host_tests.blood
 @@ -302,7 +302,7 @@ priv fn host_abi_probe_c() -> str {
@@ -451,7 +515,7 @@ index 7431cf221d35d6715f14411740850c4babe8065d..dccc158842cbf741e5348133b316571a
      s.push("_Static_assert(UI_A11Y_ACT_PRESS == ${ui.engine.A11Y_ACT_PRESS}u && UI_A11Y_ACT_FOCUS == ${ui.engine.A11Y_ACT_FOCUS}u && UI_A11Y_ACT_VOICE == ${ui.engine.A11Y_ACT_VOICE}u, \"UI_A11Y_ACT\");\n")
      s.push("_Static_assert(UI_A11Y_ROLE_GROUP == ${ui.engine.Role.Group.raw()}u && UI_A11Y_ROLE_EMBED == ${ui.engine.Role.Embed.raw()}u, \"UI_A11Y_ROLE\");\n")
 -    s.push("_Static_assert(UI_A11Y_FLAG_CHECKED == ${ui.CHECKED}u && UI_A11Y_FLAG_EXPANDED == ${ui.EXPANDED}u && UI_A11Y_FLAG_SELECTED == ${ui.SELECTED}u && UI_A11Y_FLAG_DISABLED == ${ui.DISABLED}u && UI_A11Y_FLAG_SELECTABLE == ${ui.SELECTABLE}u && UI_A11Y_FLAG_READ_ONLY == ${ui.READ_ONLY}u, \"UI_A11Y_FLAG\");\n")
-+    s.push("_Static_assert(UI_A11Y_FLAG_CHECKED == ${ui.CHECKED}u && UI_A11Y_FLAG_EXPANDED == ${ui.EXPANDED}u && UI_A11Y_FLAG_SELECTED == ${ui.SELECTED}u && UI_A11Y_FLAG_DISABLED == ${ui.DISABLED}u && UI_A11Y_FLAG_SELECTABLE == ${ui.SELECTABLE}u && UI_A11Y_FLAG_READ_ONLY == ${ui.READ_ONLY}u && UI_A11Y_FLAG_FOCUSED == ${ui.FOCUSED}u, \"UI_A11Y_FLAG\");\n")
++    s.push("_Static_assert(UI_A11Y_FLAG_CHECKED == ${ui.CHECKED}u && UI_A11Y_FLAG_EXPANDED == ${ui.EXPANDED}u && UI_A11Y_FLAG_SELECTED == ${ui.SELECTED}u && UI_A11Y_FLAG_DISABLED == ${ui.DISABLED}u && UI_A11Y_FLAG_SELECTABLE == ${ui.SELECTABLE}u && UI_A11Y_FLAG_READ_ONLY == ${ui.READ_ONLY}u && UI_A11Y_FLAG_FOCUSED == ${ui.FOCUSED}u && UI_A11Y_FLAG_TAKES_INPUT == ${ui.TAKES_INPUT}u, \"UI_A11Y_FLAG\");\n")
      s.push("_Static_assert(UI_IME_BUF_CAP == 1024u && UI_MOD_CMD == 1u && UI_MOD_SHIFT == 2u && UI_MOD_OPT == 4u && UI_MOD_CTRL == 8u && UI_MOD_REPEAT == ${ui.engine.MOD_REPEAT}u, \"UI_IME_MOD\");\n")
      s.push("_Static_assert(UI_CLOSE_WRONG_THREAD == ${ui.engine.CLOSE_WRONG_THREAD}uLL && UI_CLOSE_WRONG_THREAD != 0uLL, \"CLOSE_WRONG_THREAD\");\n")
      s.push("_Static_assert(UI_WHEEL_PHASE_NONE == ${ui.engine.WHEEL_PHASE_NONE}u && UI_WHEEL_PHASE_MAY_BEGIN == ${ui.engine.WHEEL_PHASE_MAY_BEGIN}u && UI_WHEEL_PHASE_BEGAN == ${ui.engine.WHEEL_PHASE_BEGAN}u && UI_WHEEL_PHASE_CHANGED == ${ui.engine.WHEEL_PHASE_CHANGED}u && UI_WHEEL_PHASE_STATIONARY == ${ui.engine.WHEEL_PHASE_STATIONARY}u && UI_WHEEL_PHASE_ENDED == ${ui.engine.WHEEL_PHASE_ENDED}u && UI_WHEEL_PHASE_CANCELLED == ${ui.engine.WHEEL_PHASE_CANCELLED}u, \"UI_WHEEL_PHASE\");\n")
