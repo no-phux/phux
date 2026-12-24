@@ -239,6 +239,18 @@ refused 'checksum mismatch' --os linux --arch x86_64 --install-dir "$TMP/stable"
 grep -Fxq 'old phux' "$TMP/stable/phux" || fail "a mismatch replaced the binary"
 mutate stable ".products.phux.artifacts[\"$TARGET\"].sha256 = \"$digest_stable\""
 
+# The blood channel does not touch a Mac that is too old for it.
+mkdir -p "$TMP/mac-bin"
+printf '#!/bin/sh\necho Darwin\n' > "$TMP/mac-bin/uname"
+printf '#!/bin/sh\necho "$MACOS"\n' > "$TMP/mac-bin/sw_vers"
+chmod 755 "$TMP/mac-bin/"*
+mac() { TEST_PATH="$TMP/mac-bin:/usr/bin:/bin" "$@" --os darwin --arch arm64 --install-dir "$TMP/mac" --dry-run; }
+export MACOS=14.3.1
+mac refused 'The blood channel needs macOS 14.4 or newer; this Mac has 14.3.1. Nothing was installed.' --channel blood
+mac installer --channel next >/dev/null 2>&1 || fail "next must not ask for macOS 14.4"
+MACOS=14.4 mac installer --channel blood >/dev/null 2>&1 || fail "blood runs on macOS 14.4"
+unset MACOS
+
 # --- signatures (ADR-0178) ------------------------------------------------------
 
 # With minisign on PATH the signed sidecar must verify and agree with the

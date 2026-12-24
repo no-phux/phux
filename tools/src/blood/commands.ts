@@ -18,6 +18,7 @@ import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { ACTIONS, each, repeat } from "./repeat.ts";
+import { packedCheck } from "./packed.ts";
 import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
@@ -65,6 +66,20 @@ export const commands: Record<string, Command> = {
           console.log(line);
         });
       }
+      return 0;
+    },
+  },
+  "blood-packed": {
+    summary:
+      "Install a packed archive of the blood channel into a temporary HOME and attach with it",
+    usage: "ARCHIVE",
+    help: "ARCHIVE is what packaging/pack-release.sh makes for this machine, named by its commit.",
+    async run(args) {
+      const [archive, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await packedCheck(required(archive, "ARCHIVE"), (line) => {
+        console.log(line);
+      });
       return 0;
     },
   },

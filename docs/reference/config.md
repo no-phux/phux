@@ -97,6 +97,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
 | `labs.block-model` | unset — off. `true` repeats every change to sessions, tabs and panes in the form phux 2.0 will use and logs any difference, after `phux config reload` |
+| `labs.blood-ui` | unset — on in phux from the `blood` channel, which alone has the terminal UI written in Blood. `false` attaches with the Rust one; `PHUX_UI` decides for one command |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
 | `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
 | `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |

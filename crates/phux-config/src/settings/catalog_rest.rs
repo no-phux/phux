@@ -188,4 +188,14 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  difference. Nothing uses the copy. Apply with phux config reload.",
         applies: Applies::LiveReload,
     },
+    SettingSpec {
+        key: "labs.blood-ui",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "Attach with the terminal UI written in Blood",
+        detail: "Only phux from the blood channel has it, and there unset and true use it; \
+                 false goes back to the Rust UI. PHUX_UI=rust or PHUX_UI=blood decides for \
+                 one command. Other channels ignore it.",
+        applies: Applies::NextAttach,
+    },
 ];

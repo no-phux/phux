@@ -21,8 +21,8 @@ pub(crate) enum ChannelArg {
     Stable,
     /// The moving prerelease of green `main`.
     Next,
-    /// phux on the Blood terminal engine: the moving prerelease of the green
-    /// `BLOOD` branch.
+    /// phux on the Blood terminal engine and terminal UI: the moving
+    /// prerelease of the green `BLOOD` branch.
     Blood,
     /// The promoted long-term-support release, named by `channels/lts.json`.
     Lts,
@@ -60,6 +60,41 @@ pub(crate) fn resolve(explicit: Option<Channel>, install: &Install) -> Channel {
     explicit
         .or_else(|| install.bin_dir().and_then(read_file))
         .unwrap_or_else(of_build)
+}
+
+/// The first macOS that Blood builds for (`tools/src/dev/blood.ts`).
+const BLOOD_MACOS: (u32, u32) = (14, 4);
+
+/// Refuses a channel whose builds are not for this system, before anything is
+/// downloaded or replaced. `macos` is this Mac's version; none elsewhere.
+pub(super) fn require_system(channel: Channel, macos: Option<&str>) -> Result<(), UpdateError> {
+    let Some(have) = macos.filter(|_| channel == Channel::Blood) else {
+        return Ok(());
+    };
+    let mut parts = have.split('.').map(|part| part.parse().unwrap_or(0));
+    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= BLOOD_MACOS {
+        return Ok(());
+    }
+    let (major, minor) = BLOOD_MACOS;
+    Err(UpdateError::OldSystem(format!(
+        "The blood channel needs macOS {major}.{minor} or newer; this Mac has {have}. \
+         Nothing was installed."
+    )))
+}
+
+/// This Mac's version, if it says one.
+pub(super) fn macos() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let said = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    let version = String::from_utf8(said.stdout).ok()?.trim().to_owned();
+    version
+        .starts_with(|first: char| first.is_ascii_digit())
+        .then_some(version)
 }
 
 pub(crate) fn read_file(bin_dir: &Path) -> Option<Channel> {
@@ -104,7 +139,7 @@ fn write_marker(path: &Path, temp: &Path, channel: Channel) -> std::io::Result<(
 mod tests {
     use phux_client_runtime::release::Channel;
 
-    use super::{persist, read_file, resolve};
+    use super::{persist, read_file, require_system, resolve};
     use crate::commands::update::source::{Install, InstallSource};
 
     #[test]
@@ -124,6 +159,24 @@ mod tests {
         persist(dir.path(), Channel::Lts)?;
         assert_eq!(resolve(None, &install), Channel::Lts);
         Ok(())
+    }
+
+    #[test]
+    fn only_the_blood_channel_refuses_an_older_mac() {
+        for (channel, macos, starts) in [
+            (Channel::Blood, Some("14.4"), true),
+            (Channel::Blood, Some("15"), true),
+            (Channel::Blood, Some("26.1.2"), true),
+            (Channel::Blood, None, true),
+            (Channel::Blood, Some("14.3.1"), false),
+            (Channel::Blood, Some("14"), false),
+            (Channel::Blood, Some("11.7.10"), false),
+            (Channel::Next, Some("11.0"), true),
+            (Channel::Stable, Some("11.0"), true),
+        ] {
+            let said = require_system(channel, macos);
+            assert_eq!(said.is_ok(), starts, "{channel:?} {macos:?}: {said:?}");
+        }
     }
 
     #[test]
