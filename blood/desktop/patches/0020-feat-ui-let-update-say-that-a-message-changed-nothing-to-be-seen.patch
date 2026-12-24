@@ -9,7 +9,7 @@ a key to a program and shows it when the program answers: the frame before that
 showed nothing new and made the answer wait.
 
 diff --git a/pkg/ui/app.blood b/pkg/ui/app.blood
-index 0d87440050b31f6c7d893454f73ce2163c1c436d..1f742a094eef518a96cacc8a606c0b492e0c0386 100644
+index 6d95f9bdb2b0644e280abfb6d2ffc438c4553cc4..43682d8127394c68034f408050f3c29d7db2bfbb 100644
 --- a/pkg/ui/app.blood
 +++ b/pkg/ui/app.blood
 @@ -45,6 +45,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) ->
@@ -20,7 +20,7 @@ index 0d87440050b31f6c7d893454f73ce2163c1c436d..1f742a094eef518a96cacc8a606c0b49
  }
  
  /// Create an empty command sink without allocating.
-@@ -92,6 +93,14 @@ pub fn Cmds.drain<Msg>(mut c: ui.Cmds<Msg>, visit: |move ui.Effect<Msg>| -> ())
+@@ -88,6 +89,14 @@ pub fn Cmds.drain<Msg>(mut c: ui.Cmds<Msg>, visit: |move ui.Effect<Msg>| -> ())
      }
  }
  

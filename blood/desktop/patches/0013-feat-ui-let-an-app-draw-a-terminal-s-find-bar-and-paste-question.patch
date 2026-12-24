@@ -19,10 +19,10 @@ index 6dde62e18c4f42c46e3b2a12d622edca3f56f6da..6328a41262a6eec1b8edcbb574106699
                  v.col("term_find_wrap", ui.Box {
                      style: v.style(ui.Style {
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index edbe6933899e1572e0394d6f6502cc230c376ed8..ed8b3978a28e699ba949d6ae07b685a84d131926 100644
+index d3b787b03589b05f5b51a3d974bde9013268162a..58257f2f3f37478d1ce9617f861e8a5bf55b410e 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1683,3 +1683,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
+@@ -1706,3 +1706,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
      assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
      view.close()
  }
