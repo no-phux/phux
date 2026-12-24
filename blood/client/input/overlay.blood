@@ -37,67 +37,73 @@ pub fn Input.overlay_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Ove
                 i.start(c, yes.clone())
             } else if k.text == "n" || k.text == "N" || k.code == K_ENTER { i.out.push(.Dismiss) }
         },
-        .Prompt { ask, text, cursor, selected, title } => {
-            if k.code == K_ENTER {
-                // A plugin takes what was typed as it is, and nothing too.
-                if ask == .Plugin { i.out.push(.TellPlugin { text: text.clone() }); i.out.push(.Dismiss); return }
-                if ask == .Reply { if !text.is_empty() { i.out.push(.Dismiss); i.out.push(.TypedReply { text: text.clone() }) }; return }
-                let name = text.trim()
-                if name.is_empty() {
-                    let note = match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", _ => "Enter a name." }
-                    i.show(.Prompt { ask, text: text.clone(), cursor, note })
-                    return
-                }
-                i.out.push(.Dismiss)
-                // The blanks around a text to find are part of it.
-                if ask == .FindInPanes { i.out.push(.Find { text: text.clone() }); return }
-                i.out.push(match ask {
-                    .RenameTab => .RenameTab { name },
-                    .RenameSession => .RenameSession { name },
-                    .RenamePane => .RenamePane { name },
-                    .NewWorktree => new_worktree(c, focus_of(c), name),
-                    .Popup => .Popup { command: text.clone(), cwd: "", host: "" },
-                    .NewSession | .FindInPanes | .Plugin | .Reply => .NewSession { name },
-                })
-                return
-            }
-            // Only typing replaces a name that is still selected. Any other key edits it as it stands.
-            let types = !k.text.is_empty() && k.mods & (CTRL | ALT | SUPER) == 0 && !(k.code == K_BACKSPACE || k.code == K_DELETE)
-            let line = if selected && types { Line {} } else { Line.of(text, cursor) }
-            if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at, title: title.clone() }) }
-        },
-        .Menu { title, filter, chosen, rows, foot } => {
-            let left = matching(rows, filter)
-            let last = left.len() - std.num.min(left.len(), 1)
-            let at = std.num.min(chosen, last)
-            if k.code == K_ENTER {
-                if left.is_empty() { return }
-                i.out.push(.Dismiss)
-                // As a bound action would.
-                if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. }) { i.out.push(.ClosePopup) }
-                i.start(c, rows[left[at]].action.clone())
-                return
-            }
-            // As in the Rust client's session list: more to do with a session than going to it.
-            if k.code == K_TAB && !left.is_empty() {
-                if rows[left[at]].action is .SwitchSession { name } { i.out.push(session_actions_of(c, name)) }
-                return
-            }
-            let to: Option<u64> = match k.code {
-                K_UP => .Some(at - std.num.min(at, 1)),
-                K_DOWN => .Some(std.num.min(at + 1, last)),
-                K_PAGE_UP => .Some(at - std.num.min(at, 10)),
-                K_PAGE_DOWN => .Some(std.num.min(at + 10, last)),
-                K_P if k.mods & CTRL != 0 => .Some(at - std.num.min(at, 1)),
-                K_N if k.mods & CTRL != 0 => .Some(std.num.min(at + 1, last)),
-                _ => .None,
-            }
-            if to is .Some(row) { i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen: row, rows: rows.clone(), foot: foot.clone() }); return }
-            let line = Line.of(filter, filter.len())
-            if line.key(k) && line.text != filter {
-                i.show(.Menu { title: title.clone(), filter: line.text.clone(), chosen: 0, rows: rows.clone(), foot: foot.clone() })
-            }
-        },
+        .Prompt { ask, text, cursor, selected, title } => i.prompt_key(c, ask, Line.of(text, cursor), selected, title, k),
+        .Menu { title, filter, chosen, rows, foot } => i.menu_key(c, o, k),
+    }
+}
+
+/// A key in a line that is asked for. `was` is the line so far.
+priv fn Input.prompt_key(mut i: Input, c: bphux.state.Client, ask: bphux.state.Ask, was: Line, selected: bool, title: str, k: bphux.state.Key) {
+    if k.code == K_ENTER {
+        // A plugin takes what was typed as it is, and nothing too.
+        if ask == .Plugin { i.out.push(.TellPlugin { text: was.text.clone() }); i.out.push(.Dismiss); return }
+        if ask == .Reply { if !was.text.is_empty() { i.out.push(.Dismiss); i.out.push(.TypedReply { text: was.text.clone() }) }; return }
+        let name = was.text.trim()
+        if name.is_empty() {
+            let note = match ask { .FindInPanes => "Enter a value.", .NewWorktree => "Enter a branch name.", .Popup => "Enter a command.", .RenameTab | .RenameSession | .RenamePane | .NewSession | .Plugin | .Reply => "Enter a name." }
+            i.show(.Prompt { ask, text: was.text.clone(), cursor: was.at, note })
+            return
+        }
+        i.out.push(.Dismiss)
+        // The blanks around a text to find are part of it.
+        if ask == .FindInPanes { i.out.push(.Find { text: was.text.clone() }); return }
+        i.out.push(match ask {
+            .RenameTab => .RenameTab { name },
+            .RenameSession => .RenameSession { name },
+            .RenamePane => .RenamePane { name },
+            .NewWorktree => new_worktree(c, focus_of(c), name),
+            .Popup => .Popup { command: was.text.clone(), cwd: "", host: "" },
+            .NewSession | .FindInPanes | .Plugin | .Reply => .NewSession { name },
+        })
+        return
+    }
+    // Only typing replaces a name that is still selected. Any other key edits it as it stands.
+    let types = !k.text.is_empty() && k.mods & (CTRL | ALT | SUPER) == 0 && !(k.code == K_BACKSPACE || k.code == K_DELETE)
+    let line = if selected && types { Line {} } else { was.clone() }
+    if line.key(k) || selected { i.show(.Prompt { ask, text: line.text.clone(), cursor: line.at, title: title.clone() }) }
+}
+
+priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
+    let .Menu { title, filter, chosen, rows, foot } = o else { return }
+    let left = matching(rows, filter)
+    let last = left.len() - std.num.min(left.len(), 1)
+    let at = std.num.min(chosen, last)
+    if k.code == K_ENTER {
+        if left.is_empty() { return }
+        i.out.push(.Dismiss)
+        // As a bound action would.
+        if c.popup is .Some(_) && !(rows[left[at]].action is .RunPlugin { .. } | .TellPlugin { .. }) { i.out.push(.ClosePopup) }
+        i.start(c, rows[left[at]].action.clone())
+        return
+    }
+    // As in the Rust client's session list: more to do with a session than going to it.
+    if k.code == K_TAB && !left.is_empty() {
+        if rows[left[at]].action is .SwitchSession { name } { i.out.push(session_actions_of(c, name)) }
+        return
+    }
+    let to: Option<u64> = match k.code {
+        K_UP => .Some(at - std.num.min(at, 1)),
+        K_DOWN => .Some(std.num.min(at + 1, last)),
+        K_PAGE_UP => .Some(at - std.num.min(at, 10)),
+        K_PAGE_DOWN => .Some(std.num.min(at + 10, last)),
+        K_P if k.mods & CTRL != 0 => .Some(at - std.num.min(at, 1)),
+        K_N if k.mods & CTRL != 0 => .Some(std.num.min(at + 1, last)),
+        _ => .None,
+    }
+    if to is .Some(row) { i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen: row, rows: rows.clone(), foot: foot.clone() }); return }
+    let line = Line.of(filter, filter.len())
+    if line.key(k) && line.text != filter {
+        i.show(.Menu { title: title.clone(), filter: line.text.clone(), chosen: 0, rows: rows.clone(), foot: foot.clone() })
     }
 }
 

@@ -147,13 +147,7 @@ priv fn CopyKeys.type_search(mut k: CopyKeys, mut copy: bphux.state.Copy, mut ey
 pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t: vt.Terminal, pressed: bphux.state.Key) -> CopyDo {
     copy.missed = false
     if copy.typing { k.type_search(mut copy, mut eye, t, pressed); return .Stay }
-    let key = pressed.clone()
-    for r in k.remaps {
-        if r.from != Chord.of(pressed) { continue }
-        if r.to is .Some(to) { key = bphux.state.Key { code: to.0.code, mods: to.0.mods, text: to.1.clone() } }
-        else { k.clear(mut copy); return .Stay }
-        break
-    }
+    let .Some(key) = k.remapped(pressed) else { k.clear(mut copy); return .Stay }
     let text = key.text.clone()
     if text == "/" || text == "?" {
         copy.typing = true
@@ -163,18 +157,8 @@ pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t
         return .Stay
     }
     let object = std.mem.take(mut k.object)
-    let page = std.num.max(eye.rows, 2).to_i64() - 1
     if key.mods & CTRL != 0 {
-        match key.code {
-            K_Y => eye.move_by(mut copy, 1, true),
-            K_E => eye.move_by(mut copy, -1, true),
-            K_U => eye.move_by(mut copy, std.num.max(page / 2, 1), false),
-            K_D => eye.move_by(mut copy, -std.num.max(page / 2, 1), false),
-            K_B => eye.move_by(mut copy, page, false),
-            K_F => eye.move_by(mut copy, -page, false),
-            K_V => k.toggle(mut copy, .Block),
-            _ => {},
-        }
+        k.scroll(mut copy, mut eye, key.code)
         return .Stay
     }
     let at = copy.cursor
@@ -189,19 +173,11 @@ pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t
         return .Stay
     }
     if object is .Some(around) && !shift && (key.code == K_W || key.code == K_P) {
-        if key.code == K_W {
-            let (from, to) = word_at(row_cells(t, at.row), at.col, around)
-            copy.anchor = .Some(bphux.state.Pos { row: at.row, col: from })
-            copy.cursor.col = to
-        } else {
-            let (from, to) = paragraph_at(eye.cells(t), at.row - eye.top(), around)
-            copy.shape = .Line
-            copy.anchor = .Some(bphux.state.Pos { row: eye.top() + from, col: 0 })
-            copy.cursor.row = eye.top() + to
-        }
+        select_object(mut copy, eye, t, key.code, around)
         return .Stay
     }
     let bottom = eye.top() + eye.rows - 1
+    let page = eye.page()
     match key.code {
         K_I | K_A if k.selecting && !shift => { k.object = .Some(key.code == K_A) },
         K_A if shift => return .Take { text: all_text(t), stay: false },
@@ -244,6 +220,46 @@ pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t
     }
     .Stay
 }
+
+/// The key that the config has for `pressed`, `.None` for one it takes away.
+priv fn CopyKeys.remapped(k: CopyKeys, pressed: bphux.state.Key) -> Option<bphux.state.Key> {
+    let .Some(i) = k.remaps.find_index({ r => r.from == Chord.of(pressed) }) else { return .Some(pressed.clone()) }
+    let (to, text) = k.remaps[i].to?
+    .Some(bphux.state.Key { code: to.code, mods: to.mods, text: text.clone() })
+}
+
+/// The keys that go with Control, which move the view.
+priv fn CopyKeys.scroll(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, code: u32) {
+    let page = eye.page()
+    match code {
+        K_Y => eye.move_by(mut copy, 1, true),
+        K_E => eye.move_by(mut copy, -1, true),
+        K_U => eye.move_by(mut copy, std.num.max(page / 2, 1), false),
+        K_D => eye.move_by(mut copy, -std.num.max(page / 2, 1), false),
+        K_B => eye.move_by(mut copy, page, false),
+        K_F => eye.move_by(mut copy, -page, false),
+        K_V => k.toggle(mut copy, .Block),
+        _ => {},
+    }
+}
+
+/// Selects the word or the paragraph the cursor is in, for the key `code`.
+priv fn select_object(mut copy: bphux.state.Copy, eye: Eye, t: vt.Terminal, code: u32, around: bool) {
+    let at = copy.cursor
+    if code == K_W {
+        let (from, to) = word_at(row_cells(t, at.row), at.col, around)
+        copy.anchor = .Some(bphux.state.Pos { row: at.row, col: from })
+        copy.cursor.col = to
+    } else {
+        let (from, to) = paragraph_at(eye.cells(t), at.row - eye.top(), around)
+        copy.shape = .Line
+        copy.anchor = .Some(bphux.state.Pos { row: eye.top() + from, col: 0 })
+        copy.cursor.row = eye.top() + to
+    }
+}
+
+/// The rows a page moves by: one less than are in view.
+priv fn Eye.page(e: Eye) -> i64 { std.num.max(e.rows, 2).to_i64() - 1 }
 
 pub fn CopyKeys.row(k: CopyKeys, mut copy: bphux.state.Copy, t: vt.Terminal, m: Motion) {
     let at = copy.cursor

@@ -290,30 +290,13 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
-        let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
-        if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
-        if ui.look.screen.pictures.busy() { wait = now }
-        if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
-        if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
-        if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
-        if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
-        if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
-        if until is .Some(t) { wait = std.num.min(wait, t) }
+        let wait = ui.wait_until(core, now, active_ns, until)
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
         // Packing goes on a little each round.
         if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 
-        if (try window(core.client.recorded, input, output)) is .Ok(s) {
-            if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
-                core.resize_window(s.cols.to_u64(), s.rows.to_u64())
-                active_ns = core.now_ns
-                ui.dirty = true
-            }
-            // Another size of letters may leave the window as many cells as it had.
-            let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
-            if cell != core.cell { core.cell = cell; ui.dirty = true }
-        }
+        if (try window(core.client.recorded, input, output)) is .Ok(s) { if ui.fit_window(s, mut core) { active_ns = core.now_ns } }
         if core.wake() is .Some(t) { if core.now_ns >= t { ui.dirty = true } }
         if seconds() != ui.look.second { ui.dirty = true }
         ui.heal_pictures(core)
@@ -339,20 +322,53 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
                 if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
             } else if e.token.raw == T_SERVER { if server is .Some(fd) {
                 if rx.read_from_fd_upto(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
-                let before = heard(core.client)
-                let at: u64 = 0
-                while bphux.frame_len(rx, at)? is .Some(n) {
-                    let kind = rx.view_of()[at + 4]
-                    let body = rx.view_of()[at + 5..at + 4 + n]
-                    if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
-                    if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
-                    at += 4 + n
-                }
-                rx.consume(at)
-                if heard(core.client) != before { ui.pace.answered(core.now_ns) }
-                if std.mem.take(mut core.touched) { ui.dirty = true }
+                ui.hear(mut rx, mut core)?
             } }
         }
     }
+}
+
+/// When to look again if nothing happens until then. `active_ns` is when something last did.
+priv fn Ui.wait_until(ui: Ui, core: bphux.state.Core, now: u64, active_ns: u64, until: Option<u64>) -> u64 needs { std.sys.Clock } {
+    let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
+    if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
+    if ui.look.screen.pictures.busy() { wait = now }
+    if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
+    if until is .Some(t) { wait = std.num.min(wait, t) }
+    wait
+}
+
+/// Takes the window's size. Says whether it has another number of cells.
+priv fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core) -> bool {
+    let resized = false
+    if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
+        core.resize_window(s.cols.to_u64(), s.rows.to_u64())
+        resized = true
+        ui.dirty = true
+    }
+    // Another size of letters may leave the window as many cells as it had.
+    let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
+    if cell != core.cell { core.cell = cell; ui.dirty = true }
+    resized
+}
+
+/// Takes in the whole frames the server sent.
+priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
+    let before = heard(core.client)
+    let at: u64 = 0
+    while bphux.frame_len(rx, at)? is .Some(n) {
+        let kind = rx.view_of()[at + 4]
+        let body = rx.view_of()[at + 5..at + 4 + n]
+        if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
+        if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
+        at += 4 + n
+    }
+    rx.consume(at)
+    if heard(core.client) != before { ui.pace.answered(core.now_ns) }
+    if std.mem.take(mut core.touched) { ui.dirty = true }
 }
 

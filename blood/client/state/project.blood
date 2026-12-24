@@ -55,13 +55,7 @@ priv fn with_ratio(move n: DocNode, a: [u8], b: [u8], to: f32) -> DocNode {
 
 pub fn Doc.edit(mut d: Doc, e: Edit) {
     match e {
-        .Ratio { a, b, ratio } => {
-            let groups = std.mem.take(mut d.groups)
-            for g in move groups {
-                let DocGroup { id, name, root, locked } = move g
-                d.groups.push(DocGroup { id, name, root: with_ratio(move root, a, b, ratio), locked })
-            }
-        },
+        .Ratio { a, b, ratio } => { for g in mut d.groups { g.root = with_ratio(g.take_root(), a, b, ratio) } },
         .Move { tab, to } => {
             if d.groups.find_index({ g => g.id == tab }) is .Some(from) {
                 let g = d.groups.remove(from) ?? { return }
@@ -84,51 +78,11 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
         .Open { tab, entry, name } => {
             d.groups.push(DocGroup { id: tab.clone(), name: if name.is_empty() { .None } else { .Some(name.clone()) }, root: .Leaf { slot: DocSlot { entries: [entry.clone()] } } })
         },
-        .Join { entry, beside, side } => {
-            let groups = std.mem.take(mut d.groups)
-            for g in move groups {
-                let DocGroup { id, name, root, locked } = move g
-                d.groups.push(DocGroup { id, name, root: with_beside(move root, beside, entry, side), locked })
-            }
-        },
+        .Join { entry, beside, side } => { for g in mut d.groups { g.root = with_beside(g.take_root(), beside, entry, side) } },
         .Whole { doc } => { if doc.entries() == d.entries() { d.groups = doc.groups.clone() } },
-        .Even { tab } => {
-            let groups = std.mem.take(mut d.groups)
-            for g in move groups {
-                let DocGroup { id, name, root, locked } = move g
-                let ours = id == tab
-                d.groups.push(DocGroup { id, name, root: if ours { evened(move root) } else { root }, locked })
-            }
-        },
-        .Alone { entry, tab } => {
-            let groups = std.mem.take(mut d.groups)
-            for g in move groups {
-                let DocGroup { id, name, root, locked } = move g
-                let .Some(own) = root.find(entry) else { d.groups.push(DocGroup { id, name, root, locked }); continue }
-                let rest = without(move root, entry)
-                let alone = rest is .None
-                if rest is .Some(r) { d.groups.push(DocGroup { id: id.clone(), name: name.clone(), root: r.clone(), locked }) }
-                d.groups.push(DocGroup { id: if alone { id } else { tab.clone() }, name: if alone { name } else { .None }, root: .Leaf { slot: DocSlot { entries: [own] } }, locked: alone && locked })
-            }
-        },
-        .Beside { entry, beside, side } => {
-            let found: Option<DocEntry> = .None
-            let there = false
-            for g in d.groups {
-                if g.root.find(entry) is .Some(x) { found = .Some(x) }
-                if g.root.has(beside) { there = true }
-            }
-            let .Some(moved) = move found else { return }
-            if !there || entry == beside { return }
-            let groups = std.mem.take(mut d.groups)
-            for g in move groups {
-                let DocGroup { id, name, root, locked } = move g
-                // A tab left with nothing goes.
-                if without(move root, entry) is .Some(rest) {
-                    d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, side), locked })
-                }
-            }
-        },
+        .Even { tab } => { for g in mut d.groups { if g.id == tab { g.root = evened(g.take_root()) } } },
+        .Alone { entry, tab } => d.set_alone(entry, tab),
+        .Beside { entry, beside, side } => d.move_beside(entry, beside, side),
         .Rename { tab, name } => {
             if d.groups.find_index({ g => g.id == tab }) is .Some(i) {
                 d.groups[i].name = if name.is_empty() { .None } else { .Some(name.clone()) }
@@ -136,6 +90,41 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
         },
     }
 }
+
+/// `entry` gets the new tab `tab`, or keeps its own when nothing else is in that.
+priv fn Doc.set_alone(mut d: Doc, entry: Vec<u8>, tab: Vec<u8>) {
+    let groups = std.mem.take(mut d.groups)
+    for g in move groups {
+        let DocGroup { id, name, root, locked } = move g
+        let .Some(own) = root.find(entry) else { d.groups.push(DocGroup { id, name, root, locked }); continue }
+        let rest = without(move root, entry)
+        let alone = rest is .None
+        if rest is .Some(r) { d.groups.push(DocGroup { id: id.clone(), name: name.clone(), root: r.clone(), locked }) }
+        d.groups.push(DocGroup { id: if alone { id } else { tab.clone() }, name: if alone { name } else { .None }, root: .Leaf { slot: DocSlot { entries: [own] } }, locked: alone && locked })
+    }
+}
+
+priv fn Doc.move_beside(mut d: Doc, entry: Vec<u8>, beside: Vec<u8>, side: Direction) {
+    let found: Option<DocEntry> = .None
+    let there = false
+    for g in d.groups {
+        if g.root.find(entry) is .Some(x) { found = .Some(x) }
+        if g.root.has(beside) { there = true }
+    }
+    let .Some(moved) = move found else { return }
+    if !there || entry == beside { return }
+    let groups = std.mem.take(mut d.groups)
+    for g in move groups {
+        let DocGroup { id, name, root, locked } = move g
+        // A tab left with nothing goes.
+        if without(move root, entry) is .Some(rest) {
+            d.groups.push(DocGroup { id, name, root: with_beside(rest.clone(), beside, moved, side), locked })
+        }
+    }
+}
+
+/// The tree of a tab, to put a changed one in its place.
+priv fn DocGroup.take_root(mut g: DocGroup) -> DocNode { std.mem.replace(mut g.root, .Leaf { slot: DocSlot { entries: [] } }) }
 
 pub fn DocNode.find(n: DocNode, entry: [u8]) -> Option<DocEntry> {
     match n {
