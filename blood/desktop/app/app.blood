@@ -15,7 +15,11 @@ pub struct App {
     pub effects: Vec<Effect> = [],
     /// Where to go in the connections that are still to be made.
     goals: Vec<(u32, desk.base.Place)> = [],
+    /// The pane that has the keyboard in a connection still to be made, by its lasting name.
+    seek: Vec<(u32, str)> = [],
     pub quit: bool = false,
+    /// The clock of this turn.
+    pub now: u64 = 0,
 }
 
 /// What `main` has to do for the app.
@@ -108,7 +112,7 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
         match move ask {
             .Run { act, on } => a.run(w, act, on, mut out),
             .Input { line, act } => if a.line(line) is .Some(n) { a.lines[n].core.act(act) },
-            .Point { on, input } => a.point(on, input),
+            .Touch { on, touch } => a.touch(w, on, touch, mut out),
             .Focus { on } => a.focus(w, on),
             .Show { place, put } => a.show(w, place, put),
             .Visit { computer, session, put } => a.visit(w, computer, session, .None, put),
@@ -153,7 +157,7 @@ fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.Pane
         if !c.does.is_empty() {
             does = desk.base.named(c.does)
             does.args.append_move(act.args.clone())
-        } else if c.area.is_empty() { a.own(w, act.name); return }
+        } else if c.area.is_empty() { a.own(w, act.name, where); return }
         else { a.windows[w].command(c.area, act, where, mut out); return }
     }
     let at: Option<u64> = if a.windows[w].facts.at < a.windows[w].frames.len() { a.numbered(a.windows[w].frames[a.windows[w].facts.at].line) } else { .None }
@@ -161,15 +165,6 @@ fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.Pane
     let .Some(n) = n else { return }
     let pane: Option<bphux.state.PaneId> = if where is .Some(p) { .Some(p.pane.clone()) } else { .None }
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
-}
-
-fn App.point(mut a: App, on: desk.base.PaneRef, input: ui.terminal.PaneInput) {
-    let n = a.line(on.line) ?? { return }
-    let now = a.lines[n].core.now_ns
-    let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { return }
-    for act in a.panes.point(on, mut a.lines[n].core.client.panes[k], input, now) {
-        if act is .CopyText(text) { a.effects.push(.Copy { text: text.clone() }) }
-    }
 }
 
 /// What the panes in view show, for tests.

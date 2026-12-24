@@ -1,0 +1,37 @@
+/// Where the pictures of the panes meet the terminals, which the connections own.
+namespace desk.app
+
+fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Touch, mut out: desk.base.Out) {
+    let n = a.line(on.line) ?? { return }
+    let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { return }
+    let had = a.panes.selected(on)
+    for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
+    // One thing is selected at a time.
+    if !had && a.panes.selected(on) { a.deselect_all_but(on) }
+}
+
+fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.PaneAction, mut out: desk.base.Out) {
+    let _ = w
+    let _ = on
+    if act is .CopyText(text) { out.asks.push(.Copy { text: text.clone() }) }
+}
+
+fn App.deselect_all_but(mut a: App, on: desk.base.PaneRef) {
+    let others = [g.pane.clone() for g in a.panes.all if g.pane != on && g.selected()]
+    for p in others { a.each_pane(p) { mut panes, mut pane, now => let _ = panes.touch(p, mut pane, .Deselect, now) } }
+}
+
+/// The terminal of a pane, for as long as `body` runs.
+fn App.each_pane(mut a: App, on: desk.base.PaneRef, body: |mut desk.pane.Panes, mut bphux.state.Pane, u64| -> ()) {
+    let n = a.line(on.line) ?? { return }
+    let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { return }
+    body(mut a.panes, mut a.lines[n].core.client.panes[k], a.now)
+}
+
+/// Does what is due in the pictures: a cursor blinks, a scrollbar fades, a selection scrolls. True when one
+/// has to be drawn again.
+pub fn App.tick(mut a: App) -> bool {
+    let changed = false
+    for p in a.panes.due(a.now) { a.each_pane(p) { mut panes, mut pane, now => if panes.tick(p, mut pane, now) { changed = true } } }
+    changed
+}

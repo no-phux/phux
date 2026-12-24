@@ -37,7 +37,44 @@ pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
 }
 
 /// Goes to a pane now, or once it is here.
-pub fn Core.go_to_pane(mut c: Core, id: PaneId) { if !c.focus_pane(id) { c.want = .Some(id.clone()) } }
+pub fn Core.go_to_pane(mut c: Core, id: PaneId) {
+    c.act(.FocusPane { pane: id.clone() })
+    let there = if c.client.focus() is .Some(p) { p == id } else { false }
+    if !there && c.two is .None { c.want = .Some(id.clone()) }
+}
+
+/// What a pane is called on this server for good, to be written down. Empty while it is not known.
+pub fn Core.lasting(c: Core, id: PaneId) -> str {
+    if c.pane_at(id) is .Some(i) { hex_of(c.client.panes[i].key) } else { "" }
+}
+
+/// The pane that `lasting` called so.
+pub fn Core.called(c: Core, lasting: str) -> Option<PaneId> {
+    for p in c.client.panes { if !p.key.is_empty() && hex_of(p.key) == lasting { return .Some(p.id.clone()) } }
+    .None
+}
+
+/// The session a pane is in, or none when the server has no such pane.
+pub fn Core.session_with(c: Core, id: PaneId) -> Option<str> {
+    let here: Option<str> = if c.pane_at(id) is .Some(_) { .Some(c.client.session.name.clone()) } else { .None }
+    let .Some(m) = c.member_of(id) else { return here }
+    for s in c.client.sessions { if c.key_of(s.id) is .Some(k) { if k == m.session { return .Some(s.name.clone()) } } }
+    .None
+}
+
+/// Whether `session_with` knows the panes of every session of its server.
+pub fn Core.knows_all(c: Core) -> bool { c.two is .None && c.placed && !c.members.is_empty() }
+
+/// How many panes stand along `dir` in a tab.
+pub fn Node.along(n: Node, dir: SplitDir) -> u64 {
+    match n {
+        .Leaf { .. } => 1,
+        .Split { dir: d, first, second, .. } => {
+            let (a, b) = (first.along(dir), second.along(dir))
+            if d == dir { a + b } else { std.num.max(a, b) }
+        },
+    }
+}
 
 /// The layout as it is on screen, for `PutBack`.
 pub fn Core.layout_now(c: Core) -> Doc {
@@ -153,7 +190,10 @@ fn Core.settle_expected(mut c: Core) {
 fn DocNode.along(n: DocNode, dir: SplitDir) -> u64 {
     match n {
         .Leaf { .. } => 1,
-        .Split { dir: d, first, second, .. } => if d == dir { first.along(dir) + second.along(dir) } else { 1 },
+        .Split { dir: d, first, second, .. } => {
+            let (a, b) = (first.along(dir), second.along(dir))
+            if d == dir { a + b } else { std.num.max(a, b) }
+        },
     }
 }
 

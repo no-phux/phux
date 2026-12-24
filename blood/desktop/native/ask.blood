@@ -1,5 +1,17 @@
 /// What an app asks the system to show: notifications (`Notice`) and file dialogs (`Choice`). The answers
 /// are `AppEvent`s.
+///
+/// The app shows a notice only for what is in its waiting list:
+/// 1. Call `AppHost.start()` once, before the first window. When it fails, the system has no notices here.
+/// 2. An item comes into the list out of sight: `show_notice` with the item's id as `Notice.id`.
+/// 3. It is answered, or comes into view: `withdraw_notice(id)`. A gone id does no harm.
+/// 4. Wake for `wake_fd()` (`Shell.fd`), and after each turn take `poll_app_event()` until it is `.None`.
+/// 5. `.Notice { id, button: "", .. }` is a click: go to the item. Linux does not bring the window forward.
+/// 6. `button` is one of yours, or `reply` with `text`. Check that the item still waits before you act.
+/// 7. `.Failed { id, message }`: not shown, such as when the person said no on a Mac. The list still has it.
+/// 8. Nothing is held back: no quiet time after connecting, no limit for repeats. That is the caller's.
+/// 9. macOS shows them only from an app bundle. Few Linux desktops have the text field.
+/// 10. In tests wire `AppHost.Memory`: `notices()` is what is shown, `push_app_event` answers.
 namespace native
 
 /// A button of a notification. Its press comes back as `AppEvent.Notice { button: id }`.
