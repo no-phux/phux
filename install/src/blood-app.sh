@@ -27,7 +27,9 @@ unpack_blood_app() {
     codesign --verify --deep --strict "$app" || die "the Phux Blood signature does not verify"
     [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.blood ] || die "${asset_name} is not Phux Blood"
     minimum_macos="$(plist "$app" LSMinimumSystemVersion)" || die "the bundle has no minimum macOS version"
-    macos_at_least "$(sw_vers -productVersion)" "$minimum_macos" || die "Phux Blood requires macOS ${minimum_macos}"
+    this_macos="$(sw_vers -productVersion)"
+    macos_at_least "$this_macos" "$minimum_macos" \
+      || die "Phux Blood needs macOS ${minimum_macos} or newer; this Mac has ${this_macos}. Nothing was installed."
   else
     said="$("${app}/${blood_program}" --version 2>&1)" \
       || die "Phux Blood does not run here (${said}); nothing was installed"

@@ -233,3 +233,29 @@ fn an_app_is_found_only_where_it_names_its_build() -> Tested {
     assert_eq!(desktop::find(scratch.path()), None);
     Ok(())
 }
+
+#[test]
+fn an_app_for_a_newer_macos_is_refused() {
+    use crate::commands::update::desktop::new_enough;
+    for (has, needs) in [
+        ("14.4", "14.4"),
+        ("14.10", "14.4"),
+        ("15", "14.4"),
+        ("26.1.2", "14.4.0"),
+    ] {
+        assert!(new_enough(has, needs).is_ok(), "{has} for {needs}");
+    }
+    for (has, needs) in [
+        ("14.3.1", "14.4"),
+        ("14", "14.4"),
+        ("", "14.4"),
+        ("15.0", ""),
+    ] {
+        assert!(new_enough(has, needs).is_err(), "{has} for {needs}");
+    }
+    let why = new_enough("14.2", "14.4").unwrap_err().to_string();
+    assert!(
+        why.contains("it needs macOS 14.4 or newer; this Mac has 14.2"),
+        "{why}"
+    );
+}

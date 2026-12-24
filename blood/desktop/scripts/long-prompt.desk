@@ -1,0 +1,18 @@
+# What is typed after a prompt longer than a row stands right after it. In Blood's own terminal the
+# cursor stood some columns too far to the right with macOS's bash.
+focus
+wait $
+size 700 420
+type bash --norc
+key enter
+type PS1='a-prompt-that-is-longer-than-one-row-of-this-window-and-goes-on-until-the-second-one:/ END> '
+key enter
+wait END>
+run split-right
+type bash --norc
+key enter
+type PS1='a-prompt-that-is-longer-than-one-row-of-this-window:/ END> '
+key enter
+type abc
+wait END> abc
+shot long-prompt.png

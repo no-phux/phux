@@ -172,9 +172,45 @@ fn download(
     }
     // Tests have no app that Apple knows.
     if cfg!(all(target_os = "macos", not(test))) {
+        runs_here(&fresh)?;
         notarized(&fresh)?;
     }
     Ok(fresh)
+}
+
+/// Whether this macOS is new enough for the app.
+fn runs_here(app: &Path) -> Result<(), UpdateError> {
+    let info = app.join("Contents/Info.plist");
+    let needs = said(
+        std::process::Command::new("/usr/bin/plutil")
+            .args(["-extract", "LSMinimumSystemVersion", "raw", "-o", "-"])
+            .arg(info),
+    )?;
+    let has = said(std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
+    new_enough(&has, &needs)
+}
+
+fn said(command: &mut std::process::Command) -> Result<String, UpdateError> {
+    let output = command.output();
+    output
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .ok_or_else(|| UpdateError::Install("could not read which macOS the app needs".to_owned()))
+}
+
+pub(super) fn new_enough(has: &str, needs: &str) -> Result<(), UpdateError> {
+    let parts = |version: &str| {
+        let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+        let mut next = || parts.next().unwrap_or(Some(0));
+        Some((next()?, next()?, next()?))
+    };
+    match (parts(has), parts(needs)) {
+        (Some(have), Some(need)) if have >= need => Ok(()),
+        _ => Err(UpdateError::Install(format!(
+            "it needs macOS {needs} or newer; this Mac has {has}"
+        ))),
+    }
 }
 
 /// Whether macOS would open it: sealed, ours, and signed with a certificate from Apple.
