@@ -17,7 +17,7 @@ struct Look {
     view: Way = .None,
     /// The size it is drawn at, and the one the server was told.
     size: (u64, u64),
-    told: (u64, u64),
+    told: (u64, u64, Option<(u64, u64)>),
     /// The run when it was asked for, and whether that was only starting.
     of: (u64, bool),
     /// What was typed before it was open.
@@ -69,22 +69,22 @@ pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
     let .Some(v) = l.mirror.view else { return }
     let of = run_of(v, block)
     if !l.drawn().contains(block) { return }
-    let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0), of: (0, false) }); l.looks.len() - 1 }
+    let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false) }); l.looks.len() - 1 }
     l.looks[i].size = (cols, rows)
     let ask = match l.looks[i].view {
         .None => true,
         .Over => l.looks[i].of != of,
         .Asked { .. } => false,
         .Open { stream, .. } => {
-            if l.looks[i].told != (cols, rows) { resize_view(mut out, stream, cols, rows); l.looks[i].told = (cols, rows) }
+            if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
             false
         },
     }
     if !ask { return }
     let request = l.number()
-    open_view(mut out, request, l.host, block, cols, rows)
+    open_view(mut out, request, l.host, block, cols, rows, l.cell)
     l.looks[i].view = .Asked { request }
-    l.looks[i].told = (cols, rows)
+    l.looks[i].told = (cols, rows, l.cell)
     l.looks[i].of = of
 }
 
@@ -92,7 +92,7 @@ fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
     let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
     l.looks[i].view = .Open { stream: o.stream, events: o.events }
     let (cols, rows) = l.looks[i].size
-    if l.looks[i].told != (cols, rows) { resize_view(mut out, o.stream, cols, rows); l.looks[i].told = (cols, rows) }
+    if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, o.stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
     let block = l.looks[i].block
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
 }
@@ -111,7 +111,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
     let i = l.look_at(block) ?? {
         // One that has just come is typed into before it has a size.
         if !l.drawn().contains(block) { return }
-        l.looks.push(Look { block, size: (0, 0), told: (0, 0), of: (0, true) })
+        l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, true) })
         l.looks.len() - 1
     }
     let waits = match l.looks[i].view { .None | .Asked { .. } => true, .Over => l.looks[i].of.1, .Open { .. } => false }

@@ -29,6 +29,8 @@ pub struct Link {
     part: Option<Read> = .None,
     /// A view of each block that is drawn.
     looks: Vec<Look> = [],
+    /// The pixels of a cell, if the person's terminal tells.
+    pub cell: Option<(u64, u64)> = .None,
     typed: u64 = 0,
     told: Option<Showing> = .None,
     /// A tab was asked for because the session had none.

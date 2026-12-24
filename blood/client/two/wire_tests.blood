@@ -104,7 +104,7 @@ test "what a session is asked for with is as on the Rust side" {
 test "a view's frames are as on the Rust side" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        open_view(mut out, 9, HOST, ONES, 80, 24)
+        open_view(mut out, 9, HOST, ONES, 80, 24, .None)
         // The vector offers other formats and knows the size of a cell.
         assert_like("VIEW_OPEN", out, VIEW_OPEN, [6, 7])
         let body = out.view_of()[5..out.len()]
@@ -115,8 +115,9 @@ test "a view's frames are as on the Rust side" {
         close_view(mut close, 3)
         assert_like("VIEW_CLOSE", close, VIEW_CLOSE, [])
         let size = std.bytes.Bytes.new()
-        resize_view(mut size, 3, 80, 24)
+        resize_view(mut size, 3, 80, 24, .Some((9, 18)))
         assert_like("RESIZE", size, RESIZE, [4])
+        assert bphux.field(size.view_of()[5..size.len()], 4) == .Some(b"\x00\x00\x00\x50\x00\x00\x00\x18\x00\x09\x00\x12cells")
         let typed = std.bytes.Bytes.new()
         input(mut typed, 3, 11, TYPED, 1, b"data")
         assert_like("INPUT", typed, INPUT, [])
