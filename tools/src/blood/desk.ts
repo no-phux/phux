@@ -131,8 +131,8 @@ export function workspace(): void {
   if (!existsSync(compilerPath())) throw new Failure(`no compiler at ${compilerPath()}; set BLOOD`);
   const commit = pinned();
   mkdirSync(WORK, { recursive: true });
-  trimStore(join(WORK, "desktop/.blood"), commit);
-  trimStore(join(ROOT, "blood/client/.blood"), commit);
+  trimStore(join(WORK, "desktop"));
+  trimStore(join(ROOT, "blood/client"));
   packages(cacheDirectory(), commit);
   const out = [
     "--exclude=.blood",

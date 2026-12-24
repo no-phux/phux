@@ -9,15 +9,18 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import { checkBloodNotice } from "./blood-notice.ts";
+import { dropDeadStores } from "./blood-stores.ts";
 import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
+/** Its CI keeps the compilers it built. */
+const OURS = "no-phux/phux";
 const PIN = ".config/blood-toolchain.json";
 const ENGINE = "blood/ghostty";
 /** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
@@ -71,9 +74,13 @@ function sha256(path: string): string {
   return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 }
 
+function hostName(): string | undefined {
+  return HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
+}
+
 /** The release compiler, checked against the pinned digest and unpacked under `stage`. */
 function bootstrapCompiler(pin: BloodPin, stage: string): string {
-  const host = HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
+  const host = hostName();
   const digest = host === undefined ? undefined : pin.bootstrap.archives[host];
   if (host === undefined || digest === undefined)
     throw new Failure("Blood publishes no compiler for this host");
@@ -108,8 +115,9 @@ function bootstrapCompiler(pin: BloodPin, stage: string): string {
   return join(directory, binary);
 }
 
-/** Build the pinned commit under DIRECTORY and print ONLY the directory that holds `blood`. */
+/** Get the pinned commit's compiler under DIRECTORY and print ONLY the directory that holds `blood`. */
 export function installBlood(directory: string): number {
+  for (const folder of dropDeadStores()) status("info", `dropped the store of ${folder}`);
   console.log(compiler(directory));
   return 0;
 }
@@ -126,6 +134,41 @@ export function place(built: string, dest: string, proof: string): void {
   }
 }
 
+/**
+ * The newest run that kept the artifact NAME. Any fork can upload one by this name in a pull request,
+ * so only runs of this repository's own branches count, as in .github/actions/blood-engine.
+ */
+export function runWith(name: string, answer: unknown): string | undefined {
+  const own = list(table(answer)["artifacts"])
+    .map(table)
+    .find((artifact) => {
+      const run = table(artifact["workflow_run"]);
+      const from = run["head_repository_id"];
+      const isOwn = from !== undefined && from === run["repository_id"];
+      return artifact["name"] === name && artifact["expired"] === false && isOwn;
+    });
+  const id = table(own?.["workflow_run"])["id"];
+  return typeof id === "number" ? id.toString() : undefined;
+}
+
+/** Unpacks the compiler that our CI built, which takes seconds and not an hour, if gh finds one. */
+function fetched(directory: string, stage: string): boolean {
+  if (hostName() === undefined) return false;
+  const name = `${basename(directory)}-${output(["uname", "-m"])}`;
+  const found = sh(["gh", "api", `repos/${OURS}/actions/artifacts?name=${name}&per_page=100`]);
+  const run = found.code === 0 ? runWith(name, JSON.parse(found.stdout)) : undefined;
+  if (run === undefined) return false;
+  const archive = join(stage, "toolchain.tar");
+  const download = ["gh", "run", "download", run, "-R", OURS, "--name", name, "--dir", stage];
+  const unpack = ["tar", "-xf", archive, "-C", stage, `./${basename(directory)}`];
+  if (sh(download).code !== 0 || sh(unpack).code !== 0) return false;
+  const built = join(stage, basename(directory));
+  if (sh([join(built, "blood"), "--version"]).code !== 0) return false;
+  place(built, directory, "blood");
+  status("ok", `took ${name} from run ${run}`);
+  return true;
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
 export function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
@@ -134,6 +177,7 @@ export function compiler(directory: string, pin = readBloodPin()): string {
   if (existsSync(join(dest, "blood"))) return dest;
   const stage = mkdtempSync(join(base, ".blood-build."));
   try {
+    if (fetched(dest, stage)) return dest;
     status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
     const bootstrap = bootstrapCompiler(pin, stage);
     const source = join(stage, "source");
