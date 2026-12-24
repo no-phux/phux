@@ -15,6 +15,7 @@
     "follow-the-window": true,
     "program-copies": true,
     "copy-mode": true,
+    "a-picture": true,
     "terminated": true,
     "server-stops": true,
     "bad-setting-still-attaches": true,
@@ -49,6 +50,7 @@
     "choose-in-sidebar": true,
     "filter-agents": true,
     "return-from-a-question": true,
+    "session-used-last-on-top": true,
     "jump-to-a-line": true,
     "type-over-a-name": true,
     "leave-the-mouse": true,
@@ -78,6 +80,7 @@
     "quiet-in-view": true,
     "loud-in-view": true,
     "program-notifies": true,
+    "programs-say-nothing": true,
     "history-asked-for-again": true,
     "history-that-ends-early": true,
     "agent-from-before": true,
@@ -103,6 +106,8 @@
     "palette": true,
     "bar-at-the-bottom": true,
     "sidebar-off": true,
+    "new-tab-beside": true,
+    "icon-of-a-program": true,
     "toggle-sidebar": true,
     "window-title": true,
     "question": true,
@@ -123,8 +128,7 @@
     "small-terminal": true,
     "bar-widgets": true,
     "theme-colour": true,
-    "take-the-keyboard": true,
-    "a-picture": true
+    "take-the-keyboard": true
   },
   "suites": {
     "automation_e2e::send_keys_e2e::send_submit_counts_events_before_a_tagged_pane_times_out": true,

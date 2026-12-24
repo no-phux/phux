@@ -10,7 +10,7 @@ just blood-tui attach          # try it: any `phux` arguments work
 
 ## What it does
 
-125 of 125 probes pass; the Rust UI passes all of them.
+129 of 129 probes pass; the Rust UI passes all of them.
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
@@ -21,13 +21,13 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 |---|---|---|---|
 | daily | 50 | 0 | 0 |
 | weekly | 77 | 1 | 1 |
-| seldom | 27 | 43 | 43 |
+| seldom | 30 | 40 | 40 |
 
 **weekly, no probe yet:** `frame:RESOURCE_MOVED`.
 
 `frame:RESOURCE_MOVED` has none because it only answers a request that phux's terminal UI never makes.
 
-**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[icons]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:sidebar.recent-first`, `config:chrome.dim-unfocused`, `config:chrome.new-tab-after-current`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
+**seldom, no probe yet:** `frame:BELL`, `action:organize-session`, `action:lock-tab`, `action:unlock-tab`, `action:next-split-tab`, `action:previous-split-tab`, `action:switch-host`, `action:answer-pick`, `action:signal-terminal`, `action:plugin-action`, `action:plugin-pane`, `action:approval-review`, `action:approval-decide`, `action:extension-health`, `action:settings`, `action:report-bug`, `action:rec-mark`, `action:getting-started`, `overlay:SettingsOverlay`, `overlay:PathPicker`, `overlay:PickOverlay`, `overlay:Review`, `overlay:Dialog`, `overlay:ClipboardReadOverlay`, `overlay:OpenUrlOverlay`, `overlay:AgentSignOverlay`, `widget:exec`, `widget:switch`, `widget:help-hints`, `config:[host]`, `config:[[sessions]]`, `config:[[plugins]]`, `config:sidebar.agents-share`, `config:sidebar.hosts`, `config:sidebar.hosts-refresh-secs`, `config:chrome.dim-unfocused`, `config:notifications.sound`, `config:[update]`, `config:update.check`, `config:defaults.lock-size`.
 
 `frame:BELL` has none because no server sends it; a hub only passes on one from another machine.
 
