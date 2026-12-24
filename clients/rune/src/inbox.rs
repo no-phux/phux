@@ -28,6 +28,8 @@ pub struct Waiting {
     pub host: Option<String>,
     /// Work it started still runs in the background.
     pub background: bool,
+    /// What its agent's last turn did, once it finished (`phux.recap/v1`).
+    pub recap: Option<phux_client_core::recap::Recap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +116,7 @@ pub(crate) fn items(
                     host.map_or(here, |h| h.as_str()).to_owned()
                 }),
                 background: activities.background(&pane.terminal_id),
+                recap: pane.recap.clone().filter(|_| mark == Mark::Done),
             })
         })
         .collect();
@@ -300,6 +303,7 @@ mod tests {
                 }),
                 host: None,
                 background: false,
+                recap: None,
             })
         };
         assert_ne!(waiting(Some("q1")).key(), waiting(Some("q2")).key());

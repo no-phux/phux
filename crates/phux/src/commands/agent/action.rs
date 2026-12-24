@@ -381,4 +381,12 @@ pub(crate) enum AgentAction {
     /// Called by the generated shim and the Claude and Grok plugins.
     #[usage(name = "hook-transcript", hide)]
     HookTranscript,
+    /// Internal: read one Claude Code `Stop` payload from stdin and write
+    /// TARGET's `phux.recap/v1`: the turn's last message and the changes in
+    /// its git working directory. Hidden because only the hooks call it.
+    #[usage(name = "hook-recap", hide)]
+    HookRecap {
+        /// The pane the turn ran in.
+        target: String,
+    },
 }

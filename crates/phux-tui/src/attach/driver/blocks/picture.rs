@@ -64,6 +64,11 @@ impl Picture {
         bar.map_or((0, 0), |bar| (bar.offset, bar.total))
     }
 
+    /// The first line on screen, counted from the oldest it has.
+    pub(super) fn first(&self) -> i64 {
+        i64::try_from(self.at().0).unwrap_or(i64::MAX)
+    }
+
     /// How many lines it has, the screen included.
     fn lines(&self) -> u64 {
         self.at().1
