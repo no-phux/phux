@@ -7,8 +7,6 @@ const T_KEYS: u64 = 1
 const T_SERVER: u64 = 2
 const T_SIGNAL: u64 = 3
 
-/// How often the window's size is looked at. The runtime cannot watch SIGWINCH.
-const SIZE_NS: u64 = 100000000
 const RETRY_NS: u64 = 500000000
 const TRIES: u64 = 20
 
@@ -43,7 +41,7 @@ enum Next {
 }
 
 
-bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup }
+bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym }
 
 /// Attaches the terminal on standard input and output until the person leaves. Answers the exit
 /// status. `role` is `bphux.VIEWER`, `bphux.TAKE` or 0, and `locked` as in `Core.locked`.
@@ -91,6 +89,7 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
         std.sys.Signals.close(move signals) ?? {}
         return "the terminal cannot be used"
     }
+    wake_on_resize()
     let core = fresh(size.cols.to_u64(), size.rows.to_u64())
     core.client.sidebar = ui.look.sidebar()
     core.role = role
@@ -276,6 +275,8 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
     let rx = std.bytes.Bytes.with_capacity(READ)
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
+    // When something last happened.
+    let active_ns = core.now_ns
     loop {
         if ui.asked.keep(core.now_ns) { ui.look.screen.shapes = true; ui.dirty = true }
         let held = !(ui.renew is .No)
@@ -313,7 +314,7 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
-        let wait = now + SIZE_NS
+        let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
         if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
         if ui.look.screen.pictures.busy() { wait = now }
         if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
@@ -324,10 +325,13 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if until is .Some(t) { wait = std.num.min(wait, t) }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
+        // Packing goes on a little each round.
+        if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 
         if (try window(core.client.recorded, input, output)) is .Ok(s) {
             if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
                 core.resize_window(s.cols.to_u64(), s.rows.to_u64())
+                active_ns = core.now_ns
                 ui.dirty = true
             }
             // Another size of letters may leave the window as many cells as it had.

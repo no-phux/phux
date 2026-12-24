@@ -4,8 +4,8 @@
 # whole test pool on it.
 # `tip` does the same with Blood's newest green commit, and builds and tests the terminal client with
 # it. When every lane passes, that commit, the packages locked for it and the browser module it built
-# are committed to BLOOD. A commit that calls itself a release Blood has not published cannot fetch the
-# client's packages. Then the lane says so and stops there, green, and nothing is moved.
+# are committed to BLOOD. A commit that calls itself a release Blood has not published has no release
+# to be built with. Then the lane says so and stops there, green, and nothing is moved.
 # When `tip` fails, its job is red and the run is not: it says something about Blood, and nothing about
 # this commit, whose release must not wait for Blood. The pin stays where it is.
 name: blood
@@ -155,6 +155,7 @@ jobs:
           include-hidden-files: true
           path: |
             .config/blood-toolchain.json
+            blood/client/package.blood
             blood/client/package.lock
             blood/ghostty/package.blood
             blood/ghostty/package.lock
@@ -320,7 +321,7 @@ jobs:
           TIP: ${{ needs.tip.outputs.tip }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
-          tested=(.config/blood-toolchain.json blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
+          tested=(.config/blood-toolchain.json blood/client/package.blood blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
