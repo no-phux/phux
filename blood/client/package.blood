@@ -8,5 +8,5 @@ Package {
         Dep { name: "toml", source: .Blood, caps: [] }
         Dep { name: "vt", source: .Blood, caps: [.Env] }
     ]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["bphux_*"] }
 }
