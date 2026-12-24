@@ -91,23 +91,26 @@ fn Core.split_two(mut c: Core, from: PaneId, dir: SplitDir) {
     c.open_two(bphux.two.open_beside(spot, if dir is .Horizontal { bphux.two.RIGHT } else { bphux.two.BELOW }, shell))
 }
 
-/// Moves a divider to `ratio`, unless that leaves a pane too small to draw.
+/// Moves a divider to `ratio`, or as near as the panes beside it allow.
 fn Core.divide_two(mut c: Core, m: Moved) {
+    let i = c.client.active
     let .Some(a) = key_two(m.a) else { return }
     let .Some(b) = key_two(m.b) else { return }
-    let share = std.num.clamp((m.ratio * bphux.two.WHOLE.to_f64() + 0.5).to_u64(), 1, bphux.two.WHOLE - 1)
+    let stood = drawn_ratio(c.client.tabs[i].root, m.a, m.b, c.area)
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let before = l.own.clone()
-    if l.mirror.view is .Some(v) { l.own.set_divider(v, a, b, share) }
+    if l.mirror.view is .Some(v) { l.own.set_divider(v, a, b, share_of(m.ratio)) }
     c.two = .Some(move l)
     c.show_two()
-    let i = c.client.active
-    let crushed = i < c.client.tabs.len() && lay(c.client.tabs[i].root, c.area).any({ s => s.rect.w < 2 || s.rect.h < 2 })
+    let stands: Option<f64> = if i < c.client.tabs.len() { drawn_ratio(c.client.tabs[i].root, m.a, m.b, c.area) } else { .None }
     let .Some(now) = std.mem.take(mut c.two) else { return }
-    if crushed { now.own = before } else { now.drag(mut c.out, c.seed, a, b, share) }
+    now.own = before
+    if stands != stood { if stands is .Some(r) { now.drag(mut c.out, c.seed, a, b, share_of(r)) } }
     c.two = .Some(move now)
-    if crushed { c.show_two() }
+    c.show_two()
 }
+
+fn share_of(ratio: f64) -> u64 { std.num.clamp((ratio * bphux.two.WHOLE.to_f64() + 0.5).to_u64(), 1, bphux.two.WHOLE - 1) }
 
 /// Changes panes and tabs. False for what is no such change.
 fn Core.change_two(mut c: Core, a: Action) -> bool {
