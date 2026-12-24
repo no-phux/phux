@@ -217,7 +217,7 @@ impl Session {
     /// Framing (`docs/protocol.md#framing`): send `ERROR { FRAME_TOO_LARGE }` before the caller drops
     /// the connection, ahead of (and so dropping) any corked batch.
     /// Best-effort: a vanished peer cannot fail the close.
-    async fn answer_framing_violation(&mut self, violation: FramingError) {
+    pub(super) async fn answer_framing_violation(&mut self, violation: FramingError) {
         self.corked = None;
         let goodbye = encode(&framing::frame_too_large_error(violation));
         let _ = self.link.write_frame(&goodbye).await;

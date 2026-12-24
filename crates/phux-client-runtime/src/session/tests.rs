@@ -16,6 +16,7 @@ use super::*;
 mod correlation;
 mod handshake;
 mod metadata;
+mod relay;
 mod transport;
 
 /// A hanging wait is the defect under test, so every round trip is capped.
