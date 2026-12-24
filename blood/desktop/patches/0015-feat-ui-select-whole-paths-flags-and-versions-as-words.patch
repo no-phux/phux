@@ -159,18 +159,9 @@ index ed8b3978a28e699ba949d6ae07b685a84d131926..9cf7201b8310c0c69d3ed883f472aa0f
 +    assert rn_selection_span(s, next, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
 +}
 diff --git a/pkg/vt/screen/select.blood b/pkg/vt/screen/select.blood
-index a4036ba86ee8c820085a31399a092d55189e1168..fd9d5d9ef7a38c1d7eda6407b6793259928a1d6e 100644
+index a4036ba86ee8c820085a31399a092d55189e1168..012f344846719b2ece22b74d99ec2b8beedb49ca 100644
 --- a/pkg/vt/screen/select.blood
 +++ b/pkg/vt/screen/select.blood
-@@ -117,7 +117,7 @@ priv fn sl_first_scalar(s: Screen, mut cache: PageReadCache, abs_row: u64, cell:
- 
- /// Classify a cell for word-boundary expansion: 0 = whitespace, 1 = word,
- /// 2 = punctuation, 3 = empty/unwritten.
--priv fn sl_word_class(s: Screen, mut cache: PageReadCache, abs_row: u64, col: u64) -> u64 {
-+fn sl_word_class(s: Screen, mut cache: PageReadCache, abs_row: u64, col: u64) -> u64 {
-     let c: Cell = sl_cell_at(s, mut cache, abs_row, col)
-     let wb: u64 = c.width_bits()
-     if wb == WIDE_TAIL {
 @@ -133,18 +133,7 @@ priv fn sl_word_class(s: Screen, mut cache: PageReadCache, abs_row: u64, col: u6
          return 3u64
      }
@@ -214,7 +205,7 @@ index a4036ba86ee8c820085a31399a092d55189e1168..fd9d5d9ef7a38c1d7eda6407b6793259
              start_col = ec
 diff --git a/pkg/vt/screen/word.blood b/pkg/vt/screen/word.blood
 new file mode 100644
-index 0000000000000000000000000000000000000000..b66bcfb8612d5c6a11283eb7a1827846bc90f1bf
+index 0000000000000000000000000000000000000000..979ab4b82954e1382ad3352c8506e59099ea7157
 --- /dev/null
 +++ b/pkg/vt/screen/word.blood
 @@ -0,0 +1,49 @@
@@ -237,7 +228,7 @@ index 0000000000000000000000000000000000000000..b66bcfb8612d5c6a11283eb7a1827846
 +}
 +
 +/// The first cell of the word that has `at`, also in a line that wrapped into its row.
-+fn sl_word_start(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
++priv fn sl_word_start(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
 +    let cls: u64 = sl_word_class(s, mut cache, at.abs_row, at.col)
 +    let row: u64 = at.abs_row
 +    let col: u64 = at.col
@@ -253,7 +244,7 @@ index 0000000000000000000000000000000000000000..b66bcfb8612d5c6a11283eb7a1827846
 +}
 +
 +/// Its last cell.
-+fn sl_word_end(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
++priv fn sl_word_end(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
 +    let cls: u64 = sl_word_class(s, mut cache, at.abs_row, at.col)
 +    let row: u64 = at.abs_row
 +    let col: u64 = at.col

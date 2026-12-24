@@ -154,7 +154,7 @@ index 739d2ccbd760ee7af1a935062e6773a8352eeb12..94fe4ba0ac7138cfa3d68900ea25ddc8
                      // 4 to 7 are a wheel notch up, down, left and right.
                      int32_t notch = (bp->detail % 2 == 0 ? 24 : -24) * 16;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index b8b097bc0d80ab05d6611943be958fccd29402b4..359fded6c09fc5c1f5395c067b2d5ec1d641fb81 100644
+index b8b097bc0d80ab05d6611943be958fccd29402b4..cc2fed77cbb2fac44fa5ee8a602ced6538f20ac1 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -6474,3 +6474,47 @@ int main(void) {
@@ -182,7 +182,7 @@ index b8b097bc0d80ab05d6611943be958fccd29402b4..359fded6c09fc5c1f5395c067b2d5ec1
 +#include <stdint.h>
 +#define UI_INPUT_LATE_NS 10000000000ll
 +typedef struct UiInputClock { uint64_t ns; uint32_t ms; } UiInputClock;
-+"##.clone()
++"##
 +        src.push(c[at..end])
 +        src.push(r##"
 +#define MS 1000000uLL
