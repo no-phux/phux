@@ -51,8 +51,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
         desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, mac: "cmd-o", linux: "ctrl-shift-o" },
         desk.base.Command { name: "edit-file", title: "Edit a File", group: .Pane, needs: .Pane, given: "file" },
-        // The key is still that of `rename` in the list, which goes.
-        desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "", linux: "", needs: .Pane, menu: true },
+        desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
         desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
         desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
         desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, needs: .Kept, menu: true },
