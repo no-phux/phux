@@ -51,9 +51,9 @@ pub struct Replica {
     /// The server's state or a page of its history could not be read. The screen is as it was before.
     pub unreadable: bool = false,
     pub older: Option<Older> = .None,
-    /// Of a 2.0 view: what its picture says of older lines, whether they are not here, and whether they
-    /// were asked for.
-    priv cut: Vec<u8> = [],
+    /// Of a 2.0 view: whether its next picture leaves older lines out, whether they are not here, and
+    /// whether they were asked for.
+    priv short: bool = false,
     pub left_out: bool = false,
     pub asked_older: bool = false,
     pub closed: bool,

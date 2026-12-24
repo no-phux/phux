@@ -7,7 +7,7 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
     if kind == two.CUT_BEGIN {
         // Another view may be asked again.
         if uint(body, 2) != r.gen.stream { r.asked_older = false }
-        r.cut = body.to_vec()
+        r.short = two.leaves_out(body)
         // No cut is 0 here: a generation of 0 is a terminal that was never drawn.
         r.gen = Generation { stream: uint(body, 2), bootstrap: cut + 1 }
         r.seq = uint(body, 5)
@@ -25,7 +25,7 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         let kept = r.replay(sent)
         // What is behind a full-screen program is not told.
         if r.screen.modes.screen is .Alternate { if !r.shown { r.left_out = true } }
-        else if !kept { r.left_out = two.leaves_out(r.cut, r.screen.scrollback_len()) }
+        else if !kept { r.left_out = r.short }
         r.published()
     } else if kind == two.OUTPUT {
         if !(r.phase is .Live) { r.stale_frames += 1; return true }

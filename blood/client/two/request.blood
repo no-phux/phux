@@ -24,11 +24,8 @@ fn put_new_block(mut w: std.json.Writer, options: [u8]) {
     w.field_str("creator", TERMINAL)
     w.field_str("flavor", SHELL)
     w.end_object()
-    w.key("options_digest")
-    w.begin_array()
     let sum = std.crypto.sha256(options)
-    for b in sum { w.u64(b.to_u64()) }
-    w.end_array()
+    w.field_str("options_digest", base32(sum))
     w.field_str("on_end", "remove")
     w.field_str("reach", "granted")
     w.field_bool("borrow", false)

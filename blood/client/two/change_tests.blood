@@ -19,3 +19,9 @@ test "changes are written as the server reads them" {
     assert open.op.starts_with("{\"open\":{\"block\":{\"made_by\"") && open.op.ends_with(",\"at\":{\"beside\":{\"block\":\"${x}\",\"side\":\"below\"}}}}")
     assert open.options.len() == 1
 }
+
+test "a digest is text like a key" {
+    let sum: [u8; 32] = [7; 32]
+    assert base32(sum) == "a4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dq"
+    assert open_beside(Key { lo: 1 }, RIGHT, Shell {}).op.contains("\"options_digest\":\"4oymiquy7qobjgx36tejs35zeqt24qpemsnzgtfeswmrw6csxbkq\"")
+}

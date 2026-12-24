@@ -30,12 +30,14 @@ pub fn Key.bytes(k: Key) -> std.bytes.Bytes {
 
 pub fn Key.is_zero(k: Key) -> bool { k.hi == 0 && k.lo == 0 }
 
-pub fn Key.text(k: Key) -> str {
+pub fn Key.text(k: Key) -> str { base32(k.bytes()) }
+
+/// Bytes as 2.0's JSON has keys and digests: base32 in lower case, without padding.
+pub fn base32(b: [u8]) -> str {
     let out = ""
     let held: u64 = 0
     let bits: u64 = 0
-    let b = k.bytes()
-    for x in b.view_of() {
+    for x in b {
         held = ((held << 8) | x.to_u64()) & 0xFFFF
         bits += 8
         while bits >= 5 {
@@ -43,7 +45,7 @@ pub fn Key.text(k: Key) -> str {
             std.text.push_scalar(mut out, LETTERS[(held >> bits) & 31].to_u32())
         }
     }
-    std.text.push_scalar(mut out, LETTERS[(held << (5 - bits)) & 31].to_u32())
+    if bits > 0 { std.text.push_scalar(mut out, LETTERS[(held << (5 - bits)) & 31].to_u32()) }
     out
 }
 
