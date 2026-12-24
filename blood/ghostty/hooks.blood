@@ -219,6 +219,8 @@ priv fn clipboard(t: Any, rest: [u8]) needs { std.Unsafe, Heap, Call } {
 priv fn offer_clipboard(t: Any, location: i32, encoded: [u8]) needs { std.Unsafe, Heap, Call } {
     if hook(t, OPT_CLIPBOARD_WRITE) == 0 { return }
     let decoded = try { std.enc.base64_decode_vec(encoded, .Standard)? } catch { std.Malformed { .. } => return }
+    // Emptying the clipboard offers nothing, as in Ghostty: it is not a copy of no text.
+    let count: u64 = if decoded.view_of().len() == 0 { 0 } else { 1 }
     let l = Lent { blocks: [] }
     let content = CClipboardContent { mime: lend(mut l, std.bytes.of_str("text/plain")), data: lend(mut l, decoded.view_of()) }
     let contents = c_malloc(std.mem.size_of<CClipboardContent>())
@@ -228,7 +230,7 @@ priv fn offer_clipboard(t: Any, location: i32, encoded: [u8]) needs { std.Unsafe
     call_with<CClipboardWrite>(t, OPT_CLIPBOARD_WRITE, move l, CClipboardWrite {
         location,
         contents,
-        contents_len: word(1),
+        contents_len: word(count),
         name,
         granted: false,
         can_remember: false,
