@@ -96,6 +96,21 @@ impl Now {
         out
     }
 
+    fn ask(&mut self, key: BlockKey, ask: wire::Ask, out: &mut Vec<Change>) {
+        let had = self.asks.iter_mut().find(|had| had.id == ask.id);
+        if had.as_deref() == Some(&ask) {
+            return;
+        }
+        match had {
+            Some(had) => *had = ask.clone(),
+            None => self.asks.push(ask.clone()),
+        }
+        out.push(Change::Ask {
+            block: convert::block(key),
+            ask: Box::new(ask),
+        });
+    }
+
     /// Something happened that nobody saw. A weaker thing never takes the
     /// place of a stronger one.
     fn mark(&mut self, key: BlockKey, what: UnseenWhat, at: Stamp, out: &mut Vec<Change>) {
@@ -229,19 +244,23 @@ impl Live {
 
     /// It asks something, or changed a question.
     pub fn ask(&mut self, model: &Model, block: BlockKey, ask: wire::Ask) -> News {
+        self.change_one(model, block, |now, out| now.ask(block, ask, out))
+    }
+
+    /// These are all its questions now.
+    pub fn asks(&mut self, model: &Model, block: BlockKey, asks: Vec<wire::Ask>) -> News {
         self.change_one(model, block, |now, out| {
-            let had = now.asks.iter_mut().find(|had| had.id == ask.id);
-            if had.as_deref() == Some(&ask) {
-                return;
-            }
-            match had {
-                Some(had) => *had = ask.clone(),
-                None => now.asks.push(ask.clone()),
-            }
-            out.push(Change::Ask {
+            let is_open = |had: &wire::Ask| asks.iter().any(|ask| ask.id == had.id);
+            let (open, over) = std::mem::take(&mut now.asks).into_iter().partition(is_open);
+            now.asks = open;
+            let over: Vec<wire::Ask> = over;
+            out.extend(over.into_iter().map(|ask| Change::AskOver {
                 block: convert::block(block),
-                ask: Box::new(ask),
-            });
+                ask: ask.id,
+            }));
+            for ask in asks {
+                now.ask(block, ask, out);
+            }
         })
     }
 

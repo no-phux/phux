@@ -235,6 +235,7 @@ impl Client {
                 ToClient::HostViewed(ok) => ok.request_id,
                 ToClient::SessionViewed(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
+                ToClient::Answered(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
@@ -446,7 +447,6 @@ fn cells((width, height): (u32, u32)) -> wire::Size {
 }
 
 fn block(view: &wire::BlockView) -> BlockRead {
-    assert_eq!(view.asks, [], "a terminal asks nothing");
     BlockRead {
         block: same(&view.block),
         live: Live {
@@ -454,7 +454,7 @@ fn block(view: &wire::BlockView) -> BlockRead {
             status: same(&view.status),
             size: same(&view.size),
             lease: same(&view.lease),
-            asks: Vec::new(),
+            asks: same(&view.asks),
             finished: same(&view.finished),
             unseen: same(&view.unseen),
         },
@@ -483,6 +483,8 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Finished { block, at } => Change::Finished(same(block), same(at)),
         Told::Size { block, size } => Change::Size(same(block), Some(same(size))),
         Told::Lease { block, lease } => Change::Lease(same(block), same(lease)),
+        Told::Ask { block, ask } => Change::Ask(same(block), Box::new(same(ask))),
+        Told::AskOver { block, ask } => Change::AskOver(same(block), same(ask)),
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other

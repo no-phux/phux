@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod answers;
 mod asks;
 mod before;
 mod client;
@@ -79,6 +80,7 @@ use phux_config::{FromPrograms, loader};
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
+use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
@@ -110,6 +112,8 @@ pub struct Config {
     pub shell: String,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
+    /// More creators that are built into it, beside the one of terminals.
+    pub creators: Vec<Arc<dyn Creator>>,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -174,14 +178,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
     let terminals = Arc::new(Terminals::new(config.engine, config.shell, config.notes));
-    let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
-    let creator = host.with(|server, _| {
-        let name = Terminals::name();
-        server
-            .registry
-            .connect_built_in(&name, linked, said.clone())
-    });
-    let mut pump = tokio::task::spawn_local(host.clone().pump(creator, said));
+    let mut pump = hold(&host, terminals.clone());
+    let others = config.creators.into_iter();
+    let others: Vec<_> = others.map(|creator| hold(&host, creator)).collect();
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
@@ -193,12 +192,23 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump] {
+    for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
     terminals.shut(LAST_WORDS).await;
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
+}
+
+/// Take a creator that is built in, and all it says until it is over.
+fn hold(host: &Host, creator: Arc<dyn Creator>) -> tokio::task::JoinHandle<()> {
+    let name = creator.declare().name;
+    let (linked, said) = Linked::new(creator, BTreeMap::new(), None);
+    let id = host.with(|server, _| {
+        let registry = &mut server.registry;
+        registry.connect_built_in(&name, linked, said.clone())
+    });
+    tokio::task::spawn_local(host.clone().pump(id, said))
 }
 
 fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
@@ -252,6 +262,7 @@ pub fn run(
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
+        creators: Vec::new(),
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {
