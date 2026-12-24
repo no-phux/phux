@@ -10,6 +10,8 @@ struct Seen { gen: bphux.Generation, seq: u64, scroll: u64, all: u64, cols: u64,
 pub struct Glass {
     pub pane: desk.base.PaneRef,
     pub view: ui.terminal.PaneState,
+    /// The window that keeps its images.
+    win: Option<u32> = .None,
     seen: Option<Seen> = .None,
     /// Its letters have been measured.
     fitted: bool = false,
@@ -29,6 +31,8 @@ pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
 
 pub struct Panes {
     pub all: Vec<Glass>,
+    /// Those out of sight whose images a window still has.
+    gone: Vec<Glass> = [],
     pub metrics: ui.terminal.CellMetrics,
     pub size: f32,
     /// The faces for bold, italic and both.
@@ -49,6 +53,32 @@ pub fn Panes.new() -> Panes {
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
     let i = p.all.find_index({ g => g.pane == pane }) ?? { return .None }
     p.all.get_view(i)
+}
+
+/// Lets go of all but these.
+pub fn Panes.keep(mut p: Panes, kept: [desk.base.PaneRef]) {
+    let i: u64 = 0
+    while i < p.all.len() {
+        if kept.any({ k => k == p.all[i].pane }) { i += 1; continue }
+        if (try p.all.remove(i)) is .Ok(g) { if g.win is .Some(_) { p.gone.push(move g) } }
+    }
+}
+
+/// Takes the images of panes that are gone out of their window.
+pub fn Panes.release(mut p: Panes, win: u32, mut to: ui.Window) needs { ui.WindowHost } {
+    for g in mut p.gone { if g.win == .Some(win) { g.view.release_gpu_media(mut to); g.win = .None } }
+    p.gone.retain { g => g.win is .Some(_) }
+}
+
+/// Hands new images to the window. True when it has to be drawn again.
+pub fn Panes.sync(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
+    if !p.all[i].view.media.needs_sync { return false }
+    std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
+    let waits = p.all[i].view.has_pending_media_sync()
+    if waits { p.all[i].view.sync_gpu_media(mut to); p.all[i].win = .Some(win) }
+    std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
+    waits
 }
 
 /// Whether text is selected in the pane.
@@ -75,12 +105,19 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         p.palette.base_cursor = c.cursor
         p.palette.base_ansi = c.ansi
     }
-    p.all.clear()
+    p.keep([])
     desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
 }
 
 /// The cursor the person asked for, until they leave it to the program.
 pub fn Panes.cursor(mut p: Panes, shape: str) { p.shape = shape.clone() }
+
+/// A program's own shape goes before the person's. A block is what a terminal has until it is told.
+fn prefer(mut v: ui.terminal.PaneState, name: str) {
+    let .Some(want) = forced(name) else { return }
+    let .Visible { row, col, shape, blink } = v.snap.cursor else { return }
+    if shape is .Block { v.snap.cursor = .Visible { row, col, shape: want, blink } }
+}
 
 fn forced(name: str) -> Option<vt.CursorShape> {
     if name == "block" { .Some(.Block) } else if name == "bar" { .Some(.Bar) } else if name == "underline" { .Some(.Underline) } else { .None }
@@ -146,9 +183,9 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let shape = p.shape.clone()
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }
-        if forced(shape) is .Some(s) { v.term.primary.cursor.shape = s; v.term.alt.cursor.shape = s }
         v.snap_dirty = true
         v.flush_snapshot()
+        prefer(mut v, shape)
     }
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
@@ -175,6 +212,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Leave => { v.hover = .None },
     } }
     p.all[i].moved(mut pane, now_ns)
+    pane.searched = p.all[i].view.overlay is .Find(_)
     out.retain { a => !(a is .SendBytes(_)) }
     out
 }

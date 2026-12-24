@@ -1,0 +1,31 @@
+# Name a pane, close it and have it back, and be asked about one that runs something.
+size 1000 640
+focus
+wait $
+run split-right
+type echo b$((1+1))
+key enter
+wait b2
+run rename-pane
+wait Name of the pane
+type my build
+key enter
+wait my build, text
+run close-pane
+wait Closed my build
+gone b2
+run undo
+wait b2
+gone Closed
+run split-right
+type /bin/ca?
+key enter
+# Only the name of the pane has this word, once the server knows what runs.
+wait cat
+run close-pane
+wait still running
+shot close.png
+# Return keeps it: it is off the screen and not ended.
+key enter
+gone still running
+gone /bin/ca?

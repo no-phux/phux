@@ -17,6 +17,7 @@ import { ROOT } from "../lib/repo.ts";
 import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
 import { applyPatches, patchFiles } from "./desk-patches.ts";
+import { trimStore } from "./desk-store.ts";
 
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
@@ -127,6 +128,8 @@ export function desk(args: string[]): number {
   const compiler = process.env["BLOOD"] ?? join(cache, `blood-${commit.slice(0, 10)}`, "blood");
   if (!existsSync(compiler)) throw new Failure(`no compiler at ${compiler}; set BLOOD`);
   mkdirSync(WORK, { recursive: true });
+  trimStore(join(WORK, "desktop/.blood"), commit);
+  trimStore(join(ROOT, "blood/client/.blood"), commit);
   packages(cache, commit);
   const out = [
     "--exclude=.blood",

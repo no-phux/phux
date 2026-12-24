@@ -23,7 +23,7 @@ fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg
 fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
-        if t.below > 0 { news(f, t, mut v) }
+        if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
         v.describe(0, t.name)
     }
     v.on_input { move e => match e.kind {

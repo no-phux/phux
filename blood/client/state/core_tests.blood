@@ -123,10 +123,41 @@ test "evening out gives three in a row a third each" {
 test "a pane that comes from another session goes beside the one it was dropped on" {
     let c = a_core()
     for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
-    c.act(.TakePane { pane: at(9), beside: .Some(at(4)), side: .Left })
+    c.act(.TakePane { pane: at(9), key: [], beside: .Some(at(4)), side: .Left })
     c.settle_expected()
     assert c.expected.len() == 1
     c.members.push(Member { session: c.session.clone(), ..member(9) })
     c.settle_expected()
     assert c.expected.is_empty() && order(c) == [9, 4] && c.client.tabs[c.client.active].focus == at(9)
+}
+
+test "a closed pane is not one that was hidden, before or after it comes back" {
+    let c = a_core()
+    c.can.reopen = true
+    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    c.act(.HidePane { pane: at(4) })
+    assert c.hidden().len() == 1
+    c.act(.ClosePanes { panes: [at(4)], undo: true })
+    assert c.hidden().is_empty()
+    c.act(.Reopen { panes: [at(4)] })
+    assert c.hidden().is_empty()
+}
+
+test "a place for a pane that has left for another session is not written" {
+    let c = a_core()
+    for i in 0..c.members.len() { c.members[i].session = c.session.clone() }
+    let key = c.members[0].key.clone()
+    c.members[0].session = [9, 9]
+    c.edits = [.Open { tab: [7], entry: DocEntry { entry: [8], key }, name: "" }]
+    c.write_layout()
+    assert c.edits.is_empty() && !c.waiting.any({ w => w.why is .Replace { .. } })
+}
+
+test "a layout that names a pane which has just left is read and made again, but not for ever" {
+    let c = a_core()
+    c.edits = [.Hide { entry: [1] }]
+    for _ in 0..3u32 { c.refused(.Replace { edits: 1, doc: Doc {} }, false, "entry names a non-member resource x") }
+    assert c.edits.len() == 1 && c.client.notices.is_empty()
+    c.refused(.Replace { edits: 1, doc: Doc {} }, false, "entry names a non-member resource x")
+    assert c.edits.is_empty() && c.client.notices.len() == 1
 }

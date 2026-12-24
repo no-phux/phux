@@ -21,7 +21,7 @@ concurrency:
 
 env:
   BLOOD_CC: clang-20
-  PACKAGES: clang-20 lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev mesa-vulkan-drivers fonts-dejavu-core
+  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev mesa-vulkan-drivers fonts-dejavu-core
 
 jobs:
   compiler:
@@ -160,7 +160,12 @@ jobs:
           bun tools/main.ts desk check
           bun tools/main.ts desk check native
           bun tools/main.ts desk test native/app_tests.blood
+          bun tools/main.ts desk test .
           cd blood/desktop/native/linux
           # shellcheck disable=SC2046
-          clang-20 -std=c23 -Wall -Wextra -Werror -I.. $(pkg-config --cflags dbus-1) ./*.c -ldbus-1 -o "$RUNNER_TEMP/app_linux_tests"
+          clang-20 -fsanitize=address,undefined -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. $(pkg-config --cflags dbus-1) ./*.c -ldbus-1 -o "$RUNNER_TEMP/app_linux_tests"
           dbus-run-session -- "$RUNNER_TEMP/app_linux_tests"
+          # And on a machine without libdbus.
+          # shellcheck disable=SC2046
+          clang-20 -fsanitize=address,undefined -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. '-DNATIVE_BUS_LIBRARY="libnone.so.0"' $(pkg-config --cflags dbus-1) ./*.c -ldbus-1 -o "$RUNNER_TEMP/app_linux_none"
+          "$RUNNER_TEMP/app_linux_none"

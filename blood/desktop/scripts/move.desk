@@ -1,0 +1,24 @@
+# Move a pane into another session and take that back. `@ 9` is the name at the right end, not the row in the list.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+sh phux new -s other --json
+wait ended 0
+run show-beside session=other
+wait other, text @ 9
+type echo d$((1+1))
+key enter
+wait d2
+# The other session is empty now, so its place in the window goes.
+run move-left
+gone other, text @ 9
+wait d2
+run undo
+wait other, text @ 9
+wait a2
+wait d2
+gone Could not
+shot move.png

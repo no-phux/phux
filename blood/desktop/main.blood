@@ -30,15 +30,17 @@ pub fn main() -> u8 needs { Io } {
     }
     let status: u8 = 0
     let state = option(args, "--state") ?? (if scripted { "" } else { "${bphux.net.state_dir()}/desktop.json" })
-    provide { ui.WindowHost } {
+    provide { ui.WindowHost, ui.DropSys, native.AppSys } {
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
         let kept = if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }
         if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
-        else if desk.settings.wants_home(config_text()) { a.open_window("", .Create { name: "shell" }) }
+        else if desk.settings.wants_home(desk_text()) { a.open_window("", .Create { name: "shell" }) }
         else if !a.restore(kept) { a.open_window("", .Last) }
         let measured: f32 = 0.0
+        // The windows that take what other apps drop.
+        let takes: Vec<u32> = []
         let looked: u64 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         loop {
@@ -62,28 +64,35 @@ pub fn main() -> u8 needs { Io } {
                 }
                 for to in std.mem.take(mut edge.pasting) {
                     let text = ui.engine.host_clipboard_read(r.window_handle(win))
-                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text } })
+                    waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text, fault: "" } })
                 }
                 if std.mem.take(mut edge.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
             }
+            if titled(r, mut a) { changed = true }
             if std.mem.take(mut a.opened) is .Some(win) {
                 let _ = r.send(mut a, win, .Focus { win }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             }
             for e in waits {
-                let .Heard { to, .. } = e else { continue }
-                let _ = r.send(mut a, to.win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+                // The app's own answers belong to no window.
+                let win = if e is .Heard { to, .. } && r.is_open(to.win) { to.win } else { front ?? { continue } }
+                let _ = r.send(mut a, win, e.clone(), |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
                 changed = true
             }
+            a.hear_programs()
             if a.tick() { changed = true }
             if a.settle() { changed = true }
+            if front is .Some(win) {
+                if !takes.contains(win) { takes.push(win); let _ = r.with_window(win) { mut w => { let _ = w.accept_drops(true) } } }
+            }
+            for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             if !state.is_empty() && !scripted && now >= looked + LOOK_NS { looked = now; place(mut r, mut a) }
             let keep = if state.is_empty() { "" } else { a.kept() }
-            if !keep.is_empty() && keep != kept { kept = keep.clone(); desk.edge.save(state, keep) }
+            if !keep.is_empty() && keep != kept { kept = keep.clone(); let fault = desk.edge.save(state, keep); if !fault.is_empty() { say(fault) } }
             if changed { r.invalidate_all() }
             let wake = edge.wake(now)
-            if !a.effects.is_empty() || a.opened is .Some(_) { wake = .Some(now) }
+            if !a.effects.is_empty() || a.busy || a.opened is .Some(_) { wake = .Some(now) }
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
@@ -105,11 +114,16 @@ pub fn main() -> u8 needs { Io } {
                 |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
+            loop {
+                let .Some(d) = r.next_drop() else { break }
+                if d.what is .Some(what) { a.dropped(d.window, d.x, d.y, match what { .Items(x) => desk.pane.quoted(x), .Text(x) => x.clone() }) }
+            }
             if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
         }
         for l in mut a.lines { l.server.close() }
         edge.close()
         r.close()
+        if a.again && !scripted { desk.edge.start_again(args) }
     }
     status
 }
@@ -125,6 +139,19 @@ fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs {
     }
 }
 
+/// Asks where the buttons of each window are, and does what was asked of its title bar.
+fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { native.AppSys } {
+    let changed = false
+    for w in mut a.windows {
+        if !r.is_open(w.id) { continue }
+        let handle = r.window_handle(w.id)
+        let (wide, high) = native.title_room(handle)
+        if w.set_corner(wide, high) { changed = true }
+        if w.take_press() is .Some(clicks) { native.title_press(handle, clicks) }
+    }
+    changed
+}
+
 /// The window with the focus of those that are open.
 fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> {
     let last: Option<u32> = .None
@@ -134,11 +161,11 @@ fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> 
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
-/// The same file phux reads. A missing file is not an error.
-fn config_text() -> str needs { std.sys.Env, std.sys.Fs } {
+/// The desktop app's own file, beside config.toml. A missing file is not an error.
+fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
-    std.sys.Fs.read_text("${base}/phux/config.toml") ?? ""
+    std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
 }
 
 /// Writes to a file, or to standard output for `-`.
@@ -163,9 +190,15 @@ fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.E
             // The system would say so. The host is silent about a size that the program gave.
             let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
         } },
-        .Run { name } => { a.command(name); r.invalidate_all() },
+        .Run { name } => {
+            let _ = r.send(mut a, win, .In { win, msg: .Run { name: name.clone() } }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+            // What it opened can have the keyboard once it is drawn.
+            a.opened = .Some(win)
+            r.invalidate_all()
+        },
         .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
+        .Give { x, y, items } => r.post_drop(ui.app.WindowDrop { window: win, x: x.to_f32(), y: y.to_f32(), phase: .Done, what: .Some(.Items(items.clone())) }),
         .Tree { path } => put(path, r.access_text(win)),
         .Screen { path } => put(path, a.screens()),
         .Press { .. } | .Cells { .. } | .Wait { .. } | .Sleep { .. } => {},

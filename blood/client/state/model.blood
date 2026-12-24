@@ -84,11 +84,15 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
+    /// Someone searches it, and so wants every older row.
+    pub searched: bool = false,
     pub bell: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,
     /// Its own shell is at its prompt, so whatever asked is gone.
     pub asker_gone: bool = false,
+    /// Nothing but its own shell is in front, at a prompt or reading a line.
+    pub own_shell: bool = false,
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
     /// Its programs are stopped.
@@ -319,7 +323,8 @@ pub enum Action {
     ShowPane { pane: PaneId },
     /// Gives `pane` to another session of this server, whose own connection takes it with `TakePane`.
     SendPane { pane: PaneId, session: str },
-    TakePane { pane: PaneId, beside: Option<PaneId>, side: Direction },
+    /// `key` is what `Pane.key` says of it there.
+    TakePane { pane: PaneId, key: Vec<u8>, beside: Option<PaneId>, side: Direction },
     /// Gives every pane of the tab in view the same room.
     EvenOut,
     /// The layout as it was, if it has the same panes still.
@@ -422,6 +427,11 @@ pub enum Action {
     /// Asks the person for that answer in words, and gives it.
     TypeReply { to: bphux.two.Asked, custom: bool, title: str },
     TypedReply { text: str },
+    /// Opens a pane in a tab of its own, or on that side of another. Without `argv` it runs the shell.
+    NewPaneIn { cwd: str, argv: Vec<str> },
+    NewPaneBeside { pane: PaneId, side: Direction, cwd: str, argv: Vec<str> },
+    /// Asks what directories are in `path`, empty for home. The answer is in `Core.browsed`.
+    Browse { path: str },
     /// Asks what directories are in `path`, empty for home, while `Wait` is up.
     ListFolder { path: str, host: str },
     /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.

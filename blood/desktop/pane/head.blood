@@ -20,6 +20,11 @@ fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: ui.Vie
     v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
         name(f, t, here, mut v)
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { mut v => }
+        if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
+        if !t.over.is_empty() {
+            v.text("over", t.over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
+            v.button_styled("shut", "Close", v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), hover_bg: .Some(f.look.picked), ..small(f.look.text) }), .Shut { on: t.pane.clone() })
+        }
         if here {
             if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
             v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))

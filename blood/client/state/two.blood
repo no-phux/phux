@@ -71,6 +71,7 @@ fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     if kind == bphux.two.OUTPUT {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
+        if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
     }
 }
 

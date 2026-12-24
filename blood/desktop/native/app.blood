@@ -232,6 +232,10 @@ pub extern service AppSys {
     priv fn app_event_len() -> u64 = "phux_native_app_event_len"
     @target(os = "macos", os = "linux")
     priv fn app_event_take(mut out: [u8]) -> u64 = "phux_native_app_event_take"
+    @target(os = "macos")
+    priv fn title_room(window: u64, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
+    @target(os = "macos")
+    priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
 }
 
 /// Live platform provider for `AppHost`. Call it on the thread that owns the windows.

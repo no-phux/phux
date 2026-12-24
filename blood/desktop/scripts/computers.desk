@@ -1,0 +1,27 @@
+# Three other computers, reached by an ssh that is not one: `box` has a server, `locked` wants a password and
+# `gone` does not answer. `far` is typed in, and added in the panel.
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *locked*) echo "locked: Permission denied (publickey)." >&2; exit 255;; *gone*) echo "ssh: connect to host gone port 22: No route to host" >&2; exit 255;; *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; for h in box locked gone; do phux host add $h ssh://$h || exit 1; done
+wait ended 0
+run reconnect
+wait box
+sleep 3000
+run computers
+wait wants you to sign in
+wait not reached
+run remove-computer name=gone
+gone not reached
+run pause-computer name=box
+wait paused
+run resume-computer name=box
+wait 1 session
+key escape
+gone Type an address
+# Signing in is a tab where ssh can ask.
+run computer name=locked
+wait Sign In
+key enter
+wait Press Return to close
+key enter
+gone Press Return

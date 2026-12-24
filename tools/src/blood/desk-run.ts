@@ -1,5 +1,5 @@
 // Runs the desktop app under a script, against a phux server of its own that ends with it.
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure, required, UsageError } from "../lib/command.ts";
@@ -9,6 +9,18 @@ import { Server } from "./rig.ts";
 
 /** The app must be done by then, or it hangs. */
 const LIMIT_MS = 60_000;
+
+/** Ends the servers that the script started as other computers, each at `NAME/s` in its home. */
+async function stopOthers(server: Server, home: string): Promise<void> {
+  if (!existsSync(home)) return;
+  for (const name of readdirSync(home)) {
+    const socket = join(home, name, "s");
+    if (!existsSync(socket)) continue;
+    const { stdout } = await server.try("status", "--json", "--socket", socket);
+    const pid = Number(/"pid":\s*(\d+)/.exec(stdout)?.[1] ?? 0);
+    if (pid > 1) process.kill(pid, "SIGTERM");
+  }
+}
 
 /** `SCRIPT [CONFIG]`: builds the app if anything changed, and answers what it exits with. */
 export async function deskRun(args: readonly string[]): Promise<number> {
@@ -39,6 +51,7 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     });
     return await app.exited;
   } finally {
+    await stopOthers(server, join(folder, "home"));
     await server.stop();
     rmSync(folder, { recursive: true, force: true });
     process.umask(mask);

@@ -6,17 +6,17 @@ Subject: [PATCH] feat(ui): give a window's accessibility tree as text
 For tests that drive an app and look at what it shows.
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 0bfc5faf86421cd6615805ee697c0b74f8a2019a..d9dc1927c74f27bdd27daa4b0b7d9687f5788499 100644
+index ef55a87648940419f076bbfb07854c4edcaf1f01..3b2c7c56de03e08e6b743967496972251a1dd149 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -1409,3 +1409,35 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
+@@ -1412,3 +1412,36 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
      }
      out
  }
 +
 +/// The tree, for tests: one node a line, indented under its parent, as what `speak` says of it and where it
 +/// is in the window: `row, list item, 3 of 19 @ 0,40 200x24`. The one with the keyboard has a `*`. Groups
-+/// that say nothing are left out.
++/// that carry nothing are left out.
 +pub fn Access.text(a: ui.engine.Access) -> str {
 +    let out = ""
 +    let depths: Vec<i64> = []
@@ -33,7 +33,8 @@ index 0bfc5faf86421cd6615805ee697c0b74f8a2019a..d9dc1927c74f27bdd27daa4b0b7d9687
 +        }
 +        corner = (corner.0 + n.bounds.x, corner.1 + n.bounds.y)
 +        corners.push(corner)
-+        if n.role is .Group && n.label_len == 0u32 && n.value_len == 0u32 && n.id != a.focus {
++        let stateless = (n.flags | ui.DISABLED) == ui.DISABLED
++        if n.role is .Group && n.label_len == 0u32 && n.value_len == 0u32 && stateless && n.id != a.focus {
 +            depths.push(depth - 1i64)
 +            continue
 +        }

@@ -26,6 +26,16 @@ pub enum Touch {
     Leave,
 }
 
+/// One change applied to a file at the moment it is written, not to a copy read earlier.
+pub struct Edit {
+    pub key: str,
+    pub value: str = "",
+    /// A quoted string, rather than a bare value such as `14` or `true`.
+    pub as_string: bool = false,
+    /// Take the key out. A missing key is left missing.
+    pub drop: bool = false,
+}
+
 pub enum Ask {
     /// Does a command, on that pane or the one with the keyboard.
     Run { act: bphux.input.Named, on: Option<PaneRef> },
@@ -43,6 +53,15 @@ pub enum Ask {
     Say { line: LineId, text: str },
     /// The header of a pane is dragged. `splits` marks where the pane would land, and moves it there.
     Carry { on: PaneRef, drag: ui.DragEvent },
+    /// Opens a pane in a session of a computer, which is made when there is none of that name, and goes
+    /// there. Without `argv` it runs the shell.
+    Make { computer: str, session: str, cwd: str, argv: Vec<str> },
+    /// Puts a pane on that side of another, whatever session or computer each is on.
+    Move { on: PaneRef, beside: PaneRef, side: bphux.state.Direction },
+    /// Ends a pane. With `undo` it can be brought back for a while, where the server can do that.
+    Shut { on: PaneRef, undo: bool },
+    /// Takes a pane off the screen. It goes on running.
+    Hide { on: PaneRef },
     /// A divider was dragged: the part of its `area` that is before it.
     Divide { of: Edge, ratio: f32 },
     /// The sessions of that computer, first on top, as the person dragged them.
@@ -57,11 +76,21 @@ pub enum Ask {
     Link { url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`.
     Exec { area: str, what: str, args: Vec<str>, cwd: str },
-    /// Reads or writes a file. `heard` gets what was in it.
+    /// Reads a file. `heard` gets `Loaded`. `text` is None when it is not there
+    /// (`fault` empty) or could not be read (`fault` says why).
     Load { area: str, what: str, path: str },
-    Save { path: str, text: str },
+    /// Reads the file again, applies `edits` to that text, and writes it. A file that
+    /// does not parse, or that could not be read, is left as it was. `heard` gets `Saved`.
+    Save { area: str, what: str, path: str, edits: Vec<Edit> },
     /// `heard` gets `Due` after that time.
     After { area: str, what: str, ms: u64 },
+    /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
+    /// does closing the finder.
+    Search { text: str },
+    /// Tries to reach a computer again, now.
+    Connect { computer: str },
+    /// The registry of computers was changed.
+    Computers,
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.
@@ -86,8 +115,10 @@ pub struct Ink {
 pub enum News {
     /// `status` is None for a program that could not be started, or was stopped.
     Ran { what: str, status: Option<i64>, out: str, err: str },
-    /// None when it cannot be read.
-    Loaded { what: str, text: Option<str> },
+    /// None when it is not there, or could not be read. `fault` is empty only when it is not there.
+    Loaded { what: str, text: Option<str>, fault: str },
+    /// What became of a `Save`. An empty `fault` means `text` was written.
+    Saved { what: str, text: str, fault: str },
     Due { what: str },
     /// What the area had open over the window was closed.
     Shut { what: str },
