@@ -10,7 +10,7 @@ const CHANGED: &str = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\n\
     Host key verification failed.\n";
 
 /// An ssh that runs the far end of the link here. It writes down what it was
-/// asked for and which process the link is, and refuses with what is in
+/// asked for and which processes the links are, and refuses with what is in
 /// `refusal` once there is such a file.
 struct Ssh {
     dir: tempfile::TempDir,
@@ -32,7 +32,7 @@ impl Ssh {
              if [ -e refusal ]; then cat refusal >&2; exit 255; fi\n\
              case \"$*\" in *' -N '*) exit 0 ;; esac\n\
              case \"$last\" in\n\
-               *stdio-bridge*) echo $$ >link; exec '{phux}' stdio-bridge --socket '{socket}' ;;\n\
+               *stdio-bridge*) echo $$ >>links; exec '{phux}' stdio-bridge --socket '{socket}' ;;\n\
              esac\n\
              exit 1\n",
             dir = dir.path().display(),
@@ -51,14 +51,24 @@ impl Ssh {
         std::fs::read_to_string(self.file("asked")).expect("what ssh was asked")
     }
 
-    fn break_link(&self) {
-        let link = std::fs::read_to_string(self.file("link")).expect("the link's process");
-        let link = link.trim().parse().expect("process id");
-        nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(link),
-            nix::sys::signal::Signal::SIGKILL,
-        )
-        .expect("break the link");
+    /// End every link: the built-in client may have made more than the one it
+    /// attached by.
+    fn break_links(&self) {
+        let links = std::fs::read_to_string(self.file("links")).expect("the links' processes");
+        let mut broken = 0;
+        for link in links.lines() {
+            // One that ended may have left its number to someone else.
+            let is_link = std::process::Command::new("ps")
+                .args(["-o", "args=", "-p", link])
+                .output()
+                .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).contains("stdio-bridge"));
+            if is_link {
+                common::signal(link.parse().expect("process id"), libc::SIGKILL)
+                    .expect("break a link");
+                broken += 1;
+            }
+        }
+        assert!(broken > 0, "no link to break in {links}");
     }
 }
 
@@ -83,7 +93,7 @@ fn a_changed_host_key_ends_the_reconnect_at_once() {
     client.await_painted(&["$"], DEADLINE);
     std::fs::write(ssh.file("refusal"), CHANGED).expect("change the key");
     let before = ssh.asked().len();
-    ssh.break_link();
+    ssh.break_links();
     ends_saying(&mut client, "different host key");
     // Asked no more than it takes to be refused, and nothing weaker tried.
     let asked = ssh.asked();

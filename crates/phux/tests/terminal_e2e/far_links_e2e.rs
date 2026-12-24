@@ -66,7 +66,10 @@ fn a_link_to_a_port_of_another_machine_opens_once_the_port_is_here() {
     let phux = crate::runner::phux_bin();
     client
         .send(format!("clear; '{phux}' open-url http://0.0.0.0:{port}/a; echo rc=$?\r").as_bytes());
-    client.await_painted(&["Open a link?", "port from", "mini", "first."], DEADLINE);
+    client.await_painted(
+        &["Open a link?", "forwards that port", "mini first."],
+        DEADLINE,
+    );
     assert!(!listens(port), "forwarded before a yes");
     std::thread::sleep(QUIET);
     client.send(b"o");
@@ -166,6 +169,7 @@ fn no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up() {
     let far = Far::start("far-no-agent");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
+    let mut noted = false;
     for (entry, socket, said) in [
         ("", "agent", None),
         ("forward-agent = false\n", "agent", None),
@@ -182,11 +186,23 @@ fn no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up() {
             client.await_painted(&[said], DEADLINE);
         }
         client.send(b"clear; ssh-add -l; echo rc-$?-\r");
-        client.await_painted(&["rc-"], Duration::from_secs(10));
+        // As typed it has `$?` where the number is.
+        common::await_value(
+            "a pane that is told no",
+            Duration::from_secs(10),
+            || client.painted(),
+            |painted| painted.contains("rc-1-") || painted.contains("rc-2-"),
+        );
         let painted = client.painted();
-        assert!(!painted.contains("rc-0-"), "{painted}");
         assert!(!painted.contains("me@here"), "{painted}");
         assert!(!painted.contains("Use your ssh key?"), "{painted}");
+        // The server says why, once in five minutes. That goes at a key, which
+        // does nothing else.
+        if !noted {
+            client.await_painted(&["ssh key request not answered"], DEADLINE);
+            client.send(b"\r");
+            noted = true;
+        }
         far.types(&mut client, "still");
         client.send(b"\x01d");
         assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
@@ -235,7 +251,7 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
         });
         client.send(b"clear; ssh-add -l; echo listed=$?\r");
         client.await_painted(&["me@here", "listed=0"], DEADLINE);
-        let blood = child_of(client.pid(), "--agent").expect("the Blood client");
+        let blood = child_of(client.pid(), " --agent").expect("the Blood client");
         let serving = child_of(blood, "agent-pipe").expect("what serves the agent");
         (client, blood, serving)
     };
