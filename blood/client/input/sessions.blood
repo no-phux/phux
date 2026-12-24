@@ -55,18 +55,24 @@ fn session_actions_of(c: bphux.state.Client, name: str) -> bphux.state.Action {
     session_actions(c, a)
 }
 
-fn restore_sessions() -> bphux.state.Action { .RunPhux { args: ["restore"], starting: "", failed: "", then: .SayLast } }
+/// phux restores, forks and makes worktrees with the files of the machine it runs on, so none of it
+/// can be done from here for a server elsewhere.
+fn restore_sessions(c: bphux.state.Client) -> bphux.state.Action {
+    if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux restore` there" } }
+    .RunPhux { args: ["restore"], starting: "", failed: "", then: .SayLast }
+}
 
 /// The conversation of the pane's agent, copied into a new pane. phux knows whether it can be.
-fn fork_agent(focus: Option<bphux.state.PaneId>, tab: bool) -> bphux.state.Action {
+fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab: bool) -> bphux.state.Action {
     let .Some(p) = focus else { return .Say { text: "no pane is focused" } }
-    if !p.host.is_empty() { return .Say { text: "this pane is on another machine; run `phux agent fork` there" } }
+    if !p.host.is_empty() || !c.away.is_empty() { return .Say { text: "this pane is on another machine; run `phux agent fork` there" } }
     let args: Vec<str> = ["agent", "fork", "@${p.id}"]
     if tab { args.push("--tab") }
     .RunPhux { args, starting: "", failed: "", then: .SayAfter { before: "forked @${p.id} into " } }
 }
 
 fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
+    if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux organize` there" } }
     let args: Vec<str> = match name {
         "organize-undo" => ["organize", "--undo"],
         "organize-session" => ["organize", "--", c.session.name.clone()],
@@ -79,6 +85,7 @@ fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
 /// A worktree beside the repository the pane is in, and the session bound to it.
 fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch: str) -> bphux.state.Action {
     let failed = "could not create worktree ${branch}"
+    if !c.away.is_empty() { return .Say { text: "${failed}: this session is on another machine; run it there" } }
     let host = if focus is .Some(id) { id.host.clone() } else { "" }
     if !host.is_empty() { return .Say { text: "${failed}: ${host} is another machine; run it there" } }
     let dir = ""
