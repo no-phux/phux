@@ -22,13 +22,15 @@ pub struct State {
     fault: str = "",
 }
 
-struct Draft { id: str, text: str, name: str, ask: str }
+struct Draft { id: str, field: ui.TextField, name: str, ask: str }
 struct Held { id: str, title: str }
 struct Left { id: str, name: str, text: str }
 
 pub enum Msg {
     /// Keys for the card that was shown. The id is that card's, not whichever is chosen now.
     Typed { id: str, text: str },
+    /// A change from the real text field: cursor, selection, paste, input methods, undo.
+    Edited { id: str, change: ui.FieldChange },
     Step { by: i64 },
     /// A choice on that card. It fills that card's answer, not the chosen one's.
     Choice { id: str, text: str },
@@ -70,6 +72,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     ensure(mut s, cards(s, f))
     match move msg {
         .Typed { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = "" },
+        .Edited { id, change } => { edit_draft(mut s, f, id.clone(), change); s.chosen = id.clone(); s.fault = "" },
         .Step { by } => { s.chosen = step_id(cards(s, f), s.chosen, by) },
         .Choice { id, text } => { put_draft(mut s, f, id.clone(), text); s.chosen = id.clone(); s.fault = "" },
         .Send => send(mut s, f, mut out),
@@ -143,7 +146,7 @@ fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     let kept: Vec<Draft> = []
     for d in s.drafts {
         if waiting.any({ w => w.id == d.id }) { kept.push(d.clone()); continue }
-        if !d.text.trim().is_empty() && !s.moved.any({ m => m.id == d.id }) && !s.answered.any({ a => a == d.id }) {
+        if !d.field.value.trim().is_empty() && !s.moved.any({ m => m.id == d.id }) && !s.answered.any({ a => a == d.id }) {
             s.moved.push(Left { id: d.id.clone(), name: if d.name.is_empty() { "Question" } else { d.name.clone() }, text: d.ask.clone() })
         }
     }
@@ -181,20 +184,37 @@ fn card_of(all: [Card], id: str) -> Option<Card> {
     .Some(all[i].clone())
 }
 
+fn named(f: desk.base.Facts, id: str) -> (str, str) {
+    if f.waiting.find_index({ w => w.id == id }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone()) } else { ("", "") }
+}
+
 fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
-    let name = ""
-    let ask = ""
-    if f.waiting.find_index({ w => w.id == id }) is .Some(i) { name = f.waiting[i].name.clone(); ask = f.waiting[i].text.clone() }
+    let (name, ask) = named(f, id)
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) {
-        if name.is_empty() { name = s.drafts[i].name.clone(); ask = s.drafts[i].ask.clone() }
-        s.drafts[i] = Draft { id: id.clone(), text: text.clone(), name, ask }
+        if !name.is_empty() { s.drafts[i].name = name.clone(); s.drafts[i].ask = ask.clone() }
+        s.drafts[i].field.set(text)
         return
     }
-    s.drafts.push(Draft { id: id.clone(), text: text.clone(), name, ask })
+    let field = ui.TextField {}
+    field.set(text)
+    s.drafts.push(Draft { id: id.clone(), field, name, ask })
+}
+
+fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
+    if s.drafts.find_index({ d => d.id == id }) is .None {
+        let (name, ask) = named(f, id)
+        s.drafts.push(Draft { id: id.clone(), field: ui.TextField {}, name, ask })
+    }
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { let _ = s.drafts[i].field.apply_change(change) }
 }
 
 fn draft_text(s: State, id: str) -> str {
-    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].text.clone() } else { "" }
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.value.clone() } else { "" }
+}
+
+/// The field of that question, or an empty one. Drawing does not store it.
+pub fn field_of(s: State, id: str) -> ui.TextField {
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.clone() } else { ui.TextField {} }
 }
 
 fn clear_draft(mut s: State, id: str) {
