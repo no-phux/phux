@@ -33,11 +33,14 @@ impl Recorded {
         let dir = tempfile::tempdir().expect("directory");
         let cast = dir.path().join("a.cast");
         let args = ["--rec", cast.to_str().expect("UTF-8 path")];
-        let client =
-            common::PtyAttach::start_with(&server.socket, &args, SIZE, |config, command| {
+        let client = common::PtyAttach::start_with(
+            &server.socket,
+            &args,
+            SIZE,
+            |config, command| {
                 let config = config.join("phux");
                 std::fs::create_dir_all(&config).expect("config directory");
-                let mark = "[keybindings]\n\"M\" = { action = \"rec-mark\", label = \"-here\" }\n";
+                let mark = "[keybindings.prefix-table]\n\"M\" = { action = \"rec-mark\", label = \"-here\" }\n";
                 std::fs::write(config.join("config.toml"), mark).expect("write config");
                 command.env("PHUX_REC_MARK_DIR", dir.path().join("marks"));
                 if let Some(first) = shell {
@@ -45,7 +48,8 @@ impl Recorded {
                     let wrap = ["/bin/sh", "-c", &run, "sh"].map(std::ffi::OsString::from);
                     command.get_argv_mut().splice(0..0, wrap);
                 }
-            });
+            },
+        );
         client.await_painted(&["+ session", "$ "], DEADLINE);
         Self {
             client,
@@ -167,7 +171,9 @@ fn a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording() {
         common::signal(client, signal).expect("signal the client");
         let status = attach.client.wait_exit(DEADLINE);
         assert!(!status.success());
-        attach.client.await_painted(&[said], DEADLINE);
+        attach
+            .client
+            .await_painted(&[said, "phux: wrote "], DEADLINE);
         assert!(attach.client.terminal_is_cooked());
         let shown = String::from_utf8_lossy(&attach.client.transcript()).into_owned();
         assert!(shown.contains(LEAVE), "after signal {signal}: {shown:?}");
