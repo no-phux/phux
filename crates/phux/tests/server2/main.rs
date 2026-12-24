@@ -9,6 +9,7 @@
     reason = "integration tests"
 )]
 
+mod asks;
 mod attach;
 mod away;
 mod bar;
@@ -19,6 +20,7 @@ mod copy;
 mod desk;
 mod history;
 mod input;
+mod lease;
 mod life;
 mod open;
 mod person;

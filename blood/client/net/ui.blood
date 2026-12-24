@@ -33,6 +33,10 @@ linear struct Ui {
     acting: Vec<(u64, bphux.state.PluginRun)> = [],
     actions: u64 = 0,
     talk: Option<Dialogue> = .None,
+    /// The links waiting for a port of the server's machine, and the ports that are here.
+    awaited: Vec<Awaited> = [],
+    agent: Serving = Serving {},
+    ports: Vec<u16> = [],
     renew: Renew = .No,
     /// The project groups folded in the sidebar.
     folded: Vec<str> = [],
@@ -68,6 +72,7 @@ fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let theme = theme_of(layers, none, var("PHUX_BIN").is_empty(), mut problems)
     let ui = Ui { layers: layers.clone(), input: bphux.input.Input.layered(layers), look: Look.open(layers, theme), state: state_dir(), jobs: Jobs.new(), settings: read_settings(layers) }
     problems.append_move(std.mem.take(mut ui.input.problems))
+    problems.append_move(ui.look.screen.look.icon_problems.clone())
     ui.input.problems = move problems
     // Under tmux these can be from an older login, which costs an Escape a little time or nothing.
     ui.input.over_link(std.sys.Env.var_non_empty("SSH_CONNECTION") is .Some(_) || std.sys.Env.var_non_empty("SSH_TTY") is .Some(_))
@@ -112,6 +117,7 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
     problems.append_move(std.mem.take(mut ui.input.problems))
     ui.input.problems = move problems
     ui.look.reload(with_bar(layers, ui.plugins), theme)
+    ui.input.problems.append_move(ui.look.screen.look.icon_problems.clone())
     ui.layers = layers.clone()
     ui.settings = read_settings(layers)
     ui.new_commands()
@@ -124,11 +130,15 @@ fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { 
 }
 
 /// What the config says of the client itself, for each new `core`.
-fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
+fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
+    if ui.input.serve_two(core.two is .Some(_)) { ui.look.keys(ui.input) }
     core.client.home = var("HOME")
     core.client.away = ui.far.name.clone()
     core.client.transport = ui.far.transport.clone()
+    core.tab_next = ui.look.screen.look.tab_next
+    core.client.icons = ui.look.screen.look.icons.clone()
+    core.client.recent_first = ui.look.screen.look.recent_first
     core.client.plugins = ui.plugins.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()
@@ -169,7 +179,7 @@ const PLAIN: str = "this server's panes are in a form this client cannot read; c
 /// ahead of the plugins, which may be about them.
 fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     let now = core.now_ns
-    if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui, mut core); ui.dirty = true }
+    if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
     if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
     if ui.input.wake() is .Some(at) {
@@ -189,6 +199,8 @@ fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sy
         if changes { ui.dirty = true; ui.pace.changed() }
         if core.reload { break }
     }
+    if std.mem.take(mut core.welcome) { welcome(ui.look, mut core); ui.dirty = true }
+    if std.mem.take(mut core.reporting) is .Some(note) { core.errands.push(report(core.client, note)) }
     if std.mem.take(mut core.folded) { ui.folded = core.client.collapsed.clone(); write_folded(ui.state, ui.folded) }
     if std.mem.take(mut core.filtered) { ui.filter = AgentFilter { scope: core.client.agents_shown, on: core.client.agents_on.clone() }; write_filter(ui.state, ui.filter) }
 }
@@ -213,6 +225,12 @@ fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
         if e is .CursorShape { code } { ui.asked.shape = code }
         if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
     }
+}
+
+/// Leaves word for the launcher, which attaches there once this client has ended.
+fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
+    if ui.far.handoff.is_empty() { return false }
+    try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// `rgb:ffff/8080/0000`, with one to four digits a part.

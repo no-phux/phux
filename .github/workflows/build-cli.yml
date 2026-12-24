@@ -36,10 +36,31 @@ permissions:
   actions: read
 
 jobs:
+  # A commit without Blood's pin has no engine of phux's own to build.
+  pin:
+    name: find the engine's pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      blood: ${{ steps.pin.outputs.blood }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: .config
+      - id: pin
+        run: |
+          if [ -f .config/blood-toolchain.json ]; then blood=true; else blood=false; fi
+          echo "blood=$blood" >> "$GITHUB_OUTPUT"
+
   # Ubuntu 22.04's newest clang cannot compile what Blood emits. The archive needs nothing newer
-  # than its glibc, so it is built here and linked there. macOS builds its own.
+  # than its glibc, so it is built here and linked there. A Mac could build its own, but after a new
+  # pin that takes the compiler too, 14 minutes that its build job does not have.
   engine:
     name: engine ${{ matrix.target }}
+    needs: pin
+    if: needs.pin.outputs.blood == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -50,6 +71,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+          - os: xcode-27
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +89,11 @@ jobs:
 
   build:
     name: build ${{ matrix.target }}
-    needs: engine
+    needs: [pin, engine]
+    # The engine is skipped without a pin, and only then may the build go on without it.
+    if: >-
+      ${{ !cancelled() && needs.pin.result == 'success' &&
+      needs.engine.result == (needs.pin.outputs.blood == 'true' && 'success' || 'skipped') }}
     runs-on: ${{ matrix.os }}
     # Linux legs link against glibc 2.35 inside ubuntu:22.04; macOS has no container.
     container: ${{ fromJSON(matrix.container) }}
@@ -141,12 +168,12 @@ jobs:
 
       # Downloaded to the workspace: in a container, runner.temp is the host's path.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: runner.os == 'Linux'
+        if: needs.pin.outputs.blood == 'true'
         with:
           name: engine-${{ matrix.target }}
           path: .blood-engine
       - name: Use the engine built for this target
-        if: runner.os == 'Linux'
+        if: needs.pin.outputs.blood == 'true'
         run: |
           mv .blood-engine "$RUNNER_TEMP/blood-engine"
           echo "GHOSTTY_DIR=$RUNNER_TEMP/blood-engine" >> "$GITHUB_ENV"

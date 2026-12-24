@@ -1,7 +1,16 @@
 //! The creator contract's small values as the wire has them.
 
+use phux_core::block::Caller;
 use phux_protocol::v2 as wire;
 use phux_resource::creator as core;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+/// A record of one side as the other's. They are the same JSON.
+pub(super) fn record<T: DeserializeOwned>(record: &impl Serialize) -> Option<T> {
+    let record = serde_json::to_value(record).ok()?;
+    serde_json::from_value(record).ok()
+}
 
 pub(super) fn size(size: core::Size) -> wire::Size {
     let unit = match size.unit {
@@ -62,4 +71,10 @@ pub(super) fn status(status: &core::Status) -> wire::Status {
         progress: progress.map(Into::into),
         note: status.note.clone(),
     }
+}
+
+/// Who a caller is, as the wire has it.
+pub(super) fn attribution(caller: &Caller) -> Option<wire::Kept<wire::Attribution>> {
+    let who = serde_json::to_value(caller.attribution()).ok()?;
+    serde_json::from_value(who).ok()
 }

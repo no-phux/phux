@@ -1,0 +1,41 @@
+namespace bphux.state
+
+fn key_of(text: str) -> Action { .SendKey { key: Key { press: .Down, code: 20, mods: 0, text: text.clone() } } }
+
+fn keys_in(c: Core) -> u64 { bphux.net.typed_in(c.out) }
+
+test "keys and a name typed after a new tab wait for it" {
+    let c = a_core()
+    let old = c.focused() ?? { assert false; return }
+    c.act(.NewTab)
+    let before = keys_in(c)
+    c.act(key_of("a"))
+    c.act(.RenameTab { name: "job" })
+    assert keys_in(c) == before && c.left_behind() == 2 && c.edits.is_empty()
+    // The old pane is left alone, whatever becomes of the new one.
+    c.waiting.retain { w => !(w.why is .Create { .. }) }
+    c.refused(.Create { name: "", zoom: false }, false, "no")
+    assert keys_in(c) == before && c.ahead is .None && c.edits.is_empty()
+    c.act(key_of("b"))
+    assert keys_in(c) == before + 1 && c.focused() == .Some(old)
+}
+
+test "what waits is carried out in order when the pane has the keyboard" {
+    let c = a_core()
+    let before = keys_in(c)
+    c.act(.NewTab)
+    c.act(key_of("a"))
+    c.act(.RenameTab { name: "job" })
+    c.act(key_of("b"))
+    c.landed()
+    assert keys_in(c) == before + 2 && c.left_behind() == 0
+    assert c.edits.any({ e => e is .Rename { name, .. } && name == "job" })
+}
+
+test "looking elsewhere does not wait" {
+    let c = a_core()
+    c.act(.NewTab)
+    c.act(.ToggleSidebar)
+    c.act(.NextTab)
+    assert c.left_behind() == 0
+}

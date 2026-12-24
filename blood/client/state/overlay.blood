@@ -31,6 +31,8 @@ pub enum Overlay {
     Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
+    /// A pane of another machine wants one of this machine's ssh keys to sign.
+    Sign { ask: SignAsk },
     /// Something was asked of the server and its answer takes this one's place. Escape gives up.
     Wait { text: str },
     /// Paths on `pane`'s machine, to type one into it: those of the directory `root`, or found under

@@ -2,9 +2,10 @@
 namespace bphux.state
 
 pub fn Core.act(mut c: Core, a: Action) {
+    if c.type_ahead(a) { return }
     if c.two is .Some(_) { if c.act_two(a) { return } }
     // Nobody would see the box again, and its program would go on.
-    if a is .SwitchSession { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
+    if a is .SwitchSession { .. } | .SwitchHost { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
         // `Input.paste` has asked about it where it could run something. A server drops a line break
@@ -40,6 +41,8 @@ pub fn Core.act(mut c: Core, a: Action) {
             c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
         },
         .ReloadConfig => { c.reload = true },
+        .Welcome => { c.welcome = true },
+        .ReportBug { note } => { c.reporting = .Some(note.clone()) },
         .TellTerminal { codes } => c.tty.push_str(codes),
         .ListFolder { path, host } => c.list_folder(path, host),
         .FindPaths { root, query, host } => c.find_paths(root, query, host),
@@ -48,11 +51,13 @@ pub fn Core.act(mut c: Core, a: Action) {
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
             else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
+            c.await_pane()
         },
         .OpenPane { pane, dir, name } => c.open_pane(pane, dir, name),
         .SplitOn { dir, host, cwd } => {
             let .Some(p) = c.focused() else { return }
             if host.is_empty() { c.split(p, dir, bphux.Launch { cwd: cwd.clone() }, false) } else { c.split_far(p, dir, host, cwd) }
+            c.await_pane()
         },
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
@@ -67,11 +72,12 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ReleaseCredential { id } => { c.releasing = .Some(id.clone()) },
         .Redraw => { c.redraw = true },
         .Find { text } => c.find(text),
-        .Popup { command, cwd } => c.open_popup(command, cwd),
+        .Popup { command, cwd, host } => c.open_popup(command, cwd, host),
         .ClosePopup => c.close_popup(),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
+        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
         .TakeInput => {
             let .Some(p) = c.focused() else { return }
             let n = c.ask(.Plain { what: "Could not take the wheel" })
@@ -92,6 +98,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ScrollToTop => c.scroll_to(.Top),
         .ScrollToBottom => c.scroll_to(.Bottom),
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
+        .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
         .RenameSession { name } => {
             let n = c.ask(.Plain { what: "Could not rename the session" })
@@ -170,6 +177,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             let cwd = if c.pane_at(focus) is .Some(k) { c.client.panes[k].cwd.clone() } else { "" }
             // A pane of another machine is split there.
             if focus.host.is_empty() { c.split(focus, dir, bphux.Launch { cwd }, false) } else { c.split_far(focus, dir, focus.host, cwd) }
+            c.await_pane()
         },
         .ClosePane { pane } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
@@ -288,8 +296,8 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
     let i = c.client.active
     if a is .NewTab {
         let (host, cwd) = c.place_here()
-        if !host.is_empty() { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h); return }
-        c.create(bphux.Launch { cwd }, c.area.w, c.area.h, .Tab, "", false)
+        if host.is_empty() { c.create(bphux.Launch { cwd }, c.area.w, c.area.h, .Tab, "", false) } else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
+        c.await_pane()
         return
     }
     if count == 0 { return }

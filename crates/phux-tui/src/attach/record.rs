@@ -108,9 +108,9 @@ pub struct SessionRecorder<W: Write + Seek = BufWriter<File>> {
     /// The last size written into the cast; the comparison base for
     /// [`SessionRecorder::poll_resize`].
     dims: (u16, u16),
-    /// Set the first time a write fails, so the `tracing::warn!` fires once
-    /// and never again on a per-frame path.
-    failed: bool,
+    /// The first write that failed, so the `tracing::warn!` fires once and
+    /// never again on a per-frame path.
+    failed: Option<String>,
     /// The serialized header line (no newline), rebuilt with `duration` at
     /// finish within its reserved width.
     header_line: String,
@@ -238,7 +238,7 @@ impl<W: Write + Seek> SessionRecorder<W> {
             writer: Some(writer),
             start: Instant::now(),
             dims,
-            failed: false,
+            failed: None,
             header_line,
             version,
             probe: Box::new(tty_winsize),
@@ -282,10 +282,15 @@ impl<W: Write + Seek> SessionRecorder<W> {
     /// Record composited output bytes, timestamped now. Infallible: a failed
     /// write abandons the recording.
     pub fn record(&mut self, bytes: &[u8]) {
+        self.record_at(Instant::now(), bytes);
+    }
+
+    /// [`Self::record`] for output that went by at `when`.
+    pub fn record_at(&mut self, when: Instant, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
-        let at = self.start.elapsed();
+        let at = when.saturating_duration_since(self.start);
         let outcome = self.writer.as_mut().map(|w| w.output(at, bytes));
         match outcome {
             Some(Ok(())) => self.events_written = self.events_written.saturating_add(1),
@@ -322,6 +327,12 @@ impl<W: Write + Seek> SessionRecorder<W> {
         for label in labels {
             self.marker(&label);
         }
+    }
+
+    /// Why the recording was abandoned, if it was.
+    #[must_use]
+    pub fn failure(&self) -> Option<&str> {
+        self.failed.as_deref()
     }
 
     /// Events accepted since open, for the capture progress line.
@@ -399,8 +410,8 @@ impl<W: Write + Seek> SessionRecorder<W> {
 
     /// Give up on the recording after a write failure, warning exactly once.
     fn abandon(&mut self, err: &RecordError) {
-        if !self.failed {
-            self.failed = true;
+        if self.failed.is_none() {
+            self.failed = Some(err.to_string());
             // File-only sink: the alt screen is up and stderr is off limits.
             tracing::warn!(error = %err, "session recording stopped after a write failure");
         }
@@ -702,7 +713,7 @@ mod tests {
             "the user's terminal keeps receiving every byte"
         );
         assert!(
-            rec.borrow().failed,
+            rec.borrow().failure().is_some(),
             "the failure latch fires so the warn is emitted exactly once"
         );
         Rc::try_unwrap(rec)

@@ -67,3 +67,14 @@ test "a pane's title marks its end or its question, not its agent's work" {
     p.ended = .Some(bphux.state.Ended { status: .Some(0) })
     assert title_state(p) == .Some(.Ended)
 }
+
+test "a tab's name has its focused pane's icon in front, whoever named the tab" {
+    let c = two_panes(80, 24)
+    let t = c.tabs[0].clone()
+    let plain = tab_name(c, t)
+    let i = c.panes.find_index({ p => p.id == t.focus }) ?? { assert false; return }
+    c.panes[i].icon = "\u{1f4e6}"
+    assert tab_name(c, t) == "\u{1f4e6} ${plain}"
+    t.name = "logs"
+    assert tab_name(c, t) == "\u{1f4e6} logs"
+}

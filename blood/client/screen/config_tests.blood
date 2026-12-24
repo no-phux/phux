@@ -3,9 +3,9 @@ namespace bphux.screen
 fn red() -> vt.PackedColor { vt.PackedColor.rgb(255, 0, 0) }
 
 test "a config changes colors, sides and sizes" {
-    let l = Look.read("[theme]\naccent = \"#ff0000\"\n[status]\nposition = \"bottom\"\n[sidebar]\nposition = \"right\"\nwidth = 24\n[chrome]\ndim-unfocused = true", Outer {})
+    let l = Look.read("[theme]\naccent = \"#ff0000\"\n[status]\nposition = \"bottom\"\n[sidebar]\nposition = \"right\"\nwidth = 24\nrecent-first = true\n[chrome]\ndim-unfocused = true\nnew-tab-after-current = true", Outer {})
     assert l.theme.slots[ACCENT] == red()
-    assert l.edge == .Bottom && l.side == .Right && l.width == 24 && l.dim_unfocused && l.rail
+    assert l.edge == .Bottom && l.side == .Right && l.width == 24 && l.dim_unfocused && l.rail && l.recent_first && l.tab_next && !Look.read("", Outer {}).recent_first
     assert l.left.len() == 2 && l.right.len() == 4
 }
 
@@ -20,4 +20,14 @@ test "later files win, and -append adds to a list" {
 test "a config that does not parse leaves the shipped look" {
     let l = Look.read("[theme", Outer {})
     assert l.left.len() == 2 && l.width == 20 && l.prefix == "C-a"
+}
+
+test "icons come from the newest file that lists them, or are added to its base's" {
+    let base = "[[icons]]\nicon = \"A\"\nprocess = \"vim\"\n[[icons]]\nicon = \"not one\"\ncwd = \"/\"\n"
+    assert Look.read(base, Outer {}).icon_problems == ["config error: icons: \"not one\" is not an icon; use 1 to 32 bytes with no spaces (run: phux config check)"]
+    let a = bphux.state.IconRule { icon: "A", process: .Some("vim") }
+    let b = bphux.state.IconRule { icon: "B", cwd: .Some("~/x") }
+    assert Look.read(base, Outer {}).icons == [a.clone()] && Look.read("", Outer {}).icons.is_empty()
+    assert Look.layered([base.clone(), "[[icons]]\nicon = \"B\"\ncwd = \"~/x\"\n"], Outer {}).icons == [b.clone()]
+    assert Look.layered([base, "[[icons-append]]\nicon = \"B\"\ncwd = \"~/x\"\n"], Outer {}).icons == [a, b]
 }

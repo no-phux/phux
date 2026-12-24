@@ -1,0 +1,47 @@
+namespace bphux.state
+
+test "an icon is short text that cannot disturb a name" {
+    for good in ["\u{1f4e6}", "\u{e7a8}", "\u{1f469}\u{200d}\u{1f4bb}", "rs"] { assert is_icon(good) }
+    for bad in ["", "a b", "\u{7}", "\u{85}", "\u{61c}x", "a\u{3000}", "\u{202e}x", "\u{2067}", "123456789012345678901234567890123"] { assert !is_icon(bad) }
+}
+
+test "a folder's pattern may leave out any run of characters" {
+    assert folder_fits("/srv/app", "/srv/app") && folder_fits("/srv/app/", "/srv/app") && folder_fits("/srv/app", "/srv/app/")
+    assert !folder_fits("/srv/app", "/srv/app/src") && !folder_fits("/srv/app", "/srv")
+    assert folder_fits("/srv/*", "/srv/app/src") && folder_fits("*/app", "/srv/app") && !folder_fits("*/app", "/srv/apple")
+    assert folder_fits("/a/*/c/*", "/a/b/c/d") && !folder_fits("/a/*/c/*", "/a/b/d")
+    // What a star has taken is not used again.
+    assert !folder_fits("/a*a", "/a")
+}
+
+fn iconed(rules: Vec<IconRule>, runs: str, cwd: str, own: str) -> str {
+    let c = a_core()
+    c.client.home = "/home/me"
+    c.client.icons = rules.clone()
+    c.client.panes[0].cwd = cwd.clone()
+    let occupant = std.json.Writer.new()
+    occupant.begin_object()
+    occupant.field_str("foreground", runs)
+    if !own.is_empty() { occupant.field_str("icon", own) }
+    occupant.end_object()
+    c.record(c.client.panes[0].id, OCCUPANT_KEY, std.bytes.of_str(occupant.finish()))
+    icon_of(c.client, c.client.panes[0])
+}
+
+test "the program's own icon comes first, then the first entry that fits as a whole" {
+    let rules: Vec<IconRule> = [
+        IconRule { icon: "none" },
+        IconRule { icon: "both", process: .Some("vim"), cwd: .Some("~/src/*") },
+        IconRule { icon: "vim", process: .Some("vim") },
+        IconRule { icon: "home", cwd: .Some("~") },
+    ]
+    assert iconed(rules, "vim", "/home/me/src/x", "") == "both"
+    assert iconed(rules, "vim", "/srv", "") == "vim"
+    assert iconed(rules, "vim", "", "") == "vim"
+    assert iconed(rules, "vi", "/home/me/", "") == "home"
+    assert iconed(rules, "vi", "/home/me/src/x", "") == ""
+    assert iconed(rules, "vi", "/srv", "") == "" && iconed(rules, "", "", "") == ""
+    assert iconed(rules, "vim", "/srv", "own") == "own"
+    // One that is no icon does not hide the config's.
+    assert iconed(rules, "vim", "/srv", "a b") == "vim"
+}

@@ -59,6 +59,7 @@ impl Server {
                 Event::Left(block, _) => {
                     self.registry.around_mut().forget(*block, None);
                     self.sizes.forget(*block);
+                    self.leases.forget(*block);
                     self.end_views(*block, None, EndWhy::BlockGone);
                 }
                 Event::RunChanged {
@@ -91,6 +92,10 @@ impl Server {
         let status = self.registry.status(block);
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);
+        self.announce(&news);
+        let asks = self.registry.asks(block);
+        let asks = asks.iter().filter_map(same::record).collect();
+        let news = self.live.asks(&self.known, block, asks);
         self.announce(&news);
     }
 

@@ -19,6 +19,10 @@ fn link_box(area: bphux.state.Rect, look: Look, l: bphux.state.LinkAsk) -> (bphu
     let lines: Vec<(str, bool)> = []
     for x in wrapped(l.who, w) { lines.push((x.clone(), false)) }
     for x in in_rows(l.host, w) { lines.push((x.clone(), true)) }
+    if !l.note.is_empty() {
+        lines.push(("", false))
+        for x in wrapped(l.note, w) { lines.push((x.clone(), false)) }
+    }
     lines.push(("", false))
     for x in in_rows(l.url, w) { lines.push((x.clone(), false)) }
     r.h = std.num.min(lines.len() + 2, area.h)

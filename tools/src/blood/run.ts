@@ -7,6 +7,7 @@ import type { Probe } from "./probe.ts";
 import { APPROVALS } from "./probes-approvals.ts";
 import { CONFIG } from "./probes-config.ts";
 import { CREDENTIALS } from "./probes-credentials.ts";
+import { ABOUT } from "./probes-about.ts";
 import { FORK } from "./probes-fork.ts";
 import { GO } from "./probes-go.ts";
 import { MANAGE } from "./probes-manage.ts";
@@ -27,6 +28,7 @@ export const PROBES: Record<string, Probe> = {
   ...SIDE,
   ...MANAGE,
   ...PLACES,
+  ...ABOUT,
   ...FORK,
   ...APPROVALS,
   ...NOTICES,
@@ -57,7 +59,7 @@ async function drive(
   let client: Client | undefined;
   try {
     // One each, because a client lists every session there is.
-    server = await Server.start(subject.phux, join(folder, name));
+    server = await Server.start(subject.phux, join(folder, name), probe.server);
     const seed = probe.seed === undefined ? [] : ["/bin/sh", "-c", probe.seed];
     await server.create("work", seed);
     const { config } = probe;

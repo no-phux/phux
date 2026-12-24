@@ -30,7 +30,7 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
     let rx = std.bytes.Bytes.with_capacity(READ)
     let tx = std.bytes.Bytes.new()
     let r = Replica.new(cols.to_u64(), rows.to_u64())
-    hello(mut tx, "bphux/0.1.0", false, false, [])
+    hello(mut tx, "bphux/0.1.0", false, false, [], false)
     attach(mut tx, session, cols, rows, 1)
     std.os.write_all(fd, tx)?
     let tries: u64 = 0
@@ -49,12 +49,13 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
 }
 
 /// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]
-/// [--host NAME --transport HOW] [--notice TEXT]`: the terminal client. `--host`: SOCKET leads to a
-/// server on the machine NAME. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
+/// [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]`: the terminal client. `--host`:
+/// SOCKET leads to a server on the machine NAME. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
 fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
     let locked = false
+    let recorded = false
     let far = bphux.net.Far {}
     let i: u64 = 2
     while i < a.len() {
@@ -65,6 +66,9 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
             continue
         }
         if a[i] == "--lock-size" { locked = true; i += 1; continue }
+        // Its output goes to a recorder, and from there to the terminal it reads from.
+        if a[i] == "--recorded" { recorded = true; i += 1; continue }
+        if a[i] == "--agent" { far.agent = true; i += 1; continue }
         if a[i] == "--name" && i + 1 < a.len() { target = .Name { name: a[i + 1].clone() } }
         else if a[i] == "--id" && i + 1 < a.len() {
             let id = std.num.parse_u64(a[i + 1]) ?? { return refuse("--id takes a number") }
@@ -73,12 +77,12 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
         }
         else if a[i] == "--host" && i + 1 < a.len() { far.name = a[i + 1].clone() }
         else if a[i] == "--transport" && i + 1 < a.len() { far.transport = a[i + 1].clone() }
-        else if a[i] == "--notice" && i + 1 < a.len() { far.notice = a[i + 1].clone() }
+        else if a[i] == "--handoff" && i + 1 < a.len() { far.handoff = a[i + 1].clone() }
         else { return refuse("${a[i]} is not supported") }
         i += 2
     }
-    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size] [--host NAME --transport HOW] [--notice TEXT]") }
-    bphux.net.attach(a[1], target, role, locked, move far)
+    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size] [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]") }
+    bphux.net.attach(a[1], target, role, locked, recorded, move far)
 }
 
 fn refuse(why: str) -> u8 needs { std.sys.Stdio } {

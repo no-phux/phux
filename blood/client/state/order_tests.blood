@@ -1,0 +1,65 @@
+namespace bphux.state
+
+/// Four sessions, d of which is this one. The server keeps `order`, which is as text of JSON.
+fn ordered(order: str) -> Core {
+    let c = a_core()
+    let records: Vec<SessionRecord> = []
+    c.client.sessions.clear()
+    for x in [(1u8, "c", 5u64), (2, "a", 0), (3, "d", 9), (4, "b", 0)] {
+        c.client.sessions.push(SessionRow { id: x.0.to_u32(), name: x.1.clone(), used: x.2 })
+        records.push(SessionRecord { key: id16(x.0), name: x.1.clone(), live: .Some(x.0.to_u32()) })
+    }
+    c.client.session = c.client.sessions[2].clone()
+    c.told_order(order)
+    c.paged(Page { sessions: records })
+    c
+}
+
+/// The order is changed on the server.
+fn Core.told_order(mut c: Core, order: str) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, [2])
+    bphux.put_field(mut body, 2, std.bytes.of_str(ORDER_KEY))
+    bphux.put_field(mut body, 3, std.bytes.of_str(order))
+    let ok: Option<bool> = try { c.metadata_changed(body)?; true }
+    assert ok == .Some(true)
+}
+
+fn row_names(rows: Vec<SessionRow>) -> str { std.text.join([r.name.clone() for r in rows], "") }
+
+test "sessions are listed as people dragged them, the others after that" {
+    let stored = "[\"${key_text(id16(4))}\",\"${key_text(id16(9))}\",\"${key_text(id16(1))}\"]"
+    let c = ordered(stored)
+    assert row_names(sidebar_order(c.client)) == "bcad"
+    // To choose from: this one first, then by the same order, and by name.
+    assert row_names(picker_order(c.client, true)) == "dbca"
+    c.client.sessions[1].blocked = 1
+    assert row_names(picker_order(c.client, true)) == "dabc" && row_names(picker_order(c.client, false)) == "dbca"
+    // What a person asks for in the config goes before what was dragged.
+    c.client.recent_first = true
+    assert row_names(sidebar_order(c.client)) == "dcab"
+}
+
+test "without an order that can be read, the server's own holds" {
+    for bad in ["", "null", "{}", "[1]", "[\"${key_text(id16(4))}\",\"no key\"]", "[\"${key_text(id16(4))}\""] {
+        assert row_names(sidebar_order(ordered(bad).client)) == "cadb"
+    }
+}
+
+test "an order that changes while this runs is taken" {
+    let c = ordered("")
+    c.told_order("[\"${std.text.ascii_upper_str(key_text(id16(4)))}\"]")
+    assert row_names(sidebar_order(c.client)) == "bcad"
+    c.told_order("")
+    assert row_names(sidebar_order(c.client)) == "cadb"
+}
+
+test "the order that is there is asked for at the attach" {
+    let c = a_core()
+    let n = c.ask(.SessionOrder)
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(n.to_u64(), 4))
+    bphux.put_field(mut body, 2, std.bytes.of_str("[\"${key_text(id16(4))}\"]"))
+    c.metadata_value(body)
+    assert c.order == [key_text(id16(4))]
+}

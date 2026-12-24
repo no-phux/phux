@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const SESSION: &str = "work";
-const DEADLINE: Duration = Duration::from_secs(20);
-const SIZE: (u16, u16) = (120, 30);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(20);
+pub(crate) const SIZE: (u16, u16) = (120, 30);
 const MISMATCH: &str = "fingerprint mismatch";
 const REFUSED: &str = "refused the reconnect";
 
 /// A private server that takes WebSocket clients over TLS, each with a
 /// token and a certificate, as on a routable address.
-struct Far {
+pub(crate) struct Far {
     inner: common::ServerGuard,
     addr: SocketAddr,
     enrolled: paired::Enrolled,
@@ -27,13 +27,16 @@ struct Far {
 }
 
 impl Far {
-    fn start(prefix: &str) -> Self {
+    pub(crate) fn start(prefix: &str) -> Self {
         let spawn = common::ServerGuard::builder(prefix)
             .seed_command("exec /bin/sh")
             .env("PHUX_WS_SECURE", "1")
             .isolated_home();
         let home = spawn.home();
-        paired::write_paired_policy(&home.root().join("config/phux/config.toml"));
+        let config = home.root().join("config/phux/config.toml");
+        std::fs::create_dir_all(home.root().join("config/phux")).expect("config directory");
+        std::fs::write(&config, "[forward]\nagent = true\n").expect("write config");
+        paired::write_paired_policy(&config);
         let enrolled = paired::enroll_client(home.root(), |args, stdin| {
             let mut command = common::phux_cmd(crate::runner::phux_bin());
             command.envs(home.env()).args(args);
@@ -63,8 +66,19 @@ impl Far {
 
     /// `phux attach` through `link`, with its temporary files in `tmp`.
     fn attach(&self, link: &Link, token: &str, pin: &str, tmp: &Path) -> common::PtyAttach {
+        self.attach_with(link, token, pin, tmp, &[])
+    }
+
+    fn attach_with(
+        &self,
+        link: &Link,
+        token: &str,
+        pin: &str,
+        tmp: &Path,
+        more: &[&str],
+    ) -> common::PtyAttach {
         let url = format!("wss://{}", link.addr);
-        let args = [
+        let mut args = vec![
             "--ws",
             &url,
             "--token",
@@ -73,6 +87,7 @@ impl Far {
             pin,
             SESSION,
         ];
+        args.extend(more);
         common::PtyAttach::start_dialing(&args, SIZE, |_, command| {
             for (key, value) in self.inner.isolated_home().env() {
                 if key != "XDG_CONFIG_HOME" {
@@ -114,25 +129,52 @@ impl Far {
             .to_string()
     }
 
-    /// Have the pane's shell print `word`. What is typed does not hold it in
-    /// one piece, so finding it means the shell ran it.
-    fn types(&self, client: &mut common::PtyAttach, word: &str) {
-        common::await_value(
-            "a client that takes keys",
-            DEADLINE,
-            || {
-                (
-                    client.is_running(),
-                    client.terminal_is_cooked(),
-                    client.painted(),
-                )
-            },
-            |(running, cooked, painted)| *running && !cooked && painted.contains('$'),
-        );
-        client.send(format!("echo {}''{}\r", &word[..1], &word[1..]).as_bytes());
-        common::await_value(word, DEADLINE, || self.screen(), |seen| seen.contains(word));
-        client.await_painted(&[word], DEADLINE);
+    pub(crate) fn types(&self, client: &mut common::PtyAttach, word: &str) {
+        types(&self.inner, client, word);
     }
+
+    /// This server as a registered host of the client whose config is in `dir`.
+    pub(crate) fn register(&self, dir: &Path, name: &str) {
+        let token = dir.join("token");
+        std::fs::write(&token, &self.token).expect("write token");
+        let config = dir.join("phux/config.toml");
+        std::fs::create_dir_all(dir.join("phux")).expect("config directory");
+        let entry = format!(
+            "[[remote]]\nname = {name:?}\nendpoint = \"wss://{}\"\ntoken-file = {:?}\n\
+             cert-fingerprint = {:?}\n{}",
+            self.addr,
+            token.display().to_string(),
+            self.fingerprint,
+            self.enrolled.remote_lines(),
+        );
+        std::fs::write(config, format!("{KEYS}{entry}")).expect("write config");
+    }
+}
+
+/// F5 goes to the other machine and F6 back.
+const KEYS: &str = "[keybindings.global]\n\
+    F5 = { action = \"switch-host\", host = \"mini\", name = \"work\" }\n\
+    F6 = { action = \"switch-host\", host = \"local\", name = \"work\" }\n";
+
+/// Have the shell of `server`'s pane print `word`. What is typed does not hold
+/// it in one piece, so finding it means the shell ran it.
+fn types(server: &common::ServerGuard, client: &mut common::PtyAttach, word: &str) {
+    common::await_value(
+        "a client that takes keys",
+        DEADLINE,
+        || {
+            (
+                client.is_running(),
+                client.terminal_is_cooked(),
+                client.painted(),
+            )
+        },
+        |(running, cooked, painted)| *running && !cooked && painted.contains('$'),
+    );
+    client.send(format!("echo {}''{}\r", &word[..1], &word[1..]).as_bytes());
+    let screen = || server.json(&["snapshot", "--json", SESSION]).to_string();
+    common::await_value(word, DEADLINE, screen, |seen| seen.contains(word));
+    client.await_painted(&[word], DEADLINE);
 }
 
 /// A TCP link to a server, which can be cut, go deaf and lead elsewhere.
@@ -197,23 +239,23 @@ fn carry(mut from: TcpStream, mut to: TcpStream, deaf: Arc<AtomicBool>) {
 }
 
 /// Short, since a Unix socket's path has to fit in it.
-fn tmp() -> tempfile::TempDir {
+pub(crate) fn tmp() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix("pf")
         .tempdir_in("/tmp")
         .expect("temporary directory")
 }
 
-fn with_blood() -> bool {
+pub(crate) fn with_blood() -> bool {
     std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
 }
 
-fn left_in(tmp: &Path) -> usize {
+pub(crate) fn left_in(tmp: &Path) -> usize {
     std::fs::read_dir(tmp).expect("read directory").count()
 }
 
 /// The attach ends by itself, long before its patience does, and says why.
-fn ends_saying(client: &mut common::PtyAttach, reason: &str) {
+pub(crate) fn ends_saying(client: &mut common::PtyAttach, reason: &str) {
     let status = client.wait_exit(DEADLINE);
     assert!(!status.success(), "{}", client.painted());
     client.await_painted(&[reason], DEADLINE);
@@ -238,6 +280,26 @@ fn a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind() {
         client.wait_exit(DEADLINE);
         assert_eq!(left_in(tmp.path()), 0, "after signal {signal}");
     }
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn a_recording_goes_on_over_a_broken_link() {
+    let far = Far::start("far-recorded");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let kept = tempfile::tempdir().expect("directory");
+    let cast = kept.path().join("a.cast");
+    let rec = ["--rec", cast.to_str().expect("UTF-8 path")];
+    let mut client = far.attach_with(&link, &far.token, &far.fingerprint, tmp.path(), &rec);
+    far.types(&mut client, "first");
+    link.cut();
+    far.types_again(&mut client, "second");
+    client.send(b"\x01d");
+    let status = client.wait_exit(DEADLINE);
+    assert!(status.success(), "{}", client.painted());
+    let output = crate::recorded_e2e::output(&cast);
+    let at = |word: &str| output.find(word).unwrap_or_else(|| panic!("no {word}"));
+    assert!(at("first") < at("second"));
 }
 
 #[test]
@@ -302,6 +364,57 @@ fn a_wrong_token_or_certificate_never_attaches() {
     let mut client = far.attach(&link, &far.token, &wrong, tmp.path());
     ends_saying(&mut client, MISMATCH);
     assert_eq!(left_in(tmp.path()), 0);
+}
+
+#[test]
+#[ignore = "spawns real servers and an attached PTY client; run in the e2e lane"]
+fn a_key_goes_to_a_session_of_another_machine_and_back() {
+    let far = Far::start("far-there");
+    let near = common::ServerGuard::builder("far-here")
+        .seed_command("exec /bin/sh")
+        .isolated_home()
+        .start_with(|_| {});
+    let tmp = tmp();
+    let mut client =
+        common::PtyAttach::start_with(&near.socket, &[SESSION], SIZE, |dir, command| {
+            far.register(dir, "mini");
+            for (key, value) in near.isolated_home().env() {
+                if key != "XDG_CONFIG_HOME" {
+                    command.env(key, value);
+                }
+            }
+            command.env("PHUX_SOCKET", &near.socket);
+            command.env("TMPDIR", tmp.path());
+        });
+    types(&near, &mut client, "here");
+    // Sent again while the client that is to take it is still starting.
+    let go =
+        |client: &mut common::PtyAttach, key: &[u8], server: &common::ServerGuard, word: &str| {
+            client.send(key);
+            let line = format!("echo {}''{}\r", &word[..1], &word[1..]);
+            let there = common::eventually(DEADLINE, || {
+                assert!(client.is_running(), "{}", client.painted());
+                std::thread::sleep(Duration::from_millis(500));
+                if !client.terminal_is_cooked() {
+                    client.send(line.as_bytes());
+                }
+                let screen = server.json(&["snapshot", "--json", SESSION]).to_string();
+                screen.contains(word)
+            });
+            assert!(there, "never got there:\n{}", client.painted());
+            client.await_painted(&[word], DEADLINE);
+        };
+    go(&mut client, b"\x1b[15~", &far.inner, "there");
+    go(&mut client, b"\x1b[17~", &near, "home");
+    client.send(b"\x01d");
+    assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
+    assert_eq!(left_in(tmp.path()), 0);
+    let state = near.isolated_home().root().join("state");
+    let left = format!(
+        "{:?}",
+        std::process::Command::new("find").arg(state).output()
+    );
+    assert!(!left.contains("switch-"), "{left}");
 }
 
 #[test]

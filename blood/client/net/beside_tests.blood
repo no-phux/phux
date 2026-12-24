@@ -17,3 +17,23 @@ test "why phux failed is read where it says so" {
     assert failure(text, false) == "no such branch" && failure(text, true) == "no such branch"
     assert failure(Done { tag: 1, status: .Some(1), out: "", err: "" }, true) == "phux failed"
 }
+
+test "a report is asked for with the note as one word, and its path shown and copied" {
+    let c = bphux.state.Client.new(80, 24)
+    let r = report(c, "-it hangs")
+    assert r.args == ["report", "new", "--stdin", "--", "-it hangs"] && r.input.starts_with("{\"session\"")
+    assert report(c, " ").args == ["report", "new", "--stdin"]
+    let core = bphux.state.Core.new(80, 24, [])
+    for (home, shown) in [("/home/me", "~/state/r-1"), ("/home/m", "/home/me/state/r-1"), ("", "/home/me/state/r-1")] {
+        core.client.home = home.clone()
+        core.tty.clear()
+        reported("/home/me/state/r-1", mut core)
+        assert core.client.overlay is .Some(.Toast { lines, .. }) && lines[1] == shown
+        assert std.text.from_utf8_lossy(core.tty).contains("L2hvbWUvbWUvc3RhdGUvci0x")
+    }
+}
+
+test "phux is told the server, unless it asks none" {
+    assert phux_at("/opt/phux", "/run/s", ["rec", "mark"]) == ["/opt/phux", "--socket", "/run/s", "rec", "mark"]
+    assert phux_at("", "/run/s", ["report", "new"]) == ["phux", "report", "new"]
+}

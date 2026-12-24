@@ -13,7 +13,7 @@ enum Why {
     /// A pane's metadata under `key`.
     Record { pane: PaneId, key: str },
     /// A command to run in a box.
-    Popup { title: str, hold: bool },
+    Popup { title: str, hold: bool, host: str },
     /// Nothing is said however it ends.
     Gone,
     /// Something a plugin's action asked for.
@@ -22,6 +22,7 @@ enum Why {
     Machine,
     /// The label stored for one session.
     ProjectTag,
+    SessionOrder,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.
@@ -39,7 +40,13 @@ enum Why {
 }
 
 /// One run of phux without a terminal: `RunPhux`.
-pub struct Errand { pub args: Vec<str>, pub failed: str, pub then: Then }
+pub struct Errand {
+    pub args: Vec<str>,
+    pub failed: str,
+    pub then: Then,
+    /// What it reads on its standard input.
+    pub input: str = "",
+}
 
 struct Waiting { request: u32, why: Why }
 
@@ -53,6 +60,8 @@ pub struct Core {
     pub tty: std.bytes.Bytes,
     /// Leave this session for another.
     pub go: Option<bphux.Target> = .None,
+    /// A session of another machine to go to, by the machine's name and its own.
+    pub leave_for: Option<(str, str)> = .None,
     /// The connection ended as it should: whatever is said about it is not a failure.
     pub clean: bool = false,
     /// What a program that copies may do.
@@ -64,6 +73,7 @@ pub struct Core {
     link: Option<(PaneId, u64)> = .None,
     link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
+    pub signing: Signing = Signing {},
     early: Vec<Early> = [],
     /// Events were lost and not yet read back, which is not done before `missed_ns`.
     missed: bool = false,
@@ -82,6 +92,9 @@ pub struct Core {
     pub errands: Vec<Errand> = [],
     /// The credential request to approve over a connection of its own.
     pub releasing: Option<str> = .None,
+    /// The welcome is asked for, and a report with this note.
+    pub welcome: bool = false,
+    pub reporting: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
     finding: Option<Finding> = .None,
@@ -128,6 +141,8 @@ pub struct Core {
     /// What each session's record says of it, by its live number, and the one stored label.
     origins: Vec<(u32, Vec<(str, str)>)> = [],
     tag_of: str = "",
+    /// The stored order of sessions, as the text of their keys.
+    order: Vec<str> = [],
     tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
@@ -143,6 +158,8 @@ pub struct Core {
     want: Option<PaneId> = .None,
     /// What to do with that one once it is there: name its tab, zoom it.
     dress: Option<(str, bool)> = .None,
+    /// `[chrome] new-tab-after-current`: a tab this client opens goes right after the one in view.
+    pub tab_next: bool = false,
     sized: Vec<Sized> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
@@ -296,15 +313,19 @@ fn Core.place(mut c: Core) {
         }
     }
     let want = c.want.clone()
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab() } }
+    let from = c.client.active
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(from); if !c.on_its_way() { c.landed() } } }
     if first { c.client.last_tab = c.client.active }
     c.watch_unseen()
 }
 
-fn Core.dress_tab(mut c: Core) {
+/// `from` is the tab that was in view; a split is still in it.
+fn Core.dress_tab(mut c: Core, from: u64) {
     let .Some(d) = std.mem.take(mut c.dress) else { return }
     if d.1 { c.client.tabs[c.client.active].zoomed = true }
-    if !d.0.is_empty() { let tab = c.client.tabs[c.client.active].id.clone(); c.edit(.Rename { tab, name: d.0.clone() }) }
+    let tab = c.client.tabs[c.client.active].id.clone()
+    if c.tab_next && c.client.active > from + 1 { c.edit(.Move { tab: tab.clone(), to: from + 1 }) }
+    if !d.0.is_empty() { c.edit(.Rename { tab, name: d.0.clone() }) }
 }
 
 /// Focuses a pane wherever it is. False when no tab has it.
@@ -363,11 +384,6 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     }
 }
 
-/// The pixels of one cell of a window of so many pixels, as the server counts them. None without any.
-pub fn cell_of_window(cols: u64, rows: u64, wide: u64, tall: u64) -> Option<(u64, u64)> {
-    if cols == 0 || rows == 0 || wide < cols || tall < rows { .None } else { .Some((wide / cols, tall / rows)) }
-}
-
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
@@ -388,6 +404,7 @@ pub fn Core.settle(mut c: Core) {
     if c.two is .Some(_) { c.settle_two(); return }
     c.settle_reading()
     c.settle_link()
+    c.settle_signing()
     c.settle_looking()
     c.settle_far()
     c.settle_machines()
@@ -440,6 +457,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
+    if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     // One already asked for wakes this when it comes.
     if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }

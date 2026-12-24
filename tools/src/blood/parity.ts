@@ -12,8 +12,8 @@ const LIST = "blood/parity/items.toml";
 const RANKS = ["daily", "weekly", "seldom"] as const;
 type Rank = (typeof RANKS)[number];
 
-/** What a terminal's own input is made of; no source lists it. */
-const INPUT = ["keys", "paste", "mouse", "resize", "signals"];
+/** What passes between a terminal and a program; no source lists it. */
+const INPUT = ["keys", "paste", "mouse", "resize", "signals", "pictures"];
 
 /** Config sections a terminal client reads. */
 const CLIENT = ["keybindings", "status", "sidebar", "chrome", "notifications", "theme", "host"];
