@@ -125,6 +125,13 @@ pub(crate) trait FrameReader {
         FrameOrigin::Control
     }
 
+    /// Whether another whole frame is already waiting behind the one just
+    /// returned. While it is, the connection corks its writer so the replies
+    /// to a pipelined burst leave together, not one packet each.
+    fn frame_waiting(&self) -> bool {
+        false
+    }
+
     /// Take the Terminal-stream event receiver and start the stream mux,
     /// once, after HELLO negotiates `QUIC_STREAMS`. `None` for transports
     /// without streams and on a second call.

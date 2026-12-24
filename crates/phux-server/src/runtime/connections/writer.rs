@@ -81,6 +81,19 @@ fn drain_ready_into_batch(
     None
 }
 
+/// Longest a reply waits for the rest of its request burst. Bounds a cork
+/// held by a request that blocks mid-dispatch.
+const CORK_LIMIT: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Wait, at most [`CORK_LIMIT`], until the reader has dispatched every
+/// request it had buffered, so their replies share one write. A lone request
+/// never corks, so it adds no latency.
+async fn burst_dispatched(cork: &mut tokio::sync::watch::Receiver<bool>) {
+    if *cork.borrow() {
+        let _ = tokio::time::timeout(CORK_LIMIT, cork.wait_for(|corked| !corked)).await;
+    }
+}
+
 /// How a writer learns that its connection's authority was withdrawn.
 #[derive(Clone, Default)]
 pub(super) struct RevocationWatch {
@@ -312,6 +325,7 @@ pub(super) async fn writer_task<W: FrameWriter>(
     compression: Arc<AtomicU8>,
     client_id: ClientId,
     mut revocation: RevocationWatch,
+    mut cork: Option<tokio::sync::watch::Receiver<bool>>,
 ) {
     let mut buf = BytesMut::with_capacity(1024);
     // Uncompressed image of a frame being wrapped.
@@ -353,6 +367,9 @@ pub(super) async fn writer_task<W: FrameWriter>(
         let mut terminal_message =
             encode_into_batch(message, compression, &mut scratch, &mut buf, &mut ends);
         if terminal_message.is_none() {
+            if let Some(cork) = cork.as_mut() {
+                burst_dispatched(cork).await;
+            }
             terminal_message = drain_ready_into_batch(
                 &mut rx,
                 &mut generation_fence,
