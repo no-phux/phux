@@ -14,7 +14,7 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ViewportInfo;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::Instant;
 
 use super::acts::Does;
@@ -80,6 +80,48 @@ enum Next {
     Tick,
     /// The prefix was pressed and nothing after it.
     Popup,
+}
+
+/// What the system tells this process.
+struct Signals {
+    winch: Signal,
+    hup: Signal,
+    term: Signal,
+}
+
+impl Signals {
+    fn listen() -> io::Result<Self> {
+        Ok(Self {
+            winch: signal(SignalKind::window_change())?,
+            hup: signal(SignalKind::hangup())?,
+            term: signal(SignalKind::terminate())?,
+        })
+    }
+
+    async fn next(&mut self) -> Next {
+        tokio::select! {
+            _ = self.winch.recv() => Next::Resized,
+            _ = self.hup.recv() => Next::Told,
+            _ = self.term.recv() => Next::Told,
+        }
+    }
+}
+
+/// Ask the terminal whether it tells keys apart as kitty does.
+fn ask_kitty() -> io::Result<()> {
+    let mut host = io::stdout();
+    host.write_all(keyboard::ASK_KITTY)?;
+    host.flush()?;
+    note_asked();
+    Ok(())
+}
+
+/// Until then, if there is a then.
+async fn at(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// The session as this client shows it.
@@ -151,28 +193,19 @@ impl Face {
 
     pub(super) async fn attach(mut self) -> Result<Left, AttachError> {
         // Before raw mode, so none is missed.
-        let mut winch = signal(SignalKind::window_change())?;
-        let mut hup = signal(SignalKind::hangup())?;
-        let mut term = signal(SignalKind::terminate())?;
+        let mut signals = Signals::listen()?;
         phux_crash::install_terminal_restore_only();
         install_panic_hook_once();
         let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), self.person.pointer)?;
         let mut input = TtyInput::open();
-        let mut host = io::stdout();
-        host.write_all(keyboard::ASK_KITTY)?;
-        host.flush()?;
-        note_asked();
+        ask_kitty()?;
         let mut parser = keyboard::parser().asked_kitty();
         let mut typed = [0; 8192];
         let mut escape: Option<Instant> = None;
         let mut done = self.settled().await;
         let left = loop {
-            match done {
-                Ok(None) => {}
-                Ok(Some(left)) => break left,
-                Err(Fault::Link(why)) if why.is_lost() => self.lose(),
-                Err(Fault::Link(why)) => return Err(broken(why)),
-                Err(Fault::Host(why)) => return Err(why),
+            if let Some(left) = self.over(done)? {
+                break left;
             }
             let due = self.due;
             let is_away = self.away.is_some();
@@ -192,14 +225,12 @@ impl Face {
                     0 => Next::Told,
                     n => Next::Typed(n),
                 },
-                () = tokio::time::sleep_until(escape.unwrap_or_else(Instant::now)), if escape.is_some() => Next::Escape,
-                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Next::Draw,
-                () = tokio::time::sleep_until(late.unwrap_or_else(Instant::now)), if late.is_some() => Next::Late,
-                () = tokio::time::sleep_until(tick.unwrap_or_else(Instant::now)), if tick.is_some() => Next::Tick,
-                () = tokio::time::sleep_until(popup.unwrap_or_else(Instant::now)), if popup.is_some() => Next::Popup,
-                _ = winch.recv() => Next::Resized,
-                _ = hup.recv() => Next::Told,
-                _ = term.recv() => Next::Told,
+                () = at(escape) => Next::Escape,
+                () = at(due) => Next::Draw,
+                () = at(late) => Next::Late,
+                () = at(tick) => Next::Tick,
+                () = at(popup) => Next::Popup,
+                told = signals.next() => told,
             };
             done = match next {
                 Next::Told => break Left::Told,
@@ -215,13 +246,7 @@ impl Face {
                     Ok(None)
                 }
                 Next::Late => self.late().await,
-                Next::Resized => {
-                    self.measure()?;
-                    // At the same size too: that is how people and
-                    // multiplexers have a garbled screen drawn again.
-                    self.redraw_all();
-                    self.settled().await
-                }
+                Next::Resized => self.resized().await,
                 Next::Typed(n) => {
                     let events = parser.feed(&typed[..n]);
                     crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
@@ -237,6 +262,20 @@ impl Face {
         self.leave().await;
         drop(raw);
         Ok(left)
+    }
+
+    /// Whether the attach is over after what was done. A server that is gone
+    /// is waited for.
+    fn over(&mut self, done: Result<Option<Left>, Fault>) -> Result<Option<Left>, AttachError> {
+        match done {
+            Ok(left) => Ok(left),
+            Err(Fault::Link(why)) if why.is_lost() => {
+                self.lose();
+                Ok(None)
+            }
+            Err(Fault::Link(why)) => Err(broken(why)),
+            Err(Fault::Host(why)) => Err(why),
+        }
     }
 
     /// Say goodbye. The session goes on whether or not the server hears it.
@@ -262,6 +301,14 @@ impl Face {
             self.redraw_all();
         }
         Ok(is_new)
+    }
+
+    async fn resized(&mut self) -> Result<Option<Left>, Fault> {
+        self.measure()?;
+        // At the same size too: that is how people and multiplexers have a
+        // garbled screen drawn again.
+        self.redraw_all();
+        self.settled().await
     }
 
     /// The terminal had its new size before these keys. The signal that says
