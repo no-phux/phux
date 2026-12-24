@@ -86,7 +86,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     for l in mut a.lines {
         let .Some((host, door)) = std.mem.take(mut l.server.calls) else { continue }
         let tag = e.asked.len()
-        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
+        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", "--", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
         if !e.jobs.start(task, now_ns) { l.never_called(""); continue }
         e.jobs.leave(tag)
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
