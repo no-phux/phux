@@ -27,6 +27,10 @@ fn unlike_screens(s: vt.Screen, o: vt.Screen) -> str {
     if (c.row, c.col, c.visible, c.pending_wrap) != (d.row, d.col, d.visible, d.pending_wrap) { return "cursor ${c.row},${c.col} ${d.row},${d.col}" }
     if c.shape != d.shape { return "cursor shape" }
     if (s.scroll_top, s.scroll_bottom) != (o.scroll_top, o.scroll_bottom) { return "scroll region" }
+    if s.protected != o.protected { return "protection" }
+    if (s.g0, s.g1, s.g2, s.g3) != (o.g0, o.g1, o.g2, o.g3) { return "character sets" }
+    if s.active_charset != o.active_charset || s.single_shift != o.single_shift { return "character set in use" }
+    if s.saved != o.saved { return "saved cursor" }
     ""
 }
 
@@ -37,6 +41,7 @@ fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
         for x in 0..a.cols() {
             if a.style_at(y, x) != b.style_at(y, x) { return "style at ${y},${x}" }
             if a.hyperlink_at(y, x) != b.hyperlink_at(y, x) { return "link at ${y},${x}" }
+            if a.cell(y, x).is_protected() != b.cell(y, x).is_protected() { return "protection at ${y},${x}" }
         }
     }
     if a.is_alt_screen() != b.is_alt_screen() { return "screen" }
@@ -56,8 +61,8 @@ fn unlike(a: vt.Terminal, b: vt.Terminal) -> str {
 fn changed(t: vt.Terminal, i: u64) -> Option<vt.Rgb> { if i < t.palette.overrides.len() { t.palette.overrides[i] } else { .None } }
 
 /// What a program may go on with, one after the other.
-const LATER: [str; 6] = [
-    "5mred\x1b[0m", "\x1b8here\tthere", "\r\n\r\n\r\nlow \x1b[31mnew \x1b[38;5;208mink", "\x1b]104\x07\x1b[?1049l", "\x1b[r\x1b[4l\x1b[H\x1b[2Lab",
+const LATER: [str; 7] = [
+    "5mred\x1b[0m", "\x1bOq\x1b[?2K\x1b[?1J", "\x1b8here\tthere", "\r\n\r\n\r\nlow \x1b[31mnew \x1b[38;5;208mink", "\x1b]104\x07\x1b[?1049l", "\x1b[r\x1b[4l\x1b[H\x1b[2Lab",
     "\x1b[!p\x1b[5;1Hend\r\n",
 ]
 

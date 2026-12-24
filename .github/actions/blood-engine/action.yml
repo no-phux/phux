@@ -66,14 +66,12 @@ runs:
         path: ${{ runner.temp }}/toolchain.tar
         retention-days: 30
         overwrite: true
-    # The client takes its packages from the release the compiler calls itself. `roll-blood` moves the
-    # pin only when Blood has published that one.
     - name: Lock the packages
       if: inputs.lock == 'true'
       shell: bash
       run: |
         (cd blood/ghostty && "$BLOOD" pkg lock)
-        (cd blood/client && "$BLOOD" pkg update)
+        (cd blood/client && "$BLOOD" pkg lock)
     - name: Build the engine
       shell: bash
       env:
