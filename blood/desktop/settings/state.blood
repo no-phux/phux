@@ -11,18 +11,10 @@ priv const SIZE_USUAL: i64 = 13
 priv const SCROLL_USUAL: i64 = 50000
 
 pub struct State {
-    pub path: str = "",
-    pub desk_path: str = "",
-    /// `waiting`, `missing`, `held` or `broken`. A write is allowed only for `missing` and `held`.
-    pub config_how: str = "waiting",
-    pub config_text: str = "",
-    pub config_why: str = "",
-    pub own_how: str = "waiting",
-    pub own_text: str = "",
-    pub own_why: str = "",
-    /// The text last applied, so a save of our own is not taken for a change from outside.
-    pub seen_config: str = "",
-    pub seen_own: str = "",
+    /// `config.toml`.
+    pub config: File = File {},
+    /// `desktop.toml`.
+    pub own: File = File {},
     pub fault: str = "",
     pub at: u64 = 0,
     /// The theme the picker is on. Moving it does not change the window.
@@ -35,17 +27,39 @@ pub struct State {
     pub moved: Vec<desk.base.Edit> = [],
 }
 
+/// Which of the two files.
+@derive(Copy, Eq)
+pub enum Which { Config, Own }
+
+/// How it stands with a file. It is written only when it is `Missing` or `Held`.
+pub enum Standing {
+    /// Not read yet.
+    Waiting,
+    Missing,
+    Held,
+    Broken { why: str },
+}
+
+pub struct File {
+    pub path: str = "",
+    pub how: Standing = .Waiting,
+    /// The text last applied, so a save of our own is not taken for a change from outside.
+    pub text: str = "",
+}
+
 pub enum Early {
-    /// Those edits, of `file` or `desk`.
-    Edits { what: str, edits: Vec<desk.base.Edit> },
+    Edits { which: Which, edits: Vec<desk.base.Edit> },
     /// A command that goes by the value that is there now, which the file says.
     Again { act: bphux.input.Named },
 }
 
+/// Where a theme comes from: our own three, a name phux knows, or a file.
+@derive(Copy, Eq)
+pub enum Origin { System, Dark, Light, Name, File }
+
 pub struct Theme {
     pub title: str,
-    /// `system`, `dark`, `light`, `name` or `file`.
-    pub kind: str,
+    pub from: Origin,
     pub id: str = "",
     pub bg: vt.Rgb = vt.Rgb { r: 11, g: 19, b: 27 },
     pub fg: vt.Rgb = vt.Rgb { r: 236, g: 233, b: 226 },
@@ -93,7 +107,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
     }
-    if s.config_how == "waiting" { s.early.push(.Again { act: act.clone() }); return }
+    if s.config.how is .Waiting { s.early.push(.Again { act: act.clone() }); return }
     let now = read_now(s).size
     let next = if act.name == "bigger-text" { now + 1 } else if act.name == "smaller-text" { now - 1 } else { SIZE_USUAL }
     let held = std.num.max(std.num.min(next, SIZE_MOST), SIZE_LEAST)
@@ -145,23 +159,22 @@ priv fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.themes.is_empty() || s.pick >= s.themes.len() { return }
     let t = s.themes[s.pick].clone()
     let edits: Vec<desk.base.Edit> = []
-    if t.kind == "file" {
-        edits.push(set_string("theme.file", t.id))
-        edits.push(drop_key("theme.name"))
-    } else if t.kind == "name" {
-        edits.push(set_string("theme.name", t.id))
-        edits.push(drop_key("theme.file"))
-    } else {
-        edits.push(drop_key("theme.name"))
-        edits.push(drop_key("theme.file"))
+    match t.from {
+        .File => { edits.push(set_string("theme.file", t.id)); edits.push(drop_key("theme.name")) },
+        .Name => { edits.push(set_string("theme.name", t.id)); edits.push(drop_key("theme.file")) },
+        .System | .Dark | .Light => { edits.push(drop_key("theme.name")); edits.push(drop_key("theme.file")) },
     }
     write_config(mut s, f, edits, mut out)
-    let look = if t.kind == "dark" { "dark" } else if t.kind == "light" { "light" } else if t.kind == "system" { "system" } else { "" }
-    if !look.is_empty() { write_desk(mut s, f, [set_string("appearance", look)], mut out) }
-    else { write_desk(mut s, f, [drop_key("appearance")], mut out) }
+    let appearance = match t.from {
+        .System => set_string("appearance", "system"),
+        .Dark => set_string("appearance", "dark"),
+        .Light => set_string("appearance", "light"),
+        .Name | .File => drop_key("appearance"),
+    }
+    write_desk(mut s, f, [appearance], mut out)
     let kind: ui.terminal.ThemeKind = if t.dark { .Dark } else { .Light }
     out.asks.push(.Restyle { kind, size: f.look.size })
-    if t.kind == "name" || t.kind == "file" {
+    if t.from is .Name || t.from is .File {
         out.asks.push(.Paint { ink: desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.accent, ansi: t.ansi, dark: t.dark } })
     }
     out.asks.push(.Close)
@@ -209,7 +222,7 @@ priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut o
 priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let had = s.fault.clone()
     let read = read_now(s)
-    read.keys = keys_of(f, s.own_text)
+    read.keys = keys_of(f, s.own.text)
     if read.fault != had && !read.fault.is_empty() { s.fault = read.fault.clone(); tell(f, s.fault, mut out) }
     let theme_file = read.theme_file.clone()
     apply(f, read, mut out)
@@ -261,8 +274,8 @@ priv fn got_theme(mut s: State, name: str, text: str) {
     let light = false
     let .Some(p) = bphux.screen.Palette.read(text, light) else { return }
     let title = name.clone()
-    let kind = if name.starts_with("/") || name.starts_with("~") { "file" } else { "name" }
-    let theme = Theme { title, kind: kind.clone(), id: name.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), dark: p.dark, ansi: ansi_of(p.ansi) }
+    let from: Origin = if name.starts_with("/") || name.starts_with("~") { .File } else { .Name }
+    let theme = Theme { title, from, id: name.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), dark: p.dark, ansi: ansi_of(p.ansi) }
     if s.themes.find_index({ t => t.id == name }) is .Some(i) { s.themes[i] = theme } else { s.themes.push(theme) }
 }
 
@@ -293,18 +306,18 @@ pub fn wants_home(text: str) -> bool { read_of("", text).start == "home" }
 priv fn house() -> Vec<Theme> {
     let dark = vt.Palette.default_dark()
     let out: Vec<Theme> = []
-    out.push(Theme { title: "System", kind: "system" })
-    out.push(Theme { title: "Dark", kind: "dark", bg: dark.base_bg, fg: dark.base_fg, accent: dark.base_cursor, ansi: dark.base_ansi })
-    out.push(Theme { title: "Light", kind: "light", dark: false, bg: vt.Rgb { r: 239, g: 244, b: 247 }, fg: vt.Rgb { r: 20, g: 28, b: 39 }, accent: vt.Rgb { r: 0, g: 83, b: 86 } })
+    out.push(Theme { title: "System", from: .System })
+    out.push(Theme { title: "Dark", from: .Dark, bg: dark.base_bg, fg: dark.base_fg, accent: dark.base_cursor, ansi: dark.base_ansi })
+    out.push(Theme { title: "Light", from: .Light, dark: false, bg: vt.Rgb { r: 239, g: 244, b: 247 }, fg: vt.Rgb { r: 20, g: 28, b: 39 }, accent: vt.Rgb { r: 0, g: 83, b: 86 } })
     out
 }
 
 priv fn picked_theme(s: State, read: Read) -> u64 {
     for i in 0..s.themes.len() {
         let t = s.themes[i].clone()
-        if !read.theme_file.is_empty() && t.kind == "file" && t.id == read.theme_file { return i }
-        if !read.theme_name.is_empty() && t.kind == "name" && t.id == read.theme_name { return i }
-        if read.theme_file.is_empty() && read.theme_name.is_empty() && t.kind == "system" { return i }
+        if !read.theme_file.is_empty() && t.from is .File && t.id == read.theme_file { return i }
+        if !read.theme_name.is_empty() && t.from is .Name && t.id == read.theme_name { return i }
+        if read.theme_file.is_empty() && read.theme_name.is_empty() && t.from is .System { return i }
     }
     0
 }
@@ -347,8 +360,8 @@ pub fn at_of(s: State) -> u64 { s.at }
 
 pub fn fault_of(s: State) -> str { s.fault.clone() }
 
-pub fn text_of(s: State) -> str { s.config_text.clone() }
+pub fn text_of(s: State) -> str { s.config.text.clone() }
 
-pub fn desk_of(s: State) -> str { s.own_text.clone() }
+pub fn desk_of(s: State) -> str { s.own.text.clone() }
 
 priv fn read_now(s: State) -> Read { read_of(text_of(s), desk_of(s)) }

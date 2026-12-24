@@ -22,7 +22,7 @@ test "return sends the answer, and does not send one the agent has left" {
     update(mut s, f, .Send, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
     f.waiting = []
-    assert !cards(s, f).any({ c => c.kind == "moved" })
+    assert !cards(s, f).any({ c => c.about is .Moved })
 }
 
 test "a question that leaves before return is not sent, and the row says so" {
@@ -37,7 +37,7 @@ test "a question that leaves before return is not sent, and the row says so" {
     update(mut s, f, .Send, mut out)
     assert !out.asks.any({ a => a is .Input { .. } })
     let said = ""
-    for c in cards(s, f) { if c.kind == "moved" { said.push(c.note) } }
+    for c in cards(s, f) { if c.about is .Moved { said.push(c.note) } }
     assert said.contains("moved on")
 }
 
@@ -225,12 +225,12 @@ test "a question answered elsewhere is not a row, unless something was typed for
     let s = State {}
     update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
     f.waiting = []
-    assert !cards(s, f).any({ c => c.kind == "moved" })
+    assert !cards(s, f).any({ c => c.about is .Moved })
     f.waiting = [q.clone()]
     update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut desk.base.Out {})
     f.waiting = []
     update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
-    assert cards(s, f).any({ c => c.kind == "moved" && c.note.contains("moved on") })
+    assert cards(s, f).any({ c => c.about is .Moved && c.note.contains("moved on") })
 }
 
 test "ids that are no longer waiting are forgotten" {

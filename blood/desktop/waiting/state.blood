@@ -109,7 +109,7 @@ priv fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 priv fn field_keys(s: State, f: desk.base.Facts) -> str {
     let all = cards(s, f)
     let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
-    if all[i].kind != "question" || !all[i].note.is_empty() { return "keys" }
+    if all[i].about != .Question || !all[i].note.is_empty() { return "keys" }
     "keys/box/rows/c${i}/answer"
 }
 
@@ -181,9 +181,13 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     }
 }
 
+/// What a row of the waiting list is about.
+@derive(Copy, Eq)
+pub enum About { Question, Approval, Moved }
+
 /// One row of the waiting list. Questions lead, oldest first. An approval is not sent by Return.
 pub struct Card {
-    pub kind: str,
+    pub about: About,
     pub name: str,
     pub text: str,
     pub choices: Vec<str> = [],
@@ -202,13 +206,13 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id).cmp(age(s, b.id)) }
     for w in questions {
-        out.push(Card { kind: "question", name: w.name.clone(), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), note: if w.gone { "The agent moved on. Nothing was sent." } else { "" } })
+        out.push(Card { about: .Question, name: w.name.clone(), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), note: if w.gone { "The agent moved on. Nothing was sent." } else { "" } })
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { kind: "approval", name: "Approval", text: h.title.clone(), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
+        out.push(Card { about: .Approval, name: "Approval", text: h.title.clone(), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
     }
-    for m in s.moved { out.push(Card { kind: "moved", name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
+    for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
 }
 
@@ -298,8 +302,8 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if id.is_empty() { return }
     let all = cards(s, f)
     let .Some(row) = card_of(all, id) else { return }
-    if row.kind == "approval" { s.fault = "An approval is not sent with Return. Use its own key."; return }
-    if row.kind != "question" { return }
+    if row.about is .Approval { s.fault = "An approval is not sent with Return. Use its own key."; return }
+    if row.about != .Question { return }
     let text = draft_text(s, id).trim()
     if text.is_empty() { return }
     if text.len() > 4096 { s.fault = "The answer is too long. The limit is 4096 bytes."; return }
