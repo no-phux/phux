@@ -73,6 +73,9 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
     let ui = Ui.open()
     ui.moment = moment(ui.state)
+    // Somewhere other programs hardly number their pictures.
+    let r = std.sys.Random.bytes(3) ?? [80, 72, 85]
+    ui.look.screen.pictures.base = 0x10_0000 + (((r[0].to_u32() << 16) | (r[1].to_u32() << 8) | r[2].to_u32()) % 0xE0_0000)
     let t = Terminal.enter(input, output, ui.input.modes_on()) ?? {
         ui.close()
         std.os.close_quiet(move server)
@@ -97,6 +100,9 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
     clean = core.clean
     status = ui.status
     let asked = ui.asked
+    let pictures = std.bytes.Bytes.new()
+    ui.look.screen.pictures.leave(mut pictures)
+    std.os.write_all(output, pictures) ?? {}
     let state = ui.state.clone()
     ui.drop_talk(state, "")
     ui.close()
@@ -155,7 +161,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+                if two is .Some(l) { two = .Some(l.towards(named(target))) }
             },
             .Other => {
                 refused += 1
@@ -193,7 +199,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(bphux.two.Link.new(named(target))) }
+                    if two is .Some(l) { two = .Some(l.towards(named(target))) }
                 },
                 .Lost { .. } | .Other => {},
             }
@@ -285,10 +291,13 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
         if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
+        if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
         let wait = now + SIZE_NS
         if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
+        if ui.look.screen.pictures.busy() { wait = now }
+        if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
         if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
         if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
@@ -302,9 +311,13 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 core.resize_window(s.cols.to_u64(), s.rows.to_u64())
                 ui.dirty = true
             }
+            // Another size of letters may leave the window as many cells as it had.
+            let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
+            if cell != core.cell { core.cell = cell; ui.dirty = true }
         }
         if core.wake() is .Some(t) { if core.now_ns >= t { ui.dirty = true } }
         if seconds() != ui.look.second { ui.dirty = true }
+        ui.heal_pictures(core)
         // Keys are read and sent first: what else is ready can take a while.
         for e in ready {
             if e.token.raw == T_KEYS {
@@ -315,6 +328,12 @@ fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, sign
                 ui.read(typed, mut core)
                 send(server, mut core, mut ui.typing)
             }
+        }
+        // One piece between two looks at the keys.
+        if ui.look.screen.pictures.busy() {
+            ui.look.send_picture(output, core)?
+            // What else changed about pictures had to wait for it.
+            if !ui.look.screen.pictures.busy() { ui.dirty = true }
         }
         for e in ready {
             if e.token.raw == T_SIGNAL {

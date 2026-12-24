@@ -52,3 +52,14 @@ test "copy mode keeps its line as older ones come, and at the oldest it goes to 
         assert k.cursor == Pos { row: after, col: 2 } && (k.anchor == .Some(Pos { row: 11, col: 0 })) == marked
     }
 }
+
+test "a server that cannot send a pane's state is asked for replays, once" {
+    let c = Core.new(80, 24, [])
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 3, std.bytes.of_str("ATTACH 1 failed before publication: native checkpoint capture failed"))
+    c.apply(bphux.ERROR, body)?
+    assert c.plain && c.retry && !(c.client.connection is .Ended { .. })
+    c.retry = false
+    c.apply(bphux.ERROR, body)?
+    assert c.client.connection is .Ended { .. }
+}

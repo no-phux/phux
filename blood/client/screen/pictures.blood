@@ -1,0 +1,429 @@
+/// The pictures of the Kitty graphics protocol that programs show in their panes.
+///
+/// A pane's terminal keeps what its program sent. This draws from there and passes nothing on, so a
+/// program cannot have the person's terminal read a file. As in the Rust client no terminal is asked
+/// whether it can show pictures: one that cannot ignores them, and nothing is written before some pane
+/// has one.
+///
+/// Each frame says which pictures it wants and where. What the terminal lacks of that is written, a
+/// picture's pixels a piece at a time, so that keys typed meanwhile wait for one piece at most.
+namespace bphux.screen
+
+/// Pictures the terminal is given at a time. Each has its delete among the bytes a crash writes, and
+/// there is room for about so many. Further ones stay away.
+const MOST: u64 = 128
+
+/// What one round writes of a picture's pixels, before base64.
+const PIECE: u64 = 3072
+const ROUND: u64 = 3 * PIECE
+
+/// A terminal may drop a picture without a word, so each is sent again after this. As in
+/// `crates/phux-tui/src/attach/kitty_heal.rs`.
+const HEAL_NS: u64 = 60_000_000_000
+const RETURN_NS: u64 = 5_000_000_000
+const HEAL_BYTES: u64 = 256 * 1024
+const HEAL_GAP_NS: u64 = 1_000_000_000
+
+/// Which pixels a picture has: the terminal that keeps it and its count of changes there.
+@derive(Copy, Eq)
+struct Version { terminal: u64, count: u64 }
+
+/// The same for pixels that came again, after a resize for one, in another terminal.
+@derive(Copy, Eq)
+struct Print { w: u32, h: u32, len: u64, sum: u32 }
+
+struct Want { pane: bphux.state.PaneId, image: u32, version: Version, places: str, text: bool }
+
+struct Held {
+    pane: bphux.state.PaneId,
+    image: u32,
+    /// Its number in the terminal, less `base`.
+    slot: u64,
+    version: Version,
+    print: Print,
+    /// False once the terminal may have lost it, or has it with other pixels.
+    good: bool,
+    places: str,
+    sent_ns: u64,
+    bytes: u64,
+}
+
+/// A picture on its way to the terminal.
+struct Transfer { slot: u64, pane: bphux.state.PaneId, image: u32, version: Version, print: Print, head: str, body: Vec<u8>, at: u64 = 0 }
+
+pub struct Pictures {
+    /// The first number this client uses. Three bytes, since a picture made of text names no more here.
+    pub base: u32 = 0x50_4800,
+    /// The terminal drops a picture from cells that text is written to.
+    pub ties: bool = false,
+    pub now_ns: u64 = 0,
+    /// Numbers used for the first time: a crash has to delete those too.
+    pub fresh_ids: Vec<u32> = [],
+    used: Vec<bool> = [],
+    wants: Vec<Want> = [],
+    held: Vec<Held> = [],
+    /// Numbers that cells already show, for pictures not yet sent.
+    promised: Vec<(bphux.state.PaneId, u32, u64)> = [],
+    moving: Option<Transfer> = .None,
+    healed_ns: u64 = 0,
+    owed: bool = false,
+}
+
+pub fn Pictures.new() -> Pictures { Pictures {} }
+
+/// Whether a picture is on its way, and the loop must not wait.
+pub fn Pictures.busy(s: Pictures) -> bool { s.moving is .Some(_) }
+
+fn Pictures.id(s: Pictures, slot: u64) -> u32 { s.base + slot.to_u32() }
+
+fn Pictures.take_slot(mut s: Pictures) -> Option<u64> {
+    let i = s.used.find_index { u => !u } ?? {
+        if s.used.len() >= MOST { return .None }
+        s.used.push(false)
+        s.fresh_ids.push(s.id(s.used.len() - 1))
+        s.used.len() - 1
+    }
+    s.used[i] = true
+    .Some(i)
+}
+
+/// Removes a picture and its pixels, or with `keep` only from the screen.
+fn erase(mut out: std.bytes.Bytes, id: u32, keep: bool) { out.push_str("\x1b_Ga=d,d=${if keep { "i" } else { "I" }},i=$id,q=2\x1b\\") }
+
+/// What a crash writes about one number. It may come in the middle of another command.
+pub fn erase_late(id: u32) -> str { "\x1b\\\x1b_Ga=d,d=I,i=$id,q=2\x1b\\" }
+
+/// Takes everything this client has shown from the terminal.
+pub fn Pictures.leave(mut s: Pictures, mut out: std.bytes.Bytes) {
+    s.stop(mut out)
+    for h in s.held { erase(mut out, s.id(h.slot), false) }
+    s.held.clear()
+    s.wants.clear()
+    s.promised.clear()
+    s.used.clear()
+}
+
+/// Ends a transfer that is no longer wanted. The terminal finds the picture incomplete and drops it.
+fn Pictures.stop(mut s: Pictures, mut out: std.bytes.Bytes) {
+    let .Some(t) = std.mem.take(mut s.moving) else { return }
+    if t.at > 0 { out.push_str("\x1b_Gm=0,q=2;\x1b\\"); erase(mut out, s.id(t.slot), false) }
+    if s.held.find_index({ h => h.slot == t.slot }) is .Some(i) { s.held[i].good = false } else { s.used[t.slot] = false }
+}
+
+/// The screen was cleared, or something else drew on it.
+fn Pictures.forget(mut s: Pictures) { for i in 0..s.held.len() { s.held[i].good = false } }
+
+// ---- What is wanted ----
+
+fn Pictures.shows_any(s: Pictures) -> bool { !s.held.is_empty() }
+
+/// Begins a frame: whether any pane in view has a picture.
+fn Pictures.any_in(mut s: Pictures, c: bphux.state.Client, tiling: Tiling) -> bool {
+    s.wants.clear()
+    for t in tiling.tiles { if c.pane(t.pane) is .Some(p) { if has_pictures(p) { return true } } }
+    if c.popup is .Some(up) { if c.pane(up.pane) is .Some(p) { return has_pictures(p) } }
+    false
+}
+
+fn has_pictures(p: bphux.state.Pane) -> bool { p.replica.drawable() && p.replica.screen.sink.kitty.placement_count() > 0 }
+
+/// Adds the pictures of `p`, whose terminal is drawn at `r`. Those under a cell of a `layer` above
+/// their own are taken away for as long.
+fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, layer: u8) {
+    let t: view vt.Terminal = p.replica.screen
+    let store: view vt.KittyGraphicsStore = t.sink.kitty
+    if store.placement_count() == 0 { return }
+    let alternate = t.is_alt_screen()
+    let inner = letterbox(r, t.cols(), t.rows())
+    let cell = cell_of(t)
+    let first: i64 = if alternate { 0 } else { (t.primary.evicted_rows + top_row(p)).to_i64() }
+    for img in store.images {
+        let version = version_of(t, img)
+        if p.replica.awaits(img.id) { continue }
+        let w = Want { pane: p.id.clone(), image: img.id, version, places: "", text: false }
+        let any = false
+        for q in store.placements {
+            if q.image_id != img.id || q.alt_screen != alternate { continue }
+            if q.anchor is .Virtual { any = true; w.text = true; w.places.push(place(q, .None)); continue }
+            let .Some((row, col, right, down)) = root_of(store, q) else { continue }
+            let at = (col.to_i64() + right, row.to_i64() - first + down)
+            let (x, y) = sides(q, img.width.to_u64(), img.height.to_u64(), at, cell)
+            if !x.cut(inner.w, cell.0) || !y.cut(inner.h, cell.1) { continue }
+            any = true
+            let box = bphux.state.Rect { x: inner.x + x.at.to_u64(), y: inner.y + y.at.to_u64(), w: x.cells, h: y.cells }
+            if f.covers(box, layer) { continue }
+            w.places.push(place(q, .Some((box, x, y))))
+        }
+        if any { s.wants.push(move w) }
+    }
+}
+
+/// A cell of `t` in pixels. Without a size of its own it is what the server takes then.
+fn cell_of(t: vt.Terminal) -> (u64, u64) {
+    let .Some(p) = t.pixel_size else { return (8, 16) }
+    let w = p.width.to_u64() / std.num.max(t.cols(), 1)
+    let h = p.height.to_u64() / std.num.max(t.rows(), 1)
+    if w == 0 || h == 0 { (8, 16) } else { (w, h) }
+}
+
+/// The frame of an animation that is on show: 0 for the picture itself.
+fn shown_frame(img: vt.KittyImage) -> u64 {
+    let n = img.current_frame.to_u64()
+    if n >= 2 && n - 2 < img.frames.len() { n - 1 } else { 0 }
+}
+
+fn version_of(t: vt.Terminal, img: vt.KittyImage) -> Version {
+    let n = shown_frame(img)
+    Version { terminal: t.instance_id(), count: if n == 0 { img.root_gen } else { img.frames[n - 1].data_gen } }
+}
+
+/// The command that shows a placement, with `%` for the picture's number. The cursor stays where it is.
+fn place(p: vt.KittyPlacement, at: Option<(bphux.state.Rect, Side1, Side1)>) -> str {
+    let own = p.placement_id
+    let .Some((box, x, y)) = at else {
+        return "\x1b_Ga=p,i=%,p=$own,U=1,c=${p.req_cols},r=${p.req_rows},x=${p.src_x},y=${p.src_y},w=${p.src_w},h=${p.src_h},z=${p.z_index},C=1,q=2\x1b\\"
+    }
+    "\x1b[${box.y + 1};${box.x + 1}H\x1b_Ga=p,i=%,p=$own,c=${x.asked},r=${y.asked},x=${x.from},y=${y.from},w=${x.len},h=${y.len},X=${x.off},Y=${y.off},z=${p.z_index},C=1,q=2\x1b\\"
+}
+
+// ---- What is written ----
+
+fn Pictures.held_at(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> { s.held.find_index { h => h.image == image && h.pane == pane } }
+
+/// Brings the terminal to what `wants` says, as far as one round goes.
+fn Pictures.settle(mut s: Pictures, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+    if s.moving is .Some(t) {
+        let still = s.wants.any({ w => w.image == t.image && w.pane == t.pane && w.version == t.version })
+        // Nothing else about pictures may be said in the middle of one.
+        if still { s.advance(c, mut out); return }
+        s.stop(mut out)
+    }
+    s.keep_promises()
+    let i: u64 = 0
+    while i < s.held.len() {
+        if s.wants.any({ w => w.image == s.held[i].image && w.pane == s.held[i].pane }) { i += 1; continue }
+        erase(mut out, s.id(s.held[i].slot), false)
+        s.used[s.held[i].slot] = false
+        let _ = s.held.try_remove(i)
+    }
+    s.advance(c, mut out)
+}
+
+/// Goes on with the picture under way, then with the next, until the round is full.
+pub fn Pictures.advance(mut s: Pictures, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+    let room = ROUND
+    loop {
+        if std.mem.take(mut s.moving) is .Some(t) {
+            while t.at < t.body.len() && room > 0 {
+                let end = std.num.min(t.at + PIECE, t.body.len())
+                out.push_str(if t.at == 0 { "\x1b_G${t.head}," } else { "\x1b_G" })
+                out.push_str("q=2,m=${if end < t.body.len() { "1" } else { "0" }};")
+                out.push_str(std.enc.base64_str(t.body.view_of()[t.at..end], std.enc.Base64.Standard))
+                out.push_str("\x1b\\")
+                t.at = end
+                room -= std.num.min(room, PIECE)
+            }
+            if t.at < t.body.len() { s.moving = .Some(move t); return }
+            s.arrived(move t, mut out)
+        }
+        s.replace_all(mut out)
+        if !s.begin(c) { return }
+        if room == 0 { return }
+    }
+}
+
+/// The terminal has all of `t`. The picture it takes the place of goes only now, so nothing flickers.
+fn Pictures.arrived(mut s: Pictures, move t: Transfer, mut out: std.bytes.Bytes) {
+    let now = Held {
+        pane: t.pane.clone(), image: t.image, slot: t.slot, version: t.version, print: t.print, good: true,
+        places: "", sent_ns: s.now_ns, bytes: t.body.len(),
+    }
+    let .Some(i) = s.held_at(t.pane, t.image) else { s.held.push(move now); return }
+    let old = s.held[i].slot
+    if s.wants.find_index({ w => w.image == t.image && w.pane == t.pane }) is .Some(n) {
+        now.places = s.wants[n].places.clone()
+        put_places(mut out, now.places, s.id(t.slot))
+    }
+    if old != t.slot {
+        erase(mut out, s.id(old), false)
+        s.used[old] = false
+    }
+    s.held[i] = move now
+}
+
+fn put_places(mut out: std.bytes.Bytes, places: str, id: u32) {
+    if places.is_empty() { return }
+    // The cursor and the pen are the text's.
+    out.push_str("\x1b7")
+    out.push_str(places.replace("%", "$id"))
+    out.push_str("\x1b8")
+}
+
+/// Moves the pictures that the terminal has and that are elsewhere now.
+fn Pictures.replace_all(mut s: Pictures, mut out: std.bytes.Bytes) {
+    for w in s.wants {
+        let .Some(i) = s.held_at(w.pane, w.image) else { continue }
+        if !s.held[i].good || s.held[i].version != w.version || s.held[i].places == w.places { continue }
+        let id = s.id(s.held[i].slot)
+        // One without a number of its own cannot be moved.
+        if !s.held[i].places.is_empty() { erase(mut out, id, true) }
+        put_places(mut out, w.places, id)
+        s.held[i].places = w.places.clone()
+    }
+}
+
+/// Takes up the next picture that the terminal lacks. False when there is none.
+fn Pictures.begin(mut s: Pictures, c: bphux.state.Client) -> bool {
+    for n in 0..s.wants.len() {
+        let w: view Want = s.wants[n]
+        let held = s.held_at(w.pane, w.image)
+        if held is .Some(i) { if s.held[i].good && s.held[i].version == w.version { continue } }
+        let .Some(p) = c.pane(w.pane) else { continue }
+        let store: view vt.KittyGraphicsStore = p.replica.screen.sink.kitty
+        let .Some(k) = store.get_image(w.image) else { continue }
+        let (print, bytes) = printed(store.images[k])
+        if bytes == 0 { continue }
+        if held is .Some(i) {
+            if s.held[i].good && s.held[i].print == print {
+                // The same pixels in another terminal: only its places may differ.
+                s.held[i].version = w.version
+                return true
+            }
+        }
+        // One made of text names its number in every cell, so it keeps it.
+        let same: Option<u64> = if !w.text { .None } else if held is .Some(i) { .Some(s.held[i].slot) } else { s.promised_to(w.pane, w.image) }
+        let (pane, image, version) = (w.pane.clone(), w.image, w.version)
+        let .Some(slot) = (if same is .Some(_) { same } else { s.take_slot() }) else { continue }
+        let (head, body) = transmission(store.images[k], s.id(slot))
+        s.moving = .Some(Transfer { slot, pane, image, version, print, head, body: move body })
+        return true
+    }
+    false
+}
+
+fn data_of(img: vt.KittyImage) -> view vt.KittyImageData {
+    let n = shown_frame(img)
+    if n == 0 { img.root } else { img.frames[n - 1].data }
+}
+
+fn printed(img: vt.KittyImage) -> (Print, u64) {
+    let b = match data_of(img) { .Rgb(b) => b.view_of(), .Rgba(b) => b.view_of(), .Png { bytes, .. } => bytes.view_of() }
+    (Print { w: img.width, h: img.height, len: b.len(), sum: std.hash.crc32c(b) }, b.len())
+}
+
+/// The command that sends a picture's pixels, and those: deflated where that makes them fewer.
+fn transmission(img: vt.KittyImage, id: u32) -> (str, Vec<u8>) {
+    let size = "s=${img.width},v=${img.height},i=$id"
+    let (format, raw): (u32, [u8]) = match data_of(img) {
+        .Png { bytes, .. } => return ("a=t,f=100,$size", bytes.view_of().to_vec()),
+        .Rgb(b) => (24, b.view_of()),
+        .Rgba(b) => (32, b.view_of()),
+    }
+    let small: Vec<u8> = []
+    let _ = std.compress.deflate.deflate_zlib_level_into(raw, 1, mut small)
+    if small.len() < raw.len() { ("a=t,f=$format,o=z,$size", move small) } else { ("a=t,f=$format,$size", raw.to_vec()) }
+}
+
+// ---- Pictures made of text ----
+
+const PLACEHOLDER: u32 = 0x10EEEE
+
+/// Gives the cells in which `p` shows a picture with characters the number it has here. The number is
+/// the cell's colour, and a third mark holds its highest byte, which is 0 for all of this client's.
+fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect) {
+    let t: view vt.Terminal = p.replica.screen
+    if !t.sink.kitty.placements.any({ q => q.anchor is .Virtual }) { return }
+    let inner = letterbox(r, t.cols(), t.rows())
+    for y in 0..inner.h {
+        for x in 0..inner.w {
+            if first_of(t, y, x, inner.w) != PLACEHOLDER { continue }
+            let marks = t.grapheme_at(y, x)
+            let .Some(image) = image_of(t, y, x, marks) else { continue }
+            let at = (inner.y + y) * f.cols + inner.x + x
+            let .Some(id) = s.promise(p.id, image) else { continue }
+            f.cells[at].style.fg = vt.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
+            let text = ""
+            let n: u32 = 0
+            for ch in marks.chars() { if n < 3 { std.text.push_scalar(mut text, ch) }; n += 1 }
+            f.cells[at].glyph = f.cluster(move text)
+        }
+    }
+}
+
+/// The picture that the cell belongs to, by the number in its colour and marks.
+fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
+    let low: u32 = match t.style_at(y, x).fg.to_color() {
+        .Default => 0,
+        .Indexed(i) => i.to_u32(),
+        .Rgb { r, g, b } => (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32(),
+    }
+    let high: u32 = 0
+    let n: u32 = 0
+    for ch in marks.chars() { if n == 3 { if vt.kitty_diacritic_index(ch) is .Some(i) { high = i.to_u32() } }; n += 1 }
+    let store: view vt.KittyGraphicsStore = t.sink.kitty
+    if high < 256 { if store.get_image((high << 24) | low) is .Some(_) { return .Some((high << 24) | low) } }
+    // The byte may stand in a cell further left.
+    for img in store.images { if img.id & 0xFF_FFFF == low { return .Some(img.id) } }
+    .None
+}
+
+/// The number the terminal knows a picture by, or will.
+fn Pictures.promise(mut s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u32> {
+    if s.held_at(pane, image) is .Some(i) { return .Some(s.id(s.held[i].slot)) }
+    if s.promised_to(pane, image) is .Some(slot) { return .Some(s.id(slot)) }
+    let slot = s.take_slot()?
+    s.promised.push((pane.clone(), image, slot))
+    .Some(s.id(slot))
+}
+
+fn Pictures.promised_to(s: Pictures, pane: bphux.state.PaneId, image: u32) -> Option<u64> {
+    for q in s.promised { if q.1 == image && q.0 == pane { return .Some(q.2) } }
+    .None
+}
+
+/// Forgets the promises that were kept, and those for pictures no longer there.
+fn Pictures.keep_promises(mut s: Pictures) {
+    let left: Vec<(bphux.state.PaneId, u32, u64)> = []
+    let promised = std.mem.take(mut s.promised)
+    for q in move promised {
+        if s.held.any({ h => h.slot == q.2 }) { continue }
+        if s.wants.any({ w => w.image == q.1 && w.pane == q.0 }) { left.push(move q) } else { s.used[q.2] = false }
+    }
+    s.promised = move left
+}
+
+// ---- Pictures the terminal may have lost ----
+
+/// When a picture is next to be sent again. Not while nobody looks.
+pub fn Pictures.heal_at(s: Pictures, focused: bool) -> Option<u64> {
+    if !focused || s.moving is .Some(_) { return .None }
+    let first: Option<u64> = .None
+    for h in s.held { if h.good { first = .Some(std.num.min(first ?? h.sent_ns, h.sent_ns)) } }
+    let at = first? + HEAL_NS
+    .Some(if s.owed { s.healed_ns + HEAL_GAP_NS } else { std.num.max(at, s.healed_ns + HEAL_GAP_NS) })
+}
+
+/// Has the oldest pictures sent again, and says whether there are any. `back`: the person has just
+/// come back to the terminal.
+pub fn Pictures.heal(mut s: Pictures, now: u64, back: bool) -> bool {
+    if s.moving is .Some(_) || now < s.healed_ns + HEAL_GAP_NS { return false }
+    let age = if back || s.owed { RETURN_NS } else { HEAL_NS }
+    s.owed = false
+    let spent: u64 = 0
+    let any = false
+    loop {
+        let best: Option<u64> = .None
+        for i in 0..s.held.len() {
+            if !s.held[i].good || now < s.held[i].sent_ns + age { continue }
+            if best is .Some(b) { if s.held[b].sent_ns <= s.held[i].sent_ns { continue } }
+            best = .Some(i)
+        }
+        let .Some(i) = best else { break }
+        if any && spent + s.held[i].bytes > HEAL_BYTES { s.owed = true; break }
+        spent += s.held[i].bytes
+        s.held[i].good = false
+        any = true
+    }
+    if any { s.healed_ns = now }
+    any
+}

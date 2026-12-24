@@ -37,6 +37,17 @@ impl ControlPlane {
                 pane.unseen = value.as_deref().and_then(PaneUnseen::decode);
                 Event::TopologyChanged
             }
+            RosterKey::Recap => {
+                let Some(pane) =
+                    (self.topology.as_mut()).and_then(|topology| topology.pane_mut(&terminal_id))
+                else {
+                    return;
+                };
+                pane.recap = value
+                    .as_deref()
+                    .and_then(phux_client_core::recap::Recap::parse);
+                Event::TopologyChanged
+            }
             RosterKey::SizedBy => {
                 let Some(pane) =
                     (self.topology.as_mut()).and_then(|topology| topology.pane_mut(&terminal_id))

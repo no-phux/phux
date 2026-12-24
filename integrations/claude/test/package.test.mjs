@@ -95,7 +95,7 @@ test("an idle notification settles the turn without an ask, and a permission one
   }
 });
 
-test("against a server without resource kinds the arms keep the identity, ask, and clear argv", async () => {
+test("against a server without resource kinds the arms keep the identity, ask, recap, and clear argv", async () => {
   const fields = "sess-1 PreToolUse Bash permission_prompt 11 clear startup";
   const [start, working, toolStart, toolEnd, blocked, done, clear, silent] = await driven(
     { FAKE_FEATURES: '["report_agent_state"]', FAKE_FIELDS: fields },
@@ -110,7 +110,8 @@ test("against a server without resource kinds the arms keep the identity, ask, a
   assert.deepEqual(toolStart, ["status --json", "agent hook-payload"]);
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload"]);
   assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask @42 Claude needs attention"]);
-  assert.deepEqual(done, ["status --json", "agent hook-payload"]);
+  // A recap is plain pane metadata: it needs no session stream.
+  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42"]);
   assert.deepEqual(clear, ["status --json", "agent hook-payload", "agent clear @42"]);
   assert.deepEqual(silent, [""], "no pane, no calls");
 });
@@ -157,7 +158,7 @@ test("against a server with resource kinds the arms open, feed, and close the se
     [...probe, 'agent emit @42 --type notification --data {"kind":"permission"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"elicitation"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"idle"}', "ask @42 Claude needs attention"],
-    [...probe, "agent hook-transcript", "agent emit @42 --type stop"],
+    [...probe, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
     [...probe, 'agent emit @42 --type session_end --data {"reason":"prompt_input_exit"}',
       "agent session close @42", "agent clear @42"],
   ]);
@@ -271,8 +272,8 @@ test("transcript entries ride provider_raw on stdin by default and PHUX_AGENT_TR
   const transcript = ["agent hook-transcript", "agent emit @42 --type provider_raw --data -", `stdin:${entry}`];
   assert.deepEqual(working, ["status --json", "agent hook-payload", 'agent emit @42 --type prompt --data {"chars":13}', ...transcript]);
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload", "agent emit @42 --type tool_end", ...transcript]);
-  assert.deepEqual(done, ["status --json", "agent hook-payload", ...transcript, "agent emit @42 --type stop"],
-    "the reply lands before the turn's stop");
+  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42", ...transcript, "agent emit @42 --type stop"],
+    "the recap and the reply land before the turn's stop");
   assert.ok(toolStart.every((line) => !line.includes("transcript")), "PreToolUse carries no entry");
   for (const run of [working, toolEnd, done]) {
     assert.ok(run.filter((line) => line.includes("MARKER")).every((line) => line.startsWith("stdin:")),
@@ -287,6 +288,9 @@ test("transcript entries ride provider_raw on stdin by default and PHUX_AGENT_TR
   ]);
   for (const run of [...optedOut, ...legacy]) {
     assert.ok(run.every((line) => !line.includes("transcript") && !line.includes("provider_raw")), `${run}`);
+  }
+  for (const run of optedOut) {
+    assert.ok(run.every((line) => !line.includes("hook-recap")), `opted out, no recap: ${run}`);
   }
   const [silent] = await driven({ ...base, FAKE_TRANSCRIPT: "" }, [["working", "{}", f("UserPromptSubmit")]]);
   assert.ok(silent.every((line) => !line.includes("provider_raw")), "an empty helper answer emits nothing");

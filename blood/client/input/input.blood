@@ -183,7 +183,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
         }
     }
     let .Some(id) = c.focus() else { return }
-    let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) } else { false }
+    let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) && p.stopped.is_empty() } else { false }
     if ended {
         if c.popup is .Some(_) { i.out.push(.ClosePopup); return }
         if k.code == K_ENTER && k.mods == 0 { i.out.push(.ClosePane { pane: id.to_owned() }) }
@@ -253,7 +253,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     }
     if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
     // A question is read beside the pane that asks it.
-    if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[0].action is .Answer { pane, .. } {
+    if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[rows.len() - 1].action is .Answer { pane, .. } {
         i.save_origin(c)
         if focus_of(c) != .Some(pane.clone()) { i.out.push(.FocusPane { pane: pane.clone() }) }
     } } }

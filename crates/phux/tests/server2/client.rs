@@ -69,6 +69,8 @@ pub struct Client {
     pub mirror: Mirror,
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
+    /// What creators said of their own: the block, the name and the body.
+    pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
 }
@@ -88,6 +90,7 @@ impl Client {
             mirror: Mirror::new(),
             changes: Vec::new(),
             views: BTreeMap::new(),
+            said: Vec::new(),
             refused: Vec::new(),
         };
         client.send(ask::Hello::new("a test"));
@@ -180,6 +183,10 @@ impl Client {
             .map(|key| SessionKey::from_bytes(*key.as_bytes()));
         if session.is_none() || session != self.session {
             return;
+        }
+        if let Some(wire::Change::Custom { block, name }) = event.event.change.known() {
+            let body = event.body.clone().unwrap();
+            self.said.push((same(block), name.clone(), body));
         }
         self.changes
             .extend(change(event.event.change.known().unwrap()));
@@ -475,6 +482,7 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other
+        | Told::Custom { .. }
         | Told::Ending(_)
         | Told::EndingOver { .. }
         | Told::Owed(_)

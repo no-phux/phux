@@ -13,6 +13,7 @@ mod contract;
 mod coverage;
 mod damage;
 mod drift;
+mod formats;
 mod future;
 mod fuzz;
 mod memory;

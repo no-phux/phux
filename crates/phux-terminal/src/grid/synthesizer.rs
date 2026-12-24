@@ -275,6 +275,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             rows: rows_n,
             bytes: out.into_inner(),
             scrollback: Vec::new(),
+            leaves_out: false,
         })
     }
 
@@ -309,9 +310,12 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     ) -> Result<SnapshotBytes, SynthesisError> {
         self.note_foreign_walk();
         let mut snap = Self::synthesize_bounded(terminal, max_bytes, image_protocols)?;
+        let total = terminal.scrollback_rows()?;
         let Some(want) = scrollback else {
+            snap.leaves_out = total > 0;
             return Ok(snap);
         };
+        snap.leaves_out = history_window_start(total, want) > 0;
         let remaining = max_bytes
             .checked_sub(snap.bytes.capacity())
             .ok_or(SynthesisError::LimitExceeded)?;

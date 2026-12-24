@@ -14,6 +14,7 @@ pub struct Screen {
     priv fresh: bool = true,
     /// The cursor takes the shape its program chose. Without, it keeps the one the terminal gave it.
     pub shapes: bool = true,
+    pub pictures: Pictures = Pictures.new(),
 }
 
 /// One line of the key list. Rows of one `group` stand together, in the order they are to be shown.
@@ -58,8 +59,22 @@ pub fn Screen.placed(s: Screen, c: bphux.state.Client) -> Vec<Placed> { s.tiling
 pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut out: std.bytes.Bytes) {
     s.compose(c, local_secs)
     if !s.shapes { if s.next.cursor is .Some(at) { s.next.cursor = .Some(Cursor { x: at.x, y: at.y, code: 0 }) } }
+    let from = out.len()
     paint(s.shown, s.next, s.fresh, mut out)
+    if s.pictures.ties && !s.fresh && out.len() > from && s.pictures.shows_any() {
+        // Text took the pictures with it.
+        out.truncate(from)
+        s.fresh = true
+        paint(s.shown, s.next, true, mut out)
+    }
+    if s.fresh { s.pictures.forget() }
     s.fresh = false
+    // In the same transaction as the text around them.
+    let shut = std.bytes.of_str("\x1b[?2026l")
+    let open = out.len() > from && out.view_of().ends_with(shut)
+    if open { out.truncate(out.len() - shut.len()) }
+    s.pictures.settle(c, mut out)
+    if open { out.push_bytes(shut) }
     let old = std.mem.replace(mut s.shown, Frame.new(0, 0))
     s.shown = std.mem.replace(mut s.next, move old)
 }
@@ -79,7 +94,15 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
     if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
+    let pictures = s.pictures.any_in(c, tiling)
+    if pictures {
+        for p in tiling.tiles { if c.pane(p.pane) is .Some(x) { s.pictures.dye(mut s.next, x, p.rect) } }
+        s.next.watch()
+        s.next.layer = 1
+    }
     if c.popup is .Some(_) { draw_popup(mut s.next, t, c, a.content) }
+    if pictures { if c.popup is .Some(up) { if c.pane(up.pane) is .Some(x) { s.pictures.dye(mut s.next, x, bphux.state.popup_box(a.content).1) } } }
+    if pictures { s.next.layer = 2 }
     if c.copy is .Some(copy) { draw_copy_row(mut s.next, t, copy, a.content) }
     if c.overlay is .Some(.SidebarCursor { row }) {
         // The narrow strip has no rows to stop on.
@@ -87,6 +110,10 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     }
     s.most_paths = if c.overlay is .Some(.Paths { query, found, .. }) { std.num.max(s.most_paths, bphux.input.path_rows(query, found).len()) } else { 0 }
     if c.overlay is .Some(o) { draw_overlay(mut s.next, s.look, s.keys, c, tiling, a.content, s.most_paths, o) }
+    if !pictures { return }
+    s.next.layer = 0
+    for p in tiling.tiles { if c.pane(p.pane) is .Some(x) { s.pictures.want(s.next, x, p.rect, 0) } }
+    if c.popup is .Some(up) { if c.pane(up.pane) is .Some(x) { s.pictures.want(s.next, x, bphux.state.popup_box(a.content).1, 1) } }
 }
 
 /// The rows where the rail and the horizontal rules run into the sidebar's rule.

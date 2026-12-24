@@ -1,0 +1,143 @@
+/// The server's list of sessions, and who shows which.
+namespace bphux.two
+
+const HOST_READ: u8 = 0x59
+const HOST_VIEW: u8 = 0xD7
+
+/// A session as the list has it. The counts are of blocks that wait for a person, and of those that
+/// finished or rang and nobody has looked at.
+@derive(Eq, Show)
+pub struct Line {
+    pub key: Key,
+    pub name: str,
+    pub tabs: u64 = 0,
+    pub waiting: u64 = 0,
+    pub unseen: u64 = 0,
+    /// What it says of its project, in the words that 1.x has for the same.
+    pub attrs: Vec<(str, str)> = [],
+}
+
+pub struct Sessions {
+    /// Until the first read there is nothing to change.
+    pub here: bool = false,
+    live: u64 = 0,
+    pub lines: Vec<Line> = [],
+    /// Clients by number, with the session that each shows.
+    shown: Vec<(u64, Key)> = [],
+    /// The request that reads the list, and what came of it so far.
+    reading: u32 = 0,
+    part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
+}
+
+pub fn Sessions.clients_of(s: Sessions, session: Key) -> u64 {
+    let n: u64 = 0
+    for c in s.shown { if c.1 == session { n += 1 } }
+    n
+}
+
+pub fn Sessions.named(s: Sessions, name: str) -> Option<Key> {
+    for l in s.lines { if l.name == name { return .Some(l.key) } }
+    .None
+}
+
+fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, request.to_u64(), 4)
+    bphux.put_frame(mut out, HOST_READ, body)
+}
+
+fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
+    let s = c.field("session")?
+    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
+    let .Some(a) = inside(s, "attrs")? else { return l }
+    if a.opt_str("project")? is .Some(label) { l.attrs.push(("project.label", label)) }
+    if a.opt_str("project_link")? is .Some(link) { l.attrs.push(("project.link", link)) }
+    let .Some(r) = inside(a, "repository")? else { return l }
+    for f in [("project.id", "id"), ("project.name", "name"), ("project.checkout", "checkout"), ("project.host", "host")] {
+        if r.opt_str(f.1)? is .Some(v) { l.attrs.push((f.0.clone(), v)) }
+    }
+    if r.bool_or("linked_worktree", false)? { l.attrs.push(("project.linked_worktree", "true")) }
+    l
+}
+
+fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.Bad, std.Malformed } {
+    (c.field("client")?.field("id")?.as_u64()?, opt_key(c, "session")?)
+}
+
+/// One part of the list. True when all of it is here.
+fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
+    let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
+    if inside(c, "sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
+    if inside(c, "clients")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(x) { let one = read_client(x)?; if one.1 is .Some(k) { shown.push((one.0, k)) } }
+    }
+    if bphux.uint(body, 5) != 0 { s.part = .Some((live, lines, shown)); return false }
+    s.live = live
+    s.lines = move lines
+    s.shown = move shown
+    s.here = true
+    true
+}
+
+/// Takes in a change of the list. False when it does not follow from what is here.
+fn Sessions.change(mut s: Sessions, live: u64, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+    if live <= s.live { return live == s.live && s.take(json)? }
+    if live != s.live + 1 { return false }
+    s.live = live
+    s.take(json)?
+}
+
+fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(json).field("change")?
+    let word = word_of(c)?
+    if word == "missed" { return false }
+    let .Some(x) = carried(c, word)? else { return true }
+    if word == "line" {
+        let l = read_line(x)?
+        match s.lines.find_index({ o => o.key == l.key }) { .Some(i) => { s.lines[i] = move l }, .None => s.lines.push(move l) }
+    } else if word == "line_gone" {
+        let gone = key_of(x, "session")?
+        s.lines.retain { l => l.key != gone }
+    } else if word == "client" {
+        let one = read_client(x)?
+        s.shown.retain { o => o.0 != one.0 }
+        if one.1 is .Some(k) { s.shown.push((one.0, k)) }
+    } else if word == "client_gone" {
+        let gone = x.field("client")?.as_u64()?
+        s.shown.retain { o => o.0 != gone }
+    }
+    true
+}
+
+fn Link.list(mut l: Link, mut out: std.bytes.Bytes) {
+    l.sessions.part = .None
+    l.sessions.reading = l.number()
+    ask_sessions(mut out, l.sessions.reading)
+}
+
+fn Link.listed(mut l: Link, body: [u8]) -> News fails { std.Malformed } {
+    if bphux.uint(body, 1).to_u32() != l.sessions.reading { return .Nothing }
+    let whole = try { l.sessions.read(body)? } catch { _ => { fail std.Malformed { at: 0 } } }
+    if whole { .Changed } else { .Nothing }
+}
+
+/// An event of the server's own lists.
+fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+    if !l.sessions.here { return .Nothing }
+    let was = l.sessions.live
+    let live = bphux.uint(body, 7)
+    if live < was { return .Nothing }
+    let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { _ => false }
+    if !follows { l.sessions.here = false; l.list(mut out); return .Nothing }
+    .Changed
+}
+
+/// A link to another session of the same server. One that the list has is not asked for by its name,
+/// which would make it anew if it ended meanwhile.
+pub fn Link.towards(l: Link, name: str) -> Link {
+    let to = Link.new(name)
+    if l.sessions.named(name) is .Some(key) { to.host = l.host; to.session = .Some(key) }
+    to
+}

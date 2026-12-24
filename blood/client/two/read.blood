@@ -149,10 +149,6 @@ fn read_unseen(c: std.json.Cursor) -> (str, u64) fails { std.json.Bad } {
     (word_of(c.field("what")?)?, c.field("since")?.as_u64()?)
 }
 
-fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
-    Ask { id: c.field("id")?.as_str()?, title: c.opt_str("title")? ?? "", body: c.opt_str("body")? ?? "" }
-}
-
 fn read_close(c: std.json.Cursor) -> Close fails { std.json.Bad, std.Malformed } {
     let on = c.field("target")?
     let word = word_of(on)?

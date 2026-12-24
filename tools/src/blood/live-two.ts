@@ -3,6 +3,7 @@
 import {
   appendFileSync,
   mkdtempSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -148,22 +149,92 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("and the newest are back", () => right().some((line) => line.trim() === "8000"));
   };
 
-  /** What is copied goes to the terminal that the client runs in, so this one is read directly. */
-  const copies = async (): Promise<void> => {
+  /** Another session: made, gone to and from, and ended. */
+  const switches = async (): Promise<void> => {
+    keys("C-a", "C");
+    await step("a name for a session is asked for", () => /session/i.test(text()));
+    keys("side", "Enter");
+    await step("it is made and shown", () => /side \w{3} \d/.test(text()) && !divided());
+    await step("the list has both", () => /○ side/.test(text()) && /○ work/.test(text()));
+    keys("echo asi''de", "Enter");
+    await step("typing reaches it", () => text().includes("aside"));
+    keys("C-a", ")");
+    await step("and back", () => /work \w{3} \d/.test(text()) && divided());
+    keys("C-a", "s");
+    keys("side", "Enter");
+    await step("the picker goes there", () => text().includes("aside") && !divided());
+    keys("C-a", ")");
+    await step("back once more", () => divided());
+    keys("C-a", "Q");
+    await step("ending it asks first", () => /kill session side/i.test(text()));
+    keys("y");
+    await step("and it leaves the list", () => !text().includes("side") && divided());
+  };
+
+  /** A client in a terminal of its own, to see what it writes to it. */
+  const watch = () => {
     const wrote: Uint8Array[] = [];
-    const sent = (): string => Buffer.concat(wrote).toString();
     const child = Bun.spawn([resolve(two.client), "attach", socket, "--name", WORK], {
       env: { ...desk.env, TERM: "xterm-256color" },
       terminal: { cols: 80, rows: 24, data: (_, bytes) => void wrote.push(bytes.slice()) },
     });
+    const end = async (): Promise<void> => {
+      child.kill("SIGTERM");
+      await child.exited;
+    };
+    return { child, sent: (): string => Buffer.concat(wrote).toString(), end };
+  };
+
+  /** The person's own popups: one that is typed into, one that fails and one that ends well. */
+  const boxes = async (): Promise<void> => {
+    const box = (): boolean => /[╭┌].*[╮┐]/.test(text());
+    keys("C-a", "P");
+    await step("a popup of our own opens", () => box() && text().includes("read a;"));
+    keys("yes", "Enter");
+    await step("it is typed into, fails and stays to say so", () => text().includes("exited 3"));
+    keys("q");
+    await step("any key takes it away", () => !box() && divided());
+    keys("C-a", "O");
+    await step(
+      "one that ends well leaves nothing",
+      () => existsSync(join(home, "box-ran")) && !box(),
+    );
+  };
+
+  /** A bell and a notification from a tab that nobody shows. */
+  const tells = async (): Promise<void> => {
+    const outside = watch();
+    try {
+      await until("a second client", () => outside.sent().includes("+ session"));
+      keys("C-a", "c");
+      await step("a tab to ring in", () => !divided());
+      keys("sleep 2; printf '\\a\\033]777;notify;Hey;there\\007'", "Enter");
+      keys("C-a", "0");
+      await step("its bell marks the tab", () => divided() && /│ 0 .*1 [^+]*•/.test(text()));
+      await step("its notification reaches the person's terminal", () =>
+        /\](9|777;notify);Hey[:;] ?there/.test(outside.sent()),
+      );
+      keys("C-a", "1");
+      await step("looking takes the mark away", () => !divided() && !text().includes("•"));
+      keys("C-a", "X");
+      await step("closing it asks", () => /close|kill|end/i.test(text()));
+      keys("y");
+      await step("and it is gone", () => divided());
+    } finally {
+      await outside.end();
+    }
+  };
+
+  /** What is copied goes to the terminal that the client runs in, so this one is read directly. */
+  const copies = async (): Promise<void> => {
+    const { child, sent, end } = watch();
     try {
       await until("a second client", () => sent().includes("+ session") && sent().includes("left"));
       for (const key of ["\x01[", "k", "0", "v", "$", "y"]) child.terminal?.write(key);
       const copy = Buffer.from("left").toString("base64");
       await step("a selected line is copied", () => sent().includes(`\x1b]52;c;${copy}\x07`));
     } finally {
-      child.kill("SIGTERM");
-      await child.exited;
+      await end();
     }
   };
 
@@ -216,7 +287,10 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     // What has no key of its own by default.
     appendFileSync(
       join(desk.dir, "CONFIG/phux/config.toml"),
-      '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n',
+      '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
+        'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
+        `O = { action = "popup", command = "touch ${join(home, "box-ran")}" }\n` +
+        'Q = { action = "kill-session", name = "side" }\n',
     );
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
@@ -270,6 +344,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     // It takes the client that came last for ours.
     await asked();
     await copies();
+    await tells();
+    await boxes();
+    await switches();
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
     keys("stty -a", "Enter");

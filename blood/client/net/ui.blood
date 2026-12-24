@@ -46,6 +46,8 @@ linear struct Ui {
     /// The machine the server is on, for one that is not this machine's.
     far: Far = Far {},
     typing: Typing = Typing {},
+    /// The person was looking at the terminal the last time round.
+    looking: bool = true,
 }
 
 /// A new config waits for the plugins it turns on, so that nothing is seen with half of it.
@@ -135,6 +137,15 @@ fn Ui.settle(ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.state_dir = ui.state.clone()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
+}
+
+/// Has pictures sent again that the terminal may have dropped, when it is time and when the person comes
+/// back to it.
+fn Ui.heal_pictures(mut ui: Ui, core: bphux.state.Core) {
+    let back = core.client.focused && !ui.looking
+    ui.looking = core.client.focused
+    let due = if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { core.now_ns >= t } else { false }
+    if (due || back) && ui.look.screen.pictures.heal(core.now_ns, back) { ui.dirty = true }
 }
 
 fn may(word: str) -> bphux.state.Copies { if word == "ask" { .Ask } else if word == "allow" { .Allow } else { .Deny } }

@@ -160,6 +160,9 @@ messages! {
         /// no state the session was ever in. If the connection ends first,
         /// the number was never reached: drop them and read again.
         ///
+        /// It names no server process. A connection never outlives the one in
+        /// `HELLO_OK.server`, so every one of these is from that one.
+        ///
         /// Each has exactly one of `view` and `live`, and `missed` has neither.
         /// A change to both kinds is sent as two, `view` first.
         EventSent = 0xDC "EVENT" {
@@ -230,6 +233,10 @@ messages! {
             size: Option<Size> = 6,
             /// The format it, and the output after it, is in.
             format: Text = 7,
+            /// Whether it leaves out older output that there still is, such as
+            /// lines above a screen. The format says how to ask for them.
+            /// Absent: nothing is left out.
+            leaves_out: Option<bool> = 8,
         }
         /// Part of a starting picture.
         CutChunk = 0xDF "CUT_CHUNK" {
