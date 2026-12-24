@@ -21,8 +21,8 @@ pub(crate) enum ChannelArg {
     Stable,
     /// The moving prerelease of green `main`.
     Next,
-    /// phux on the Blood terminal engine: the moving prerelease of the green
-    /// `BLOOD` branch.
+    /// phux on the Blood terminal engine and terminal UI: the moving
+    /// prerelease of the green `BLOOD` branch.
     Blood,
     /// The promoted long-term-support release, named by `channels/lts.json`.
     Lts,

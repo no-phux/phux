@@ -30,6 +30,21 @@ check_target() {
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
+# Only the blood channel carries the Blood terminal client.
+if grep -Fq blood-tui <<<"$(build x86_64-unknown-linux-gnu)"; then
+  phux_error 'a build outside the blood channel asked for the Blood client'
+  exit 1
+fi
+mkdir -p "$tmp/engine/bin"
+touch "$tmp/engine/bin/bphux"
+# What the portability check asks about a client that needs nothing.
+printf '#!/bin/sh\n' > "$tmp/bin/readelf"
+printf '#!/bin/sh\necho " minos 11.0"\n' > "$tmp/bin/otool"
+chmod +x "$tmp/bin/readelf" "$tmp/bin/otool"
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+  build aarch64-unknown-linux-gnu)"
+grep -Fq -- '--bin phux --bin phux-mcp --features phux/blood-tui' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

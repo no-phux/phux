@@ -226,10 +226,15 @@ For a direct archive install:
 ```sh
 phux update            # install from the saved channel and hand off the server
 phux channel next      # switch to a published green main build
-phux channel blood     # the same, on the Blood terminal engine
+phux channel blood     # the same, on the Blood terminal engine and terminal UI
 phux channel stable    # return to numbered releases
 phux update --rollback # restore the saved binaries and their recorded channel
 ```
+
+On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
+To go back to the Rust one, set `blood-ui = false` under `[labs]` in
+`config.toml`, or `PHUX_UI=rust` for one command. phux also uses the Rust one,
+and says why, when the Blood one cannot start.
 
 For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a

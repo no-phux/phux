@@ -57,7 +57,7 @@ export function parseBloodPin(text: string): BloodPin {
 }
 
 /** Run a step quietly; on failure show what it printed. Stdout is only for the result. */
-function step(argv: readonly string[], cwd: string, env: Record<string, string> = {}): void {
+export function step(argv: readonly string[], cwd: string, env: Record<string, string> = {}): void {
   const ran = sh(
     ["env", ...Object.entries(env).map(([key, value]) => `${key}=${value}`), ...argv],
     { cwd },
@@ -127,7 +127,7 @@ export function place(built: string, dest: string, proof: string): void {
 }
 
 /** The directory is named by commit, so an existing one is reused as it is. */
-function compiler(directory: string, pin = readBloodPin()): string {
+export function compiler(directory: string, pin = readBloodPin()): string {
   mkdirSync(directory, { recursive: true });
   const base = resolve(directory);
   const dest = join(base, `blood-${pin.commit.slice(0, 10)}`);
@@ -221,7 +221,10 @@ export function bloodEngine(directory: string, target: string | undefined, root 
  * The oldest systems phux supports. Blood would ask for AVX2 on x86-64, and a program that uses it
  * dies on a processor without it. On a Mac it asks for an M1, as phux does.
  */
-function oldest(target: string | undefined, platform = process.platform): Record<string, string> {
+export function oldest(
+  target: string | undefined,
+  platform = process.platform,
+): Record<string, string> {
   const mac = target === undefined ? platform === "darwin" : target.startsWith("macos");
   return mac ? { MACOSX_DEPLOYMENT_TARGET: "11.0" } : { BLOOD_CPU: "generic" };
 }
@@ -230,7 +233,7 @@ function isIos(target: string | undefined): boolean {
   return target?.startsWith("ios") === true;
 }
 
-function jobs(): Record<string, string> {
+export function jobs(): Record<string, string> {
   const value = process.env["BLOOD_JOBS"];
   return value === undefined ? {} : { BLOOD_JOBS: value };
 }

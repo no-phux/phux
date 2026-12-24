@@ -10,13 +10,19 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+/// The `phux` under test: `$PHUX_TEST_BIN`, such as one from a packed
+/// archive, else the one built with the tests.
 pub fn phux_bin() -> &'static str {
     static PHUX: OnceLock<String> = OnceLock::new();
     PHUX.get_or_init(|| {
-        ["CARGO_BIN_EXE_phux", "NEXTEST_BIN_EXE_phux"]
-            .into_iter()
-            .find_map(|key| std::env::var(key).ok())
-            .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path")
+        [
+            "PHUX_TEST_BIN",
+            "CARGO_BIN_EXE_phux",
+            "NEXTEST_BIN_EXE_phux",
+        ]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok())
+        .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path")
     })
 }
 

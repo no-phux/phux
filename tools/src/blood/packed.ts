@@ -1,0 +1,285 @@
+// Installs a packed archive of the `blood` channel into a HOME of its own and attaches with it, as a
+// person would, to see which terminal UI runs.
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { Failure } from "../lib/command.ts";
+import { repoPath } from "../lib/repo.ts";
+import { table } from "../lib/value.ts";
+
+const SESSION = "packed";
+/** After it, a client that fails is not taken for one that could not start. */
+const SETTLED = 2500;
+const LEFT = "\x1b[?1049l";
+
+type Env = Record<string, string>;
+
+async function until(done: () => boolean | Promise<boolean>, what: () => string): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (!(await done())) {
+    if (Date.now() > end) throw new Failure(`waited in vain for ${what()}`);
+    await Bun.sleep(50);
+  }
+}
+
+async function run(argv: readonly string[], env: Env): Promise<string> {
+  const ran = Bun.spawn([...argv], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [out, err] = await Promise.all([ran.stdout.text(), ran.stderr.text()]);
+  if ((await ran.exited) !== 0) throw new Failure(`${argv.join(" ")} failed: ${out}${err}`);
+  return out;
+}
+
+/** The Blood client that `parent` runs. */
+async function clientOf(parent: number): Promise<number | undefined> {
+  const all = await run(["ps", "-axo", "pid=,ppid=,args="], { PATH: "/usr/bin:/bin" });
+  for (const line of all.split("\n")) {
+    const [pid, ppid, program = "", verb] = line.trim().split(/\s+/);
+    const attached = basename(program).startsWith("bphux-") && verb === "attach";
+    if (Number(ppid) === parent && attached) return Number(pid);
+  }
+  return undefined;
+}
+
+/** `phux ARGS` on a terminal of its own. */
+class Attach {
+  output = "";
+  private readonly child: Bun.Subprocess;
+  private readonly terminal: Bun.Terminal;
+  private readonly before: number;
+
+  constructor(home: Home, args: readonly string[], env: Env) {
+    const decoder = new TextDecoder();
+    this.terminal = new Bun.Terminal({
+      cols: 100,
+      rows: 30,
+      data: (_, data) => {
+        this.output += decoder.decode(data, { stream: true });
+      },
+    });
+    this.before = this.terminal.localFlags;
+    this.child = Bun.spawn([home.phux, ...args], {
+      env: { ...home.env, ...env },
+      cwd: home.folder,
+      terminal: this.terminal,
+    });
+  }
+
+  /** Waits for the shell in the session, and says whether the Blood client drew it. */
+  async shown(): Promise<boolean> {
+    await until(
+      () => this.output.includes("ready>"),
+      () => `the session:\n${this.output}`,
+    );
+    return (await clientOf(this.child.pid)) !== undefined;
+  }
+
+  /** Ends the client as a crash would. */
+  async crash(): Promise<void> {
+    let pid: number | undefined;
+    await until(
+      async () => (pid = await clientOf(this.child.pid)) !== undefined,
+      () => "the Blood client",
+    );
+    if (pid !== undefined) process.kill(pid, "SIGSEGV");
+  }
+
+  async detach(): Promise<void> {
+    this.terminal.write("\x01d");
+    await this.ended(0);
+  }
+
+  async ended(code: number): Promise<void> {
+    const exited = await Promise.race([this.child.exited, Bun.sleep(20_000)]);
+    if (exited === undefined) this.child.kill("SIGKILL");
+    if (exited !== code) {
+      throw new Failure(`phux exited ${String(exited)}, not ${String(code)}:\n${this.output}`);
+    }
+    if (this.terminal.localFlags !== this.before) {
+      throw new Failure("the terminal was not given back");
+    }
+    if (this.output.lastIndexOf(LEFT) < this.output.lastIndexOf("\x1b[?1049h")) {
+      throw new Failure("the alternate screen was not left");
+    }
+    this.terminal.close();
+  }
+}
+
+/** Answers the installer's downloads with files of ours. */
+const CURL = `#!/bin/sh
+out=- url=
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
+  shift
+done
+file="$SERVED/\${url##*/}"
+[ -f "$file" ] || exit 22
+if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
+`;
+
+class Home {
+  readonly phux: string;
+  readonly env: Env;
+
+  constructor(readonly folder: string) {
+    this.phux = join(folder, "bin/phux");
+    this.env = {
+      HOME: folder,
+      PATH: "/usr/bin:/bin",
+      SHELL: "/bin/sh",
+      PS1: "ready>",
+      TERM: "xterm-256color",
+      LANG: "C.UTF-8",
+      XDG_RUNTIME_DIR: join(folder, "run"),
+      PHUX_SOCKET: join(folder, "run/s"),
+      PHUX_NO_UPDATE_CHECK: "1",
+    };
+  }
+
+  /** Runs the installer, for which `archive` is the newest build of the channel. */
+  async install(archive: string): Promise<void> {
+    const served = join(this.folder, "served");
+    const tools = join(this.folder, "tools");
+    for (const directory of [served, tools, join(this.folder, "run")]) {
+      mkdirSync(directory, { mode: 0o700 });
+    }
+    const name = basename(archive);
+    const [, sha, target = ""] = /^phux-blood\.([0-9a-f]{40})-(.*)\.tar\.gz$/.exec(name) ?? [];
+    if (sha === undefined) throw new Failure("ARCHIVE must be phux-blood.COMMIT-TARGET.tar.gz");
+    const bytes = readFileSync(archive);
+    writeFileSync(join(served, name), bytes);
+    const golden = readFileSync(repoPath("packaging/release-manifest/blood.json"), "utf8");
+    const manifest = table(JSON.parse(golden));
+    const product = table(table(manifest["products"])["phux"]);
+    product["sha"] = sha;
+    table(table(product["artifacts"])[target])["sha256"] = new Bun.CryptoHasher("sha256")
+      .update(bytes)
+      .digest("hex");
+    writeFileSync(join(served, "blood.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFileSync(join(tools, "curl"), CURL);
+    chmodSync(join(tools, "curl"), 0o755);
+    const [cpu = "", , system] = target.split("-");
+    const host = system === "darwin" ? ["darwin", "arm64"] : ["linux", cpu];
+    const installer = ["sh", repoPath("scripts/install.sh"), "--channel", "blood"];
+    installer.push("--os", host[0] ?? "", "--arch", host[1] ?? "");
+    installer.push("--install-dir", join(this.folder, "bin"));
+    await run(installer, {
+      ...this.env,
+      SERVED: served,
+      PATH: `${tools}:/usr/bin:/bin`,
+      PHUX_NO_SERVICE: "1",
+      PHUX_NO_REPO: "1",
+      PHUX_NO_MODIFY_PATH: "1",
+    });
+    const version = await run([this.phux, "--version"], this.env);
+    if (!version.includes("+blood.")) throw new Failure(`not a build of the channel: ${version}`);
+  }
+
+  /** Panes run a shell with the prompt that is looked for, whatever the login shell is. */
+  configure(text = ""): void {
+    const directory = join(this.folder, ".config/phux");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "config.toml"), `[defaults]\nshell = "/bin/sh"\n${text}`);
+  }
+
+  recording(name: string): string {
+    return join(this.folder, `${name}.cast`);
+  }
+}
+
+function recorded(path: string): void {
+  if (!readFileSync(path, "utf8").includes("ready>")) {
+    throw new Failure(`${path} does not hold the session`);
+  }
+}
+
+async function cases(home: Home, say: (line: string) => void): Promise<void> {
+  const attach = (args: readonly string[], env: Env = {}) => new Attach(home, args, env);
+  /** Attaches, sees which UI it is, detaches; gives what the terminal was sent. */
+  const uses = async (ui: string, what: string, args: readonly string[], env: Env = {}) => {
+    const one = attach(args, env);
+    const drew = (await one.shown()) ? "Blood" : "Rust";
+    if (drew !== ui) throw new Failure(`${what} used the ${drew} UI:\n${one.output}`);
+    await one.detach();
+    say(`ok  ${what}: ${ui}`);
+    return one.output;
+  };
+  const session = ["attach", SESSION];
+  await uses("Blood", "phux", []);
+  await uses("Blood", "phux attach SESSION", session);
+  const first = home.recording("first");
+  await uses("Blood", "phux attach --rec", [...session, "--rec", first]);
+  recorded(first);
+  await uses("Blood", "phux new", ["new", "another"]);
+  await uses("Rust", "PHUX_UI=rust", session, { PHUX_UI: "rust" });
+  home.configure("[labs]\nblood-ui = false\n");
+  await uses("Rust", "labs.blood-ui = false", session);
+  await uses("Blood", "PHUX_UI=blood over the setting", session, { PHUX_UI: "blood" });
+  home.configure();
+
+  // Nowhere to put the client: a file is where its directory should be.
+  const directory = join(home.folder, ".local/state/phux/blood-ui");
+  if (!existsSync(directory)) throw new Failure(`the client is not in ${directory}`);
+  rmSync(directory, { recursive: true });
+  writeFileSync(directory, "");
+  const said = await uses("Rust", "a client that cannot start", session);
+  if (!said.includes("the Blood UI cannot start")) throw new Failure(`no reason given:\n${said}`);
+  const second = home.recording("second");
+  await uses("Rust", "the same with --rec", [...session, "--rec", second]);
+  recorded(second);
+  rmSync(directory);
+
+  const early = attach(session);
+  await early.crash();
+  await until(
+    () => early.output.includes("using the Rust UI"),
+    () => `word of the crash:\n${early.output}`,
+  );
+  early.output = early.output.slice(early.output.indexOf("using the Rust UI"));
+  if (await early.shown()) throw new Failure("the Rust UI did not take over");
+  await early.detach();
+  say("ok  a client that fails at once: Rust");
+
+  const late = attach(session);
+  await late.shown();
+  await Bun.sleep(SETTLED);
+  await late.crash();
+  await late.ended(1);
+  if (!late.output.includes("PHUX_UI=rust")) throw new Failure(`no way out named:\n${late.output}`);
+  say("ok  a client that fails later gives the terminal back");
+}
+
+/** Fails unless ARCHIVE attaches with its own Blood client, and with the Rust UI when it should. */
+export async function packedCheck(archive: string, say: (line: string) => void): Promise<void> {
+  // Short: a socket's path has a limit of about a hundred bytes.
+  const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));
+  let server: Bun.Subprocess | undefined;
+  try {
+    await home.install(resolve(archive));
+    home.configure();
+    server = Bun.spawn([home.phux, "server", "--exit-after-idle", "120s"], {
+      env: home.env,
+      cwd: home.folder,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await until(
+      () => existsSync(join(home.folder, "run/s")),
+      () => "the server",
+    );
+    await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
+    await cases(home, say);
+  } finally {
+    server?.kill("SIGTERM");
+    await server?.exited;
+    rmSync(home.folder, { recursive: true, force: true });
+  }
+}

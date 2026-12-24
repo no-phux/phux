@@ -45,9 +45,27 @@ if [[ ${PHUX_BUILD_CHANNEL:-stable} != stable ]]; then
   PHUX_BUILD_ANCESTORS=$(git rev-list --first-parent --max-count=512 --skip=1 "${PHUX_BUILD_SHA:?missing the $PHUX_BUILD_CHANNEL commit}")
   export PHUX_BUILD_ANCESTORS
 fi
+# The blood channel attaches with the terminal client in blood/client, which phux carries inside its
+# own executable: the archive's members, and so the installer and every updater, stay as they are.
+# An engine built elsewhere brings it along. A Mac's must be signed before it goes in.
+features=()
+if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
+  PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
+  if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
+    PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
+    bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" blood-client \
+      "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PHUX_BLOOD_CLIENT"
+  fi
+  bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" "$PHUX_BLOOD_CLIENT"
+  export PHUX_BLOOD_CLIENT
+  features=(--features phux/blood-tui)
+else
+  unset PHUX_BLOOD_CLIENT
+fi
 phux_info "release CPU baseline: target=$target rust=$rust_cpu engine=$(basename "$GHOSTTY_DIR")"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"
-cargo build --locked --release --bin phux --bin phux-mcp
+# An empty array counts as unset in the bash of macOS.
+cargo build --locked --release --bin phux --bin phux-mcp ${features[@]+"${features[@]}"}
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"

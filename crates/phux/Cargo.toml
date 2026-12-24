@@ -39,8 +39,9 @@ path = "tests/server2/main.rs"
 required-features = ["line2"]
 
 [features]
-# Lets `PHUX_BLOOD_TUI` name the Blood terminal client to attach with. No
-# release turns it on.
+# Attaches with the Blood terminal client: the one that $PHUX_BLOOD_CLIENT names
+# when phux is built, which goes into the executable, or the one that
+# `PHUX_BLOOD_TUI` names when it runs. Only the `blood` channel's releases have it.
 blood-tui = []
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
 # The unfinished 2.0: `phux preview-upgrade`, `phux2-server` and

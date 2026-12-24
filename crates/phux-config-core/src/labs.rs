@@ -83,6 +83,9 @@ pub const RESYNC_LOGS: &str = "resync-logs";
 /// `[labs] block-model`: the server keeps the coming 2.0 model beside its records and compares them.
 pub const BLOCK_MODEL: &str = "block-model";
 
+/// `[labs] blood-ui`: `phux attach` uses the terminal UI written in Blood, where phux carries it.
+pub const BLOOD_UI: &str = "blood-ui";
+
 /// Every lab, in display order.
 pub const LABS: &[Lab] = &[
     Lab {
@@ -155,6 +158,15 @@ pub const LABS: &[Lab] = &[
                  default. Apply with phux config reload.",
         scope: LabScope::Server,
         default: Some(false),
+    },
+    Lab {
+        id: BLOOD_UI,
+        title: "Blood terminal UI",
+        detail: "phux attach draws with the terminal UI written in Blood. Only phux from the \
+                 blood channel has it, where it is on by default; turn it off for the Rust one. \
+                 PHUX_UI=rust does the same for one command.",
+        scope: LabScope::Client,
+        default: Some(true),
     },
 ];
 

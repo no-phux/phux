@@ -55,6 +55,10 @@ Rust in a module of its own.
 
   Not run yet: the macOS and iOS app builds (`rune-macos.yml`), and the whole Nix
   package (`nix-package.yml`), of which only the arm64 Linux engine was built.
+- The `blood` channel's phux also carries the terminal client in
+  [`client/`](./client) and attaches with it. `blood-client` builds it and
+  `blood-packed` installs a packed archive and looks at which UI runs. The other
+  channels leave it out.
 - Android stays because Blood makes no static library for it
   (`--staticlib is supported for arm64 Apple and Linux ELF targets only`), does not
   know x86_64 Android at all, and needs API 28 where phux supports 24. An Intel

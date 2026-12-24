@@ -176,7 +176,7 @@ pub(crate) struct UpdateOpts {
     /// Follow the saved channel, or this build's channel if none is saved.
     /// `stable` (also `latest`) selects numbered releases
     /// (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease,
-    /// and `blood` the same for phux on the Blood terminal engine.
+    /// and `blood` the same for phux on the Blood terminal engine and UI.
     /// `lts` follows the promoted long-term-support release.
     #[usage(long, value_enum, value_name = "CHANNEL", conflicts("--rollback"))]
     pub(crate) channel: Option<ChannelArg>,
