@@ -79,6 +79,7 @@ export class Server {
       XDG_CONFIG_HOME: join(folder, "config"),
       XDG_STATE_HOME: join(folder, "state"),
       XDG_RUNTIME_DIR: join(folder, "run"),
+      SHELL: "/bin/sh",
       PS1: "$ ",
       TERM: "xterm-256color",
       LANG: "C.UTF-8",

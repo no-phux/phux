@@ -21,6 +21,8 @@ pub fn Core.can_reopen(c: Core) -> bool { c.two is .Some(_) || c.can.reopen }
 /// Whether the server knows what runs in that pane, and what it is: empty at an idle prompt.
 pub fn Pane.runs(p: Pane) -> str {
     if !p.agent.is_empty() { return p.agent.clone() }
+    // These shells have no line editor, so their prompt looks like a program that reads a line.
+    if p.own_shell && (p.foreground == "sh" || p.foreground == "dash" || p.foreground == "ash") { return "" }
     if p.asker_gone || p.ended is .Some(_) || !p.stopped.is_empty() { "" } else if p.foreground.is_empty() { "a program" } else { p.foreground.clone() }
 }
 
@@ -30,7 +32,7 @@ pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
     for m in c.members {
         if m.kind != 0 || m.session != c.session { continue }
         let .Some(id) = m.live else { continue }
-        if c.entry_of(id) is .Some(_) || c.is_popup(id) || c.closed.contains(id) { continue }
+        if c.entry_of(id) is .Some(_) || c.is_popup(id) || c.closed.contains(id) || c.returning.contains(id) { continue }
         out.push((id.clone(), m.name.clone()))
     }
     out
@@ -54,8 +56,10 @@ pub fn Core.called(c: Core, lasting: str) -> Option<PaneId> {
     .None
 }
 
-/// The session a pane is in, or none when the server has no such pane.
+/// The session a pane is in, or none when the server has no such pane. One that was closed here counts as gone
+/// while the server still keeps it for an undo.
 pub fn Core.session_with(c: Core, id: PaneId) -> Option<str> {
+    if c.closed.contains(id) { return .None }
     let here: Option<str> = if c.pane_at(id) is .Some(_) { .Some(c.client.session.name.clone()) } else { .None }
     let .Some(m) = c.member_of(id) else { return here }
     for s in c.client.sessions { if c.key_of(s.id) is .Some(k) { if k == m.session { return .Some(s.name.clone()) } } }
@@ -76,6 +80,20 @@ pub fn Node.along(n: Node, dir: SplitDir) -> u64 {
     }
 }
 
+/// The pane that `pane` stands next to in its tab, and on which side of that. None: it has the tab to itself.
+pub fn Core.neighbour_of(c: Core, pane: PaneId) -> Option<(PaneId, Direction)> {
+    for t in c.client.tabs { if t.root.next_to(pane) is .Some(n) { return .Some(n) } }
+    .None
+}
+
+fn Node.next_to(n: Node, pane: PaneId) -> Option<(PaneId, Direction)> {
+    let .Split { dir, first, second, .. } = n else { return .None }
+    let (a, b) = (first.slots(), second.slots())
+    if a.len() == 1 && a[0].pane() == pane { return .Some((b[0].pane().to_owned(), if dir is .Horizontal { .Left } else { .Up })) }
+    if b.len() == 1 && b[0].pane() == pane { return .Some((a[a.len() - 1].pane().to_owned(), if dir is .Horizontal { .Right } else { .Down })) }
+    if first.next_to(pane) is .Some(x) { .Some(x) } else { second.next_to(pane) }
+}
+
 /// The layout as it is on screen, for `PutBack`.
 pub fn Core.layout_now(c: Core) -> Doc {
     let doc = c.doc.clone()
@@ -88,11 +106,12 @@ fn Core.act_on_place(mut c: Core, a: Action) {
         .ClosePanes { panes, undo } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
             if undo && c.can.reopen { bphux.hold_close(mut c.out, n, panes, KEPT_MS) } else { bphux.close_tab(mut c.out, n, panes) }
-            if undo { for p in panes { c.closed.push(p.clone()) } }
+            for p in panes { c.closed.push(p.clone()) }
         },
         .Reopen { panes } => {
             if panes.is_empty() { return }
             c.closed.retain { p => !panes.contains(p) }
+            for p in panes { c.returning.push(p.clone()) }
             c.want = .Some(panes[0].clone())
             let n = c.ask(.Plain { what: "Could not bring the pane back" })
             bphux.reopen_closed(mut c.out, n, panes)
@@ -118,8 +137,11 @@ fn Core.act_on_place(mut c: Core, a: Action) {
             let op = c.operation(n)
             bphux.rename_pane(mut c.out, n, op, key, name)
         },
+        .NewPaneIn { cwd, argv } => { c.create(bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false); c.await_pane() },
+        .NewPaneBeside { pane, side, cwd, argv } => { c.split(pane, dir_of(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, false); c.await_pane() },
+        .Browse { path } => c.browse(path),
         .SendPane { pane, session } => { c.sending.push(Sending { pane: pane.clone(), session: session.clone() }); c.send_panes() },
-        .TakePane { pane, beside, side } => { c.want = .Some(pane.clone()); c.expected.push(Expected { pane: pane.clone(), beside: beside.clone(), side, until_ns: c.now_ns + MOVE_NS }) },
+        .TakePane { pane, beside, side, .. } => { c.want = .Some(pane.clone()); c.expected.push(Expected { pane: pane.clone(), beside: beside.clone(), side, until_ns: c.now_ns + MOVE_NS }) },
         _ => {},
     }
 }
@@ -166,6 +188,10 @@ fn Core.sent_pane(mut c: Core, request: u32, stale: bool, why: str) {
 
 /// Puts panes that came from another session in their place.
 fn Core.settle_expected(mut c: Core) {
+    if !c.returning.is_empty() {
+        let back = [p.clone() for p in c.returning if c.entry_of(p) is .None]
+        c.returning = move back
+    }
     if c.expected.is_empty() { return }
     let now = c.now_ns
     c.expected.retain { e => e.until_ns > now }
@@ -185,6 +211,19 @@ fn Core.settle_expected(mut c: Core) {
         return
     }
 }
+
+/// A pane may leave for another session while the edit that gives it a place here still waits. The server
+/// refuses a layout that names it.
+fn Core.forget_moved(mut c: Core) {
+    let kept: Vec<Edit> = []
+    for e in c.edits {
+        let gone = match e { .Join { entry, .. } | .Open { entry, .. } => c.is_elsewhere(entry.key), _ => false }
+        if !gone { kept.push(e.clone()) }
+    }
+    c.edits = move kept
+}
+
+fn Core.is_elsewhere(c: Core, key: [u8]) -> bool { c.members.any({ m => m.key == key && m.session != c.session }) }
 
 /// How many panes stand along `dir` in the tree, which is what an even share goes by.
 fn DocNode.along(n: DocNode, dir: SplitDir) -> u64 {
