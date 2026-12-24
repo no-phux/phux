@@ -23,6 +23,8 @@ pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) ->
 
 /// `core` has not been told anything yet.
 pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
+    // No terminal answers here: the pane itself asks the person.
+    core.reads = .Ask
     Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, move target) }
 }
 

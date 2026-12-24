@@ -156,3 +156,20 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
 }
 
 fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
+
+test "a dropped path is quoted when a shell would read it otherwise" {
+    assert quoted(["/a/b.txt", "/a b", "/it's", "-rf"]) == "/a/b.txt '/a b' '/it'\\''s' '-rf' "
+}
+
+test "a program reads the clipboard only after a yes, and a no lets it know" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Read)
+    let f = facts(t)
+    let no = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: false }, mut no)
+    assert no.asks.len() == 1 && no.asks[0] is .Input { act: .Dismiss, .. }
+    let yes = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
+    assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
+}

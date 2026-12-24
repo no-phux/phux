@@ -18,7 +18,7 @@ pub fn App.settle(mut a: App) -> bool {
     }
     let kept: Vec<desk.base.PaneRef> = []
     for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
-    a.panes.all.retain { g => kept.any({ p => p == g.pane }) }
+    a.panes.keep(kept)
     let computers = a.computers()
     let waiting = a.waiting()
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
@@ -190,6 +190,11 @@ fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut d
             tile.mouse = !(modes.mouse_tracking is .None)
             tile.whole = modes.bracketed_paste
             tile.cwd = p.cwd.clone()
+            tile.bell = p.bell
+            tile.wants = wants(a.lines[n].core, t.pane)
+            let end = ending(p.ended, p.down, p.id.host)
+            tile.over = end.0
+            tile.well = end.1
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
             if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }

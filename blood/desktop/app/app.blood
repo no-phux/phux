@@ -96,6 +96,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
 fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
 fn App.heard(mut a: App, to: Asker, move news: desk.base.News) {
+    if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
     let w = a.window(to.win) ?? { return }
     let out = desk.base.Out {}
     a.windows[w].heard(to.area, move news, mut out)

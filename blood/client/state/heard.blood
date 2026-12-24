@@ -12,7 +12,8 @@ const MAX_COPY: u64 = 1398200
 enum At { Text, Escape, Osc, OscEscape }
 
 /// Finds OSC 52 writes in a pane's output, however it is cut up.
-pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [] }
+/// `wants` is set by a program that asks to read the clipboard; `asked_ns` is when that was last heeded.
+pub struct CopyScan { priv at: At = .Text, priv body: Vec<u8> = [], wants: bool = false, asked_ns: Option<u64> = .None }
 
 /// The texts whose sequences end in `bytes`.
 pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {
@@ -27,6 +28,7 @@ pub fn CopyScan.feed(mut s: CopyScan, bytes: [u8]) -> Vec<str> {
             s.body.clear()
             s.at = if b == 93 { .Osc } else { .Text }
         } else if b == 7 || s.at is .OscEscape {
+            if s.body.view_of() == b"52;c;?" { s.wants = true }
             if copied(s.body) is .Some(text) { out.push(text) }
             s.body.clear()
             s.at = .Text
@@ -68,7 +70,8 @@ fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
 }
 
 /// A program waits for the clipboard. `asked` while the person or their terminal has not answered.
-pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false }
+/// `quiet`: it was heard in what the program printed, and a no is told to nobody.
+pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub quiet: bool = false }
 
 /// How long the terminal has to answer: some never do.
 const READING_NS: u64 = 5000000000
@@ -81,6 +84,22 @@ fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
     c.client.overlay = .Some(.Confirm { text: "Let pane @${pane.id.to_u64()} read your clipboard?", yes: .ReadClipboard { pane: pane.clone() } })
 }
 
+/// Between two times that a program may have the person asked.
+const PESTER_NS: u64 = 3000000000
+
+/// The program in the pane `i` printed the sequence that reads the clipboard. An old server leaves it to its clients.
+fn Core.program_reads(mut c: Core, i: u64) {
+    if !std.mem.replace(mut c.client.panes[i].scan.wants, false) || c.reads is .Deny { return }
+    let id = c.client.panes[i].id.clone()
+    if c.focused() != .Some(id.clone()) || c.reading is .Some(_) || c.client.overlay is .Some(_) { return }
+    if c.client.panes[i].scan.asked_ns is .Some(t) { if c.now_ns < t + PESTER_NS { return } }
+    c.client.panes[i].scan.asked_ns = .Some(c.now_ns)
+    c.wants_clipboard(id)
+    if c.reading is .Some(r) { c.reading = .Some(Reading { pane: r.pane.clone(), since_ns: r.since_ns, asked: r.asked, quiet: true }) }
+}
+
+fn Core.refuse(mut c: Core, r: Reading, why: u8) { if !r.quiet { c.refuse_read(r.pane, why) } }
+
 fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
     let n = c.ask(.Plain { what: "Could not refuse the clipboard" })
     bphux.refuse_clipboard(mut c.out, n, pane, why)
@@ -88,7 +107,8 @@ fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
 
 /// Asks the terminal for its clipboard.
 fn Core.read_clipboard(mut c: Core, pane: PaneId) {
-    c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true })
+    let quiet = if c.reading is .Some(r) { r.quiet } else { false }
+    c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true, quiet })
     c.tty.push_str("\x1b]52;c;?\x1b\\")
 }
 
@@ -100,14 +120,14 @@ pub fn Core.clipboard(mut c: Core, base64: [u8]) {
     let .Some(r) = std.mem.take(mut c.reading) else { return }
     let text: Option<str> = try { .Some(std.text.from_utf8(std.enc.base64_decode_vec(base64, .Standard)?)?) } catch { std.Malformed { .. } => .None }
     if text is .Some(t) { if r.asked && c.focused() == .Some(r.pane.clone()) { bphux.send_clipboard(mut c.out, r.pane, t); return } }
-    c.refuse_read(r.pane, 0)
+    c.refuse(r, 0)
 }
 
 fn Core.settle_reading(mut c: Core) {
     let no = std.mem.replace(mut c.declines, false)
     let r = match c.reading { .Some(r) => r.clone(), .None => return }
-    if r.asked { if c.now_ns >= r.since_ns + READING_NS { c.reading = .None; c.refuse_read(r.pane, 0) } }
-    else if no || c.now_ns >= r.since_ns + READING_NS * 12 { c.reading = .None; c.refuse_read(r.pane, 2) }
+    if r.asked { if c.now_ns >= r.since_ns + READING_NS { c.reading = .None; c.refuse(r, 0) } }
+    else if no || c.now_ns >= r.since_ns + READING_NS * 12 { c.reading = .None; c.refuse(r, 2) }
 }
 
 /// The answer about a question that is older than this attach.
