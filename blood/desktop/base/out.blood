@@ -41,7 +41,22 @@ pub enum Ask {
     After { area: str, what: str, ms: u64 },
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
+    /// The colours of a theme file, for every window. `dark` picks the chrome.
+    Paint { ink: Ink },
+    /// Copy a selection when the button comes up.
+    CopySelect { on: bool },
+    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
+    Cursor { shape: str },
     Rebind { keys: Vec<(Chord, str)> },
+}
+
+/// Colours taken from a theme file. The pane's own colours still win where it set them.
+pub struct Ink {
+    pub fg: vt.Rgb,
+    pub bg: vt.Rgb,
+    pub cursor: vt.Rgb,
+    pub ansi: [vt.Rgb; 16],
+    pub dark: bool,
 }
 
 /// What became of something that an area asked for.

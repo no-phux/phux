@@ -16,6 +16,8 @@ pub struct App {
     /// Where to go in the connections that are still to be made.
     goals: Vec<(u32, desk.base.Place)> = [],
     pub quit: bool = false,
+    /// Copy a selection when the button comes up.
+    copy_select: bool = false,
 }
 
 /// What `main` has to do for the app.
@@ -125,6 +127,9 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Save { path, text } => a.effects.push(.Save { path, text }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
+            .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
+            .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
+            .Cursor { shape } => a.panes.cursor(shape),
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
         }
     }

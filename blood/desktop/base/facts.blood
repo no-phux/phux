@@ -27,6 +27,8 @@ pub struct Facts {
     pub computers: Vec<Computer> = [],
     /// The questions of every computer, the oldest first.
     pub waiting: Vec<Waiting> = [],
+    /// Panes that had the keyboard, oldest first. The finder shows the newest first.
+    pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.

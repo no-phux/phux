@@ -4,6 +4,7 @@ namespace desk.app
 /// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
+    for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.hide()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     let changed = false
@@ -88,6 +89,7 @@ fn App.arrange(mut a: App, w: u64) -> bool {
         frames.push(move frame)
     }
     if focus is .Some(f) { a.windows[w].visited(f) }
+    a.windows[w].facts.recent = a.windows[w].trail.clone()
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
