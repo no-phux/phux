@@ -224,3 +224,24 @@ fn a_first_run_starts_with_the_bell_out() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The permissions step asks for leave to post, so the system's question
+/// never waits for the first alert, when Rune is often hidden.
+#[test]
+fn the_permissions_step_asks_to_post_notifications() {
+    let asked = || crate::alerts::ASKED.get();
+    let mut desk = desk(Prefs::memory());
+    desk.open_onboarding();
+    let before = asked();
+    desk.go_to(Step::Look);
+    assert_eq!(asked(), before, "not before the step");
+    desk.go_to(Step::Agents);
+    assert_eq!(asked(), before + usize::from(words::PERMISSIONS));
+    desk.settings.notifications = false;
+    desk.go_to(Step::Agents);
+    assert_eq!(
+        asked(),
+        before + usize::from(words::PERMISSIONS),
+        "turned off"
+    );
+}

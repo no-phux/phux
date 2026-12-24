@@ -103,19 +103,28 @@ fn announce_lease_releases(
     actor: Option<phux_protocol::ids::ClientId>,
 ) {
     for pane in s.leases().held_by(client_id) {
-        let Some(lease) = s
-            .resources()
-            .handle(pane)
-            .and_then(|handle| handle.companion::<crate::resource::companions::Leasable>())
-        else {
-            continue;
-        };
-        lease.try_lease_changed(crate::resource::LeaseChange {
-            input_holder: None,
-            action: phux_protocol::wire::frame::ControlAction::Released,
-            actor,
-        });
+        announce_lease_release(s, pane, actor);
     }
+}
+
+/// Announce `pane`'s lease `Released` by `actor`, `None` for the server.
+pub(crate) fn announce_lease_release(
+    s: &ServerState,
+    pane: phux_core::ids::ResourceId,
+    actor: Option<phux_protocol::ids::ClientId>,
+) {
+    let Some(lease) = s
+        .resources()
+        .handle(pane)
+        .and_then(|handle| handle.companion::<crate::resource::companions::Leasable>())
+    else {
+        return;
+    };
+    lease.try_lease_changed(crate::resource::LeaseChange {
+        input_holder: None,
+        action: phux_protocol::wire::frame::ControlAction::Released,
+        actor,
+    });
 }
 
 /// Drop this client's federation relay state. Empty (no-op) on a non-hub

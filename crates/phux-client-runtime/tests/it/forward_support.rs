@@ -1,12 +1,13 @@
 //! Fixtures the live forward tests share: a client that attaches to nothing,
 //! status waits, and loopback sockets.
 
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use phux_client_runtime::control::{ControlOptions, Event, Status, forward};
-use phux_client_runtime::local_forward::Report;
+use phux_client_runtime::local_forward::{EnsureError, LocalForwards, Port, Report};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_server_testkit::eventually;
@@ -48,13 +49,33 @@ pub(super) async fn connected(socket: &Path, name: &str) -> Client {
     client
 }
 
-/// A port nothing here listens on, as the system just handed it out.
+/// A port nothing here listens on, as the system just handed it out. Another
+/// call may get the same one: [`free_ports`] gives several.
 pub(super) fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    let [port] = free_ports();
+    port
+}
+
+/// Different ports nothing here listens on: each is held until all are chosen.
+pub(super) fn free_ports<const N: usize>() -> [u16; N] {
+    let held = [(); N].map(|()| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    held.map(|listener| listener.local_addr().unwrap().port())
+}
+
+/// Forward a port that no forward here has yet, on its own number: the port,
+/// and where it listens. Another program may take a free port first, so this
+/// goes on to the next one.
+pub(super) fn forward_free_port(forwards: &LocalForwards) -> (u16, SocketAddr) {
+    loop {
+        let port = free_port();
+        if forwards.list().iter().any(|f| f.remote.port == port) {
+            continue;
+        }
+        match forwards.ensure(port, Port::Same) {
+            Err(EnsureError::PortTaken(_)) => {}
+            ensured => return (port, ensured.unwrap()),
+        }
+    }
 }
 
 /// A target that sends a greeting, then echoes until its peer finishes.

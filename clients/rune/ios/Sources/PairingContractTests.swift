@@ -49,7 +49,7 @@ enum PairingContractTests {
             catch { try require(!error.localizedDescription.contains("SECRET-CREDENTIAL"), "import errors redact content") }
         }
         // The real parser and screen; an enrollment that only ever waits.
-        let welcome = OnboardingController(values: nil, flow: PairingFlow(enroll: { _ in
+        let welcome = OnboardingController(values: nil, flow: PairingFlow(enroll: { _, _ in
             try await Task.sleep(for: .seconds(3600))
             throw CancellationError()
         }, save: { _, _ in }, discard: { _ in }))
@@ -107,7 +107,7 @@ enum PairingContractTests {
 
     private static func confirmationAndCommit() async throws {
         var enrolled = 0, saved = 0, discarded = 0, connected = 0
-        let flow = PairingFlow(enroll: { invite in
+        let flow = PairingFlow(enroll: { invite, _ in
             enrolled += 1
             return invite.configuration.merging(["key_id": "fixture", "chain_pem": "public-chain"]) { _, new in new }
         }, save: { _, name in if name == "My Mac" { saved += 1 } }, discard: { _ in discarded += 1 })
@@ -125,7 +125,7 @@ enum PairingContractTests {
 
     private static func saveRetry() async throws {
         var enrolled = 0, saves = 0, connected = 0
-        let flow = PairingFlow(enroll: { invite in
+        let flow = PairingFlow(enroll: { invite, _ in
             enrolled += 1
             return invite.configuration
         }, save: { _, _ in
@@ -157,7 +157,7 @@ enum PairingContractTests {
         var titles = Set<String>()
         for (raw, expected, code) in cases {
             var saved = 0
-            let flow = PairingFlow(enroll: { _ in throw Failure(message: raw) }, save: { _, _ in saved += 1 }, discard: { _ in })
+            let flow = PairingFlow(enroll: { _, _ in throw Failure(message: raw) }, save: { _, _ in saved += 1 }, discard: { _ in })
             var problems: [PairingFlow.Problem] = []
             flow.failed = { problems.append($0) }
             flow.receive(link); flow.confirm()
@@ -179,7 +179,7 @@ enum PairingContractTests {
         var flow: PairingFlow?
         var saved = 0, discarded = 0
         await withCheckedContinuation { started in
-            let candidate = PairingFlow(enroll: { _ in
+            let candidate = PairingFlow(enroll: { _, _ in
                 await withCheckedContinuation { continuation in
                     delivery = continuation
                     started.resume()

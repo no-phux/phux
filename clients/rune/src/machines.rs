@@ -481,16 +481,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phux-rune-add-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let phux = dir.join("phux");
-        std::fs::write(
+        crate::test_support::script(
             &phux,
             "#!/bin/sh\necho 'phux: info: mini: dialing' >&2\necho 'phux: error: no route' >&2\nexit 1\n",
-        )
-        .unwrap();
-        Command::new("/bin/chmod")
-            .arg("+x")
-            .arg(&phux)
-            .status()
-            .unwrap();
+        );
         let steps = std::sync::Mutex::new(Vec::new());
         let request = Add {
             target: "mini".to_owned(),
@@ -508,19 +502,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phux-rune-code-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (phux, seen) = (dir.join("phux"), dir.join("seen"));
-        std::fs::write(
+        crate::test_support::script(
             &phux,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$@\" > '{0}'\ncat >> '{0}'\n",
                 seen.display()
             ),
-        )
-        .unwrap();
-        Command::new("/bin/chmod")
-            .arg("+x")
-            .arg(&phux)
-            .status()
-            .unwrap();
+        );
         let link = "phux://connect?quic=quic://mini:8788#token=secret";
         let request = Add {
             target: "mini".to_owned(),

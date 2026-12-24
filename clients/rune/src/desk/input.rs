@@ -74,10 +74,14 @@ impl Desk {
             return false;
         }
         phux_perf::echo_hop::record("stdin");
+        // Esc takes back an answer still waiting out its hold, wherever it was given.
+        if event.key == rune::Key::Escape && self.undo_held_answer() {
+            return true;
+        }
         if self.pane_number_key(event) {
             return true;
         }
-        let chord = keys::event_chord(&event.key, event.mods, tx.physical_key());
+        let chord = keys::event_chord(&event.key, event.mods, tx.key_base(), tx.physical_key());
         let action = chord.and_then(|chord| self.features.keys.action(chord));
         if let Some(modal) = self.modal() {
             self.features.typing.cancel();

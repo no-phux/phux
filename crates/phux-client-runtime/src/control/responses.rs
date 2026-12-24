@@ -103,6 +103,7 @@ impl ControlPlane {
             limits,
             scrollback_lines: self.options.scrollback_lines,
             history: self.history_config,
+            lag_screens: self.options.lag_screens,
         };
         // Explicit history policies override the requested scrollback depth.
         // Compare effective settings so reconnect does not discard committed

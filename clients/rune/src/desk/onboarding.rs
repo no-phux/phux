@@ -294,6 +294,10 @@ impl Desk {
         if step == Step::Machines {
             self.list_machines();
         }
+        // The permissions step asks for Rune's own too.
+        if step == Step::Agents && words::PERMISSIONS && self.settings.notifications {
+            crate::alerts::ask_permission();
+        }
     }
 
     pub fn onboarding_continue(&mut self) {
