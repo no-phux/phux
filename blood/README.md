@@ -90,20 +90,19 @@ blood/ghostty/suites.sh OUT history
 python3 blood/ghostty/diff.py OURS.dylib LIBGHOSTTY.dylib 3000
 ```
 
-`.config/blood-toolchain.json` pins one Blood commit for the compiler and the
-engine. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
-passed; then run `blood pkg lock` in `blood/ghostty` and `blood pkg update` in
-`blood/client`. The `blood` workflow also tests that newest commit. When phux's
+`.config/blood-toolchain.json` pins one Blood commit for the compiler, the engine
+and the terminal client. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
+passed; then run `blood pkg lock` in `blood/ghostty` and in `blood/client`. The `blood` workflow also tests that newest commit. When phux's
 tests and the terminal client's pass on it, the workflow moves the pin and both
 locks and commits the browser module it built, so none is updated by hand. The
-client takes its packages from the release the compiler calls itself. While
-Blood has not published that release, `roll-blood` and the workflow leave the
-pin where it is.
+release a commit calls itself also builds it. While Blood has not published that
+release, `roll-blood` and the workflow leave the pin where it is.
 
-Known differences from libghostty that remain: protected cells are not kept,
-selective erase acts as a plain erase, Tab clears a pending wrap, and the blank
-before a wrapped wide character loses its colours when that character is erased,
-overwritten or scrolled away. Images do not move with a partial scroll region.
+Known differences from libghostty that remain: Tab clears a pending wrap, and the
+blank before a wrapped wide character loses its colours and its protection when
+that character is erased, overwritten or scrolled away. The terminal client uses
+`vt` without the corrections in `ghostty/`, so there plain erases also take what
+`ESC V` protects. Images do not move with a partial scroll region.
 Reading one cell through the C interface takes about 20 ns where libghostty
 takes about 5. Text whose background changes on every few characters, in red or
 green alone, is about six times slower, because Blood's style hash barely uses
@@ -164,7 +163,7 @@ but not identical.
 
 ### Where the engines disagreed
 
-The engine above corrects 1, 3 and 4.
+The engine above corrects 1 and 4. Blood has corrected 2 and 3 since.
 
 1. Explicit `0` counts (`CSI 0 S`, `CSI 0 M` and similar): Blood acts as if it
    were 1, libghostty as 0. Most ordinary-output differences are this. Which one
@@ -247,7 +246,6 @@ Not reported upstream.
   (`mv: invalid option -- 'h'`). The toolchain itself installs.
 - Two builds of one project at once fail with "source was superseded by a newer
   owner".
-- The engine differences in items 2 and 3 above.
 
 Compiler errors were good: each of my mistakes named the line and usually the fix.
 

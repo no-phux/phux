@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -55,7 +56,7 @@ class Attach {
   private readonly terminal: Bun.Terminal;
   private readonly before: number;
 
-  constructor(home: Home, args: readonly string[], env: Env) {
+  constructor(home: Home, args: readonly string[], env: Env, program: string) {
     const decoder = new TextDecoder();
     this.terminal = new Bun.Terminal({
       cols: 100,
@@ -65,7 +66,7 @@ class Attach {
       },
     });
     this.before = this.terminal.localFlags;
-    this.child = Bun.spawn([home.phux, ...args], {
+    this.child = Bun.spawn([program, ...args], {
       env: { ...home.env, ...env },
       cwd: home.folder,
       terminal: this.terminal,
@@ -124,6 +125,19 @@ file="$SERVED/\${url##*/}"
 if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
 `;
 
+/** An ssh to a machine that is this one: it answers phux's questions and carries the link. */
+const ssh = (phux: string, socket: string): string => `#!/bin/sh
+for last in "$@"; do
+  case "$last" in
+  -G) echo "hostname 127.0.0.1"; exit 0 ;;
+  check) exit 1 ;;
+  -N) exit 0 ;;
+  esac
+done
+case "$last" in *stdio-bridge*) exec '${phux}' stdio-bridge --socket '${socket}' ;; esac
+exit 1
+`;
+
 class Home {
   readonly phux: string;
   readonly env: Env;
@@ -141,6 +155,14 @@ class Home {
       PHUX_SOCKET: join(folder, "run/s"),
       PHUX_NO_UPDATE_CHECK: "1",
     };
+  }
+
+  /** A program of the test's own. */
+  script(name: string, text: string): string {
+    const path = join(this.folder, name);
+    writeFileSync(path, text);
+    chmodSync(path, 0o755);
+    return path;
   }
 
   /** Runs the installer, for which `archive` is the newest build of the channel. */
@@ -201,10 +223,17 @@ function recorded(path: string): void {
 }
 
 async function cases(home: Home, say: (line: string) => void): Promise<void> {
-  const attach = (args: readonly string[], env: Env = {}) => new Attach(home, args, env);
+  const attach = (args: readonly string[], env: Env = {}, program = home.phux) =>
+    new Attach(home, args, env, program);
   /** Attaches, sees which UI it is, detaches; gives what the terminal was sent. */
-  const uses = async (ui: string, what: string, args: readonly string[], env: Env = {}) => {
-    const one = attach(args, env);
+  const uses = async (
+    ui: string,
+    what: string,
+    args: readonly string[],
+    env: Env = {},
+    program = home.phux,
+  ) => {
+    const one = attach(args, env, program);
     const drew = (await one.shown()) ? "Blood" : "Rust";
     if (drew !== ui) throw new Failure(`${what} used the ${drew} UI:\n${one.output}`);
     await one.detach();
@@ -217,6 +246,9 @@ async function cases(home: Home, say: (line: string) => void): Promise<void> {
   const first = home.recording("first");
   await uses("Blood", "phux attach --rec", [...session, "--rec", first]);
   recorded(first);
+  const far = ["attach", "--ssh", "far", SESSION];
+  const link = { PHUX_SSH: home.script("ssh", ssh(home.phux, home.env["PHUX_SOCKET"] ?? "")) };
+  await uses("Blood", "phux attach --ssh", far, link);
   await uses("Blood", "phux new", ["new", "another"]);
   await uses("Rust", "PHUX_UI=rust", session, { PHUX_UI: "rust" });
   home.configure("[labs]\nblood-ui = false\n");
@@ -229,12 +261,31 @@ async function cases(home: Home, say: (line: string) => void): Promise<void> {
   if (!existsSync(directory)) throw new Failure(`the client is not in ${directory}`);
   rmSync(directory, { recursive: true });
   writeFileSync(directory, "");
-  const said = await uses("Rust", "a client that cannot start", session);
-  if (!said.includes("the Blood UI cannot start")) throw new Failure(`no reason given:\n${said}`);
+  const reasoned = async (what: string, args: readonly string[], env?: Env, program?: string) => {
+    const said = await uses("Rust", what, args, env, program);
+    const why = said.split("\n").filter((line) => line.includes("the Blood UI cannot start"));
+    if (why.length !== 1) throw new Failure(`not one line with the reason:\n${said}`);
+  };
+  await reasoned("a client that cannot be written", session);
+  await reasoned("the same with --ssh", far, link);
   const second = home.recording("second");
   await uses("Rust", "the same with --rec", [...session, "--rec", second]);
   recorded(second);
   rmSync(directory);
+
+  if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only HOME");
+  else {
+    const bound = `exec bwrap --dev-bind / / --ro-bind '${home.folder}' '${home.folder}'`;
+    const sealed = home.script("sealed", `#!/bin/sh\n${bound} '${home.phux}' "$@"\n`);
+    await reasoned("a read-only HOME", session, {}, sealed);
+    await reasoned("the same with --ssh", far, link, sealed);
+  }
+  await uses("Blood", "a client written anew", session);
+  // What a folder mounted noexec says to whoever runs a program in it.
+  for (const name of readdirSync(directory)) chmodSync(join(directory, name), 0o600);
+  await reasoned("a client that may not be run", session);
+  await reasoned("the same with --ssh", far, link);
+  rmSync(directory, { recursive: true });
 
   const early = attach(session);
   await early.crash();

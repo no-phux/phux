@@ -150,7 +150,7 @@ priv fn blank_screen(term: Term, d: Declared, alternate: bool) -> vt.Screen {
 }
 
 /// Reads a SCREEN record into `s` and returns its page count and history size.
-priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64) fails { SnapError } {
+priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64, u8) fails { SnapError } {
     let pages = r.r16()?.to_u64()
     let history = r.r64()?
     if pages == 0 { fail SnapError.Corrupt }
@@ -159,24 +159,29 @@ priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared
     s.cursor.shape = cursor_shape(r.r8()?.to_i32())
     let flags = r.r8()?
     s.cursor.pending_wrap = (flags & 1) != 0
+    s.protected = (flags & 2) != 0
     s.semantic = match (flags >> 2) & 3 { 1 => .Input, 2 => .Prompt, _ => .None }
     s.style = read_style(mut r)?
     let _ = r.r32()?
-    let (g0, g1, slot) = charsets(r.r16()?)
-    s.g0 = g0
-    s.g1 = g1
-    s.active_charset = slot
-    let _ = r.r8()?
+    let sets = read_charsets(r.r16()?)
+    s.g0 = sets.g0
+    s.g1 = sets.g1
+    s.g2 = sets.g2
+    s.g3 = sets.g3
+    s.active_charset = sets.active
+    s.single_shift = sets.single
+    let guard = r.r8()?
     s.kitty = read_kitty_keyboard(mut r)?
     let _ = r.r16()?
     if r.r8()? != 0 {
         let (col, row) = (r.r16()?.to_u64(), r.r16()?.to_u64())
         let style = read_style(mut r)?
         let bits = r.r8()?
-        let (a, b, active) = charsets(r.r16()?)
+        let c = read_charsets(r.r16()?)
         s.saved = .Some(vt.SavedCursor {
             row: std.num.min(row, d.rows - 1), col: std.num.min(col, d.cols - 1), style,
-            origin: (bits & 4) != 0, pending_wrap: (bits & 2) != 0, g0: a, g1: b, active_charset: active,
+            protected: (bits & 1) != 0, origin: (bits & 4) != 0, pending_wrap: (bits & 2) != 0,
+            g0: c.g0, g1: c.g1, g2: c.g2, g3: c.g3, active_charset: c.active, single_shift: c.single,
         })
     }
     s.active_link = pen_link(mut r)
@@ -187,19 +192,13 @@ priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared
     s.clear_all_tabs()
     for col in shared.tabs { s.set_tab(col) }
     s.invalidate_style_cache()
-    (pages, history)
+    (pages, history, if guard > GUARD_DEC { GUARD_OFF } else { guard })
 }
 
 /// The pen's link is the last thing in its record, so a damaged one costs only itself.
 priv fn pen_link(mut r: SnapIn) -> Option<vt.Hyperlink> {
     if r.left() == 0 || r.b.view_of()[r.at] == 0 { return .None }
     try { read_link(mut r)? } catch { SnapError.Corrupt => .None, SnapError.Io => .None, SnapError.TooLong => .None, SnapError.NoMemory => .None }
-}
-
-priv fn charsets(word: u16) -> (vt.Charset, vt.Charset, vt.CharsetSlot) {
-    let g0: vt.Charset = if (word & 3) == 3 { .DecSpecial } else { .Ascii }
-    let g1: vt.Charset = if ((word >> 2) & 3) == 3 { .DecSpecial } else { .Ascii }
-    (g0, g1, if ((word >> 8) & 3) == 0 { .G0 } else { .G1 })
 }
 
 priv fn read_kitty_keyboard(mut r: SnapIn) -> vt.KittyStack fails { SnapError } {
@@ -233,7 +232,8 @@ pub fn read_checkpoint(mut src: SnapSource, limits: Checkpoint) -> Ready needs {
         let s = if key == 1 { std.mem.replace(mut term.vt.alt, vt.Screen.new(1, 1, 0, false, 2)) } else {
             std.mem.replace(mut term.vt.primary, vt.Screen.new(1, 1, 0, false, 1))
         }
-        let (count, history_rows) = read_screen(mut r, mut s, d, shared)?
+        let (count, history_rows, guard) = read_screen(mut r, mut s, d, shared)?
+        term.guards[key] = guard
         let pages: Vec<WirePage> = []
         let rows: u64 = 0
         let heights: Vec<u64> = []

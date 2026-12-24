@@ -92,7 +92,7 @@ fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
 
 /// `bphux SOCKET SESSION [COLSxROWS] [QUIET_MS] [TEXT]`
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym } {
         let a = std.os.args()
         // Asked before each attach, to see whether this system can run the client.
         if a.len() == 1 && a[0] == "--version" { std.sys.Stdio.write_out("bphux\n") ?? {}; return 0 }
