@@ -39,7 +39,7 @@ impl Ssh {
             phux = crate::runner::phux_bin(),
             socket = socket.display(),
         );
-        common::write_executable(&dir.path().join("ssh"), script);
+        common::write_executable(dir.path().join("ssh"), script);
         Self { dir }
     }
 
