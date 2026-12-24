@@ -177,3 +177,18 @@ test "a paste that could run something is asked about before the keys after it g
     let _ = a.settle()
     std.test.assert_eq("refused", left(mut a, 0), "1:b ")
 }
+
+test "a key for the program alone is not to be seen, and one that brings the picture back is" {
+    let a = typing_app()
+    let win = a.windows[0].id
+    let key: Event = .In { win, msg: .Pane(.Key { key: desk.base.text_key("a") }) }
+    assert only_types(a, key)
+    for p in mut a.lines[0].core.client.panes { p.scroll = 3 }
+    assert !only_types(a, key)
+    for p in mut a.lines[0].core.client.panes { p.scroll = 0 }
+    // It waits for a pane that is on its way, which may have to be said.
+    a.show(0, place_of(a, "b"), .Here)
+    dialled(mut a)
+    assert !only_types(a, key)
+    assert !only_types(a, .In { win, msg: .Bar { clicks: 1 } })
+}
