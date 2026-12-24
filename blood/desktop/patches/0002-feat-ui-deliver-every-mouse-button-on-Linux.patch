@@ -1,8 +1,10 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: phall <phall@noreply.github.com>
-Date: Thu, 24 Dec 2026 17:21:19 +0000
-Subject: [PATCH] wip mouse
+Date: Thu, 24 Dec 2026 17:22:40 +0000
+Subject: [PATCH] feat(ui): deliver every mouse button on Linux
 
+Wayland and X11 dropped all but the left button. Right, middle, back and forward now arrive with
+their press, release and modifiers, and a drag ends only when its last button is up.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
 index 17cd2bd830cb434c3a366125a298642d08360a45..8c287d62759ded307bea0526b880db8aef52d43a 100644

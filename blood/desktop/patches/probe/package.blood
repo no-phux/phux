@@ -1,0 +1,12 @@
+/// `ui.probe`: a window that prints every event the system sends it, to check phux's patches to `ui` on
+/// a real display. Never shipped.
+Package {
+    name: "uiprobe"
+    src: "."
+    entry: "uiprobe.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "ui.desktop", allow_ffi: true }
+    ]
+}
