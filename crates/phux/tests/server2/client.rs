@@ -73,6 +73,8 @@ pub struct Client {
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
+    /// Bytes read so far.
+    pub read: usize,
     /// All output of every view, without the pictures.
     pub output: Vec<u8>,
 }
@@ -94,6 +96,7 @@ impl Client {
             views: BTreeMap::new(),
             said: Vec::new(),
             refused: Vec::new(),
+            read: 0,
             output: Vec::new(),
         };
         client.send(ask::Hello::new("a test"));
@@ -125,6 +128,7 @@ impl Client {
                 );
             });
             assert_ne!(n, 0, "the server hung up");
+            self.read += n;
             self.bytes.extend_from_slice(&some[..n]);
         }
     }

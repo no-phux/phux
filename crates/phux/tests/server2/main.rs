@@ -23,6 +23,7 @@ mod input;
 mod life;
 mod open;
 mod person;
+mod pictures;
 mod place;
 mod says;
 mod server;
