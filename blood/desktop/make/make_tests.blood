@@ -142,3 +142,12 @@ test "the panes out of sight are named, and one comes back" {
     let out = say(mut s, f, .Back { row: .None })
     assert out.asks[1] is .Show { place, .. } && place.session == "web" && place.pane == .Some(bphux.state.PaneId.local(9))
 }
+
+test "a session that does not exist yet is called new" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    assert !makes_session(s, f)
+    typed(mut s, f, SESSION, "wrk")
+    assert makes_session(s, f)
+}

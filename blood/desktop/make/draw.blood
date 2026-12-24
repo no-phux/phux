@@ -19,7 +19,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.row("said", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, style: box }) { mut v =>
             v.text("what", f.undo, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
-            answer(f, "undo", "Undo  ${f.keys_of("undo")}", true, .Undo, mut v)
+            button(f, "undo", "Undo  ${f.keys_of("undo")}", f.look.line, f.look.picked, f.look.text, .Undo, mut v)
         }
     }
 }
@@ -67,8 +67,13 @@ fn question(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.key(.Enter, ui.Mods {}, .Answer { ends: .None })
 }
 
+/// One answer of a question. Only the one that Return gives has the coloured frame.
 fn answer(f: desk.base.Facts, key: str, label: str, picked: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: font(), color: .Some(f.look.text), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(if picked { f.look.accent } else { f.look.line }) })
+    button(f, key, label, if picked { f.look.accent } else { f.look.line }, if picked { f.look.picked } else { ui.Color.clear() }, f.look.text, move msg, mut v)
+}
+
+fn button(f: desk.base.Facts, key: str, label: str, border: ui.Color, bg: ui.Color, ink: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: font(), color: .Some(ink), bg: .Some(bg), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(border) })
     v.button_styled(key, label, style, move msg)
 }
 
@@ -90,7 +95,7 @@ fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 let why = wrong(s, f)
                 v.text_box("wrong", why, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
-                answer(f, "open", "Open Pane", why.is_empty(), .Open, mut v)
+                button(f, "open", "Open Pane", f.look.line, f.look.picked, if why.is_empty() { f.look.text } else { f.look.quiet }, .Open, mut v)
             }
         }
     }
@@ -106,6 +111,7 @@ fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui
         v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
         let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(if i == s.form.at { f.look.accent } else { f.look.line }), font: font(), color: .Some(if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }) })
         v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: ROW }, style: look }) { move change => .Filled { at: i, change: move change } }
+        if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: font(), color: .Some(f.look.warn) })) }
     }
 }
 
