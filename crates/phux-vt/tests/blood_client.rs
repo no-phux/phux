@@ -18,7 +18,7 @@ const LIMITS: SnapshotCaptureLimits = SnapshotCaptureLimits {
 };
 
 /// What a program wrote before the snapshot, on 24 by 5 cells.
-const SCENES: [(&str, &str); 5] = [
+const SCENES: [(&str, &str); 6] = [
     (
         "colors",
         "\x1b]4;1;#102030;208;#405060\x07\x1b]4;2;#ffffff\x07\x1b]104;2\x07\x1b]10;#aabbcc\x07\x1b]11;#223344\x07\
@@ -43,6 +43,10 @@ const SCENES: [(&str, &str); 5] = [
     (
         "in the middle",
         "\x1b(0lqk\x1b(B\x1b[3g\x1b[1;7H\x1bH\x1b[2;5H\x1b[35m\x1b7\x1b[4;1H\x1b[4h\x1b[?25l123456789012345678901234\x1b[1;3",
+    ),
+    (
+        "protected",
+        "\x1b[1\"qkeep \u{65e5}\x1b7\x1b[0\"q lose\r\n\x1b*0\x1b+0gone \x1b[1\"qsafe\x1bN",
     ),
 ];
 

@@ -69,6 +69,8 @@ pub struct Term {
     pub default_blink: bool,
     /// Whether a program has ever used the alternate screen.
     pub alt_used: bool,
+    /// The kind of protection the primary and the alternate screen last saw, a `GUARD_` value.
+    pub guards: Vec<u8>,
     /// Which part of its prompt the shell draws again after a resize, a `REDRAW_` value.
     pub prompt_redraw: u8,
     pub tracked: Vec<Tracked>,
@@ -233,6 +235,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         default_shape: .Block,
         default_blink: false,
         alt_used: false,
+        guards: [GUARD_OFF, GUARD_OFF],
         prompt_redraw: REDRAW_NONE,
         tracked: [],
         image_handles: [],
@@ -361,6 +364,7 @@ pub fn after_reset(mut term: Term) {
     term.pwd.clear()
     term.mouse_shape = SHAPE_TEXT
     term.prompt_redraw = REDRAW_NONE
+    term.guards = [GUARD_OFF, GUARD_OFF]
     apply_defaults(mut term)
     apply_default_cursor(mut term)
 }

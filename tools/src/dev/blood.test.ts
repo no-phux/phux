@@ -72,7 +72,11 @@ const RELEASE = JSON.stringify({
 function roll(tags: string): { code: number; out: string; err: string; files: string } {
   const root = mkdtempSync(join(tmpdir(), "roll-blood-"));
   try {
-    const files = [".config/blood-toolchain.json", "blood/ghostty/package.blood"];
+    const files = [
+      ".config/blood-toolchain.json",
+      "blood/client/package.blood",
+      "blood/ghostty/package.blood",
+    ];
     for (const file of files) cpSync(join(ROOT, file), join(root, file));
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "version"), VERSION);
