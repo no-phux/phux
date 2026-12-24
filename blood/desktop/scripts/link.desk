@@ -1,4 +1,4 @@
-# A link that a program wrote is shown in full, and opens after a yes.
+# A link that was shown in full opens at once. One that calls itself another address, and a file, take a yes.
 focus
 size 1000 640
 wait $
@@ -6,15 +6,28 @@ type clear; echo see https://example.com/a/path?x=1 and src/main.rs:12:3
 key enter
 gone clear
 wait see https
+move cell 1 12
 ctrl click cell 1 12
-wait Open this link to example.com?
+wait link: https://example.com/a/path?x=1
+type clear; printf '\033]8;;https://other.example/x\033\\https://bank.example\033]8;;\033\\ and \033]8;;https://other.example/y\033\\here\033]8;;\033\\\n'
+key enter
+gone see https
+wait and here
+move cell 1 5
+ctrl click cell 1 5
+wait Open this link to other.example?
 shot link.png
 key escape
 gone Open this link
-ctrl click cell 1 12
-click Open
-wait link: https://example.com/a/path?x=1
-ctrl click cell 1 45
+move cell 1 27
+ctrl click cell 1 27
+wait link: https://other.example/y
+type clear; echo see src/main.rs:12:3
+key enter
+gone and here
+wait see src
+move cell 1 8
+ctrl click cell 1 8
 wait Open this file?
 wait src/main.rs, line 12
 shot file.png

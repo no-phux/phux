@@ -60,6 +60,7 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
         let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
         v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
+        if !r.login.is_empty() { sign_button(f, r.login, mut v) }
         if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
     if r.drag {
@@ -74,6 +75,11 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
         _ => .Pass,
     } }
+}
+
+fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text) })
+    v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() })
 }
 
 fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {

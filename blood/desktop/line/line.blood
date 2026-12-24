@@ -32,7 +32,9 @@ pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, mo
 /// Serves it once. A new connection gets another `gen`.
 pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let dials = l.server.dials
-    let changed = l.server.turn(mut l.core)
+    // Something of the core's own is over now, which only the picture has to say.
+    let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
+    let changed = l.server.turn(mut l.core) || due
     if l.server.dials != dials { l.id.gen += 1 }
     l.keep_failures()
     if l.core.placed {

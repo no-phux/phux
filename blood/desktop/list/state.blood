@@ -21,6 +21,8 @@ pub enum Msg {
     Scroll { by: i64 },
     /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
+    /// Sign in to a computer that is waiting for a person.
+    Sign { computer: str },
     /// Drops the session `from` onto the session `to`, within one computer.
     Drop { from: u64, to: u64 },
 }
@@ -57,6 +59,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.seen = f.focus.clone()
         },
         .Rename { row } => name_pane(s, f, all, row, mut out),
+        .Sign { computer } => sign_in(computer, mut out),
         .Drop { from, to } => drop_session(f, all, from, to, mut s, mut out),
     }
 }
@@ -81,14 +84,15 @@ pub struct Row {
     pub names: bool = false,
     /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
     pub dim: bool = false,
+    /// The computer wants a person to sign in. Empty otherwise.
+    pub login: str = "",
 }
 
 /// The rows from top to bottom. A tab with one pane is one row.
 pub fn rows(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
-        let down = if c.up { "" } else { " offline" }
-        out.push(Row { text: "${computer_name(c.name)}${down}", depth: 0, computer: c.name.clone() })
+        out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), login: if c.stands is .Login { c.name.clone() } else { "" } })
         for s in c.sessions {
             out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
@@ -99,6 +103,30 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
 }
 
 fn computer_name(name: str) -> str { if name.is_empty() { "This computer" } else { name.clone() } }
+
+/// How a computer stands, in a word. Trying and Login never say offline.
+fn stand_word(c: desk.base.Computer) -> str {
+    match c.stands {
+        .Trying => "trying",
+        .Here => "",
+        .Lost => "lost",
+        .Login => "sign in",
+        .Refused => "refused",
+        .Paused => "paused",
+    }
+}
+
+fn computer_label(c: desk.base.Computer) -> str {
+    let name = computer_name(c.name)
+    let word = stand_word(c)
+    if word.is_empty() { name } else { "${name} ${word}" }
+}
+
+fn sign_in(computer: str, mut out: desk.base.Out) {
+    let act = desk.base.named("sign-in")
+    act.args.push(toml.Entry { key: "name", value: .Str(computer.clone()) })
+    out.asks.push(.Run { act, on: .None })
+}
 
 /// A pane that was closed with "Keep it running". A visit shows it again.
 fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, mut out: Vec<Row>) {
