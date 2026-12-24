@@ -1,7 +1,6 @@
 //! Going from one session to another in `phux2-attach`, and making one.
 
 use phux_client_core::blocks::{OpenTab, Request};
-use phux_core::SessionKey;
 
 use crate::client::Client;
 use crate::desk::{Desk, with_sh};
@@ -10,11 +9,11 @@ use crate::open::{has, server};
 use crate::server::{Server, until};
 
 /// "work", and "play" beside it, each with a shell.
-fn two(server: &Server) -> (Client, SessionKey) {
-    let mut client = with_sh(server);
+fn two(server: &Server) {
+    with_sh(server);
+    let mut client = Client::new(&server.socket());
     let play = session(&mut client, "play");
     client.done(&Request::open_tab(play, None, &OpenTab::of(sh())));
-    (client, play)
 }
 
 fn names(client: &mut Client) -> Vec<String> {
