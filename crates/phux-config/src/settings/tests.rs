@@ -20,6 +20,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "labs.flood-screens",
     "labs.resync-logs",
     "labs.block-model",
+    "labs.blood-ui",
     "voice.transcriber",
     "voice.timeout-secs",
     "organize.jev-key-command",
