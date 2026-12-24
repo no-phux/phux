@@ -33,12 +33,15 @@ pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
 pub const DO_CLOSE_TAB: u8 = 29
+pub const DO_HOLD_CLOSE: u8 = 94
+pub const DO_REOPEN_CLOSED: u8 = 95
 pub const DO_APPLY_INPUT: u8 = 20
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
 pub const DO_SESSION_RENAME: u8 = 32
 pub const DO_SESSION_DELETE: u8 = 34
 pub const DO_RESOURCE_CREATE: u8 = 35
+pub const DO_RESOURCE_MOVE: u8 = 36
 pub const DO_RESOURCE_RENAME: u8 = 38
 pub const DO_ARRANGEMENT_GET: u8 = 45
 pub const DO_ARRANGEMENT_REPLACE: u8 = 46
@@ -256,6 +259,26 @@ pub fn kill_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) 
 pub fn close_tab(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId]) {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_CLOSE_TAB)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    command(mut out, request, c)
+}
+
+/// Takes panes of one session off the screen and ends them after `keep_ms`, unless they are reopened.
+pub fn hold_close(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId], keep_ms: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_HOLD_CLOSE)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    c.push_u32_be(keep_ms)
+    c.push_byte(0)
+    command(mut out, request, c)
+}
+
+/// Brings them back where they were.
+pub fn reopen_closed(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_REOPEN_CLOSED)
     c.push_u16_be(panes.len().to_u16())
     for p in panes { put_pane(mut c, p) }
     command(mut out, request, c)

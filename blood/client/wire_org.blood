@@ -153,6 +153,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
                 ephemeral: uint(v, 6) == 1,
                 layout: key_of(field(v, 18) ?? b""),
+                revision: uint(v, 26),
                 attrs: read_attrs(v),
             })
         } else if f.id == 4 {
@@ -286,6 +287,17 @@ pub fn spawn_on(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16,
     if cols > 0 && rows > 0 { put_field(mut b, 10, size) }
     if what.stays { put_field(mut b, 16, be(0, 4)) }
     put_frame(mut out, SPAWN_RESOURCE, b)
+}
+
+/// Gives a pane to another session. `from` and `to` are sessions and the change each is at.
+pub fn move_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], from: (Vec<u8>, u64), to: (Vec<u8>, u64)) {
+    let c = org_change(DO_RESOURCE_MOVE, operation)
+    put_field(mut c, 3, member)
+    put_field(mut c, 11, from.0)
+    put_field(mut c, 12, be(from.1, 8))
+    put_field(mut c, 13, to.0)
+    put_field(mut c, 14, be(to.1, 8))
+    command(mut out, request, c)
 }
 
 pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], name: str) {

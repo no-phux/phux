@@ -21,10 +21,13 @@ pub struct Panes {
     pub size: f32,
     /// The faces for bold, italic and both.
     pub faces: (u8, u8, u8),
+    kind: ui.terminal.ThemeKind = .Dark,
+    /// The theme's own colours, under those that programs set.
+    palette: vt.Palette,
 }
 
 pub fn Panes.new() -> Panes {
-    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, faces: (ui.FACE_MONO, ui.FACE_MONO, ui.FACE_MONO) }
+    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, faces: (ui.FACE_MONO, ui.FACE_MONO, ui.FACE_MONO), palette: vt.Palette.default_dark() }
 }
 
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
@@ -37,6 +40,21 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
     if p.of(pane) is .Some(g) { g.view.selection is .Some(_) } else { false }
 }
 
+/// Another theme. The window takes its colours from it too.
+pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
+    let one = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
+    p.kind = kind
+    p.palette = one.term.palette.clone()
+    p.all.clear()
+    desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+}
+
+/// What the server tells programs that ask for the terminal's colours: text, then background.
+pub fn Panes.colors(p: Panes) -> Vec<u8> {
+    let (f, b) = (p.palette.base_fg, p.palette.base_bg)
+    [f.r, f.g, f.b, b.r, b.g, b.b]
+}
+
 /// Another font or size.
 pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) {
     p.metrics = metrics
@@ -45,7 +63,7 @@ pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) 
 }
 
 fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
-    let view = ui.terminal.PaneState.with_scrollback(1, 1, .Dark, 0, ui.terminal.HostPlatform.current())
+    let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
     view.cursor_blink_enabled = false
     view.bold_face = p.faces.0
     view.italic_face = p.faces.1
@@ -59,6 +77,16 @@ fn lend(mut g: Glass, mut pane: bphux.state.Pane, body: |mut ui.terminal.PaneSta
     std.mem.swap(mut g.view.term, mut pane.replica.screen)
 }
 
+/// Puts the theme's colours under a program's own. A terminal that the server sent anew has the usual ones.
+fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
+    if to.base_bg == from.base_bg && to.base_fg == from.base_fg && to.base_ansi == from.base_ansi { return false }
+    to.base_ansi = from.base_ansi
+    to.base_fg = from.base_fg
+    to.base_bg = from.base_bg
+    to.base_cursor = from.base_cursor
+    true
+}
+
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
 pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool) -> bool {
     if !pane.replica.drawable() { return false }
@@ -68,6 +96,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
         p.all.len() - 1
     }
     let changed = p.all[i].view.focused != focused
+    if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
     let fitted = p.all[i].fitted

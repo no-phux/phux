@@ -19,8 +19,14 @@ pub struct Command {
     pub mac: str = "",
     pub linux: str = "",
     pub needs: Needs = .Nothing,
+    /// An argument it cannot do without, such as `session`. The finder leaves such a command out.
+    pub given: str = "",
+    /// Whether the menu of a pane has it.
+    pub menu: bool = false,
+    /// The area that carries it out. `all_commands` fills it in.
+    pub area: str = "",
     /// The action of phux's shared client that carries it out, such as `split-pane direction=vertical`.
-    /// Empty: `command()` of the area that lists it does.
+    /// Empty: `command()` of its area does.
     pub does: str = "",
 }
 
@@ -37,6 +43,12 @@ pub fn named(text: str) -> bphux.input.Named {
         args.push(toml.Entry { key: word[..at].clone(), value: if number is .Some(n) { .Int(n) } else { .Str(value) } })
     }
     bphux.input.Named { name, args }
+}
+
+/// The argument of that name, or empty.
+pub fn argument(act: bphux.input.Named, name: str) -> str {
+    for a in act.args { if a.key == name { return match a.value { .Str(s) => s.clone(), .Int(n) => "${n}", _ => "" } } }
+    ""
 }
 
 pub fn find_command(all: [Command], name: str) -> Option<view Command> {

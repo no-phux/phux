@@ -1,0 +1,53 @@
+namespace desk.finder
+
+priv const ROW: f32 = 26.0
+priv const MENU_W: f32 = 260.0
+priv const FINDER_W: f32 = 520.0
+priv const PAD: f32 = 5.0
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let all = rows(s, f, o)
+    let wide = if o.what == "menu" { MENU_W } else { FINDER_W }
+    let high = all.len().to_f32() * ROW + 2.0 * PAD
+    let (x, y) = if o.at is .Some(p) { p } else { ((f.window.w - wide) / 2.0, f.window.h / 8.0) }
+    // Held inside the window.
+    let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
+    let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
+    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
+    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - PAD, style: box }) { mut v =>
+            if o.what != "menu" { v.text("query", if s.query.is_empty() { "Find anything" } else { s.query.clone() }, v.style(ui.Style { pad: ui.Insets.all(8.0), color: .Some(if s.query.is_empty() { f.look.quiet } else { f.look.text }) })) }
+            for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        .Key { key: .Space, .. } => .Send(.Typed { text: "${s.query} " }),
+        .Key { key: .Backspace, .. } => .Send(.Typed { text: s.query[..std.num.max(s.query.len(), 1) - 1].clone() }),
+        .Text { text } => .Send(.Typed { text: "${s.query}${text}" }),
+        _ => .Pass,
+    } }
+}
+
+fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    let can = r.why_not.is_empty()
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+        let style = ui.Style {
+            pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font
+            color: .Some(if can { f.look.text } else { f.look.quiet })
+            bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() })
+        }
+        if can { v.button_box("take", r.title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) }) }
+        else { v.text_box("title", r.title, .Fill, .Fill, v.style(style)) }
+        let right = if can { r.keys.clone() } else { r.why_not.clone() }
+        let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+        v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
+            v.text("text", right, v.style(ui.Style { font, color: .Some(f.look.quiet) }))
+        }
+    }
+}

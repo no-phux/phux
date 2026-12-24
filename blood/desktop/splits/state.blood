@@ -1,0 +1,40 @@
+/// What is side by side: the lines between panes, the strip above them, and moving from one to another.
+/// Some splits are the server's and some this window's. Nothing here lets a person see which.
+namespace desk.splits
+
+pub struct State {}
+
+pub enum Msg {
+    Divide { of: desk.base.Edge, ratio: f32 },
+    Run { name: str },
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, mac: "cmd-d", linux: "ctrl-shift-d", needs: .Pane, menu: true, does: "split-pane direction=vertical" },
+        desk.base.Command { name: "split-down", title: "Split Down", group: .Pane, mac: "cmd-shift-d", linux: "ctrl-shift-e", needs: .Pane, menu: true, does: "split-pane direction=horizontal" },
+        desk.base.Command { name: "focus-left", title: "Pane on the Left", group: .Pane, mac: "cmd-alt-left", linux: "ctrl-alt-left", needs: .Split },
+        desk.base.Command { name: "focus-right", title: "Pane on the Right", group: .Pane, mac: "cmd-alt-right", linux: "ctrl-alt-right", needs: .Split },
+        desk.base.Command { name: "focus-up", title: "Pane Above", group: .Pane, mac: "cmd-alt-up", linux: "ctrl-alt-up", needs: .Split },
+        desk.base.Command { name: "focus-down", title: "Pane Below", group: .Pane, mac: "cmd-alt-down", linux: "ctrl-alt-down", needs: .Split },
+    ]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let from = on ?? { return }
+    let to: bphux.state.Direction = if act.name == "focus-left" { .Left } else if act.name == "focus-right" { .Right } else if act.name == "focus-up" { .Up } else { .Down }
+    if f.beside(from, to) is .Some(p) { out.asks.push(.Focus { on: p }) }
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    match move msg {
+        .Divide { of, ratio } => out.asks.push(.Divide { of, ratio }),
+        .Run { name } => out.run(name),
+    }
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
+
+/// A pane is dragged by its header.
+pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {}

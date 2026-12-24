@@ -1,0 +1,164 @@
+namespace desk.app
+
+/// Connects what the app wants to be connected, without a server.
+fn connect(mut a: App) {
+    for e in std.mem.take(mut a.effects) {
+        let .Dial { n, computer, target } = e else { continue }
+        let name = if target is .Name { name } { name.clone() } else { "last" }
+        let l = desk.line.Line.with(n, computer, "", target.clone(), bphux.state.Core.new(80, 24, [1, 2]))
+        l.core.client.session.name = name
+        l.core.placed = true
+        a.lines.push(move l)
+    }
+    let _ = a.settle()
+}
+
+fn app_with(text: str) -> App {
+    let a = App.new(false)
+    if !a.restore(text) { a.open_window("", .Last) }
+    for w in mut a.windows { w.facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true } }
+    connect(mut a)
+    a
+}
+
+fn sessions(a: App, w: u64) -> str {
+    let out = ""
+    for f in a.windows[w].facts.frames { out.push("${f.computer}/${f.session} ") }
+    out
+}
+
+fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
+
+const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
+
+test "the windows come back as they were written down" {
+    let a = app_with(TWO)
+    assert sessions(a, 0) == "/a far/b "
+    assert a.windows[0].facts.at == 1
+    assert a.windows[0].facts.list is .None
+    let again = app_with(a.kept())
+    assert again.kept() == a.kept()
+    let wide = (a.windows[0].facts.frames[1].body.w + 16.0) / (a.windows[0].facts.frames[0].body.w + 16.0)
+    assert wide > 2.9 && wide < 3.2
+}
+
+test "a file that says nothing of use opens a window all the same" {
+    let a = App.new(false)
+    assert !a.restore("")
+    assert !a.restore("{\"windows\":[{\"frames\":[{\"session\":\"\"}]}]}")
+}
+
+test "another session takes the frame, and one beside gets its own" {
+    let a = app_with("")
+    a.show(0, place_of(a, "b"), .Here)
+    assert sessions(a, 0) == "/last "
+    connect(mut a)
+    assert sessions(a, 0) == "/b "
+    a.show(0, place_of(a, "last"), .Right)
+    let _ = a.settle()
+    assert a.effects.is_empty()
+    assert sessions(a, 0) == "/b /last "
+    assert a.windows[0].facts.at == 1
+    a.show(0, place_of(a, "b"), .Here)
+    assert a.windows[0].frames.len() == 2
+    assert a.windows[0].facts.at == 0
+}
+
+test "what was meant for a connection that is gone goes nowhere" {
+    let a = app_with("")
+    let old = place_of(a, "b")
+    a.lines[0].id.gen += 1
+    a.show(0, old, .Here)
+    assert a.effects.is_empty()
+}
+
+test "the first of a window's sessions to end goes, the last stays" {
+    let a = app_with(TWO)
+    a.lines[0].server.left = true
+    let _ = a.settle()
+    assert sessions(a, 0) == "far/b "
+    assert a.windows[0].facts.at == 0
+    a.lines[1].server.left = true
+    let _ = a.settle()
+    assert sessions(a, 0) == "far/b "
+}
+
+test "a divider between two sessions moves only them, and never closes one" {
+    let a = app_with(TWO)
+    a.divide(0, .Frames { before: 0, after: 1 }, 0.5)
+    assert a.windows[0].frames[0].share == a.windows[0].frames[1].share
+    a.divide(0, .Frames { before: 0, after: 1 }, -3.0)
+    assert a.windows[0].frames[0].share > 0.0
+    a.divide(0, .Frames { before: 1, after: 7 }, 0.5)
+}
+
+test "closing the last window ends the app, and no session" {
+    let a = app_with("")
+    a.command("new-window")
+    connect(mut a)
+    assert a.windows.len() == 2
+    a.close_window(0)
+    let _ = a.settle()
+    assert !a.quit
+    a.close_window(0)
+    assert a.quit
+}
+
+test "every command has its own name and its own keys" {
+    let all = all_commands()
+    for i in 0..all.len() { for k in i + 1..all.len() {
+        assert all[i].name != all[k].name
+        assert all[i].linux.is_empty() || all[i].linux != all[k].linux
+        assert all[i].mac.is_empty() || all[i].mac != all[k].mac
+    } }
+    for c in all {
+        assert c.linux.is_empty() || desk.base.parse_chord(c.linux, false) is .Some(_)
+        assert c.mac.is_empty() || desk.base.parse_chord(c.mac, true) is .Some(_)
+    }
+}
+
+test "another theme and text size are for every window" {
+    let a = app_with("")
+    let out = desk.base.Out {}
+    out.asks.push(.Restyle { kind: .Light, size: 20.0 })
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    assert a.windows[0].facts.look.size == 20.0
+    assert a.windows[0].facts.look.kind is .Light
+}
+
+test "a place on a computer without a connection is gone to once there is one" {
+    let a = app_with("")
+    a.visit(0, "far", "b", .Some(desk.base.Place { line: a.lines[0].id, tab: .Some(0) }), .Right)
+    assert a.goals.len() == 1
+    connect(mut a)
+    assert a.goals.is_empty()
+    assert sessions(a, 0) == "/last far/b "
+    a.drop_frame(0, 0)
+    a.drop_frame(0, 0)
+    let _ = a.settle()
+    assert sessions(a, 0) == "far/b "
+}
+
+test "one goes below another, and takes its place when that goes" {
+    let a = app_with("")
+    a.show(0, place_of(a, "b"), .Below)
+    connect(mut a)
+    a.windows[0].facts.at = 0
+    a.show(0, place_of(a, "c"), .Right)
+    connect(mut a)
+    assert sessions(a, 0) == "/last /b /c "
+    let (x, y, z) = (a.windows[0].facts.frames[0].body, a.windows[0].facts.frames[1].body, a.windows[0].facts.frames[2].body)
+    assert x.x == y.x && y.y > x.y + x.h
+    assert z.x > x.x + x.w && z.y == x.y && z.h > x.h + y.h
+    let tall = y.h
+    a.divide(0, .Frames { before: 0, after: 1 }, 0.25)
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[1].body.h > tall
+    let again = app_with(a.kept())
+    assert again.kept() == a.kept()
+    a.drop_frame(0, 0)
+    let _ = a.settle()
+    assert sessions(a, 0) == "/b /c "
+    assert a.windows[0].facts.frames[0].body.y == a.windows[0].facts.frames[1].body.y
+}

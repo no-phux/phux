@@ -1,27 +1,93 @@
 /// How the window is shared out. The only file that knows where an area is drawn.
 namespace desk.app
 
-/// The room around the panes.
-pub const EDGE: f32 = 8.0
+/// The room beside the panes.
+priv const EDGE: f32 = 8.0
+/// The strip above the panes of a frame.
+priv const HEAD: f32 = 30.0
+/// The same of one that is below another: about a row of text, as a split of the server's has.
+priv const LOW_HEAD: f32 = 20.0
+/// What lies between two frames.
+priv const GAP: f32 = 8.0
 
-/// Where the panes go in a window of that size.
-pub fn room(w: ui.WindowInfo) -> ui.Rect {
-    ui.Rect.new(EDGE, EDGE, std.num.max(w.w - 2.0 * EDGE, 0.0), std.num.max(w.h - 2.0 * EDGE, 0.0))
+/// The list on the left, then the frames beside each other.
+struct Plan { list: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+
+/// The frames in columns beside each other, and those of a column below each other.
+fn plan(w: ui.WindowInfo, list: Option<f32>, held: [Held]) -> Plan {
+    let out = Plan {}
+    let left: f32 = 0.0
+    if list is .Some(wide) {
+        left = std.num.min(wide, w.w / 2.0).floor()
+        out.list = .Some(ui.Rect.new(0.0, 0.0, left, w.h))
+        out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left, 0.0, GAP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
+        left += GAP
+    }
+    let heads: Vec<u64> = []
+    let all: f32 = 0.0
+    for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
+    let room = std.num.max(w.w - left - GAP * (std.num.max(heads.len(), 1) - 1).to_f32(), 0.0)
+    let x = left
+    for k in 0..heads.len() {
+        let share = held[heads[k]].share
+        let wide = (room * share / all).floor()
+        let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
+        column(mut out, held, heads[k], end, x, wide, w.h)
+        if k + 1 < heads.len() {
+            let both = room * (share + held[end].share) / all + GAP
+            out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide, HEAD, GAP, std.num.max(w.h - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, w.h) })
+        }
+        x += wide + GAP
+    }
+    out
+}
+
+/// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
+fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, high: f32) {
+    let all: f32 = 0.0
+    for i in from..end { all += held[i].tall }
+    let y: f32 = 0.0
+    for i in from..end {
+        let tall = (high * held[i].tall / all).floor()
+        let head = if i == from { HEAD } else { LOW_HEAD }
+        out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(x + EDGE, y + head, std.num.max(wide - 2.0 * EDGE, 0.0), std.num.max(tall - head - EDGE, 0.0))))
+        if i > from {
+            let before = high * held[i - 1].tall / all
+            out.dividers.push(desk.base.Divider { of: .Frames { before: i - 1, after: i }, upright: false, at: ui.Rect.new(x + EDGE, y, std.num.max(wide - 2.0 * EDGE, 0.0), GAP), area: ui.Rect.new(x, y - before, wide, before + tall) })
+        }
+        y += tall
+    }
 }
 
 /// The one node that has the keyboard while nothing is open over the panes.
-pub fn keyboard() -> ui.Id { ui.Id.root().child("window") }
+pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
-pub fn draw(a: App, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = a.facts
-    let ground = v.style(ui.Style { bg: .Some(ui.Color.srgb(17, 19, 24, 1.0)), pad: ui.Insets.all(EDGE) })
+/// The node that has it while something is.
+pub fn over_keys() -> ui.Id { ui.Id.root().child("w").child("window").child("over").child("area").child("keys") }
+
+pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
+    let id = w.id
+    v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
+}
+
+fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
     v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
-        for i in 0..f.frames.len() {
-            v.stack_at("frame", i, ui.Box.fill()) { mut v =>
-                v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(f, f.frames[i], a.panes, mut v))
+        // The header of a lower pane lies on the divider above it, and is pressed first.
+        v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
+        if f.list is .Some(at) {
+            v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
+        }
+        if w.top() is .Some(o) {
+            v.stack("over", ui.Box.fill()) { mut v =>
+                v.rect("behind", ui.Box.fill())
+                v.on_click(.Away)
+                draw_over(w.areas, f, o, mut v)
             }
         }
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
-    for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
+    if f.over.is_empty() { for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } } else { v.key(.Escape, ui.Mods {}, .Away) }
 }

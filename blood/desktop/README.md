@@ -1,0 +1,88 @@
+# The desktop app
+
+A window onto the panes of phux servers. Written in Blood, drawn with Blood's `ui`. It uses the connection,
+protocol, sessions, splits and input rules of the terminal client in `blood/client`.
+
+## Where things are
+
+| Folder | What |
+| --- | --- |
+| `base/` | What everything knows: facts, asks, commands, keys, colours. No state. |
+| `app/` | The state, the one way it changes, the windows, and `window.blood`, which shares a window out. |
+| `line/` | One connection to one session. Only `app` reads it. |
+| `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
+| `drive/` | Reads the scripts that drive the app. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` | The areas. |
+| `patches/` | Our changes to Blood's `ui`, applied by the build. |
+
+What `ui`, `phux` or the protocol cannot do is in `GAPS.md`. Add to it instead of working around it.
+
+## An area
+
+An area is a folder. It changes its own state, and nothing else. It sees `Facts` (`base/facts.blood`), which
+the app works out from the connections, and says what it wants in `Out` (`base/out.blood`). It never
+sees a connection or another area. Every area has these, and `app/areas.blood` calls them:
+
+| | |
+| --- | --- |
+| `State` | What only this area knows, such as what was typed. A fact that is in `Facts` is not kept again. |
+| `Msg` | What its own drawing can say. |
+| `commands()` | Its commands: a name, a title, keys, what it `needs`. |
+| `command(...)` | Does one of them. Not called for one with `does`, which names an action of the shared client. |
+| `update(...)` | Changes `State` for a `Msg`, or asks for something. |
+| `heard(...)` | What became of an `Exec`, a `Load` or an `After` that it asked for. |
+| `over(...)` | Draws what it has open over the window. |
+| `draw(...)` | Draws its place in the window, if `app/window.blood` gives it one. |
+
+Rules:
+
+- What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
+  `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
+- To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
+  the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
+- Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
+- A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
+  connection that is gone does nothing.
+- Drawing writes nothing and works nothing out that `update` or `Facts` could.
+- Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
+  full, and open it only after a yes.
+- A person must not see whether a split is the server's or this window's.
+
+To add to an area, change only its folder. When it needs a fact or an ask that is not there, add it to `base/` and
+`app/` in a commit of its own and push that first, since others build on those files. To add an area, copy
+the folder `waiting` and add its lines to `app/areas.blood`.
+
+## Check and look
+
+From the root of the repo. The first build takes some minutes, later ones seconds.
+
+```sh
+bun tools/main.ts desk check                 # types, all of it
+bun tools/main.ts desk test .                # the tests of this package
+bun tools/main.ts desk run SCRIPT [CONFIG]   # builds, and drives the app
+```
+
+Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
+
+`desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
+program to use for it. CONFIG is more for that server's config. Never start the app by hand without
+`PHUX_SOCKET` set to such a server: it would attach to your own.
+
+A script has one step a line. `#` starts a comment.
+
+| Step | |
+| --- | --- |
+| `focus`, `blur` | The window gets or loses the focus. Begin with `focus`. |
+| `type TEXT`, `key CHORD...` | `key ctrl-shift-d enter` |
+| `click X Y`, `right`, `middle` | Or a name instead of a place: `click New Pane`. |
+| `move X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y DY` | In points. |
+| `size W H` | |
+| `run COMMAND` | `run show-beside session=other` |
+| `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. |
+| `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
+| `sleep MS` | Only when there is nothing to wait for. |
+| `shot FILE` | A picture. Look at it. |
+| `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |
+
+It exits with 1 when a wait fails, and prints what was there. Nothing is copied to the clipboard or opened under a
+script: `copied: TEXT` and `link: URL` can be waited for instead.

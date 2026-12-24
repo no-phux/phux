@@ -1,0 +1,18 @@
+/// New panes and sessions, names, closing and bringing back.
+namespace desk.make
+
+pub struct State {}
+
+pub enum Msg { Nothing }
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" }]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {}
+
+/// What became of a program or a file that this area asked for.
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}

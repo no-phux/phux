@@ -37,6 +37,8 @@ enum Why {
     /// A shell on a linked machine, and then a pane that is to go into the layout.
     Spawn { host: str, berth: Berth },
     Open { pane: PaneId, berth: Berth },
+    /// A pane goes to another session.
+    Send,
 }
 
 /// One run of phux without a terminal: `RunPhux`.
@@ -147,6 +149,12 @@ pub struct Core {
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
     edits: Vec<Edit> = [],
+    sending: Vec<Sending> = [],
+    expected: Vec<Expected> = [],
+    /// Panes that were closed here and may come back.
+    closed: Vec<PaneId> = [],
+    /// At what change each session is, by its key.
+    revisions: Vec<(Vec<u8>, u64)> = [],
     /// The pages read so far.
     page: Page,
     waiting: Vec<Waiting> = [],
@@ -258,6 +266,13 @@ fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index 
 fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
     for i in 0..c.members.len() { if c.members[i].live is .Some(p) { if p == id { return .Some(c.members[i]) } } }
     .None
+}
+
+/// Which run of its program a pane holds: the server's word for itself, and a number. Both stay the same
+/// over an upgrade in place, and one changes when the program is started again.
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+    let .Some(m) = c.member_of(id) else { return .None }
+    if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
 }
 
 /// Starts showing a terminal the attach did not bring.
@@ -386,6 +401,9 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     }
 }
 
+/// The panes come into view again. Another client may have taken a size since, so all are told once more.
+pub fn Core.size_again(mut c: Core) { c.sized.clear() }
+
 pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
@@ -411,6 +429,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_far()
     c.settle_machines()
     c.settle_missed()
+    c.settle_expected()
     c.settle_history()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)

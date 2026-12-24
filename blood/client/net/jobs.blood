@@ -25,29 +25,29 @@ linear struct Job {
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
 /// `flooded` when it printed too much.
-struct Done { tag: u64, status: Option<i64>, late: bool = false, out: str, err: str = "", flooded: bool = false, ran_ns: u64 = 0 }
+pub struct Done { pub tag: u64, pub status: Option<i64>, pub late: bool = false, pub out: str, pub err: str = "", pub flooded: bool = false, pub ran_ns: u64 = 0 }
 
-linear struct Jobs { all: Vec<Job> }
+pub linear struct Jobs { all: Vec<Job> }
 
-fn Jobs.new() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
+pub fn Jobs.new() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
 
-struct Task {
-    tag: u64,
-    argv: Vec<str>,
-    cwd: str = "",
+pub struct Task {
+    pub tag: u64,
+    pub argv: Vec<str>,
+    pub cwd: str = "",
     /// The whole environment as `NAME=value`, or this client's own.
-    env: Option<Vec<str>> = .None,
-    limit_ns: u64,
+    pub env: Option<Vec<str>> = .None,
+    pub limit_ns: u64,
     /// Its standard error is kept too.
-    errors: bool = false,
+    pub errors: bool = false,
     /// A program that has printed this much is stopped.
-    most: u64 = 1048576,
+    pub most: u64 = 1048576,
     /// It is written to while it runs: `Jobs.tell`.
-    listens: bool = false,
+    pub listens: bool = false,
 }
 
 /// Starts `t`. False when the program cannot be started.
-fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Process } {
+pub fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Process } {
     if t.argv.is_empty() { return false }
     let args: Vec<str> = []
     for i in 1..t.argv.len() { args.push(t.argv[i].clone()) }
@@ -62,7 +62,7 @@ fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Process
 fn Jobs.busy(j: Jobs, tag: u64) -> bool { j.all.any { x => x.tag == tag } }
 
 /// When to look at the jobs again.
-fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
+pub fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
     let at: Option<u64> = .None
     for x in j.all {
         let next = now_ns + (if x.rests { SELDOM_NS } else if now_ns < x.started_ns + 1000000000 { SOON_NS } else { LATER_NS })
@@ -72,7 +72,7 @@ fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
 }
 
 /// Reads what the jobs wrote, and takes out those that ended or ran too long.
-fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
+pub fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process } {
     let out: Vec<Done> = []
     let keep = Vec.new_linear<Job>()
     while (try j.all.pop_linear()) is .Ok(job) {
@@ -156,7 +156,7 @@ fn Jobs.stop(mut j: Jobs, tag: u64) needs { std.sys.Process } {
     keep.drain_with { move x => j.all.push_linear(move x) }
 }
 
-fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
+pub fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
     let Jobs { all } = move j
     all.drain_with { move x => { let Job { child, .. } = move x; child.abort() } }
 }

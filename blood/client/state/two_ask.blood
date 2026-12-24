@@ -106,19 +106,43 @@ fn Core.change_two(mut c: Core, a: Action) -> bool {
         },
         .SetRatio { path, ratio } => { if divider(c.client.tabs[i].root, path, ratio) is .Some(m) { c.divide_two(m) } },
         .RenamePane { name } => { if c.block_of(focus) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
-        .MovePane { pane, beside } => {
+        .MovePane { pane, beside, side } => {
             let .Some(block) = c.spot_two(pane) else { return true }
             let .Some(to) = c.spot_two(beside) else { return true }
-            c.ask_two(bphux.two.place_beside(block, to, bphux.two.RIGHT))
+            c.ask_two(bphux.two.place_beside(block, to, match side { .Left => bphux.two.LEFT, .Right => bphux.two.RIGHT, .Up => bphux.two.ABOVE, .Down => bphux.two.BELOW }))
             let _ = c.focus_two(pane)
         },
         .HidePane { pane } => {
             let .Some(s) = c.session_two() else { return true }
             if c.spot_two(pane) is .Some(k) { c.ask_two(bphux.two.hide(k, s)) }
         },
+        .EvenOut => c.even_two(),
         _ => return c.change_tabs(a),
     }
     true
+}
+
+/// Every divider of the tab, from the outermost in.
+fn Core.even_two(mut c: Core) {
+    let .Some(t) = c.client.tab() else { return }
+    let all: Vec<Moved> = []
+    even_moves(t.root, mut all)
+    for m in all { c.divide_two(m) }
+}
+
+fn Node.along(n: Node, dir: SplitDir) -> u64 {
+    match n {
+        .Leaf { .. } => 1,
+        .Split { dir: d, first, second, .. } => if d == dir { first.along(dir) + second.along(dir) } else { 1 },
+    }
+}
+
+fn even_moves(n: Node, mut out: Vec<Moved>) {
+    let .Split { dir, first, second, .. } = n else { return }
+    let (a, b) = (first.along(dir), second.along(dir))
+    if divider(n, [], a.to_f64() / (a + b).to_f64()) is .Some(m) { out.push(m) }
+    even_moves(first, mut out)
+    even_moves(second, mut out)
 }
 
 fn Core.change_tabs(mut c: Core, a: Action) -> bool {
@@ -126,6 +150,10 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let i = c.client.active
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
     match a {
+        .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.ask_two(bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
+        .Reopen { panes } => { for p in panes { c.want = .Some(p.clone()); c.ask_two(bphux.two.undo_close()) } },
+        .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
+        .PaneToTab { pane } | .ShowPane { pane } => { if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) } },
         .NewTab => {
             c.expect_tabs(1)
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.two.Shell {} }

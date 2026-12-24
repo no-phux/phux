@@ -1,0 +1,52 @@
+/// The one list: computers, their sessions, and the tabs and panes of each.
+namespace desk.list
+
+pub struct State {}
+
+pub enum Msg { Go { to: desk.base.Place, put: desk.base.Put } }
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
+        desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
+        desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
+    ]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let name = desk.base.argument(act, "session")
+    for c in f.computers { for x in c.sessions {
+        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return }
+    } }
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    match move msg { .Go { to, put } => out.asks.push(.Show { place: to, put }) }
+}
+
+/// One row, as it is drawn.
+pub struct Row { pub text: str, pub depth: u64, pub here: bool = false, pub asks: bool = false, pub to: Option<desk.base.Place> = .None }
+
+/// The rows from top to bottom. A tab with one pane is one row.
+pub fn rows(f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in f.computers {
+        out.push(Row { text: if c.name.is_empty() { "This computer" } else { c.name.clone() }, depth: 0 })
+        for s in c.sessions {
+            out.push(Row { text: s.name.clone(), depth: 1, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
+            for t in s.tabs {
+                let to = desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }
+                out.push(Row { text: t.name.clone(), depth: 2, here: t.in_view, asks: t.panes.any({ p => p.asks }), to: .Some(to) })
+                if t.panes.len() < 2 { continue }
+                for p in t.panes {
+                    let to = desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+                    out.push(Row { text: p.name.clone(), depth: 3, here: f.focus == .Some(p.pane.clone()), asks: p.asks, to: .Some(to) })
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}

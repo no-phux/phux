@@ -1,0 +1,23 @@
+# What stands in the way
+
+## phux
+
+- **Search in the whole history.** The server cannot search. The app reads a pane's text with `GET_SCREEN`,
+  one pane at a time. Wanted: a command that takes a text, whether case counts, and optionally panes and a most
+  number of answers; it returns, newest first, the pane, the line counted from the oldest kept one, the column,
+  the line's text, and how far back it looked, with a cursor for more.
+- **Sizes stay.** A view cannot take back the size it gave a pane. After it hides or closes, the pane keeps
+  it until another client sends one, and typing there does not.
+
+## Blood's `ui`
+
+- Accessibility is not built on Linux, and the text of a terminal is not in its tree.
+- `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
+- No input method on X11, and the window class comes from the program's file name.
+- 256 images in a window at most.
+- A size that the program gives a window makes no resize event.
+- One cell size for all windows: on two screens of different scale, one of them is measured for the other.
+- `ui` needs wgpu-native, which a package cannot bring.
+
+Changed by our patches: buttons other than the left one, sideways scrolling, Mac menus, dropped files, and
+reading the accessibility tree as text.
