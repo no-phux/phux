@@ -46,6 +46,8 @@ pub struct Look {
     pub compact_cols: u64 = 64,
     pub compact_rows: u64 = 18,
     pub min_pane_cols: u64 = 40,
+    /// A new tab goes right after the one in view.
+    pub tab_next: bool = false,
     pub dim_unfocused: bool = false,
     pub prefix: str = "C-a",
     pub commands: Vec<Command> = [],
@@ -141,6 +143,7 @@ pub fn Look.layered(layers: Vec<str>, outer: Outer) -> Look {
         compact_cols: count_of(chrome, "compact-cols", 64),
         compact_rows: count_of(chrome, "compact-rows", 18),
         min_pane_cols: count_of(chrome, "min-pane-cols", 40),
+        tab_next: chrome.get_bool("new-tab-after-current") ?? false,
         dim_unfocused: chrome.get_bool("dim-unfocused") ?? false,
         prefix: keys.get_str("prefix") ?? "C-a",
         theme,

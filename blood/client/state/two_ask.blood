@@ -149,11 +149,11 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     match a {
         .NewTab => {
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.two.Shell {} }
-            c.open_two(bphux.two.open_tab(s, .None, shell))
+            c.open_two(bphux.two.open_tab(s, c.next_two(), shell))
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }
-            c.open_two(bphux.two.open_tab(s, .None, bphux.two.Shell { cwd: cwd.clone() }))
+            c.open_two(bphux.two.open_tab(s, c.next_two(), bphux.two.Shell { cwd: cwd.clone() }))
         },
         .ShowHidden => {
             let hidden = c.hidden_two()
@@ -177,6 +177,9 @@ fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     }
     true
 }
+
+/// Where the config wants a new tab: right after the one in view, or at the end.
+fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
 
 /// Panes that someone took off the screen.
 fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {

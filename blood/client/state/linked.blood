@@ -84,6 +84,7 @@ fn Core.berthed(mut c: Core, id: PaneId, berth: Berth) {
     // Its neighbour may have gone meanwhile.
     let there = c.client.tabs.any { t => t.root.slots().any { s => s.entries.any { x => x.entry == berth.beside } } }
     if there { c.edit(.Join { entry: e, beside: berth.beside.clone(), dir: berth.dir }); return }
+    c.dress = .Some(("", false))
     c.edit(.Open { tab: c.fresh_id(), entry: e, name: berth.name.clone() })
 }
 

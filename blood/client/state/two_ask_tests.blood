@@ -97,3 +97,17 @@ test "the keys go round the blocks of one spot" {
     c.act(.PreviousSplitTab)
     assert c.client.tabs[0].focus == PaneId.local(2)
 }
+
+test "a 2.0 tab is asked for right after the one in view when the config says so" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.NewTab)
+    let end = asked(mut c)
+    assert end.len() == 1 && !end[0].contains("\"index\"")
+    let d = met()?
+    let _ = gone_out(mut d)
+    d.tab_next = true
+    d.act(.NewTab)
+    let next = asked(mut d)
+    assert next.len() == 1 && next[0].contains("\"index\":1")
+}
