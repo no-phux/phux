@@ -1,6 +1,6 @@
 # Builds the desktop packages as desk-build.yml does for a channel, and uses them on a Mac and on Linux.
-# Until blood/desktop runs, the program in them is Blood's own terminal, apps/bterm, from the pinned
-# commit. No secrets, and nothing is published.
+# The app shows a pane of a throwaway phux server from the blood channel. No secrets, and nothing is
+# published.
 name: desk-mac-proof
 
 on:
@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/desk-*.yml
       - packaging/blood-desktop/**
+      - blood/desktop/**
 
 permissions:
   actions: read
@@ -26,7 +27,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       channel: blood
-      program: bterm
       only: linux
 
   build-mac:
@@ -35,7 +35,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       channel: blood
-      program: bterm
       only: mac
 
   mac:
@@ -62,7 +61,8 @@ jobs:
           set -euo pipefail
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
-          bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+          bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
+          bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
       - name: Try the installer
         if: ${{ !cancelled() }}
         run: |
@@ -121,7 +121,8 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           ldd "$RUNNER_TEMP/app/phux-blood/phux-blood"
-          bash packaging/blood-desktop/linux-proof.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof" --light --config "$RUNNER_TEMP/proof/config.toml"
+          bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
+          bash packaging/blood-desktop/linux-proof.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

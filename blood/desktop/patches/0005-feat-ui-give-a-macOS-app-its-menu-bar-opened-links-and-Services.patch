@@ -1,0 +1,848 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:33:50 +0000
+Subject: [PATCH] feat(ui): give a macOS app its menu bar, opened links and
+ Services
+
+`ui.desktop.AppHost` puts an app's commands in the menu bar, and brings back the
+commands chosen, the links, files and folders opened with the app, and entries
+of the Services menu. The bar was fixed, and what was opened was dropped.
+
+diff --git a/pkg/ui/desktop/README.md b/pkg/ui/desktop/README.md
+index 6515f23b36af00a25bc95d2b3aace6abccb740d9..f3db898014382e36c7f34044482f2df59e8bd64d 100644
+--- a/pkg/ui/desktop/README.md
++++ b/pkg/ui/desktop/README.md
+@@ -8,11 +8,12 @@ Optional desktop integration sibling package (`namespace ui.desktop`; `caps: []`
+ - `desktop.blood` — public desktop integration API
+ - `system.blood` — native `Host.Live` layer over `desktop_abi.h` (short-circuits to `Unsupported` on WebAssembly)
+ - `memory.blood` — deterministic in-memory `Host.Memory` test double and `MemoryDesktopCtrl`
++- `app.blood` — the menu bar, opened links and files, and Services entries (`AppHost`, macOS only)
+ - `cred.blood` — pure-Blood `CredentialHost` service and deterministic in-memory `CredentialHost.Memory` / `MemoryCredentialCtrl` test double
+ - `cred_darwin.blood` — native Darwin Keychain `CredentialHost.Live` layer over `KeychainSys` (fails `CredentialError.Unsupported` on non-Darwin targets)
+ - `darwin/` — Darwin Keychain shim (`keychain_darwin.h`, `keychain_darwin.m`; linked on macOS with `Foundation` and `Security`)
+ - `desktop_abi.h`, `desktop_stub.c` — C ABI header and `Unsupported` stub linked on Linux
+-- `mac/` — macOS implementation (`desktop_mac.m`) and native test files (`desktop_mac_test_hooks.h`, `desktop_mac_tests.m`)
++- `mac/` — macOS implementation (`desktop_mac.m`; `app_mac.m` for `app.blood`) and native test files (`desktop_mac_test_hooks.h`, `desktop_mac_tests.m`)
+ - `win/` — Windows C23 Win32/COM implementation (`desktop_win.c`; dock badges and notifications return `Unsupported`)
+ - `desktop_tests.blood`, `cred_tests.blood`, `cred_darwin_tests.blood` — unit tests
+ 
+diff --git a/pkg/ui/desktop/app.blood b/pkg/ui/desktop/app.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c62f79609b36f3f25dd91209b5645b895997373
+--- /dev/null
++++ b/pkg/ui/desktop/app.blood
+@@ -0,0 +1,254 @@
++/// What the system tells a running desktop app, and the menu bar it shows (`AppHost`): menu commands,
++/// opened links, files and folders, and entries of the macOS Services menu.
++///
++/// macOS only. `AppHost.Live` fails with `Error.Unsupported` elsewhere, where an app draws its own menus.
++/// Wire `AppHost.Memory` in tests.
++namespace ui.desktop
++
++/// Menu bars larger than this many bytes, encoded, are refused.
++pub const MAX_MENU_BYTES: u64 = 262144u64
++
++/// Submenus nested deeper than this are refused.
++pub const MAX_MENU_DEPTH: u64 = 8u64
++
++/// An item that sends its `command` back as `AppEvent.Menu`.
++@derive(Eq, Show)
++pub struct MenuCommand {
++    title: str,
++    command: str,
++    /// One character, or `left`, `right`, `up`, `down`, `enter`, `tab`, `escape`, `backspace`, `space`;
++    /// empty for no key. The menu bar takes the key only with Command. Another key is shown here, and
++    /// reaches the window as `EV_KEY`.
++    key: str = "",
++    with_command: bool = true,
++    with_shift: bool = false,
++    with_option: bool = false,
++    with_control: bool = false,
++    enabled: bool = true,
++    checked: bool = false,
++}
++
++/// One entry of a menu.
++@derive(Eq, Show)
++pub enum MenuItem {
++    Command(MenuCommand),
++    Separator,
++    Submenu(Menu),
++    /// Opens the system's panel with the app's name, icon and version.
++    About,
++    /// The Services submenu, which the system fills.
++    Services,
++}
++
++/// A menu of the menu bar. The empty title is the app's own menu, before Hide and Quit. A title the bar
++/// has already, such as `View`, puts the items at that menu's top.
++@derive(Eq, Show)
++pub struct Menu {
++    title: str,
++    items: Vec<MenuItem>,
++}
++
++/// Something the system asked of the app.
++@derive(Eq, Show)
++pub enum AppEvent {
++    /// The command of the menu item chosen, by pointer or key.
++    Menu { command: str },
++    /// Links, and absolute paths of files and folders, opened with this app.
++    Open { items: Vec<str> },
++    /// The same from the Services menu; `name` is the entry's `NSUserData` in the bundle's `Info.plist`.
++    Service { name: str, items: Vec<str> },
++}
++
++/// Capability-gated host service for the app's menu bar and what the system asks of it.
++pub service AppHost {
++    /// Starts to collect what `poll_app_event` returns. Call it before the first window opens: macOS
++    /// delivers what the app was started with as soon as there is one.
++    fn start() fails { Error }
++    /// Replaces the menus and items set before. Needs a window.
++    fn set_menus(menus: Vec<Menu>) fails { Error }
++    /// Takes the oldest event. The window's `poll` returns when a new one arrives.
++    fn poll_app_event() -> Option<AppEvent> fails { Error }
++}
++
++priv fn app_check_label(field: str, text: str, allow_empty: bool) fails { Error } {
++    if text.is_empty() && !allow_empty {
++        fail .InvalidInput { message: "$field must not be empty" }
++    }
++    let bs: [u8] = text
++    for b in bs {
++        if b < ' ' || b == 127u8 {
++            fail .InvalidInput { message: "$field contains a control character" }
++        }
++    }
++}
++
++priv fn app_push_field(mut out: std.bytes.Bytes, text: str) {
++    out.push_byte(31u8)
++    out.push_str(text)
++}
++
++priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error } {
++    app_check_label("menu title", c.title, false)?
++    app_check_label("menu command", c.command, false)?
++    app_check_label("menu key", c.key, true)?
++    let mods = std.bytes.Bytes.new()
++    if c.with_command { mods.push_byte('c') }
++    if c.with_shift { mods.push_byte('s') }
++    if c.with_option { mods.push_byte('o') }
++    if c.with_control { mods.push_byte('t') }
++    if !c.enabled { mods.push_byte('d') }
++    if c.checked { mods.push_byte('x') }
++    app_push_field(mut out, "command")
++    app_push_field(mut out, c.title)
++    app_push_field(mut out, c.command)
++    app_push_field(mut out, c.key)
++    app_push_field(mut out, mods.to_str() ?? "")
++}
++
++priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>, depth: u64) fails { Error } {
++    if depth > MAX_MENU_DEPTH {
++        fail .InvalidInput { message: "menus are nested too deeply" }
++    }
++    for item in items {
++        out.push_str("$depth")
++        match item {
++            .Command(c) => app_push_command(mut out, c)?
++            .Separator => app_push_field(mut out, "separator")
++            .About => app_push_field(mut out, "about")
++            .Services => app_push_field(mut out, "services")
++            .Submenu(m) => {
++                app_check_label("menu title", m.title, false)?
++                app_push_field(mut out, "menu")
++                app_push_field(mut out, m.title)
++            }
++        }
++        out.push_byte('\n')
++        if item is .Submenu(m) { app_push_items(mut out, m.items, depth + 1u64)? }
++    }
++}
++
++/// The menus as one line for each entry: its depth, kind, title, command, key and flags, with byte 31
++/// between them.
++pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
++    let out = std.bytes.Bytes.new()
++    for m in menus {
++        app_check_label("menu title", m.title, true)?
++        out.push_str("0")
++        app_push_field(mut out, "menu")
++        app_push_field(mut out, m.title)
++        out.push_byte('\n')
++        app_push_items(mut out, m.items, 1u64)?
++    }
++    if out.len() > MAX_MENU_BYTES {
++        fail .InvalidInput { message: "menus exceed maximum encoded length" }
++    }
++    out
++}
++
++/// Reads one event as the C side writes it: a kind byte, then texts that each end in NUL.
++fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
++    if raw.len() < 2u64 || raw[raw.len() - 1u64] != 0u8 || !std.bytes.is_valid_utf8(raw) {
++        fail .Failed { message: "malformed app event" }
++    }
++    let texts: Vec<str> = []
++    let from: u64 = 1u64
++    for i in 1u64..raw.len() {
++        if raw[i] != 0u8 { continue }
++        let one = std.bytes.Bytes.new()
++        one.push_bytes(raw[from..i])
++        texts.push(one.to_str() ?? "")
++        from = i + 1u64
++    }
++    match raw[0] {
++        'm' => AppEvent.Menu { command: texts[0].clone() }
++        'o' => AppEvent.Open { items: texts }
++        's' => {
++            let items: Vec<str> = []
++            for i in 1u64..texts.len() { items.push(texts[i].clone()) }
++            AppEvent.Service { name: texts[0].clone(), items }
++        }
++        _ => fail .Failed { message: "unknown app event" }
++    }
++}
++
++/// Low-level C ABI (`mac/app_mac.h`) backing `AppHost.Live`.
++@target(os: "macos")
++pub extern service AppSys {
++    priv fn app_start() -> i32 = "blood_ui_desktop_app_start"
++    priv fn app_set_menus(encoded: [u8]) -> i32 = "blood_ui_desktop_app_set_menus"
++    priv fn app_event_len() -> u64 = "blood_ui_desktop_app_event_len"
++    priv fn app_event_take(mut out: [u8]) -> u64 = "blood_ui_desktop_app_event_take"
++}
++
++/// Live platform provider for `AppHost`. Call it on the thread that owns the windows.
++pub layer AppHost.Live: AppHost needs { AppSys } {
++    fn start() fails { Error } {
++        if !(std.os.target() is .MacOs) { fail .Unsupported }
++        let rc: i32 = AppSys.app_start()
++        if rc != DESKTOP_OK { fail status_to_error(rc) }
++    }
++
++    fn set_menus(menus: Vec<Menu>) fails { Error } {
++        let encoded = encode_menus(menus)?
++        if !(std.os.target() is .MacOs) { fail .Unsupported }
++        let rc: i32 = AppSys.app_set_menus(encoded.view_of())
++        if rc != DESKTOP_OK { fail status_to_error(rc) }
++    }
++
++    fn poll_app_event() -> Option<AppEvent> fails { Error } {
++        if !(std.os.target() is .MacOs) { fail .Unsupported }
++        let len: u64 = AppSys.app_event_len()
++        if len == 0u64 { return .None }
++        provide { std.mem.Arena } {
++            let raw: [u8] = std.slice.new<u8>(len, 0u8)
++            let got: u64 = AppSys.app_event_take(mut raw)
++            if got != len { fail .Failed { message: "app event changed while it was read" } }
++            .Some(decode_app_event(raw)?)
++        }
++    }
++}
++
++/// Control and inspection handle paired with `AppHost.Memory`.
++pub service MemoryAppCtrl {
++    /// Queues an event as the system would.
++    fn push_app_event(ev: AppEvent)
++    /// The menus set last.
++    fn menus() -> Vec<Menu>
++}
++
++priv struct MemoryAppState {
++    priv events: Vec<AppEvent>,
++    priv menus: Vec<Menu>,
++}
++
++/// Deterministic `AppHost` for tests.
++pub layer AppHost.Memory: AppHost, MemoryAppCtrl {
++    let state: std.sync.Shared<std.sync.Mutex<MemoryAppState>> =
++        std.sync.Shared.new_mutex<MemoryAppState>(MemoryAppState { events: [], menus: [] })
++
++    fn start() fails { Error } {}
++
++    fn set_menus(menus: Vec<Menu>) fails { Error } {
++        let _ = encode_menus(menus)?
++        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.menus = menus.clone() })
++    }
++
++    fn poll_app_event() -> Option<AppEvent> fails { Error } {
++        std.sync.Shared.with_mutex<MemoryAppState, Option<AppEvent>>(state, |mut st: MemoryAppState| -> Option<AppEvent> {
++            if st.events.is_empty() { return .None }
++            let head = st.events[0].clone()
++            let rest: Vec<AppEvent> = []
++            for i in 1u64..st.events.len() { rest.push(st.events[i].clone()) }
++            st.events = rest
++            .Some(head)
++        })
++    }
++
++    fn push_app_event(ev: AppEvent) {
++        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.events.push(ev.clone()) })
++    }
++
++    fn menus() -> Vec<Menu> {
++        std.sync.Shared.with_mutex<MemoryAppState, Vec<Menu>>(state, |mut st: MemoryAppState| -> Vec<Menu> { st.menus.clone() })
++    }
++}
+diff --git a/pkg/ui/desktop/app_tests.blood b/pkg/ui/desktop/app_tests.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcf770b40d5c78cb59f1fbe00919ed64c88b2b1d
+--- /dev/null
++++ b/pkg/ui/desktop/app_tests.blood
+@@ -0,0 +1,105 @@
++/// Unit tests for `app.blood`: the menu encoding, app events and `AppHost.Memory`.
++namespace ui.desktop
++
++priv fn app_texts(kind: str, texts: Vec<str>) -> std.bytes.Bytes {
++    let raw = std.bytes.Bytes.new()
++    raw.push_str(kind)
++    for t in texts {
++        raw.push_str(t)
++        raw.push_byte(0u8)
++    }
++    raw
++}
++
++priv fn app_shown(menus: Vec<Menu>) -> str fails { Error } {
++    std.text.replace(encode_menus(menus)?.to_str() ?? "", "\x1f", "|")
++}
++
++priv fn app_run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
++    let cmd = std.sys.command(argv[0u64])
++    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
++    std.sys.Process.run_status(cmd)?
++}
++
++test "menus are encoded one entry a line, submenus after their title" {
++    let close = MenuCommand { title: "Close Tab", command: "tab.close", key: "w" }
++    let zoom = MenuCommand {
++        title: "Zoom", command: "pane.zoom", key: "enter", with_shift: true, with_option: true,
++        with_control: true, enabled: false, checked: true
++    }
++    let plain = MenuCommand { title: "Copy Mode", command: "pane.copy", with_command: false }
++    let menus: Vec<Menu> = [
++        Menu { title: "", items: [.About, .Separator, .Services] },
++        Menu { title: "Shell", items: [.Command(close), .Submenu(Menu { title: "Pane", items: [.Command(zoom)] }), .Command(plain)] },
++    ]
++    assert app_shown(menus)? == "0|menu|\n1|about\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|c\n1|menu|Pane\n2|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
++}
++
++test "a menu text with a control character, an unnamed item and endless nesting are refused" {
++    for bad in ["", "a\nb", "a\x1fb"] {
++        let item = MenuCommand { title: bad.clone(), command: "x" }
++        assert (try app_shown([Menu { title: "Shell", items: [.Command(item)] }])) is .Err(.InvalidInput { .. })
++        let silent = MenuCommand { title: "x", command: bad.clone() }
++        assert (try app_shown([Menu { title: "Shell", items: [.Command(silent)] }])) is .Err(.InvalidInput { .. })
++    }
++    let deep = Menu { title: "m", items: [] }
++    for _ in 0u64..MAX_MENU_DEPTH + 1u64 { deep = Menu { title: "m", items: [.Submenu(deep)] } }
++    assert (try app_shown([deep])) is .Err(.InvalidInput { .. })
++}
++
++test "app events are read back, and broken ones refused" {
++    assert decode_app_event(app_texts("m", ["tab.new"]).view_of())? == AppEvent.Menu { command: "tab.new" }
++    assert decode_app_event(app_texts("o", ["phux://a", "/tmp/ü"]).view_of())? == AppEvent.Open { items: ["phux://a", "/tmp/ü"] }
++    assert decode_app_event(app_texts("s", ["new-tab", "/tmp"]).view_of())? == AppEvent.Service { name: "new-tab", items: ["/tmp"] }
++    for kind in ["", "m", "x"] {
++        assert (try decode_app_event(app_texts(kind, []).view_of())) is .Err(.Failed { .. })
++    }
++    assert (try decode_app_event(app_texts("x", ["a"]).view_of())) is .Err(.Failed { .. })
++}
++
++test "AppHost.Memory keeps the menus and gives events in their order" {
++    provide { AppHost.Memory } {
++        let menus: Vec<Menu> = [Menu { title: "Shell", items: [.Command(MenuCommand { title: "New", command: "new" })] }]
++        AppHost.start()?
++        AppHost.set_menus(menus)?
++        assert MemoryAppCtrl.menus() == menus
++        MemoryAppCtrl.push_app_event(.Menu { command: "new" })
++        MemoryAppCtrl.push_app_event(.Open { items: ["/tmp"] })
++        assert AppHost.poll_app_event()? == .Some(.Menu { command: "new" })
++        assert AppHost.poll_app_event()? == .Some(.Open { items: ["/tmp"] })
++        assert AppHost.poll_app_event()? is .None
++    }
++}
++
++test "AppHost.Live is Unsupported off macOS and checks the menus first" {
++    if std.os.macos() { return }
++    provide { AppSys, AppHost.Live } {
++        assert (try AppHost.start()) is .Err(.Unsupported)
++        assert (try AppHost.poll_app_event()) is .Err(.Unsupported)
++        assert (try AppHost.set_menus([])) is .Err(.Unsupported)
++        assert (try AppHost.set_menus([Menu { title: "a\n", items: [] }])) is .Err(.InvalidInput { .. })
++    }
++}
++
++test "macOS builds the menu bar, runs its commands and hears what is opened" {
++    if !std.os.macos() { return }
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        // Both packages name the notification; neither includes the other's header.
++        let name = "\"BloodUiAppOpenUrlsNotification\""
++        assert std.sys.Fs.read_text("pkg/ui/desktop/mac/app_mac.h")?.contains(name)
++        assert std.sys.Fs.read_text("pkg/ui/mac/ui_abi.h")?.contains(name)
++        let td = std.r#test.TempDir.with_prefix("ui_desktop_app_mac")?
++        defer std.r#test.TempDir.close_quiet(move td)
++        let bin: str = td.join("app_mac_tests")?
++        let built = app_run([
++            "xcrun", "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
++            "-Ipkg/ui/desktop", "-Ipkg/ui/desktop/mac",
++            "pkg/ui/desktop/mac/app_mac.m", "pkg/ui/desktop/mac/app_mac_tests.m",
++            "-framework", "AppKit", "-o", bin.clone(),
++        ])?
++        assert built.status is std.sys.Exit.Code { code: 0 }
++        let ran = app_run([bin])?
++        assert ran.status is std.sys.Exit.Code { code: 0 }
++        assert ran.stdout.contains("app_mac_tests=ok")
++    }
++}
+diff --git a/pkg/ui/desktop/mac/app_mac.h b/pkg/ui/desktop/mac/app_mac.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..860c35637097672692f91df444d8b6927eefa049
+--- /dev/null
++++ b/pkg/ui/desktop/mac/app_mac.h
+@@ -0,0 +1,25 @@
++/* The menu bar of a macOS app and what the system asks of it, for `../app.blood`. All but
++ * blood_ui_desktop_app_event_* belong to the main thread. Status codes are those of ../desktop_abi.h. */
++#ifndef BLOOD_UI_DESKTOP_APP_MAC_H
++#define BLOOD_UI_DESKTOP_APP_MAC_H
++
++#include <stdint.h>
++
++/* Posted by pkg/ui's app delegate with an NSArray<NSURL *> as its object; the same name is in
++ * pkg/ui/mac/ui_abi.h. */
++#define UI_MAC_APP_OPEN_URLS_NOTIFICATION "BloodUiAppOpenUrlsNotification"
++
++/* Events kept while the app does not take them; the oldest go first. */
++#define BLOOD_DESKTOP_APP_EVENT_CAP 256
++
++int32_t blood_ui_desktop_app_start(void);
++
++/* `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
++int32_t blood_ui_desktop_app_set_menus(const uint8_t *encoded, uint64_t len);
++
++/* The oldest event: a kind byte ('m' menu, 'o' open, 's' service), then texts that each end in NUL.
++ * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
++uint64_t blood_ui_desktop_app_event_len(void);
++uint64_t blood_ui_desktop_app_event_take(uint8_t *out, uint64_t cap);
++
++#endif
+diff --git a/pkg/ui/desktop/mac/app_mac.m b/pkg/ui/desktop/mac/app_mac.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb960c887cdad4f12064e86fafec41bade6c7cb8
+--- /dev/null
++++ b/pkg/ui/desktop/mac/app_mac.m
+@@ -0,0 +1,249 @@
++/* The app's menus, opened links and files, and Services (ARC only). See app_mac.h. */
++#include "../desktop_abi.h"
++#include "app_mac.h"
++
++#import <AppKit/AppKit.h>
++#import <pthread.h>
++#import <stdbool.h>
++#import <string.h>
++
++#if !__has_feature(objc_arc)
++#error "pkg/ui/desktop/mac/app_mac.m must be compiled with -fobjc-arc"
++#endif
++
++/* ---- Events ---- */
++
++static pthread_mutex_t g_events_mu = PTHREAD_MUTEX_INITIALIZER;
++static NSMutableArray<NSData *> *g_events = nil;
++
++/* A blocked blood_ui_poll returns for any event, and the app then looks at its own queue. */
++static void app_wake(void) {
++    if (NSApp == nil) return;
++    NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
++                                  modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
++    if (wake != nil) [NSApp postEvent:wake atStart:NO];
++}
++
++static void app_push_event(char kind, NSArray<NSString *> *texts) {
++    NSMutableData *d = [NSMutableData dataWithBytes:&kind length:1];
++    for (NSString *text in texts) {
++        NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
++        if (utf8 == nil || memchr(utf8.bytes, 0, utf8.length) != NULL) return;
++        [d appendData:utf8];
++        [d appendBytes:"" length:1];
++    }
++    pthread_mutex_lock(&g_events_mu);
++    if (g_events == nil) g_events = [NSMutableArray array];
++    if (g_events.count >= BLOOD_DESKTOP_APP_EVENT_CAP) [g_events removeObjectAtIndex:0];
++    [g_events addObject:d];
++    pthread_mutex_unlock(&g_events_mu);
++    app_wake();
++}
++
++uint64_t blood_ui_desktop_app_event_len(void) {
++    pthread_mutex_lock(&g_events_mu);
++    uint64_t len = (uint64_t)g_events.firstObject.length;
++    pthread_mutex_unlock(&g_events_mu);
++    return len;
++}
++
++uint64_t blood_ui_desktop_app_event_take(uint8_t *out, uint64_t cap) {
++    pthread_mutex_lock(&g_events_mu);
++    NSData *head = g_events.firstObject;
++    uint64_t len = (uint64_t)head.length;
++    bool fits = head != nil && out != NULL && len <= cap;
++    if (fits) {
++        memcpy(out, head.bytes, (size_t)len);
++        [g_events removeObjectAtIndex:0];
++    }
++    pthread_mutex_unlock(&g_events_mu);
++    return fits ? len : 0;
++}
++
++/* ---- Opened links and files, and Services ---- */
++
++static NSArray<NSString *> *app_url_texts(NSArray<NSURL *> *urls) {
++    NSMutableArray<NSString *> *texts = [NSMutableArray array];
++    for (NSURL *url in urls) {
++        /* A file reference URL names a file by its number, not by its path. */
++        NSURL *plain = url.isFileURL ? url.filePathURL : url;
++        NSString *text = plain.isFileURL ? plain.path : plain.absoluteString;
++        if (text.length > 0) [texts addObject:text];
++    }
++    return texts;
++}
++
++@interface BloodDesktopApp : NSObject
++@end
++
++@implementation BloodDesktopApp
++- (void)opened:(NSNotification *)note {
++    if (![note.object isKindOfClass:[NSArray class]]) return;
++    NSArray<NSString *> *texts = app_url_texts((NSArray<NSURL *> *)note.object);
++    if (texts.count > 0) app_push_event('o', texts);
++}
++
++- (void)menuCommand:(NSMenuItem *)item {
++    if ([item.representedObject isKindOfClass:[NSString class]]) app_push_event('m', @[ item.representedObject ]);
++}
++
++/* Entries of NSServices name this with NSMessage `bloodService`. */
++- (void)bloodService:(NSPasteboard *)board userData:(NSString *)name error:(NSString * __autoreleasing *)error {
++    NSArray<NSURL *> *urls = [board readObjectsForClasses:@[ [NSURL class] ] options:nil];
++    NSArray<NSString *> *texts = app_url_texts(urls);
++    if (texts.count == 0) {
++        if (error != NULL) *error = @"There is no file or folder in the selection.";
++        return;
++    }
++    app_push_event('s', [@[ name ?: @"" ] arrayByAddingObjectsFromArray:texts]);
++}
++@end
++
++static BloodDesktopApp *g_app = nil;
++
++int32_t blood_ui_desktop_app_start(void) {
++    if (![NSThread isMainThread]) return BLOOD_DESKTOP_ERR_FAILED;
++    if (g_app != nil) return BLOOD_DESKTOP_OK;
++    @autoreleasepool {
++        g_app = [[BloodDesktopApp alloc] init];
++        [NSNotificationCenter.defaultCenter addObserver:g_app selector:@selector(opened:)
++                                                   name:@UI_MAC_APP_OPEN_URLS_NOTIFICATION object:nil];
++        [[NSApplication sharedApplication] setServicesProvider:g_app];
++        return BLOOD_DESKTOP_OK;
++    }
++}
++
++/* ---- Menus ---- */
++
++/* What blood_ui_desktop_app_set_menus added, to take away at the next one. */
++static NSMutableArray<NSMenuItem *> *g_added = nil;
++
++static NSString *app_key_equivalent(NSString *key) {
++    static NSDictionary<NSString *, NSNumber *> *named = nil;
++    if (named == nil) {
++        named = @{
++            @"left": @(NSLeftArrowFunctionKey), @"right": @(NSRightArrowFunctionKey),
++            @"up": @(NSUpArrowFunctionKey), @"down": @(NSDownArrowFunctionKey),
++            @"enter": @(NSCarriageReturnCharacter), @"tab": @(NSTabCharacter),
++            @"escape": @0x1B, @"backspace": @(NSBackspaceCharacter), @"space": @0x20,
++        };
++    }
++    NSNumber *code = named[key];
++    if (code == nil) return key;
++    unichar ch = (unichar)code.unsignedIntValue;
++    return [NSString stringWithCharacters:&ch length:1];
++}
++
++/* An uppercase key would mean Shift to AppKit, whatever the mask says. */
++static NSMenuItem *app_command_item(NSArray<NSString *> *f) {
++    NSString *flags = f[5];
++    bool (^has)(NSString *) = ^bool(NSString *flag) { return [flags containsString:flag]; };
++    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:f[2] action:@selector(menuCommand:)
++                                           keyEquivalent:app_key_equivalent(f[4].lowercaseString)];
++    NSEventModifierFlags mask = 0;
++    if (has(@"c")) mask |= NSEventModifierFlagCommand;
++    if (has(@"s")) mask |= NSEventModifierFlagShift;
++    if (has(@"o")) mask |= NSEventModifierFlagOption;
++    if (has(@"t")) mask |= NSEventModifierFlagControl;
++    item.keyEquivalentModifierMask = mask;
++    item.state = has(@"x") ? NSControlStateValueOn : NSControlStateValueOff;
++    item.representedObject = f[3];
++    /* An item without a target stays disabled. */
++    if (!has(@"d")) item.target = g_app;
++    return item;
++}
++
++static NSMenuItem *app_submenu_item(NSString *title) {
++    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
++    item.submenu = [[NSMenu alloc] initWithTitle:title];
++    return item;
++}
++
++static NSMenuItem *app_about_item(void) {
++    NSString *name = NSRunningApplication.currentApplication.localizedName ?: NSProcessInfo.processInfo.processName;
++    return [[NSMenuItem alloc] initWithTitle:[@"About " stringByAppendingString:name]
++                                      action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
++}
++
++/* The item of one line, or nil when the line is malformed. */
++static NSMenuItem *app_menu_item(NSArray<NSString *> *f) {
++    NSString *kind = f.count > 1 ? f[1] : @"";
++    if ([kind isEqualToString:@"command"]) return f.count == 6 ? app_command_item(f) : nil;
++    if ([kind isEqualToString:@"menu"]) return f.count == 3 ? app_submenu_item(f[2]) : nil;
++    if ([kind isEqualToString:@"separator"]) return [NSMenuItem separatorItem];
++    if ([kind isEqualToString:@"about"]) return app_about_item();
++    if ([kind isEqualToString:@"services"]) return app_submenu_item(@"Services");
++    return nil;
++}
++
++/* The lines as items, each menu of the bar at the top level; nil when any line is malformed. */
++static NSArray<NSMenuItem *> *app_parse_menus(NSString *text, NSMenu * __strong *services) {
++    NSMutableArray<NSMenuItem *> *top = [NSMutableArray array];
++    NSMutableArray<NSMenuItem *> *open = [NSMutableArray array]; /* the menus the line is inside of */
++    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
++        if (line.length == 0) continue;
++        NSArray<NSString *> *f = [line componentsSeparatedByString:@"\x1f"];
++        NSUInteger depth = (NSUInteger)MAX(0, f[0].integerValue);
++        NSMenuItem *item = app_menu_item(f);
++        if (item == nil || depth > open.count || (depth == 0 && item.submenu == nil)) return nil;
++        [open removeObjectsInRange:NSMakeRange(depth, open.count - depth)];
++        if (depth == 0) [top addObject:item];
++        else [open[depth - 1].submenu addItem:item];
++        if ([f[1] isEqualToString:@"services"]) *services = item.submenu;
++        else if (item.submenu != nil) [open addObject:item];
++    }
++    return top;
++}
++
++/* The menu of the bar that has this title. The app's own is the first, and is named by "". */
++static NSMenu *app_existing_menu(NSMenu *bar, NSString *title) {
++    if (title.length == 0) return bar.itemArray.firstObject.submenu;
++    for (NSMenuItem *item in bar.itemArray) {
++        if (item != bar.itemArray.firstObject && [item.submenu.title isEqualToString:title]) return item.submenu;
++    }
++    return nil;
++}
++
++static void app_insert(NSMenu *menu, NSMenuItem *item, NSInteger at) {
++    [menu insertItem:item atIndex:at];
++    [g_added addObject:item];
++}
++
++/* Puts the items of `from` before those `menu` has, with a line between. */
++static void app_extend_menu(NSMenu *menu, NSMenu *from) {
++    NSArray<NSMenuItem *> *items = [from.itemArray copy];
++    [from removeAllItems];
++    if (items.count == 0) return;
++    if (menu.numberOfItems > 0) app_insert(menu, [NSMenuItem separatorItem], 0);
++    NSInteger at = 0;
++    for (NSMenuItem *item in items) app_insert(menu, item, at++);
++}
++
++/* A menu of the app's own stands left of Window, where a Mac user looks for it. */
++static void app_add_menu(NSMenu *bar, NSMenuItem *item) {
++    NSMenu *existing = app_existing_menu(bar, item.submenu.title);
++    if (existing != nil) {
++        app_extend_menu(existing, item.submenu);
++        return;
++    }
++    NSInteger window = NSApp.windowsMenu != nil ? [bar indexOfItemWithSubmenu:NSApp.windowsMenu] : -1;
++    app_insert(bar, item, window >= 0 ? window : bar.numberOfItems);
++}
++
++int32_t blood_ui_desktop_app_set_menus(const uint8_t *encoded, uint64_t len) {
++    if (![NSThread isMainThread] || g_app == nil) return BLOOD_DESKTOP_ERR_FAILED;
++    NSMenu *bar = NSApp.mainMenu;
++    if (bar == nil) return BLOOD_DESKTOP_ERR_NO_APP;
++    if (len > BLOOD_DESKTOP_MAX_INPUT_BYTES || (encoded == NULL && len > 0)) return BLOOD_DESKTOP_ERR_INVALID_ARG;
++    @autoreleasepool {
++        NSString *text = len == 0 ? @"" : [[NSString alloc] initWithBytes:encoded length:(NSUInteger)len encoding:NSUTF8StringEncoding];
++        NSMenu *services = nil;
++        NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
++        if (menus == nil) return BLOOD_DESKTOP_ERR_INVALID_ARG;
++        for (NSMenuItem *item in g_added) [item.menu removeItem:item];
++        g_added = [NSMutableArray array];
++        for (NSMenuItem *item in menus) app_add_menu(bar, item);
++        NSApp.servicesMenu = services;
++        return BLOOD_DESKTOP_OK;
++    }
++}
+diff --git a/pkg/ui/desktop/mac/app_mac_tests.m b/pkg/ui/desktop/mac/app_mac_tests.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..a826f1c64493a00a76548b4dc4a1211ac2f3a32d
+--- /dev/null
++++ b/pkg/ui/desktop/mac/app_mac_tests.m
+@@ -0,0 +1,113 @@
++/* Native tests of app_mac.m: the menus it builds, their commands, opened URLs and Services. No window. */
++#include "../desktop_abi.h"
++#include "app_mac.h"
++
++#import <AppKit/AppKit.h>
++#import <stdio.h>
++#import <string.h>
++
++static int g_failed = 0;
++#define CHECK(cond) do { if (!(cond)) { g_failed++; fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
++
++static int32_t set_menus(const char *text) {
++    return blood_ui_desktop_app_set_menus((const uint8_t *)text, strlen(text));
++}
++
++/* The oldest event with its NULs shown as '|', or "" when there is none. */
++static NSString *take(void) {
++    uint8_t buf[512];
++    uint64_t len = blood_ui_desktop_app_event_len();
++    CHECK(blood_ui_desktop_app_event_take(buf, len > 0 ? len - 1 : 0) == 0);
++    CHECK(blood_ui_desktop_app_event_take(buf, sizeof buf) == len);
++    for (uint64_t i = 0; i < len; i++) if (buf[i] == 0) buf[i] = '|';
++    return [[NSString alloc] initWithBytes:buf length:(NSUInteger)len encoding:NSUTF8StringEncoding];
++}
++
++/* The titles of a menu, '-' for a line. */
++static NSString *titles(NSMenu *menu) {
++    NSMutableArray *all = [NSMutableArray array];
++    for (NSMenuItem *item in menu.itemArray) [all addObject:item.separatorItem ? @"-" : (item.submenu.title ?: item.title)];
++    return [all componentsJoinedByString:@","];
++}
++
++static NSMenu *add_menu(NSMenu *bar, NSString *title, NSString *item) {
++    NSMenuItem *top = [bar addItemWithTitle:title action:nil keyEquivalent:@""];
++    top.submenu = [[NSMenu alloc] initWithTitle:title];
++    [top.submenu addItemWithTitle:item action:@selector(terminate:) keyEquivalent:@""];
++    return top.submenu;
++}
++
++static void check_menus(void) {
++    CHECK(set_menus("0\x1fmenu\x1fShell\n") == BLOOD_DESKTOP_ERR_NO_APP);
++    NSMenu *bar = [[NSMenu alloc] init];
++    NSMenu *own = add_menu(bar, @"App", @"Quit");
++    NSMenu *view = add_menu(bar, @"View", @"Full");
++    NSApp.mainMenu = bar;
++    NSApp.windowsMenu = add_menu(bar, @"Window", @"Zoom");
++    const char *menus =
++        "0\x1fmenu\x1f\n1\x1f" "about\n1\x1fseparator\n1\x1fservices\n"
++        "0\x1fmenu\x1fShell\n1\x1f" "command\x1fNew Tab\x1ftab.new\x1ft\x1f" "c\n"
++        "1\x1fmenu\x1fPane\n2\x1f" "command\x1fZoom\x1fpane.zoom\x1f" "enter\x1f" "csdx\n"
++        "1\x1f" "command\x1fLast\x1ftab.last\x1f\x1f\n"
++        "0\x1fmenu\x1fView\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f\x1f" "c\n";
++    for (int round = 0; round < 2; round++) {
++        CHECK(set_menus(menus) == BLOOD_DESKTOP_OK);
++        CHECK([titles(bar) isEqualToString:@"App,View,Shell,Window"]);
++        CHECK([titles(own) hasSuffix:@",-,Services,-,Quit"] && [titles(own) hasPrefix:@"About "]);
++        CHECK([titles(view) isEqualToString:@"Sidebar,-,Full"]);
++    }
++    CHECK([NSApp.servicesMenu.title isEqualToString:@"Services"]);
++    NSMenu *shell = bar.itemArray[2].submenu;
++    CHECK([titles(shell) isEqualToString:@"New Tab,Pane,Last"]);
++    [shell performActionForItemAtIndex:0];
++    CHECK([take() isEqualToString:@"mtab.new|"]);
++    NSMenuItem *zoom = shell.itemArray[1].submenu.itemArray[0];
++    [zoom.menu update];
++    CHECK(!zoom.enabled && zoom.state == NSControlStateValueOn && [zoom.keyEquivalent isEqualToString:@"\r"]);
++    CHECK(zoom.keyEquivalentModifierMask == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
++    /* A malformed bar changes nothing. */
++    CHECK(set_menus("1\x1fseparator\n") == BLOOD_DESKTOP_ERR_INVALID_ARG);
++    CHECK(set_menus("0\x1fmenu\x1fA\n1\x1fnonsense\n") == BLOOD_DESKTOP_ERR_INVALID_ARG);
++    CHECK([titles(bar) isEqualToString:@"App,View,Shell,Window"]);
++    CHECK(set_menus("") == BLOOD_DESKTOP_OK);
++    CHECK([titles(bar) isEqualToString:@"App,View,Window"] && [titles(own) isEqualToString:@"Quit"] && [titles(view) isEqualToString:@"Full"]);
++}
++
++static void open_urls(NSArray *urls) {
++    [NSNotificationCenter.defaultCenter postNotificationName:@UI_MAC_APP_OPEN_URLS_NOTIFICATION object:urls];
++}
++
++@interface NSObject (BloodService)
++- (void)bloodService:(NSPasteboard *)board userData:(NSString *)name error:(NSString * __autoreleasing *)error;
++@end
++
++static void check_opened(void) {
++    open_urls(@[ [NSURL URLWithString:@"phux://session/1"], [NSURL fileURLWithPath:@"/tmp/a b"] ]);
++    CHECK([take() isEqualToString:@"ophux://session/1|/tmp/a b|"]);
++    open_urls(@[]);
++    CHECK(take().length == 0);
++    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
++    [board clearContents];
++    NSString *error = nil;
++    [NSApp.servicesProvider bloodService:board userData:@"new-tab" error:&error];
++    CHECK(error != nil && take().length == 0);
++    [board writeObjects:@[ [NSURL fileURLWithPath:@"/usr" isDirectory:YES] ]];
++    [NSApp.servicesProvider bloodService:board userData:@"new-tab" error:&error];
++    CHECK([take() isEqualToString:@"snew-tab|/usr|"]);
++    [board releaseGlobally];
++    for (int i = 0; i < BLOOD_DESKTOP_APP_EVENT_CAP + 1; i++) {
++        open_urls(@[ [NSURL URLWithString:[NSString stringWithFormat:@"phux://%d", i]] ]);
++    }
++    CHECK([take() isEqualToString:@"ophux://1|"]);
++}
++
++int main(void) {
++    @autoreleasepool {
++        CHECK(set_menus("") == BLOOD_DESKTOP_ERR_FAILED);
++        CHECK(blood_ui_desktop_app_start() == BLOOD_DESKTOP_OK && blood_ui_desktop_app_start() == BLOOD_DESKTOP_OK);
++        check_menus();
++        check_opened();
++        if (g_failed == 0) printf("app_mac_tests=ok\n");
++        return g_failed == 0 ? 0 : 1;
++    }
++}
+diff --git a/pkg/ui/desktop/package.blood b/pkg/ui/desktop/package.blood
+index 83e4f3af0ea836d737ed95987685bef53b555acb..c230d39bb4dbf3e98fc6ea076820494ee3d5cc26 100644
+--- a/pkg/ui/desktop/package.blood
++++ b/pkg/ui/desktop/package.blood
+@@ -12,7 +12,7 @@ Package {
+         symbols: ["blood_ui_desktop_*"]
+         common: Link { include_dirs: ["."] }
+         macos: Link {
+-            c_sources: ["mac/desktop_mac.m", "darwin/keychain_darwin.m"]
++            c_sources: ["mac/desktop_mac.m", "mac/app_mac.m", "darwin/keychain_darwin.m"]
+             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+             frameworks: ["AppKit", "Foundation", "Security", "UniformTypeIdentifiers", "UserNotifications"]
+         }
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index d006272e5322bd7076866dce6d0cca79cd2bd99b..06829ccd3fd2d48e076b79f0695ec5f8bc6b5588 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -1937,6 +1937,10 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
+     (void)sender;
+     (void)fan_out_quit_app();
+ }
++- (void)application:(NSApplication *)sender openURLs:(NSArray<NSURL *> *)urls {
++    (void)sender;
++    [NSNotificationCenter.defaultCenter postNotificationName:@UI_MAC_APP_OPEN_URLS_NOTIFICATION object:urls];
++}
+ - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+     (void)sender;
+     PickReopenCtx ctx = { .handle = 0uLL, .prio = 0u };
+diff --git a/pkg/ui/mac/ui_abi.h b/pkg/ui/mac/ui_abi.h
+index 0f3227bd406e53768397761f2ab8659e62420752..679260c1470d5b6eca3c08edb75d7039caa9e047 100644
+--- a/pkg/ui/mac/ui_abi.h
++++ b/pkg/ui/mac/ui_abi.h
+@@ -43,6 +43,11 @@ void  blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx);
+ #define UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION \
+     "BloodUiWindowDidFailToExitFullScreenNotification"
+ 
++// Posted when the system opens links or files with this app, with an NSArray<NSURL *> as `object`. The
++// app delegate belongs to this package and `ui.desktop` listens (../desktop/mac/app_mac.h has the same
++// name). What the app was started with comes while the first window opens.
++#define UI_MAC_APP_OPEN_URLS_NOTIFICATION "BloodUiAppOpenUrlsNotification"
++
+ // Custom per-material Metal fragment pipeline slots (1..UI_MAX_MATERIALS), selected when
+ // QuadInst.kind == UI_QUAD_MATERIAL_BASE + slot (reusing quad_vs and quad_fs's dual-source
+ // QuadFOut blend contract; pass msl_src == NULL / msl_len == 0 to clear). Returns slot or 0.

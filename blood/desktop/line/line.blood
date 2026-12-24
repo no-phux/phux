@@ -1,0 +1,41 @@
+/// The connections. Each is to one session of one computer and keeps its own state.
+namespace desk.line
+
+pub struct Line {
+    pub id: desk.base.LineId,
+    pub computer: str,
+    /// What the server said and was asked. Only the app reads it.
+    pub core: bphux.state.Core,
+    pub server: Server,
+}
+
+pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
+    Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: bphux.net.fresh(80, 24), server: Server.at(path, move target) }
+}
+
+/// Serves it once. A new connection gets another `gen`.
+pub fn Line.turn(mut l: Line) -> bool needs { Io } {
+    let dials = l.server.dials
+    let changed = l.server.turn(mut l.core)
+    if l.server.dials != dials { l.id.gen += 1 }
+    changed
+}
+
+/// When it next has something to do, on the clock of `core.now_ns`.
+pub fn Line.wake(l: Line) -> Option<u64> {
+    let a = l.server.wake(l.core.now_ns)
+    let .Some(b) = l.core.wake() else { return a }
+    .Some(std.num.min(a ?? b, b))
+}
+
+/// What to say of a line that is not up, or empty.
+pub fn Line.notice(l: Line) -> str {
+    match l.core.client.connection {
+        .Attached | .Connecting => "",
+        .Lost { why, .. } => "${why}; trying again",
+        .Ended { why } => if why.is_empty() { "this session ended" } else { why.clone() },
+    }
+}
+
+/// Sends what the core has for the server.
+pub fn Line.send(mut l: Line) needs { Io } { l.server.send(mut l.core) }

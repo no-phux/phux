@@ -15,8 +15,10 @@ APP="Phux Blood.app"
 die() { echo "bundle.sh: $*" >&2; exit 1; }
 usage() { sed -n '4,6p' "$0" >&2; exit 2; }
 
+# PROGRAM INTO: what the licences of its parts ask for. build.sh wrote the program's own list.
 legal() {
-  local into=$1
+  local program=$1 into=$2
+  cp "$program-notices.md" "$into/PHUX-BLOOD-NOTICES.md"
   cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-NOTICES.md" "$into/"
 }
 
@@ -54,7 +56,7 @@ mac() {
   install -m 755 "$program" "$app/Contents/MacOS/phux-blood"
   sed "s/@VERSION@/$version/; s/@BUILD@/$version/" "$here/Info.plist" >"$app/Contents/Info.plist"
   plutil -lint -s "$app/Contents/Info.plist"
-  legal "$app/Contents/Resources"
+  legal "$program" "$app/Contents/Resources"
   echo "$build" >"$app/Contents/Resources/phux-build"
   icons="$(mktemp -d)/AppIcon.iconset"
   mkdir "$icons"
@@ -81,10 +83,9 @@ linux() {
   mkdir -p "$dir/lib"
   install -m 755 "$program" "$dir/phux-blood"
   install -m 755 "$library" "$dir/lib/libwgpu_native.so"
-  cp "$here/wgpu-LICENSE.txt" "$dir/lib/"
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
-  legal "$dir"
+  legal "$program" "$dir"
   echo "$build" >"$dir/phux-build"
   bash "$root/packaging/check-engine-notice.sh" "$dir/THIRD-PARTY-NOTICES.md" "$dir/phux-blood"
   echo "$dir"

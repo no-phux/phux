@@ -1,0 +1,95 @@
+namespace uiprobe
+
+pub struct State { presses: u64 }
+
+pub enum Msg { Press }
+
+fn draw(_s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        v.text("t", "phux ui probe", ui.StyleId.none())
+    })
+}
+
+fn on(move _s: State, _m: Msg, move c: ui.Cmds<Msg>) -> (State, ui.Cmds<Msg>) { (_s, c) }
+
+fn name_of(kind: u32) -> str {
+    match kind {
+        2u32 => "resize"
+        3u32 => "move"
+        4u32 => "down"
+        5u32 => "up"
+        6u32 => "scroll"
+        7u32 => "key"
+        8u32 => "text"
+        9u32 => "menu"
+        10u32 => "quit"
+        12u32 => "blur"
+        13u32 => "focus"
+        14u32 => "mods"
+        15u32 => "preedit"
+        16u32 => "commit"
+        18u32 => "keyup"
+        20u32 => "drop"
+        _ => "other-${kind}"
+    }
+}
+
+fn show_drop(sh: ui.Window) needs { ui.WindowHost, std.sys.Stdio } {
+    match sh.take_drop() {
+        .Some(.Items(items)) => { for item in items { std.sys.Stdio.eprintln("dropped ${item}") } }
+        .Some(.Text(text)) => std.sys.Stdio.eprintln("dropped text ${text}")
+        .None => std.sys.Stdio.eprintln("dropped nothing")
+    }
+}
+
+fn menus() -> Vec<ui.desktop.Menu> {
+    let tab = ui.desktop.MenuCommand { title: "New Tab", command: "tab.new", key: "t" }
+    let zoom = ui.desktop.MenuCommand { title: "Zoom Pane", command: "pane.zoom", key: "enter", with_shift: true, checked: true }
+    let settings = ui.desktop.MenuCommand { title: "Settings...", command: "settings", key: "," }
+    let sidebar = ui.desktop.MenuCommand { title: "Sidebar", command: "view.sidebar", key: "b" }
+    [
+        ui.desktop.Menu { title: "", items: [.About, .Separator, .Command(settings), .Separator, .Services] },
+        ui.desktop.Menu { title: "Shell", items: [.Command(tab), .Submenu(ui.desktop.Menu { title: "Pane", items: [.Command(zoom)] })] },
+        ui.desktop.Menu { title: "View", items: [.Command(sidebar)] },
+    ]
+}
+
+fn show_app_events() needs { ui.desktop.AppHost, std.sys.Stdio } {
+    while true {
+        let next = try { ui.desktop.AppHost.poll_app_event()? } catch { _ => .None }
+        match next {
+            .Some(ev) => std.sys.Stdio.eprintln("app ${ev}")
+            .None => return
+        }
+    }
+}
+
+/// Runs until the window closes. Each line: the event, the modifiers as bits, the upper half of the
+/// same field (button, wheel phase), and its two numbers.
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.SystemStdio, ui.desktop.AppSys, ui.desktop.AppHost.Live } {
+        let started = (try ui.desktop.AppHost.start()) is .Ok(_)
+        let sh = ui.Window.open(640.0, 400.0, "phux ui probe", .Dark, .Standard {})
+        if !sh.is_open() { return 2u8 }
+        let app = State { presses: 0u64 }
+        let w = ui.Scene.open<Msg>(64, 640.0, 400.0)
+        let text = ui.OutlineText { advance: 8.5 }
+        let ev = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 16]
+        let barred = (try ui.desktop.AppHost.set_menus(menus())) is .Ok(_)
+        std.sys.Stdio.eprintln("app events ${started}, menus ${barred}, drops ${sh.accept_drops(true)}")
+        std.sys.Stdio.eprintln("ready")
+        while true {
+            let kind = w.step_with(app, mut sh, text, draw)
+            if !(kind is .Idle) { let _ = sh.present(mut w, kind, true) }
+            let n = sh.poll(100u64, mut ev)
+            show_app_events()
+            for i in 0u64..n {
+                let e = ev[i]
+                if e.kind != 1u32 { std.sys.Stdio.eprintln("${name_of(e.kind)} mods=${e.mods & 0xffffu32} high=${e.mods >> 16u32} a=${e.a} b=${e.b}") }
+                if ui.drop_phase(e) is .Some(.Done) { show_drop(sh) }
+                if e.kind == ui.engine.EV_QUIT { sh.close(); return 0u8 }
+            }
+        }
+        0u8
+    }
+}

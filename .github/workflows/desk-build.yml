@@ -15,11 +15,6 @@ on:
         description: The channel that publishes it.
         required: true
         type: string
-      program:
-        description: Empty for the app, or `bterm` for Blood's own terminal in its place.
-        required: false
-        type: string
-        default: ""
       only:
         description: Empty for every system, or `mac` or `linux`.
         required: false
@@ -62,9 +57,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - name: Build
-        env:
-          PROGRAM: ${{ inputs.program }}
-        run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood" ${PROGRAM:+"$PROGRAM"}
+        run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood"
       - name: Bundle
         run: |
           set -euo pipefail
@@ -119,9 +112,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libxcb1-dev libxcb-xkb-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev
       - name: Build
-        env:
-          PROGRAM: ${{ inputs.program }}
-        run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood" ${PROGRAM:+"$PROGRAM"}
+        run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood"
       - name: Bundle and pack
         env:
           TARGET: ${{ matrix.target }}

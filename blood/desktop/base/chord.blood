@@ -1,0 +1,95 @@
+/// Keys: how they are written, and what a press is to the program in a pane.
+namespace desk.base
+
+/// `ui` calls the platform's main modifier `cmd`: Command on a Mac, Control elsewhere. The other of the
+/// two is its `ctrl`.
+@derive(Copy, Eq, Show)
+pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods = ui.Mods {} }
+
+priv const KEYS: [(str, ui.KeyIn); 15] = [
+    ("tab", .Tab), ("enter", .Enter), ("escape", .Escape), ("backspace", .Backspace), ("space", .Space),
+    ("delete", .Delete), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown),
+    ("left", .Left), ("right", .Right), ("up", .Up), ("down", .Down), ("minus", .Char { ch: 45 }),
+]
+
+/// Reads `ctrl-shift-t` or `cmd-left`: the modifiers `cmd` (Super elsewhere), `ctrl`, `alt` and `shift`,
+/// then a key of `KEYS`, a function key or one character.
+pub fn parse_chord(text: str, mac: bool) -> Option<Chord> {
+    let mods = ui.Mods {}
+    let key: Option<ui.KeyIn> = .None
+    for part in text.split("-") {
+        if !(key is .None) || part.is_empty() { return .None }
+        if part == "cmd" { if mac { mods.cmd = true } else { mods.ctrl = true } }
+        else if part == "ctrl" { if mac { mods.ctrl = true } else { mods.cmd = true } }
+        else if part == "alt" { mods.opt = true }
+        else if part == "shift" { mods.shift = true }
+        else { key = .Some(key_named(part)?) }
+    }
+    .Some(Chord { key: key?, mods })
+}
+
+fn key_named(part: str) -> Option<ui.KeyIn> {
+    for k in KEYS { if k.0 == part { return .Some(k.1) } }
+    if part.len() == 1 { return .Some(.Char { ch: part.byte(0).to_u32() }) }
+    if part.byte(0) != 'f' { return .None }
+    let n = std.num.parse_u64(part[1..]) ?? { return .None }
+    if n >= 1 && n <= 12 { .Some(.F { n: n.to_u8() }) } else { .None }
+}
+
+/// A press as a binding names it: a letter without its case, which Shift already tells.
+pub fn Chord.of(key: ui.KeyIn, mods: ui.Mods) -> Chord {
+    let k = key
+    if key is .Char { ch } { if ch >= 'A' && ch <= 'Z' { k = .Char { ch: ch + 32 } } }
+    Chord { key: k, mods }
+}
+
+/// phux's bits for the modifiers.
+pub fn mod_bits(m: ui.Mods, mac: bool) -> u16 {
+    let ctrl = if mac { m.ctrl } else { m.cmd }
+    let sup = if mac { m.cmd } else { m.ctrl }
+    let out: u16 = 0
+    if m.shift { out |= bphux.input.SHIFT }
+    if m.opt { out |= bphux.input.ALT }
+    if ctrl { out |= bphux.input.CTRL }
+    if sup { out |= bphux.input.SUPER }
+    out
+}
+
+/// A press for the program in a pane. The server encodes it as the program asked.
+pub fn key_press(key: ui.KeyIn, mods: ui.Mods, press: bphux.state.Press, mac: bool) -> Option<bphux.state.Key> {
+    let bits = mod_bits(mods, mac)
+    let code: u32 = match key {
+        .Char { ch } => return .Some(typed_key(ch, bits, press)),
+        .Space => return .Some(typed_key(' ', bits, press)),
+        .Tab => bphux.input.K_TAB, .Enter => bphux.input.K_ENTER, .Escape => bphux.input.K_ESCAPE,
+        .Backspace => bphux.input.K_BACKSPACE, .Delete => bphux.input.K_DELETE, .Insert => bphux.input.K_INSERT,
+        .Home => bphux.input.K_HOME, .End => bphux.input.K_END,
+        .PageUp => bphux.input.K_PAGE_UP, .PageDown => bphux.input.K_PAGE_DOWN,
+        .Left => bphux.input.K_LEFT, .Right => bphux.input.K_RIGHT, .Up => bphux.input.K_UP, .Down => bphux.input.K_DOWN,
+        .F { n } => bphux.input.K_F1 + n.to_u32() - 1,
+        .Hotkey { .. } => return .None,
+    }
+    .Some(bphux.state.Key { press, code, mods: bits })
+}
+
+/// The key that types `ch`. With Control, Alt or Super it types nothing.
+fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.Key {
+    let k = bphux.state.Key { press, mods: bits, unshifted: .Some(bphux.input.ascii_unshifted(ch)) }
+    let shifted = bits & bphux.input.SHIFT != 0
+    if bphux.input.ascii_key(ch) is .Some(found) {
+        k.code = found.0
+        shifted = shifted || found.1
+    }
+    if shifted { k.mods |= bphux.input.SHIFT }
+    if bits & (bphux.input.CTRL | bphux.input.ALT | bphux.input.SUPER) != 0 || press is .Release { return k }
+    k.text = std.text.from_scalar(if shifted && ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })
+    if shifted { k.consumed = bphux.input.SHIFT }
+    k
+}
+
+/// Text that was typed: a press of its key for one character of the keyboard, since a program may ask for
+/// keys, and otherwise a press that only carries the text.
+pub fn text_key(text: str) -> bphux.state.Key {
+    if text.len() == 1 { return typed_key(text.byte(0).to_u32(), 0, .Down) }
+    bphux.state.Key { press: .Down, text: text.clone() }
+}

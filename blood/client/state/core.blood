@@ -163,6 +163,8 @@ pub struct Core {
     sized: Vec<Sized> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
+    /// The attach ended because the server stops. Another one may take its place.
+    pub stopping: bool = false,
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
     /// The unseen marks as the server has them, and the panes whose marks are followed.

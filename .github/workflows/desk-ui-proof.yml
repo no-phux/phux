@@ -1,0 +1,60 @@
+# Tries phux's patches to Blood's window kit (blood/desktop/patches) on a Mac: its tests of them, and the
+# probe in a real window. Runs by hand, or on a push to the branch they are made on. No secrets.
+name: desk-ui-proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [blooddesk/ui]
+    paths:
+      - .github/workflows/desk-ui-proof.yml
+      - blood/desktop/patches/probe/**
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: desk-ui-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Get Blood and patch it
+        run: |
+          set -euo pipefail
+          commit="$(jq -r .commit .config/blood-toolchain.json)"
+          git init -q "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          git checkout -q --detach FETCH_HEAD
+          git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
+          cp -R "$GITHUB_WORKSPACE/blood/desktop/patches/probe" apps/ui-probe
+      - name: Build the probe
+        run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
+      - name: Use it
+        run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
+      - name: Blood's tests
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/blood"
+          "$BLOOD" test pkg/ui/desktop/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-ui-proof
+          path: |
+            ${{ runner.temp }}/proof
+            !${{ runner.temp }}/proof/mac
+          if-no-files-found: warn
+          retention-days: 14

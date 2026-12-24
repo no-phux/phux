@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:22:40 +0000
+Subject: [PATCH] feat(ui): deliver every mouse button on macOS
+
+Right clicks went to AppKit alone and the other buttons nowhere. A press now also reaches Blood, by way
+of the Metal view, so that one on a title bar does not; its drag and release follow it. Moves and
+releases carry their modifiers, as on Linux.
+
+diff --git a/pkg/ui/AGENTS.md b/pkg/ui/AGENTS.md
+index cd9f9b9757a7496a700880483d3d3fe5eaae342a..cebb2d7c498c5718d57f5ed55304c4e258ec12fb 100644
+--- a/pkg/ui/AGENTS.md
++++ b/pkg/ui/AGENTS.md
+@@ -43,7 +43,7 @@ Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`,
+ 
+ - **`v.on_click(move msg)`** — attaches to the current target node in `View.scope` (the innermost open container before any children, the node/container just closed including memo replays, or the preceding leaf), makes it pointer- and keyboard-focusable, and replaces any prior message in place; it is a no-op with no node in scope, on a `Scroll` container, or on a text-field `Button`.
+ - **Multi-window `ui.app.Runner` & `Shell`** — `Runner.next<WinId, S, Msg>(mut r, mut state, shell, draw, update) -> bool needs { ui.WindowHost }` takes `shell: |S, mut ui.app.Shell<WinId, Msg>| -> ()`, `draw: |WinId, S, mut ui.View<Msg>| -> ()`, and `update: |mut S, move Msg, mut ui.Cmds<Msg>| -> ()` (`update` does not take `WinId` while `Runner.send` takes `id: WinId`; `ui.app.run` is unchanged). `ui.app.Shell` (`pkg/ui/app/sinks.blood`) declares windows and wakes via `window`, `window_with`, `on_close`, `on_change(|ui.WindowInfo| -> Msg)` (`w`, `h`, `scale`, `focused`), `on_quit`, `every`, `at`, `fd`, and `frame`, replacing the removed `Windows`/`Wakes`/`WakeId`/`Runner.new_wake`/`woke`/`close_requested` helpers.
+-- **`v.on_input(send)`** — `View.on_input<Msg>(mut v, send: |move ui.InputEvent| -> ui.Reply<Msg>)` (using `ui.Button`, `ui.InputKind`, and `ui.Reply` variants `.Send`/`.Take`/`.Pass`; `InputEvent.x`/`y` are local to `rect`, or `(0.0, 0.0)` for non-positional events) attaches to the node just closed (including memo replays), is ignored on empty containers/scopes and `Scroll`, and keeps the first handler when called twice on the same node. A `Down` returning `.Send`/`.Take` captures the pointer until the matching `Up` or `Cancel` and moves focus; non-left presses skip built-in click/drag controls and walk to the nearest `on_input` below (stopping at modal blockers); key precedence is `on_key` > `on_input` > `key` > toolkit built-in keys (`Hotkey` bypasses `on_input`). Bind the closure parameter as `move e` (since `InputEvent` owns `str` in `Text`/`Composing`), omit `needs` on the callback type, and end `match e.kind` with `_ => .Pass` for future variants; `View.canvas_static`/`canvas_static_styled` skip `paint` during probe draws. Scratch probe draws (`on_input`, `on_drag`, and single-line fields) skip closure-based container `body` callbacks outside the target's strict ancestor path (keeping the target container itself for `on_drag`) and after the probe is answered (memos included), so `View.node_count()` and `View.last_id()` report only nodes emitted in the current pass; `begin_probe_draw` skips pruning when the prior declaration is stale (pending rebuild without a staged backup, pending `.Open`/`.Viewport` rebuild, or `reads_hover`/`reads_viewport` mismatch), falls back to an unpruned probe when the target is absent, duplicated, or has an unnamed ancestor, and leaves explicit `open_*`/`end` as the unpruned escape hatch. If a pruned probe finishes unanswered (`!request_consumed && !probe_target_seen && reply is .None`), `InputDriver.after_draw` retries once unpruned (`retry_unpruned_probe`), rescuing conditional registrations such as `v.node_count()` checks or un-invalidated `scope -> col` transitions. `Spacer`/`Icon` `on_input` nodes expose `Role.Group`, `Effect.Focus` / `pending_focus` work on non-`Button` `on_input` nodes, focused offscreen `on_input` nodes retain keyboard/IME routing, and the native desktop shells deliver only left-button `EV_DOWN`/`EV_UP` (macOS forwards right clicks to AppKit and ignores other buttons; X11, Wayland and Win32 drop every button but left), so right and middle presses never reach `on_input`.
++- **`v.on_input(send)`** — `View.on_input<Msg>(mut v, send: |move ui.InputEvent| -> ui.Reply<Msg>)` (using `ui.Button`, `ui.InputKind`, and `ui.Reply` variants `.Send`/`.Take`/`.Pass`; `InputEvent.x`/`y` are local to `rect`, or `(0.0, 0.0)` for non-positional events) attaches to the node just closed (including memo replays), is ignored on empty containers/scopes and `Scroll`, and keeps the first handler when called twice on the same node. A `Down` returning `.Send`/`.Take` captures the pointer until the matching `Up` or `Cancel` and moves focus; non-left presses skip built-in click/drag controls and walk to the nearest `on_input` below (stopping at modal blockers); key precedence is `on_key` > `on_input` > `key` > toolkit built-in keys (`Hotkey` bypasses `on_input`). Bind the closure parameter as `move e` (since `InputEvent` owns `str` in `Text`/`Composing`), omit `needs` on the callback type, and end `match e.kind` with `_ => .Pass` for future variants; `View.canvas_static`/`canvas_static_styled` skip `paint` during probe draws. Scratch probe draws (`on_input`, `on_drag`, and single-line fields) skip closure-based container `body` callbacks outside the target's strict ancestor path (keeping the target container itself for `on_drag`) and after the probe is answered (memos included), so `View.node_count()` and `View.last_id()` report only nodes emitted in the current pass; `begin_probe_draw` skips pruning when the prior declaration is stale (pending rebuild without a staged backup, pending `.Open`/`.Viewport` rebuild, or `reads_hover`/`reads_viewport` mismatch), falls back to an unpruned probe when the target is absent, duplicated, or has an unnamed ancestor, and leaves explicit `open_*`/`end` as the unpruned escape hatch. If a pruned probe finishes unanswered (`!request_consumed && !probe_target_seen && reply is .None`), `InputDriver.after_draw` retries once unpruned (`retry_unpruned_probe`), rescuing conditional registrations such as `v.node_count()` checks or un-invalidated `scope -> col` transitions. `Spacer`/`Icon` `on_input` nodes expose `Role.Group`, `Effect.Focus` / `pending_focus` work on non-`Button` `on_input` nodes, focused offscreen `on_input` nodes retain keyboard/IME routing, and the macOS, X11 and Wayland shells deliver the right, middle, back and forward buttons beside the left one (macOS forwards those presses to AppKit too), while Win32 drops every button but left.
+ - **Padding & bounds** — `Insets.specified` defaults `true`, so `Insets.zero()` clears default padding while `Insets.unset()` leaves it to `Style.pad` or the control default; `Box.min_w`/`min_h` win over `max_w`/`max_h`, `Style.clip_children` clips both drawing and hits inset by `border_w`, and window minimums come from `SurfaceMode` or `Window.set_min_size`.
+ - **Styles & state colors** — `ui.Style` is reusable across frames, whereas a 4-byte `ui.StyleId` is frame-scoped and must not be cached across rebuilds; `Style.with_*` helpers are not `@inline` and return whole-`Style` copies, and fields without `with_*` helpers (such as `overlay`, `blocks_input`, `clip_children`, `frost`, `glass`, `glass_rim`, `gradient`, `radii`, `squircle`, and `shadow_*`) use literals or `ui.Style { ..., ..base }`, so hoist reused values and `StyleId`s out of loops. Explicit `bg` paints exact with no auto-tint, `bg: .None` leaves containers transparent and steps buttons through `ui.Theme` `bg`/`surface`/`border`, and pressed or visibly focused (pointer-suppressed focus is stripped first) `bg`/`border`/`color` overrides fall back to `hover_*` when `pressed_*` is `.None`.
+ - **Shortcuts** — `v.key(key, mods, msg)` matches `mods` exactly and runs before built-in editing, Tab traversal, and Enter/Space activation, but loses to a matching `v.on_key` on the focused node; topmost admitted overlay beats base bindings, the first admitted base binding in declaration order wins, and disabled or duplicate-id bindings never shadow another. Use `ui.engine.mac_mods` for host modifier bits (Linux and Windows map Ctrl to Cmd and Super/Win to Ctrl).
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 42c9c2e9ab1acadd14368c461da6a7ef3a6a7064..d006272e5322bd7076866dce6d0cca79cd2bd99b 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -130,6 +130,8 @@ typedef struct MacShell {
+     // Left-button drag owner latched at LeftMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
+     uint8_t            left_drag_owner;
+     NSView            *left_drag_sibling;
++    // Main-thread-only: one bit for each UI_BUTTON_* but the left whose press Blood got.
++    uint8_t            side_held;
+     // Native glass and frost behind the whole window, made the first time blood_ui_set_glass asks
+     // for them; glass_native says glass_view is an NSGlassEffectView rather than its fallback.
+     NSView            *glass_view;
+@@ -1179,6 +1181,7 @@ static inline double shell_overlay_edge_eps(double ui_sc) {
+ }
+ 
+ static inline void shell_clear_pointer_latch(MacShell *s) {
++    s->side_held = 0u;
+     s->left_drag_owner = 0u;
+     s->left_drag_sibling = nil;
+     s->pointer_on_sibling = false;
+@@ -1362,6 +1365,48 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+ 
+ static uint32_t translate_mods(NSEventModifierFlags flags);
+ 
++// The pointer at the place `e` names, in the logical points of `s`'s Metal view.
++static void push_pointer(MacShell *s, NSEvent *e, uint32_t kind, uint32_t mods) {
++    double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
++    NSPoint pt = [s->metal_view convertPoint:e.locationInWindow fromView:nil];
++    inbox_push(s, (HostEvent){
++        .kind = kind,
++        .mods = mods,
++        .a = (int32_t)lround(pt.x * inv_ui * 16.0),
++        .b = (int32_t)lround(pt.y * inv_ui * 16.0),
++        .t_ns = shell_now_ns(s),
++    });
++}
++
++// AppKit numbers the buttons as UI_BUTTON_* does; those past Forward are no button here.
++static bool side_button(NSEvent *e, uint32_t *button) {
++    NSInteger n = e.buttonNumber;
++    if (n < (NSInteger)UI_BUTTON_RIGHT || n > (NSInteger)UI_BUTTON_FORWARD) return false;
++    *button = (uint32_t)n;
++    return true;
++}
++
++static void side_button_down(MacShell *s, NSEvent *e) {
++    uint32_t b = 0u;
++    if (!s->metal_view || !side_button(e, &b)) return;
++    s->side_held = (uint8_t)(s->side_held | (1u << b));
++    s->pointer_on_sibling = false;
++    push_pointer(s, e, 4u, translate_mods(e.modifierFlags) | (b << UI_BUTTON_SHIFT));
++}
++
++// A drag or a release belongs to Blood only when the press did.
++static void side_button_drag_or_up(MacShell *s, NSEvent *e, bool up) {
++    uint32_t b = 0u;
++    if (!s->metal_view || !side_button(e, &b) || (s->side_held & (1u << b)) == 0u) return;
++    uint32_t mods = translate_mods(e.modifierFlags);
++    if (!up) {
++        push_pointer(s, e, 3u, mods);
++        return;
++    }
++    s->side_held = (uint8_t)(s->side_held & ~(1u << b));
++    push_pointer(s, e, 5u, mods | (b << UI_BUTTON_SHIFT));
++}
++
+ @implementation UiMetalView
+ - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
+ - (BOOL)isFlipped { return YES; }
+@@ -1405,6 +1450,20 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
+     [super mouseDown:e];
+ }
+ 
++// As with the left button, AppKit has already kept the presses on a title bar or a resize edge.
++- (void)sideMouseDown:(NSEvent *)e {
++    BORROW_SHELL(s, self.shellHandle);
++    if (s && !s->is_panel) side_button_down(s, e);
++}
++- (void)rightMouseDown:(NSEvent *)e {
++    [self sideMouseDown:e];
++    [super rightMouseDown:e];
++}
++- (void)otherMouseDown:(NSEvent *)e {
++    [self sideMouseDown:e];
++    [super otherMouseDown:e];
++}
++
+ - (void)updateTrackingAreas {
+     [super updateTrackingAreas];
+     if (_trackingArea) {
+@@ -1423,7 +1482,7 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
+     (void)e;
+     BORROW_SHELL(s, self.shellHandle);
+     if (!s) return;
+-    if (s->left_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 1u) != 0u) return;
++    if (s->side_held != 0u || s->left_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 1u) != 0u) return;
+     inbox_push(s, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = shell_now_ns(s) });
+     post_wakeup_event();
+ }
+@@ -1952,9 +2011,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+     {
+         BORROW_SHELL(s, self.shellHandle);
+         if (s) {
+-            s->left_drag_owner = 0u;
+-            s->left_drag_sibling = nil;
+-            s->pointer_on_sibling = false;
++            shell_clear_pointer_latch(s);
+             win = s->window;
+             resync = s->tabbed || g_close_menu_tabbed || g_close_menu_desired;
+             inbox_push(s, (HostEvent){ .kind = UI_EV_BLUR, .t_ns = shell_now_ns(s) });
+@@ -2958,8 +3015,7 @@ static uint64_t blood_ui_poll_impl(
+                             bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
+                             if (dst->metal_view && !sibling_drag) {
+                                 dst->pointer_on_sibling = false;
+-                                NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+-                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
++                                push_pointer(dst, e, 3u, translate_mods(e.modifierFlags));
+                             }
+                             // Forward standard-window motion to AppKit (matching LeftMouseDown/Up and
+                             // RightMouse*) so native resize-edge tracking, titlebar hover, and cursor
+@@ -3035,7 +3091,7 @@ static uint64_t blood_ui_poll_impl(
+                             // drag that ended somewhere else.
+                             if (dst->metal_view) {
+                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+-                                inbox_push(dst, (HostEvent){ .kind = 5u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
++                                push_pointer(dst, e, 5u, translate_mods(e.modifierFlags));
+                                 if (!NSPointInRect(pt, dst->metal_view.bounds)) {
+                                     inbox_push(dst, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = ts });
+                                 } else {
+@@ -3076,8 +3132,17 @@ static uint64_t blood_ui_poll_impl(
+                                 .t_ns = ts,
+                             });
+                         }
+-                    } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
+-                        bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
++                    } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged
++                        || t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged) {
++                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
++                        bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
++                        if (t == NSEventTypeRightMouseDown || t == NSEventTypeOtherMouseDown) {
++                            // Otherwise AppKit brings the press to -[UiMetalView sideMouseDown:].
++                            bool panel_press = dst->is_panel && !hosted_sibling_for_view(dst, hit_v);
++                            if (over_overlay || panel_press) side_button_down(dst, e);
++                        } else {
++                            side_button_drag_or_up(dst, e, t == NSEventTypeRightMouseUp || t == NSEventTypeOtherMouseUp);
++                        }
+                         if (!over_overlay) {
+                             end_shell_borrow(dst);
+                             dst = NULL;

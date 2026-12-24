@@ -30,6 +30,7 @@ const MACOS_BUDGET = [
   "desk-mac-proof.yml build-mac → desk-build.yml mac on macos-26 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-15 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-26 | push branches blooddesk/pack",
+  "desk-ui-proof.yml mac on macos-26 | push branches blooddesk/ui, workflow_dispatch",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",

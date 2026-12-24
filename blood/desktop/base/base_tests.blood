@@ -1,0 +1,27 @@
+namespace desk.base
+
+fn chord_of(text: str, mac: bool) -> Chord { parse_chord(text, mac) ?? Chord { key: .Hotkey { id: 0 } } }
+
+test "Control and Command are each its own on both systems" {
+    assert chord_of("ctrl-c", false).mods == ui.Mods { cmd: true }
+    assert chord_of("ctrl-c", true).mods == ui.Mods { ctrl: true }
+    assert chord_of("cmd-c", true).mods == ui.Mods { cmd: true }
+    assert chord_of("shift-pageup", false) == Chord { key: .PageUp, mods: ui.Mods { shift: true } }
+    assert chord_of("f12", false).key == .F { n: 12 }
+}
+
+test "a chord that says no key is refused" {
+    assert parse_chord("ctrl-", false) is .None
+    assert parse_chord("ctrl-nokey", false) is .None
+    assert parse_chord("a-b", false) is .None
+    assert parse_chord("f13", false) is .None
+}
+
+test "a command that is carried out by the shared client keeps its arguments" {
+    let n = named("split-pane direction=vertical count=2")
+    assert n.name == "split-pane"
+    assert n.args.len() == 2
+    assert n.args[0].key == "direction"
+    let count = if n.args[1].value is .Int(v) { v } else { 0 }
+    assert count == 2
+}

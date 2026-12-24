@@ -3,7 +3,8 @@
 # a split, a new size, the accessibility tree, and quitting. Goes on after a failure, so that one run
 # says all that does not work; exits 1 if anything did not.
 #
-# usage: mac-proof.sh APP OUT_DIR [ARGUMENT...]   (the arguments go to the app)
+# usage: mac-proof.sh APP OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
+# `--socket` of phux-server.sh)
 set -uo pipefail
 [ "$#" -ge 2 ] || { sed -n '6p' "$0" >&2; exit 2; }
 app=$1 out=$2

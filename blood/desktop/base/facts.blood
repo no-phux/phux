@@ -1,0 +1,104 @@
+/// What the areas know. The app works it out from its connections once after every change, before a frame
+/// is drawn. Nothing else holds any of it, and no area sees a connection.
+namespace desk.base
+
+/// One connection: to one session of one computer. A new connection in its place has another `gen`, so
+/// that what was meant for the old one is not carried out on it.
+@derive(Copy, Eq, Show)
+pub struct LineId { pub n: u32, pub gen: u32 }
+
+/// A pane, wherever it is.
+@derive(Eq, Show)
+pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
+
+pub struct Facts {
+    /// What this window shows side by side.
+    pub frames: Vec<Frame> = [],
+    /// The pane that has the keyboard when nothing is open over it.
+    pub focus: Option<PaneRef> = .None,
+    /// Something is selected in it.
+    pub selected: bool = false,
+    pub computers: Vec<Computer> = [],
+    /// What is open over the window, the topmost last. That one has the keyboard.
+    pub over: Vec<Over> = [],
+    pub commands: Vec<Command> = [],
+    pub keys: Vec<(Chord, str)> = [],
+    pub look: Look = Look {},
+    pub mac: bool = false,
+    pub window: ui.WindowInfo = ui.WindowInfo {},
+}
+
+/// One tab of one session, with its splits. Places are points within the frame's panes.
+pub struct Frame {
+    pub line: LineId,
+    pub computer: str = "",
+    pub session: str = "",
+    pub tiles: Vec<Tile> = [],
+    pub dividers: Vec<Divider> = [],
+    /// What to say in place of panes, or over the last picture of them: no server, a line that broke.
+    pub notice: str = "",
+}
+
+pub struct Tile {
+    pub pane: PaneRef,
+    pub at: ui.Rect,
+    pub cols: u64 = 0,
+    pub rows: u64 = 0,
+    pub name: str = "",
+    pub agent: str = "",
+    pub state: str = "",
+    /// The program wants the mouse for itself.
+    pub mouse: bool = false,
+    /// It asked to be told of keys that are let go.
+    pub releases: bool = false,
+}
+
+/// The line between two sides of a split. `path` leads to it from the root, true for each second side.
+pub struct Divider {
+    pub path: Vec<bool>,
+    /// It stands upright, between left and right.
+    pub upright: bool,
+    pub at: ui.Rect,
+    /// Both sides and the line.
+    pub area: ui.Rect,
+}
+
+pub struct Computer { pub name: str, pub up: bool, pub sessions: Vec<Session> = [] }
+
+pub struct Session {
+    pub name: str,
+    /// The connection that shows it.
+    pub line: Option<LineId> = .None,
+    pub tabs: Vec<Tab> = [],
+}
+
+pub struct Tab { pub index: u64, pub name: str, pub here: bool = false, pub panes: Vec<PaneRow> = [] }
+
+pub struct PaneRow { pub pane: PaneRef, pub name: str, pub agent: str = "", pub state: str = "", pub asks: bool = false }
+
+/// Something open over the window: its area, and what that area calls it. The state is the area's.
+@derive(Eq, Show)
+pub struct Over { pub area: str, pub what: str = "" }
+
+@derive(Copy)
+pub struct Look { pub dark: bool = true, pub size: f32 = 13.0 }
+
+pub fn Facts.panes_shown(f: Facts) -> u64 {
+    let n: u64 = 0
+    for x in f.frames { n += x.tiles.len() }
+    n
+}
+
+pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
+    for i in 0..f.frames.len() {
+        if f.frames[i].line != pane.line { continue }
+        for k in 0..f.frames[i].tiles.len() { if f.frames[i].tiles[k].pane == pane { return .Some(f.frames[i].tiles[k]) } }
+    }
+    .None
+}
+
+/// The command that these keys are bound to.
+pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
+    for k in f.keys { if k.0 == chord { return .Some(k.1.clone()) } }
+    .None
+}

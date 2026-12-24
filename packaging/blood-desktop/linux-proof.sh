@@ -2,7 +2,8 @@
 # Opens the Linux app on an X server and on a Wayland compositor without screens, types a command and
 # takes a picture. Goes on after a failure; exits 1 if anything did not work.
 #
-# usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app)
+# usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
+# `--socket` of phux-server.sh)
 # Needs xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
 set -uo pipefail
 [ "$#" -ge 2 ] || { sed -n '5p' "$0" >&2; exit 2; }
