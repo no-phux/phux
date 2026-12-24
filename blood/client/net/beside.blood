@@ -55,7 +55,7 @@ fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.
         if ui.talk is .Some(t) { if t.tag == d.tag { ui.talk_done(d, mut core); continue } }
         if d.tag == PLUGIN_LIST {
             ui.renew = if ui.renew is .Asked { .Due } else { .No }
-            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { core.say(.Warning, "the plugins could not be listed"); continue }
+            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { ui.unlisted(mut core); continue }
             ui.plugins = move all
             core.client.plugins = ui.plugins.clone()
             ui.input.plugin_keys(ui.plugins)
@@ -128,10 +128,22 @@ fn action_failed(plugin: str, action: str, how: str, said: str, mut core: bphux.
     core.act(.Show { overlay: .Toast { title: "Plugin action failed", lines } })
 }
 
+/// A config that is wrong is why, and that has been said.
+fn Ui.unlisted(ui: Ui, mut core: bphux.state.Core) {
+    if !core.client.notices.any({ n => n.text.starts_with("config error") }) { core.say(.Warning, "the plugins could not be listed") }
+}
+
+/// The start of a command line of phux's. `report` asks no server, and refuses to be given one.
+fn phux_at(bin: str, socket: str, args: [str]) -> Vec<str> {
+    let argv: Vec<str> = [if bin.is_empty() { "phux" } else { bin.clone() }]
+    if args.len() == 0 || args[0] != "report" { argv.push("--socket"); argv.push(socket.clone()) }
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
 /// Runs phux against this server for the person, who goes on typing meanwhile.
 fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
-    let argv: Vec<str> = [if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, "--socket", ui.path.clone()]
-    for a in e.args { argv.push(a.clone()) }
+    let argv = phux_at(var("PHUX_BIN"), ui.path, e.args)
     ui.actions += 1
     let tag = ERRANDS + ui.actions
     let limit_ns = if approves(e.then) { LIST_NS } else { ERRAND_NS }

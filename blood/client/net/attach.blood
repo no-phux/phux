@@ -216,6 +216,8 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         let seen = core.seen_here()
         let plain = core.plain
         let marks = std.mem.take(mut core.marks)
+        // Said of the start, or of the server that was left, and not read yet.
+        let notices = std.mem.take(mut core.client.notices)
         if two is .Some(_) { kept = std.mem.take(mut core.client.panes) }
         core = fresh(core.client.cols, core.client.rows)
         core.client.sidebar = sidebar
@@ -225,6 +227,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         core.plain = plain
         core.visited = move seen
         core.marks = move marks
+        core.client.notices = move notices
         match move two {
             .Some(l) => { let next = move l; next.renew(); core.meet(move next); core.client.panes = move kept },
             .None => {},

@@ -32,3 +32,8 @@ test "a report is asked for with the note as one word, and its path shown and co
         assert std.text.from_utf8_lossy(core.tty).contains("L2hvbWUvbWUvc3RhdGUvci0x")
     }
 }
+
+test "phux is told the server, unless it asks none" {
+    assert phux_at("/opt/phux", "/run/s", ["rec", "mark"]) == ["/opt/phux", "--socket", "/run/s", "rec", "mark"]
+    assert phux_at("", "/run/s", ["report", "new"]) == ["phux", "report", "new"]
+}

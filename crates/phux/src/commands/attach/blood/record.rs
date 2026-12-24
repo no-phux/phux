@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use phux_client::attach::AttachError;
 use phux_record::cast::CastVersion;
 use phux_tui::attach::record::SessionRecorder;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::process::ChildStdout;
 
 /// The most output that waits for the disk.
@@ -143,8 +143,12 @@ pub(super) struct Relay {
 
 impl Relay {
     pub(super) fn start(from: ChildStdout, tap: Tap) -> Self {
+        Self::to(tokio::io::stdout(), from, tap)
+    }
+
+    fn to(terminal: impl AsyncWrite + Send + Unpin + 'static, from: ChildStdout, tap: Tap) -> Self {
         let reading = Arc::new(AtomicBool::new(false));
-        let task = tokio::spawn(relay(from, tap, reading.clone()));
+        let task = tokio::spawn(relay(from, terminal, tap, reading.clone()));
         Self { task, reading }
     }
 
@@ -158,8 +162,12 @@ impl Relay {
     }
 }
 
-async fn relay(mut from: ChildStdout, mut tap: Tap, reading: Arc<AtomicBool>) {
-    let mut terminal = tokio::io::stdout();
+async fn relay(
+    mut from: ChildStdout,
+    mut terminal: impl AsyncWrite + Unpin,
+    mut tap: Tap,
+    reading: Arc<AtomicBool>,
+) {
     let mut bytes = vec![0; 64 << 10];
     loop {
         reading.store(true, Ordering::Relaxed);
@@ -177,11 +185,13 @@ async fn relay(mut from: ChildStdout, mut tap: Tap, reading: Arc<AtomicBool>) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufRead as _;
     use std::time::{Duration, Instant};
 
     use phux_record::cast::read_cast;
+    use tokio::io::AsyncReadExt as _;
 
-    use super::{start, start_with};
+    use super::{Recording, Relay, start, start_with};
 
     #[test]
     fn a_recording_holds_what_was_put_out() {
@@ -205,24 +215,77 @@ mod tests {
         assert!(start(&dir.path().join("none/a.cast")).is_err());
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn a_full_disk_ends_the_recording_and_not_the_output() {
-        let (mut tap, recording) = start(std::path::Path::new("/dev/full")).expect("start");
+    fn a_write_that_fails_ends_the_recording_and_not_the_output() {
+        let dir = tempfile::tempdir().expect("directory");
+        let path = pipe_in(dir.path());
+        // It takes the header, and nothing after it.
+        let from = path.clone();
+        let reader = std::thread::spawn(move || {
+            let pipe = std::fs::File::open(from).expect("open");
+            let mut header = String::new();
+            std::io::BufReader::new(pipe).read_line(&mut header)
+        });
+        let (mut tap, recording) = start(&path).expect("start");
+        reader.join().expect("reader").expect("a header");
         for _ in 0..100 {
             tap.output(&[b'a'; 4096]);
         }
         drop(tap);
         let why = recording.finish().expect("a reason");
-        assert!(why.contains("No space left"), "{why}");
+        assert!(why.contains("Broken pipe"), "{why}");
+    }
+
+    /// Runs `script` as the client, on a terminal that takes 64 bytes at a
+    /// time, and waits for its end before the rest is read.
+    async fn relayed(script: &str) -> (Vec<u8>, Duration, Recording) {
+        let dir = tempfile::tempdir().expect("directory");
+        let (tap, recording) = start(&dir.path().join("a.cast")).expect("start");
+        let mut client = tokio::process::Command::new("/bin/sh")
+            .args(["-c", script])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("run sh");
+        let (terminal, mut screen) = tokio::io::duplex(64);
+        let relay = Relay::to(terminal, client.stdout.take().expect("pipe"), tap);
+        let shown = tokio::spawn(async move {
+            let mut all = Vec::new();
+            screen.read_to_end(&mut all).await.expect("read");
+            all
+        });
+        client.wait().await.expect("wait");
+        let ended = Instant::now();
+        relay.rest().await;
+        (shown.await.expect("screen"), ended.elapsed(), recording)
+    }
+
+    #[tokio::test]
+    async fn what_an_ended_client_left_in_the_pipe_is_shown() {
+        let script = "head -c 60000 /dev/zero | tr '\\0' a; printf '[end]'";
+        let (shown, _, recording) = relayed(script).await;
+        assert_eq!(shown.len(), 60005);
+        assert!(shown.ends_with(b"[end]"));
+        assert_eq!(recording.finish(), None);
+    }
+
+    #[tokio::test]
+    async fn a_program_the_client_left_behind_is_not_waited_for() {
+        let (shown, took, _) = relayed("sleep 20 & echo bye").await;
+        assert_eq!(shown, b"bye\n");
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+
+    fn pipe_in(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("run mkfifo").success());
+        path
     }
 
     #[test]
     fn a_disk_that_does_not_keep_up_holds_nothing_up() {
         let dir = tempfile::tempdir().expect("directory");
-        let path = dir.path().join("pipe");
-        let made = std::process::Command::new("mkfifo").arg(&path).status();
-        assert!(made.expect("run mkfifo").success());
+        let path = pipe_in(dir.path());
         // It is opened, and not read until the output is over.
         let from = path.clone();
         let (go, wait) = std::sync::mpsc::channel::<()>();

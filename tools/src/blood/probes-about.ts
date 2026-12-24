@@ -1,7 +1,8 @@
 // The actions about phux itself: what it can do, how its plugins are, and what went wrong.
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ready, type Probe } from "./probe.ts";
+import { install } from "./probes-fork.ts";
 import { expect, until } from "./rig.ts";
 
 const F1 = "\x1bOP";
@@ -24,11 +25,15 @@ export const ABOUT: Record<string, Probe> = {
   },
   "extension-health": {
     covers: ["action:extension-health"],
-    config: `${bound('"extension-health"')}\n[[plugins]]\nmanifest = "/nowhere/wizardry.toml"\nenabled = true\n`,
+    config: `${bound('"extension-health"')}"F2" = "reload-config"\n`,
     async run(c) {
       await ready(c);
+      install(c);
+      c.type("\x1bOQ");
+      // The Rust client does not say that it has.
+      await Bun.sleep(500);
       c.type(F1);
-      await c.sees("wizardry");
+      await c.sees("test.fork");
     },
   },
   "report-bug": {
@@ -41,12 +46,10 @@ export const ABOUT: Record<string, Probe> = {
       await c.sees("gone-200");
       c.type(F1);
       await c.sees("Bug report", "Saved; path copied:");
-      const folder = join(c.glass.folder, "state/phux/reports");
-      const made = readdirSync(folder).filter((name) => name.startsWith("r-"));
-      expect(made.length === 1, `one report, not ${made.join(" ")}`);
-      const path = join(folder, made[0] ?? "");
-      const copied = Buffer.from(path).toString("base64");
-      await until(() => c.wrote().includes(copied), "the path on the clipboard");
+      const copy = /\]52;c;([A-Za-z0-9+/=]+)/;
+      const copied = await until(() => copy.exec(c.wrote())?.[1], "the path on the clipboard");
+      const path = Buffer.from(copied, "base64").toString();
+      expect(existsSync(path), `a report at ${path}`);
       const meta: unknown = JSON.parse(readFileSync(join(path, "meta.json"), "utf8"));
       expect(typeof meta === "object" && meta !== null, "an object");
       for (const [key, want] of Object.entries({
@@ -73,16 +76,13 @@ export const ABOUT: Record<string, Probe> = {
     config: bound('{ action = "rec-mark", label = "here" }'),
     async run(c) {
       await ready(c);
-      const file = join(c.folder, "a.cast");
-      const recorded = c.glass.run("rec", c.name, "-o", file, "--duration", "6");
-      const marks = (): string[] => {
-        const text = readFileSync(file, "utf8");
-        return text.split("\n").filter((line) => line.includes(', "m", '));
-      };
-      await Bun.sleep(3000);
+      // Where a recorder that runs listens, by its process id.
+      const marks = join(c.glass.folder, "run/phux-rec-marks");
+      mkdirSync(marks, { recursive: true });
+      const inbox = join(marks, `${String(process.pid)}.marks`);
+      writeFileSync(inbox, "");
       c.type(F1);
-      await recorded;
-      expect(marks().length === 1 && marks()[0]?.includes('"here"') === true, "one mark");
+      await until(() => readFileSync(inbox, "utf8") === "here\n", "the mark");
     },
   },
 };

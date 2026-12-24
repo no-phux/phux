@@ -21,7 +21,7 @@ working_directory = "workspace"
 `;
 
 /** Gives the server's phux and the client's the plugin. */
-function install(c: Client): void {
+export function install(c: Client): void {
   const plugin = join(c.folder, "plugin");
   mkdirSync(join(plugin, "integrations"), { recursive: true });
   const manifest = join(plugin, "phux-plugin.toml");
