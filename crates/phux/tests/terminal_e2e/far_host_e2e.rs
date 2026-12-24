@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const SESSION: &str = "work";
-const DEADLINE: Duration = Duration::from_secs(20);
-const SIZE: (u16, u16) = (120, 30);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(20);
+pub(crate) const SIZE: (u16, u16) = (120, 30);
 const MISMATCH: &str = "fingerprint mismatch";
 const REFUSED: &str = "refused the reconnect";
 
@@ -197,7 +197,7 @@ fn carry(mut from: TcpStream, mut to: TcpStream, deaf: Arc<AtomicBool>) {
 }
 
 /// Short, since a Unix socket's path has to fit in it.
-fn tmp() -> tempfile::TempDir {
+pub(crate) fn tmp() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix("pf")
         .tempdir_in("/tmp")
@@ -208,12 +208,12 @@ fn with_blood() -> bool {
     std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
 }
 
-fn left_in(tmp: &Path) -> usize {
+pub(crate) fn left_in(tmp: &Path) -> usize {
     std::fs::read_dir(tmp).expect("read directory").count()
 }
 
 /// The attach ends by itself, long before its patience does, and says why.
-fn ends_saying(client: &mut common::PtyAttach, reason: &str) {
+pub(crate) fn ends_saying(client: &mut common::PtyAttach, reason: &str) {
     let status = client.wait_exit(DEADLINE);
     assert!(!status.success(), "{}", client.painted());
     client.await_painted(&[reason], DEADLINE);
