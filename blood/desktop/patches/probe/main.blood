@@ -7,10 +7,28 @@ pub enum Msg { Press }
 fn draw(_s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         v.text("t", "phux ui probe", ui.StyleId.none())
+        v.button("press", "Press me", .Press)
     })
 }
 
-fn on(move _s: State, _m: Msg, move c: ui.Cmds<Msg>) -> (State, ui.Cmds<Msg>) { (_s, c) }
+fn on(mut s: State, move _m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    s.presses += 1u64
+    c
+}
+
+/// The keys that ask something of the system: `n` shows a notice, `w` takes it away, `o` opens a dialog.
+fn ask(key: i32) needs { native.AppHost, std.sys.Stdio } {
+    let asked = match key {
+        110i32 => try native.AppHost.show_notice(native.Notice {
+            id: "probe", title: "Approve <it>?", body: "rm -r build & more", sound: "default", reply: "Answer",
+            buttons: [native.NoticeButton { id: "yes", title: "Approve" }, native.NoticeButton { id: "no", title: "Deny" }]
+        })
+        119i32 => try native.AppHost.withdraw_notice("probe")
+        111i32 => try native.AppHost.choose(native.Choice { request: "pick", kind: .Files, title: "Pick some", folder: "/tmp", extensions: ["png", "txt"] })
+        _ => return
+    }
+    std.sys.Stdio.eprintln("asked ok=${asked is .Ok(_)}")
+}
 
 fn name_of(kind: u32) -> str {
     match kind {
@@ -34,7 +52,7 @@ fn name_of(kind: u32) -> str {
     }
 }
 
-fn show_drop(sh: ui.Window) needs { ui.WindowHost, std.sys.Stdio } {
+fn show_drop(sh: ui.Window) needs { ui.DropSys, std.sys.Stdio } {
     match sh.take_drop() {
         .Some(.Items(items)) => { for item in items { std.sys.Stdio.eprintln("dropped ${item}") } }
         .Some(.Text(text)) => std.sys.Stdio.eprintln("dropped text ${text}")
@@ -42,21 +60,29 @@ fn show_drop(sh: ui.Window) needs { ui.WindowHost, std.sys.Stdio } {
     }
 }
 
-fn menus() -> Vec<ui.desktop.Menu> {
-    let tab = ui.desktop.MenuCommand { title: "New Tab", command: "tab.new", key: "t" }
-    let zoom = ui.desktop.MenuCommand { title: "Zoom Pane", command: "pane.zoom", key: "enter", with_shift: true, checked: true }
-    let settings = ui.desktop.MenuCommand { title: "Settings...", command: "settings", key: "," }
-    let sidebar = ui.desktop.MenuCommand { title: "Sidebar", command: "view.sidebar", key: "b" }
+fn show_ime(sh: ui.Window, kind: u32) needs { ui.WindowHost, std.sys.Stdio } {
+    let out: [u8; 256] = [0u8; 256]
+    let len = if kind == ui.engine.EV_COMMIT { sh.ime_commit(mut out) } else { sh.ime_preedit(mut out) }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(out[0..len])
+    std.sys.Stdio.eprintln("ime text ${text.to_str() ?? "?"}")
+}
+
+fn menus() -> Vec<native.Menu> {
+    let tab = native.MenuCommand { title: "New Tab", command: "tab.new", key: "t" }
+    let zoom = native.MenuCommand { title: "Zoom Pane", command: "pane.zoom", key: "enter", with_shift: true, checked: true }
+    let settings = native.MenuCommand { title: "Settings...", command: "settings", key: "," }
+    let sidebar = native.MenuCommand { title: "Sidebar", command: "view.sidebar", key: "b" }
     [
-        ui.desktop.Menu { title: "", items: [.About, .Separator, .Command(settings), .Separator, .Services] },
-        ui.desktop.Menu { title: "Shell", items: [.Command(tab), .Submenu(ui.desktop.Menu { title: "Pane", items: [.Command(zoom)] })] },
-        ui.desktop.Menu { title: "View", items: [.Command(sidebar)] },
+        native.Menu { title: "", items: [.About, .Separator, .Command(settings), .Separator, .Services] },
+        native.Menu { title: "Shell", items: [.Command(tab), .Submenu(native.Menu { title: "Pane", items: [.Command(zoom)] })] },
+        native.Menu { title: "View", items: [.Command(sidebar)] },
     ]
 }
 
-fn show_app_events() needs { ui.desktop.AppHost, std.sys.Stdio } {
+fn show_app_events() needs { native.AppHost, std.sys.Stdio } {
     while true {
-        let next = try { ui.desktop.AppHost.poll_app_event()? } catch { _ => .None }
+        let next = try { native.AppHost.poll_app_event()? } catch { _ => .None }
         match next {
             .Some(ev) => std.sys.Stdio.eprintln("app ${ev}")
             .None => return
@@ -67,26 +93,41 @@ fn show_app_events() needs { ui.desktop.AppHost, std.sys.Stdio } {
 /// Runs until the window closes. Each line: the event, the modifiers as bits, the upper half of the
 /// same field (button, wheel phase), and its two numbers.
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.SystemStdio, ui.desktop.AppSys, ui.desktop.AppHost.Live } {
-        let started = (try ui.desktop.AppHost.start()) is .Ok(_)
+    provide { ui.WindowHost, ui.DropSys, ui.ChordSys, std.sys.SystemStdio, native.AppSys, native.AppHost.Live } {
+        let started = (try native.AppHost.start()) is .Ok(_)
         let sh = ui.Window.open(640.0, 400.0, "phux ui probe", .Dark, .Standard {})
         if !sh.is_open() { return 2u8 }
         let app = State { presses: 0u64 }
         let w = ui.Scene.open<Msg>(64, 640.0, 400.0)
         let text = ui.OutlineText { advance: 8.5 }
+        // A long wait below: the system's answers must end it.
+        let bus: Option<ui.FdWake> = match native.AppHost.wake_fd() { .Some(fd) => sh.watch_fd(fd), .None => .None }
         let ev = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 16]
-        let barred = (try ui.desktop.AppHost.set_menus(menus())) is .Ok(_)
+        let barred = (try native.AppHost.set_menus(menus())) is .Ok(_)
         std.sys.Stdio.eprintln("app events ${started}, menus ${barred}, drops ${sh.accept_drops(true)}")
+        let cursor_x: f32 = 10.0
+        let _ = sh.set_ime_cursor(ui.ImeCursor { x: cursor_x, y: 20.0, w: 1.0, h: 16.0, sel_start: 0u32, sel_end: 0u32, active: 1u32, pad: 0u32 })
+        std.sys.Stdio.eprintln("app chords ${sh.app_chords(true)}")
         std.sys.Stdio.eprintln("ready")
         while true {
             let kind = w.step_with(app, mut sh, text, draw)
             if !(kind is .Idle) { let _ = sh.present(mut w, kind, true) }
-            let n = sh.poll(100u64, mut ev)
+            let n = sh.poll(if w.wants_frame() { 10u64 } else { 5000u64 }, mut ev)
             show_app_events()
+            if bus is .Some(fd) { let _ = fd.rearm() }
             for i in 0u64..n {
                 let e = ev[i]
                 if e.kind != 1u32 { std.sys.Stdio.eprintln("${name_of(e.kind)} mods=${e.mods & 0xffffu32} high=${e.mods >> 16u32} a=${e.a} b=${e.b}") }
+                if e.kind == ui.engine.EV_PREEDIT || e.kind == ui.engine.EV_COMMIT {
+                    show_ime(sh, e.kind)
+                    cursor_x += 8.0
+                    let _ = sh.set_ime_cursor(ui.ImeCursor { x: cursor_x, y: 20.0, w: 1.0, h: 16.0, sel_start: 0u32, sel_end: 0u32, active: 1u32, pad: 0u32 })
+                }
                 if ui.drop_phase(e) is .Some(.Done) { show_drop(sh) }
+                if e.kind == ui.engine.EV_TEXT { ask(e.b) }
+                let pressed = app.presses
+                let _ = sh.route_event_with(e, mut w, mut app, draw, on)
+                if app.presses != pressed { std.sys.Stdio.eprintln("pressed ${app.presses}") }
                 if e.kind == ui.engine.EV_QUIT { sh.close(); return 0u8 }
             }
         }
