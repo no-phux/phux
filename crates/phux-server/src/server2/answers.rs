@@ -212,17 +212,16 @@ impl Server {
         };
         let within = self.answers.within;
         tokio::task::spawn_local(async move {
-            let said = match tokio::time::timeout(within, &mut verdict).await {
-                Ok(said) => said,
-                Err(_) => {
-                    host.with(|server, _| {
-                        for waiter in server.answers.late(id) {
-                            server.say_judged(waiter, id, AnswerVerdict::Unknown);
-                        }
-                    });
-                    // Still taken when it comes: it was asked for.
-                    verdict.await
-                }
+            let said = if let Ok(said) = tokio::time::timeout(within, &mut verdict).await {
+                said
+            } else {
+                host.with(|server, _| {
+                    for waiter in server.answers.late(id) {
+                        server.say_judged(waiter, id, AnswerVerdict::Unknown);
+                    }
+                });
+                // Still taken when it comes: it was asked for.
+                verdict.await
             };
             // Without one the creator went away with it.
             let verdict = said.unwrap_or(AnswerVerdict::Unknown);
