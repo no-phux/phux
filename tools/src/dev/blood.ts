@@ -274,7 +274,31 @@ function isPublished(version: string): boolean {
 }
 
 /**
- * Move the compiler and engine pins to Blood's newest green commit; prints the commit. Locking the
+ * The archives of a published release, as the pin names them. Blood's source uses what its newest
+ * release can compile, so a pin that moved without this would soon not build.
+ */
+function released(version: string): BloodPin["bootstrap"] {
+  const path = `repos/${REPO}/releases/tags/v${version}`;
+  const assets = table(JSON.parse(gh(`read Blood's release ${version}`, ["api", path])))["assets"];
+  const digests = new Map(
+    (Array.isArray(assets) ? assets : []).map((asset) => [
+      str(table(asset)["name"]),
+      str(table(asset)["digest"]),
+    ]),
+  );
+  const hosts = [...new Set(Object.values(HOSTS))].toSorted();
+  const archives = hosts.map((host) => {
+    const archive = `blood-${version}-${host}.tar.gz`;
+    const digest = /^sha256:([0-9a-f]{64})$/.exec(digests.get(archive) ?? "")?.[1];
+    if (digest === undefined) throw new Failure(`Blood's release has no digest for ${archive}`);
+    return [host, digest] as const;
+  });
+  return { version, archives: Object.fromEntries(archives) };
+}
+
+/**
+ * Move the compiler and engine pins to Blood's newest green commit, and the release that builds it to
+ * the one that commit calls itself; prints the commit. Locking the
  * packages of the engine and the terminal client, building and testing are the caller's job.
  *
  * The client's packages come from the release the compiler calls itself. Right after a release that
@@ -297,7 +321,8 @@ export function rollBlood(root = ROOT): number {
   const pin = parseBloodPin(text);
   if (pin.commit === commit) status("ok", "already at Blood's newest green commit");
   else {
-    writeFileSync(path, text.replace(pin.commit, commit));
+    const moved = { ...table(JSON.parse(text)), commit, bootstrap: released(version) };
+    writeFileSync(path, `${JSON.stringify(moved, null, 2)}\n`);
     const manifest = join(root, PACKAGE);
     writeFileSync(manifest, readFileSync(manifest, "utf8").replaceAll(pin.commit, commit));
   }
