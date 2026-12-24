@@ -25,6 +25,8 @@ pub struct App {
     undo: Vec<Undo> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
+    /// Something was told since the last `settle`, which works out what is drawn of it.
+    behind: bool = false,
     pub quit: bool = false,
     /// The app is to be started once more when it has ended.
     pub again: bool = false,
@@ -48,7 +50,10 @@ pub enum Effect {
     Leave { n: u32 },
     Load { to: Asker, path: str },
     Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
+    Watch { to: Asker, path: str },
     After { to: Asker, ms: u64 },
+    Notice { id: str, title: str, body: str },
+    Withdraw { id: str },
 }
 
 /// Who hears what became of it.
@@ -57,11 +62,11 @@ pub struct Asker { pub win: u32, pub area: str, pub what: str }
 
 pub enum Event {
     In { win: u32, msg: Msg },
-    /// A server said something, or a time came.
-    Wake,
     Heard { to: Asker, news: desk.base.News },
     /// Gives the keyboard to what was opened there, now that it is drawn.
     Focus { win: u32 },
+    /// A click on a system notice. `id` is the question or the approval.
+    Notice { id: str },
     Quit,
 }
 
@@ -74,8 +79,8 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
+    a.behind = true
     match move e {
-        .Wake => {},
         .Quit => { a.quit = true },
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
@@ -90,6 +95,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             let w = a.window(win) ?? { return }
             if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)) } else { cmds.focus(keyboard()) }
         },
+        .Notice { id } => a.open_notice(id),
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
             let top = a.windows[w].top()
@@ -124,7 +130,6 @@ fn App.told(mut a: App, w: u64, move msg: Msg) {
     match move msg {
         .Window { info } => {
             a.windows[w].facts.window = info
-            desk.settings.glance(mut a.windows[w].areas.settings, info.focused, mut out)
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
@@ -159,7 +164,16 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Hide { on } => a.keep_running(w, on),
             .Divide { of, ratio } => a.divide(w, of, ratio),
             .Order { line, keys } => if a.line(line) is .Some(n) { a.lines[n].core.keep_order(keys) },
-            .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
+            .Open { over } => {
+                // The waiting list lives in the sidebar. Opening it shows that sidebar.
+                if over.area == "waiting" { a.windows[w].list = true }
+                let top = a.windows[w].top()
+                // The same thing, open again, moves the keyboard. It does not stack.
+                if top is .Some(t) && t.area == over.area && t.what == over.what {
+                    let n = a.windows[w].facts.over.len()
+                    a.windows[w].facts.over[n - 1] = over
+                } else if top != .Some(over.clone()) { a.windows[w].facts.over.push(over) }
+            },
             .Close => {
                 let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
                 if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
@@ -170,7 +184,10 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
+            .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
+            .Notice { id, title, body } => a.effects.push(.Notice { id, title, body }),
+            .Withdraw { id } => a.effects.push(.Withdraw { id }),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
@@ -181,6 +198,20 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
         }
     }
+}
+
+/// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
+fn App.open_notice(mut a: App, id: str) {
+    let w = a.front() ?? { return }
+    for item in a.windows[w].facts.waiting {
+        if item.id == id && item.place.pane is .Some(_) {
+            a.show(w, item.place.clone(), .Here)
+            return
+        }
+    }
+    let out = desk.base.Out {}
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    a.carry_out(w, mut out)
 }
 
 /// Where that connection is. None for one that another has taken the place of.

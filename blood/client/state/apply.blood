@@ -201,8 +201,10 @@ fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     let e = bphux.field(body, 2) ?? b""
     let at: u64 = 0
     let tag = bphux.read_uint(e, mut at, 1)?
+    // approval_requested and approval_decided. The list is read again; the event itself has no title.
+    if tag == 0x0d || tag == 0x0e { c.approvals_due = true; return }
     if passed_over(tag) { return }
-    if tag == 0x0b { c.missed_events(); return }
+    if tag == 0x0b { c.missed_events(); c.approvals_due = true; return }
     c.touched = true
     let v = bphux.read_block(e, mut at)?
     // Sessions, their members and layouts.

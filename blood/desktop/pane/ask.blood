@@ -39,7 +39,11 @@ fn give(f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base
     out.input(on.line, .Paste { text: [b for b in std.bytes.of_str(text).view_of()] })
 }
 
-fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, mut out: desk.base.Out) {
+fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool, mut out: desk.base.Out) {
+    if clear && target is .Url(url) {
+        // One that would open as something else than was shown is asked about.
+        if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Link { url: l.0.clone() }); return } }
+    }
     let here = f.frames.any({ x => x.line == on.line && x.computer.is_empty() }) && on.pane.host.is_empty()
     s.link = .Some(match target {
         .Url(url) => if bphux.state.web_link(url) is .Some(l) { Link { on: on.clone(), shown: l.0.clone(), host: l.1.clone(), opens: true } } else { Link { on: on.clone(), shown: url.clone(), opens: false } },

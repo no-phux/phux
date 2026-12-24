@@ -59,7 +59,8 @@ fn kept_row(f: desk.base.Facts, k: Kept, i: u64, picked: bool, mut v: ui.View<Ms
     let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 5.0, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
     v.row_at("kept", i, ui.Box { w: .Fill, h: .Fixed { pt: KEPT_ROW }, gap: 12.0, align: .Center, style: look }) { mut v =>
         v.on_click(.Back { row: .Some(i) })
-        v.text_box("name", k.name, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+        // One line of it, when it is long.
+        v.text_box("name", k.name, .Fill, .Fixed { pt: 18.0 }, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
         v.text("where", k.where, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
     }
 }

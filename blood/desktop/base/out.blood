@@ -76,9 +76,15 @@ pub enum Ask {
     Link { url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`.
     Exec { area: str, what: str, args: Vec<str>, cwd: str },
+    /// A system notice. `id` comes back when it is clicked. A second one with the same id replaces the first.
+    Notice { id: str, title: str, body: str },
+    /// Takes that notice away. A gone id does no harm.
+    Withdraw { id: str },
     /// Reads a file. `heard` gets `Loaded`. `text` is None when it is not there
     /// (`fault` empty) or could not be read (`fault` says why).
     Load { area: str, what: str, path: str },
+    /// Reads a file now, and again whenever there is something else in it. `heard` gets `Loaded` each time.
+    Watch { area: str, what: str, path: str },
     /// Reads the file again, applies `edits` to that text, and writes it. A file that
     /// does not parse, or that could not be read, is left as it was. `heard` gets `Saved`.
     Save { area: str, what: str, path: str, edits: Vec<Edit> },

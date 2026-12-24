@@ -100,6 +100,48 @@ test "a change before the file is read writes nothing" {
     assert fault_of(s).contains("loaded")
 }
 
+test "a file that cannot be read is said, with no pane in front" {
+    let s = loaded("# real\n[rune]\nfont-size = 13\n", "")
+    let f = facts()
+    f.focus = .None
+    f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
+    let out = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
+    assert fault_of(s).contains("read")
+    assert text_of(s).contains("# real")
+    let said = false
+    for a in out.asks { if a is .Say { text, .. } { if text.contains("read") { said = true } } }
+    assert said
+}
+
+test "a missing settings path is said, with no pane in front" {
+    let s = State {}
+    let f = facts()
+    f.focus = .None
+    f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
+    let out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "path", status: .Some(1), out: "", err: "no config" }, mut out)
+    assert fault_of(s).contains("settings file")
+    let said = false
+    for a in out.asks { if a is .Say { text, .. } { if text.contains("settings file") { said = true } } }
+    assert said
+    assert !out.asks.any({ a => a is .Watch { .. } || a is .Load { .. } || a is .Save { .. } })
+}
+
+test "a refused write is in the sheet and said, with no pane in front" {
+    let s = State { path: "/tmp/opencode/desk-not-loaded/config.toml", desk_path: "/tmp/opencode/desk-not-loaded/desktop.toml" }
+    let f = facts()
+    f.focus = .None
+    f.frames = [desk.base.Frame { line: desk.base.LineId { n: 2, gen: 1 } }]
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("bigger-text"), .None, mut out)
+    assert fault_of(s).contains("loaded")
+    assert !out.asks.any({ a => a is .Save { .. } })
+    let said = false
+    for a in out.asks { if a is .Say { text, .. } { if text.contains("loaded") { said = true } } }
+    assert said
+}
+
 test "a file that cannot be read is not replaced by an empty one" {
     let s = loaded("# real\n[rune]\nfont-family = \"Menlo\"\n", "")
     let out = desk.base.Out {}

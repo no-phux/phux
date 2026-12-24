@@ -23,6 +23,9 @@ pub struct Glass {
     clicked: Option<(u64, u64)> = .None,
     /// The row at the top when a search began, counted like `left`.
     searched: Option<u64> = .None,
+    /// What the person looks at, and what of it is still to be found in a terminal that was sent anew.
+    held: Option<Hold> = .None,
+    lost: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
 }
@@ -113,11 +116,11 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
 /// The cursor the person asked for, until they leave it to the program.
 pub fn Panes.cursor(mut p: Panes, shape: str) { p.shape = shape.clone() }
 
-/// A program's own shape goes before the person's. A block is what a terminal has until it is told.
-fn prefer(mut v: ui.terminal.PaneState, name: str) {
+/// A program's own shape goes before the person's. A block is also what a terminal has until it is told.
+fn prefer(mut v: ui.terminal.PaneState, name: str, asked: bool) {
     let .Some(want) = forced(name) else { return }
     let .Visible { row, col, shape, blink } = v.snap.cursor else { return }
-    if shape is .Block { v.snap.cursor = .Visible { row, col, shape: want, blink } }
+    if shape is .Block && !asked { v.snap.cursor = .Visible { row, col, shape: want, blink } }
 }
 
 fn forced(name: str) -> Option<vt.CursorShape> {
@@ -174,6 +177,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let changed = p.all[i].view.focused != focused
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
+    p.all[i].put_back(mut pane)
     p.all[i].count_below(pane.replica.screen)
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
@@ -182,14 +186,16 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let metrics = p.metrics
     let size = p.size
     let shape = p.shape.clone()
+    let block = pane.scan.block
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }
         v.snap_dirty = true
         v.flush_snapshot()
-        prefer(mut v, shape)
+        prefer(mut v, shape, block)
     }
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
+    p.all[i].hold(pane.replica.screen, pane.replica.gen)
     // Its program is in the middle of a drawing: the last whole picture stays.
     if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
     true
@@ -201,6 +207,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    p.all[i].lost = .None
     let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
@@ -214,6 +221,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     } }
     p.all[i].moved(mut pane, now_ns)
     pane.searched = p.all[i].view.overlay is .Find(_)
+    if p.all[i].view.drag is .None { p.all[i].hold(pane.replica.screen, pane.replica.gen) }
     out.retain { a => !(a is .SendBytes(_)) }
     out
 }

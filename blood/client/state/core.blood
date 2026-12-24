@@ -80,6 +80,8 @@ pub struct Core {
     pub opening: Option<Opening> = .None,
     pub signing: Signing = Signing {},
     early: Vec<Early> = [],
+    /// The server announced an approval, and the list has not been read since.
+    pub approvals_due: bool = false,
     /// Events were lost and not yet read back, which is not done before `missed_ns`.
     missed: bool = false,
     missed_ns: u64 = 0,
@@ -332,6 +334,7 @@ fn Core.place(mut c: Core) {
     c.client.panes.retain { p => kept.contains(p.id) }
     c.sized.retain { s => kept.contains(s.pane) }
     for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
+    c.watch_hidden()
     for i in 0..c.client.panes.len() {
         for m in c.members {
             if m.live is .Some(p) {

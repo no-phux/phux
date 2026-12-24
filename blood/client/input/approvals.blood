@@ -228,3 +228,25 @@ pub fn approval_failed(why: str, late: bool, decided: bool) -> bphux.state.Overl
     if late { return told("Approval outcome unknown", ["The control request timed out; a sent decision may have taken effect.", AGAIN]) }
     told("Approval not confirmed", [if decided { "Decision not confirmed (the request may now be stale): ${why}" } else { why.clone() }, AGAIN])
 }
+
+/// One thing that waits for a yes, in the words a person decides by.
+pub struct ApprovalRow {
+    pub id: str,
+    /// "Close pane @4".
+    pub title: str,
+    /// Who asks. The name is what the asker says of itself.
+    pub who: str,
+    /// phux refuses to approve a credential for a program; only a review in the terminal client can.
+    pub credential: bool = false,
+}
+
+/// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
+pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
+    let all = read_approvals(json)?
+    .Some([ApprovalRow { id: a.id.clone(), title: a.title(), who: asker(a.who), credential: a.credential is .Some(_) || !a.reviewable() } for a in all])
+}
+
+fn asker(w: Who) -> str {
+    let named = if w.name is .Some(n) { ", which calls itself ${safe(n)}" } else { "" }
+    "Asked by client ${w.client}${named}"
+}

@@ -33,7 +33,7 @@ sees a connection or another area. Every area has these, and `app/areas.blood` c
 | `commands()` | Its commands: a name, a title, keys, what it `needs`. |
 | `command(...)` | Does one of them. Not called for one with `does`, which names an action of the shared client. |
 | `update(...)` | Changes `State` for a `Msg`, or asks for something. |
-| `heard(...)` | What became of an `Exec`, a `Load` or an `After` that it asked for. |
+| `heard(...)` | What became of an `Exec`, a `Load`, a `Watch` or an `After` that it asked for. |
 | `over(...)` | Draws what it has open over the window. |
 | `draw(...)` | Draws its place in the window, if `app/window.blood` gives it one. |
 
@@ -52,7 +52,7 @@ Rules:
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
-  full, and open it only after a yes.
+  full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.

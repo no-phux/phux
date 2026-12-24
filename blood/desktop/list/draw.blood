@@ -10,7 +10,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         let vis = tree_rows(at.h)
         let follow = s.seen != f.focus
         let start = shown_from(s.anchor, vis, current(f), all.len(), follow)
-        let end = std.num.min(start + vis + 2, all.len())
+        let end = window_end(start, vis, all.len())
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
             for i in start..end { row(f, all[i], i, mut v) }
@@ -19,56 +19,51 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             .Wheel { dy, .. } => .Send(.Scroll { by: if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 } }),
             _ => .Pass,
         } }
-        v.button("new", "+ New pane", .Run { name: "new-pane" })
+        v.button_styled("new", "+ New pane", chrome(f, false, mut v), .Run { name: "new-pane" })
     }
 }
 
-/// What this area has open over the window: the rename field, on the list.
+/// Naming is `rename-pane`, drawn on the row. This area opens nothing of its own.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    let _ = f
     let _ = o
-    let wide = if f.list is .Some(r) { r.w } else { 280.0 }
-    let left = if f.list is .Some(r) { r.x } else { 8.0 }
-    let top = if f.list is .Some(r) { r.y + 40.0 } else { 40.0 }
-    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
-            v.text("title", "Rename", v.style(ink(f, f.look.text)))
-            let shown = if editing(s).is_empty() { "Type a name" } else { editing(s) }
-            let field = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 6.0), border_w: 1.0, border: .Some(f.look.accent), ..ink(f, if editing(s).is_empty() { f.look.quiet } else { f.look.text }) })
-            v.text("field", shown, field)
-            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
-            v.text("how", "Return keeps it. Escape leaves it.", v.style(quiet(f, f.look.quiet)))
-        }
-    }
-    v.on_input { move e => match e.kind {
-        .Key { key: .Enter, .. } => .Send(.Keep),
-        .Key { key: .Backspace, .. } => .Send(.Typed { text: drop_last(editing(s)) }),
-        .Text { text } => .Send(.Typed { text: "${editing(s)}${text}" }),
-        _ => .Pass,
-    } }
+    let _ = v
 }
 
 fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let n = f.waiting.len()
+    let n = f.waiting_n()
     let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
-    // The chords are longer than the sidebar once both buttons are named, so they stay on the
-    // waiting card and in the finder rather than wrapping over the buttons.
-    v.row("head", ui.Box { h: .Hug, align: .Center }) { mut v =>
-        v.button("wait", label, .Run { name: "waiting" })
+    v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        control(f, "wait", label, "waiting", n == 0, mut v)
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        v.button("hide", "Hide", .Run { name: "toggle-list" })
+        control(f, "hide", "Hide", "toggle-list", false, mut v)
     }
 }
 
+/// A button, quiet when `dim`. Its key sits at the right, in the quiet colour, and only while the pointer is on it, so a narrow list does not wrap.
+fn chrome(f: desk.base.Facts, dim: bool, mut v: ui.View<Msg>) -> ui.StyleId {
+    let ink = if dim { f.look.quiet } else { f.look.text }
+    v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
+}
+
+fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
+    let on = v.is_hovered(v.scope_id().child(key))
+    v.button_styled(key, label, chrome(f, dim, mut v), .Run { name: name.clone() })
+    if !on { return }
+    let chord = f.keys_of(name)
+    if !chord.is_empty() { v.text("${key}-key", chord, v.style(quiet(f, f.look.quiet))) }
+}
+
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let style = v.style(row_style(f, r.here, r.depth))
+    let style = v.style(row_style(f, r.here, r.depth, r.dim))
     v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        let color = if r.here { f.look.text } else { f.look.quiet }
+        let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
         v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
+        if !r.login.is_empty() { sign_button(f, r.login, mut v) }
         if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
     if r.drag {
@@ -85,11 +80,17 @@ fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
-fn row_style(f: desk.base.Facts, here: bool, depth: u64) -> ui.Style {
+fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text) })
+    v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() })
+}
+
+fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
         radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text),
+        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if dim { f.look.quiet } else { f.look.text }),
+        opacity: if dim { 0.45 } else { 1.0 },
     }
 }
 
@@ -99,13 +100,4 @@ fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
 fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
     if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
-}
-
-fn drop_last(text: str) -> str {
-    let n = text.len()
-    if n == 0 { return "" }
-    let i = n
-    while i > 0 && (text.byte(i - 1) & 0xc0) == 0x80 { i -= 1 }
-    if i > 0 { i -= 1 }
-    text[..i].clone()
 }

@@ -21,6 +21,10 @@ pub fn App.settle(mut a: App) -> bool {
     for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
     a.panes.keep(kept)
     a.busy = a.seek_on()
+    // What was found comes bit by bit.
+    if a.busy { changed = true }
+    // What was drawn right after a message had the facts from before it.
+    if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
     let waiting = a.waiting()
@@ -28,6 +32,7 @@ pub fn App.settle(mut a: App) -> bool {
     for w in mut a.windows {
         w.facts.look = a.look
         w.facts.waiting = waiting.clone()
+        w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
         w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
@@ -38,7 +43,10 @@ pub fn App.settle(mut a: App) -> bool {
         let waiting = a.windows[front].facts.waiting.clone()
         let shown: Vec<desk.base.PaneRef> = []
         if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
+        let due = false
+        for l in mut a.lines { if l.core.approvals_due { l.core.approvals_due = false; due = true } }
         let told = desk.base.Out {}
+        desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
     }

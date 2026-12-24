@@ -30,7 +30,7 @@ pub fn main() -> u8 needs { Io } {
     }
     let status: u8 = 0
     let state = option(args, "--state") ?? (if scripted { "" } else { "${bphux.net.state_dir()}/desktop.json" })
-    provide { ui.WindowHost, ui.DropSys, native.AppSys } {
+    provide { ui.WindowHost, ui.DropSys, native.AppSys, native.AppHost.Live } {
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
@@ -43,6 +43,7 @@ pub fn main() -> u8 needs { Io } {
         let takes: Vec<u32> = []
         let looked: u64 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
+        let hearing = notices_on()
         loop {
             // The servers are read between turns; a window draws and waits inside one. None is called before
             // there is a window to show it in.
@@ -53,6 +54,7 @@ pub fn main() -> u8 needs { Io } {
             let front = shown(r, a)
             if front is .Some(win) {
                 waits = edge.turn(mut a, now)
+                if hearing { for id in clicked() { waits.push(.Notice { id: id.clone() }) } }
                 for l in mut a.lines { if l.turn() { changed = true } }
                 let scale = if r.window(win) is .Some(info) { info.scale } else { measured }
                 let size = a.look.size
@@ -96,13 +98,18 @@ pub fn main() -> u8 needs { Io } {
             if scripted {
                 if front is .Some(win) {
                     let seen = "${r.access_text(win)}${edge.told()}${a.screens()}"
-                    match script.next(seen, now, grid(a, win)) {
-                        .Later { ns } => { wake = .Some(ns) },
-                        .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
-                        .Over => {
-                            if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
-                            break
-                        },
+                    let over = false
+                    loop {
+                        match script.next(seen, now, grid(a, win)) {
+                            .Later { ns } => { wake = .Some(ns) },
+                            .Now(step) => { wake = .Some(now); perform(step, win, mut r, mut a) },
+                            .Over => { over = true },
+                        }
+                        if over || !script.goes_on() { break }
+                    }
+                    if over {
+                        if !script.failed.is_empty() { status = 1; say("${script.failed}\n${seen}") }
+                        break
                     }
                 } else { wake = .Some(now) }
             }
@@ -160,6 +167,19 @@ fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> 
 }
 
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// Starts system notices. False when this machine has none.
+fn notices_on() -> bool needs { native.AppHost } { (try native.AppHost.start()) is .Ok(_) }
+
+/// Ids of notices that were clicked, and nothing else.
+fn clicked() -> Vec<str> needs { native.AppHost } {
+    let ids: Vec<str> = []
+    loop {
+        let got = try native.AppHost.poll_app_event()
+        let .Ok(.Some(e)) = got else { return ids }
+        if e is .Notice { id, button, .. } && button.is_empty() { ids.push(id.clone()) }
+    }
+}
 
 /// The desktop app's own file, beside config.toml. A missing file is not an error.
 fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
@@ -226,8 +246,9 @@ fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: 
         sh.on_close(.In { win, msg: .Close })
     }
     sh.on_quit(.Quit)
-    for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Wake) } }
-    if wake is .Some(t) { sh.at("wake", host + (if t > now { t - now } else { 0 }), .Wake) }
+    // These end the wait and draw nothing: whether there is something new is known once the servers were read.
+    for l in a.lines { if l.server.watch() is .Some(fd) { sh.wake_fd(fd) } }
+    if wake is .Some(t) { sh.wake_at(host + (if t > now { t - now } else { 0 })) }
 }
 
 /// The size of a cell of the font, in points.

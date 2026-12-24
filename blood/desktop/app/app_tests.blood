@@ -74,6 +74,8 @@ test "another session takes the frame, and one beside gets its own" {
 test "what was meant for a connection that is gone goes nowhere" {
     let a = app_with("")
     let old = place_of(a, "b")
+    // The first `settle` asks what is waiting.
+    a.effects.clear()
     a.lines[0].id.gen += 1
     a.show(0, old, .Here)
     assert a.effects.is_empty()
@@ -256,4 +258,14 @@ test "closing the only pane goes to the next session without waiting for the ser
     a.shut(0, desk.base.PaneRef { line: a.lines[0].id, pane }, true)
     assert a.windows[0].frames[0].coming is .Some(_)
     assert a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "next" })
+}
+
+test "a message is drawn once more with what became of it, and only once" {
+    let a = app_with("")
+    let _ = a.settle()
+    assert !a.settle()
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.Heard { to: Asker { win: 1, area: "program", what: "" }, news: .Due { what: "" } }, mut c)
+    assert a.settle()
+    assert !a.settle()
 }

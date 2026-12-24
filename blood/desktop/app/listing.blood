@@ -51,7 +51,7 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
         had.push((c, s))
         out[c].sessions[s].line = l.id
         out[c].sessions[s].tabs = tabs_of(l)
-        out[c].sessions[s].hidden = hidden_of(l)
+        out[c].sessions[s].hidden = a.hidden_of(l)
     }
     for c in mut out { place_sessions(mut c.sessions) }
     out
@@ -76,11 +76,13 @@ fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
     out
 }
 
-fn hidden_of(l: desk.line.Line) -> Vec<desk.base.PaneRow> {
+/// The connection that follows every pane of that computer knows those that are out of sight too.
+fn App.hidden_of(a: App, l: desk.line.Line) -> Vec<desk.base.PaneRow> {
     let out: Vec<desk.base.PaneRow> = []
     for h in l.core.hidden() {
         let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
         if l.core.client.pane(h.0) is .Some(p) { row.name = bphux.screen.pane_name(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs() }
+        else { for x in a.lines { if x.computer == l.computer && x.core.pane_elsewhere(h.0) is .Some(_) { row = desk.base.PaneRow { pane: row.pane.clone(), ..row_elsewhere(x, h.0) }; break } } }
         out.push(move row)
     }
     out

@@ -45,10 +45,30 @@ test "one that runs something is asked about, and Return by itself keeps it" {
     assert say(mut s, f, .Answer { ends: .None }).asks[1] is .Shut { undo: false, .. }
 }
 
+test "rename-pane has the key the list's rename used" {
+    let mac = ""
+    let linux = ""
+    for c in commands() { if c.name == "rename-pane" { mac = c.mac.clone(); linux = c.linux.clone() } }
+    assert mac == "cmd-shift-r" && linux == "ctrl-shift-r"
+}
+
+test "a double-click tells rename-pane where the row is" {
+    let s = State {}
+    let f = one_pane("")
+    let on = f.focus.clone()
+    let act = desk.base.named("rename-pane")
+    act.args.push(toml.Entry { key: "x", value: .Int(40) })
+    act.args.push(toml.Entry { key: "y", value: .Int(120) })
+    let out = desk.base.Out {}
+    command(mut s, f, act, on, mut out)
+    assert s.row_at == .Some((40.0, 120.0))
+}
+
 test "a name goes out once, and only when it is another" {
     let s = State {}
     let f = one_pane("")
     let _ = run(mut s, mut f, "rename-pane")
+    assert s.row_at is .None
     assert s.name.value == "sh"
     assert say(mut s, f, .Named).asks.len() == 1
     s.name.set("  build ")
