@@ -66,23 +66,28 @@ test "a drag puts the session where it was dropped, and the order is what is wri
     let _ = all
 }
 
-test "return renames the pane, and an empty name is not sent" {
+test "a double-click starts rename-pane on that row, and the list has no rename of its own" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }
+    let at = ui.Rect.new(0.0, 12.0, 240.0, 500.0)
     f.focus = .Some(pane.clone())
+    f.list = .Some(at)
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "shell", panes: [desk.base.PaneRow { pane: pane.clone(), name: "shell" }] }] }] }]
+    assert !commands().any({ c => c.name == "rename" })
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Rename { row: current(f) }, mut out)
-    assert editing(s) == "shell"
-    update(mut s, f, .Typed { text: "" }, mut out)
-    update(mut s, f, .Keep, mut out)
-    assert fault(s).contains("Type a name")
-    assert !out.asks.any({ a => a is .Input { .. } })
-    update(mut s, f, .Typed { text: "logs" }, mut out)
-    update(mut s, f, .Keep, mut out)
-    assert out.asks.any({ a => a is .Input { act: .RenamePane { name }, .. } && name == "logs" })
+    let row = current(f)
+    let (x, y) = field_at(s, f, at, row, 2)
+    update(mut s, f, .Rename { row }, mut out)
+    let asked = out.asks[0].clone()
+    assert asked is .Run { act, on: .Some(on) } && act.name == "rename-pane" && on.pane.id == 4
+    let got = if asked is .Run { act, .. } { act.clone() } else { desk.base.named("missing") }
+    assert desk.base.argument(got, "y") == "${y.round().to_i64()}"
+    assert desk.base.argument(got, "x") == "${x.round().to_i64()}"
+    assert y > at.y + 40.0
+    update(mut s, f, .Rename { row: 0 }, mut out)
+    assert out.asks.len() == 1
 }
 
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
