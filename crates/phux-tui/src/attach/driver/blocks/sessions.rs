@@ -260,8 +260,11 @@ impl Face {
         self.opens = None;
         self.drag = None;
         self.asked.clear();
+        self.copying = None;
         self.pointer.taken();
         self.redraw_all();
+        // What was typed along with the keys is for a pane of this session.
+        self.settle().await?;
         Ok(())
     }
 }
