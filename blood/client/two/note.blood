@@ -13,7 +13,7 @@ pub struct Note { pub title: str, pub body: str = "" }
 fn note_in(body: [u8]) -> Option<(Key, Note)> {
     let sent = bphux.field(body, 9)?
     let said = bphux.field(body, 8)?
-    try { read_note(said, sent)? } catch { _ => .None }
+    try { read_note(said, sent)? } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
 }
 
 fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.json.Bad, std.Malformed } {

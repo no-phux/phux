@@ -119,7 +119,7 @@ fn Link.list(mut l: Link, mut out: std.bytes.Bytes) {
 
 fn Link.listed(mut l: Link, body: [u8]) -> News fails { std.Malformed } {
     if bphux.uint(body, 1).to_u32() != l.sessions.reading { return .Nothing }
-    let whole = try { l.sessions.read(body)? } catch { _ => { fail std.Malformed { at: 0 } } }
+    let whole = try { l.sessions.read(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if whole { .Changed } else { .Nothing }
 }
 
@@ -129,7 +129,7 @@ fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
     let was = l.sessions.live
     let live = bphux.uint(body, 7)
     if live < was { return .Nothing }
-    let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { _ => false }
+    let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { std.json.Bad => false, std.Malformed { .. } => false }
     if !follows { l.sessions.here = false; l.list(mut out); return .Nothing }
     .Changed
 }

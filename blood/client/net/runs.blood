@@ -49,21 +49,19 @@ fn log_run(dir: str, r: Run) needs { std.sys.Fs, std.sys.Clock } {
     let path = "${dir}/plugin-runs.jsonl"
     let line = std.bytes.of_str(run_line(r, std.sys.Clock.wall().ns / 1000000))
     for _ in 0..5 {
-        let done = try { std.sys.Fs.with_lock(path, .ExclusiveNonBlocking, || -> bool { add_line(path, line) })? } catch { _ => false }
-        if done { return }
+        try { std.sys.Fs.with_lock(path, .ExclusiveNonBlocking, || { add_line(path, line)? })?; return } catch {
+            std.sys.IoError { kind, .. } => if !(kind is .WouldBlock) { return },
+        }
         std.sys.Clock.sleep(std.time.nanos(4000000))
     }
 }
 
-fn add_line(path: str, line: [u8]) -> bool needs { std.sys.Fs } {
-    try {
-        let fd = std.sys.Fs.open(path, .Append)?
-        defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, line)?
-        let size = std.sys.Fs.stat_fd(fd)?.len
-        if size > LARGE_LOG { cut_log(path, size)? }
-        true
-    } catch { _ => false }
+fn add_line(path: str, line: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line)?
+    let size = std.sys.Fs.stat_fd(fd)?.len
+    if size > LARGE_LOG { cut_log(path, size)? }
 }
 
 /// Written in place: the lock is on this very file.

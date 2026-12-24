@@ -24,9 +24,4 @@ fn filter_of(text: str) -> AgentFilter {
     }
 }
 
-fn write_filter(dir: str, f: AgentFilter) needs { std.sys.Fs } {
-    try {
-        make_dirs(dir)
-        std.sys.Fs.write_atomic("${dir}/agents-filter.json", std.bytes.of_str(filter_text(f)))?
-    } catch { std.sys.IoError { .. } => {} }
-}
+fn write_filter(dir: str, f: AgentFilter) -> bool needs { std.sys.Fs } { write_state(dir, "agents-filter.json", filter_text(f)) }

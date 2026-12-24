@@ -192,7 +192,11 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             core.go = .None
             ui.dirty = true
             let until = std.sys.Clock.now() + pause
-            let waited = try { run(.None, input, output, signals, .Some(until), mut core, mut ui)? } catch { _ => Next.Over { why: "the terminal went away" } }
+            let waited = try { run(.None, input, output, signals, .Some(until), mut core, mut ui)? } catch {
+                std.sys.IoError { .. } => Next.Over { why: "the terminal went away" },
+                std.os.Errno { .. } => Next.Over { why: "the terminal went away" },
+                std.Malformed { .. } => Next.Over { why: "the terminal went away" },
+            }
             match move waited {
                 .Over { why } => return why,
                 .Go { target: to } => {

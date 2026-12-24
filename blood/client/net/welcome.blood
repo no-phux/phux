@@ -43,11 +43,13 @@ fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 fn write_stage(dir: str, stage: str) -> bool needs { std.sys.Fs } {
-    try {
-        make_dirs(dir)
-        std.sys.Fs.write_atomic("${dir}/onboarding.json", std.bytes.of_str("{\"version\":1,\"stage\":\"${stage}\"}"))?
-        true
-    } catch { std.sys.IoError { .. } => false }
+    write_state(dir, "onboarding.json", "{\"version\":1,\"stage\":\"${stage}\"}")
+}
+
+/// Whether `text` is now in that file of the folder for what a client remembers.
+fn write_state(dir: str, name: str, text: str) -> bool needs { std.sys.Fs } {
+    make_dirs(dir)
+    try { std.sys.Fs.write_atomic("${dir}/${name}", std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// What to say on this attach.

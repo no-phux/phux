@@ -53,7 +53,11 @@ fn release(path: str, id: str) -> bphux.state.Overlay needs { std.os.Libc, std.s
     let r = Release.begin(id, mut out)
     let first = dial(path)
     let .Ok(server) = move first else { return r.failed("no phux server at ${path}") }
-    let shown = try { exchange(server, mut r, mut out)? } catch { _ => r.failed("the connection failed") }
+    let shown = try { exchange(server, mut r, mut out)? } catch {
+        std.sys.IoError { .. } => r.failed("the connection failed"),
+        std.os.Errno { .. } => r.failed("the connection failed"),
+        std.Malformed { .. } => r.failed("the server sent something this client cannot read"),
+    }
     std.os.close_quiet(move server)
     shown
 }
