@@ -9,6 +9,7 @@ use phux_core::block::{Axis, BlockKey};
 use ratatui::layout::Rect;
 
 use super::bar::Bar;
+use super::copy::marks;
 use super::pane::Pane;
 use crate::attach::driver::overlay_paint::paint_copy_mode_status;
 use crate::attach::paint::end_of_frame_cursor;
@@ -47,6 +48,8 @@ pub(super) struct Frame<'a> {
     pub(super) dialog: &'a OverlayState,
     /// The pane that is copied from. What is asked is its selection then.
     pub(super) copies: Option<BlockKey>,
+    /// A search there waits for older lines.
+    pub(super) looks: bool,
     pub(super) theme: &'a Theme,
 }
 
@@ -68,8 +71,11 @@ impl Frame<'_> {
             let Some(pane) = self.panes.get_mut(&block) else {
                 continue;
             };
-            let is_copied = self.copies == Some(block);
-            let marks = CopyMarks::selection(selection.filter(|_| is_copied));
+            let marks = if self.copies == Some(block) {
+                marks(self.dialog, pane)
+            } else {
+                CopyMarks::default()
+            };
             pane.renderer.set_copy_marks(marks);
             let shown = pane_in(out, pane, at, size, self.whole)?;
             if block == self.focus {
@@ -82,7 +88,8 @@ impl Frame<'_> {
             let content = crate::layout::Rect { x, y, w, h };
             let dims = (x.saturating_add(w), y.saturating_add(h));
             let search = self.dialog.copy_search_status();
-            let search = search.as_deref();
+            let waits = self.looks.then_some("looking in older lines");
+            let search = waits.or(search.as_deref());
             paint_copy_mode_status(out, selection, search, content, dims, self.theme)?;
             cursor = None;
         }
