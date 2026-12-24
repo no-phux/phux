@@ -1234,10 +1234,10 @@ index 0000000000000000000000000000000000000000..a3e46aece2128113334a8c87ff5632d6
 +}
 diff --git a/pkg/ui/linux/atspi_linux.c b/pkg/ui/linux/atspi_linux.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed0b6eb33516fe112e8ab30698fb488a99dd8fa9
+index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d196d7ef74
 --- /dev/null
 +++ b/pkg/ui/linux/atspi_linux.c
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,434 @@
 +// The accessibility bus (AT-SPI): one thread owns the connection and answers from the trees of a11y_linux.c,
 +// which includes this file. A slow or absent bus never holds up a window. Actions go to the window as events.
 +#include <dlfcn.h>
@@ -1277,8 +1277,9 @@ index 0000000000000000000000000000000000000000..ed0b6eb33516fe112e8ab30698fb488a
 +    [UI_A11Y_ROLE_SCROLL_VIEW] = { 49, "scroll pane" }, [UI_A11Y_ROLE_LIST] = { 31, "list" },
 +    [UI_A11Y_ROLE_LIST_ITEM] = { 32, "list item" }, [UI_A11Y_ROLE_HEADING] = { 83, "heading" },
 +    [UI_A11Y_ROLE_LABEL] = { 29, "label" },     [UI_A11Y_ROLE_BUTTON] = { 43, "button" },
-+    [UI_A11Y_ROLE_TEXT_FIELD] = { 79, "entry" }, [UI_A11Y_ROLE_SWITCH] = { 130, "switch" },
-+    [UI_A11Y_ROLE_DIALOG] = { 16, "dialog" },   [UI_A11Y_ROLE_EMBED] = { 78, "embedded" },
++    [UI_A11Y_ROLE_TEXT_FIELD] = { 79, "entry" }, [UI_A11Y_ROLE_DIALOG] = { 16, "dialog" },
++    [UI_A11Y_ROLE_SWITCH] = { 7, "check box" }, // Ubuntu 24.04's readers do not know "switch" yet
++    [UI_A11Y_ROLE_EMBED] = { 78, "embedded" },
 +};
 +
 +enum {
@@ -1673,10 +1674,10 @@ index 0000000000000000000000000000000000000000..ed0b6eb33516fe112e8ab30698fb488a
 +}
 diff --git a/pkg/ui/linux/atspi_tests.c b/pkg/ui/linux/atspi_tests.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..94c18f04fdee43ab532f10652e63db4d508ac6a9
+index 0000000000000000000000000000000000000000..824dfbb5409112eec6686ab5d98da3ff11872861
 --- /dev/null
 +++ b/pkg/ui/linux/atspi_tests.c
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,313 @@
 +// The accessibility bus from both ends: a child process shows a window's tree through a11y_linux.c, and this one
 +// reads it with libatspi, as a screen reader does. Run in dbus-run-session; needs at-spi2-core.
 +#define _GNU_SOURCE
@@ -1841,7 +1842,8 @@ index 0000000000000000000000000000000000000000..94c18f04fdee43ab532f10652e63db4d
 +    char *role = atspi_accessible_get_role_name(it, NULL), *name = atspi_accessible_get_name(it, NULL), *more = atspi_accessible_get_description(it, NULL);
 +    AtspiStateSet *set = atspi_accessible_get_state_set(it);
 +    size_t n = strlen(out);
-+    snprintf(out + n, cap - n, "%*s%s '%s'", depth * 2, "", role, name);
++    // The library's own word for it changed with version 2.54.
++    snprintf(out + n, cap - n, "%*s%s '%s'", depth * 2, "", strcmp(role, "push button") == 0 ? "button" : role, name);
 +    if (more && *more) { n = strlen(out); snprintf(out + n, cap - n, " (%s)", more); }
 +    for (size_t i = 0; i < sizeof STATES / sizeof STATES[0]; i++) {
 +        if (!atspi_state_set_contains(set, STATES[i].state)) continue;
@@ -1959,7 +1961,7 @@ index 0000000000000000000000000000000000000000..94c18f04fdee43ab532f10652e63db4d
 +    for (int i = 0; i < 40 && !app_it; i++) { settle(); app_it = find_app(pid); }
 +    if (!app_it) { fprintf(stderr, "the app is not on the bus\n"); return 1; }
 +    same("tree", tree(app_it),
-+         "application 'atspi_tests'\n  frame 'phux' active\n    panel ''\n      label 'Hello'\n      button 'Save' focusable\n      switch 'Dark' checked focusable\n"
++         "application 'atspi_tests'\n  frame 'phux' active\n    panel ''\n      label 'Hello'\n      button 'Save' focusable\n      check box 'Dark' checked focusable\n"
 +         "      entry 'Name' editable focused focusable\n      list 'Panes'\n        list item 'one' selected focusable\n      panel 'Pane' (Terminal: zsh, 24x80) focusable\n"
 +         "      button 'Gone soon' focusable disabled\n");
 +    check_text(atspi_accessible_get_text_iface(node(app_it, 3)));
@@ -1990,16 +1992,24 @@ index 0000000000000000000000000000000000000000..94c18f04fdee43ab532f10652e63db4d
 +    return failed;
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 74fef322e9d8b7a8182128ab72caf47ccea4fda1..67e63fa89bc36b68f1c48baf1bd9f5aa6419b905 100644
+index 74fef322e9d8b7a8182128ab72caf47ccea4fda1..9e56a78a2749204ce8bbe24dae131b4edfae77a7 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -368,11 +368,23 @@ UI_LINUX_INTERNAL void drain_wake(LinuxShell *s) {
-     ui_shell_wake_clear(&s->core.wake);
+@@ -373,6 +373,7 @@ UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
+     compose_reset(s);
+     if (s->focused == on) return;
+     s->focused = on;
++    a11y_window(s);
+     push(s, (HostEvent){ .kind = on ? EV_FOCUS : EV_BLUR, .t_ns = mono_ns() });
+ }
+ 
+@@ -384,6 +385,17 @@ UI_LINUX_INTERNAL int32_t clamp_fp16(double v) {
+     return (int32_t)llround(scaled);
  }
  
 +// Tells screen readers of the window's name, scale and focus. X11 places in the screen's pixels; Wayland tells no
 +// place, so there the numbers are points of the window.
-+static void a11y_window(const LinuxShell *s) {
++UI_LINUX_INTERNAL void a11y_window(const LinuxShell *s) {
 +#if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
 +    float scale = s->kind == UI_SURFACE_XCB ? effective_scale(s) : ui_scale_of(s);
 +    ui_linux_a11y_window(s, s->title, scale, s->focused);
@@ -2008,15 +2018,9 @@ index 74fef322e9d8b7a8182128ab72caf47ccea4fda1..67e63fa89bc36b68f1c48baf1bd9f5aa
 +#endif
 +}
 +
- // Keyboard focus reaching or leaving the window, sent once per change as the Mac's key-window events.
- UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
-     compose_reset(s);
-     if (s->focused == on) return;
-     s->focused = on;
-+    a11y_window(s);
-     push(s, (HostEvent){ .kind = on ? EV_FOCUS : EV_BLUR, .t_ns = mono_ns() });
+ UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns) {
+     push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = t_ns });
  }
- 
 @@ -1903,8 +1915,7 @@ uint64_t blood_ui_capabilities(void) {
      const char *wl = getenv("WAYLAND_DISPLAY");
      const char *x = getenv("DISPLAY");
@@ -2083,10 +2087,18 @@ index 74fef322e9d8b7a8182128ab72caf47ccea4fda1..67e63fa89bc36b68f1c48baf1bd9f5aa
      UiImeCursor next = cursor[0];
      if (next.active == 0u) {
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 663508f901520b4789f6654c0139e81631afbb4f..fe6fd5986915b335d67aced436a7149ceeba6448 100644
+index 663508f901520b4789f6654c0139e81631afbb4f..376e4c86226efbf9dc815340f0c526fb5e027afd 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -374,6 +374,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
+@@ -336,6 +336,7 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
+ UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
+ UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
+ UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
++UI_LINUX_INTERNAL void     a11y_window(const LinuxShell *s);
+ UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);
+ UI_LINUX_INTERNAL uint64_t input_ns(LinuxShell *s, uint32_t ms);
+ UI_LINUX_INTERNAL float    ui_scale_of(const LinuxShell *s);
+@@ -374,6 +375,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
  // X11/XCB backend (x11_linux.c).
  UI_LINUX_INTERNAL void     configure_x11_window_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     x11_panel_origin(LinuxShell *s, float *xy);
