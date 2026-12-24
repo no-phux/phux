@@ -49,6 +49,18 @@ test "the tabs and panes of another session are known, and asked for once" {
     assert c.pane_elsewhere(at(9)) is .None && c.tabs_elsewhere(2).is_empty()
 }
 
+test "a pane of another session that no tab shows is hidden there, once the layout is known" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    assert c.hidden_elsewhere(2).is_empty()
+    let l = their_layout()
+    l.doc.groups[0].root = one(8)
+    c.layout_elsewhere(2, l)
+    assert c.hidden_elsewhere(2) == [at(9)]
+}
+
 test "a question of another session is answered there, and only while it stands" {
     let (c, all) = here_and_there()
     c.look_everywhere()

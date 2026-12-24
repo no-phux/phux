@@ -98,6 +98,9 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     .Some(std.num.min(a ?? b, b))
 }
 
+/// The session that it asked for by name, or empty.
+pub fn Line.wanted(l: Line) -> str { match l.server.target { .Name { name } => name.clone(), .Create { name, .. } => name.clone(), _ => "" } }
+
 /// Why there is no connection, or empty.
 pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), _ => "" } }
 

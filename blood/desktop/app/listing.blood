@@ -36,9 +36,11 @@ fn App.computers(a: App) -> Vec<desk.base.Computer> {
             if out[at].sessions[i].key.is_empty() { out[at].sessions[i].key = l.core.order_key(s.id); out[at].sessions[i].place = s.place }
             if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
             let tabs = tabs_elsewhere(l, s.id)
-            if tabs.is_empty() { continue }
+            let hidden = hidden_elsewhere(l, s.id)
+            if tabs.is_empty() && hidden.is_empty() { continue }
             out[at].sessions[i].line = l.id
             out[at].sessions[i].tabs = move tabs
+            out[at].sessions[i].hidden = move hidden
         }
     }
     let had: Vec<(u64, u64)> = []
@@ -88,22 +90,27 @@ fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
     let out: Vec<desk.base.Tab> = []
     for t in l.core.tabs_elsewhere(session) {
         let tab = desk.base.Tab { index: out.len(), name: t.name.clone() }
-        for id in t.panes {
-            let (agent, state) = l.core.agent_elsewhere(id)
-            let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: word_of(false, state) }
-            if l.core.pane_elsewhere(id) is .Some(p) {
-                row.name = bphux.screen.name_elsewhere(p, row.agent)
-                row.asks = p.ask is .Some(_)
-                row.mark = word_of(row.asks, row.state)
-            }
-            tab.panes.push(move row)
-        }
+        for id in t.panes { tab.panes.push(row_elsewhere(l, id)) }
         // One whose programs have all ended is no tab to a client that attaches either.
         if tab.panes.is_empty() { continue }
         if tab.name.is_empty() { tab.name = tab.panes[0].name.clone() }
         out.push(move tab)
     }
     out
+}
+
+fn hidden_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.PaneRow> { [row_elsewhere(l, id) for id in l.core.hidden_elsewhere(session)] }
+
+fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.PaneRow {
+    let (agent, state) = l.core.agent_elsewhere(id)
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: word_of(false, state) }
+    if l.core.pane_elsewhere(id) is .Some(p) {
+        row.name = bphux.screen.name_elsewhere(p, row.agent)
+        row.runs = p.foreground.clone()
+        row.asks = p.ask is .Some(_)
+        row.mark = word_of(row.asks, row.state)
+    }
+    row
 }
 
 /// What asks for the person, on every computer.

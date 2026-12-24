@@ -50,15 +50,24 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let n = f.waiting.len()
+    let n = f.waiting_n()
     let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
-    // The chords are longer than the sidebar once both buttons are named, so they stay on the
-    // waiting card and in the finder rather than wrapping over the buttons.
-    v.row("head", ui.Box { h: .Hug, align: .Center }) { mut v =>
-        v.button("wait", label, .Run { name: "waiting" })
+    v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        control(f, "wait", label, "waiting", n == 0, mut v)
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        v.button("hide", "Hide", .Run { name: "toggle-list" })
+        control(f, "hide", "Hide", "toggle-list", false, mut v)
     }
+}
+
+/// A button, quiet when `dim`. Its key sits at the right, in the quiet colour, and only while the pointer is on it, so a narrow list does not wrap.
+fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
+    let ink = if dim { f.look.quiet } else { f.look.text }
+    let style = v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
+    let on = v.is_hovered(v.scope_id().child(key))
+    v.button_styled(key, label, style, .Run { name: name.clone() })
+    if !on { return }
+    let chord = f.keys_of(name)
+    if !chord.is_empty() { v.text("${key}-key", chord, v.style(quiet(f, f.look.quiet))) }
 }
 
 fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
