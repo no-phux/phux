@@ -21,7 +21,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Folder</string>
 <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.folder</string><string>public.data</string></array></dict></array>
-<key>NSServices</key><array><dict><key>NSMessage</key><string>bloodService</string><key>NSPortName</key><string>Probe</string>
+<key>NSServices</key><array><dict><key>NSMessage</key><string>phuxService</string><key>NSPortName</key><string>Probe</string>
 <key>NSUserData</key><string>tab-at-folder</string><key>NSSendFileTypes</key><array><string>public.folder</string></array>
 <key>NSMenuItem</key><dict><key>default</key><string>New phux Tab at Folder</string></dict></dict></array>
 </dict></plist>

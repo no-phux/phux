@@ -8,6 +8,7 @@ on:
     branches: [blooddesk/ui]
     paths:
       - .github/workflows/desk-ui-proof.yml
+      - blood/desktop/native/**
       - blood/desktop/patches/probe/**
 
 permissions:
@@ -40,6 +41,12 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
           cp -R "$GITHUB_WORKSPACE/blood/desktop/patches/probe" apps/ui-probe
+          cp -R "$GITHUB_WORKSPACE/blood/desktop/native" apps/ui-native
+      - name: Test blood/desktop/native
+        run: |
+          cd blood/desktop/native/mac
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
+          "$RUNNER_TEMP/app_mac_tests"
       - name: Build the probe
         run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
       - name: Use it
@@ -48,7 +55,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
-          "$BLOOD" test pkg/ui/desktop/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+          "$BLOOD" test apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

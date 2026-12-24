@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
-import { desk } from "./desk.ts";
+import { desk, patchCheck } from "./desk.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -29,6 +29,15 @@ export const commands: Record<string, Command> = {
     usage: "build desk.main -o FILE | check | test | pkg lock",
     help: "Everything after `desk` goes to the compiler, whose paths are relative to blood/desktop.",
     run: (args) => desk(args),
+  },
+  "desk-patches": {
+    summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
+    usage: "[COMMIT]",
+    help: "COMMIT is a whole commit of Blood, without one the pinned commit. Run it with each new pin; it needs no compiler. `desk check` then says whether the patched packages compile.",
+    run([commit, ...rest]) {
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      return patchCheck(commit);
+    },
   },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",

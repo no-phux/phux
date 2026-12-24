@@ -1,0 +1,76 @@
+/// Unit tests for `app.blood`: the menu encoding, app events and `AppHost.Memory`.
+namespace native
+
+priv fn app_texts(kind: str, texts: Vec<str>) -> std.bytes.Bytes {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str(kind)
+    for t in texts {
+        raw.push_str(t)
+        raw.push_byte(0u8)
+    }
+    raw
+}
+
+priv fn app_shown(menus: Vec<Menu>) -> str fails { Error } {
+    std.text.replace(encode_menus(menus)?.to_str() ?? "", "\x1f", "|")
+}
+
+test "menus are encoded one entry a line, submenus after their title" {
+    let close = MenuCommand { title: "Close Tab", command: "tab.close", key: "w" }
+    let zoom = MenuCommand {
+        title: "Zoom", command: "pane.zoom", key: "enter", with_shift: true, with_option: true,
+        with_control: true, enabled: false, checked: true
+    }
+    let plain = MenuCommand { title: "Copy Mode", command: "pane.copy", with_command: false }
+    let menus: Vec<Menu> = [
+        Menu { title: "", items: [.About, .Separator, .Services] },
+        Menu { title: "Shell", items: [.Command(close), .Submenu(Menu { title: "Pane", items: [.Command(zoom)] }), .Command(plain)] },
+    ]
+    assert app_shown(menus)? == "0|menu|\n1|about\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|c\n1|menu|Pane\n2|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
+}
+
+test "a menu text with a control character, an unnamed item and endless nesting are refused" {
+    for bad in ["", "a\nb", "a\x1fb"] {
+        let item = MenuCommand { title: bad.clone(), command: "x" }
+        assert (try app_shown([Menu { title: "Shell", items: [.Command(item)] }])) is .Err(.InvalidInput { .. })
+        let silent = MenuCommand { title: "x", command: bad.clone() }
+        assert (try app_shown([Menu { title: "Shell", items: [.Command(silent)] }])) is .Err(.InvalidInput { .. })
+    }
+    let deep = Menu { title: "m", items: [] }
+    for _ in 0u64..MAX_MENU_DEPTH + 1u64 { deep = Menu { title: "m", items: [.Submenu(deep)] } }
+    assert (try app_shown([deep])) is .Err(.InvalidInput { .. })
+}
+
+test "app events are read back, and broken ones refused" {
+    assert decode_app_event(app_texts("m", ["tab.new"]).view_of())? == AppEvent.Menu { command: "tab.new" }
+    assert decode_app_event(app_texts("o", ["phux://a", "/tmp/ü"]).view_of())? == AppEvent.Open { items: ["phux://a", "/tmp/ü"] }
+    assert decode_app_event(app_texts("s", ["new-tab", "/tmp"]).view_of())? == AppEvent.Service { name: "new-tab", items: ["/tmp"] }
+    for kind in ["", "m", "x"] {
+        assert (try decode_app_event(app_texts(kind, []).view_of())) is .Err(.Failed { .. })
+    }
+    assert (try decode_app_event(app_texts("x", ["a"]).view_of())) is .Err(.Failed { .. })
+}
+
+test "AppHost.Memory keeps the menus and gives events in their order" {
+    provide { AppHost.Memory } {
+        let menus: Vec<Menu> = [Menu { title: "Shell", items: [.Command(MenuCommand { title: "New", command: "new" })] }]
+        AppHost.start()?
+        AppHost.set_menus(menus)?
+        assert MemoryAppCtrl.menus() == menus
+        MemoryAppCtrl.push_app_event(.Menu { command: "new" })
+        MemoryAppCtrl.push_app_event(.Open { items: ["/tmp"] })
+        assert AppHost.poll_app_event()? == .Some(.Menu { command: "new" })
+        assert AppHost.poll_app_event()? == .Some(.Open { items: ["/tmp"] })
+        assert AppHost.poll_app_event()? is .None
+    }
+}
+
+test "AppHost.Live is Unsupported off macOS and checks the menus first" {
+    if std.os.macos() { return }
+    provide { AppSys, AppHost.Live } {
+        assert (try AppHost.start()) is .Err(.Unsupported)
+        assert (try AppHost.poll_app_event()) is .Err(.Unsupported)
+        assert (try AppHost.set_menus([])) is .Err(.Unsupported)
+        assert (try AppHost.set_menus([Menu { title: "a\n", items: [] }])) is .Err(.InvalidInput { .. })
+    }
+}

@@ -2,7 +2,7 @@
 /// `blood/.work/desk`: the two packages of phux, and Blood's `ui` and `vt` from the pinned commit. Those
 /// two are members because a fetched package may hold no assembly, which `ui` needs on Linux.
 Workspace {
-    members: ["client", "desktop", "pkg/**"]
+    members: ["client", "desktop", "desktop/native", "pkg/**"]
     // `ui.terminal` can also run a terminal of its own and reach one over the network. Unused.
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

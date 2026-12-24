@@ -1,0 +1,18 @@
+/// What Blood's window kit does not have, written against the system itself. Files here never conflict
+/// with a new Blood; `../patches` is for what can only be changed inside of `ui`.
+Package {
+    name: "native"
+    src: "."
+    caps: []
+    test_caps: []
+    deps: []
+    ffi: Ffi {
+        symbols: ["phux_native_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["mac/app_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "Foundation"]
+        }
+    }
+}

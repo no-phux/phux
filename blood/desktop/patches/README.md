@@ -1,0 +1,47 @@
+# phux's changes to Blood's window kit
+
+`bun tools/main.ts desk` applies these patches to Blood's `ui` packages at the pinned commit. They are
+phux's own; none has been offered to Blood.
+
+What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
+it: the menu bar of the Mac, opened links, files and folders, and Services (`AppHost`). A patch is for what
+only `ui` can do, and keeps its code in new files where it can.
+
+## With each new pin
+
+```sh
+bun tools/main.ts desk-patches COMMIT   # do they still apply? needs no compiler
+bun tools/main.ts desk check            # do the patched packages compile?
+```
+
+## The patches
+
+| Patch | What a program gets |
+| --- | --- |
+| mouse buttons (4) | Right, middle, back and forward, pressed, dragged and released; also for programs in a terminal |
+| scroll sideways | Linux: both axes, and the phases of a touchpad |
+| drops | `Window.accept_drops`, `EV_DROP`, `Window.take_drop`: files, links and text from other apps |
+| chords | `Window.app_chords`: Ctrl+Q, F11 and Ctrl+Super+F reach the app on Linux |
+| Wayland input methods | `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 |
+
+The generated Wayland bindings in the last one are under the MIT license of `wayland-protocols`.
+
+## To change one
+
+Commit on a checkout of Blood at the pin, one commit a patch, and write them again:
+
+```sh
+git format-patch --no-signature --zero-commit --no-stat -N --full-index -o DIRECTORY PIN
+```
+
+`probe` is a window that prints each event it gets. `probe/mac.sh` uses it on a Mac as a person does; the
+workflow `desk-ui-proof` runs that.
+
+## Still missing
+
+- Drops: on Windows, and X11 sources that send in pieces (INCR).
+- X11 input methods. Dead keys work.
+- Releases of keys on Linux, which the kitty keyboard protocol can report.
+- Scrolling by less than a line in `ui.terminal`.
+- The text of a terminal for screen readers: only the line of the cursor has one.
+- Linux: accessibility is off, and notifications, file dialogs and credentials are stubs.
