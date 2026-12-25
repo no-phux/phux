@@ -1,5 +1,6 @@
 //! Checkout reads and writes against the real `git` binary.
 
+use super::parse::Counts;
 use super::*;
 
 mod collapse;
