@@ -6,8 +6,8 @@
 // Runs COMMAND on a pseudo-terminal of its own and joins it to this terminal.
 // DIR/in is a FIFO whose bytes are typed at COMMAND as they are, which is how a
 // probe sends mouse reports and pastes. DIR/out gets every byte COMMAND writes
-// and DIR/pid its process id. DIR/size is the size to give it, as `100x30`; it is
-// not started before that is there. DIR/end gets its exit status (a signal is
+// and DIR/pid its process id. DIR/size is the size to give it, as `100x30`, and
+// DIR/sized the one it has; it is not started before the first is there. DIR/end gets its exit status (a signal is
 // negative), then `cooked` or `raw` for how it left its terminal.
 import {
   constants as files,
@@ -56,6 +56,7 @@ const child = Bun.spawn(command, {
 });
 const { terminal } = child;
 if (terminal === undefined) throw new Error("no terminal");
+writeFileSync(`${folder}/sized`, current.text);
 writeFileSync(`${folder}/pid`, String(child.pid));
 
 stdin.on("data", (data: Buffer) => terminal.write(new Uint8Array(data)));
@@ -69,6 +70,7 @@ setInterval(() => {
   if (now.text === current.text) return;
   current = now;
   terminal.resize(now.cols, now.rows);
+  writeFileSync(`${folder}/sized`, now.text);
 }, 50);
 
 await child.exited;

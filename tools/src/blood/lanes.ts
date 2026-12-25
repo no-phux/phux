@@ -19,7 +19,7 @@ const ENGINE = [
   "tools/src/dev/blood.ts",
 ];
 const CLIENT = [
-  "blood/{client,model,parity}/**",
+  "blood/{client,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
@@ -93,7 +93,7 @@ export function lanes(
     windows,
     browser,
     rune,
-    engine: pool || client || desktop || browser || rune || released,
+    engine: pool || client || desktop || windows || browser || rune || released,
     ...archive,
   };
 }

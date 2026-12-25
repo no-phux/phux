@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: On another branch, build the release archives too. They are not signed or published.
+        description: On another branch, build and prove the release archives and a changed app too. They are not signed or published.
         type: boolean
         default: false
       only:
@@ -92,14 +92,10 @@ jobs:
           if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
-        if: github.ref == 'refs/heads/BLOOD'
+        if: vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
-          DESKTOP: ${{ vars.BLOOD_DESKTOP }}
-        run: |
-          options=()
-          if [ "$DESKTOP" = on ]; then options+=(--published); fi
-          bun tools/main.ts desk-plan "$GITHUB_SHA" "${options[@]}"
+        run: bun tools/main.ts desk-plan "$GITHUB_SHA"
       - id: lanes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,8 +245,8 @@ jobs:
       - name: Benchmarks
         run: bun tools/main.ts blood-bench blood/client
 
-  # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
-  # worked stops working, not because something is still missing. The second is on a server of 2.0.
+  # The terminal client in Blood: every probe and those end-to-end tests of phux that can judge it. The second
+  # is on a server of 2.0.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]
@@ -293,7 +289,7 @@ jobs:
 
   # After a new Blood or a changed patch. The app waits for it, the client does not.
   windows:
-    needs: plan
+    needs: [plan, engine]
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
@@ -359,7 +355,7 @@ jobs:
       engines: true
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     # The same Developer ID as stable: one macOS privacy identity per install. For BLOOD alone.
-    secrets:
+    secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
       APPLE_NOTARY_KEY_P8: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_P8 || '' }}
@@ -408,29 +404,21 @@ jobs:
         run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist ${APP:+"$APP"}
 
   # Phux Blood, the desktop app, when it has changed since the last one. The client never waits for it.
-  # Unless BLOOD_DESKTOP was `on` when the run began, it is not published and its failures count for nothing.
   desk:
     needs: plan
-    if: needs.plan.outputs.desk == 'true' && github.ref == 'refs/heads/BLOOD'
+    if: needs.plan.outputs.desk == 'true'
     uses: ./.github/workflows/desk-build.yml
     with:
       ref: ${{ github.sha }}
       channel: blood
-      sign: true
-      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
-    secrets:
-      APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-      APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-      APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+      sign: ${{ github.ref == 'refs/heads/BLOOD' }}
+    secrets: *apple
   desk-proof:
     needs: desk
     uses: ./.github/workflows/desk-proof.yml
     with:
       ref: ${{ github.sha }}
-      signed: true
-      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
+      signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
   # After the client. A test that failed holds back both.
   publish-desk:

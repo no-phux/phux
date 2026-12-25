@@ -177,7 +177,6 @@ check "the Rust app still opens phux:// links" links rust
 server=$!
 for _ in $(seq 100); do phux ls >/dev/null 2>&1 && break; sleep 0.1; done
 check "start a session" "$bin/phux" new --json -s proof -- /bin/sh
-use installed
 
 check "the person gives it the links" "$installed/$program" --open-links
 check "Phux Blood opens phux:// links" links blood
@@ -201,6 +200,7 @@ check "phux update brings the app, and says so" grep -q 'Phux Blood updated' "$o
 check "both are the new build" is "$new"
 check "the session goes on" sessions
 check "the update did not take the links" links rust
+# The new build, which nobody has opened here before. The one of before went through this when it was new.
 use updated
 if [ "$mac" -eq 1 ]; then
   xattr -w com.apple.quarantine "0081;00000000;Safari;" "$installed"
