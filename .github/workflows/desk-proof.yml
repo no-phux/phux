@@ -221,6 +221,9 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           PHUX="$RUNNER_TEMP/kit/phux" bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof/scripts"
+      - name: Press every key in its window
+        if: ${{ !cancelled() }}
+        run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

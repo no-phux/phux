@@ -58,6 +58,7 @@ looks() {
   result 1 "$2: $(act shade "$out/now.png")"
 }
 . "$here/closing.sh"
+. "$here/keys-mac.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -65,6 +66,18 @@ begin() {
   sleep 2
   osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
 }
+
+if [ "${ONLY:-}" = keys ]; then
+  mode=keys
+  settle_in
+  begin
+  reads "the window shows the session" work
+  keys
+  shot keys
+  act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
 
 for mode in dark light; do
   n=0
@@ -153,6 +166,7 @@ for mode in dark light; do
   act chord cmd-shift-w
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
+  [ "$mode" = dark ] && keys
   closings
   unseen
   shot closed
