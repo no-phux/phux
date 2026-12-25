@@ -331,37 +331,12 @@ fn valid_quic_host(host: &str) -> bool {
 }
 
 fn percent_decode(value: &str) -> Result<String, String> {
-    let mut bytes = value.bytes();
-    let mut out = Vec::with_capacity(value.len());
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let hi = bytes
-                .next()
-                .and_then(hex_digit)
-                .ok_or("invalid connect code percent-escape")?;
-            let lo = bytes
-                .next()
-                .and_then(hex_digit)
-                .ok_or("invalid connect code percent-escape")?;
-            out.push((hi << 4) | lo);
-        } else {
-            out.push(byte);
-        }
-    }
-    let decoded = String::from_utf8(out).map_err(|_| "connect code field is not UTF-8")?;
+    let decoded =
+        phux_protocol::text::percent_decode(value).ok_or("invalid connect code percent-escape")?;
     if decoded.chars().any(char::is_control) {
         return Err("connect code field contains a control character".into());
     }
     Ok(decoded)
-}
-
-const fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

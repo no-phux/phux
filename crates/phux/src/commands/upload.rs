@@ -128,11 +128,8 @@ pub(super) fn pick_upload_terminal(
     }
     let picked = selector::pick_target_pane(candidates, &view.snapshot().focused_resource)
         .ok_or_else(|| {
-            super::partial::report_target_miss_keeping_status_for(
-                json,
-                Some(raw),
-                view.degradation(),
-            )
+            let miss = selector::Miss::new(selector, view.snapshot(), view.degradation().clone());
+            super::partial::target_miss_keeping_status(Some(raw), &miss).emit(json)
         })?;
     let resolved = selector::Resolved::in_snapshot(view.snapshot(), picked);
     phux_client::read::require_terminal(phux_client::read::Verb::Upload, &resolved)

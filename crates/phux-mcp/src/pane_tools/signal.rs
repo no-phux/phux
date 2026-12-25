@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::idempotency_key;
 use crate::cli_tools::typed_args;
-use crate::tools::{ToolError, incomplete_view_miss, parse_selector, socket_arg};
+use crate::tools::{ToolError, parse_selector, socket_arg};
 
 /// `phux_signal` — one `SIGNAL_TERMINAL` to the resolved pane's process
 /// group (ADR-0033), through [`phux_client::signal::deliver`].
@@ -49,10 +49,7 @@ pub(crate) async fn signal(args: &Value) -> Result<Value, ToolError> {
 fn signal_error(target: &str, err: phux_client::signal::SignalError) -> ToolError {
     use phux_client::signal::SignalError;
     match err {
-        SignalError::Miss { degradation } if degradation.is_complete() => {
-            ToolError::new("no such target")
-        }
-        SignalError::Miss { degradation } => incomplete_view_miss(target, degradation.notices()),
+        SignalError::Miss(miss) => crate::tools::missed(target, &miss),
         SignalError::Agent(err) => crate::tools::agent_resolve_error(&err),
         SignalError::Ambiguous(message) => ToolError::new(message),
         SignalError::WrongKind(err) => crate::tools::wrong_kind_error("phux_signal", &err),

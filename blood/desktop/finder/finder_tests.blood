@@ -72,6 +72,23 @@ test "the words may come in any order, and a word that is nowhere drops the row"
     assert rows(State { query: "zz" }, f, open_all())[0].title == "Nothing matches"
 }
 
+test "an address goes first, and one that is not there says why above what may have been meant" {
+    let f = some_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }, name: "vim" }
+    f.computers = [desk.base.Computer { name: "", up: true }, desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", line, known: true, tabs: [desk.base.Tab { index: 0, name: "vim", panes: [row] }] }] }]
+    let o = desk.base.Over { area: "finder", what: "all" }
+    for text in ["box/@2", "phux://pane/box/@2", " box/work:0.0 "] {
+        let got = rows(State { query: text.clone() }, f, o)
+        assert got[0].title == "vim"
+        assert got[0].go is .Show { .. }
+    }
+    let missed = rows(State { query: "@2" }, f, o)
+    assert missed[0].title == "There is no pane @2."
+    assert picked(missed, 0) == 1
+    assert missed[1].detail == "work · box · box/@2"
+}
+
 test "a menu is wide enough for its longest row, with the keys beside the title" {
     let short = Row { title: "Copy", keys: "Ctrl+Shift+C", go: .None }
     let long = Row { title: "Show or Hide Pages and Documents", keys: "Ctrl+Shift+P", go: .None }

@@ -161,6 +161,19 @@ impl IdSpace {
         }
     }
 
+    /// Start after the ids an earlier run may have given out.
+    pub(crate) fn skip_to(&mut self, first: crate::org_store::FirstFree) {
+        self.terminals
+            .set_next(first.pane.max(self.terminals.next_wire()));
+        self.sessions
+            .set_next(first.session.max(self.sessions.next_wire()));
+    }
+
+    /// Whether `terminal`'s next launch takes a fresh id.
+    pub(crate) fn takes_fresh_id(&self, terminal: ResourceId) -> bool {
+        self.terminals.wire(terminal).is_none() && !self.reserved.contains_key(&terminal)
+    }
+
     /// Reverse lookup; `None` for satellite ids by design.
     #[must_use]
     pub(crate) fn resource_from_wire(&self, wire: &WireResourceId) -> Option<ResourceId> {

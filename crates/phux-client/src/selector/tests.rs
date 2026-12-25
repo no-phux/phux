@@ -18,6 +18,73 @@ fn display_round_trips_through_parse() {
     }
 }
 
+/// Links name what the plain text names, however a program escaped them.
+#[test]
+fn a_link_is_the_target_in_it() {
+    for (link, text) in [
+        ("phux://pane/@7", "@7"),
+        ("phux://pane/%407/", "@7"),
+        ("phux://pane/build-box/@3", "build-box/@3"),
+        ("phux://session/work", "work"),
+        ("phux://session/my%20work:2.1", "my work:2.1"),
+        ("phux://tab/work/1", "work:0"),
+    ] {
+        assert_eq!(super::parse(link), super::parse(text), "{link}");
+    }
+    for bad in [
+        "phux://",
+        "phux://pane",
+        "phux://pane/work",
+        "phux://session/@7",
+        "phux://session/%23tag",
+        "phux://session/phux://pane/@7",
+        "phux://tab/work/0",
+        "phux://tab/work",
+        "phux://folder/tmp",
+        "phux://pane/%4",
+    ] {
+        assert_eq!(super::parse(bad), Err(ParseError::BadLink(bad.to_owned())));
+    }
+}
+
+/// A miss says which part is not there, and what is nearest.
+#[test]
+fn a_miss_names_the_part_and_the_nearest() -> Result<(), ParseError> {
+    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+        .with_sessions(vec![
+            SessionInfo::new(SessionId::new(1), "work"),
+            SessionInfo::new(SessionId::new(2), "mail"),
+        ])
+        .with_resources(vec![
+            ResourceInfo::new(ResourceId::local(1), WindowId::new(1), 80, 24),
+            ResourceInfo::new(ResourceId::satellite("edge", 7), WindowId::new(1), 80, 24),
+        ]);
+    for (target, why) in [
+        (
+            "wrok",
+            "no session or pane label is called 'wrok'; nearest: work",
+        ),
+        ("wrok:1", "no session is called 'wrok'; nearest: work"),
+        ("work:4", "session 'work' has no tab 4"),
+        ("work:0.3", "session 'work' has no pane 0.3"),
+        ("@7", "no pane here has the id @7; nearest: edge/@7"),
+        ("edge/@9", "'edge' has no pane @9"),
+        (
+            "edgy/@7",
+            "no linked computer 'edgy' has a pane; nearest: edge",
+        ),
+        ("#ci", "no pane has the tag 'ci'"),
+    ] {
+        let miss = Miss::new(
+            &parse(target)?,
+            &snapshot,
+            crate::state::Degradation::default(),
+        );
+        assert_eq!(miss.why.as_deref(), Some(why), "{target}");
+    }
+    Ok(())
+}
+
 use super::*;
 use crate::layout::ArrangementDoc;
 use phux_protocol::ids::{SessionId, WindowId};

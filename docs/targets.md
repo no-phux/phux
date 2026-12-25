@@ -20,7 +20,23 @@ grammar (tabs, tags, agents, keys, linked machines); for example:
 | `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests` |
 | `@N` | a pane by id | `phux run @7 'cargo test'` |
 | `%name` | the pane a named agent runs in | `phux snapshot %reviewer` |
+| `HOST/@N`, `HOST/work:1` | the same on another computer in `phux host ls` | `phux snapshot box/@7` |
 | `#tag` | every pane carrying a tag | `phux kill #build` |
+| `phux://…` | a link to a pane, session or tab | `phux snapshot phux://pane/@7` |
+
+A link is an address with a word before it: `phux://pane/` goes before
+`@N` or `HOST/@N`, and `phux://session/` before `work`, `work:1` or
+`work:1.0`. `phux pane link` prints one, and the desktop app opens it. Tabs
+count from 0 everywhere; only the older link `phux://tab/NAME/N`, still
+read, counts them from 1.
+
+`HOST/` works for commands that read or change one session, tab or pane, and for
+`phux attach`. If a linked machine and a host you added have the same name, the
+linked one is meant, and the command says so.
+
+`phux attach` takes the same forms, and opens the session that holds the
+pane or tab. A target that names nothing says which part of it is not there,
+and the nearest name.
 
 Use `phux rename @N LABEL` to label a pane. A unique label works on its
 own, or with a session prefix. Existing session and tab names take
@@ -31,8 +47,8 @@ or use an explicit pane id.
 
 - A **name** (`work`, `work:1`) is for people and can be renamed.
 - A **pane id** (`@7`, `$PHUX_TERMINAL_ID` inside the pane) names a pane
-  that exists now. It survives a server restart, but can be reused after the
-  pane is gone. Use ids in scripts.
+  for good. It survives a server restart, and no later pane gets the number of
+  one that is gone. Use ids in scripts.
 - A pane's environment says it runs in phux: `TERM_PROGRAM=phux`,
   `TERM_PROGRAM_VERSION`, `PHUX_TERMINAL_ID` and `PHUX_SOCKET`. Variables
   naming the terminal the server was started from (`ITERM_SESSION_ID`,

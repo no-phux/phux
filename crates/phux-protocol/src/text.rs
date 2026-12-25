@@ -85,9 +85,34 @@ pub fn quoted(value: impl fmt::Display) -> String {
     out
 }
 
+/// `value`, a part of a link, with `%41` read as `A`. `None` for a malformed
+/// escape or bytes that are not UTF-8.
+#[must_use]
+pub fn percent_decode(value: &str) -> Option<String> {
+    let mut rest = value.bytes();
+    let mut out = Vec::with_capacity(value.len());
+    while let Some(byte) = rest.next() {
+        out.push(if byte == b'%' {
+            let mut digit = || char::from(rest.next()?).to_digit(16);
+            u8::try_from(digit()? * 16 + digit()?).ok()?
+        } else {
+            byte
+        });
+    }
+    String::from_utf8(out).ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{plain_answers, quoted};
+    use super::{percent_decode, plain_answers, quoted};
+
+    #[test]
+    fn percent_escapes_decode_or_refuse() {
+        assert_eq!(percent_decode("a%20b%C3%a9").as_deref(), Some("a b\u{e9}"));
+        for bad in ["%", "%4", "%+1", "%zz", "%ff"] {
+            assert_eq!(percent_decode(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn quotes_once_and_escapes_controls_and_bidi() {

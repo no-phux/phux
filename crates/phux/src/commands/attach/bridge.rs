@@ -1,4 +1,5 @@
-//! A server on another machine, for a client that only knows Unix sockets.
+//! A server on another machine, for a client or a verb that only knows Unix
+//! sockets.
 //!
 //! The launcher listens on a private socket and dials the server anew for
 //! each connection the client makes there, so the client reconnects and its
@@ -15,13 +16,17 @@ use phux_client_runtime::session::{Relayed, Session};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
-use super::super::reconnect::{ReconnectOutcome, verdict};
+use super::reconnect::{ReconnectOutcome, verdict};
 
 /// How long the client's last frames, its leaving above all, may take to
 /// reach the server once it has ended.
 const LAST_FRAMES: Duration = Duration::from_secs(2);
 
 /// Why no connection to the server can be had any more.
+#[cfg_attr(
+    not(feature = "blood-tui"),
+    expect(dead_code, reason = "a verb learns it from its own connection")
+)]
 pub(super) enum Ending {
     /// Nothing ever came from it: the attach failed as it would have for the
     /// built-in TUI, whose callers know what to say and what to repair.

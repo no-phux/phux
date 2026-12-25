@@ -55,9 +55,7 @@ fn tag_refusal(ctx: &Ctx<PathBuf>, target: &str, err: TagError) -> Refusal {
         // Every `phux tag` target is Terminal-scoped, and `panes` is the list
         // a hub aggregates. An empty match against a degraded snapshot is
         // unresolved, not absent.
-        TagError::Miss { degradation } => {
-            partial::target_miss(Some(target), &degradation, EXIT_PARTIAL_VIEW)
-        }
+        TagError::Miss(miss) => partial::target_miss(Some(target), &miss, EXIT_PARTIAL_VIEW),
         TagError::WriteRefused { message } => Refusal::new(
             codes::TRANSPORT,
             message,

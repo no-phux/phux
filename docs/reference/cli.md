@@ -2142,7 +2142,8 @@ the local one.
 Usage: phux attach [FLAGS] [SESSION]
 
 Arguments:
-  [SESSION]  Session name (matches the name used at creation time).
+  [SESSION]  Session name, or a target in it: `@N`, `NAME:TAB`, a `phux://`
+             link.
 
              Omit to attach to the most-recently-focused session.
 

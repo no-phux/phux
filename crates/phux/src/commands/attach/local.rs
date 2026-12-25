@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_client::selector::{Selector, nearest};
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::frame::AttachTarget;
 
@@ -12,9 +13,10 @@ use super::{
     attach_with_reconnect, finalize_recording, interactive_tty_preflight, nested_attach_guard,
     report_attach_end,
 };
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
-use crate::commands::{print_attach_error, server::ensure_server};
+use crate::commands::{parse_target, print_attach_error, resolve_target, server::ensure_server};
 
 /// `phux attach [NAME]` without recording.
 pub(crate) fn run_attach(session: Option<String>, socket: Option<PathBuf>) -> ExitCode {
@@ -63,6 +65,17 @@ pub(crate) fn run_attach_rec(
     if let Err(code) = nested_attach_guard(&socket_path) {
         return code;
     }
+    let session = match session
+        .map(|text| {
+            crate::commands::cli_runtime()?
+                .block_on(session_of_target(&socket_path, &text))
+                .map_err(|refusal| refusal.emit(false))
+        })
+        .transpose()
+    {
+        Ok(session) => session,
+        Err(code) => return code,
+    };
     let config = config.unwrap_or_else(phux_config::loader::load);
     attach_local(&socket_path, session, rec, config)
 }
@@ -134,11 +147,11 @@ fn report_local_result(
         // the verb that does, instead of only relaying the refusal.
         Err(AttachError::Refused(_))
             if explicit
-                && rt
-                    .block_on(phux_client::state::get_state(socket_path))
-                    .is_ok_and(|view| session_is_missing(view.snapshot(), name)) =>
+                && let Ok(view) = rt.block_on(phux_client::state::get_state(socket_path))
+                && session_is_missing(view.snapshot(), name) =>
         {
-            crate::output::error_block(missing_session_lines(name).iter().map(String::as_str));
+            let lines = missing_session_lines(view.snapshot(), name);
+            crate::output::error_block(lines.iter().map(String::as_str));
             ExitCode::FAILURE
         }
         Err(err) => {
@@ -162,10 +175,18 @@ pub(super) fn session_is_missing(
 
 /// The refusal for `phux attach NAME` when the server has no `NAME`: attach
 /// is lookup-only, so the remedy is the verb that creates one.
-pub(super) fn missing_session_lines(name: &str) -> Vec<String> {
+pub(super) fn missing_session_lines(
+    snapshot: &phux_protocol::wire::info::SessionSnapshot,
+    name: &str,
+) -> Vec<String> {
+    let names: Vec<&str> = snapshot.sessions.iter().map(|s| s.name.as_str()).collect();
+    let near = nearest(name, &names);
+    let near = near
+        .first()
+        .map_or_default(|near| format!("; nearest: {near}"));
     vec![
         format!(
-            "no session named {} on this server",
+            "no session named {} on this server{near}",
             crate::output::quoted(name)
         ),
         format!(
@@ -173,6 +194,27 @@ pub(super) fn missing_session_lines(name: &str) -> Vec<String> {
             crate::commands::ssh_bootstrap::shell_quote(name)
         ),
     ]
+}
+
+/// The session that `text` names: by its name, or the one that holds the pane
+/// or tab.
+pub(crate) async fn session_of_target(socket: &Path, text: &str) -> Result<String, Refusal> {
+    let selector = parse_target(Some(text))?;
+    if let Selector::Session(name) = selector {
+        return Ok(name);
+    }
+    let pane = resolve_target(socket, &selector, "attach").await?;
+    let view = phux_client::state::get_state(socket)
+        .await
+        .map_err(|err| Refusal::no_server(&err, socket, "attach"))?;
+    phux_client::spawn::session_name_for_terminal(view.snapshot(), &pane).ok_or_else(|| {
+        Refusal::new(
+            codes::NO_SUCH_TARGET,
+            format!("the session of {pane} is not on this server"),
+            format!("read the pane with `phux snapshot {pane}`, or attach on its own computer"),
+            crate::exit_codes::EXIT_FAILURE,
+        )
+    })
 }
 
 /// How long the pre-terminal lookup waits for a local server to answer
@@ -197,14 +239,22 @@ pub(crate) fn missing_session_without_tty(
     if remote || args.remote.is_some() {
         return None;
     }
-    if socket.is_none() && host_registry::find(name).is_some() {
+    let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
+    if socket.is_none()
+        && (host_registry::find(name).is_some()
+            || crate::commands::attach::far::split(name, &socket_path).is_some())
+    {
         return None;
     }
-    let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .ok()?;
+    let name = match rt.block_on(session_of_target(&socket_path, name)) {
+        Ok(name) => name,
+        Err(refusal) => return Some(refusal.emit(false)),
+    };
+    let name = name.as_str();
     let view = rt
         .block_on(async {
             tokio::time::timeout(
@@ -218,6 +268,7 @@ pub(crate) fn missing_session_without_tty(
     if !session_is_missing(view.snapshot(), name) {
         return None;
     }
-    crate::output::error_block(missing_session_lines(name).iter().map(String::as_str));
+    let lines = missing_session_lines(view.snapshot(), name);
+    crate::output::error_block(lines.iter().map(String::as_str));
     Some(ExitCode::FAILURE)
 }
