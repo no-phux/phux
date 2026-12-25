@@ -45,7 +45,11 @@ pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
         return
     }
     if status != .Some(0) { return }
-    if desk.places.checked(out) is .Newer { next, .. } && next != a.updates.told { a.updates.newer = .Some(next.clone()) }
+    // Somebody may have installed it since, in a pane.
+    a.updates.newer = match desk.places.checked(out) {
+        .Newer { next, .. } if next != a.updates.told => .Some(next.clone()),
+        .Newer { .. } | .Current { .. } | .Installed | .Unknown => .None,
+    }
 }
 
 /// Whether the policy of this computer lets an app look by itself. One that cannot be trusted says no.
