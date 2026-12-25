@@ -47,6 +47,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0024 | macOS: the next window takes the keyboard when the one in front closes | #6240 |
 | 0025 | macOS: a short wait ends on time, not 60 ms late | #5332 |
 | 0026 | Wayland without Vulkan draws through OpenGL | #2572 |
+| 0027 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 
 `bindings.sh` makes the C for the four Wayland protocols that 0006, 0007 and 0020 use, out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.
