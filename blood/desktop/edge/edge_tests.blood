@@ -7,7 +7,7 @@ priv fn heard(events: [desk.app.Event]) -> u64 {
 }
 
 test "a watched file is told of when it changes, and one that is missing when it appears" {
-    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppHost.Memory } {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
         let dir = std.test.TempDir.with_prefix("desk-watch")?
         defer std.test.TempDir.close_quiet(move dir)
         let path = "${dir.path()}/desktop.toml"

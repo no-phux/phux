@@ -94,6 +94,9 @@ pub fn App.open_asked(mut a: App) {
     }
 }
 
+/// Says it in the window in front.
+pub fn App.say(mut a: App, text: str) { if a.front() is .Some(w) { a.say_here(w, text) } }
+
 priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) && a.numbered(line) is .Some(n) { a.lines[n].say(text) } }
 
 priv fn App.open_one(mut a: App, w: u64, what: Asked) {

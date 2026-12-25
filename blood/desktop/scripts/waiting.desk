@@ -16,11 +16,6 @@ gone not found
 gone Return sends an answer
 sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
 wait ended 0
-wait asks
-key ctrl-shift-j
-wait Still there?
-type No
-key enter
-wait moved on
-gone not found
-shot waiting-live.png
+# Nobody reads the answer any more, so it is no question: no mark, no count.
+gone asks
+gone Waiting

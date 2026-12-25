@@ -2,13 +2,12 @@ namespace desk.pane
 
 /// Draws the panes in view, each at its place, and their names above them.
 pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
-    let _ = s
     for i in 0..f.frames.len() {
         names(f, f.frames[i], i, mut v)
         v.stack_at("frame", i, ui.Box.fill()) { mut v =>
             for k in 0..f.frames[i].tiles.len() {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
-                at(mut v, "pane", k, t.at) { mut v => tile(f, t, panes, mut v) }
+                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, mut v) }
             }
         }
     }
@@ -19,9 +18,10 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
-pub fn tile(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+        if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
         if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
         v.describe(0, t.name)
     }
@@ -48,9 +48,11 @@ pub fn releases(f: desk.base.Facts) -> bool {
 
 /// What a key does while the panes have the keyboard. One that a command is bound to is left to it.
 pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Composing { text, .. } { return .Send(.Composing { text: text.clone() }) }
     let press: Option<bphux.state.Key> = match e.kind {
         .Key { key, repeat } => {
-            if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(_) { return .Pass }
+            let chord = desk.base.Chord.of(key, e.mods)
+            if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
         .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },

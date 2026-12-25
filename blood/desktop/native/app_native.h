@@ -3,6 +3,7 @@
 #ifndef PHUX_NATIVE_APP_H
 #define PHUX_NATIVE_APP_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Results; `status_to_error` reads them. */
@@ -43,5 +44,18 @@ uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap);
 /* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
+
+/* macOS. The files on the clipboard, each path ending in NUL. Fills `out` when `cap` holds all; returns their length. */
+uint64_t phux_native_clipboard_files(uint8_t *out, uint64_t cap);
+
+/* Writes the picture on the clipboard as a PNG to a new file for this user alone. `window` is `ui`'s handle. */
+int32_t phux_native_clipboard_save(uint64_t window, const uint8_t *path, uint64_t path_len);
+
+/* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
+void phux_native_beep(void);
+void phux_native_dock_number(uint64_t n);
+void phux_native_keep_secret(uint32_t on);
+void phux_native_option_is_alt(uint32_t sides);
+uint64_t phux_native_fixed_fonts(uint8_t *out, uint64_t cap);
 
 #endif

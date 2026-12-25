@@ -5,6 +5,16 @@ wait Settings
 wait Theme
 gone Could not find the settings file
 shot settings-dark.png
+click Keep the computer awake
+wait While an agent works
+# The server that runs has it at once.
+sh phux status --json | grep while-agents-work
+wait ended 0
+click Font
+wait System
+shot font-dark.png
+click System
+wait Text size
 click Theme
 wait Return keeps it
 shot theme-dark.png

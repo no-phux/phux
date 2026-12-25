@@ -87,6 +87,8 @@ pub struct Pane {
     /// Someone searches it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,
+    /// Its program reads a password: the terminal does not show what is typed.
+    pub password: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,
     /// Its own shell is at its prompt, so whatever asked is gone.
@@ -450,6 +452,8 @@ pub enum Action {
     LinkTouch,
     /// A yes by a button, from a client that showed the whole link itself and never answers by a key.
     LinkAgree,
+    /// Whether the server keeps its computer from sleeping: `off`, `while-agents-work` or `always`.
+    KeepAwake { mode: str },
     /// The same on "Use your ssh key?".
     SignLeft,
     SignEnter,

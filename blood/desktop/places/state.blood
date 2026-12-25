@@ -13,6 +13,7 @@ pub struct State {
     pub failed: bool = false,
     pub signing: Option<Signing> = .None,
     pub update: Update = .Unknown,
+    pub findings: Vec<Finding> = [],
     /// The computer of a link that waits for a yes.
     pub offer: Option<Offer> = .None,
 }
@@ -57,6 +58,9 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
         desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
+        desk.base.Command { name: "check-computer", title: "Check This Computer", group: .App, also: "doctor health problem broken diagnostics" },
+        desk.base.Command { name: "copy-diagnostics", title: "Copy a Report of This Computer", group: .App, also: "diagnostics bug debug logs" },
+        desk.base.Command { name: "whats-new", title: "What Is New", group: .App, also: "changelog release notes changes" },
         desk.base.Command { name: "check-update", title: "Check for a New Version", group: .App },
         desk.base.Command { name: "install-update", title: "Install the New Version", group: .App },
     ]
@@ -81,6 +85,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "restore-sessions" => out.asks.push(.Exec { area: "places", what: "restored", args: ["phux", "restore"], cwd: "" }),
         "allow-signature" => sign(f, true, mut out),
         "refuse-signature" => sign(f, false, mut out),
+        "check-computer" => { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) },
+        // It is shown before it is copied, so nobody sends what they have not seen.
+        "copy-diagnostics" => if s.findings.is_empty() { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) } else { out.asks.push(.Copy { text: report(s, f) }); s.said = "Copied"; s.failed = false },
+        "whats-new" => out.asks.push(.Link { url: NEWS.clone() }),
         "check-update" => { s.open("update", mut out); s.start("Looking for a new version", "check", ["phux", "update", "--check", "--json"], mut out) },
         "install-update" => { s.open("update", mut out); s.start("Installing the new version; everything goes on running", "install", ["phux", "update", "--json"], mut out) },
         _ => {},
@@ -153,14 +161,15 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Ran { what, status, out: said, err } => {
             s.doing = ""
-            let ok = status == .Some(0)
+            if what == "checked" { s.findings = findings_of(said) }
+            let ok = status == .Some(0) || what == "checked" && !s.findings.is_empty()
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
             if what == "paired" && ok { s.paired(f, mut out) }
             if what == "check" && ok { s.update = checked(said) }
             if what == "install" { s.installed(ok, said) }
         },
-        .Due { .. } | .Saved { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } => {},
     }
 }
 

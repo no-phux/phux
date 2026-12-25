@@ -41,22 +41,6 @@ test "a question that leaves before return is not sent, and the row says so" {
     assert said.contains("moved on")
 }
 
-test "a question whose program is back at its prompt is not answered" {
-    let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let w = wait(line, 1, "ship", "Ship it?")
-    w.gone = true
-    assert !w.open()
-    f.waiting = [w]
-    f.over = [desk.base.Over { area: "waiting", what: "list" }]
-    let s = State {}
-    let out = desk.base.Out {}
-    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
-    update(mut s, f, .Send, mut out)
-    assert !out.asks.any({ a => a is .Input { .. } })
-    assert cards(s, f)[0].note.contains("moved on")
-}
-
 test "return does not decide an approval, and its own key does" {
     let f = facts()
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
@@ -296,19 +280,12 @@ test "opening the list gives the keyboard to that card's field" {
     assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/c0/answer" })
 }
 
-test "the light look still does not send an answer the agent has left" {
-    let f = desk.base.Facts.new(desk.base.Look.of(.Light, 15.0, vt.Rgb { r: 20, g: 20, b: 20 }, vt.Rgb { r: 248, g: 248, b: 248 }), false)
-    f.over = [desk.base.Over { area: "waiting", what: "list" }]
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let w = wait(line, 1, "ship", "Ship it?")
-    w.gone = true
-    f.waiting = [w]
-    let s = State {}
-    let out = desk.base.Out {}
-    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
-    update(mut s, f, .Send, mut out)
-    assert !out.asks.any({ a => a is .Input { .. } })
-    assert cards(s, f)[0].note.contains("moved on")
+test "a card says which session and computer its pane is in" {
+    let w = wait(desk.base.LineId { n: 1, gen: 0 }, 1, "sh", "Go on?")
+    w.place.session = "work"
+    assert whose(w) == "sh, in work"
+    w.computer = "box"
+    assert whose(w) == "sh, in work on box"
 }
 
 test "a shell prompt with nothing after it is not a place to type an answer" {

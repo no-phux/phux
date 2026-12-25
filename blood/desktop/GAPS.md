@@ -34,6 +34,10 @@
   but Blood has no way to overwrite a string. Its field takes text at the end only, and a paste.
 - **A shell is called by its last command only when it marks its commands** (OSC 133) and its session is open here. The
   server does not tell the last command of a pane that nobody shows.
+- **Several keys one after the other** are written in `desktop.toml` by hand. The page of keys changes a single key only.
+- **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
+  choice made here when it stops, and reads the file at its next start.
+- **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
   published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
@@ -52,10 +56,17 @@
 - Without a name for a reader, in our own code: the finder's field, which gets the focus (what is typed is not told
   either), the rows of the finder, and the buttons that are only a picture. `View.describe` gives them one.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
-- No input method on X11, and the window class comes from the program's file name.
+- The window class comes from the program's file name.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
-- No primary selection on Linux, so a middle click pastes nothing (Blood #4739). No system beep.
+- No primary selection on Linux, so a middle click pastes nothing (Blood #4739). A bell is heard only
+  where `canberra-gtk-play` is installed.
+- A file copied on Linux is pasted as the text its file manager gives; only a Mac tells files apart.
+- Letters from fonts that the chosen one lacks come from the system's choice. `font-weight`, `font-features` and
+  `cell-width` of `[rune]` are not read, and `cursor-blink` only for `"off"`.
+- What was copied on X11 is gone when phux closes, as X11 works, unless the desktop has a clipboard manager.
+- On X11 a computer without a Vulkan driver opens no window, and says so (wgpu's OpenGL can not draw there). Wayland
+  falls back to OpenGL.
 - On X11 the window is drawn at 100 %, whatever scale the desktop has (Blood #2268, with a patch there). Wayland
   follows the scale of the screen the window is on.
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).

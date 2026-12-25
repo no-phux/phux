@@ -1,0 +1,183 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 01:09:36 +0000
+Subject: [PATCH] feat(ui): register slanted faces, and the system's monospaced
+ one
+
+Window.font takes ui.FONT_SLANTED with a weight, and the name monospace, so that a terminal can draw bold and italic text without the name of a font.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/gpu/abi.blood b/pkg/ui/gpu/abi.blood
+index 8c6e2b18983d0ed789d7fb295abcf197b1a82998..b8137baa91c8227c4149ba53063880164befa46e 100644
+--- a/pkg/ui/gpu/abi.blood
++++ b/pkg/ui/gpu/abi.blood
+@@ -617,6 +617,8 @@ pub const FACE_MONO: u8 = 4u8
+ pub const FACE_LIGHT: u8 = 5u8
+ pub const FACE_TABULAR_MONO: u8 = 6u8
+ pub const FACE_USER: u8 = 16u8
++/// Added to the weight that `Window.font` takes, it asks for the slanted face of the family.
++pub const FONT_SLANTED: u8 = 4u8
+ 
+ namespace ui.engine
+ 
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 29f527609a326ab03bb9639aa283ecc3271871c6..75940a13eefca864a44e9f80c9557ef863a2e51a 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -1790,7 +1790,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
+ uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
+     BORROW_SHELL(s, host);
+     if (!s || !s->gpu || face > 255u) return 0;
+-    return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight)) ? 1u : 0u;
++    return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 7u ? 3u : weight)) ? 1u : 0u;
+ }
+ 
+ uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 48de99c18942fe4f2335237f1ba26e16c2fd6b98..90df845225be6486912cf985b1365d3605663ad8 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -137,11 +137,12 @@ static bool name_matches(FcPattern *m, const char *object, const char *want) {
+ // The file Fontconfig answers for 'name' (a family, or a PostScript name when 'object' is
+ // FC_POSTSCRIPT_NAME) at 'weight'. With 'exact', only a face whose own name is 'name' counts:
+ // Fontconfig always answers something, so a substitute would otherwise pass for the family asked.
+-static bool fc_find(const char *object, const char *name, int weight, bool exact, FaceFile *out) {
++static bool fc_find_slanted(const char *object, const char *name, int weight, int slant, bool exact, FaceFile *out) {
+     FcPattern *pat = FcPatternCreate();
+     if (!pat) return false;
+     FcPatternAddString(pat, object, (const FcChar8 *)name);
+     FcPatternAddInteger(pat, FC_WEIGHT, weight);
++    FcPatternAddInteger(pat, FC_SLANT, slant);
+     FcConfigSubstitute(NULL, pat, FcMatchPattern);
+     FcDefaultSubstitute(pat);
+     FcResult res = FcResultNoMatch;
+@@ -164,6 +165,10 @@ static bool fc_find(const char *object, const char *name, int weight, bool exact
+     return ok;
+ }
+ 
++static bool fc_find(const char *object, const char *name, int weight, bool exact, FaceFile *out) {
++    return fc_find_slanted(object, name, weight, FC_SLANT_ROMAN, exact, out);
++}
++
+ static void forget_glyphs(UiText *t) {
+     memset(t->glyphs, 0, sizeof(t->glyphs));
+     memset(t->atlas, 0, (size_t)UI_ATLAS_DIM * UI_ATLAS_DIM);
+@@ -257,8 +262,11 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+             found.set = true;
+         }
+     } else {
+-        int w = fc_weight(weight > 3 ? 3 : weight);
+-        if (!fc_find(FC_FAMILY, name, w, true, &found)) fc_find(FC_POSTSCRIPT_NAME, name, w, true, &found);
++        int w = fc_weight(weight & UI_FONT_WEIGHTS);
++        int slant = weight & UI_FONT_SLANTED ? FC_SLANT_ITALIC : FC_SLANT_ROMAN;
++        // `monospace` is no family but whichever one the system has for it.
++        bool exact = strcmp(name, "monospace") != 0;
++        if (!fc_find_slanted(FC_FAMILY, name, w, slant, exact, &found)) fc_find_slanted(FC_POSTSCRIPT_NAME, name, w, slant, true, &found);
+     }
+     // Whatever the slot held before, no glyph or sized face made from it is used again.
+     for (uint32_t i = 0; i < FONT_CACHE; i++) {
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index f531864d683f660ce667bbc2e6dc152705186e1a..feff10fe18566bce9a8578fe52b670373c4a3430 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -122,6 +122,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
+ #define UI_FACE_LIGHT        5u
+ #define UI_FACE_TABULAR_MONO 6u
+ #define UI_FACE_USER         16u
++// The weight of a registered face: 0 regular to 3 bold, and 4 more for its slanted one.
++#define UI_FONT_WEIGHTS      3u
++#define UI_FONT_SLANTED      4u
+ #define UI_FACE_SLOTS   256u
+ // TextRun.align: bits 0..1 horizontal align (0..2), bit 2 trim cap, bit 3 banded (clip lane 1
+ // holds draw band), bits 4..5 backdrop polarity, bit 6 clip-indexed, bit 7 overlay.
+diff --git a/pkg/ui/mac/metal_mac.m b/pkg/ui/mac/metal_mac.m
+index fab58e3ad5f2fddf1dd22451979ebcf42ffe4ce1..0c984273d87512511d4bdccf59ec966c273184c8 100644
+--- a/pkg/ui/mac/metal_mac.m
++++ b/pkg/ui/mac/metal_mac.m
+@@ -1129,6 +1129,28 @@ static CTFontDescriptorRef file_desc(const uint8_t *path, uint64_t len) {
+     return first;
+ }
+ 
++static CTFontDescriptorRef system_mono_desc(uint8_t weight) {
++    @autoreleasepool {
++#if TARGET_OS_IOS
++        const UIFontWeight weights[4] = { UIFontWeightRegular, UIFontWeightMedium, UIFontWeightSemibold, UIFontWeightBold };
++        UIFont *mono = [UIFont monospacedSystemFontOfSize:12.0 weight:weights[weight]];
++#else
++        const NSFontWeight weights[4] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold };
++        NSFont *mono = [NSFont monospacedSystemFontOfSize:12.0 weight:weights[weight]];
++#endif
++        return mono ? CTFontCopyFontDescriptor((__bridge CTFontRef)mono) : NULL;
++    }
++}
++
++// The slanted face of the same family, or `desc` when it has none. Takes `desc`.
++static CTFontDescriptorRef slanted_desc(CTFontDescriptorRef desc) {
++    if (!desc) return NULL;
++    CTFontDescriptorRef slanted = CTFontDescriptorCreateCopyWithSymbolicTraits(desc, kCTFontItalicTrait, kCTFontItalicTrait);
++    if (!slanted) return desc;
++    CFRelease(desc);
++    return slanted;
++}
++
+ bool ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
+     if (!m || face < FACE_USER || face >= FACE_SLOTS || !spec || spec_len == 0 || spec_len > 4096) return false;
+     if (memchr(spec, 0, (size_t)spec_len) != NULL) return false;
+@@ -1139,10 +1161,13 @@ bool ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint
+         desc = file_desc(spec, spec_len);
+     } else {
+         CFStringRef name = CFStringCreateWithBytes(NULL, spec, (CFIndex)spec_len, kCFStringEncodingUTF8, false);
++        uint8_t w = (uint8_t)(weight & UI_FONT_WEIGHTS);
+         if (name) {
+-            desc = family_desc(name, (uint8_t)(weight > 3 ? 3 : weight));
++            // `monospace` is no family but the one the system has for it, as on Linux.
++            desc = CFEqual(name, CFSTR("monospace")) ? system_mono_desc(w) : family_desc(name, w);
+             CFRelease(name);
+         }
++        if (weight & UI_FONT_SLANTED) desc = slanted_desc(desc);
+     }
+     replace_face(m, (uint8_t)face, desc);
+     return desc != NULL;
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index e15f1e118e69e8e3906cc2d61c2784bb332644a6..75e26ccbca34627f41d36beec81c341d12431fb4 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -3620,7 +3620,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
+     if (!s || !s->metal || face > 255u) return 0;
+     bool ok;
+     @autoreleasepool {
+-        ok = ui_metal_register_face(s->metal, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight));
++        ok = ui_metal_register_face(s->metal, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 7u ? 3u : weight));
+     }
+     return ok ? 1u : 0u;
+ }
+diff --git a/pkg/ui/mac/ui_abi.h b/pkg/ui/mac/ui_abi.h
+index 0f3227bd406e53768397761f2ab8659e62420752..8aba48492218f1c8a115635697b889042e1f9f44 100644
+--- a/pkg/ui/mac/ui_abi.h
++++ b/pkg/ui/mac/ui_abi.h
+@@ -102,6 +102,9 @@ uint64_t ui_metal_render_frame(
+     const ImageInst *images, uint32_t image_count, const ClipRect *clips, uint32_t clip_count,
+     float sidebar_w_pt, uint32_t flags
+ );
++// `weight` is 0 regular to 3 bold, and 4 more for the slanted face of the family.
++#define UI_FONT_WEIGHTS 3u
++#define UI_FONT_SLANTED 4u
+ bool     ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
+ bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
+ uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
+diff --git a/pkg/ui/window/shell.blood b/pkg/ui/window/shell.blood
+index 70194b3745bf0d399a529ff167d2533e9478a37f..8874b1de1ac96c1d2721c05fd7f771e081b07f04 100644
+--- a/pkg/ui/window/shell.blood
++++ b/pkg/ui/window/shell.blood
+@@ -893,7 +893,9 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
+     }
+ }
+ 
+-/// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`.
++/// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`; `monospace` is the
++/// one that the system has for that. `weight` is `ui.FACE_REGULAR` to `ui.FACE_BOLD`, and `ui.FONT_SLANTED`
++/// more for italics, which a family without them gives upright. False when there is no such font.
+ pub fn Window.font(mut sh: ui.Window, face: u8, spec: str, weight: u8) -> bool needs { ui.WindowHost } {
+     if sh.core.host_handle() == 0u64 { return false }
+     let bytes = ui.engine.shell_bytes(spec)
