@@ -35,7 +35,7 @@ pub fn state_of(c: desk.base.Computer) -> str {
         .Lost => "not reached",
         .Login => "wants you to sign in",
         .Refused => "does not let this computer in",
-        .Old => c.why.clone(),
+        .Old => c.why.clone() ?? "too old",
         .Paused => "paused",
     }
 }
@@ -102,6 +102,6 @@ pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
         .Newer { now, .. } => "This is ${now}",
         .Installed => "phux is up to date. This app is the old one until it is opened again",
     } }
-    for c in f.computers { if "computer ${c.name}" == what { return if c.why.is_empty() || c.up { state_of(c) } else { "${state_of(c)}: ${c.why}" } } }
+    for c in f.computers { if "computer ${c.name}" == what { if c.why is .Some(why) { if !c.up { return "${state_of(c)}: ${why}" } }; return state_of(c) } }
     "It is no longer in the list"
 }

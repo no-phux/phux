@@ -14,7 +14,7 @@ pub struct Updates {
     /// The settings allow it.
     pub wanted: bool = true,
     /// What came out and was not looked at yet.
-    pub newer: str = "",
+    pub newer: Option<str> = .None,
     /// The last version that the person was told of and looked at.
     pub told: str = "",
 }
@@ -24,11 +24,11 @@ pub fn Updates.start(mut u: Updates, now_ns: u64) { u.due = .Some(now_ns + FIRST
 pub fn Updates.wake(u: Updates) -> Option<u64> { if u.wanted { u.due } else { .None } }
 
 /// The person looks at it now, so the list need not say it any more.
-pub fn Updates.seen(mut u: Updates) { if !u.newer.is_empty() { u.told = std.mem.take(mut u.newer) } }
+pub fn Updates.seen(mut u: Updates) { if std.mem.take(mut u.newer) is .Some(x) { u.told = move x } }
 
 /// Asks when it is time. Whoever looks after this computer is asked first.
 pub fn App.look_for_updates(mut a: App) {
-    if !a.updates.wanted { a.updates.newer = ""; return }
+    if !a.updates.wanted { a.updates.newer = .None; return }
     let .Some(t) = a.updates.due else { return }
     if a.now < t { return }
     a.updates.due = .Some(a.now + DAY_NS)
@@ -45,7 +45,7 @@ pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
         return
     }
     if status != .Some(0) { return }
-    if desk.places.checked(out) is .Newer { next, .. } && next != a.updates.told { a.updates.newer = next.clone() }
+    if desk.places.checked(out) is .Newer { next, .. } && next != a.updates.told { a.updates.newer = .Some(next.clone()) }
 }
 
 /// Whether the policy of this computer lets an app look by itself. One that cannot be trusted says no.

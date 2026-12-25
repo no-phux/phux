@@ -38,7 +38,7 @@ wait 17
 run changes
 wait trunk: 1 file
 wait ninety
-key o
+key ctrl-o
 wait 84
 click Back to the changes
 wait trunk: 1 file

@@ -42,7 +42,7 @@ export const ABOUT: Record<string, Probe> = {
     async run(c) {
       const pane = await ready(c);
       await c.resize(100, 20);
-      c.line("seq 200 | sed s/^/gone-/; printf '\\033[?1000h'");
+      c.line("printf '\\033[?1000h'; seq 200 | sed s/^/gone-/");
       await c.sees("gone-200");
       c.type(F1);
       await c.sees("Bug report", "Saved; path copied:");

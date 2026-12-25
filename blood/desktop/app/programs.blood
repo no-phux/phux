@@ -74,10 +74,10 @@ priv fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base
 }
 
 /// How the program of a pane ended, or why it is out of reach. True when nothing went wrong.
-priv fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
-    if ended is .Some(e) { return (bphux.screen.ended_text(e), e.status == .Some(0)) }
-    if down { return (if host.is_empty() { "its computer does not answer" } else { "${host} does not answer" }, false) }
-    ("", true)
+priv fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (Option<str>, bool) {
+    if ended is .Some(e) { return (.Some(bphux.screen.ended_text(e)), e.status == .Some(0)) }
+    if down { return (.Some(if host.is_empty() { "its computer does not answer" } else { "${host} does not answer" }), false) }
+    (.None, true)
 }
 
 /// Something was let go over a window. It goes to the pane under the pointer.

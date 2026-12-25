@@ -23,12 +23,12 @@ test "a new version is said until the person looks at it, and not again" {
     std.test.assert_eq("allowed", looks_up(mut a), "check")
     hears(mut a, "check", NEWER)
     let _ = a.settle()
-    assert a.windows[0].facts.newer == "v1.1"
+    assert a.windows[0].facts.newer == .Some("v1.1")
     a.command("check-update")
     let _ = a.settle()
     hears(mut a, "check", NEWER)
     let _ = a.settle()
-    assert a.windows[0].facts.newer.is_empty() && a.updates.told == "v1.1"
+    assert a.windows[0].facts.newer is .None && a.updates.told == "v1.1"
 }
 
 test "neither the settings nor the policy of the computer are passed over" {

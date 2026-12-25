@@ -49,6 +49,12 @@ pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
 const RESET: &[u8] = b"\x1b[?2026l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[?1003l\x1b[?1002l\
 \x1b[?1000l\x1b[?1006l\x1b[<u\x1b[0m\x1b]112\x07\x1b[?25h\x1b7\x1b[?1049l";
 
+/// From how many bytes on glibc maps memory by itself. The client holds two
+/// 256 KiB pages for each terminal, mostly untouched, and mapped ones take only
+/// what is used: 8 MB in place of 22 with 30 panes. glibc raises its own limit
+/// with use, unless it is told one.
+const MMAP_FROM: &str = "MALLOC_MMAP_THRESHOLD_";
+
 /// A client that failed sooner than this never showed the session.
 const EARLY: Duration = Duration::from_secs(2);
 
@@ -85,6 +91,7 @@ pub(super) async fn attach(
             reason,
             early: true,
         }) if matches!(client, Client::Own(_)) => {
+            client.forget();
             warn!("the Blood UI cannot attach ({reason}); using the Rust UI");
             None
         }
@@ -316,6 +323,9 @@ async fn drive(
     // Without a recording the client has the terminal itself.
     if tap.is_some() {
         command.stdout(std::process::Stdio::piped());
+    }
+    if std::env::var_os(MMAP_FROM).is_none() {
+        command.env(MMAP_FROM, "131072");
     }
     let mut child = command
         .args(args)

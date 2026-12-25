@@ -12,11 +12,12 @@ priv fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Ms
 
 /// In the corner for a while: what was closed or taken off the screen, and how to have it back.
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if s.said is .None || f.undo.is_empty() || f.undo.starts_with("Moved") { return }
+    let .Some(undo) = f.undo else { return }
+    if s.said is .None || undo.starts_with("Moved") { return }
     v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.row("said", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, style: box }) { mut v =>
-            v.text("what", f.undo, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+            v.text("what", undo, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
             button(f, "undo", "Undo  ${f.keys_of("undo")}", f.look.line, f.look.picked, f.look.text, .Undo, mut v)
         }
     }
@@ -50,7 +51,7 @@ priv fn ask_close(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.Vie
     let .Some(on) = o.on else { return }
     let runs = runs_in(f, on)
     let called = name_of(f, on)
-    let text = if runs.is_empty() || runs == called { "${called} is still running." } else { "${runs} is still running in ${called}." }
+    let text = if runs is .Some(x) && x != called { "${x} is still running in ${called}." } else { "${called} is still running." }
     question(s, f, text, "Keep it running", mut v)
 }
 

@@ -140,7 +140,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
-    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = "" } }
+    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = .None } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {
             let session = a.lines[n].core.client.session.name.clone()
@@ -188,7 +188,7 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     a.windows.push(Window { id, frames, facts, list, list_w, opens_at: a.beside_last() })
     let w = a.windows.len() - 1
     let out = desk.base.Out {}
-    desk.settings.begin(mut a.windows[w].areas.settings, mut out)
+    desk.settings.begin(mut a.windows[w].areas.settings, a.old_app, mut out)
     a.carry_out(w, mut out)
     w
 }

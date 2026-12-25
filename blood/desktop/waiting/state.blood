@@ -104,7 +104,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Send => send(mut s, f, mut out),
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
         .Dismiss { id } => dismiss(mut s, f, id, mut out),
-        .Visit { id } => for w in f.waiting { if w.id == id && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
+        .Visit { id } => for w in f.waiting { if w.is(id) && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
         .Close => { out.asks.push(.Close) },
         .Hold => {},
     }
@@ -129,11 +129,13 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
     withdraw_gone(mut s, waiting, mut out)
     settle(mut s, waiting)
     for w in waiting {
-        if !w.id.is_empty() && !s.order.any({ x => x == w.id }) { s.order.push(w.id.clone()) }
-        if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
+        let .Some(id) = w.id else { continue }
+        if !s.order.any({ x => x == id }) { s.order.push(id.clone()) }
+        let .Some(text) = w.text else { continue }
+        if s.told.any({ x => x == id }) { continue }
         if on_screen(shown, w) { continue }
-        s.told.push(w.id.clone())
-        out.asks.push(.Notice { note: desk.base.Notice { id: w.id.clone(), title: whose(w), body: w.text.clone(), answers: if w.doubtful { [] } else { w.answers.clone() }, typed: if w.doubtful { .None } else { .Some("Answer") } } })
+        s.told.push(id.clone())
+        out.asks.push(.Notice { note: desk.base.Notice { id: id.clone(), title: whose(w), body: text.clone(), answers: if w.doubtful { [] } else { w.answers.clone() }, typed: if w.doubtful { .None } else { .Some("Answer") } } })
     }
 }
 
@@ -148,7 +150,7 @@ pub fn poke(mut s: State, due: bool, mut out: desk.base.Out) {
 priv fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
     let gone: Vec<str> = []
     for id in s.told {
-        if waiting.any({ w => w.id == id }) || s.held.any({ h => h.id == id }) { continue }
+        if waiting.any({ w => w.is(id) }) || s.held.any({ h => h.id == id }) { continue }
         gone.push(id.clone())
     }
     for id in gone {
@@ -226,9 +228,9 @@ pub const DOUBT: str = "This looks like a shell prompt, where an answer would ru
 pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let out: Vec<Card> = []
     let questions = f.waiting.clone()
-    questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id).cmp(age(s, b.id)) }
+    questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
     for w in questions {
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), doubtful: w.doubtful })
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", choices: w.answers.clone(), id: w.id.clone() ?? "", line: w.place.line, pane: w.place.pane.clone(), doubtful: w.doubtful })
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
@@ -281,16 +283,16 @@ priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
 priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     let kept: Vec<Draft> = []
     for d in s.drafts {
-        if waiting.any({ w => w.id == d.id }) { kept.push(d.clone()); continue }
+        if waiting.any({ w => w.is(d.id) }) { kept.push(d.clone()); continue }
         if !d.field.value.trim().is_empty() && !s.moved.any({ m => m.id == d.id }) && !s.answered.any({ a => a == d.id }) {
             s.moved.push(Left { id: d.id.clone(), name: if d.name.is_empty() { "Question" } else { d.name.clone() }, text: d.ask.clone() })
         }
     }
     s.drafts.clear()
     for d in kept { s.drafts.push(d.clone()) }
-    s.order.retain { id => waiting.any({ w => w.id == id }) }
+    s.order.retain { id => waiting.any({ w => w.is(id) }) }
     // `told` is not cut here: `withdraw_gone` needs it to take a notice back.
-    s.answered.retain { id => waiting.any({ w => w.id == id }) }
+    s.answered.retain { id => waiting.any({ w => w.is(id) }) }
 }
 
 priv fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }
@@ -321,7 +323,7 @@ priv fn card_of(all: [Card], id: str) -> Option<Card> {
 }
 
 priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
-    if f.waiting.find_index({ w => w.id == id }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone()) } else { ("", "") }
+    if f.waiting.find_index({ w => w.is(id) }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone() ?? "") } else { ("", "") }
 }
 
 priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
@@ -370,7 +372,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if text.contains("\n") { s.fault = "The answer has a line break, so it was not sent."; return }
     if !still(f, row) {
         // A row is kept, so that the words have a place.
-        if !f.waiting.any({ w => w.id == id }) { s.moved.push(Left { id: id.clone(), name: row.name.clone(), text: row.text.clone() }) }
+        if !f.waiting.any({ w => w.is(id) }) { s.moved.push(Left { id: id.clone(), name: row.name.clone(), text: row.text.clone() }) }
         clear_draft(mut s, id)
         s.fault = ""
         return
@@ -389,7 +391,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 
 /// The question is still the one on that pane, and the program has not gone back to its prompt.
 priv fn still(f: desk.base.Facts, row: Card) -> bool {
-    f.waiting.any({ w => w.id == row.id && w.place.pane == row.pane && w.open() })
+    f.waiting.any({ w => w.is(row.id) && w.place.pane == row.pane && w.open() })
 }
 
 /// Acts on the approval that was shown. If the held list is no longer `shown`, nothing is sent.
@@ -437,7 +439,7 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
         s.fresh = fresh
         return
     }
-    let i = f.waiting.find_index({ w => w.id == id }) ?? { return }
+    let i = f.waiting.find_index({ w => w.is(id) }) ?? { return }
     let text = match reply {
         .Typed { text } => text.clone(),
         .Chose { at } => if at < f.waiting[i].answers.len() { f.waiting[i].answers[at].clone() } else { return },
@@ -462,7 +464,7 @@ priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
 
 /// A question is taken back for every client. Nothing is typed.
 priv fn dismiss(mut s: State, f: desk.base.Facts, id: str, mut out: desk.base.Out) {
-    for w in f.waiting { if w.id == id && w.place.pane is .Some(pane) { out.input(w.place.line, .Answer { pane: pane.clone(), id: id.clone(), text: .None }); out.asks.push(.Withdraw { id: id.clone() }); clear_draft(mut s, id) } }
+    for w in f.waiting { if w.is(id) && w.place.pane is .Some(pane) { out.input(w.place.line, .Answer { pane: pane.clone(), id: id.clone(), text: .None }); out.asks.push(.Withdraw { id: id.clone() }); clear_draft(mut s, id) } }
     s.moved.retain { m => m.id != id }
     s.done.push(id.clone())
     s.fault = ""

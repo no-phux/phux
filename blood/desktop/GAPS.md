@@ -37,7 +37,6 @@
   another size. No right click, no pointer that only moves, no letters of an input method, and no address field. A page
   of which the program has ended says so at the next prompt, when it is opened again, or when it is used. The tree of a
   page is for agents and is not read out, so a screen reader hears only its name.
-- **Many changed files.** Three thousand are listed at once, but none can be looked for by name.
 - **Long files.** Of a text the first 1 MB is there, with a word about the rest. A picture is shown up to 8 MB, never
   larger than it is, and one with clear parts stands on the ground of the theme.
 - **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the
@@ -60,8 +59,6 @@
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
-- **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
-  published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
   (wayland-protocols, MIT), `wlr-layer-shell-unstable-v1` (HPND, in Blood's own notices only since #4465), and
@@ -91,6 +88,7 @@
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
+- The theme "System" is always the dark one: `ui` does not say whether the system is light.
 - X11 has one scale for all screens (`Xft.dpi`), read when a window opens: a later change needs a new window.
 - "Open With" and folders dropped on the icon of the app need `CFBundleDocumentTypes` in its Info.plist: `public.folder`
   and `public.item`, role Viewer, rank Alternate, as the Rust app has. The app takes both; packaging has to add it.

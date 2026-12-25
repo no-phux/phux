@@ -32,7 +32,7 @@ pub fn ending_text(s: State, f: desk.base.Facts) -> str {
     "End ${x.session}? ${count}${busy}. This cannot be undone."
 }
 
-priv fn add_name(name: str, mut to: Vec<str>) { if !name.is_empty() && !to.contains(name) { to.push(name.clone()) } }
+priv fn add_name(name: Option<str>, mut to: Vec<str>) { if name is .Some(x) { if !to.contains(x) { to.push(x.clone()) } } }
 
 /// Which tabs of the session go.
 @derive(Copy)
@@ -51,7 +51,7 @@ pub fn ask_tabs(mut s: State, f: desk.base.Facts, which: Which, mut out: desk.ba
     let busy = false
     for i in 0..tabs.len() {
         if i == here || which is .After && i < here || tabs[i].locked { continue }
-        for p in tabs[i].panes { s.several.push(p.pane.clone()); if !p.runs.is_empty() { busy = true } }
+        for p in tabs[i].panes { s.several.push(p.pane.clone()); if p.runs is .Some(_) { busy = true } }
     }
     if s.several.is_empty() { return }
     if !busy { close_several(mut s, .ForAWhile, mut out); return }

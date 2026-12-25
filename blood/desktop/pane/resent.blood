@@ -8,6 +8,15 @@ pub struct Hold {
     /// Rows between the view and the end.
     pub back: u64 = 0,
     pub picked: Option<Picked> = .None,
+    /// Where the view was put in the terminal `gen`, and how many rows that had had by then.
+    priv put: u64 = 0,
+    priv rows: u64 = 0,
+}
+
+/// Whether the person has scrolled since the view was put back. New rows below carry it along.
+pub fn Hold.scrolled(h: Hold, t: vt.Terminal) -> bool {
+    let now = t.viewport_offset()
+    now < h.put || now - h.put > ever(t).saturating_sub(h.rows)
 }
 
 pub struct Picked { priv sel: vt.Selection, pub text: str, priv from_end: u64 }
@@ -40,6 +49,7 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if g.held is .Some(h) && h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) }
     let .Some(l) = std.mem.take(mut g.lost) else { return }
     if pane.replica.screen.is_alt_screen() { return }
+    if l.gen == gen && l.scrolled(pane.replica.screen) { return }
     pane.replica.screen.scroll(.Bottom)
     if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
     pane.scroll = pane.replica.screen.viewport_offset()
@@ -48,6 +58,9 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
         if again(pane.replica.screen, p) is .Some(s) { pane.replica.screen.set_selection(s); l.picked = .None }
     }
     let more = pane.replica.older is .Some(_)
+    l.gen = gen
+    l.put = pane.scroll
+    l.rows = ever(pane.replica.screen)
     if more && (pane.scroll < l.back || l.picked is .Some(_)) { g.lost = .Some(move l) }
 }
 

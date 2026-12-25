@@ -59,11 +59,11 @@ priv fn point(mut v: ui.terminal.PaneState, at: bphux.state.Pos) {
 }
 
 /// What the strip above the pane says while everything in it is selected, or empty.
-pub fn Glass.has_all(g: Glass, r: bphux.Replica) -> str {
-    if !g.whole { return "" }
-    let .Some(s) = r.screen.selection() else { return "" }
+pub fn Glass.has_all(g: Glass, r: bphux.Replica) -> Option<str> {
+    if !g.whole { return .None }
+    let s = r.screen.selection()?
     let n = "${s.focus.abs_row + 1} lines selected"
-    if r.older is .Some(_) || r.left_out && r.asked_older { "${n}, older ones are coming" } else { n }
+    .Some(if r.older is .Some(_) || r.left_out && r.asked_older { "${n}, older ones are coming" } else { n })
 }
 
 /// Takes in the older lines that came since everything was selected.

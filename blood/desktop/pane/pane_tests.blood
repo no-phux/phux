@@ -195,6 +195,17 @@ test "a pane that is sent anew stays where the person was, with what is selected
     assert !panes.selected(on())
 }
 
+test "a view that was put back is let go once the person scrolls, not when lines come" {
+    let new = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 2)
+    new.replica.screen.scroll(.Top)
+    let put = Hold { gen: new.replica.gen, back: 9, put: 2, rows: 6 }
+    assert !put.scrolled(new.replica.screen)
+    new.replica.screen.feed(std.bytes.of_str("\r\neleven"))
+    assert new.replica.screen.viewport_offset() == 3 && !put.scrolled(new.replica.screen)
+    new.replica.screen.scroll(.Bottom)
+    assert put.scrolled(new.replica.screen)
+}
+
 test "what shows nothing is written out" {
     assert visible("a\x1bb") == "a^[b"
     assert visible("a\u{202e}b") == "a?b"

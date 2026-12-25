@@ -4,6 +4,13 @@ priv fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
 
 priv fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
 
+test "a page at once stops at the ends, and one row goes round" {
+    let all = [Row { title: "a", why: why.clone(), go: .None } for why in ["no", "", "", "", "no"]]
+    assert step(all, 1, 8) == 3 && step(all, 3, -8) == 1 && step(all, 1, 2) == 3
+    assert step(all, 3, 1) == 1 && step(all, 1, -1) == 3
+    assert step([], 0, 8) == 0
+}
+
 priv fn some_facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.commands = [
@@ -31,7 +38,7 @@ priv fn some_facts() -> desk.base.Facts {
             ] }],
         }],
     }]
-    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: "which file?" }]
+    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: .Some("which file?") }]
     f.recent = [pane(2), pane(1)]
     f
 }

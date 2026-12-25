@@ -50,7 +50,7 @@ pub fn App.settle(mut a: App) -> bool {
     if asked != a.asked_sign { changed = true }
     let sections = sections_of(a.plugins.all, computers)
     let says = a.widgets.says()
-    let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
+    let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
         w.facts.waiting = waiting.clone()
@@ -295,7 +295,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body: whole, notice, help, note: a.lines[n].note.clone(), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()
@@ -316,8 +316,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = called(p)
-            tile.agent = p.agent.clone()
-            tile.state = p.agent_state.clone()
+            tile.state = desk.base.if_any(p.agent_state)
             tile.runs = runs_of(p)
             tile.folder = p.cwd.clone()
             let cursor = p.replica.screen.cursor()
@@ -337,7 +336,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
             if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica) }
-            if a.lines[n].core.client.copy is .Some(c) { if c.pane == t.pane { tile.copying = copying(c) } }
+            if a.lines[n].core.client.copy is .Some(c) { if c.pane == t.pane { tile.copying = .Some(copying(c)) } }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }
         // At the top it is the strip, further down the row of the line.

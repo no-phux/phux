@@ -35,6 +35,13 @@ pub struct Frame {
     priv layer: u8 = 0,
     /// The layer of each cell, while anybody asks.
     priv covered: Vec<u8> = [],
+    /// Nothing lies over the panes, whose cells can be taken for the next frame.
+    priv plain: bool = false,
+    priv stood: Vec<Stood> = [],
+    priv keys: Vec<vt.RowKey> = [],
+    priv still: Vec<Still> = [],
+    /// The number of each row's first span in `still`, 0 for none.
+    priv first_still: Vec<u64> = [],
 }
 
 pub fn Frame.new(cols: u64, rows: u64) -> Frame {
@@ -45,13 +52,31 @@ pub fn Frame.new(cols: u64, rows: u64) -> Frame {
 pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
     f.cols = cols
     f.rows = rows
-    f.cells.clear()
-    f.cells.reserve(cols * rows)
-    for _ in 0..cols * rows { f.cells.push(Cell {}) }
+    f.blank(cols * rows)
     f.clusters.clear()
     f.cursor = .None
     f.layer = 0
     f.covered.clear()
+    f.plain = false
+    f.stood.clear()
+    f.keys.clear()
+    f.still.clear()
+    f.first_still.clear()
+    for _ in 0..rows { f.first_still.push(0) }
+}
+
+/// `count` blank cells and nothing else.
+priv fn Frame.blank(mut f: Frame, count: u64) {
+    f.cells.truncate(count)
+    let done = std.num.min(f.cells.len(), 16)
+    for i in 0..done { f.cells[i] = Cell {} }
+    // Each step copies all that is blank by now, many cells at a time.
+    while done < f.cells.len() {
+        let more = std.num.min(done, f.cells.len() - done)
+        f.cells.copy_within(done, 0, more)
+        done += more
+    }
+    for _ in done..count { f.cells.push(Cell {}) }
 }
 
 /// Has `put` note what it draws over, for `covers`.
@@ -179,7 +204,11 @@ pub fn Frame.cluster(mut f: Frame, move text: str) -> u32 {
 
 pub fn Frame.fill(mut f: Frame, r: bphux.state.Rect, style: vt.Style) {
     for y in r.y..std.num.min(r.y + r.h, f.rows) {
-        for x in r.x..std.num.min(r.x + r.w, f.cols) { f.put(x, y, ' ', style) }
+        let end = std.num.min(r.x + r.w, f.cols)
+        for x in r.x..end {
+            // Only at the edges can half of a double-width character be left over.
+            if x == r.x || x + 1 == end || f.layer != 0 { f.put(x, y, ' ', style) } else { f.cells[y * f.cols + x] = Cell { style } }
+        }
     }
 }
 
