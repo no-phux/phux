@@ -225,7 +225,7 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
     c.tell_colors()
 }
 
-pub fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
+pub fn Core.tell_colors(mut c: Core) { if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
 pub fn Core.say(mut c: Core, level: Level, text: str) {
     // The same again keeps the one there is.

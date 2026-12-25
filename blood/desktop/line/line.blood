@@ -81,12 +81,15 @@ pub fn Line.back_to_last(mut l: Line) {
     if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
 }
 
-/// Says once that a computer does not answer what was typed: long before the connection to it is given up.
+/// Says once that a computer does not answer what was typed: long before the connection to it is given up. It is
+/// taken back when the computer answers, or is given up, which has words of its own.
 pub fn Line.tell_silence(mut l: Line) {
     let silent: Option<(str, u64)> = if l.server.typing.silent(l.core.now_ns) is .Some(n) { .Some((l.server.host.clone(), n)) } else { l.core.silent_far() }
-    if l.core.client.silent is .None { if silent is .Some(q) { l.say("${if q.0.is_empty() { "The server" } else { q.0.clone() }} does not answer. What you type may be lost.") } }
-    l.core.client.silent = move silent
+    let had = std.mem.replace(mut l.core.client.silent, silent.clone())
+    if silent is .Some(q) { if had is .None { l.say(no_answer(q.0)) } } else if had is .Some(q) { l.unsay(no_answer(q.0)) }
 }
+
+priv fn no_answer(host: str) -> str { "${if host.is_empty() { "The server" } else { host.clone() }} does not answer. What you type may be lost." }
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
 /// client without room for it.

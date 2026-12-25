@@ -1,7 +1,6 @@
 use super::{
-    CanonicalTerminal, ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest,
-    SetDefaultColorsRequest, SnapshotBytes, SnapshotRequest, SynthesisError, TerminalActor,
-    UpgradeHandleRequest, warn,
+    ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
+    SnapshotRequest, SynthesisError, TerminalActor, UpgradeHandleRequest, warn,
 };
 
 impl TerminalActor {
@@ -26,16 +25,14 @@ impl TerminalActor {
 
     /// Install a client's reported default palette, then acknowledge.
     pub(super) fn install_client_default_colors(&self, req: SetDefaultColorsRequest) {
-        let result = match &mut *self.terminal.borrow_mut() {
-            CanonicalTerminal::Plain(Some(terminal)) => {
+        // The run loop takes no request while a capture holds the terminal.
+        let result = self
+            .terminal
+            .borrow_mut()
+            .try_terminal_mut()
+            .map_or(Ok(()), |terminal| {
                 Self::install_default_colors(terminal, req.colors)
-            }
-            CanonicalTerminal::Plain(None) => Ok(()),
-            CanonicalTerminal::Native(_) => {
-                warn!("default palette update deferred while native cuts are active");
-                Ok(())
-            }
-        };
+            });
         if let Err(err) = result {
             warn!(error = %err, "failed to install client default colors");
         }

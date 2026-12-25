@@ -247,3 +247,34 @@ async fn a_full_pane_of_idle_cursors_makes_room_for_a_ninth_viewer()
     drop(held);
     Ok(())
 }
+
+/// A pane that a client has seen once keeps its native state for good, so a
+/// theme that comes after that must still reach the program.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn default_colors_reach_a_terminal_that_was_captured() {
+    use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
+
+    let mut actor = TerminalActor::new(20, 5).unwrap().actor;
+    let (_pty_output, mut pty_input) = actor.install_test_pty_channels();
+    let _capture = request(&mut actor, 1);
+    let (reply, done) = oneshot::channel();
+    let foreground = TerminalColor { r: 1, g: 2, b: 3 };
+    let background = TerminalColor {
+        r: 0xfb,
+        g: 0xfc,
+        b: 0xfd,
+    };
+    actor.install_client_default_colors(phux_terminal_api::actor::SetDefaultColorsRequest {
+        colors: TerminalDefaultColors {
+            foreground,
+            background,
+        },
+        reply,
+    });
+    done.await.expect("acknowledged");
+    actor.terminal.borrow_mut().vt_write(b"\x1b]11;?\x1b\\");
+    assert_eq!(
+        pty_input.try_recv().expect("OSC 11 reply").bytes.as_ref(),
+        b"\x1b]11;rgb:fbfb/fcfc/fdfd\x1b\\"
+    );
+}
