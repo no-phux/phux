@@ -21,7 +21,7 @@ pub fn App.tell_notes(mut a: App, front: u64, computers: [desk.base.Computer], s
             let seen = in_view(a.lines, shown, computer, x.pane)
             let name = name_in(computers, computer, x.pane) ?? ""
             let title = if name.is_empty() { x.title.clone() } else { "${name}: ${x.title}" }
-            if a.showing(front) is .Some(k) { a.lines[k].post(worded(if seen { x.title } else { title }, x.body)) }
+            if front < a.windows.len() && a.showing(front) is .Some(k) { a.lines[k].post(worded(if seen { x.title } else { title }, x.body)) }
             let tells = x.loud && !seen && !(a.notices is .None)
             // A quiet note leaves the notice of a loud one where it is.
             let up = tells || a.notes.any({ o => o.on == on && o.up })
