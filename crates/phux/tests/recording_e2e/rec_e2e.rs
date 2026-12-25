@@ -137,6 +137,78 @@ fn rec_does_not_resize_the_recorded_pane() {
     );
 }
 
+/// A `phux rec` of the pane that runs until it is interrupted, and where it
+/// writes.
+struct Recorder {
+    child: std::process::Child,
+    out: PathBuf,
+}
+
+impl Recorder {
+    fn start(server: &ServerGuard, dir: &Path, name: &str) -> Self {
+        let out = dir.join(name);
+        let child = server
+            .cmd(&["rec", SESSION, "-o", out.to_str().expect("UTF-8 out")])
+            .env("PHUX_REC_MARK_DIR", dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn live recorder");
+        Self { child, out }
+    }
+
+    /// Ends it as Ctrl-C does, and reads the marks it kept.
+    fn marks(mut self) -> Vec<String> {
+        common::signal(self.child.id(), libc::SIGINT).expect("interrupt the recorder");
+        let status = self.child.wait().expect("wait for the recorder");
+        assert!(status.success(), "{status:?}");
+        let file = std::fs::File::open(&self.out).expect("open recorded cast");
+        let (_, events) = read_cast(std::io::BufReader::new(file)).expect("a cast");
+        let marks = events.into_iter().filter(|e| e.code == EventCode::Marker);
+        marks.map(|event| event.data).collect()
+    }
+}
+
+/// `phux rec mark LABEL` for the recorders that listen in `dir`.
+fn mark(server: &ServerGuard, dir: &Path, label: &str) -> std::process::Output {
+    let mut command = server.cmd(&["rec", "mark", label]);
+    command.env("PHUX_REC_MARK_DIR", dir);
+    command.output().expect("run phux rec mark")
+}
+
+#[test]
+#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
+fn every_recording_of_a_pane_takes_the_marks_of_its_time() {
+    let server = ServerGuard::start("rec");
+    let dir = tempfile::tempdir().expect("create temp dir for outputs");
+    let none = mark(&server, dir.path(), "early");
+    assert_eq!(none.status.code(), Some(1), "{none:?}");
+    let said = String::from_utf8_lossy(&none.stderr).into_owned();
+    assert!(said.contains("no live recording to mark"), "{said}");
+
+    let first = Recorder::start(&server, dir.path(), "first.cast");
+    let taken = common::eventually(Duration::from_secs(10), || {
+        mark(&server, dir.path(), "one").status.success()
+    });
+    assert!(taken, "a recording in progress took no mark");
+    let second = Recorder::start(&server, dir.path(), "second.cast");
+    let both = common::eventually(Duration::from_secs(10), || {
+        let listening = std::fs::read_dir(dir.path()).expect("read directory");
+        let inboxes = listening.flatten().map(|entry| entry.path());
+        inboxes
+            .filter(|path| path.extension().is_some_and(|e| e == "marks"))
+            .count()
+            == 2
+    });
+    assert!(both, "the second recording never listened");
+    let two = mark(&server, dir.path(), "two");
+    let said = String::from_utf8_lossy(&two.stdout).into_owned();
+    assert!(said.contains("marked 2 recordings"), "{said}");
+    assert_eq!(second.marks(), ["two"]);
+    assert_eq!(first.marks(), ["one", "two"]);
+    assert_eq!(mark(&server, dir.path(), "late").status.code(), Some(1));
+}
+
 #[test]
 #[ignore = "renders the committed demo asset; grouped with the rest of the rec lane."]
 fn rec_from_cast_renders_a_gif_and_emits_one_json_object() {

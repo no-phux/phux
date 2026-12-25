@@ -62,13 +62,17 @@ fn pane_keydown(app: &Rc<RefCell<App>>, event: &KeyboardEvent) -> bool {
         "\"" => PaneAction::Split("horizontal"),
         "o" => PaneAction::Next,
         "x" => PaneAction::Kill,
+        "s" => {
+            session_picker::open(app);
+            return true;
+        }
         "Shift" | "Control" | "Alt" | "Meta" => {
             app.borrow().prefix.set(true);
             return false;
         }
         _ => {
             let mut app = app.borrow_mut();
-            app.session.set_pane_error("Unknown pane shortcut. After Ctrl+a use %, \", o, or x; Ctrl+a again sends the prefix.".to_owned());
+            app.session.set_pane_error("Unknown pane shortcut. After Ctrl+a use %, \", o, x, or s (sessions); Ctrl+a again sends the prefix.".to_owned());
             app.publish_panes();
             return true;
         }

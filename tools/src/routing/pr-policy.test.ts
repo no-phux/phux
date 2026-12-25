@@ -30,7 +30,7 @@ function fixture(ref = "topic", headRepo = "no-phux/phux") {
 function aggregate(event: string, results: Record<string, unknown>): number | null {
   const script = run(steps(job(workflow("ci.yml"), "ci")).find((step) => run(step) !== "") ?? {});
   const defaults = Object.fromEntries(
-    [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
+    [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
   );
   const complete = {
     ...Object.fromEntries(
@@ -132,7 +132,7 @@ test.each([
 );
 
 test.each(["release-please--branches--main", "rune-release/next"])(
-  "a release bot's PR from %s keeps full qualification, Apple included",
+  "a release bot's PR from %s keeps full Linux qualification and leaves Apple to main",
   (ref) => {
     const output = planRunePullRequest(ref);
     expect(output).toMatchObject({
@@ -144,16 +144,16 @@ test.each(["release-please--branches--main", "rune-release/next"])(
     });
     const receipt = JSON.parse(output["receipt"] ?? "{}") as { coverage: string };
     expect(receipt.coverage.includes("packaging")).toBe(true);
-    expect(appleAdmitted(output)).toBe(true);
+    expect(appleAdmitted(output)).toBe(false);
     const baseline = {
       plan: { result: "success", outputs: output },
       native: { result: "success" },
       icount: { result: "success" },
-      "queue-apple": { result: "success" },
+      "queue-apple": { result: "skipped" },
       rune: { result: "success" },
     };
     expect(aggregate("pull_request", baseline)).toBe(0);
-    for (const lane of ["native", "icount", "queue-apple", "rune"]) {
+    for (const lane of ["native", "icount", "rune"]) {
       expect([
         lane,
         aggregate("pull_request", { ...baseline, [lane]: { result: "skipped" } }),

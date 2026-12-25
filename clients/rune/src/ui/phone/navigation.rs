@@ -365,15 +365,20 @@ fn search(phone: &Phone, p: &Look) -> El {
         )
         .child(search)
         .children((!phone.query.text.is_empty()).then(|| {
-            control("phone-session-clear", "Clear search", p, Desk::clear_phone_search)
-                .px(0.0)
-                .center()
-                .preserve_focus_on_press(true)
-                .child(
-                    rune::icon(&icons::CLOSE, p.icon.grid)
-                        .color(dim)
-                        .a11y_hidden(),
-                )
+            control(
+                "phone-session-clear",
+                "Clear search",
+                p,
+                Desk::clear_phone_search,
+            )
+            .px(0.0)
+            .center()
+            .preserve_focus_on_press(true)
+            .child(
+                rune::icon(&icons::CLOSE, p.icon.grid)
+                    .color(dim)
+                    .a11y_hidden(),
+            )
         }));
     // Increased contrast keeps the field's edge; otherwise the fill alone
     // reads as a field, as a system search field does.

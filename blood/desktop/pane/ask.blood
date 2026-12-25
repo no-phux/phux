@@ -134,7 +134,7 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
 
 /// A question in the middle of the window, with the text it is about. Return says yes, but not to a link.
 priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
-    desk.base.dialog(f, .Middle, 580.0, desk.base.ASKS, 12.0, mut v) { mut v =>
+    desk.base.dialog(f, .Middle, 580.0, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, title, mut v)
         v.text_box("why", why, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet)))
         let paper = v.style(ui.Style { bg: .Some(f.look.ground), radius: desk.base.ROUND, pad: ui.Insets.xy(desk.base.PAD, 8.0) })
@@ -146,10 +146,11 @@ priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.V
             }
         }
         v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v => buttons(mut v) }
+    }) { mut v =>
+        // One that is held down was meant for something else.
+        let folder = f.over.len() > 0 && f.over[f.over.len() - 1].what == "folder"
+        v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(if folder { .No } else { .Yes }), _ => .Pass } }
     }
-    // One that is held down was meant for something else.
-    let folder = f.over.len() > 0 && f.over[f.over.len() - 1].what == "folder"
-    v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(if folder { .No } else { .Yes }), _ => .Pass } }
 }
 
 priv fn caret(ch: u32) -> str { if ch == 127 { "?" } else { "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"[ch.to_u64()..ch.to_u64() + 1].clone() } }

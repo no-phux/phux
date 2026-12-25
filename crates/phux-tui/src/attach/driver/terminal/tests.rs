@@ -408,7 +408,12 @@ fn a_panic_logs_the_names_of_functions() {
     });
     let log = buf.text();
     assert!(
-        log.contains("client panic") && log.contains("breaks_here"),
+        log.contains("client panic") && log.contains(" 0: "),
         "{log}"
     );
+    // CI takes the names out of its test binaries.
+    let here = std::backtrace::Backtrace::force_capture().to_string();
+    if here.contains("a_panic_logs") {
+        assert!(log.contains("breaks_here"), "{log}");
+    }
 }

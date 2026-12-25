@@ -257,6 +257,10 @@ impl FrameReader for QuicReader {
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         self.frames.read_frame_capped(&mut self.recv, max_len).await
     }
+
+    fn frame_waiting(&self) -> bool {
+        self.frames.frame_waiting()
+    }
 }
 
 /// QUIC write half. Writes go through [`TrackedSend`], which holds quinn's

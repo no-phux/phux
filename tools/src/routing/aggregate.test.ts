@@ -10,7 +10,7 @@ import { aggregate, parseResults } from "./aggregate.ts";
 import { LANES } from "./plan.ts";
 
 const outputs = Object.fromEntries(
-  [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
+  [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
 );
 const passing = {
   plan: { result: "success", outputs },

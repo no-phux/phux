@@ -11,40 +11,34 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let q = if page { desk.base.PluginAsk { title: page_title(f, o.what), hint: page_words(s, f, o.what) } } else if f.plugin_ask is .Some(q) { q.clone() } else { return }
     let all: Vec<(u64, desk.base.PluginRow)> = if page { [(0u64, r.clone()) for r in page_rows(f, o.what)] } else { rows(s, f) }
     let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type an answer" } else { "Type to find one" }
-    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v) { mut v =>
+    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, q.title, mut v)
         if page { words(mut v, "typed", hint, desk.base.SMALL, f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v) }
         if q.text is .None {
             let fit = fit(f)
             let first = s.scroll.first(all.len(), fit, s.at)
             let end = std.num.min(first + fit, all.len())
-            v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                if s.at >= first && s.at < end { desk.base.picked_ground(f, first, (s.at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
-                v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(f, all[i].1, i, if page { all[i].1.ticked } else { s.ticked.contains(all[i].1.id) }, mut v) } }
+            desk.base.rows(f, first, end, .Some(s.at), mut v) { i, mut v =>
+                let r: view desk.base.PluginRow = all[i].1
+                let ticked = if page { r.ticked } else { s.ticked.contains(r.id) }
+                desk.base.row(f, i, if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, [(r.detail.clone(), f.look.quiet)], Msg.Take { row: .Some(i) }, mut v)
             }
             if all.is_empty() && !page { words(mut v, "none", if q.other { "Enter takes what you typed" } else { "Nothing matches" }, desk.base.BODY, f.look.quiet) }
         }
         let keys: Vec<(str, str)> = if q.several { [(desk.base.sign(f, .Tab), "tick")] } else { [] }
         if s.at < all.len() || q.text is .Some(_) || q.other { keys.push((desk.base.sign(f, .Enter), if page { "choose" } else { "answer" })) }
         desk.base.hint(f, if q.text is .None { desk.base.more_below(all.len().saturating_sub(s.scroll.first(all.len(), fit(f), s.at) + fit(f))) } else { "" }, keys, mut v)
-    }
-    v.on_input { move e => match e.kind {
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Tab, .. } => .Send(.Tick),
-        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
-        .Key { key: .Backspace, .. } => if s.typed.is_empty() { .Pass } else { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) },
-        .Text { text } => .Send(.Typed { text: "${s.typed}${text}" }),
-        .Wheel { dy, .. } => .Send(.Turn { dy }),
-        _ => .Pass,
-    } }
-}
-
-priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, ticked: bool, mut v: ui.View<Msg>) {
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
-        let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
-        v.button_box("take", if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, .Fill, .Fill, v.style(desk.base.with_words(ground, desk.base.BODY, f.look.text)), .Take { row: .Some(i) })
-        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v => v.text("detail", r.detail, v.style(desk.base.words(desk.base.SMALL, f.look.quiet))) }
+    }) { mut v =>
+        v.on_input { move e => match e.kind {
+            .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+            .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+            .Key { key: .Tab, .. } => .Send(.Tick),
+            .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+            .Key { key: .Backspace, .. } => if s.typed.is_empty() { .Pass } else { .Send(.Typed { text: desk.base.rubbed(s.typed) }) },
+            .Text { text } => .Send(.Typed { text: "${s.typed}${text}" }),
+            .Wheel { dy, .. } => .Send(.Turn { dy }),
+            _ => .Pass,
+        } }
     }
 }
 

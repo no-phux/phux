@@ -18,15 +18,15 @@ let
     x86_64-linux = "x86_64-unknown-linux-musl";
   };
   # SHA-256 digests verified against downloaded bytes and upstream metadata:
-  # https://api.github.com/repos/casey/just/releases/tags/1.59.0
+  # https://api.github.com/repos/casey/just/releases/tags/1.60.0
   # https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/tags/0.2.130
   # Linux assets are static musl binaries; no loader patching is needed.
   justDigests = {
-    "1.59.0" = {
-      aarch64-darwin = "sha256-ZXTOp3TtTK4S4ktqoRhX3jPoDatGZ89ij9WEDflqKp0=";
-      x86_64-darwin = "sha256-A26tnfm8MduumTSuO0I27RJNC6/P/TNDlGCuCE1cnLc=";
-      aarch64-linux = "sha256-I4cbFwK/1VD7X5AXeP1CkOzy7gNKRaiJ++ltibGICG0=";
-      x86_64-linux = "sha256-QJBEYXtvBlF8EDXlXKOMjIVv+LZQ5BvCqh74LVkDoj4=";
+    "1.60.0" = {
+      aarch64-darwin = "sha256-4QZwVASp2KYwk3hDdQO8MtXoHGCvsZSZbqgHnwk23r0=";
+      x86_64-darwin = "sha256-tuserHhfLN5iV7VBSEjkVAIVG0kcofoY22IsfIVU63c=";
+      aarch64-linux = "sha256-D4fz+qC23kMW515ZlUPZARR2KZcCAVGRrQhYcEZhJco=";
+      x86_64-linux = "sha256-yPDDxDpK1AYYV6SR3OI0J/KCjyTP8uu23Y2AJLp5oTE=";
     };
   };
   wasmBindgenDigests = {

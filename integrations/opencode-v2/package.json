@@ -1,6 +1,6 @@
 {
   "name": "@phux/opencode",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "description": "phux integration for OpenCode: terminal tools and agent status.",
   "homepage": "https://docs.phux.sh/",
   "type": "module",
@@ -48,7 +48,7 @@
   "devDependencies": {
     "@opentui/core": "0.8.1",
     "@opentui/solid": "0.8.1",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "solid-js": "1.9.17",
     "typescript": "7.0.2"
   },

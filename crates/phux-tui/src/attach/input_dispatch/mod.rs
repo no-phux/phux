@@ -13,7 +13,7 @@ mod effects;
 mod local_geometry;
 // The handler modules the action registry's rows name.
 pub(super) mod organize;
-mod pickers;
+pub(in crate::attach) mod pickers;
 pub(super) mod run_action;
 pub(super) mod session_management;
 pub(super) mod size_lock;

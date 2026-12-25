@@ -40,6 +40,33 @@ pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut aske
     std.sys.Tty.restore(input, t.mode) ?? {}
 }
 
+/// A C `termios`, with room to spare on every system.
+@repr(C)
+pub struct Termios { priv words: [u64; 9] }
+
+pub shareable extern service ModeSym {
+    fn mode(fd: i32, mut mode: Termios) -> i32 = "tcgetattr"
+}
+
+/// Whether the interrupt key sends its byte. Shells that edit a line leave that key alone, so it is this
+/// client that made the terminal so.
+priv fn is_raw(input: std.os.Fd) -> bool needs { ModeSym } {
+    let mode = Termios { words: [0; 9] }
+    if ModeSym.mode(input.borrow().raw_fd(), mut mode) != 0 { return false }
+    // The local flags: the fourth of four, 8 bytes each on a Mac and 4 on Linux.
+    let (flags, isig): (u64, u64) = if std.os.target_os() == 1u8 { (mode.words[3], 0x80) } else { (mode.words[1] >> 32, 1) }
+    flags & isig == 0
+}
+
+/// Lets `leave` put the terminal back though it is the shell's again, whose place this client is not in any
+/// more. bash, zsh and fish have done so themselves by then, and must not be disturbed.
+priv fn may_put_back(input: std.os.Fd) needs { ModeSym, std.sys.ProcSys } {
+    if is_raw(input) { let _ = std.sys.ProcSys.signal(SIGTTOU, SIG_IGN) }
+}
+
+priv const SIGTTOU: i32 = 22
+priv const SIG_IGN: u64 = 1
+
 /// Longer than a slow link takes both ways. A terminal that never answers is not waited for after.
 priv const ANSWER_NS: u64 = 1000000000
 

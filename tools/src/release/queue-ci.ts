@@ -289,6 +289,7 @@ export function mergeGroupGate(
   const idle: Plan = {
     lanes: new Set(),
     runeQualify: false,
+    runeRelease: false,
     coverage: "",
     unitMode: "skip",
     unitTargets: "",
