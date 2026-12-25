@@ -432,6 +432,26 @@ mod tests {
         assert_eq!(mode(&path), 0o600);
     }
 
+    /// Nobody has set `RUST_BACKTRACE` when it happens.
+    #[test]
+    fn a_panic_records_the_names_of_functions() -> std::io::Result<()> {
+        crate::test_support::with_private_state(a_panic_records_the_names_of_functions, || {
+            #[inline(never)]
+            fn breaks_here() {
+                panic!("forced");
+            }
+
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("crash.log");
+            with_env(ENV_LOG_PATH, Some(path.as_os_str()), || {
+                install_server_panic_hook();
+                std::panic::catch_unwind(breaks_here).expect_err("it breaks");
+            });
+            let record = read(&path);
+            assert!(record.contains("breaks_here"), "{record}");
+        })
+    }
+
     /// The writer creates parent and file at 0o600 (re-tightening a looser
     /// one) and flushes on guard drop.
     #[test]
