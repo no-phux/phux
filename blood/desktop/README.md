@@ -70,6 +70,8 @@ Rules:
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
+- `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
+  and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
 - A person must not see whether a split is the server's or this window's.
 

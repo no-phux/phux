@@ -18,7 +18,13 @@ pub struct Page {
     pub raw: str = "",
     /// What there is to say about it, such as that it is cut.
     pub note: str = "",
+    /// The same as a document, when it is Markdown.
+    pub paper: Option<desk.paper.Paper> = .None,
 }
+
+/// How a Markdown file is shown.
+@derive(Copy, Eq)
+pub enum Shows { Drawn, Source }
 
 /// What is there when a file is put away.
 @derive(Copy, Eq)
@@ -53,6 +59,7 @@ pub struct State {
     /// A whole file, read in place of the changes. The diff waits in `under`.
     pub doc: Option<Doc> = .None,
     pub under: Page = Page {},
+    pub shows: Shows = .Drawn,
     /// The question for the whole file.
     pub texts: Option<u64> = .None,
     /// What the last key did, until the next one.
@@ -78,6 +85,9 @@ pub enum Msg {
     Edit,
     /// The whole file that is picked, or back to its diff.
     Whole,
+    /// Between the drawn document and what it is written as.
+    Source,
+    Paper(desk.paper.Msg),
     Close,
 }
 
@@ -164,7 +174,7 @@ priv fn shut(mut s: State, mut out: desk.base.Out) { s.open = false; out.asks.pu
 /// folder is another.
 pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if !s.open { return }
-    if s.page.sheet.fit(columns(s, f)) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
+    if s.fit(f) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
     if s.doc is .Some(_) { look_at_file(mut s, f, mut out); return }
     let .Some(p) = f.focus else { return }
     let mark = mark_of(f, p)
@@ -273,7 +283,7 @@ priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: 
         .Diff(d) => {
             s.page.sheet = Sheet.of(d.text)
             let _ = s.page.sheet.fit(columns(s, f))
-            s.page.note = if d.binary { "This file is not text." } else if d.cut { "This is only the start. The rest is too long to send." } else if s.page.sheet.rows.is_empty() { "No line of it is changed." } else { "" }
+            s.page.note = if d.binary { "This file is not text." } else if d.cut { "This is only the start. The rest is too long to send." } else if s.rows() == 0 { "No line of it is changed." } else { "" }
             s.page.raw = move d.text
             s.page.top = std.num.min(top, last_top(s, f))
         },
@@ -282,20 +292,69 @@ priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: 
     }
 }
 
+/// Whether the page is a document that is drawn.
+pub fn State.draws(s: State) -> bool { s.page.paper is .Some(_) && s.shows is .Drawn }
+
+/// The rows of what is in view.
+pub fn State.rows(s: State) -> u64 { if s.shows is .Drawn && s.page.paper is .Some(p) { p.rows.len() } else { s.page.sheet.rows.len() } }
+
+priv fn State.fit(mut s: State, f: desk.base.Facts) -> bool {
+    let drawn = ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64()
+    if s.draws() && std.mem.take(mut s.page.paper) is .Some(p) {
+        let again = p.fit(drawn)
+        s.page.paper = .Some(move p)
+        return again
+    }
+    s.page.sheet.fit(columns(s, f))
+}
+
+/// The line of the file at the top.
+priv fn State.line(s: State) -> u64 {
+    if s.shows is .Drawn && s.page.paper is .Some(p) { return if s.page.top < p.rows.len() { p.rows[s.page.top].line } else { 1 } }
+    s.page.sheet.line_at(s.page.top)
+}
+
+priv fn State.row_of(s: State, line: u64) -> u64 { if s.shows is .Drawn && s.page.paper is .Some(p) { p.row_of(line) } else { s.page.sheet.row_of(line) } }
+
+/// The other way of showing it, at the same place.
+priv fn turn_over(mut s: State, f: desk.base.Facts) {
+    if s.page.paper is .None { return }
+    let line = s.line()
+    s.shows = if s.shows is .Drawn { .Source } else { .Drawn }
+    let _ = s.fit(f)
+    s.page.top = std.num.min(s.row_of(line), last_top(s, f))
+}
+
+/// A link within the document or to a file beside it is followed here. Any other is asked about, as one that a
+/// program shows.
+priv fn follow(mut s: State, f: desk.base.Facts, n: u64, mut out: desk.base.Out) {
+    let .Some(d) = s.doc.clone() else { return }
+    let to = if s.page.paper is .Some(p) && n > 0 && n <= p.links.len() { p.links[n - 1].clone() } else { return }
+    if to.starts_with("#") {
+        let row: Option<u64> = if s.page.paper is .Some(p) { p.row_named(to[1..]) } else { .None }
+        if row is .Some(k) { s.page.top = std.num.min(k, last_top(s, f)) } else { s.said = "There is no such heading." }
+        return
+    }
+    if desk.paper.file_of(to, d.path) is .Some(path) { view(mut s, f, d.on, path, 0, mut out); return }
+    let args: Vec<toml.Entry> = [toml.Entry { key: "url", value: .Str(to) }]
+    out.asks.push(.Run { act: bphux.input.Named { name: "ask-link", args }, on: .Some(d.on.clone()) })
+}
+
 /// The first time it goes to the line that was asked for, later it stays where the person reads.
 priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.CheckoutAnswer) {
-    let line = if s.doc is .Some(d) { d.line } else { return }
-    let first = s.page.sheet.rows.is_empty()
+    let (line, path) = if s.doc is .Some(d) { (d.line, d.path.clone()) } else { return }
+    let first = s.rows() == 0
     let top = s.page.top
     s.page = Page {}
     match move answer {
         .File(x) => {
             s.page.sheet = Sheet.from_text(x.text)
-            let _ = s.page.sheet.fit(columns(s, f))
+            if desk.paper.is_markdown(path) && !x.binary { s.page.paper = .Some(desk.paper.Paper.of(x.text)) }
+            let _ = s.fit(f)
             s.page.note = if x.binary { "This file is not text." } else if x.cut { "This is only the start. The rest is too long to send." } else if x.text.is_empty() { "This file is empty." } else { "" }
             s.page.raw = move x.text
             // A few lines before it say where it is.
-            if first && line > 0 { let row = s.page.sheet.row_of(line); top = row - std.num.min(row, 3) }
+            if first && line > 0 { let row = s.row_of(line); top = row - std.num.min(row, 3) }
             s.page.top = std.num.min(top, last_top(s, f))
         },
         .Refused { why } => { s.page.note = why },
@@ -318,6 +377,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Copy => if !s.page.raw.is_empty() { out.asks.push(.Copy { text: s.page.raw.clone() }); s.said = if s.doc is .None { "Copied the diff of this file." } else if s.page.note.is_empty() { "Copied this file." } else { "Copied the part that is here." } },
         .Edit => edit(mut s, mut out),
         .Whole => whole(mut s, f, mut out),
+        .Source => turn_over(mut s, f),
+        .Paper(m) => match m { .Follow { n } => { take(mut out); follow(mut s, f, n, mut out) } },
         .Close => close(mut s, f, mut out),
     }
 }
@@ -361,7 +422,7 @@ priv fn shift(from: u64, by: i64, fit: u64, n: u64) -> u64 {
     if by < 0 { std.num.min(from - std.num.min(from, (-by).to_u64()), last) } else { std.num.min(from + by.to_u64(), last) }
 }
 
-priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.page.top = shift(s.page.top, by, rows_shown(s, f), s.page.sheet.rows.len()) }
+priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.page.top = shift(s.page.top, by, rows_shown(s, f), s.rows()) }
 
 /// Whole rows of `high` points, and what is left for the next turn of the wheel.
 priv fn State.turned(mut s: State, dy: f32, high: f32) -> i64 {
@@ -374,7 +435,7 @@ priv fn State.turned(mut s: State, dy: f32, high: f32) -> i64 {
 /// In a pane beside, on the computer where the file is.
 priv fn edit(mut s: State, mut out: desk.base.Out) {
     if s.doc is .Some(d) {
-        let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(d.path.clone()) }, toml.Entry { key: "line", value: .Str("${s.page.sheet.line_at(s.page.top)}") }]
+        let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(d.path.clone()) }, toml.Entry { key: "line", value: .Str("${s.line()}") }]
         out.asks.push(.Run { act: bphux.input.Named { name: "edit-file", args }, on: .Some(d.on.clone()) })
         return
     }
@@ -420,6 +481,6 @@ priv fn columns(s: State, f: desk.base.Facts) -> u64 {
 }
 
 priv fn last_top(s: State, f: desk.base.Facts) -> u64 {
-    let (n, fit) = (s.page.sheet.rows.len(), rows_shown(s, f))
+    let (n, fit) = (s.rows(), rows_shown(s, f))
     if n > fit { n - fit } else { 0 }
 }

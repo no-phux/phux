@@ -21,8 +21,6 @@ pub struct Sheet {
     pub digits: u64 = 1,
 }
 
-priv const TAB: u64 = 4
-
 /// Reads a unified diff. What comes before the first change says nothing that the list of files does not.
 pub fn Sheet.of(diff: str) -> Sheet {
     let out = Sheet {}
@@ -75,7 +73,7 @@ priv fn after_marks(raw: str) -> str {
 
 priv fn Sheet.push(mut s: Sheet, kind: Kind, at: u64, raw: str) {
     let from = s.text.len()
-    if is_plain(raw) { s.text.push(raw) } else { clean(mut s.text, raw) }
+    if is_plain(raw) { s.text.push(raw) } else { desk.paper.clean(mut s.text, raw) }
     s.lines.push(Line { kind, at, from, to: s.text.len() })
 }
 
@@ -83,29 +81,6 @@ priv fn Sheet.push(mut s: Sheet, kind: Kind, at: u64, raw: str) {
 priv fn is_plain(raw: str) -> bool {
     for b in std.bytes.of_str(raw).view_of() { if b < 32 || b > 126 { return false } }
     true
-}
-
-/// Tabs become blanks. What would be invisible, or change the order in which the text is read, is shown: a
-/// person decides by this what an agent wrote.
-priv fn clean(mut to: str, raw: str) {
-    let col: u64 = 0
-    let line = if raw.ends_with("\r") { raw[..raw.len() - 1] } else { raw }
-    let run = bphux.screen.Joining.new()
-    for ch in line.chars() {
-        if ch == 9 {
-            let n = TAB - col % TAB
-            for _ in 0..n { to.push(" ") }
-            col += n
-            continue
-        }
-        let wide: Option<u64> = if hides(ch) { .None } else { run.take(ch) }
-        std.text.push_scalar(mut to, if wide is .Some(_) { ch } else { 0xFFFD })
-        col += wide ?? 1
-    }
-}
-
-priv fn hides(ch: u32) -> bool {
-    ch < 32 || ch >= 127 && ch < 160 || ch == 0x061C || ch >= 0x200B && ch <= 0x200F && ch != 0x200D || ch >= 0x2028 && ch <= 0x202E || ch >= 0x2060 && ch <= 0x2069 || ch == 0xFEFF
 }
 
 /// Breaks the lines at `cols`. False when they were broken there already.

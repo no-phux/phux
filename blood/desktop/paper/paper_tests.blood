@@ -1,0 +1,70 @@
+namespace desk.paper
+
+/// What is seen: a line for each row, its parts at their places.
+priv fn seen(source: str, cols: u64) -> Vec<str> {
+    let p = Paper.of(source)
+    let _ = p.fit(cols)
+    [shown(p, r) for r in p.rows]
+}
+
+priv fn shown(p: Paper, r: Row) -> str {
+    let out = if r.quotes > 0 { "|" } else { "" }
+    if r.kind is .Rule { out.push("---") }
+    for i in r.from..r.to {
+        while bphux.screen.width(out) < p.parts[i].at { out.push(" ") }
+        out.push(p.text_of(p.parts[i]))
+    }
+    out.trim_end().clone()
+}
+
+test "a document is drawn without its marks" {
+    assert seen("# Plan\n\nSome **bold** and `code`.\nThe same paragraph.\n\n- one\n- two\n  1. deep\n- [x] done\n\n> said\n\n---\n", 60) == [
+        "Plan", "", "Some bold and code. The same paragraph.", "", "• one", "• two", "  1. deep", "☑ done", "", "| said", "", "---",
+    ]
+}
+
+test "lines break between words, code anywhere, and a table keeps its columns" {
+    assert seen("aaaa bbbb cccc dddd eeee", 16) == ["aaaa bbbb cccc", "dddd eeee"]
+    assert seen("```\nabcdefghijklmnopqrstuvwxyz\n```", 16) == ["abcdefghijklmnop", "qrstuvwxyz"]
+    assert seen("| Name | Cost |\n| --- | ---: |\n| apple | 5 |\n| fig | 120 |\n", 40) == ["Name   Cost", "apple     5", "fig     120"]
+    assert seen("| a | b |\n| --- | --- |\n| one two three four | x |\n", 16) == ["a              b", "one two three  x", "four"]
+}
+
+test "nothing in a document hides, and HTML and pictures are only text" {
+    assert seen("<script>run()</script>\n\nsee ![a cat](https://far.example/cat.png)\n", 60) == ["<script>run()</script>", "", "see picture: a cat"]
+    assert seen("pay \u{202E}lla", 60) == ["pay \u{FFFD}lla"]
+}
+
+test "a link in a document leads to a file beside it, or is asked about" {
+    assert file_of("../notes/a%20b.md#top", "/home/me/docs/x.md") == .Some("/home/me/notes/a b.md")
+    assert file_of("https://a.example/x", "/home/me/x.md") is .None
+    assert file_of("mailto:me@a.example", "/home/me/x.md") is .None
+    assert file_of("javascript:alert(1)", "/home/me/x.md") is .None
+    assert file_of("//a.example/x", "/home/me/x.md") is .None
+    let p = Paper.of("# One\n\n[down](#two-more)\n\n## Two more\n")
+    let _ = p.fit(40)
+    assert p.links == ["#two-more"]
+    assert p.row_named("two-more") == .Some(4)
+}
+
+test "a line of the source is found in the drawn document" {
+    let p = Paper.of("# One\n\nfirst\n\n```\na\nb\n```\n")
+    let _ = p.fit(40)
+    assert p.rows[p.row_of(7)].line == 7
+    assert p.text_of(p.parts[p.rows[p.row_of(7)].from]) == "b"
+}
+
+test "a document that is huge or nested without end is laid out all the same" {
+    let quotes = ""
+    let stars = ""
+    for _ in 0..50000 { quotes.push("> "); stars.push("**[") }
+    let lists = ""
+    for i in 0..300 { for _ in 0..i { lists.push("  ") }; lists.push("- x\n") }
+    let long = ""
+    while long.len() < 1000000 { long.push("word ") }
+    for source in [quotes, stars, lists, long] {
+        let p = Paper.of(source)
+        let _ = p.fit(20)
+        for r in p.rows { for i in r.from..r.to { assert p.parts[i].at < 40 } }
+    }
+}

@@ -33,7 +33,7 @@ priv enum Dock { None, Beside { wide: f32 }, Over }
 priv fn Window.docked(w: Window) -> Dock {
     if !w.areas.changes.open { return .None }
     let rest = room_of(w.facts.window, w.list_wide(), 1)
-    if rest < 2.0 * LEAST_DOCK + GAP { return if desk.changes.has_keys(w.facts) { .Over } else { .None } }
+    if rest < 2.0 * LEAST_DOCK + GAP { return if w.facts.over.any({ o => o.area == "changes" }) { .Over } else { .None } }
     let wide = if w.dock_w > 0.0 { w.dock_w } else { rest * 0.45 }
     .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK - GAP), LEAST_DOCK).floor() }
 }
