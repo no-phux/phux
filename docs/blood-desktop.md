@@ -66,7 +66,6 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 
 ## Not there yet
 
-- On Linux, a middle click does not paste what is selected.
 - Under X11 the app does not open without a Vulkan driver. Wayland does without.
 - No quick terminal on a key of the whole system.
 - On Linux, no icon in the bar and no start at login.

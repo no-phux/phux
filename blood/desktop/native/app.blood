@@ -262,6 +262,10 @@ pub extern service AppSys {
     priv fn clipboard_files(mut out: [u8]) -> u64 = "phux_native_clipboard_files"
     @target(os = "macos", os = "linux")
     priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
+    @target(os = "linux")
+    priv fn selected_read(window: u64, mut out: [u8]) -> u64 = "phux_native_selected_read"
+    @target(os = "linux")
+    priv fn selected_write(window: u64, text: [u8]) = "phux_native_selected_write"
 }
 
 /// Live platform provider for `AppHost`. Call it on the thread that owns the windows.
