@@ -111,3 +111,24 @@ test "a 2.0 tab is asked for right after the one in view when the config says so
     let next = asked(mut d)
     assert next.len() == 1 && next[0].contains("\"index\":1")
 }
+
+/// How many keys left.
+priv fn keys_out(mut c: Core) -> u64 {
+    let n: u64 = 0
+    for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { n += 1 } }
+    n
+}
+
+test "a block that is asked to close gets no key, and has them when the server refuses" {
+    let c = met()?
+    open_first(mut c)?
+    let _ = gone_out(mut c)
+    let on = c.focused() ?? { assert false; return }
+    c.act(.ClosePanes { panes: [on], undo: true })
+    let out = gone_out(mut c)
+    c.act(typed_a())
+    c.act(typed_a())
+    assert keys_out(mut c) == 0 && c.awaits() is .Some(_)
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
+    assert keys_out(mut c) == 2 && c.awaits() is .None
+}
