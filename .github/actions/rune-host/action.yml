@@ -46,11 +46,11 @@ runs:
       run: |
         bun tools/main.ts setup-rust core
         bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
-    # Linux packaging runs only after a merge, where nobody waits for it, and
-    # keeps no cache: with it, the caches that pull requests need did not fit
-    # in GitHub's 10 GB, and each run compiled everything.
+    # A release waits for the x86_64 package, the longest job of its run: 12
+    # minutes with this cache, 18 to 25 without. The aarch64 package keeps
+    # none, because all caches together have to fit in GitHub's 10 GB.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.phase != 'package' && (runner.os == 'Linux' || inputs.phase != 'lint')
+      if: (inputs.phase != 'package' || inputs.name == 'linux-x86_64') && (runner.os == 'Linux' || inputs.phase != 'lint')
       with:
         workspaces: |
           clients/rune -> target

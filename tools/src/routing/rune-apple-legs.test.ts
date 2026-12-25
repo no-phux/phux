@@ -188,16 +188,9 @@ test("the device bundle is a required sibling without a cache, with a forensic a
     "--target aarch64-apple-ios-sim --features opencode-view -- -D warnings",
   ])
     expect(sim).toContain(command);
-  // Only the simulator leg keeps a cache, and only main writes it.
-  const cache = (lane: Table) =>
-    steps(lane).filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
-  const [simCache, deviceCache] = [cache(simulator), cache(device)];
-  expect(simCache.length).toBe(1);
-  expect(deviceCache.length).toBe(0);
-  expect(withInput(simCache[0] ?? {}, "shared-key")).toBe("rune-ios-native");
-  for (const step of simCache) {
-    expect(withInput(step, "save-if")).toBe("${{ github.ref == 'refs/heads/main' }}");
-    expect(withInput(step, "cache-on-failure")).toBe("false");
+  // GitHub keeps 10 GB of caches in all. These would push out those of pull requests.
+  for (const lane of [simulator, device]) {
+    expect(steps(lane).some((step) => uses(step).startsWith("Swatinem/rust-cache@"))).toBe(false);
   }
   // The simulator keeps its app forensics; the sharded qualify job uploads each
   // lane's evidence; the device uploads only JSON/log forensics under a non-rune name.
