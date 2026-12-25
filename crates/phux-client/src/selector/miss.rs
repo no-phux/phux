@@ -1,6 +1,5 @@
 //! Why a target named nothing.
 
-use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::info::SessionSnapshot;
 
 use super::{GroupRef, Selector, nearest};
@@ -52,14 +51,8 @@ fn why(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
             format!("session '{name}' has no tab or pane called '{tab}'")
         }
         Selector::Pane(name, tab, pane) => format!("session '{name}' has no pane {tab}.{pane}"),
-        Selector::ResourceId(wanted) => {
-            let elsewhere: Vec<String> = ids()
-                .filter(|id| matches!(id, ResourceId::Satellite { id, .. } if id == wanted))
-                .map(ToString::to_string)
-                .collect();
-            let elsewhere: Vec<&str> = elsewhere.iter().map(String::as_str).collect();
-            offering(format!("no pane here has the id @{wanted}"), &elsewhere)
-        }
+        // The pane of that number on another computer is another pane.
+        Selector::ResourceId(wanted) => format!("no pane here has the id @{wanted}"),
         Selector::SatelliteResourceId { host, id } => {
             let hosts: Vec<&str> = ids()
                 .filter_map(|id| id.host().map(phux_protocol::ids::SatelliteHost::as_str))

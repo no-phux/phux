@@ -242,7 +242,8 @@ pub(crate) fn missing_session_without_tty(
     let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
     if socket.is_none()
         && (host_registry::find(name).is_some()
-            || crate::commands::attach::far::split(name, &socket_path).is_some())
+            || crate::commands::attach::far::split(name, &socket_path)
+                .map_or(true, |found| found.is_some()))
     {
         return None;
     }

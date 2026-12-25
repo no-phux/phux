@@ -183,6 +183,10 @@ pub struct StoredOrg {
 
 /// The first pane and session wire ids that were never given out, so that no
 /// later pane answers to the `@N` of one that is gone.
+///
+/// A phux without this record does not move it. Panes that such a phux made
+/// still move the start past themselves; the numbers of those it also closed
+/// are not known here, and may be given again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FirstFree {
     /// The next pane's `@N`.

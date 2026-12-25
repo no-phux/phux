@@ -17,7 +17,8 @@ use std::process::ExitCode;
 use phux_client::selector::Miss;
 use phux_client::state::Degradation;
 
-use crate::commands::json_err::Refusal;
+use crate::commands::attach::far;
+use crate::commands::json_err::{CliError, Refusal};
 
 /// Exit status 3: no answer, because the fleet view was incomplete. Retrying
 /// once the satellite is back is right for 3 and wrong for 1.
@@ -45,6 +46,26 @@ pub(crate) fn target_miss_keeping_status(target: Option<&str>, miss: &Miss) -> R
     target_miss(target, miss, crate::exit_codes::EXIT_FAILURE)
 }
 
+/// `err` with `why` and the computer that was asked, for a person. `--json`
+/// keeps the document that scripts know, save for a `target` that must be
+/// spelled otherwise.
+pub(crate) fn explained(
+    mut err: CliError,
+    exit: u8,
+    target: Option<&str>,
+    why: Option<String>,
+) -> Refusal {
+    if let Some(remedy) = target.and_then(far::by_number_alone) {
+        err.remedy = remedy;
+    }
+    let human = std::iter::once(err.message.clone())
+        .chain(why)
+        .chain(far::asked().map(|name| format!("asked of '{name}'")))
+        .chain(std::iter::once(err.remedy.clone()))
+        .collect();
+    Refusal::from_error(err, exit).with_human(human)
+}
+
 /// The refusal for a selector miss; `degraded_status` is the partial-view
 /// status. A whole-fleet miss is `no_such_target`, exit 1, worded as scripts
 /// already grep for. A partial-view miss never says "no such target": this
@@ -53,13 +74,8 @@ pub(crate) fn target_miss(target: Option<&str>, miss: &Miss, degraded_status: u8
     let degradation = &miss.degradation;
     let err = phux_client::contract::target_miss(target, degradation);
     if degradation.is_complete() {
-        // `--json` keeps the document that scripts know.
-        let human = std::iter::once(err.message.clone())
-            .chain(miss.why.clone())
-            .chain(crate::commands::attach::far::asked().map(|name| format!("asked of '{name}'")))
-            .chain(std::iter::once(err.remedy.clone()))
-            .collect();
-        return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE).with_human(human);
+        let exit = crate::exit_codes::EXIT_FAILURE;
+        return explained(err, exit, target, miss.why.clone());
     }
     // A human reads one hint per unreachable satellite instead.
     let human = std::iter::once(err.message.clone())

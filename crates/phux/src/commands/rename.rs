@@ -3,7 +3,8 @@ use std::process::ExitCode;
 use phux_client::session::RenameError;
 
 use crate::commands::ctx;
-use crate::commands::json_err::{Refusal, codes};
+use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::partial::explained;
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -69,12 +70,12 @@ fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Ref
         return target.classify(&err, "rename");
     }
     if matches!(err, RenameError::NoSuchSession | RenameError::SessionGone) {
-        return Refusal::new(
+        let missing = CliError::new(
             codes::NO_SUCH_TARGET,
             format!("no such session: {session}"),
             "run `phux ls` to see session names",
-            EXIT_FAILURE,
         );
+        return explained(missing, EXIT_FAILURE, Some(session), None);
     }
     let session = crate::output::quoted(session);
     if matches!(err, RenameError::InvalidName(_)) {

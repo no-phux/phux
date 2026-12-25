@@ -319,8 +319,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     let n = std.num.min(scored.len(), KEPT)
     for i in 0..n { out.push(rows[scored[i].1].clone()) }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
-    let there = addressed(f, s.query.trim())
-    for i in 0..there.len() { out.insert(i, there[i].clone()) ?? {} }
+    if addressed(f, s.query.trim()) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     let past = history(f, s.query)
     if out.is_empty() && past.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
     if !past.is_empty() { out.push(head("In panes")) }
@@ -328,23 +327,16 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     out
 }
 
-/// What a typed or pasted address or link names, or why it is not there and what may have been meant.
-priv fn addressed(f: desk.base.Facts, text: str) -> Vec<Row> {
-    if !desk.base.is_address(f.computers, text) { return [] }
-    match desk.base.find_address(f.computers, text) {
-        .At { place } => [place_row(f, text, place)],
-        .Not { why, near, .. } => {
-            let out = [Row { title: why.clone(), why: "none", go: .None }]
-            for x in near { if desk.base.find_address(f.computers, x) is .At { place } { out.push(place_row(f, x, place)) } }
-            out
-        },
+/// What a typed or pasted address or link names, or why it is not there.
+priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
+    if !desk.base.is_address(f.computers, text) { return .None }
+    let place = match desk.base.find_address(f.computers, text) {
+        .At { place } => place,
+        .Not { why, .. } => { return .Some(Row { title: why, why: "none", go: .None }) },
     }
-}
-
-priv fn place_row(f: desk.base.Facts, address: str, place: desk.base.Place) -> Row {
     let row: Option<Row> = if place.pane is .Some(pane) { pane_row(f, desk.base.PaneRef { line: place.line, pane: pane.clone() }) } else { .None }
-    let detail = if row is .Some(r) { "${r.detail} · ${address}" } else { address.clone() }
-    Row { title: if row is .Some(r) { r.title.clone() } else { place.session.clone() }, detail, go: .Show { place: place.clone() } }
+    let (title, detail) = if row is .Some(r) { (r.title.clone(), "${r.detail} · ${text}") } else { (place.session.clone(), text.clone()) }
+    .Some(Row { title, detail, go: .Show { place } })
 }
 
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {

@@ -184,7 +184,7 @@ pub(super) fn parse_ceiling(scopes: &[String]) -> Result<TerminalScopeSet, Workl
 }
 
 /// Refuse `group:` and `terminal:` selectors in a persisted ceiling: the ids
-/// they name restart with the server, so a registry record would come to name
+/// they name are not lasting names, so a registry record could come to name
 /// a different session or Terminal. The keyed
 /// `session:` and `resource:` selectors name records that outlive it.
 fn refuse_restartable_ids(scopes: &[String]) -> Result<(), WorkloadError> {

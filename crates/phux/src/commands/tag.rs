@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::pane_requests::TagAction as Performed;
-use phux_client::selector;
 use phux_client::tags::TagError;
 use phux_protocol::ids::ResourceId;
 
@@ -79,7 +78,7 @@ fn print_rows(json: bool, action: Performed, rows: &[(ResourceId, Vec<String>)])
 fn tags_table(rows: &[(ResourceId, Vec<String>)]) -> crate::human::Table {
     let mut table = crate::human::Table::new(&["PANE", "TAGS"]);
     for (id, tags) in rows {
-        table.row([selector::format_terminal_id(id), tags.join(" ")]);
+        table.row([crate::commands::attach::far::address(id), tags.join(" ")]);
     }
     table
 }

@@ -1,7 +1,7 @@
 //! Resolve organization targets and project their typed refusals.
 use super::{
-    Connection, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector, Target,
-    codes, org,
+    CliError, Connection, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector,
+    Target, codes, org,
 };
 
 impl Refusal {
@@ -96,9 +96,16 @@ pub(crate) async fn resolve(
     let [id] = ids.as_slice() else {
         if ids.is_empty() {
             let miss = phux_client::selector::Miss::new(&parsed, &snapshot, degradation);
-            return Err(crate::commands::partial::target_miss_keeping_status(
+            let missing = CliError::new(
+                codes::NO_SUCH_TARGET,
+                format!("no such target: {text}"),
+                "run `phux ls` to see sessions and panes",
+            );
+            return Err(crate::commands::partial::explained(
+                missing,
+                crate::exit_codes::EXIT_FAILURE,
                 Some(text),
-                &miss,
+                miss.why,
             ));
         }
         return Err(Refusal::new(

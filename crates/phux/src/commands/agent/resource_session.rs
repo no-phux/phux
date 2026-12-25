@@ -100,12 +100,12 @@ pub(super) fn run_session_open(
         drop(scope);
         match outcome {
             Ok(opened) => {
-                let resource = phux_client::selector::format_terminal_id(&opened.resource);
+                let resource = crate::commands::attach::far::address(&opened.resource);
                 if json {
                     crate::output::json(&AgentSessionOpenDocument {
                         schema_version: V1,
                         resource,
-                        parent: phux_client::selector::format_terminal_id(&opened.parent),
+                        parent: crate::commands::attach::far::address(&opened.parent),
                         provider: provider.to_owned(),
                         native_id: native_id.map(str::to_owned),
                     })
@@ -128,7 +128,7 @@ pub(super) fn run_session_close(target: &str, json: bool, socket: Option<PathBuf
         drop(scope);
         match outcome {
             Ok(()) => {
-                let resource = phux_client::selector::format_terminal_id(&session);
+                let resource = crate::commands::attach::far::address(&session);
                 if json {
                     crate::output::json(&AgentSessionCloseDocument {
                         schema_version: V1,
@@ -169,7 +169,7 @@ pub(super) fn run_emit(
                 if json {
                     crate::output::json(&AgentEmitDocument {
                         schema_version: V1,
-                        resource: phux_client::selector::format_terminal_id(&session),
+                        resource: crate::commands::attach::far::address(&session),
                         seq: emitted.seq,
                         ts_ms: emitted.ts_ms,
                         kind: record.kind().to_owned(),
@@ -235,11 +235,11 @@ pub(super) fn run_log(
             let facet = info.as_ref().and_then(|info| info.agent.as_ref());
             return crate::output::json(&AgentLogDocument {
                 schema_version: V1,
-                resource: phux_client::selector::format_terminal_id(&session),
+                resource: crate::commands::attach::far::address(&session),
                 parent: info
                     .as_ref()
                     .and_then(|info| info.parent.as_ref())
-                    .map(phux_client::selector::format_terminal_id),
+                    .map(crate::commands::attach::far::address),
                 provider: facet.map(|facet| facet.provider.clone()),
                 native_id: facet.and_then(|facet| facet.native_id.clone()),
                 records: buffered,

@@ -4,9 +4,11 @@
 //! registered computer and puts a private socket in front of it, and leaves
 //! the verb the plain target. The verb then runs as it does on this computer.
 //!
-//! What is on this computer goes first: a session whose own name reads like
-//! that, then a linked machine (`[[satellites]]`), whose panes the server
-//! here already knows as `box/@2`.
+//! `box/@2` can only be a pane there. `box/work` can also be a name on this
+//! computer, and then it is that one. So a verb that changes something takes
+//! only `box/@2` from another computer: with a name, what it does would hang
+//! on whether the one here is still there. A linked machine (`[[satellites]]`)
+//! goes before an added computer; the server here knows its panes as `box/@2`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,17 +16,21 @@ use std::sync::{Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachError, Dial};
-use phux_client::selector::{self, Selector};
+use phux_client::org;
+use phux_client::selector::{self, AgentResolveError, Selector};
+use phux_client::state;
 use phux_client_runtime::{Target, session::Session};
 use phux_config::socket::default_socket_path;
+use phux_protocol::wire::frame::OrgFilter;
 use tokio::sync::oneshot;
 
 use super::bridge::{Bridge, Ending};
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::{Command, TagAction, TagArgs, remote, satellite};
-use crate::exit_codes::EXIT_FAILURE;
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// The computer that this process's target is on, when it is another one.
 static ASKED: OnceLock<String> = OnceLock::new();
@@ -60,13 +66,13 @@ impl Drop for Far {
 
 impl Far {
     /// Dial `computer`, and carry what is said on [`Self::socket`] there.
-    /// With `interruptible` Ctrl-C ends the process here, which leaves no
-    /// socket behind; without, the caller sees to Ctrl-C.
-    pub(crate) fn open(computer: &str, interruptible: bool) -> Result<Self, Refusal> {
+    /// The signals of `ends` end the process here, which leaves no socket
+    /// behind.
+    pub(crate) fn open(computer: &str, ends: Ends) -> Result<Self, Refusal> {
         let (ready, opened) = mpsc::sync_channel(1);
         let (done, over) = oneshot::channel();
         let name = computer.to_owned();
-        let carrier = std::thread::spawn(move || carry(&name, &ready, over, interruptible));
+        let carrier = std::thread::spawn(move || carry(&name, &ready, over, ends));
         let socket = opened.recv().unwrap_or_else(|_| {
             Err(refused(
                 computer,
@@ -87,11 +93,41 @@ impl Far {
     }
 }
 
+/// Which signals end the process where the way is carried.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ends {
+    OnEvery,
+    /// The verb itself sees to Ctrl-C.
+    NotOnInterrupt,
+    /// The verb sees to every signal.
+    Never,
+}
+
+impl Ends {
+    /// Wait for one, and give the exit code that says which.
+    async fn come(self) -> i32 {
+        use tokio::signal::unix::{SignalKind, signal};
+        let one = async |kind: SignalKind, ends: bool| match signal(kind) {
+            Ok(mut signals) if ends => signals.recv().await.map(|()| 128 + kind.as_raw_value()),
+            _ => std::future::pending().await,
+        };
+        let code = tokio::select! {
+            code = one(SignalKind::interrupt(), self == Self::OnEvery) => code,
+            code = one(SignalKind::terminate(), self != Self::Never) => code,
+            code = one(SignalKind::hangup(), self != Self::Never) => code,
+        };
+        match code {
+            Some(code) => code,
+            None => std::future::pending().await,
+        }
+    }
+}
+
 fn carry(
     computer: &str,
     ready: &mpsc::SyncSender<Result<PathBuf, Refusal>>,
     over: oneshot::Receiver<()>,
-    interruptible: bool,
+    ends: Ends,
 ) {
     let Ok(runtime) = crate::commands::build_cli_runtime() else {
         return;
@@ -107,20 +143,20 @@ fn carry(
         if ready.send(Ok(bridge.socket().to_path_buf())).is_err() {
             return;
         }
-        let interrupted = tokio::select! {
+        let stopped = tokio::select! {
             ended = bridge.ended() => {
                 if let Ending::NeverAttached(why) = ended {
                     *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.to_string());
                     LOST.1.notify_all();
                 }
-                false
+                None
             }
-            _ = over => false,
-            pressed = tokio::signal::ctrl_c(), if interruptible => pressed.is_ok(),
+            _ = over => None,
+            code = ends.come() => Some(code),
         };
-        if interrupted {
+        if let Some(code) = stopped {
             drop(bridge);
-            std::process::exit(130);
+            std::process::exit(code);
         }
         bridge.finish().await;
     });
@@ -177,35 +213,141 @@ fn halves(text: &str) -> Option<(String, String)> {
     .then(|| (computer.to_owned(), there.to_owned()))
 }
 
-/// `text` as a registered computer and the target there. `None` for a target
-/// of this computer.
-pub(crate) fn split(text: &str, socket: &Path) -> Option<(String, String)> {
-    let (computer, there) = halves(text)?;
-    remote::find(&computer)?;
-    let linked = satellite::load_registry()
-        .unwrap_or_default()
-        .iter()
-        .any(|machine| machine.enabled && machine.name == computer);
-    if linked {
-        warn!(
-            "'{computer}' is both a linked and a registered computer; {text} is on the linked one"
-        );
-        return None;
-    }
-    if let Ok(Selector::Session(name) | Selector::Group(name, _) | Selector::Pane(name, ..)) =
-        selector::parse(text)
-        && has_session(socket, &name)
-    {
-        return None;
-    }
-    Some((computer, there))
+/// Whether `there` is a pane's number, which no name on this computer is.
+fn is_number(there: &str) -> bool {
+    matches!(
+        selector::parse(there),
+        Ok(Selector::ResourceId(_) | Selector::SatelliteResourceId { .. })
+    )
 }
 
-fn has_session(socket: &Path, name: &str) -> bool {
-    crate::commands::build_cli_runtime()
-        .ok()
-        .and_then(|rt| rt.block_on(phux_client::state::get_state(socket)).ok())
-        .is_some_and(|view| view.snapshot().sessions.iter().any(|s| s.name == name))
+/// `text` as an added computer and the target there. `None` for a target of
+/// this computer. Refused when nobody can say which of the two it is.
+pub(crate) fn split(text: &str, socket: &Path) -> Result<Option<(String, String)>, Refusal> {
+    let Some((computer, there)) = halves(text) else {
+        return Ok(None);
+    };
+    if !is_added(&computer)? {
+        return Ok(None);
+    }
+    if !is_number(&there) && fits_here(text, &computer, socket)? {
+        return Ok(None);
+    }
+    Ok(Some((computer, there)))
+}
+
+/// Whether `computer` is one that only this side knows. A linked machine of
+/// the same name goes first; one that is switched off is refused, because a
+/// target must not go to another computer when that changes.
+fn is_added(computer: &str) -> Result<bool, Refusal> {
+    if remote::find(computer).is_none() {
+        return Ok(false);
+    }
+    let refused = |why: String, remedy: String| {
+        Err(Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE))
+    };
+    let linked = match satellite::load_registry() {
+        Ok(machines) => machines
+            .into_iter()
+            .find(|machine| machine.name == computer),
+        Err(why) => {
+            return refused(
+                format!("which computer '{computer}' is cannot be read: {why}"),
+                "`phux config check` shows what is wrong".to_owned(),
+            );
+        }
+    };
+    match linked {
+        None => Ok(true),
+        Some(machine) if machine.enabled => {
+            warn!("'{computer}' is both a linked and an added computer; the linked one is meant");
+            Ok(false)
+        }
+        Some(_) => refused(
+            format!(
+                "'{computer}' is a linked computer that is switched off, and an added one has the same name"
+            ),
+            format!(
+                "`phux host enable {computer}` switches it on; or give one of the two another name"
+            ),
+        ),
+    }
+}
+
+/// Whether a session, a tab or a label of this computer is called `text`.
+fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<bool, Refusal> {
+    let looked = crate::commands::build_cli_runtime()
+        .map_err(|why| why.to_string())
+        .and_then(|rt| rt.block_on(names_here(text, socket)));
+    looked.map_err(|why| {
+        Refusal::new(
+            codes::TRANSPORT,
+            format!("'{text}' may be a name on this computer, and its server does not say: {why}"),
+            format!("name a pane on '{computer}' by its number, {computer}/@N"),
+            EXIT_FAILURE,
+        )
+    })
+}
+
+async fn names_here(text: &str, socket: &Path) -> Result<bool, String> {
+    let selector = selector::parse(text).map_err(|why| why.to_string())?;
+    let mut conn = Connection::connect(socket)
+        .await
+        .map_err(|why| why.to_string())?;
+    // Also the sessions that nothing runs in.
+    let stored = org::fetch(&mut conn, OrgFilter::All, 1)
+        .await
+        .map_err(|why| why.to_string())?;
+    if let Selector::Session(name) | Selector::Group(name, _) | Selector::Pane(name, ..) = &selector
+        && stored.session_named(name).is_some()
+    {
+        return Ok(true);
+    }
+    let (snapshot, _) = state::get_state_on(&mut conn)
+        .await
+        .map_err(|why| why.to_string())?
+        .into_parts();
+    match state::resolve_targets_on(&mut conn, &selector, &snapshot).await {
+        Ok(panes) => Ok(!panes.is_empty()),
+        Err(AgentResolveError::LayoutUnread { message, .. }) => Err(message),
+        // More than one pane has the label.
+        Err(_) => Ok(true),
+    }
+}
+
+/// `id` as the command line takes it here, with the computer that was asked.
+pub(crate) fn address(id: &phux_protocol::ids::ResourceId) -> String {
+    asked().map_or_else(|| id.to_string(), |computer| format!("{computer}/{id}"))
+}
+
+/// What to write in place of `target`, when it is a name on an added computer
+/// and the verb takes only numbers from there.
+pub(crate) fn by_number_alone(target: &str) -> Option<String> {
+    let (computer, there) = halves(target)?;
+    (!is_number(&there) && remote::find(&computer).is_some()).then(|| {
+        format!(
+            "this looks only on this computer; to change something on '{computer}', name the \
+             pane by its number: `phux snapshot {target} --json` shows it, {computer}/@N"
+        )
+    })
+}
+
+/// Whether `command` only shows what is there, or waits for it.
+const fn only_reads(command: &Command) -> bool {
+    use AgentAction as Agent;
+    match command {
+        Command::Snapshot(_)
+        | Command::Wait(_)
+        | Command::Watch(_)
+        | Command::On(_)
+        | Command::Rec(_) => true,
+        Command::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
+        Command::Agent(args) => matches!(
+            args.action,
+            Agent::Show { .. } | Agent::Wait { .. } | Agent::Log { .. }
+        ),
+        _ => false,
+    }
 }
 
 /// The target of a command that takes one and works on any computer, and
@@ -264,24 +406,31 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     if socket.is_some() || crate::commands::verb_remote(command).is_some() {
         return Ok(None);
     }
-    // These four end on Ctrl-C by themselves, and `rec` then writes its file.
-    let interruptible = !matches!(
-        command,
-        Command::Watch(_) | Command::On(_) | Command::Rec(_)
-    ) && !matches!(command, Command::Agent(args) if matches!(args.action, AgentAction::Log { .. }));
+    let ends = match command {
+        Command::On(_) => Ends::Never,
+        // `rec` then writes its file.
+        Command::Watch(_) | Command::Rec(_) => Ends::NotOnInterrupt,
+        Command::Agent(args) if matches!(args.action, AgentAction::Log { .. }) => {
+            Ends::NotOnInterrupt
+        }
+        _ => Ends::OnEvery,
+    };
+    let reads = only_reads(command);
     let Some((target, json)) = target_of(command) else {
         return Ok(None);
     };
-    if !target.contains('/') {
+    // Without a computer in it, or a name that a write takes only from here.
+    if !halves(target).is_some_and(|(_, there)| reads || is_number(&there)) {
         return Ok(None);
     }
-    let Some((computer, there)) = split(target, &default_socket_path()) else {
-        return Ok(None);
-    };
-    *target = there;
-    Far::open(&computer, interruptible)
-        .map(Some)
-        .map_err(|refusal| refusal.emit(json))
+    let far = split(target, &default_socket_path()).and_then(|found| {
+        let Some((computer, there)) = found else {
+            return Ok(None);
+        };
+        *target = there;
+        Far::open(&computer, ends).map(Some)
+    });
+    far.map_err(|refusal| refusal.emit(json))
 }
 
 #[cfg(test)]

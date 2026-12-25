@@ -7,8 +7,8 @@ namespace desk.base
 @derive(Eq, Show)
 pub enum Found {
     At { place: Place },
-    /// `near` are addresses that may have been meant. `early`: it may yet come up.
-    Not { why: str, near: Vec<str> = [], early: bool = false },
+    /// `early`: it may yet come up.
+    Not { why: str, early: bool = false },
 }
 
 pub fn pane_address(computer: str, pane: bphux.state.PaneId) -> str {
@@ -59,9 +59,14 @@ pub fn is_address(all: [Computer], text: str) -> bool {
 /// `text` is an address or a link.
 pub fn find_address(all: [Computer], text: str) -> Found {
     let said = linked_address(text) ?? text.clone()
-    if pane_number(said) is .Some(n) { return find_pane(all, said, n) }
+    if pane_number(said) is .Some(_) { return find_pane(all, said) }
     let cut = said.find(":") ?? said.len
     let name = said[..cut].clone()
+    // Until this computer's server is known, the name may be one of its sessions.
+    let cut_at = name.find("/") ?? 0
+    if cut_at > 0 && all.any({ c => c.name.is_empty() && !c.up }) && all.any({ c => c.name == name[..cut_at] }) {
+        return .Not { why: "This computer's server is not reached, and \"${name}\" may be a session there.", early: true }
+    }
     let .Some((c, i)) = find_session(all, name) else { return missing(all, name, "There is no session \"${name}\".") }
     let s: view Session = all[c].sessions[i]
     if cut == said.len { return .At { place: Place { line: s.line, session: s.name.clone() } } }
@@ -83,21 +88,15 @@ priv fn pane_number(text: str) -> Option<u32> {
 }
 
 /// A pane that this computer's server knows by the name of a linked one comes before that computer's own.
-priv fn find_pane(all: [Computer], said: str, n: u32) -> Found {
-    let near: Vec<str> = []
+priv fn find_pane(all: [Computer], said: str) -> Found {
     for direct in [true, false] { for c in all { if c.name.is_empty() == direct { for s in c.sessions {
         let rows = [h.pane.pane.clone() for h in s.hidden]
         for t in s.tabs { for p in t.panes { rows.push(p.pane.pane.clone()) } }
         for pane in rows {
-            let full = pane_address(c.name, pane)
-            if full == said { return .At { place: Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) } } }
-            if pane.id == n && !near.contains(full) { near.push(full) }
+            if pane_address(c.name, pane) == said { return .At { place: Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) } } }
         }
     } } } }
-    match missing(all, said, "There is no pane ${said}.") {
-        .Not { why, early, .. } => .Not { why, near, early },
-        at => at,
-    }
+    missing(all, said, "There is no pane ${said}.")
 }
 
 /// A session of this computer whose own name has a slash comes before one of that computer.

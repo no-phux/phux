@@ -19,6 +19,10 @@ use phux_protocol::ids::{
 
 use crate::id_bridge::IdBridge;
 
+/// The highest number a store is believed on. Nobody makes that many panes, so
+/// a higher one is damage, and to go on from it would run out of numbers.
+const BELIEVED: u32 = u32::MAX / 2;
+
 /// Every core-id ↔ wire-id mapping and the monotonic allocators. Wire ids
 /// start at 1 and are never reused.
 #[derive(Debug)]
@@ -151,7 +155,7 @@ impl IdSpace {
     pub(crate) fn reserve_terminals(&mut self, saved: impl IntoIterator<Item = (ResourceId, u32)>) {
         let mut taken = std::collections::HashSet::new();
         for (terminal, raw) in saved {
-            if raw == 0 || raw == u32::MAX || !taken.insert(raw) {
+            if raw == 0 || raw > BELIEVED || !taken.insert(raw) {
                 continue;
             }
             if raw >= self.terminals.next_wire() {
@@ -163,10 +167,17 @@ impl IdSpace {
 
     /// Start after the ids an earlier run may have given out.
     pub(crate) fn skip_to(&mut self, first: crate::org_store::FirstFree) {
+        let later = |stored: u32, now: u32| {
+            if stored > BELIEVED {
+                tracing::warn!(stored, "the store's next number is damaged; ignored");
+                return now;
+            }
+            stored.max(now)
+        };
         self.terminals
-            .set_next(first.pane.max(self.terminals.next_wire()));
+            .set_next(later(first.pane, self.terminals.next_wire()));
         self.sessions
-            .set_next(first.session.max(self.sessions.next_wire()));
+            .set_next(later(first.session, self.sessions.next_wire()));
     }
 
     /// Whether `terminal`'s next launch takes a fresh id.
@@ -273,6 +284,22 @@ mod tests {
             .resource_id(&state.registry().resource_key(t1).expect("t1"))
             .expect("t1");
         (reg, [s0, s1], [t0, t1])
+    }
+
+    #[test]
+    fn a_damaged_stored_number_does_not_use_up_the_numbers() {
+        let (_reg, sessions, terminals) = two_of_each();
+        let mut space = IdSpace::new();
+        space.skip_to(crate::org_store::FirstFree {
+            pane: u32::MAX,
+            session: u32::MAX,
+        });
+        space.reserve_terminals([(terminals[0], u32::MAX - 1)]);
+        assert_eq!(
+            space.intern_resource(terminals[1]),
+            WireResourceId::local(1)
+        );
+        assert_eq!(space.intern_session(sessions[0]), WireSessionId(1));
     }
 
     // -- shape parity across the three spaces -------------------------

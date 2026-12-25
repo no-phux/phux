@@ -119,16 +119,23 @@ pub(crate) const fn declared_attach_role(
     }
 }
 
-/// The session on `computer` that holds what `target` names there.
-fn session_on(computer: &str, target: &str) -> Result<String, ExitCode> {
-    if matches!(parse(target), Ok(Selector::Session(_))) {
-        return Ok(target.to_owned());
+/// The added computer that `text` names, and the session there that holds what
+/// it names. `None` for a name of this computer.
+fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
+    let refused = |refusal: commands::json_err::Refusal| refusal.emit(false);
+    let found = commands::attach::far::split(text, &default_socket_path()).map_err(refused)?;
+    let Some((computer, target)) = found else {
+        return Ok(None);
+    };
+    if matches!(parse(&target), Ok(Selector::Session(_))) {
+        return Ok(Some((computer, target)));
     }
-    let far =
-        commands::attach::far::Far::open(computer, true).map_err(|refusal| refusal.emit(false))?;
-    commands::cli_runtime()?
-        .block_on(commands::attach::session_of_target(far.socket(), target))
-        .map_err(|refusal| refusal.emit(false))
+    let far = commands::attach::far::Far::open(&computer, commands::attach::far::Ends::OnEvery)
+        .map_err(refused)?;
+    let session = commands::cli_runtime()?
+        .block_on(commands::attach::session_of_target(far.socket(), &target))
+        .map_err(refused)?;
+    Ok(Some((computer, session)))
 }
 
 /// Run `phux attach`: resolve the recording plan, then dial whichever
@@ -208,10 +215,10 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
         && ws.is_none()
         && socket.is_none()
         && let Some(text) = session.as_deref()
-        && let Some((computer, there)) = commands::attach::far::split(text, &default_socket_path())
+        && let Some(found) = elsewhere(text).transpose()
     {
-        return match session_on(&computer, &there) {
-            Ok(session) => {
+        return match found {
+            Ok((computer, session)) => {
                 attach_remote_target(&computer, Some(session), None, no_enroll, rec_spec)
             }
             Err(code) => code,

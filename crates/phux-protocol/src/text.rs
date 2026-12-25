@@ -73,15 +73,31 @@ pub fn plain_answers<T: AsRef<str>>(answers: impl IntoIterator<Item = T>) -> Vec
 /// a value cannot rewrite the line around it.
 #[must_use]
 pub fn quoted(value: impl fmt::Display) -> String {
-    let mut out = String::from("'");
-    for ch in value.to_string().chars() {
-        if ch.is_control() || is_bidi_control(ch) {
+    format!("'{}'", escaped(&value.to_string(), is_unseen))
+}
+
+/// A whole message with its control and bidi characters escaped, so that no
+/// name or link in it can write to the terminal. Its own lines and tabs stay.
+#[must_use]
+pub fn plain_message(text: &str) -> String {
+    escaped(text, |ch| is_unseen(ch) && !matches!(ch, '\n' | '\t'))
+}
+
+/// Whether `ch` is a control or bidi character, which no name in a link has.
+#[must_use]
+pub const fn is_unseen(ch: char) -> bool {
+    ch.is_control() || is_bidi_control(ch)
+}
+
+fn escaped(text: &str, escape: impl Fn(char) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if escape(ch) {
             out.extend(ch.escape_default());
         } else {
             out.push(ch);
         }
     }
-    out.push('\'');
     out
 }
 
@@ -104,7 +120,7 @@ pub fn percent_decode(value: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{percent_decode, plain_answers, quoted};
+    use super::{percent_decode, plain_answers, plain_message, quoted};
 
     #[test]
     fn percent_escapes_decode_or_refuse() {
@@ -112,6 +128,14 @@ mod tests {
         for bad in ["%", "%4", "%+1", "%zz", "%ff"] {
             assert_eq!(percent_decode(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_message_keeps_its_lines_and_no_other_control_character() {
+        assert_eq!(
+            plain_message("no 'a\u{1b}]0;x\u{7}\rb\u{202e}'\n\tnext"),
+            "no 'a\\u{1b}]0;x\\u{7}\\rb\\u{202e}'\n\tnext"
+        );
     }
 
     #[test]

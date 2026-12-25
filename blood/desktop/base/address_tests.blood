@@ -17,11 +17,7 @@ priv fn world() -> Vec<Computer> {
 priv fn pane_at(text: str) -> str {
     match find_address(world(), text) {
         .At { place } => "${place.line.n} ${place.session} ${if place.tab is .Some(t) { "tab ${t}" } else if place.pane is .Some(p) { pane_address("", p) } else { "" }}".trim(),
-        .Not { why, near, early } => {
-            let out = why.clone()
-            for x in near { out.push(" ${x}") }
-            if early { "${out} early" } else { out }
-        },
+        .Not { why, early } => if early { "${why} early" } else { why.clone() },
     }
 }
 
@@ -36,11 +32,20 @@ test "an address finds the pane, the tab or the session that it names" {
 
 test "an address that names nothing says which part is not there" {
     for (said, why) in [
-        ("@9", "There is no pane @9. box/@9"), ("box/@7", "There is no pane box/@7. edge/@7"),
-        ("who/@2", "No computer here is called \"who\". Add it under Computers. @2 box/@2"),
-        ("away/@1", "away is not reached. @1"), ("away/work", "away is not reached."),
+        ("@9", "There is no pane @9."), ("box/@7", "There is no pane box/@7."),
+        ("who/@2", "No computer here is called \"who\". Add it under Computers."),
+        ("away/@1", "away is not reached."), ("away/work", "away is not reached."),
         ("none", "There is no session \"none\"."), ("work:9", "Session \"work\" has no tab 9."), ("work:0.4", "Session \"work\" has no pane 0.4."),
     ] { assert pane_at(said) == why }
+}
+
+test "a name with a slash waits until this computer's own sessions are known" {
+    let all = world()
+    all[0].up = false
+    for text in ["box/work", "box/work:0.1", "phux://session/box/work"] {
+        assert find_address(all, text) is .Not { early: true, .. }
+    }
+    assert find_address(all, "box/@2") is .At { .. }
 }
 
 test "only what can be an address is taken as one" {

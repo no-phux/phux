@@ -66,10 +66,10 @@ priv fn App.open_address(mut a: App, w: u64, address: str, late: bool) -> bool {
     a.name_panes(mut all)
     match desk.base.find_address(all, address) {
         .At { place } => a.go_to(place),
-        .Not { why, near, early } => {
+        .Not { why, early } => {
             if early && !late { return false }
             let _ = a.bring_back()
-            a.say_here(w, if near.is_empty() { "${why} Nothing was opened." } else { "${why} Nothing was opened. ${near[0]} is there." })
+            a.say_here(w, "${why} Nothing was opened.")
         },
     }
     true

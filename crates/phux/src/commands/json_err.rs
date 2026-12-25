@@ -112,6 +112,14 @@ impl Refusal {
                     | ErrorKind::ConnectionAborted
             ));
         lost.then(|| {
+            if let Some(computer) = crate::commands::attach::far::asked() {
+                return Self::new(
+                    codes::SERVER_DISCONNECTED,
+                    format!("the way to the computer '{computer}' was lost while {doing}"),
+                    format!("`phux host ls` shows whether '{computer}' is there"),
+                    crate::exit_codes::EXIT_FAILURE,
+                );
+            }
             Self::new(
                 codes::SERVER_DISCONNECTED,
                 format!("the phux server stopped while {doing}"),

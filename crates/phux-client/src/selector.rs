@@ -285,6 +285,9 @@ const LINK: &str = "phux://";
 fn parse_link(link: &str) -> Option<Selector> {
     let (kind, to) = link.split_once('/')?;
     let to = phux_protocol::text::percent_decode(to.trim_end_matches('/'))?;
+    if to.contains(phux_protocol::text::is_unseen) {
+        return None;
+    }
     if kind == "tab" {
         let (name, tab) = to.rsplit_once('/')?;
         let index = tab.parse::<u16>().ok()?.checked_sub(1)?;

@@ -19,7 +19,7 @@ use phux_protocol::wire::frame::{Committed, OrgFilter, ResourceRecord, SessionRe
 
 use crate::commands::confirm;
 use crate::commands::ctx;
-use crate::commands::json_err::{Refusal, codes};
+use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server_target::ServerSpec;
 use crate::output::quoted;
 

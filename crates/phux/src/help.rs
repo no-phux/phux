@@ -46,7 +46,8 @@ TARGETS
   Tab and pane numbers count from zero; a tab name works in place of T.
   A link is phux://pane/ before @N, or phux://session/ before a name.
   HOST/ before @N or a name is that pane or session of a linked machine
-  or of a computer in `phux host ls`; a linked one goes first.
+  or of a computer in `phux host ls`; a linked one goes first. To type,
+  close or change on a computer you added, use HOST/@N, not a name.
   A unique pane label set with rename also works as label or session:label.
   Session and tab names take precedence. If several panes match a label,
   qualify it by session or address one by @N.

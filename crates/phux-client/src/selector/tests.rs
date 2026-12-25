@@ -42,6 +42,9 @@ fn a_link_is_the_target_in_it() {
         "phux://tab/work",
         "phux://folder/tmp",
         "phux://pane/%4",
+        "phux://session/a%0Ab",
+        "phux://session/a%1B]0;x%07",
+        "phux://session/a%E2%80%AEb",
     ] {
         assert_eq!(super::parse(bad), Err(ParseError::BadLink(bad.to_owned())));
     }
@@ -67,7 +70,7 @@ fn a_miss_names_the_part_and_the_nearest() -> Result<(), ParseError> {
         ("wrok:1", "no session is called 'wrok'; nearest: work"),
         ("work:4", "session 'work' has no tab 4"),
         ("work:0.3", "session 'work' has no pane 0.3"),
-        ("@7", "no pane here has the id @7; nearest: edge/@7"),
+        ("@7", "no pane here has the id @7"),
         ("edge/@9", "'edge' has no pane @9"),
         (
             "edgy/@7",

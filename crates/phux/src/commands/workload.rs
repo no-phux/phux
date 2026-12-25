@@ -86,8 +86,8 @@ pub(crate) enum WorkloadAction {
         /// inventory, observe, create, bind, input, signal, organize,
         /// terminate, or `*`, and a selector is global, host, host:NAME,
         /// session:KEY, or resource:KEY (a record's full 26-character key,
-        /// the `key` of a `phux ls --json` row; session and pane ids
-        /// restart with the server, so `group:ID` and `terminal:ID` are
+        /// the `key` of a `phux ls --json` row; a session or pane number
+        /// is not a lasting name, so `group:ID` and `terminal:ID` are
         /// refused), or a control class: `page`, `window`, `display`, alone
         /// or as CLASS:HOST, the only selectors besides resource:KEY that
         /// let input reach a mirrored page, window or display, or let
@@ -320,7 +320,7 @@ pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
             "a share grant expires within 12 hours; `phux share grant` takes --ttl, and --no-expiry is refused"
         }
         WorkloadError::UnstableSelector { .. } => {
-            "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); session and Terminal ids restart with the server"
+            "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); a session or pane number is not a lasting name"
         }
         WorkloadError::Insecure { .. } | WorkloadError::PartialPair { .. } => {
             "workload authority files are owner-only regular files in a directory only their owner can write"

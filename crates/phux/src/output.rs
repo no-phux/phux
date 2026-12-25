@@ -315,7 +315,7 @@ pub(crate) fn human_line(severity: Severity, args: fmt::Arguments<'_>, color: bo
 pub(crate) fn diagnostic(severity: Severity, args: fmt::Arguments<'_>) {
     // A refusal carries its remedies as trailing `hint: ` lines
     // (`phux_config::production::split_hints`); they print as hints.
-    let text = args.to_string();
+    let text = phux_protocol::text::plain_message(&args.to_string());
     let (message, hints) = phux_config::production::split_hints(&text);
     // Under `--json` the line waits to learn whether it is a failure.
     if machine::holding() && machine::hold(severity, message, &hints) {
@@ -342,7 +342,7 @@ fn print_diagnostic(severity: Severity, message: &str, hints: &[impl AsRef<str>]
 /// Remedies may span lines, but every line is an unstyled hint. A line
 /// that already carries the `hint: ` marker is not marked twice.
 pub(crate) fn hint(args: fmt::Arguments<'_>) {
-    let text = args.to_string();
+    let text = phux_protocol::text::plain_message(&args.to_string());
     if machine::holding() && machine::hold_hint(&text) {
         return;
     }
