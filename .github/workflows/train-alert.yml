@@ -4,11 +4,14 @@
 # on that issue while it keeps failing. Close the issue once the train runs.
 # The nightly rune-macos run is here too: it alone measures Rune's frame times,
 # and main-red.yml looks at pushes only.
+# `blood` counts on the branch BLOOD only: its side branches fail while people
+# work on them. `workflow.name` tells which it is: `workflow_run.name` holds the
+# run-name, which a side branch sets.
 name: train-alert
 
 on:
   workflow_run:
-    workflows: [next, release, phux-auto-release, rune-auto-release, Rune client, rune-macos]
+    workflows: [next, release, phux-auto-release, rune-auto-release, Rune client, rune-macos, blood]
     types: [completed]
 
 permissions:
@@ -19,7 +22,8 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.event != 'pull_request'
-      && (github.event.workflow_run.name != 'rune-macos' || github.event.workflow_run.event == 'schedule')
+      && (github.event.workflow.name != 'rune-macos' || github.event.workflow_run.event == 'schedule')
+      && (github.event.workflow.name != 'blood' || github.event.workflow_run.head_branch == 'BLOOD')
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -28,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TITLE: "${{ github.event.workflow_run.name == 'rune-macos' && 'nightly run failed' || 'release train failed' }}: ${{ github.event.workflow_run.name }}"
+          TITLE: "${{ github.event.workflow.name == 'rune-macos' && 'nightly run failed' || 'release train failed' }}: ${{ github.event.workflow.name }}"
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
           set -euo pipefail

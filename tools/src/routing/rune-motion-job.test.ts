@@ -90,11 +90,27 @@ test("only the nightly rune-macos run and one by hand measure the frames, and a 
     ["schedule", true],
     ["push", false],
   ] as const) {
-    const from = { conclusion: "failure", event, name: "rune-macos" };
-    const workflow_run = { ...from, head_repository: { full_name: "x" } };
-    const github = { event: { workflow_run }, repository: "x" };
+    const workflow_run = { conclusion: "failure", event, head_repository: { full_name: "x" } };
+    const github = { event: { workflow: { name: "rune-macos" }, workflow_run }, repository: "x" };
     const answer: unknown = runInNewContext(told, { github });
     expect(answer).toBe(isTold);
   }
   expect(JSON.stringify(alert["on"])).toContain('"rune-macos"');
+});
+
+test("a failed blood run opens an issue on the branch BLOOD only", () => {
+  const alert = workflow("train-alert.yml");
+  const told = str(job(alert, "alert")["if"]) ?? "";
+  for (const [head_branch, isTold] of [
+    ["BLOOD", true],
+    ["blooddesk/main", false],
+  ] as const) {
+    // A side branch's run-name is "only ...", which is what `workflow_run.name` holds.
+    const run = { conclusion: "failure", event: "push", name: "only desktop", head_branch };
+    const workflow_run = { ...run, head_repository: { full_name: "x" } };
+    const github = { event: { workflow: { name: "blood" }, workflow_run }, repository: "x" };
+    const answer: unknown = runInNewContext(told, { github });
+    expect(answer).toBe(isTold);
+  }
+  expect(JSON.stringify(alert["on"])).toContain('"blood"');
 });
