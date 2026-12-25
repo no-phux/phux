@@ -4109,7 +4109,8 @@ Flags:
                                  detected on the host: `HOST:PORT` (dialed over
                                  QUIC) or a full `quic://`/`wss://` URI.
       --quic-port <PORT>         QUIC port to configure on the host and dial.
-                                 (default: 8788)
+                                 Without it: 8788, or the next one that is free
+                                 there.
       --no-service               Start the host's server but skip installing its
                                  service unit. The server will not come back on
                                  its own after a reboot.

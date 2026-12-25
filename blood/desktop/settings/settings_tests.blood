@@ -381,3 +381,40 @@ test "the ssh-agent is lent as config.toml says, unless this app was told otherw
     let own = patch("", [set_value("lend-keys.\"box.lan\"", "true"), set_value("lend-keys.\"old\"", "false")])
     std.test.assert_eq("both", std.text.join(read_of(config, own).lent, ","), "mini,box.lan")
 }
+
+test "what is said of a wrong line is taken back once the file is right again, or gone" {
+    let bad = "theme = [\n"
+    let s = loaded("", bad)
+    let fault = fault_of(s)
+    assert fault.contains("Line ")
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "desk", text: .Some("# right\n"), fault: "" }, mut out)
+    assert fault_of(s).is_empty()
+    assert out.asks.any({ a => a is .Unsay { text } && text == fault })
+    heard(mut s, facts(), .Loaded { what: "desk", text: .Some(bad), fault: "" }, mut out)
+    out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "desk", text: .None, fault: "" }, mut out)
+    assert fault_of(s).is_empty()
+    assert out.asks.any({ a => a is .Unsay { text } && text == fault })
+}
+
+test "a file that still cannot be read stays said when the other one is read" {
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
+    heard(mut s, facts(), .Loaded { what: "desk", text: .Some("# new\n"), fault: "" }, mut out)
+    assert fault_of(s).contains("Could not read")
+    assert !out.asks.any({ a => a is .Unsay { .. } })
+}
+
+test "a change that could not be written stays said until one of that file is" {
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Saved { what: "desk", text: "", fault: "Could not write it." }, mut out)
+    heard(mut s, facts(), .Saved { what: "file", text: "# a\n", fault: "" }, mut out)
+    assert fault_of(s) == "Could not write it."
+    assert !out.asks.any({ a => a is .Unsay { .. } })
+    heard(mut s, facts(), .Saved { what: "desk", text: "# b\n", fault: "" }, mut out)
+    assert fault_of(s).is_empty()
+    assert out.asks.any({ a => a is .Unsay { .. } })
+}

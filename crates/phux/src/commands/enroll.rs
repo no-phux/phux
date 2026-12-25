@@ -43,8 +43,7 @@ pub(crate) use identity::{
     admission_ends, calendar_date, is_hardware_key, renewal_due,
 };
 pub(crate) use pair::{
-    PairReport, default_quic_port, probe, probe_deadline, probe_within, satellite_token_path,
-    token_path, write_token,
+    PairReport, probe, probe_deadline, probe_within, satellite_token_path, token_path, write_token,
 };
 pub(crate) use provision::provision_remote_phux;
 pub(crate) use server::ensure_remote_server;

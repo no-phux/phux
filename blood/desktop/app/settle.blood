@@ -41,6 +41,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     // What became of it may have to be said.
     let changed = looked || less || waited != a.asked.len() + a.early.len()
     let called = a.names_shown()
+    a.say_kept()
     for w in 0..a.windows.len() {
         a.arrive(w)
         a.fill_as_kept(w)
@@ -189,6 +190,7 @@ priv fn App.arrive(mut a: App, w: u64) {
         let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].is_over() } else { false }
         if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
         if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
+        if over && a.windows[w].frames.len() == 1 { a.leave_missing(w) }
         i += 1
     }
 }

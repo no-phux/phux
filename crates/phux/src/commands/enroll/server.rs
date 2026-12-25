@@ -118,6 +118,7 @@ pub(super) fn ensure_remote_server_after_version(
 /// direct route accepts it.
 pub(super) fn try_reuse_previous_credential(
     req: &EnrollRequest<'_>,
+    quic_port: u16,
     on_event: &mut dyn FnMut(EnrollEvent),
 ) -> Option<PairReport> {
     let token = req.previous_token?;
@@ -135,12 +136,8 @@ pub(super) fn try_reuse_previous_credential(
     };
     let presented = req.previous_identity.map(ClientIdentityFiles::tls);
     let ssh_target_host = ssh_hostname(req.ssh_host);
-    let candidates = candidate_endpoints(
-        &ssh_target_host,
-        &report,
-        req.endpoint_override,
-        req.quic_port,
-    );
+    let candidates =
+        candidate_endpoints(&ssh_target_host, &report, req.endpoint_override, quic_port);
     for candidate in &candidates {
         let Some(target) = candidate.strip_prefix("quic://") else {
             // A `wss://` override cannot be probed here; keep the previous

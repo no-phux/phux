@@ -31,6 +31,8 @@ pub struct App {
     pub key_held: bool = false,
     /// Connections to whichever session was used last, until it is known which that is.
     pub any_line: Vec<u32> = [],
+    /// What to say in connections that are still to be made.
+    pub to_say: Vec<(u32, str)> = [],
     /// Where to go in the connections that are still to be made.
     priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.
@@ -258,6 +260,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Visit { computer, session, put } => a.visit(w, computer, session, .None, put),
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].say(text) },
+            .Unsay { text } => for l in mut a.lines { l.unsay(text) },
             .Carry { on, drag } => a.windows[w].carry(on, drag, mut out),
             .Make { computer, session, cwd, argv, put } => a.open_pane(w, computer, session, cwd, argv, put),
             .Move { on, beside, side } => a.move_beside(w, on, beside, side),
