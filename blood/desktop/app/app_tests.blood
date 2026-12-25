@@ -344,3 +344,13 @@ test "a pane that was closed is not shown at the next start, though the server h
     let _ = again.settle()
     assert again.windows[0].facts.kept()
 }
+
+test "a new window on a Mac is beside the last one, and not over it" {
+    for mac in [true, false] {
+        let a = App.new(mac)
+        a.open_window("", .Last)
+        a.windows[0].place = .Some((40.0, 50.0))
+        a.open_window("", .Last)
+        assert a.windows[1].opens_at == (if mac { .Some((64.0, 26.0)) } else { .None })
+    }
+}

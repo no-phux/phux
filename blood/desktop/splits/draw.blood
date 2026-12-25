@@ -92,6 +92,7 @@ priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
         let r = if d.upright { ui.Rect.new(if d.of is .Split { .. } { 1.0 } else { (d.at.w / 2.0).floor() }, 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
+    v.describe(0, if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
     v.on_drag { e =>
         let across = if d.upright { (e.x - e.rect.x + d.at.x - d.area.x) / d.area.w } else { (e.y - e.rect.y + d.at.y - d.area.y) / d.area.h }
         if e.kind is .Move { .Some(.Divide { of: d.of.clone(), ratio: across }) } else { .None }

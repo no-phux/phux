@@ -73,6 +73,7 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<M
         // About as many letters as there is room for: a text that does not fit would wrap.
         v.text("name", ui.tokens.fit(t.name, (t.head.w * 0.7 / desk.base.LETTER).to_u64(), .Right), v.style(small(if here { f.look.text } else { f.look.quiet })))
     }
+    v.describe(0, t.name)
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },

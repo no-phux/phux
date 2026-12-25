@@ -221,6 +221,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         if w.top() is .Some(o) && o.area != "waiting" && !desk.base.is_beside(o.area) {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())
+                v.describe(0, "Close")
                 v.on_click(.Away)
                 draw_over(w.areas, f, o, mut v)
             }

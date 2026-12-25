@@ -78,7 +78,10 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
     let ground = ui.Style { radius: 4.0, bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() }), hover_bg: if can { .Some(f.look.picked) } else { .None } }
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW }, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
+        // One name for a screen reader, which would read each marked piece of the title by itself.
+        v.describe(0, std.text.join([r.title.clone(), r.detail.clone(), r.keys.clone()].filter({ t => !t.is_empty() }), ", "))
         v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+            v.decorative()
             let parts = pieces(r.title, r.marks)
             for k in 0..parts.len() {
                 let face = if parts[k].1 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
