@@ -88,10 +88,10 @@ done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
 version="$("$kit/phux" --version | awk '{ print $2; exit }')"
 version="${version%%[+-]*}"
-publish() { # COMMIT APP: the channel's newest phux, and its newest app
+publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
   local file="phux-blood.$1-$target.tar.gz"
-  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "$2" \
-    '.products["phux-blood"] = {version: $version, sha: $app} | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
+  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
+    '(if $app == "" then del(.products["phux-blood"]) else .products["phux-blood"] = {version: $version, sha: $app} end) | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
       url: "https://github.com/no-phux/phux/releases/download/blood/\($file)"}})' \
     "$root/packaging/release-manifest/blood.json" >"$SERVED/blood.json"
   minisign -S -s "$kit/key" -m "$SERVED/blood.json" -x "$SERVED/blood.json.minisig" </dev/null >/dev/null
@@ -207,6 +207,10 @@ check "the session goes on after it" sessions
 check "the app of before starts" "$installed/$program" --version
 updates update-again.txt
 check "and both can be updated once more" is "$new"
+publish "$new"
+updates taken-back.txt
+check "phux update says when the channel has no app any more" grep -q 'has no Phux Blood now' "$out/taken-back.txt"
+check "and leaves both as they are" is "$new"
 
 # As docs/install-options.md says it.
 rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"
