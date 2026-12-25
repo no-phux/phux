@@ -38,7 +38,7 @@ computer, session and pane, also those of other computers.
   pane.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
-- **Changes** shows what Git says of the folder of a pane, and whole files.
+- **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.
 - **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,
   and starts it again when you say so.

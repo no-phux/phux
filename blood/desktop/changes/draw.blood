@@ -127,7 +127,7 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
 priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
     let high = (look.font.size_pt * 1.35).ceil()
     let ink = v.style(look)
-    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
