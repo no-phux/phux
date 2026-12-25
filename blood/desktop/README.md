@@ -114,6 +114,7 @@ A script has one step a line. `#` starts a comment.
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
 | `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
 | `# ssh agent` | The app runs with an ssh-agent that has one key, whose public half is `~/id.pub`. |
+| `# keeps windows` | The app has a file of windows, `$DESK_STATE`. `sh` can start a second one on it as `$DESK`. |
 | `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |
 | `sleep MS` | Only when there is nothing to wait for. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |
