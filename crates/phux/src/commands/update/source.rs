@@ -446,13 +446,14 @@ mod tests {
     }
 
     #[test]
-    fn an_install_dir_behind_a_symlink_is_recognized_and_its_neighbor_is_not() {
-        let root = tempfile::tempdir().expect("a folder");
+    fn an_install_dir_behind_a_symlink_is_recognized_and_its_neighbor_is_not() -> std::io::Result<()>
+    {
+        let root = tempfile::tempdir()?;
         let real = root.path().join("real");
-        std::fs::create_dir_all(real.join("bin")).expect("bin");
-        std::fs::create_dir_all(real.join("other")).expect("other");
+        std::fs::create_dir_all(real.join("bin"))?;
+        std::fs::create_dir_all(real.join("other"))?;
         let link = root.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).expect("a symlink");
+        std::os::unix::fs::symlink(&real, &link)?;
         let source = |folder: &str| {
             detect(&Probe {
                 executable: resolved(real.join(folder)).join("phux"),
@@ -463,6 +464,7 @@ mod tests {
         };
         assert_eq!(source("bin"), InstallSource::DirectRelease);
         assert_eq!(source("other"), InstallSource::Unknown);
+        Ok(())
     }
 
     #[test]
