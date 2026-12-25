@@ -189,7 +189,7 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     // The button of a link looks another way from then on.
     if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
     if l.core.client.silent is .None { if l.server.typing.wake(l.core.now_ns) is .Some(t) { a = .Some(std.num.min(a ?? t, t)) } }
-    if l.core.packs_ns is .Some(t) { a = .Some(std.num.min(a ?? t, t)) }
+    if l.is_up() && l.core.packs_ns is .Some(t) { a = .Some(std.num.min(a ?? t, t)) }
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }

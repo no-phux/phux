@@ -98,3 +98,13 @@ test "that a computer does not answer is taken back when it does" {
     l.tell_silence()
     assert l.note() == "Something else."
 }
+
+test "a line without a connection does not wake to pack" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.packs_ns = .Some(1)
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    assert l.wake() == .Some(1)
+    l.core.client.connection = .Lost { why: "gone", tries: 1 }
+    assert l.wake() != .Some(1)
+}
