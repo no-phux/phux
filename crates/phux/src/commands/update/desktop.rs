@@ -140,7 +140,7 @@ pub(super) fn go_back(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
         return None;
     }
     let swapped = Staging::create(place).and_then(|staging| {
-        swap(app, &kept.join(APP), &kept, &staging, &plan.target).map_err(not_replaced)
+        swap(app, &kept.join(APP), &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
     });
     Some(match swapped {
         Ok(()) => Desktop::Updated,
@@ -165,7 +165,7 @@ fn kept_under(kept: &Path, build: &Build) -> bool {
         && fs::read_to_string(kept.join(CLI)).is_ok_and(|text| text.trim_end() == build.tag())
 }
 
-fn not_replaced(err: std::io::Error) -> UpdateError {
+fn not_replaced(err: &std::io::Error) -> UpdateError {
     UpdateError::Install(format!("could not replace the app: {err}"))
 }
 
@@ -179,7 +179,7 @@ fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Resul
     } else {
         download(env, plan.host_target, build, &staging)?
     };
-    swap(app, &fresh, &kept, &staging, &plan.target).map_err(not_replaced)
+    swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
 }
 
 /// Put `fresh` in the place of `app`, and `app` in `kept`, as replaced under `cli`. One that was
