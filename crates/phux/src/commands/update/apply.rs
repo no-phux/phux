@@ -202,6 +202,9 @@ pub(crate) fn tar(args: &[&str]) -> Result<String, UpdateError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// How the name of a staging directory starts; the process and a nonce follow.
+pub(crate) const STAGING: &str = ".phux-update-";
+
 /// A scratch directory beside the target, removed on drop. Sharing the
 /// target's filesystem is what makes the final `rename` atomic.
 #[derive(Debug)]
@@ -215,7 +218,7 @@ impl Staging {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or_default(|d| d.subsec_nanos());
-        let path = bin_dir.join(format!(".phux-update-{}-{nonce}", std::process::id()));
+        let path = bin_dir.join(format!("{STAGING}{}-{nonce}", std::process::id()));
         fs::create_dir(&path).map_err(|err| {
             UpdateError::Install(format!(
                 "could not create a staging directory at {}: {err}\n\

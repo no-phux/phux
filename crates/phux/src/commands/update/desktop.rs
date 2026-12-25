@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use phux_client_runtime::release::{self as shared, Build, Product};
 
-use super::apply::Staging;
+use super::apply::{STAGING, Staging};
 use super::{Channel, Plan, UpdateEnv, UpdateError, outcome, server_bundle};
 
 /// Where an app says which build it is, and how its directory is named.
@@ -100,12 +100,20 @@ pub(super) fn installed(bin_dir: Option<&Path>) -> Option<PathBuf> {
 }
 
 pub(super) fn noted(bin_dir: &Path) -> Option<PathBuf> {
+    find(&noted_place(bin_dir)?)
+}
+
+fn noted_place(bin_dir: &Path) -> Option<PathBuf> {
     let place = fs::read_to_string(bin_dir.join(PLACE_FILE)).ok()?;
-    let place = Path::new(place.trim_end_matches('\n'));
-    place.is_absolute().then(|| find(place)).flatten()
+    let place = PathBuf::from(place.trim_end_matches('\n'));
+    place.is_absolute().then_some(place)
 }
 
 fn usual() -> Option<PathBuf> {
+    usual_places().iter().find_map(|place| find(place))
+}
+
+fn usual_places() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -120,14 +128,51 @@ fn usual() -> Option<PathBuf> {
             .filter(|data| data.is_absolute());
         vec![data.or_else(|| home.map(|home| home.join(".local/share")))]
     };
-    places.into_iter().flatten().find_map(|place| find(&place))
+    places.into_iter().flatten().collect()
+}
+
+/// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks.
+pub(super) fn mend(bin_dir: Option<&Path>) {
+    let noted = bin_dir.and_then(noted_place);
+    for place in noted.into_iter().chain(usual_places()) {
+        put_back(&place);
+    }
+}
+
+/// [`swap`] renames twice, and what ended it between the two left no app in `place`, only the one
+/// aside. The newest of several comes back. Should another update be between its renames now, its
+/// second one fails on the app that is there again.
+pub(super) fn put_back(place: &Path) -> Option<PathBuf> {
+    let app = place.join(layout().name);
+    if fs::symlink_metadata(&app).err()?.kind() != std::io::ErrorKind::NotFound {
+        return None;
+    }
+    let staging = fs::read_dir(place)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(STAGING))
+        .map(|entry| entry.path())
+        .filter(|staging| is_own_dir(staging) && is_own_dir(&staging.join(ASIDE)))
+        .filter(|staging| is_app(&staging.join(ASIDE).join(APP)))
+        .max_by_key(|staging| built(&staging.join(ASIDE).join(APP)))?;
+    fs::rename(staging.join(ASIDE).join(APP), &app).ok()?;
+    let _ = fs::remove_dir_all(&staging);
+    Some(app)
 }
 
 /// The app in `place`: a directory of its own that names its build.
 pub(super) fn find(place: &Path) -> Option<PathBuf> {
     let app = place.join(layout().name);
-    let own = fs::symlink_metadata(&app).is_ok_and(|kind| kind.is_dir());
-    (own && app.join(layout().build).is_file()).then_some(app)
+    is_app(&app).then_some(app)
+}
+
+fn is_app(app: &Path) -> bool {
+    is_own_dir(app) && app.join(layout().build).is_file()
+}
+
+/// A directory, and no link to one.
+fn is_own_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|kind| kind.is_dir())
 }
 
 /// The blood channel's manifest was read, and names no app for the installed one to follow.
@@ -197,6 +242,8 @@ fn holds(app: &Path, build: &Build) -> bool {
 const PREVIOUS: &str = ".phux-blood-previous";
 const APP: &str = "app";
 const CLI: &str = "phux";
+/// Where [`swap`] puts the present app in the staging directory.
+const ASIDE: &str = "kept";
 
 /// Whether `kept` has an app that was replaced under the CLI `build`.
 fn kept_under(kept: &Path, build: &Build) -> bool {
@@ -236,7 +283,7 @@ fn swap(
     staging: &Staging,
     cli: &Build,
 ) -> std::io::Result<()> {
-    let bundle = staging.path().join("kept");
+    let bundle = staging.path().join(ASIDE);
     let aside = bundle.join(APP);
     fs::create_dir(&bundle)?;
     fs::write(bundle.join(CLI), cli.tag())?;

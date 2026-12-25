@@ -3,9 +3,9 @@ use super::*;
 use crate::commands::update::desktop::{self, Desktop};
 use crate::commands::update::{apply, server_bundle};
 
-type Tested = Result<(), Box<dyn std::error::Error>>;
+pub(super) type Tested = Result<(), Box<dyn std::error::Error>>;
 
-const APP: &str = if cfg!(target_os = "macos") {
+pub(super) const APP: &str = if cfg!(target_os = "macos") {
     "Phux Blood.app"
 } else {
     "phux-blood"
@@ -22,7 +22,7 @@ const BUILD: &str = if cfg!(target_os = "macos") {
 };
 
 /// An app in `place` whose program holds `marker`, and that says it is `build`.
-fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Result<PathBuf> {
+pub(super) fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Result<PathBuf> {
     let app = place.join(APP);
     for (file, text) in [(PROGRAM, marker), (BUILD, build)] {
         let path = app.join(file);
@@ -115,7 +115,7 @@ fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
         .set_modified(at)
 }
 
-fn program(app: &Path) -> std::io::Result<String> {
+pub(super) fn program(app: &Path) -> std::io::Result<String> {
     fs::read_to_string(app.join(PROGRAM))
 }
 

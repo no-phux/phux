@@ -391,6 +391,9 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
             terminal.report(phase);
         }
     };
+    if !opts.check && !phux_config::instance::is_dev_build() {
+        desktop::mend(install.bin_dir());
+    }
     let desktop =
         desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
     let env = UpdateEnv {
