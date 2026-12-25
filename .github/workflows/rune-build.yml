@@ -187,7 +187,7 @@ jobs:
         working-directory: clients/rune
         run: |
           out="$RUNNER_TEMP/motion-gate"
-          # A slow machine now and then passes the second time; slower code does not.
+          # A slow machine passes the second time; slower code does not.
           for _ in first second; do
             status=0
             MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
