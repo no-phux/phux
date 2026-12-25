@@ -23,6 +23,8 @@ const PERIOD: Duration = Duration::from_millis(250);
 pub(crate) enum Phase {
     /// Reading the channel's release manifest.
     Checking(Channel),
+    /// The manifest and its signature do not fit yet; reading them again.
+    Publishing(Channel),
     /// Downloading `version`'s archive into `dest`.
     Downloading { version: String, dest: PathBuf },
     /// Checking the archive against its signed checksum.
@@ -38,6 +40,10 @@ impl Phase {
     pub(crate) fn line(&self) -> String {
         match self {
             Self::Checking(channel) => format!("checking the {} channel...", channel.as_str()),
+            Self::Publishing(channel) => format!(
+                "the {} channel is being published just now; waiting...",
+                channel.as_str()
+            ),
             Self::Downloading { version, .. } => format!("downloading phux {version}..."),
             Self::Verifying => "verifying the signature...".to_owned(),
             Self::Installing => "installing...".to_owned(),
@@ -139,6 +145,7 @@ mod tests {
     fn every_phase_reads_as_a_short_sentence() {
         let phases = [
             Phase::Checking(Channel::Stable),
+            Phase::Publishing(Channel::Blood),
             Phase::Downloading {
                 version: "v1.2.3".to_owned(),
                 dest: PathBuf::from("/tmp/x"),
@@ -152,6 +159,7 @@ mod tests {
             lines,
             [
                 "checking the stable channel...",
+                "the blood channel is being published just now; waiting...",
                 "downloading phux v1.2.3...",
                 "verifying the signature...",
                 "installing...",

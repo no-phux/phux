@@ -5,6 +5,7 @@
 
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 use phux_client_runtime::release::{
     self, Build, Channel, Entry, MANIFEST_CURL_ARGS, Product, Version,
@@ -69,6 +70,12 @@ pub(crate) fn published_app(body: &str, channel: Channel) -> Option<Build> {
     release::is_lower_hex(sha, 40).then(|| Build::Commit(channel, sha.to_owned()))
 }
 
+/// A manifest and its signature.
+pub(crate) type Reread = Result<(String, String), UpdateError>;
+
+/// Seconds before each attempt to read a manifest anew: a minute in all.
+const PAUSES: [u64; 5] = [0, 5, 10, 20, 25];
+
 /// The one boundary that talks to the network. Deliberately dumb: every
 /// decision happens on the near side, so a fake exercises the real code.
 pub(crate) trait ReleaseSource: std::fmt::Debug {
@@ -78,6 +85,10 @@ pub(crate) trait ReleaseSource: std::fmt::Debug {
     /// The minisign signature over `channel`'s manifest
     /// (`<channel>.json.minisig`).
     fn manifest_signature(&self, channel: Channel) -> Result<String, UpdateError>;
+
+    /// `channel`'s manifest and its signature, read again past the caches. A later `attempt` waits
+    /// before it reads; `None` once all of them are used up.
+    fn manifest_anew(&self, channel: Channel, attempt: usize) -> Option<Reread>;
 
     /// Download `url` into `dest`, replacing whatever is there.
     fn download(&self, url: &str, dest: &Path) -> Result<(), UpdateError>;
@@ -105,6 +116,18 @@ impl ReleaseSource for NetworkReleaseSource {
 
     fn manifest_signature(&self, channel: Channel) -> Result<String, UpdateError> {
         with_api_fallback(&release::manifest_signature_url(channel), get_manifest)
+    }
+
+    fn manifest_anew(&self, channel: Channel, attempt: usize) -> Option<Reread> {
+        std::thread::sleep(Duration::from_secs(*PAUSES.get(attempt)?));
+        let read = |url: &str| {
+            let api = api_asset(url).ok_or_else(|| {
+                UpdateError::Fetch(format!("GitHub's API does not list {url} now"))
+            })?;
+            get_manifest(&api, Some(release::API_ASSET_ACCEPT))
+        };
+        let body = read(&release::manifest_url(channel));
+        Some(body.and_then(|body| Ok((body, read(&release::manifest_signature_url(channel))?))))
     }
 
     fn download(&self, url: &str, dest: &Path) -> Result<(), UpdateError> {

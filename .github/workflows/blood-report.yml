@@ -26,13 +26,17 @@ jobs:
           PASSED: ${{ inputs.passed }}
           WHAT: ${{ inputs.what }}
           ABOUT: ${{ inputs.about }}
+          RUN_ID: ${{ github.run_id }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           number=$(gh issue list --state open --search "in:title \"$TITLE\"" --limit 50 --json number,title |
             jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')
           if [ "$PASSED" = true ]; then
-            [ -z "$number" ] || gh issue close "$number" --comment "$WHAT passes: $RUN"
+            [ -n "$number" ] || exit 0
+            # Runs overlap. One that began before the last failure ends later at times, and says nothing about it.
+            last=$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | map(capture("/actions/runs/(?<run>[0-9]+)").run | tonumber) | max // 0')
+            [ "$RUN_ID" -lt "$last" ] || gh issue close "$number" --comment "$WHAT passes: $RUN"
             exit 0
           fi
           said="$WHAT does not pass: $RUN"

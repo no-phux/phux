@@ -19,6 +19,7 @@
 pub(crate) mod apply;
 pub(crate) mod channel;
 mod desktop;
+mod manifest;
 mod model;
 mod outcome;
 pub(crate) mod progress;
@@ -107,11 +108,7 @@ fn resolve_plan(
     // A marker chooses the feed, never the identity of the running binary.
     let installed = own_build()?;
     (env.progress)(Phase::Checking(channel));
-    let body = env.releases.manifest(channel).and_then(|body| {
-        let minisig = env.releases.manifest_signature(channel);
-        signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
-        Ok(body)
-    });
+    let body = manifest::trusted(env, channel);
     let app = body
         .as_deref()
         .ok()

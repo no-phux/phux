@@ -7,7 +7,17 @@ import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
-const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "desktop", "browser", "rune"];
+const JUDGES = [
+  "engine",
+  "tests",
+  "tests-x86",
+  "client",
+  "terminal",
+  "desktop",
+  "windows",
+  "browser",
+  "rune",
+];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -100,7 +110,7 @@ test("the blood channel is built beside the tests and published only after all o
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
-  const judges = JUDGES.filter((id) => id !== "desktop");
+  const judges = JUDGES.filter((id) => id !== "desktop" && id !== "windows");
   expect([...judges, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   const gate = str(publish["if"]) ?? "";
@@ -122,7 +132,7 @@ test("the blood channel is built beside the tests and published only after all o
 
 test("the desktop app never holds the client up, and follows it when it is switched on", () => {
   const blood = workflow("blood.yml");
-  const app = ["desktop", "desk", "desk-proof", "publish-desk"];
+  const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
@@ -131,7 +141,7 @@ test("the desktop app never holds the client up, and follows it when it is switc
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
-  expect(needsOf(publish)).toEqual(["publish", "desktop", "desk", "desk-proof"]);
+  expect(needsOf(publish)).toEqual(["publish", "desktop", "windows", "desk", "desk-proof"]);
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);

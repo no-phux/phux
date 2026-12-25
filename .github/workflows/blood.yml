@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, browser, rune.
+        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune.
         type: string
         default: ""
       tip:
@@ -61,6 +61,7 @@ jobs:
       pool_x86: ${{ steps.lanes.outputs.pool_x86 }}
       client: ${{ steps.lanes.outputs.client }}
       desktop: ${{ steps.lanes.outputs.desktop }}
+      windows: ${{ steps.lanes.outputs.windows }}
       browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
@@ -288,6 +289,12 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
+  # After a new Blood or a changed patch. The app waits for it, the client does not.
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    uses: ./.github/workflows/desk-ui-linux.yml
+
   # The browser client in real Chrome against a real server, both on this engine.
   browser:
     name: browser client
@@ -426,7 +433,7 @@ jobs:
   # After the client. A test that failed holds back both.
   publish-desk:
     name: publish the desktop app
-    needs: [publish, desktop, desk, desk-proof]
+    needs: [publish, desktop, windows, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
@@ -464,7 +471,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [engine, tests, tests-x86, client, terminal, desktop, browser, rune, tip]
+    needs: [engine, tests, tests-x86, client, terminal, desktop, windows, browser, rune, tip]
     if: >-
       ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
       (needs.tip.outputs.moved != 'true' || needs.tip.outputs.compilers == 'true') }}
@@ -478,7 +485,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, browser, rune, cli, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, cli, publish, desk, desk-proof, publish-desk, tip, roll]
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' }}
     permissions:
       issues: write

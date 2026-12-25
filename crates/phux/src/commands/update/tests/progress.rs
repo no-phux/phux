@@ -28,6 +28,7 @@ fn kinds(phases: &[Phase]) -> Vec<&'static str> {
         .iter()
         .map(|phase| match phase {
             Phase::Checking(_) => "checking",
+            Phase::Publishing(_) => "publishing",
             Phase::Downloading { .. } => "downloading",
             Phase::Verifying => "verifying",
             Phase::Installing => "installing",
