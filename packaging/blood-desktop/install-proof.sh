@@ -5,7 +5,7 @@
 # usage: install-proof.sh KIT DIST OUT_DIR     KIT is what proof-phux.sh made, DIST holds the app's archive
 #
 # The archive is the update. What is installed first is the same app under another build's name. SIGNED=1
-# wants Apple's certificate and notarization, and that Gatekeeper takes the app. PHUX_APP names an installed
+# wants Apple's certificate and notarization, and that Gatekeeper takes the app. RUST_APP names an installed
 # app of Rust that must stay as it is, on a Mac. Needs jq, minisign and what linux-proof.sh needs. On a Mac it
 # writes to the Applications folder of the person who runs it.
 set -uo pipefail
@@ -88,7 +88,7 @@ publish() { # COMMIT: the channel's newest build
 
 # What the shell that starts this knows of a phux or a desktop of its own is not for here.
 for name in $(env | sed -nE 's/^((PHUX|XDG|DBUS)_[A-Z0-9_]*)=.*/\1/p'); do
-  case "$name" in PHUX_APP) ;; *) unset "$name" ;; esac
+  unset "$name"
 done
 export HOME="$work/home"
 mkdir -p "$HOME/.config/phux" "$work/run"
@@ -102,7 +102,7 @@ export PATH="$work/tools:$bin:$PATH" PHUX_SOCKET="$work/run/s" PHUX_NO_SERVICE=1
 phux() { "$bin/phux" "$@"; }
 if [ "$mac" -eq 1 ]; then
   if [ -w /Applications ]; then place=/Applications; else place="$HOME/Applications"; fi
-  rust="${PHUX_APP:-}"
+  rust="${RUST_APP:-}"
 else
   export XDG_RUNTIME_DIR="$work/run"
   place="$HOME/.local/share"

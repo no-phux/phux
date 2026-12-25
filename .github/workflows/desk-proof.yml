@@ -133,7 +133,7 @@ jobs:
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
       - name: Install, use, update, go back and remove
         env:
-          PHUX_APP: /Applications/Phux.app
+          RUST_APP: /Applications/Phux.app
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: |
           set -euo pipefail
