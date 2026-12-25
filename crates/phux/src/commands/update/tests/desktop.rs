@@ -208,9 +208,8 @@ fn a_rollback_goes_back_to_the_app_from_before_the_cli_or_leaves_it() -> Tested 
     let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
     publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-    // The CLI alone: nothing is said of the app.
-    let alone = update(&fake, &bin, Some(app.clone()), &to_blood())?;
-    assert_eq!((alone.action, alone.desktop), (Action::Installed, None));
+    // The CLI alone.
+    update(&fake, &bin, Some(app.clone()), &to_blood())?;
 
     // Two apps, one after the other, under the same CLI.
     let kept = place.join(".phux-blood-previous");
@@ -241,6 +240,43 @@ fn a_rollback_goes_back_to_the_app_from_before_the_cli_or_leaves_it() -> Tested 
         (Action::RolledBack, None)
     );
     assert_eq!(program(&app)?, "new\n");
+    Ok(())
+}
+
+/// The app was taken back: the CLI is updated as ever, and the installed app is left alone.
+#[test]
+fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
+    let scratch = tempfile::tempdir()?;
+    let bin = seed_bin(scratch.path());
+    let place = scratch.path().join("apps");
+    let app = seed_app(&place, "old", "blood.before")?;
+    let mut fake = FakeReleases::new("v0.13.0");
+    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    let look = UpdateOpts {
+        check: true,
+        ..to_blood()
+    };
+    for (opts, action) in [(look, Action::Checked), (to_blood(), Action::Installed)] {
+        let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
+        assert_eq!(
+            (outcome.action, &outcome.desktop),
+            (action, &Some(Desktop::NotOffered))
+        );
+        let said: Vec<_> = outcome
+            .lines()
+            .into_iter()
+            .filter(|line| line.contains("Phux Blood"))
+            .collect();
+        assert_eq!(
+            said,
+            ["desktop:  the blood channel has no Phux Blood now; yours stays as it is"]
+        );
+    }
+    assert_eq!(program(&app)?, "old\n");
+    assert_eq!(fs::read_dir(&place)?.count(), 1);
+    // Who has no app hears nothing of it.
+    let without = update(&fake, &bin, None, &to_blood())?;
+    assert_eq!(without.desktop, None);
     Ok(())
 }
 

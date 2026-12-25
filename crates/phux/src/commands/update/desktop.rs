@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use phux_client_runtime::release::{self as shared, Build, Product};
 
 use super::apply::Staging;
-use super::{Plan, UpdateEnv, UpdateError, server_bundle};
+use super::{Channel, Plan, UpdateEnv, UpdateError, server_bundle};
 
 /// Where an app says which build it is, and how its directory is named.
 struct Layout {
@@ -50,6 +50,8 @@ pub(crate) enum Desktop {
     Available(String),
     /// The newest there is.
     Current,
+    /// The channel has none, or has it no more. The installed one stays.
+    NotOffered,
     /// Left as it was.
     Failed(String),
 }
@@ -61,6 +63,7 @@ impl Desktop {
             Self::Updated => ("updated", None),
             Self::Available(commit) => ("available", Some(commit)),
             Self::Current => ("current", None),
+            Self::NotOffered => ("not_offered", None),
             Self::Failed(why) => ("failed", Some(why)),
         };
         serde_json::json!({"result": result, "detail": detail})
@@ -76,6 +79,10 @@ impl Desktop {
                 Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
             }
             Self::Current => None,
+            Self::NotOffered => Some(
+                "desktop:  the blood channel has no Phux Blood now; yours stays as it is"
+                    .to_owned(),
+            ),
             Self::Failed(why) => Some(format!("desktop:  Phux Blood was not updated ({why})")),
         }
     }
@@ -122,8 +129,19 @@ pub(super) fn find(place: &Path) -> Option<PathBuf> {
     (own && app.join(layout().build).is_file()).then_some(app)
 }
 
+/// The blood channel's manifest was read, and names no app for the installed one to follow.
+fn has_no_offer(env: &UpdateEnv<'_>, plan: &Plan) -> bool {
+    env.desktop.is_some()
+        && plan.channel == Channel::Blood
+        && plan.latest.is_some()
+        && plan.app.is_none()
+}
+
 /// Whether the channel has a newer app than the installed one.
 pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    if has_no_offer(env, plan) {
+        return Some(Desktop::NotOffered);
+    }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
         Desktop::Current
@@ -135,6 +153,9 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
 /// Put the installed app on the channel's newest one. `None` without an app, and on a channel
 /// that has none.
 pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    if has_no_offer(env, plan) {
+        return Some(Desktop::NotOffered);
+    }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     if holds(app, build) {
         return Some(Desktop::Current);
