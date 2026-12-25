@@ -7,11 +7,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let all = rows(s, f, o.what)
     // A dialog of ssh asks something, and has more room around it than one with rows.
     if is_sign_in(o.what) {
-        desk.base.dialog(f, .Middle, WIDE, desk.base.ASKS, 12.0, mut v) { mut v => if s.signing is .Some(x) { sign_dialog(x, f, mut v) } }
-        v.on_input { move _e => .Pass }
+        desk.base.dialog(f, .Middle, WIDE, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| { if s.signing is .Some(x) { sign_dialog(x, f, mut v) } }) { mut v => v.on_input { move _e => .Pass } }
         return
     }
-    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v) { mut v =>
+    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         head(s, f, o.what, mut v)
         if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
         if o.what == "phone-code" { phone_code(s, f, mut v) }
@@ -24,16 +23,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         foot(s, f, mut v)
         let keys: Vec<(str, str)> = if s.at < all.len() && all[s.at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
         desk.base.hint(f, "", keys, mut v)
+    }) { mut v =>
+        let typing = o.what == "computers"
+        v.on_input { move e => match e.kind {
+            .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+            .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+            .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+            .Key { key: .Backspace, .. } => if typing && !s.typed.is_empty() { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) } else { .Pass },
+            .Text { text } => if typing { .Send(.Typed { text: "${s.typed}${text}" }) } else { .Pass },
+            _ => .Pass,
+        } }
     }
-    let typing = o.what == "computers"
-    v.on_input { move e => match e.kind {
-        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
-        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
-        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
-        .Key { key: .Backspace, .. } => if typing && !s.typed.is_empty() { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) } else { .Pass },
-        .Text { text } => if typing { .Send(.Typed { text: "${s.typed}${text}" }) } else { .Pass },
-        _ => .Pass,
-    } }
 }
 
 /// A text of any length, on as many lines as it needs.
