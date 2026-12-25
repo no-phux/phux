@@ -99,8 +99,11 @@ export const MORE: Record<string, Probe> = {
       // Fill what a program that reads nothing leaves room for. The server refuses keys after five seconds of that.
       c.type(`\x1b[200~${"x".repeat(64 * 1024)}\x1b[201~`);
       await eventually(async () => {
-        c.type("y".repeat(100));
-        await Bun.sleep(100);
+        // What waits is counted in messages, and keys that come together may travel as one.
+        for (let i = 0; i < 50; i += 1) {
+          c.type("y");
+          await Bun.sleep(4);
+        }
         const now = await c.screen();
         expect(now.includes("server error"), `the refusal to be shown:\n${now}`);
       }, 20);
