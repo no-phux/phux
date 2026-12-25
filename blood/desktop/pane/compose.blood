@@ -9,8 +9,12 @@ pub fn Panes.cursor_at(p: Panes, t: desk.base.Tile) -> ui.Rect {
 
 priv fn composed(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, text: str, mut v: ui.View<Msg>) {
     let c = panes.cursor_at(t)
-    at(mut v, "composing", 0, ui.Rect.new(c.x - t.at.x, c.y - t.at.y, c.w, c.h)) { mut v =>
-        v.col("text", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.accent) }) }) { mut v =>
+    // Near the right edge it moves to the left, so that all of it can be read. A letter takes two cells at most.
+    let letters: f32 = 1.0
+    for _ in text.chars() { letters += 1.0 }
+    let left = std.num.max(0.0, std.num.min(c.x - t.at.x, t.at.w - letters * 2.0 * c.w))
+    at(mut v, "composing", 0, ui.Rect.new(left, c.y - t.at.y, c.w, c.h)) { mut v =>
+        v.col("text", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(1.0), bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.accent) }) }) { mut v =>
             v.text("text", text, v.style(ui.Style { font: ui.Font.sized(panes.size, panes.faces.plain), color: .Some(f.look.text) }))
         }
     }

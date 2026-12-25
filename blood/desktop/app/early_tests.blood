@@ -206,11 +206,18 @@ test "the second of two keys never reaches the pane, however fast it comes" {
     assert a.windows[0].facts.filled
 }
 
-test "a question whose program is back at its prompt is no question: no card, no count and no mark" {
+test "a question stays however its pane looks, and goes when the server knows that its program is gone" {
     let a = typing_app()
     a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
     let _ = a.settle()
-    assert a.waiting().len() == 1 && tabs_of(a.lines[0])[0].panes[0].asks
+    assert a.waiting().len() == 1 && !a.waiting()[0].doubtful
+    // A script that reads an answer, and an agent whose name is not known yet.
+    for (row, program) in [("Ship it? > ", "sh"), ("> ", "sh"), ("Ship it? > ", ""), ("> ", "")] {
+        a.lines[0].core.client.panes[0].foreground = program.clone()
+        a.lines[0].core.client.panes[0].replica = bphux.Replica.new(80, 24)
+        prints(mut a, row)
+        assert a.waiting().len() == 1 && a.waiting()[0].doubtful && a.windows[0].facts.waiting_n() == 1 && tabs_of(a.lines[0])[0].panes[0].mark is .Asks
+    }
     a.lines[0].core.client.panes[0].asker_gone = true
     assert a.waiting().is_empty()
     let p = tabs_of(a.lines[0])[0].panes[0].clone()

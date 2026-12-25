@@ -19,7 +19,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
-    all.any({ c => c.id == chosen(s) && c.about is .Question && c.note.is_empty() })
+    all.any({ c => c.id == chosen(s) && c.about is .Question && !c.doubtful })
 }
 
 priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
@@ -39,9 +39,26 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
             }
         }
         if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
+        if c.about is .Question { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { v.button("ok", "OK", .Dismiss { id: c.id.clone() }) }
     }
+}
+
+/// For a question that cannot be answered from here.
+priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    if !c.doubtful && !c.text.is_empty() { return }
+    if c.doubtful && fault(s) != DOUBT { v.text("doubt", DOUBT, v.style(ink(f, f.look.warn))) }
+    if c.id.is_empty() { return }
+    v.row("aside", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        plain(f, "Show the Pane", mut v, .Visit { id: c.id.clone() })
+        plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() })
+    }
+}
+
+priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
+    v.button_box(text, text, .Hug, .Hug, style, move msg)
 }
 
 /// The keys act on the chosen card, the buttons on their own.

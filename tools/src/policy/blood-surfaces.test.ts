@@ -7,7 +7,7 @@ import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
-const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "browser", "rune"];
+const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "desktop", "browser", "rune"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -93,6 +93,10 @@ test("the blood channel is built beside the tests and published only after all o
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // next.yml publishes the same channel.
   expect(table(publish["concurrency"])["group"]).toBe("next-blood");
+  // A push waits for no other run before that.
+  expect(table(blood["concurrency"])["group"]).toBe(
+    "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
+  );
   // Nothing on BLOOD is stopped halfway.
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/BLOOD' }}",

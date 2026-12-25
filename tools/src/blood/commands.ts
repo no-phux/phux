@@ -108,8 +108,8 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--released]",
-    help: "--released says that this run builds the release archives, which need the engine.",
+    usage: "BRANCH [--everything] [--released] [--only NAMES]",
+    help: "--released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser and rune, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -117,9 +117,12 @@ export const commands: Record<string, Command> = {
         options: {
           everything: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
+          only: { type: "string", default: "" },
         },
       });
-      return chooseLanes(required(positionals[0], "BRANCH"), values.everything, values.released);
+      const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
+      const { everything, released } = values;
+      return chooseLanes(required(positionals[0], "BRANCH"), { everything, released, names });
     },
   },
   "blood-packed": {

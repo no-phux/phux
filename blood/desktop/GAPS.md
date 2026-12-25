@@ -35,6 +35,9 @@
 - **A shell is called by its last command only when it marks its commands** (OSC 133) and its session is open here. The
   server does not tell the last command of a pane that nobody shows.
 - **Several keys one after the other** are written in `desktop.toml` by hand. The page of keys changes a single key only.
+- **A question whose program is gone** is known by the server only for shells that turn line mode off at their prompt. Dash does
+  not, so such a question stays until it is dismissed. Wanted: the shell's own prompt mark, or the end of the program
+  that asked.
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
@@ -76,6 +79,12 @@
 - A size that the program gives a window makes no resize event.
 - One cell size for all windows: on two screens of different scale, one of them is measured for the other.
 - `ui` needs wgpu-native, which a package cannot bring.
+- Not tried in the whole app on a Mac: the menu bar, the number on the Dock, secure input at a password, Option as
+  Alt, and files and pictures from the clipboard. CI tests the native parts and `ui` alone.
+- Not tried with an input method that people use, only with stand-ins on X11 and Wayland: composing, committing,
+  and that Return and Escape stay with it. Windows and the Mac were not tried.
+- Emoji that only a coloured font has are not drawn on Linux.
+- No space can be set around the text of a pane.
 
 Changed by our patches: buttons other than the left one, sideways scrolling, Mac menus, dropped files, and
 reading the accessibility tree as text.

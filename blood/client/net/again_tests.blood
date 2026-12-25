@@ -1,0 +1,11 @@
+namespace bphux.net
+
+test "what a program may do with the clipboard outlives a connection" {
+    provide { std.sys.Host } {
+        let core = fresh(80, 24)
+        core.reads = .Ask
+        core.copies = .Deny
+        let next = renewed(mut core, .None, 0)
+        assert next.reads is .Ask && next.copies is .Deny
+    }
+}

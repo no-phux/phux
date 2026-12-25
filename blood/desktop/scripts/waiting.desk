@@ -16,6 +16,14 @@ gone not found
 gone Return sends an answer
 sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
 wait ended 0
-# Nobody reads the answer any more, so it is no question: no mark, no count.
+# This shell does not say that it is back at its prompt, so the question stays and an answer is not typed.
+wait Waiting 1
+run waiting
+wait looks like a shell prompt
+type No
+key enter
+wait Nothing is sent from here
+gone not found
+click Dismiss
+gone Waiting 1
 gone asks
-gone Waiting
