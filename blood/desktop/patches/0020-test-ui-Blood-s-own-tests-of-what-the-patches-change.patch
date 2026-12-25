@@ -320,6 +320,147 @@ index 8fd9e9a5b68e6679301b10928e422fb41d30fb2d..f162f8ad5577c30da586511f22df8ff9
          else if (ok) return 10 + (int)d;
      }
      return 0;
+diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
+index 1cd9b8aa4dc0d50d941680a71938759b05fa726e..e2c6bf64468ad169e66a7b7c87d1c4d8f122910c 100644
+--- a/pkg/ui/mac/smoke_mac.m
++++ b/pkg/ui/mac/smoke_mac.m
+@@ -3190,14 +3190,15 @@ static bool verify_a11y_row_updates(void) {
+     UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
+     if (!ax) return false;
+     UiA11yNode tree[] = {
+-        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 1}, // without a name it would be left out
+         {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_LIST},
+         {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM},
+         {.id = 4, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM, .flags = UI_A11Y_FLAG_SELECTED},
+         {.id = 5, .parent = 1, .role = UI_A11Y_ROLE_BUTTON},
+         {.id = 6, .role = UI_A11Y_ROLE_GROUP}
+     };
+-    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, NULL, 0, 4, true);
++    const uint8_t *name = (const uint8_t *)"G";
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, name, 1, 4, true);
+     NSArray *roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
+     NSAccessibilityElement *group = roots.firstObject;
+     NSArray *children = group.accessibilityChildren;
+@@ -3231,13 +3232,13 @@ static bool verify_a11y_row_updates(void) {
+ 
+     // A complete reordered declaration restores preorder. No duplicate after fallback.
+     UiA11yNode full[] = {tree[0], tree[1], tree[3], next[0], tree[4]};
+-    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, NULL, 0, 0, false) &&
++    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, name, 1, 0, false) &&
+         group.accessibilityChildren.count == 2 && group.accessibilityChildren.firstObject == late &&
+         late.accessibilityChildren.count == 2 && late.accessibilityChildren.firstObject == focused;
+     // Replace the focused object with a new generation of the same id.
+     uint64_t old = 4;
+     ok = ok && [focused isAccessibilitySelected] && [focused isAccessibilityFocused] &&
+-        ui_mac_a11y_update(ax, full, 5, &old, 1, NULL, 0, 4, true);
++        ui_mac_a11y_update(ax, full, 5, &old, 1, name, 1, 4, true);
+     NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
+     ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
+         ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
+@@ -3253,6 +3254,66 @@ static bool verify_a11y_row_updates(void) {
+     return ok;
+ }
+ 
++// A terminal: layout around rows of text, and the keys without a focus of `ui`.
++static bool verify_a11y_layout_and_keys(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"shellhi";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .value_len = 5, .flags = UI_A11Y_FLAG_FOCUSED},
++        {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 4, .parent = 3, .role = UI_A11Y_ROLE_GROUP, .value_at = 5, .value_len = 2},
++        {.id = 5, .parent = 3, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_TEXT_FIELD}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, text, 7, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *terminal = shown.firstObject;
++    NSAccessibilityElement *row = terminal.accessibilityChildren.firstObject;
++    ok = ok && !root.isAccessibilityElement && shown.count == 2 && terminal.accessibilityChildren.count == 1 &&
++        [row.accessibilityValue isEqual:@"hi"] && row.accessibilityParent == terminal &&
++        [row.accessibilityRole isEqual:NSAccessibilityStaticTextRole] &&
++        [terminal.accessibilityRole isEqual:NSAccessibilityGroupRole];
++    ok = ok && ui_mac_a11y_focused_element(ax) == (__bridge void *)terminal && terminal.isAccessibilityFocused;
++    // A field that `ui` gives its focus goes first, and the terminal has the keys again after it.
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)shown.lastObject && !terminal.isAccessibilityFocused;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 0, true) && terminal.isAccessibilityFocused;
++    // An app that takes keys as a whole has the focus on what is around the terminal.
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 1, true) && terminal.isAccessibilityFocused &&
++        !root.isAccessibilityFocused;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 0, true);
++    tree[1].flags = 0;
++    ok = ok && ui_mac_a11y_update(ax, &tree[1], 1, NULL, 0, text, 7, 0, false) && !ui_mac_a11y_focused_element(ax);
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
++// Only a group that carries nothing goes, and never what is in it.
++static bool verify_a11y_groups(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"Go";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 2},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_SELECTED},
++        {.id = 4, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 5, .parent = 4, .role = UI_A11Y_ROLE_BUTTON, .label_len = 2, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_GROUP}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 5, NULL, 0, text, 2, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *button = shown.lastObject;
++    ok = ok && shown.count == 2 && [button.accessibilityTitle isEqual:@"Go"] && button.accessibilityParent == root;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) && root.accessibilityChildren.count == 3 &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)root.accessibilityChildren.lastObject;
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
+ // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
+ // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
+ static bool verify_a11y_headless(void) {
+@@ -3345,16 +3406,18 @@ static bool verify_a11y_headless(void) {
+         // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
+         UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
+         if (!cax) return false;
++        // Named, or as layout they would be left out.
++        const uint8_t *cname = (const uint8_t *)"G";
+         UiA11yNode cyc[7] = {
+-            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
++            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
+         };
+-        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, NULL, 0u, 0uLL, false);
++        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, cname, 1u, 0uLL, false);
+         NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
+         // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
+         ok = ok && croots.count == 3;
+@@ -3391,7 +3454,7 @@ static bool verify_a11y_headless(void) {
+         ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
+         ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
+         ui_mac_a11y_destroy(sax);
+-        return ok && verify_a11y_row_updates();
++        return ok && verify_a11y_row_updates() && verify_a11y_layout_and_keys() && verify_a11y_groups();
+     }
+ }
+ 
 diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
 index 77c6da5def70b1d78be7b0125b9ce4eee74f5e9f..2238f6d1c308e5d040b67fa99b983208782dacff 100644
 --- a/pkg/ui/mac_shell_tests.blood
