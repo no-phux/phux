@@ -120,6 +120,12 @@ pub enum Ask {
     Rebind { keys: Vec<(Chord, str)> },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
+    /// What each plugin may do, by its id, as the settings say.
+    Grant { rights: Vec<(str, Vec<str>)> },
+    /// The settings changed, and with them maybe the plugins that are on.
+    ListPlugins,
+    /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
+    PluginCard { yes: bool },
     /// Whether the app may look for a new version by itself.
     LookForUpdates { on: bool },
     /// What the system is to show a notice for.

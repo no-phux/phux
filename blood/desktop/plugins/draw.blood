@@ -1,0 +1,85 @@
+namespace desk.plugins
+
+priv const ROW: f32 = 30.0
+priv const WIDE: f32 = 520.0
+
+/// The list or the line that an action asks with.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = o
+    let .Some(q) = f.plugin_ask else { return }
+    let all = rows(s, f)
+    let wide = std.num.min(WIDE, f.window.w - 24.0)
+    let place = v.style(ui.Style { pad: ui.Insets { left: (f.window.w - wide) / 2.0, top: f.window.h / 8.0, right: 0.0, bottom: 0.0 } })
+    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
+            words(mut v, "title", q.title, 14.0, f.look.text)
+            let hint = if q.text is .Some(_) { "Type, then Return" } else { "Type to find one" }
+            if s.typed.is_empty() { words(mut v, "typed", hint, 13.0, f.look.quiet) } else { words(mut v, "typed", s.typed, 13.0, f.look.text) }
+            if q.text is .None {
+                v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
+                    for i in 0..all.len() { row(f, all[i].1, i, i == s.at, mut v) }
+                }
+                if all.is_empty() { words(mut v, "none", "Nothing matches", 13.0, f.look.quiet) }
+            }
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        .Key { key: .Backspace, .. } => if s.typed.is_empty() { .Pass } else { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) },
+        .Text { text } => .Send(.Typed { text: "${s.typed}${text}" }),
+        _ => .Pass,
+    } }
+}
+
+priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+        v.button_box("take", r.label, .Fill, .Fill, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) }), .Take { row: .Some(i) })
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+            v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(f.look.quiet) }))
+        }
+    }
+}
+
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+}
+
+/// The card. It takes no keys, so nothing that is typed answers it. A question about a key goes before it.
+pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let .Some(c) = f.plugin_card else { return }
+    if f.sign is .Some(_) { return }
+    v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(if c is .Failed { .. } { f.look.bad } else { f.look.line }), blocks_input: true })
+        v.col("card", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
+            match c {
+                .May { name, wants } => may(f, name, wants, mut v),
+                .Failed { name, how, said } => failed(f, name, how, said, mut v),
+            }
+        }
+    }
+}
+
+priv fn may(f: desk.base.Facts, name: str, wants: [str], mut v: ui.View<Msg>) {
+    words(mut v, "title", "${name} wants to:", 13.0, f.look.text)
+    for i in 0..wants.len() { v.stack_at("want", i, ui.Box { w: .Fill, h: .Hug }) { mut v => words(mut v, "text", "\u{2022} ${wants[i]}", 13.0, f.look.text) } }
+    words(mut v, "once", "You are asked once for each plugin.", 12.0, f.look.quiet)
+    buttons(f, "Not Now", "Let It", mut v)
+}
+
+priv fn failed(f: desk.base.Facts, name: str, how: str, said: [str], mut v: ui.View<Msg>) {
+    words(mut v, "title", "${name} failed: ${how}", 13.0, f.look.text)
+    if !said.is_empty() { v.text_box("said", std.text.join(said.to_vec(), "\n"), .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.quiet) })) }
+    buttons(f, "Close", "Run Again", mut v)
+}
+
+priv fn buttons(f: desk.base.Facts, no: str, yes: str, mut v: ui.View<Msg>) {
+    v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+        let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) })
+        v.button_styled("no", no, style, .Card { yes: false })
+        v.button_styled("yes", yes, style, .Card { yes: true })
+    }
+}

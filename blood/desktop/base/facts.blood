@@ -48,6 +48,24 @@ pub struct Facts {
     pub sign: Option<Sign> = .None,
     /// The version of phux that came out since the person last looked, or empty.
     pub newer: str = "",
+    /// The list or the line that an action of a plugin shows, and what is to be known of a plugin.
+    pub plugin_ask: Option<PluginAsk> = .None,
+    pub plugin_card: Option<PluginCard> = .None,
+}
+
+/// What an action of a plugin asks the person: one of `rows`, or a line of text that begins with `text`.
+@derive(Eq)
+pub struct PluginAsk { pub line: LineId, pub title: str, pub rows: Vec<PluginRow> = [], pub text: Option<str> = .None }
+
+@derive(Eq)
+pub struct PluginRow { pub id: str, pub label: str, pub detail: str }
+
+@derive(Eq)
+pub enum PluginCard {
+    /// It wants to do these things for the first time.
+    May { name: str, wants: Vec<str> },
+    /// An action failed: how, and the end of what it printed.
+    Failed { name: str, how: str, said: Vec<str> },
 }
 
 /// A pane of another computer asks the ssh-agent of this one.

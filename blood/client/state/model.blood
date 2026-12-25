@@ -157,7 +157,8 @@ pub enum Connection {
 @derive(Copy, Eq, Show)
 pub enum Level { Info, Warning, Failure }
 
-pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
 
 /// Zero-based cells of the whole terminal.
 @derive(Copy, Eq, Show)

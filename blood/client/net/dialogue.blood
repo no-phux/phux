@@ -15,54 +15,53 @@ pub struct Dialogue {
     priv closing: bool = false,
 }
 
-pub fn Ui.start_talk(mut ui: Ui, r: bphux.state.PluginRun, number: u64, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+pub fn Acting.start_talk(mut a: Acting, r: bphux.state.PluginRun, number: u64, tag: u64, mut jobs: Jobs, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
     // Another was chosen meanwhile.
     if core.talking.number != number { return }
-    ui.drop_talk(core.state_dir, "")
+    a.drop_talk(mut jobs, core.state_dir, "")
     let state = bphux.state.plugin_state(core.state_dir, r.plugin)
-    ui.actions += 1
-    let tag = ACTIONS + ui.actions
     let base = "${core.state_dir}/plugin-talks"
     let place = "${base}/${std.sys.Clock.wall().ns}-${tag}"
     create_dirs(base)
     let made = try { std.os.mkdir(place, 0o700)?; true } catch { std.os.Errno { .. } => false }
-    let task = action_task(r, core.state_dir, tag, place)
+    let task = action_task(r, core.state_dir, tag, place, a.phux)
     task.listens = true
     task.limit_ns = TALK_NS
     // A little more than its longest line.
     task.most = 70000
-    if !made || !ui.jobs.start(task, core.now_ns) {
+    if !made || !jobs.start(task, core.now_ns) {
         core.end_talk()
         sweep(place)
         let why = if made { "it could not be started" } else { "there is no place for it" }
         log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), command: r.command.clone(), error: "stdio-v1 Failed: ${why}", note: "stdio-v1 Failed" })
-        core.say(.Failure, "Plugin action refused: ${why}")
+        a.fails(r, "refused: ${why}", "")
         return
     }
     core.talking.place = place.clone()
-    ui.jobs.tell(tag, bphux.state.hello_line(r.context, r.can, state, place), false)
-    ui.talk = .Some(Dialogue { number, tag, run: r.clone(), talk: bphux.state.Talk { can: r.can.clone() }, place })
+    jobs.tell(tag, bphux.state.hello_line(r.context, r.can, state, place), false)
+    a.talk = .Some(Dialogue { number, tag, run: r.clone(), talk: bphux.state.Talk { can: r.can.clone() }, place })
 }
 
-/// Takes in what the action said and sends it what came of that.
-pub fn Ui.tend_talk(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
-    let .Some(d) = std.mem.take(mut ui.talk) else { return }
-    if core.talking.number != d.number { ui.talk = .Some(d); ui.drop_talk(core.state_dir, ""); return }
-    let why = d.hear(ui.jobs.hear(d.tag), mut core)
-    if d.talk.complete is .Some(_) && !d.closing { d.closing = true; ui.jobs.tell(d.tag, "", true) }
+/// Takes in what the one that talks said and sends it what came of that. True when something changed.
+pub fn Acting.tend(mut a: Acting, mut jobs: Jobs, mut core: bphux.state.Core) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    let .Some(d) = std.mem.take(mut a.talk) else { return false }
+    if core.talking.number != d.number { a.talk = .Some(d); a.drop_talk(mut jobs, core.state_dir, ""); return true }
+    let changed = false
+    let why = d.hear(jobs.hear(d.tag), mut core)
+    if d.talk.complete is .Some(_) && !d.closing { d.closing = true; jobs.tell(d.tag, "", true) }
     if core.talk_reply() is .Some(r) {
-        ui.jobs.tell(d.tag, d.answer(r.0, core.state_dir), false)
-        ui.dirty = true
+        jobs.tell(d.tag, d.answer(r.0, core.state_dir), false)
+        changed = true
         // It hears why before it is stopped.
-        if r.1 { core.end_talk(); ui.talk = .Some(d); ui.drop_talk(core.state_dir, ""); return }
+        if r.1 { core.end_talk(); a.talk = .Some(d); a.drop_talk(mut jobs, core.state_dir, ""); return true }
     }
-    ui.talk = .Some(d)
-    if !why.is_empty() {
-        core.end_talk()
-        ui.drop_talk(core.state_dir, why)
-        core.say(.Failure, "Plugin action ended: ${why}")
-        ui.dirty = true
-    }
+    let run = d.run.clone()
+    a.talk = .Some(d)
+    if why.is_empty() { return changed }
+    core.end_talk()
+    a.drop_talk(mut jobs, core.state_dir, why)
+    a.fails(run, "ended: ${why}", "")
+    true
 }
 
 /// Reads what it printed. Says why the dialogue cannot go on, if it cannot.
@@ -87,17 +86,17 @@ pub fn Dialogue.answer(mut d: Dialogue, result: str, dir: str) -> str needs { st
 }
 
 /// Stops the dialogue that `Core` has no more, or one that went wrong: `why`.
-pub fn Ui.drop_talk(mut ui: Ui, dir: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
-    let .Some(d) = std.mem.take(mut ui.talk) else { return }
-    ui.jobs.stop(d.tag)
+pub fn Acting.drop_talk(mut a: Acting, mut jobs: Jobs, dir: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    let .Some(d) = std.mem.take(mut a.talk) else { return }
+    jobs.stop(d.tag)
     sweep(d.place)
     let how = if why.is_empty() { "Cancelled" } else { "Failed" }
     log_run(dir, Run { plugin: d.run.plugin.clone(), action: d.run.action.clone(), command: d.run.command.clone(), ended: true, err: why.clone(), error: "stdio-v1 ${how}: ${why}", note: "stdio-v1 ${how}" })
 }
 
 /// It has ended by itself or ran too long.
-pub fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
-    let .Some(t) = std.mem.take(mut ui.talk) else { return }
+pub fn Acting.talk_done(mut a: Acting, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let .Some(t) = std.mem.take(mut a.talk) else { return }
     let why = ""
     if d.late { why = "stdio-v1 deadline exceeded" }
     else if d.flooded { why = "output exceeds limit" }
@@ -114,7 +113,7 @@ pub fn Ui.talk_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) needs { std
     })
     core.end_talk()
     sweep(t.place)
-    if !why.is_empty() { core.say(.Failure, "Plugin action ended: ${bphux.state.one_line(tail(said.trim(), 400))}") }
+    if !why.is_empty() { a.fails(t.run, "ended: ${bphux.state.one_line(why)}", d.err) }
 }
 
 /// Takes away a dialogue's directory. It may have left plain files there, and nothing below them.

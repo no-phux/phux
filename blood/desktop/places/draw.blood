@@ -83,7 +83,7 @@ priv fn who(f: desk.base.Facts, q: desk.base.Sign, mut v: ui.View<Msg>) {
     let rest = "${q.wish()}."
     let room = std.num.max(std.num.min(WIDE, f.window.w - 32.0) - 44.0 - rest.len().to_f32() * LETTER, 60.0)
     v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) }) }) { mut v =>
-        v.button_styled("name", ui.tokens.fit(q.name, (room / LETTER).to_u64(), .Right), v.style(ui.Style { font, color: .Some(f.look.accent), radius: 4.0, hover_bg: .Some(f.look.picked) }), .Signer)
+        v.button_styled("name", ui.tokens.fit(q.name, (room / LETTER).to_u64(), .Right), v.style(ui.Style { font, color: .Some(f.look.accent), bg: .Some(ui.Color.clear()), radius: 4.0, hover_bg: .Some(f.look.picked) }), .Signer)
         v.text("wish", rest, v.style(ui.Style { font, color: .Some(f.look.text) }))
     }
 }

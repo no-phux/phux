@@ -12,6 +12,7 @@ pub struct Areas {
     pub make: desk.make.State = desk.make.State {},
     pub settings: desk.settings.State = desk.settings.State {},
     pub places: desk.places.State = desk.places.State {},
+    pub plugins: desk.plugins.State = desk.plugins.State {},
 }
 
 pub enum Msg {
@@ -32,6 +33,7 @@ pub enum Msg {
     Make(desk.make.Msg),
     Settings(desk.settings.Msg),
     Places(desk.places.Msg),
+    Plugins(desk.plugins.Msg),
 }
 
 /// Every command of every area.
@@ -45,6 +47,7 @@ pub fn all_commands() -> Vec<desk.base.Command> {
     add(mut out, "make", desk.make.commands())
     add(mut out, "settings", desk.settings.commands())
     add(mut out, "places", desk.places.commands())
+    add(mut out, "plugins", desk.plugins.commands())
     out
 }
 
@@ -63,6 +66,7 @@ pub fn Areas.command(mut a: Areas, f: desk.base.Facts, area: str, act: bphux.inp
     else if area == "make" { desk.make.command(mut a.make, f, act, on, mut out) }
     else if area == "settings" { desk.settings.command(mut a.settings, f, act, on, mut out) }
     else if area == "places" { desk.places.command(mut a.places, f, act, on, mut out) }
+    else if area == "plugins" { desk.plugins.command(mut a.plugins, f, act, on, mut out) }
 }
 
 /// A pane is dragged by its header, wherever that is drawn.
@@ -79,6 +83,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Make(m) => desk.make.update(mut a.make, f, move m, mut out),
         .Settings(m) => desk.settings.update(mut a.settings, f, move m, mut out),
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
+        .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away => {},
     }
 }
@@ -93,6 +98,7 @@ pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.
     else if area == "make" { desk.make.heard(mut a.make, f, move news, mut out) }
     else if area == "settings" { desk.settings.heard(mut a.settings, f, move news, mut out) }
     else if area == "places" { desk.places.heard(mut a.places, f, move news, mut out) }
+    else if area == "plugins" { desk.plugins.heard(mut a.plugins, f, move news, mut out) }
 }
 
 /// Draws what an area has open over the window. The node of it that takes the keys is called `keys`.
@@ -105,4 +111,5 @@ priv fn draw_over(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.Vie
     else if o.area == "make" { v.scope("area", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.over(a.make, f, o, mut v)) }
     else if o.area == "settings" { v.scope("area", |move m: desk.settings.Msg| -> Msg { .Settings(move m) }, |mut v: ui.View<desk.settings.Msg>| desk.settings.over(a.settings, f, o, mut v)) }
     else if o.area == "places" { v.scope("area", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.over(a.places, f, o, mut v)) }
+    else if o.area == "plugins" { v.scope("area", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.over(a.plugins, f, o, mut v)) }
 }

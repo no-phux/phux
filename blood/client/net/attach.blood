@@ -120,7 +120,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     ui.look.screen.pictures.leave(mut pictures)
     std.os.write_all(output, pictures) ?? {}
     let state = ui.state.clone()
-    ui.drop_talk(state, "")
+    ui.acting.drop_talk(mut ui.jobs, state, "")
     ui.close()
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
         left(state)
@@ -218,7 +218,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         core = renewed(mut core, move two, role)
         if plain && !told_plain { told_plain = true; ui.tell_plain = true }
         ui.settle(mut core)
-        ui.drop_talk(ui.state, "")
+        ui.acting.drop_talk(mut ui.jobs, ui.state, "")
         ui.since_ns = core.now_ns
         ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true

@@ -39,6 +39,10 @@ pub struct Plugin {
     pub themes: Vec<(str, str)> = [],
 }
 
+/// What the client is. An app has no floating pane: a pane that wants to be one fills the tab.
+@derive(Copy, Eq, Show)
+pub enum Kind { Terminal, App }
+
 /// Where a plugin's action was chosen.
 @derive(Copy, Eq, Show)
 pub enum PluginFrom { Key, Palette }
@@ -220,7 +224,7 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
     let target = c.target_json(c.focused(), true)
-    let source = match from { .Key => "tui_key", .Palette => "tui_palette" }
+    let source = match c.kind { .App => "rune_palette", .Terminal => match from { .Key => "tui_key", .Palette => "tui_palette" } }
     let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
     let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone() }
     if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
@@ -288,14 +292,16 @@ pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     if !c.client.away.is_empty() { c.say(.Warning, "${plugin} is installed here, and this session is on ${c.client.away}: its pane cannot run there"); return }
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
-    match entry.place {
+    match c.placed_as(entry.place) {
         .Overlay => c.open_box(launch, entry.title, false, ""),
         .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
         .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, entry.place is .Zoomed) } },
     }
 }
 
-priv fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
+pub fn Core.placed_as(c: Core, place: PluginPlace) -> PluginPlace { if place is .Overlay && c.kind is .App { .Zoomed } else { place } }
+
+pub fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
     bphux.Launch {
         argv: pane.command.clone(),
         cwd: p.root.clone(),

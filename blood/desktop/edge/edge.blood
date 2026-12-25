@@ -22,6 +22,8 @@ pub linear struct Edge {
     priv ways: Vec<(u64, u32)>,
     /// The programs that speak for the ssh-agent, by tag, and the line each is for.
     priv agents: Vec<(u64, u32)> = [],
+    /// The actions of plugins, by tag, and the line each is for.
+    priv acts: Vec<(u64, u32)> = [],
     /// The server of this computer.
     priv socket: str,
     /// Where phux itself is.
@@ -81,6 +83,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
             .Notice { id, title, body } => e.notice(id, title, body),
             .Withdraw { id } => e.withdraw(id),
+            .Act { line, run } => e.act(mut a, line, run),
         }
     }
     e.front = e.dry || a.windows.any({ w => w.facts.window.focused })
@@ -98,7 +101,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     }
     let done = e.jobs.look(now_ns)
     e.speak_for_agent(mut a)
+    for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }
     for d in done {
+        if e.acts.find_index({ x => x.0 == d.tag }) is .Some(i) {
+            let n = e.acts[i].1
+            e.acts.retain { x => x.0 != d.tag }
+            for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
+            continue
+        }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
@@ -118,6 +128,23 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
     out
+}
+
+/// Runs an action of a plugin, whose files are on this computer whatever the pane is on.
+priv fn Edge.act(mut e: Edge, mut a: desk.app.App, line: desk.base.LineId, run: bphux.state.PluginRun) needs { Io } {
+    let i = a.line(line) ?? { return }
+    let tag = e.asked.len()
+    e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+    e.acts.push((tag, line.n))
+    a.lines[i].acting.phux = e.phux.clone()
+    with_acting(mut a.lines[i]) { mut x, mut core => x.begin(run, tag, mut e.jobs, mut core) }
+}
+
+/// Lends both parts of a connection at once.
+priv fn with_acting(mut l: desk.line.Line, body: |mut bphux.net.Acting, mut bphux.state.Core| -> ()) {
+    let x = std.mem.replace(mut l.acting, bphux.net.Acting.new())
+    body(mut x, mut l.core)
+    l.acting = move x
 }
 
 /// Passes on between each connection that lends the ssh-agent and the program that knows it.
@@ -179,7 +206,7 @@ priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "ope
 pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
-    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy"
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && args[1] != "plugin"
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
     let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns: LIMIT_NS, errors: true, most: MOST, listens: tell is .Some(_) }

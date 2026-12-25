@@ -86,6 +86,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
         desk.base.Command { name: "bind-key", title: "Change a Key", group: .App, given: "chord" },
         desk.base.Command { name: "lend-keys", title: "Lend Your SSH Keys", group: .App, given: "name" },
+        desk.base.Command { name: "let-plugin", title: "Let a Plugin Do More", group: .Plugin, given: "id" },
     ]
 }
 
@@ -99,6 +100,7 @@ pub fn begin(mut s: State, mut out: desk.base.Out) {
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
+    if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
     if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
@@ -219,9 +221,20 @@ priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut o
     let name = desk.base.argument(act, "command")
     let spell = desk.base.argument(act, "chord")
     if name.is_empty() { return }
-    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key("keys.${name}")], mut out); return }
-    write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
+    let key = if name.contains(":") { "keys.\"${name}\"" } else { "keys.${name}" }
+    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key(key)], mut out); return }
+    write_desk(mut s, f, [set_string(key, spell)], mut out)
 }
+
+/// Writes down all that a plugin may do from now on, as words with blanks between them.
+priv fn let_plugin(mut s: State, f: desk.base.Facts, id: str, may: str, mut out: desk.base.Out) {
+    if id.is_empty() || id.contains("\"") { return }
+    let all = [std.json.encode(w) for w in may.split(" ") if !w.is_empty()]
+    write_desk(mut s, f, [if all.is_empty() { drop_key("plugins.\"${id}\"") } else { set_value("plugins.\"${id}\"", "[${std.text.join(all, ", ")}]") }], mut out)
+}
+
+/// The keys of all commands, after there are others.
+pub fn rebind(s: State, f: desk.base.Facts, mut out: desk.base.Out) { out.asks.push(.Rebind { keys: keys_of(f, s.own.text) }) }
 
 /// Lets the panes of that computer use the ssh-agent of this one, or no more.
 priv fn lend_keys(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
@@ -279,6 +292,8 @@ priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     out.asks.push(.CopySelect { on: read.copy })
     out.asks.push(.Lend { to: read.lent.clone() })
     out.asks.push(.LookForUpdates { on: read.updates })
+    out.asks.push(.Grant { rights: read.rights.clone() })
+    out.asks.push(.ListPlugins)
     out.asks.push(.Cursor { shape: read.cursor })
     out.asks.push(.Rebind { keys: read.keys.clone() })
     out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })

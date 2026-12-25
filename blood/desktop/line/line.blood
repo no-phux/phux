@@ -20,6 +20,9 @@ pub struct Line {
     pub evicted: u64 = 0,
     /// This computer's ssh-agent, when the panes there may use it over this connection.
     pub agent: Option<bphux.net.Serving> = .None,
+    /// The actions of plugins that run for it, and which list of plugins it was told of.
+    pub acting: bphux.net.Acting = bphux.net.Acting.new(),
+    pub listed: u64 = 0,
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
@@ -37,6 +40,7 @@ pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) ->
 pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
     // No terminal answers here: the pane itself asks the person.
     core.reads = .Ask
+    core.kind = .App
     core.client.away = computer.clone()
     Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, computer, move target) }
 }
@@ -61,7 +65,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
 /// client without room for it.
 priv fn Line.keep_failures(mut l: Line) {
-    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning { l.say(n.text) } }
+    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning || n.from is .Some(_) { l.say(n.text) } }
 }
 
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
