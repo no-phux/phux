@@ -1,8 +1,10 @@
 namespace desk.edge
 
+/// What came of the watched file. The app also asks phux for its computers as it starts, and that answer
+/// comes when it comes.
 priv fn heard(events: [desk.app.Event]) -> u64 {
     let n: u64 = 0
-    for e in events { if e is .Heard { .. } { n += 1 } }
+    for e in events { if e is .Heard { to, .. } && to.area == "settings" { n += 1 } }
     n
 }
 
