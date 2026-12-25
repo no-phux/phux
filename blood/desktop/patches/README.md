@@ -37,7 +37,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0012 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
 | 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #6243, #4340 |
 | 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
-| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #4436 |
+| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #6419 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
 | 0018 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | #783 |
