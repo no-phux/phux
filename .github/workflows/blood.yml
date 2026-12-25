@@ -8,8 +8,8 @@
 # packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
 # as artifacts. A commit that calls itself a release Blood has not published has no release to be built
 # with. Then the lane says so and stops there, green, and nothing is moved.
-# When `tip` fails, its job is red and the run is not: it says something about Blood, and nothing about
-# this commit, whose release must not wait for Blood. The pin stays where it is.
+# When `tip` fails, the run stays green, since this commit's release must not wait for Blood. The pin
+# stays too, and an issue says so.
 name: blood
 # The next run looks for the last one that says something about all of a commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
@@ -31,7 +31,7 @@ on:
       tip:
         description: On BLOOD, also try Blood's newest green commit.
         type: boolean
-        # Held: BLOOD keeps its compiler until the desktop app has shipped. Then true again, for the clock.
+        # Held until our patches fit a newer Blood. Then true again, for the clock.
         default: false
 
 permissions:
@@ -455,6 +455,10 @@ jobs:
   tip:
     name: tip
     if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
+    permissions:
+      actions: read
+      contents: read
+      issues: write
     uses: ./.github/workflows/blood-tip.yml
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
