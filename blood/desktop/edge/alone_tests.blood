@@ -24,7 +24,13 @@ test "a second start gives what it was started with to the first, and takes the 
 }
 
 test "the value of an option is nothing to open" {
-    let args: Vec<str> = ["desk", "--state", "/a/b", "phux://session/x", "--size", "10x10", "/tmp"]
+    let args: Vec<str> = ["--state", "/a/b", "phux://session/x", "--size", "10x10", "/tmp"]
     assert items_of(args) == ["phux://session/x", "/tmp"]
-    assert options_of(args) == ["desk", "--state", "/a/b", "--size", "10x10"]
+    assert options_of(args) == ["--state", "/a/b", "--size", "10x10"]
+}
+
+test "a link that is all the app was started with counts" {
+    let args = ["phux://session/x"]
+    assert items_of(args) == ["phux://session/x"]
+    assert options_of(args).is_empty()
 }

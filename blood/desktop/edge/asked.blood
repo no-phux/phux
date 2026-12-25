@@ -7,7 +7,9 @@ pub fn asked(item: str) -> desk.app.Asked needs { std.sys.Fs } {
     if item.is_empty() { return .Window }
     if item.starts_with(FILE) { return at_folder(desk.base.unescaped(item[FILE.len..]) ?? "", false) }
     let link = desk.app.read_asked(item) ?? { return at_folder(item, false) }
-    if link is .Folder { path, .. } { at_folder(path, false) } else { link }
+    let .Folder { path, .. } = link else { return link }
+    let found = at_folder(path, false)
+    if found is .Folder { path: there, .. } { .Folder { path: there.clone(), linked: true } } else { found }
 }
 
 /// How a file manager names one.

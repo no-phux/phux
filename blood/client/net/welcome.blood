@@ -34,6 +34,23 @@ pub fn default_socket() -> str needs { std.sys.Env, std.sys.Fs } {
     "/tmp/phux-${who}${of_profile()}/phux.sock"
 }
 
+/// Why the folder of the socket at `path` is not to be trusted, or empty. Only the one in `/tmp` is looked
+/// at, where anyone could have made it first. Whoever may set its mode owns it, and nobody else can put
+/// another in its place.
+pub fn shared_folder(path: str) -> str needs { std.sys.Fs } {
+    let dir = path[..path.rfind("/") ?? 0]
+    if !dir.starts_with("/tmp/phux-") || dir[5..].contains("/") || !(std.sys.Fs.exists(dir) ?? true) { return "" }
+    let ours = try {
+        let fd = std.sys.Fs.open(dir, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let held = std.sys.Fs.stat_fd(fd)?
+        std.sys.set_file_mode(fd, (held.mode & 0o755).to_u32())?
+        let there = std.sys.Fs.lstat(dir)?
+        there.kind is .Dir && there.inode == held.inode && there.dev == held.dev
+    } catch { std.sys.IoError { .. } => false }
+    if ours { "" } else { "${dir} is not a folder of yours, so nothing in it is used" }
+}
+
 /// What the folders of another profile have after their name.
 priv fn of_profile() -> str needs { std.sys.Env } {
     let profile = var("PHUX_PROFILE").trim().clone()

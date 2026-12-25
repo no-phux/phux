@@ -4,7 +4,7 @@
 /// opens a socket for it, waits until it calls there, and then speaks over that as it does to its own server.
 namespace desk.line
 
-bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env }
+bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs }
 
 priv const READ: u64 = 65536
 /// Output is read for at most this long before keys are looked at and the window is drawn.
@@ -104,7 +104,8 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 
 pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
-    let got = try std.os.unix_connect(s.path)
+    let why = bphux.net.shared_folder(s.path)
+    let got: Result<std.os.Fd, std.os.Errno> = if why.is_empty() { try std.os.unix_connect(s.path) } else { .Err(std.os.Errno { code: std.os.EACCES }) }
     match move got {
         .Ok(fd) => {
             std.os.set_nonblocking(fd) ?? {}
@@ -117,7 +118,7 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
             s.returns = true
             s.wait(core.now_ns)
             s.stands = .Lost
-            core.client.connection = .Lost { why: "no phux server answers at ${s.path}", tries: s.tries }
+            core.client.connection = .Lost { why: if why.is_empty() { "no phux server answers at ${s.path}" } else { why.clone() }, tries: s.tries }
             return first
         },
     }

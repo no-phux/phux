@@ -64,6 +64,7 @@ priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let n = f.over.len()
     if n == 0 { return }
     if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(p.on, p.text, mut out) } }
+    else if f.over[n - 1].what == "folder" { if std.mem.take(mut s.folder) is .Some(x) { out.asks.push(.Make { computer: "", session: x.1.clone(), cwd: x.0.clone(), argv: [], put: .Here }) } }
     else if s.link is .Some(l) { if views(f, l) { read(s, mut out) } else if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
 }
 
@@ -92,6 +93,7 @@ priv fn run_file(name: str, l: Link, mut out: desk.base.Out) {
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.what == "paste" { if s.paste is .Some(p) { paste_card(f, p, mut v) } }
+    if o.what == "folder" { if s.folder is .Some(x) { folder_card(f, x.0, mut v) } }
     if o.what == "find" { if s.find is .Some(x) { find_bar(f, x, mut v) } }
     if o.what == "link" { if s.link is .Some(l) { link_card(f, l, mut v) } }
 }
@@ -105,6 +107,14 @@ priv fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
     card(f, title, why, lines, mut v) { mut v =>
         button(f, "no", "Cancel", .No, false, mut v)
         button(f, "yes", "Paste", .Yes, true, mut v)
+    }
+}
+
+/// It can come while the person types, so Return says no.
+priv fn folder_card(f: desk.base.Facts, path: str, mut v: ui.View<Msg>) {
+    card(f, "Open a shell in this folder?", "A link asks for it. Look where it is before you agree.", [visible(path)], mut v) { mut v =>
+        button(f, "no", "Cancel", .No, true, mut v)
+        button(f, "yes", "Open", .Yes, false, mut v)
     }
 }
 
@@ -122,7 +132,7 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
     }
 }
 
-/// A question in the middle of the window, with the text it is about. Return says yes.
+/// A question in the middle of the window, with the text it is about. Return says yes, but not to a link.
 priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
     let wide = std.num.min(560.0, f.window.w - 40.0)
     v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -142,7 +152,8 @@ priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.V
         }
     }
     // One that is held down was meant for something else.
-    v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(.Yes), _ => .Pass } }
+    let folder = f.over.len() > 0 && f.over[f.over.len() - 1].what == "folder"
+    v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(if folder { .No } else { .Yes }), _ => .Pass } }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, move msg: Msg, main: bool, mut v: ui.View<Msg>) {
