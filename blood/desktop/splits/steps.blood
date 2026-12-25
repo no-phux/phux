@@ -4,8 +4,8 @@ namespace desk.splits
 
 pub fn steps() -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = [
-        desk.base.Command { name: "next-pane", title: "Next Pane", group: .Pane, needs: .Split },
-        desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, needs: .Split },
+        desk.base.Command { name: "next-pane", title: "Next Pane", group: .Pane, mac: "cmd-]", linux: "ctrl-shift-]", needs: .Split },
+        desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, mac: "cmd-;", linux: "ctrl-shift-;", needs: .Split },
         desk.base.Command { name: "next-tab", title: "Next Tab", group: .Session, mac: "cmd-shift-]", linux: "ctrl-shift-pagedown", does: "next-tab" },
         desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
         desk.base.Command { name: "next-session", title: "Next Session", group: .Session, mac: "cmd-down", linux: "ctrl-alt-pagedown" },

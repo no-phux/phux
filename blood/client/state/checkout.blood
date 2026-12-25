@@ -1,0 +1,134 @@
+/// What Git says of the checkout that a pane is in. The server that has the pane asks its own Git, so it is
+/// the same for a pane on another machine, and this client starts nothing.
+namespace bphux.state
+
+/// Which comparison a change belongs to.
+@derive(Copy, Eq, Show)
+pub enum CheckoutArea { Conflicted, Staged, Unstaged, Untracked, Unknown }
+
+@derive(Eq)
+pub enum CheckoutAsk {
+    /// The branch and every changed file.
+    Status,
+    Diff { path: str, area: CheckoutArea },
+}
+
+pub struct ChangedFile {
+    pub path: str,
+    /// Where a rename or a copy came from, or empty.
+    pub from: str = "",
+    pub area: CheckoutArea,
+    /// Git's letter, such as `M`.
+    pub code: str = "",
+    /// None when Git did not count, as in a binary file.
+    pub added: Option<u64> = .None,
+    pub deleted: Option<u64> = .None,
+}
+
+pub struct Checkout {
+    pub root: str,
+    /// None when no branch is checked out.
+    pub branch: Option<str> = .None,
+    pub head: str = "",
+    pub ahead: u64 = 0,
+    pub behind: u64 = 0,
+    pub files: Vec<ChangedFile> = [],
+    /// There are more than the server lists.
+    pub cut: bool = false,
+}
+
+/// `text` is as Git writes it. `cut`: this is the start of it.
+pub struct FileDiff { pub text: str, pub cut: bool = false, pub binary: bool = false }
+
+pub enum CheckoutAnswer {
+    Status(Checkout),
+    Diff(FileDiff),
+    /// In words for the person.
+    Refused { why: str },
+}
+
+/// `request` is what `check_out` gave.
+pub struct CheckedOut { pub request: u32, pub answer: CheckoutAnswer }
+
+/// Asks about the checkout that `pane` is in. The answer comes to `checked`, also when the server cannot say.
+pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
+    let n = c.ask(.Checkout)
+    let why = if c.two is .Some(_) { "A phux 2.0 server cannot show changes yet." } else if !c.can.checkout { "The phux server there is too old to show changes. Update it." } else { "" }
+    if why.is_empty() { bphux.checkout(mut c.out, n, pane, json_of(ask)); return n }
+    c.waiting.retain { w => w.request != n }
+    c.checked.push(CheckedOut { request: n, answer: .Refused { why } })
+    n
+}
+
+priv fn json_of(ask: CheckoutAsk) -> str {
+    match ask {
+        .Status => "{\"op\":\"status\"}",
+        .Diff { path, area } => "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}",
+    }
+}
+
+priv fn area_word(a: CheckoutArea) -> str {
+    match a { .Conflicted => "conflicted", .Staged => "staged", .Unstaged => "unstaged", .Untracked => "untracked", .Unknown => "unknown" }
+}
+
+priv fn area_of(word: str) -> CheckoutArea {
+    match word { "conflicted" => .Conflicted, "staged" => .Staged, "unstaged" => .Unstaged, "untracked" => .Untracked, _ => .Unknown }
+}
+
+/// The answer to one of them.
+pub fn Core.checked_out(mut c: Core, request: u32, json: [u8]) {
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
+    c.checked.push(CheckedOut { request, answer: read_checkout(v) })
+}
+
+/// The command itself came to nothing.
+pub fn Core.not_checked_out(mut c: Core, request: u32, text: str) {
+    c.checked.push(CheckedOut { request, answer: .Refused { why: "The server refused: ${one_line(text)}" } })
+}
+
+priv fn read_checkout(v: std.json.Value) -> CheckoutAnswer {
+    match word(v, "kind") {
+        "status" => .Status(read_status(v)),
+        "diff" => .Diff(FileDiff { text: word(v, "text"), cut: yes(v, "truncated"), binary: yes(v, "binary") }),
+        "refused" => .Refused { why: checkout_words(word(v, "code"), one_line(word(v, "message"))) },
+        _ => .Refused { why: "The server answered something that this version does not know." },
+    }
+}
+
+priv fn read_status(v: std.json.Value) -> Checkout {
+    let branch = word(v, "branch")
+    let out = Checkout {
+        root: word(v, "root"), branch: if branch.is_empty() { .None } else { .Some(branch) }, head: word(v, "head")
+        ahead: number(v, "ahead") ?? 0, behind: number(v, "behind") ?? 0, cut: yes(v, "truncated")
+    }
+    let .Some(all) = v.get_view("entries") else { return out }
+    for i in 0..all.len() {
+        let .Some(r) = all.at_view(i) else { continue }
+        let path = word(r, "path")
+        if path.is_empty() { continue }
+        out.files.push(ChangedFile { path, from: word(r, "from"), area: area_of(word(r, "area")), code: one_line(word(r, "code")), added: number(r, "added"), deleted: number(r, "deleted") })
+    }
+    out
+}
+
+priv fn number(v: std.json.Value, key: str) -> Option<u64> {
+    let n = v.get_view(key)?.as_i64()?
+    if n < 0 { .None } else { .Some(n.to_u64()) }
+}
+
+/// The server's own message follows only where ours cannot say what went wrong.
+priv fn checkout_words(code: str, detail: str) -> str {
+    let words = match code {
+        "cwd_unknown" => return "The server cannot tell which folder this pane is in.",
+        "not_a_repository" => return "This pane is not in a Git repository.",
+        "invalid_path" => return "The server refused that path.",
+        "not_found" => return "That file is gone.",
+        "timeout" => return "Git took too long. Read again to try once more.",
+        "busy" => return "The server is busy. Read again to try once more.",
+        "git_unavailable" => return "Git is not installed there.",
+        "git_failed" => "Git failed.",
+        "read_failed" => "It could not be read there.",
+        _ => "The server refused.",
+    }
+    if detail.is_empty() { words } else { "${words} ${detail}" }
+}

@@ -1,0 +1,23 @@
+namespace bphux.state
+
+test "the changes of a checkout come back in words that a person can read" {
+    let v = std.json.decode<std.json.Value>("{\"kind\":\"status\",\"root\":\"/r\",\"branch\":null,\"head\":\"abc\",\"ahead\":2,\"entries\":[{\"path\":\"a b\",\"area\":\"staged\",\"code\":\"M\",\"added\":3,\"deleted\":0},{\"path\":\"pic\",\"area\":\"later\",\"code\":\"?\",\"added\":null,\"binary\":true}],\"new\":1}") ?? std.json.Value.Null
+    let .Status(s) = read_checkout(v) else { assert false; return }
+    assert s.branch is .None && s.ahead == 2 && s.files.len() == 2 && !s.cut
+    assert s.files[0].area == .Staged && s.files[0].added == .Some(3) && s.files[1].added is .None && s.files[1].area == .Unknown
+    let no = std.json.decode<std.json.Value>("{\"kind\":\"refused\",\"code\":\"git_failed\",\"message\":\"bad\\u001b[2J\"}") ?? std.json.Value.Null
+    let .Refused { why } = read_checkout(no) else { assert false; return }
+    assert why == "Git failed. bad [2J"
+}
+
+test "a server that cannot say gets no question, and the person an answer" {
+    let c = able()
+    let n = c.check_out(at(1), .Status)
+    assert c.checked.len() == 1 && c.checked[0].request == n && c.checked[0].answer is .Refused { .. }
+    c.checked.clear()
+    c.can.checkout = true
+    let m = c.check_out(at(1), .Diff { path: "a\"b", area: .Untracked })
+    assert c.checked.is_empty()
+    c.answer(m, b"\x02\x00\x04\x00\x00\x00\x02no") ?? {}
+    assert c.checked.len() == 1 && c.checked[0].request == m
+}

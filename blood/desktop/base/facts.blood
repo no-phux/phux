@@ -33,6 +33,10 @@ pub struct Facts {
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
+    /// Where the changes are, beside the panes or in their place.
+    pub dock: Option<ui.Rect> = .None,
+    /// How wide and how high a character is in the panes.
+    pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
     /// Where the button that shows it again is, when it is not.
     pub show: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
@@ -139,6 +143,8 @@ pub enum Edge {
     Frames { before: u64, after: u64 },
     /// The list and what is beside it.
     List,
+    /// The panes, and the changes beside them.
+    Dock,
 }
 
 pub struct Divider {

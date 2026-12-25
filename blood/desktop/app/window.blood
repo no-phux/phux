@@ -20,7 +20,52 @@ priv const GAP: f32 = 8.0
 pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 /// The list on the left, then the frames beside each other.
-priv struct Plan { list: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+priv struct Plan { list: Option<ui.Rect> = .None, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+
+/// The least that the changes and the panes beside them have.
+priv const LEAST_DOCK: f32 = 300.0
+
+/// Where the changes go. `rest` is what the list leaves. In a narrow window they take the panes' place.
+@derive(Copy, Eq)
+priv enum Dock { None, Beside { wide: f32 }, Over }
+
+/// Drawn over the panes only while the panel has the keyboard, so that nobody types into what is not seen.
+priv fn Window.docked(w: Window) -> Dock {
+    if !w.areas.changes.open { return .None }
+    let rest = room_of(w.facts.window, w.list_wide(), 1)
+    if rest < 2.0 * LEAST_DOCK + GAP { return if desk.changes.has_keys(w.facts) { .Over } else { .None } }
+    let wide = if w.dock_w > 0.0 { w.dock_w } else { rest * 0.45 }
+    .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK - GAP), LEAST_DOCK).floor() }
+}
+
+pub fn Window.list_wide(w: Window) -> Option<f32> { if w.list { .Some(w.list_w) } else { .None } }
+
+/// What the list and the panes have of the window.
+pub fn Window.room(w: Window) -> ui.WindowInfo {
+    let out = w.facts.window
+    if w.docked() is .Beside { wide } { out.w -= wide + GAP }
+    out
+}
+
+/// Puts the changes at the right of all that is in `room`.
+priv fn Window.add_dock(w: Window, mut to: Plan) {
+    let info = w.facts.window
+    match w.docked() {
+        .None => {},
+        .Beside { wide } => {
+            let x = info.w - wide
+            // What the list is dragged by is a part of the whole window.
+            for d in mut to.dividers { if d.of is .List { d.area.w = info.w } }
+            to.dividers.push(desk.base.Divider { of: .Dock, upright: true, at: ui.Rect.new(x - GAP, 0.0, GAP, info.h), area: ui.Rect.new(0.0, 0.0, info.w, info.h) })
+            to.dock = .Some(ui.Rect.new(x, 0.0, wide, info.h))
+        },
+        .Over => {
+            let x = if to.list is .Some(r) { r.x + r.w + GAP } else { 0.0 }
+            let y = if to.list is .None { std.num.max(HEAD, w.corner.h) } else { 0.0 }
+            to.dock = .Some(ui.Rect.new(x, y, info.w - x, info.h - y))
+        },
+    }
+}
 
 /// What `n` columns share.
 priv fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
@@ -30,6 +75,13 @@ priv fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
 
 /// What a column has beside its panes: its edges, and a cell between two panes.
 priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
+
+/// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
+priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
+    let out = plan(w.room(), w.corner, w.list_wide(), size, held)
+    w.add_dock(mut out)
+    out
+}
 
 /// The frames in columns beside each other, and those of a column below each other.
 /// `size` is that of the text.
@@ -102,6 +154,7 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
     if o.area == "waiting" { id = id.child("card") }
+    if o.area == "changes" { return id.child("dock").child("changes").child(o.keys) }
     id = id.child("over").child("area")
     for name in o.keys.split("/") { id = id.child(name) }
     id
@@ -144,12 +197,17 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             }
         }
         if f.show is .Some(at) { back(f, at, mut v) }
+        if f.dock is .Some(at) {
+            v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
+                v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
+            }
+        }
         // Above all panes, since these are about them.
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, f, mut v))
         v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
         v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
         if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
-        if w.top() is .Some(o) && o.area != "waiting" {
+        if w.top() is .Some(o) && o.area != "waiting" && o.area != "changes" {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())
                 v.on_click(.Away)
@@ -158,5 +216,5 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         }
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
-    if f.over.is_empty() { for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } } else { v.key(.Escape, ui.Mods {}, .Away) }
+    if f.over.is_empty() || desk.changes.has_keys(f) { for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } } else { v.key(.Escape, ui.Mods {}, .Away) }
 }
