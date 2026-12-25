@@ -1,0 +1,30 @@
+/// How often the windows are drawn for what comes by itself.
+namespace desk.app
+
+/// A little longer than a picture stays on a screen of 60 Hz. Drawn as fast as the screen shows them, pictures
+/// queue up, and the answer to a key waits behind all of them.
+priv const PICTURE_NS: u64 = 17000000
+
+@derive(Copy)
+pub struct Pace {
+    /// Something has changed that no picture shows yet.
+    priv owed: bool = false,
+    priv next_ns: u64 = 0,
+}
+
+pub fn Pace.new() -> Pace { Pace {} }
+
+/// True when it is time to draw. What changes after a quiet moment is drawn at once.
+pub fn Pace.draws(mut p: Pace, changed: bool, now_ns: u64) -> bool {
+    if changed { p.owed = true }
+    if !p.owed || now_ns < p.next_ns { return false }
+    p.owed = false
+    p.next_ns = now_ns + PICTURE_NS
+    true
+}
+
+/// When to draw what is owed.
+pub fn Pace.wake(p: Pace) -> Option<u64> { if p.owed { .Some(p.next_ns) } else { .None } }
+
+/// Until when output may wait: what is read before the next picture is seen no sooner.
+pub fn Pace.reads_at(p: Pace, now_ns: u64) -> u64 { if now_ns < p.next_ns { p.next_ns } else { now_ns + PICTURE_NS } }

@@ -12,17 +12,15 @@ test "the answer to the ping behind a key is no reason to draw, and a pane's wor
     assert core.touched
 }
 
-test "output that nobody sees is read once in a while, and then again" {
+test "output is not read before the next picture, unless a key is on its way" {
     let s = Server.at("/nowhere", "", .Last)
     s.fd = 3
-    let core = bphux.state.Core.new(80, 24, [1, 2])
-    core.now_ns = 1000
     s.more = true
     assert s.watch() == .Some(3) && s.wake(1000) == .Some(1000)
-    s.rest(core)
-    assert s.watch() is .None && s.wake(1000) == .Some(1000 + REST_NS)
+    s.rest(5000)
+    assert s.watch() is .None && s.wake(1000) == .Some(5000)
     s.rests_ns = .None
     s.typing.probe = .Some(1)
-    s.rest(core)
+    s.rest(5000)
     assert s.watch() == .Some(3)
 }
