@@ -4,7 +4,7 @@ focus
 wait $
 sh phux new -s other --json -- sh -c 'echo hello other; exec sh'
 wait ended 0
-sh "$DESK" --state "$DESK_STATE" phux://session/other && echo handed
+sh "$DESK" phux://session/other --state "$DESK_STATE" && echo handed
 wait hello other
 type echo in-$PHUX_SESSION-$((3+4)); cat
 key enter

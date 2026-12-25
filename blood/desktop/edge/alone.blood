@@ -120,10 +120,11 @@ priv fn shut(mut raw: i32) needs { std.os.Libc } {
     raw = -1
 }
 
-/// The links and folders among the arguments. Every option but `--version` has a value after it.
-pub fn items_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 1..args.len() if is_item(args, i)] }
+/// The links and folders among the arguments, which begin after the name of the program. Every option but `--version`
+/// has a value after it.
+pub fn items_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 0..args.len() if is_item(args, i)] }
 
 /// The arguments without those.
-pub fn options_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 0..args.len() if i == 0 || !is_item(args, i)] }
+pub fn options_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 0..args.len() if !is_item(args, i)] }
 
-priv fn is_item(args: [str], i: u64) -> bool { !args[i].starts_with("--") && !args[i - 1].starts_with("--") }
+priv fn is_item(args: [str], i: u64) -> bool { !args[i].starts_with("--") && (i == 0 || !args[i - 1].starts_with("--")) }
