@@ -16,6 +16,8 @@ pub fn Core.settle(mut c: Core) {
         p.typed_faded = now >= p.typed_ns + TYPED_NS / 2
         if now >= p.typed_ns + TYPED_NS { p.typed_by = "" }
     }
+    // Without a server nothing is packed, and a time that has passed would keep the loop awake.
+    c.packs_ns = .None
     if !(c.client.connection is .Attached) { return }
     c.pass_on()
     if c.two is .Some(_) { c.settle_two(); return }
@@ -52,7 +54,6 @@ pub fn Core.settle(mut c: Core) {
 /// Copy mode reads it row by row, which packed pages are slow at.
 pub fn Core.pack_history(mut c: Core) {
     let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
-    c.packs_ns = .None
     for p in mut c.client.panes {
         if copied == .Some(p.id.clone()) { continue }
         let quiet = p.printed_ns + PACK_NS
