@@ -274,7 +274,8 @@ fn is_added(computer: &str) -> Result<bool, Refusal> {
     }
 }
 
-/// Whether a session, a tab or a label of this computer is called `text`.
+/// Whether a session, a tab or a label of this computer is called `text`. A
+/// server that is there and does not answer has not said no.
 fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<bool, Refusal> {
     let looked = crate::commands::build_cli_runtime()
         .map_err(|why| why.to_string())
@@ -291,9 +292,12 @@ fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<bool, Refusal>
 
 async fn names_here(text: &str, socket: &Path) -> Result<bool, String> {
     let selector = selector::parse(text).map_err(|why| why.to_string())?;
-    let mut conn = Connection::connect(socket)
-        .await
-        .map_err(|why| why.to_string())?;
+    let mut conn = match Connection::connect(socket).await {
+        Ok(conn) => conn,
+        // Nothing runs here, so nothing here has that name.
+        Err(why) if why.is_no_server() => return Ok(false),
+        Err(why) => return Err(why.to_string()),
+    };
     // Also the sessions that nothing runs in.
     let stored = org::fetch(&mut conn, OrgFilter::All, 1)
         .await
@@ -320,9 +324,22 @@ pub(crate) fn address(id: &phux_protocol::ids::ResourceId) -> String {
     asked().map_or_else(|| id.to_string(), |computer| format!("{computer}/{id}"))
 }
 
+/// What an answer or a question about a pane says after it, when the pane is
+/// on another computer.
+pub(crate) fn on_there() -> String {
+    asked().map_or_else(String::new, |computer| format!(" on '{computer}'"))
+}
+
+/// [`by_number_alone`] for the target of this process.
+static BY_NUMBER: OnceLock<String> = OnceLock::new();
+
+pub(crate) fn by_number() -> Option<&'static str> {
+    BY_NUMBER.get().map(String::as_str)
+}
+
 /// What to write in place of `target`, when it is a name on an added computer
 /// and the verb takes only numbers from there.
-pub(crate) fn by_number_alone(target: &str) -> Option<String> {
+fn by_number_alone(target: &str) -> Option<String> {
     let (computer, there) = halves(target)?;
     (!is_number(&there) && remote::find(&computer).is_some()).then(|| {
         format!(
@@ -421,6 +438,9 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     };
     // Without a computer in it, or a name that a write takes only from here.
     if !halves(target).is_some_and(|(_, there)| reads || is_number(&there)) {
+        if let Some(hint) = by_number_alone(target) {
+            let _ = BY_NUMBER.set(hint);
+        }
         return Ok(None);
     }
     let far = split(target, &default_socket_path()).and_then(|found| {

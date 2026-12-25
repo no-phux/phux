@@ -90,11 +90,12 @@ impl Refusal {
             no_server_error(err, socket_path, verb),
             crate::exit_codes::transport_exit(err),
         )
-        .with_human(crate::commands::diagnostics::report_lines(
-            err,
-            socket_path,
-            verb,
-        ))
+        .with_human(
+            crate::commands::diagnostics::report_lines(err, socket_path, verb)
+                .into_iter()
+                .chain(crate::commands::attach::far::by_number().map(str::to_owned))
+                .collect(),
+        )
     }
 
     /// The refusal for losing a server this verb already reached while it was

@@ -127,6 +127,38 @@ fn a_server_that_does_not_answer_has_not_said_no() {
     assert!(!two.far_shows("typed"));
 }
 
+/// The laptop on which only the other computer's phux runs.
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_name_reaches_the_computer_when_no_server_runs_here() {
+    let mut two = Two::new("main", "work");
+    two.near.sigkill();
+    for left in ["a socket that nobody hears", "no socket"] {
+        for args in [
+            &["snapshot", "box/work"][..],
+            &["wait", "box/work", "--until", "", "--timeout", "5s"],
+        ] {
+            let out = two.run(args);
+            assert_eq!(out.code, 0, "{left}: {args:?} {}", out.stderr);
+        }
+        for args in [
+            &["kill", "box/work", "--yes"][..],
+            &["send-keys", "box/work", "typed", "Enter"],
+        ] {
+            let out = two.run(args);
+            assert_ne!(out.code, 0, "{left}");
+            assert!(out.stderr.contains("box/@N"), "{left}: {}", out.stderr);
+        }
+        let _ = std::fs::remove_file(&two.near.socket);
+    }
+    assert!(Two::sessions(&two.far).contains(&"work".to_owned()));
+    assert!(!two.far_shows("typed"));
+
+    let renamed = two.run(&["rename", "box/@1", "new"]);
+    assert_eq!(renamed.code, 0, "{}", renamed.stderr);
+    assert!(renamed.stdout.contains("on 'box'"), "{}", renamed.stdout);
+}
+
 #[test]
 #[ignore = "spawns real private servers; runs in the e2e lane"]
 fn a_label_with_a_slash_is_found_before_another_computer() {

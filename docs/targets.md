@@ -36,7 +36,8 @@ also be the name of a session, tab or pane label on this computer, and then it
 is that one, so:
 
 - a command that shows or waits looks here first, and stops when the server
-  here does not answer;
+  here does not answer. When no server runs here, the name is the host's, also
+  if a session of that name is stored here;
 - a command that types, closes or changes something takes only `HOST/@N` from
   a host you added. `phux snapshot HOST/work --json` shows the number.
 

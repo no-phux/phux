@@ -47,16 +47,11 @@ pub(crate) fn target_miss_keeping_status(target: Option<&str>, miss: &Miss) -> R
 }
 
 /// `err` with `why` and the computer that was asked, for a person. `--json`
-/// keeps the document that scripts know, save for a `target` that must be
+/// keeps the document that scripts know, save for a target that must be
 /// spelled otherwise.
-pub(crate) fn explained(
-    mut err: CliError,
-    exit: u8,
-    target: Option<&str>,
-    why: Option<String>,
-) -> Refusal {
-    if let Some(remedy) = target.and_then(far::by_number_alone) {
-        err.remedy = remedy;
+pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Refusal {
+    if let Some(remedy) = far::by_number() {
+        remedy.clone_into(&mut err.remedy);
     }
     let human = std::iter::once(err.message.clone())
         .chain(why)
@@ -75,7 +70,7 @@ pub(crate) fn target_miss(target: Option<&str>, miss: &Miss, degraded_status: u8
     let err = phux_client::contract::target_miss(target, degradation);
     if degradation.is_complete() {
         let exit = crate::exit_codes::EXIT_FAILURE;
-        return explained(err, exit, target, miss.why.clone());
+        return explained(err, exit, miss.why.clone());
     }
     // A human reads one hint per unreachable satellite instead.
     let human = std::iter::once(err.message.clone())

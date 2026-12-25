@@ -45,8 +45,7 @@ pub(crate) fn consent_for(
         return Ok(());
     }
     // What is asked is about the pane there, not the one of that number here.
-    let there = crate::commands::attach::far::asked()
-        .map_or_else(String::new, |computer| format!(" on '{computer}'"));
+    let there = crate::commands::attach::far::on_there();
     let action = phux_protocol::text::plain_message(&format!("{action}{there}"));
     if !interactive {
         return Err(refuse(

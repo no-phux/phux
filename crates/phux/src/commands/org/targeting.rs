@@ -104,7 +104,6 @@ pub(crate) async fn resolve(
             return Err(crate::commands::partial::explained(
                 missing,
                 crate::exit_codes::EXIT_FAILURE,
-                Some(text),
                 miss.why,
             ));
         }

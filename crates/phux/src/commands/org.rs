@@ -213,7 +213,7 @@ fn finish(
                 verb, target, key, &committed,
             )));
         }
-        Ok(_) => outln!("{line}"),
+        Ok(_) => outln!("{line}{}", crate::commands::attach::far::on_there()),
         Err(err) => return Err(raw_relaunch::refusal(verb, target, &err)),
     }
     Ok(ExitCode::SUCCESS)

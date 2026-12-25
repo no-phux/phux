@@ -75,7 +75,7 @@ fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Ref
             format!("no such session: {session}"),
             "run `phux ls` to see session names",
         );
-        return explained(missing, EXIT_FAILURE, Some(session), None);
+        return explained(missing, EXIT_FAILURE, None);
     }
     let session = crate::output::quoted(session);
     if matches!(err, RenameError::InvalidName(_)) {
