@@ -37,9 +37,13 @@ run close-plugin-card
 run plugins
 wait failed
 click Fruit
-wait Failed last
 wait allowed
+# A click on how it failed shows what it said last.
+click Failed last
+wait no weather today
 shot plugin-page-failed.png
+run close-plugin-card
+gone no weather today
 click It may type
 wait asks first
 key escape

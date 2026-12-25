@@ -64,3 +64,33 @@ test "the page of a plugin turns it on and off, and lets it do a thing or no mor
     a.told(0, .Plugins(.Take { row: .Some(0) }))
     assert a.effects.any({ e => e is .Exec { args, .. } && std.text.join(args, " ") == "phux plugin disable --json -- ex.pick" })
 }
+
+test "a no to one action does not stop another one that talks by now" {
+    let a = with_plugins()
+    a.command("plugin:ex.pick:file")
+    let _ = a.settle()
+    let n = a.lines[0].core.begin_talk("ex.other")
+    a.command("refuse-plugin")
+    assert a.lines[0].core.talking.number == n
+}
+
+test "a yes runs the action also when another one took its place meanwhile" {
+    let a = with_plugins()
+    a.command("plugin:ex.pick:file")
+    let _ = a.settle()
+    let _ = a.lines[0].core.begin_talk("ex.other")
+    a.command("allow-plugin")
+    std.test.assert_eq("runs", runs(mut a), "file")
+}
+
+test "what failed waits while a question is open" {
+    let a = with_plugins()
+    a.command("plugin:ex.pick:file")
+    let _ = a.settle()
+    a.plugins.tells(.Failure(Failure { name: "Two", how: "exit code 3", said: [] }))
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card is .Some(.May { .. })
+    a.command("refuse-plugin")
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card is .Some(.Failed { name: "Two", .. })
+}

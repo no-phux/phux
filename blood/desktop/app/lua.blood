@@ -24,8 +24,12 @@ pub struct Lua {
     unbound: Vec<str> = [],
     /// The computers that one runs for. The one for this computer has no name.
     started: Vec<str> = [],
-    /// What was started last on each.
+    /// What was started and is not done, the oldest first. Each computer's are done one after the other.
     ran: Vec<LuaRun> = [],
+    /// Numbers what is started.
+    count: u64 = 0,
+    /// How many questions in a row were put away since something was started.
+    noes: u64 = 0,
     /// Questions, the oldest first. One at a time is shown.
     asks: Vec<LuaAsk> = [],
     floats: Vec<Float> = [],
@@ -36,9 +40,11 @@ pub struct Lua {
 priv struct Late { computer: str, id: i64, v: std.json.Value, until: u64 }
 
 /// Something that the person started, and where. `text` is what was said for it.
-pub struct LuaRun { pub computer: str, pub line: desk.base.LineId, pub text: str }
+pub struct LuaRun { pub computer: str, pub line: desk.base.LineId, pub text: str, id: u64 = 0 }
 
 pub struct LuaAsk { computer: str, id: i64, until: u64, pub ask: desk.base.PluginAsk }
+
+pub fn LuaAsk.who(q: LuaAsk) -> Asking { .Lua { computer: q.computer.clone(), id: q.id } }
 
 /// A pane that it opened over the others: a tab of its own, and back to `back` once it has ended.
 priv struct Float {
@@ -140,17 +146,16 @@ pub fn App.run_lua(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>)
     if on is .Some(p) { where.push("\"pane\":${std.json.encode(word_of(p.pane))}") }
     let session = a.lines[n].core.order_key(a.lines[n].core.client.session.id)
     if !session.is_empty() { where.push("\"session\":${std.json.encode(session)}") }
-    let what = if name.starts_with(ACTION) { "\"run\":{\"name\":${std.json.encode(name[ACTION.len()..])}" } else { "\"press\":{\"key\":${std.json.encode(name[KEY.len()..])}" }
-    where.insert(0, what) ?? {}
-    a.start_lua(LuaRun { computer: a.lines[n].computer.clone(), line: a.lines[n].id, text: "{${std.text.join(where, ",")}}}" })
+    where.push(if name.starts_with(ACTION) { "\"name\":${std.json.encode(name[ACTION.len()..])}" } else { "\"key\":${std.json.encode(name[KEY.len()..])}" })
+    a.start_lua(LuaRun { computer: a.lines[n].computer.clone(), line: a.lines[n].id, text: "{\"${if name.starts_with(ACTION) { "run" } else { "press" }}\":{${std.text.join(where, ",")}" })
 }
 
 pub fn App.start_lua(mut a: App, move run: LuaRun) {
-    let computer = run.computer.clone()
-    let text = run.text.clone()
-    a.lua.ran.retain { r => r.computer != computer }
+    a.lua.count += 1
+    a.lua.noes = 0
+    run.id = a.lua.count
+    a.tell_lua(run.computer, "${run.text},\"id\":${run.id}}}")
     a.lua.ran.push(move run)
-    a.tell_lua(computer, text)
 }
 
 priv fn word_of(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" } }
@@ -163,15 +168,20 @@ pub fn App.heard_lua(mut a: App, computer: str, news: desk.base.News) {
             let v = std.json.decode<std.json.Value>(said) ?? { return }
             if v.get_view("loaded") is .Some(x) { if computer.is_empty() { a.lua_loaded(x) } }
             else if v.get_view("do") is .Some(x) { a.lua_does(computer, x) }
-            else if v.get_view("ask") is .Some(x) { a.lua.asks.push(question(computer, x, a.now)) }
+            else if v.get_view("ask") is .Some(x) { a.asks_for_lua(question(computer, x, a.now)) }
             else if v.get_view("log") is .Some(x) { if text_of(x, "level") == "warn" || text_of(x, "level") == "error" { a.lua_says(computer, text_of(x, "text")) } }
-            else if v.get_view("done") is .Some(x) { if !text_of(x, "why").is_empty() { a.lua_failed(computer, text_of(x, "name"), text_of(x, "why")) } }
+            else if v.get_view("done") is .Some(x) {
+                let i = a.lua.ran.find_index({ r => r.computer == computer && r.id.to_i64() == number_of(x, "id") })
+                let run: Option<LuaRun> = if i is .Some(i) { .Some(a.lua.ran.remove(i) ?? { return }) } else { .None }
+                if !text_of(x, "why").is_empty() { a.lua_failed(text_of(x, "name"), text_of(x, "why"), run) }
+            }
         },
         .Ran { .. } => {
             a.lua.started.retain { c => c != computer }
             a.lua.asks.retain { q => q.computer != computer }
+            a.lua.ran.retain { r => r.computer != computer }
             // A phux that does not know it yet says so at once.
-            if computer.is_empty() && !a.lua.path.is_empty() { a.plugins.card = .Some(.Lua { name: "Lua", how: "it has stopped", said: [], run: .None }) }
+            if computer.is_empty() && !a.lua.path.is_empty() { a.plugins.tells(.Lua { name: "Lua", how: "it has stopped", said: [], run: .None }) }
         },
         _ => {},
     }
@@ -188,13 +198,14 @@ priv fn App.lua_loaded(mut a: App, v: std.json.Value) {
     a.lua.path = path.clone()
     let why = text_of(v, "error")
     let notes = bphux.state.words(v, "notes")
-    a.plugins.fails(LUA, why)
+    a.plugins.fails(LUA, if why.is_empty() { .None } else { .Some(Failure { name: "Loading it", how: why.clone(), said: notes.clone() }) })
     if a.plugins.card is .Some(.Lua { run: .None, .. }) { a.plugins.card = .None }
+    if a.plugins.later is .Some(.Lua { run: .None, .. }) { a.plugins.later = .None }
     if !why.is_empty() {
         if known { notes.push("Your keys and actions stay as they were until it is mended.") }
-        a.plugins.card = .Some(.Lua { name: "Lua", how: why, said: move notes, run: .None })
+        a.plugins.tells(.Lua { name: "Lua", how: why, said: move notes, run: .None })
         if known { return }
-    } else if !notes.is_empty() { let how = notes.remove(0) ?? ""; a.plugins.card = .Some(.Lua { name: "Lua", how, said: move notes, run: .None }) }
+    } else if !notes.is_empty() { let how = notes.remove(0) ?? ""; a.plugins.tells(.Lua { name: "Lua", how, said: move notes, run: .None }) }
     a.lua.actions = [(text_of(x, "name"), text_of(x, "title")) for x in list_of(v, "actions")]
     a.lua.keys.clear()
     for x in list_of(v, "keys") { a.lua.keys.push((text_of(x, "key"), text_of(x, "runs"))) }
@@ -208,20 +219,27 @@ priv fn App.lua_loaded(mut a: App, v: std.json.Value) {
 
 priv fn App.lua_says(mut a: App, computer: str, text: str) {
     for r in a.lua.ran { if r.computer == computer { if a.line(r.line) is .Some(n) { a.lines[n].say(text); return } } }
-    if a.front() is .Some(w) { if a.showing(w) is .Some(n) { a.lines[n].say(text) } }
+    a.say_in_front(text)
 }
 
-priv fn App.lua_failed(mut a: App, computer: str, name: str, why: str) {
+priv fn App.lua_failed(mut a: App, name: str, why: str, run: Option<LuaRun>) {
     let title = name.clone()
     for x in a.lua.actions { if x.0 == name { title = x.1.clone() } }
     let said = why.trim().split("\n")
     let how = said.remove(0) ?? ""
-    let run: Option<LuaRun> = .None
-    for r in a.lua.ran { if r.computer == computer { run = .Some(r.clone()) } }
-    a.plugins.fails(LUA, "${title}, ${how}")
-    // The end says the most.
-    if said.len() > 6 { said = said[said.len() - 6..].to_vec() }
-    a.plugins.card = .Some(.Lua { name: title, how, said, run })
+    let end = last_lines(said)
+    a.plugins.fails(LUA, .Some(Failure { name: title.clone(), how: how.clone(), said: end.clone() }))
+    a.plugins.tells(.Lua { name: title, how, said: end, run: run.clone() })
+}
+
+/// The end of what was printed says the most.
+pub fn last_lines(lines: [str]) -> Vec<str> { lines[lines.len() - std.num.min(lines.len(), 6)..].to_vec() }
+
+/// One that asks again and again after a no is not shown any more, and hears no at once.
+priv fn App.asks_for_lua(mut a: App, q: LuaAsk) {
+    if a.lua.noes < MOST_NOES { a.lua.asks.push(q.clone()); return }
+    if a.lua.noes == MOST_NOES { a.lua.noes += 1; a.lua_says(q.computer, "Your Lua asked again after each no. It is not shown again until you run something.") }
+    a.tell_lua(q.computer, "{\"answer\":{\"id\":${q.id}}}")
 }
 
 priv fn question(computer: str, v: std.json.Value, now: u64) -> LuaAsk {
@@ -235,9 +253,11 @@ priv fn question(computer: str, v: std.json.Value, now: u64) -> LuaAsk {
     LuaAsk { computer: computer.clone(), id: number_of(v, "id"), until: now + (std.num.min(std.num.max(s, 0.0), 86400.0) * 1000000000.0).to_u64(), ask }
 }
 
-/// The answer to the question that is shown, or that there is none.
-pub fn App.answer_lua(mut a: App, picked: [str], text: Option<str>) {
-    let q = a.lua.asks.remove(0) ?? { return }
+/// The answer to that question, or that there is none.
+pub fn App.answer_lua(mut a: App, computer: str, id: i64, picked: [str], text: Option<str>) {
+    let i = a.lua.asks.find_index({ q => q.computer == computer && q.id == id }) ?? { return }
+    let q = a.lua.asks.remove(i) ?? { return }
+    a.lua.noes = if text is .None && picked.is_empty() { a.lua.noes + 1 } else { 0 }
     let more = if text is .Some(t) { ",\"text\":${std.json.encode(t)}" } else if picked.is_empty() { "" } else { ",\"picked\":[${std.text.join([std.json.encode(p) for p in picked], ",")}]" }
     a.tell_lua(q.computer, "{\"answer\":{\"id\":${q.id}${more}}}")
 }
@@ -258,7 +278,11 @@ pub fn App.settle_lua(mut a: App) {
 
 /// False when it is over.
 priv fn App.tend_float(mut a: App, mut f: Float) -> bool {
-    let .Some(n) = a.line(f.line) else { return false }
+    let .Some(n) = a.line(f.line) else {
+        // It waits for the answer, and nothing else runs until then.
+        if f.pane is .None { a.did_lua(f.computer, f.id, ",\"error\":\"the session is gone\"") }
+        return false
+    }
     let there = live_panes(a.lines[n])
     let focus: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
     if f.pane is .Some(p) {
@@ -303,6 +327,8 @@ priv fn App.lua_line(a: App, computer: str) -> Option<u64> {
     if a.lines[n].computer == computer { .Some(n) } else { .None }
 }
 
+priv const AWAY: str = "its session is not in front any more"
+
 /// Why it cannot be done, or empty.
 priv fn App.do_for_lua(mut a: App, computer: str, v: std.json.Value) -> str {
     let .Some(w) = a.front() else { return "no window is open" }
@@ -326,9 +352,11 @@ priv fn App.do_for_lua(mut a: App, computer: str, v: std.json.Value) -> str {
         let command = desk.base.find_command(a.windows[w].facts.commands, name) ?? { return "${op} is not something this app does" }
         let why = desk.base.why_not(a.windows[w].facts, command.needs)
         if !why.is_empty() { return why }
+        // Where the keyboard is decides what is beside it, and that must not be another session by now.
+        let by_keyboard = op == "focus" || op == "next-pane" || op == "previous-pane"
+        if (by_keyboard || where is .None) && a.showing(w) != .Some(n) { return AWAY.clone() }
         let out = desk.base.Out {}
-        // Where the keyboard is decides what is beside it.
-        out.run_on(name, if op == "focus" || op.ends_with("-pane") { .None } else { where })
+        out.run_on(name, if by_keyboard { .None } else { where })
         a.carry_out(w, mut out)
         return ""
     }
@@ -342,7 +370,7 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, o
             let to = way_of(text_of(v, "to")) ?? { return "no such direction" }
             a.lines[n].core.act(.ResizePane { to, cells: std.num.max(number_of(v, "cells"), 1).to_u64() })
         },
-        "zoom" => if v.get_view("want") is .Some(x) && x.as_bool() == .Some(a.windows[w].facts.filled) { return "" } else { a.fill(w) },
+        "zoom" => if a.showing(w) != .Some(n) { return AWAY.clone() } else if v.get_view("want") is .Some(x) && x.as_bool() == .Some(a.windows[w].facts.filled) { return "" } else { a.fill(w) },
         "tab" => {
             let at = number_of(v, "n") - 1
             if at < 0 || at.to_u64() >= a.lines[n].core.client.tabs.len() { return "there is no such tab" }

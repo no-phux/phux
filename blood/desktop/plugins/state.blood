@@ -29,6 +29,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "plugins", title: "Plugins", group: .App, also: "extensions lua rex addons" },
         desk.base.Command { name: "plugin", title: "Plugin", group: .App, given: "id" },
+        desk.base.Command { name: "plugin-failure", title: "How a Plugin Failed", group: .App, given: "id" },
         desk.base.Command { name: "switch-plugin", title: "Turn a Plugin On or Off", group: .App, given: "id" },
         desk.base.Command { name: "load-plugins", title: "Load the Plugins Again", group: .App, also: "reload lua rex" },
         desk.base.Command { name: "allow-plugin", title: "Let the Plugin Do It", group: .Plugin, needs: .PluginAsks },

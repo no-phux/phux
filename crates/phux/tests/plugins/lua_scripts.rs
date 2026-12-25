@@ -465,7 +465,7 @@ fn a_client_without_lua_runs_the_file_through_serve() {
 
     // What is run while the file is read waits for it.
     lua.say(&json!({ "load": {} }));
-    lua.say(&json!({ "run": { "name": "greet", "pane": "@1" } }));
+    lua.say(&json!({ "run": { "id": 7, "name": "greet", "pane": "@1" } }));
     let loaded = lua.hear();
     assert_eq!(loaded["loaded"]["actions"][0]["name"], "greet", "{loaded}");
     assert_eq!(loaded["loaded"]["keys"][0]["runs"], "greet", "{loaded}");
@@ -481,7 +481,10 @@ fn a_client_without_lua_runs_the_file_through_serve() {
     );
     lua.say(&json!({ "did": { "id": wish["do"]["id"] } }));
     let done = lua.hear();
-    assert_eq!(done, json!({ "done": { "name": "greet", "why": null } }));
+    assert_eq!(
+        done,
+        json!({ "done": { "id": 7, "name": "greet", "why": null } })
+    );
 
     // A mistake says where, and the keys of the last good file stay.
     std::fs::write(&init, "\n\nrex.nothing.at.all()").unwrap();

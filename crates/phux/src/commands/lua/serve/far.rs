@@ -8,12 +8,16 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+const NAME: &str = "phux-lua-";
+
 /// A folder only this user can look into. It goes with this.
 pub(super) struct Door(PathBuf);
 
 impl Door {
     fn new() -> std::io::Result<Self> {
-        let dir = std::env::temp_dir().join(format!("phux-lua-{}", uuid::Uuid::new_v4().simple()));
+        let all = std::env::temp_dir();
+        sweep(&all);
+        let dir = all.join(format!("{NAME}{}", uuid::Uuid::new_v4().simple()));
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         Ok(Self(dir))
@@ -27,6 +31,23 @@ impl Door {
 impl Drop for Door {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Takes away the folders of those that were killed: nobody listens there.
+fn sweep(all: &Path) {
+    let Ok(entries) = std::fs::read_dir(all) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(NAME) {
+            continue;
+        }
+        let dead = std::os::unix::net::UnixStream::connect(entry.path().join("s"))
+            .is_err_and(|why| why.kind() == std::io::ErrorKind::ConnectionRefused);
+        if dead {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 

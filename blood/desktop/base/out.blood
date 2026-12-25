@@ -147,6 +147,8 @@ pub enum Ask {
     ListPlugins,
     /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
     PluginCard { yes: bool },
+    /// Shows once more how it failed last.
+    PluginFailure { id: str },
     /// Finds out what is under the pointer there, for `Facts.under`.
     Under { on: PaneRef, col: u64, row: u64 },
     /// Opens that with one of a plugin.
