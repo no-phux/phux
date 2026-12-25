@@ -84,7 +84,7 @@ const CARRIED: Option<own::Carried> = None;
 
 mod own {
     use std::io::{self, Write as _};
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
     use std::path::{Path, PathBuf};
     use std::process::{ExitStatus, Stdio};
     use std::time::Duration;
@@ -99,13 +99,22 @@ mod own {
         pub(super) bytes: &'static [u8],
     }
 
-    /// The client as a program in `directory`. It is seen to start when it is
-    /// written, and not again before each attach, which would wait for it: a
-    /// client that fails then gives way to the Rust UI and is written anew.
+    /// Beside the client: what [`seen`] said of the file that was last found
+    /// to be the carried one.
+    const NOTE: &str = "seen";
+
+    /// The client as a program in `directory`. Reading the file and trying it
+    /// takes longer than the client takes to start, so it is read again only
+    /// when anything about it differs from the note, and tried when written.
     pub(super) async fn ready(directory: &Path, client: &Carried) -> Result<PathBuf, String> {
         let path = directory.join(format!("{NAME}{}", client.id));
-        let whole = client.bytes.len() as u64;
-        if std::fs::metadata(&path).is_ok_and(|found| found.is_file() && found.len() == whole) {
+        let now = seen(&path, client);
+        if now.is_some() && now == std::fs::read_to_string(directory.join(NOTE)).ok() {
+            return Ok(path);
+        }
+        // Looked at before it is read: a change meanwhile is another time.
+        if now.is_some() && std::fs::read(&path).is_ok_and(|found| found == client.bytes) {
+            note(directory, now);
             return Ok(path);
         }
         write(directory, &path, client.bytes)
@@ -114,8 +123,28 @@ mod own {
             let _ = std::fs::remove_file(&path);
             return Err(why);
         }
+        note(directory, seen(&path, client));
         remove_others(directory, &path);
         Ok(path)
+    }
+
+    /// What tells of a change to the file, whose change time nobody can set.
+    /// None unless it has the client's length and is this user's alone.
+    fn seen(path: &Path, client: &Carried) -> Option<String> {
+        let file = std::fs::symlink_metadata(path).ok()?;
+        let me = rustix::process::geteuid().as_raw();
+        let own = file.is_file() && file.uid() == me && file.mode() & 0o7777 == 0o700;
+        (own && file.len() == client.bytes.len() as u64).then(|| {
+            let (at, nanos) = (file.ctime(), file.ctime_nsec());
+            format!("{} {me} {} {at}.{nanos:09}\n", client.id, file.ino())
+        })
+    }
+
+    /// Without a note the file is only read again next time.
+    fn note(directory: &Path, seen: Option<String>) {
+        if let Some(seen) = seen {
+            let _ = std::fs::write(directory.join(NOTE), seen);
+        }
     }
 
     fn write(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -180,6 +209,8 @@ mod own {
 
     #[cfg(test)]
     mod tests {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
         use super::{Carried, ready};
 
         type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -205,13 +236,26 @@ mod own {
         async fn a_client_cut_short_or_forgotten_is_written_again() -> Tested {
             let home = tempfile::tempdir()?;
             let path = ready(home.path(), &RUNS).await?;
-            std::fs::write(&path, b"#!/bin/sh\n")?;
-            assert_eq!(ready(home.path(), &RUNS).await?, path);
-            assert_eq!(std::fs::read(&path)?, RUNS.bytes);
+            // Cut short, and changed at the same length.
+            for damaged in [&b"#!/bin/sh\n"[..], b"#!/bin/sh\nexit 1\n"] {
+                std::fs::write(&path, damaged)?;
+                assert_eq!(ready(home.path(), &RUNS).await?, path);
+                assert_eq!(std::fs::read(&path)?, RUNS.bytes);
+            }
             super::super::Client::Own(path.clone()).forget();
             assert!(!path.exists());
             assert_eq!(ready(home.path(), &RUNS).await?, path);
             assert_eq!(std::fs::read(&path)?, RUNS.bytes);
+            Ok(())
+        }
+
+        #[tokio::test]
+        async fn a_client_others_may_write_is_replaced() -> Tested {
+            let home = tempfile::tempdir()?;
+            let path = ready(home.path(), &RUNS).await?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o722))?;
+            assert_eq!(ready(home.path(), &RUNS).await?, path);
+            assert_eq!(std::fs::metadata(&path)?.mode() & 0o7777, 0o700);
             Ok(())
         }
 
