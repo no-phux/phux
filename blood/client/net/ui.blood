@@ -5,6 +5,8 @@ namespace bphux.net
 priv const PATIENCE_NS: u64 = 2000000000
 
 pub linear struct Ui {
+    /// Who started this client.
+    parent: i32 = 0,
     priv input: bphux.input.Input,
     /// The person's own config, to which `look`'s adds what plugins put on the bar.
     priv layers: Vec<str>,

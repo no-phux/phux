@@ -1,4 +1,6 @@
 // What was there before the attach, a client that falls behind, and the last of the settings.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { answered, focused, has, ready, secondTab, type Probe } from "./probe.ts";
 import { eventually, expect, until, type Client } from "./rig.ts";
 
@@ -94,13 +96,14 @@ export const MORE: Record<string, Probe> = {
       const pane = await ready(c);
       c.line("stty raw -echo; echo deaf; sleep 600");
       await until(async () => (await c.server.text(pane)).includes("\ndeaf"), "it to stop reading");
-      // Fill what a program that reads nothing leaves room for, then more keys than may wait.
+      // Fill what a program that reads nothing leaves room for. The server refuses keys after five seconds of that.
       c.type(`\x1b[200~${"x".repeat(64 * 1024)}\x1b[201~`);
       await eventually(async () => {
         c.type("y".repeat(100));
         await Bun.sleep(100);
-        expect((await c.screen()).includes("server error"), "the refusal to be shown");
-      });
+        const now = await c.screen();
+        expect(now.includes("server error"), `the refusal to be shown:\n${now}`);
+      }, 20);
     },
   },
   "falls-behind": {
@@ -253,4 +256,38 @@ export const MORE: Record<string, Probe> = {
       await secondTab(c);
     },
   },
+  "phux-is-killed": {
+    covers: ["attach:killed"],
+    async run(c) {
+      const pane = await ready(c);
+      const { phux } = c.server;
+      await c.server.create("inner", []);
+      // From a shell, which has the terminal back once phux is gone.
+      const file = join(c.folder, "inner");
+      const env = `PHUX_ALLOW_NESTED=1 PHUX_BLOOD_TUI=${c.options.blood ?? ""}`;
+      c.line(`sh -c 'echo $$ > ${file}; ${env} exec ${phux} attach inner'`);
+      const client = await until(() => {
+        const [found] = existsSync(file) ? childrenOf(Number(readFileSync(file, "utf8"))) : [];
+        return found;
+      }, "a client inside the pane");
+      await until(async () => (await c.server.text(pane)).includes("inner"), "it to draw");
+      process.kill(Number(readFileSync(file, "utf8")), "SIGKILL");
+      await until(() => !alive(client), "the client to end with phux", { show: c.screen });
+      c.line("echo back-$((1+1))");
+      await c.sees("back-2");
+    },
+  },
 };
+
+function childrenOf(pid: number): number[] {
+  const found = Bun.spawnSync(["pgrep", "-P", String(pid)]).stdout.toString();
+  return found.split("\n").filter(Boolean).map(Number);
+}
+
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}

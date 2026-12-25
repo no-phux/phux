@@ -8,5 +8,5 @@ Package {
         Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "4abbf070167d5b23a8481d32ee0191f57d824733", path: "pkg/toml" }, caps: [] }
         Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "4abbf070167d5b23a8481d32ee0191f57d824733", path: "pkg/vt" }, caps: [.Env] }
     ]
-    ffi: Ffi { symbols: ["bphux_*"] }
+    ffi: Ffi { symbols: ["bphux_*", "getppid"] }
 }
