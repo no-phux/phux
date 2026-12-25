@@ -246,6 +246,8 @@ jobs:
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test
+      - name: Benchmarks
+        run: bun tools/main.ts blood-bench blood/client
 
   # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
   # worked stops working, not because something is still missing. The second is on a server of 2.0.
