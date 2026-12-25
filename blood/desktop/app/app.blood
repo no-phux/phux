@@ -20,6 +20,10 @@ pub struct App {
     priv shared: bphux.input.Keymap,
     pub mac: bool,
     pub effects: Vec<Effect> = [],
+    /// The person has a quick terminal, whose session is kept apart. Known before the first window is opened.
+    pub quick: bool = false,
+    /// Connections to whichever session was used last, until it is known which that is.
+    pub any_line: Vec<u32> = [],
     /// Where to go in the connections that are still to be made.
     priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.

@@ -59,6 +59,7 @@ pub fn main() -> u8 needs { Io } {
         if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
         a.old_app = old_app(mac)
+        a.quick = desk.settings.has_quick(config_text("config.toml"), std.sys.Fs.read_text(a.old_app) ?? "")
         begin(mut a, args, kept.text)
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
@@ -148,7 +149,7 @@ pub fn main() -> u8 needs { Io } {
 /// What opens at first: what was named, a shell at home, or what was open last.
 priv fn begin(mut a: desk.app.App, args: [str], kept: str) needs { Io } {
     if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
-    else if desk.settings.wants_home(desk_text()) { a.open_window("", .Create { name: "shell" }) }
+    else if desk.settings.wants_home(config_text("desktop.toml")) { a.open_window("", .Create { name: "shell" }) }
     else if !a.restore(kept) { a.open_window("", .Last) }
 }
 
@@ -293,11 +294,11 @@ priv fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<
 
 priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
-/// The desktop app's own file, beside config.toml. A missing file is not an error.
-priv fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
+/// A file of phux's folder of settings. A missing one is not an error.
+priv fn config_text(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
-    std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
+    std.sys.Fs.read_text("${base}/phux/${name}") ?? ""
 }
 
 /// Where the Rust desktop app keeps its choices.

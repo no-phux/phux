@@ -12,6 +12,8 @@ pub struct State {
     pub into: Option<desk.base.PaneRef> = .None,
     /// What a yes is wanted for.
     pub paste: Option<Paste> = .None,
+    /// A folder that a link names, and the session its shell would be in.
+    pub folder: Option<(str, str)> = .None,
     pub link: Option<Link> = .None,
     pub find: Option<Find> = .None,
     /// What an input method has put together so far.
@@ -35,6 +37,8 @@ pub enum Msg {
     EndFind,
     /// Something was let go over it.
     Dropped { on: desk.base.PaneRef, text: str },
+    /// A link of another program asks for a shell in that folder.
+    Folder { path: str, session: str },
     /// Whether its program may do what it wants with the clipboard.
     Allow { on: desk.base.PaneRef, yes: bool },
     /// It is to go, now that its program has ended, or a shell is to take its place.
@@ -143,6 +147,10 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Step { older } => if s.find is .Some(x) { out.asks.push(.Touch { on: x.on.clone(), touch: .Step { older } }) },
         .EndFind => out.asks.push(.Close),
         .Dropped { on, text } => paste(mut s, f, on, text, mut out),
+        .Folder { path, session } => {
+            s.folder = .Some((path, session))
+            out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "folder" } })
+        },
         .Allow { on, yes } => allow(f, on, yes, mut out),
         .Shut { on } => out.input(on.line, .ClosePane { pane: on.pane.clone() }),
         .Again { on } => out.run_on("start-again", .Some(on)),

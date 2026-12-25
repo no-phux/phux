@@ -1,12 +1,13 @@
 /// Folders and `phux://` links that the system opens this app with. Any program can open a link. It only
-/// shows what is there, opens a shell in a folder, or asks whether to add a computer; it names no program.
+/// shows what is there, or asks whether to open a shell in a folder or add a computer; it names no program.
 namespace desk.app
 
 /// What the person opened, once it has been looked at.
 @derive(Eq, Show)
 pub enum Asked {
-    /// A new pane in that folder, which is there. `apart` in a session of its own.
-    Folder { path: str, apart: bool = false },
+    /// A new pane in that folder, which is there. `apart` in a session of its own. `linked`: a link names
+    /// it, so the person is asked first.
+    Folder { path: str, apart: bool = false, linked: bool = false },
     Pane { pane: bphux.state.PaneId },
     Session { name: str },
     /// Tabs count from 0 here, and from 1 in the link.
@@ -108,7 +109,12 @@ priv fn App.open_one(mut a: App, w: u64, what: Asked) {
     let place: Option<desk.base.Place> = .None
     let why = ""
     match what {
-        .Folder { path, apart } => { a.open_pane(w, "", if apart { free_name(all[here].sessions, path) } else { a.session_here(w, all[here].sessions) }, path, [], .Here); return },
+        .Folder { path, linked: true, .. } => {
+            a.told(w, .Pane(.Folder { path: path.clone(), session: a.session_here(w, all[here].sessions) }))
+            a.opened = .Some(a.windows[w].id)
+            return
+        },
+        .Folder { path, apart, .. } => { a.open_pane(w, "", if apart { free_name(all[here].sessions, path) } else { a.session_here(w, all[here].sessions) }, path, [], .Here); return },
         .Pane { pane } => {
             for s in all[here].sessions { for t in s.tabs { for p in t.panes { if p.pane.pane == pane { place = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }) } } } }
             why = "That pane is not on this computer, so nothing was opened."
@@ -144,7 +150,8 @@ priv fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
     let frames = a.windows[w].facts.frames
     if at < frames.len() { if frames[at].computer.is_empty() && !frames[at].session.is_empty() { return frames[at].session.clone() } }
     for f in frames { if f.computer.is_empty() && !f.session.is_empty() { return f.session.clone() } }
-    if all.is_empty() { "shell" } else { all[0].name.clone() }
+    for s in all { if !a.is_quick("", s.name) { return s.name.clone() } }
+    "shell"
 }
 
 /// The folder's name, with a number when there is such a session.

@@ -31,7 +31,8 @@ on:
       tip:
         description: On BLOOD, also try Blood's newest green commit.
         type: boolean
-        default: true
+        # Held: BLOOD keeps its compiler until the desktop app has shipped. Then true again, for the clock.
+        default: false
 
 permissions:
   contents: read
