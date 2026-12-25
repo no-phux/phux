@@ -93,6 +93,62 @@ fn a_locked_viewport_wins_until_its_view_leaves() {
     assert_eq!(drain(&mut receiver), Some((40, 28)), "the policy resumes");
 }
 
+/// Views that size their panes explicitly: when the one whose size a pane has
+/// leaves, the pane goes back to the size of the view used last that has one.
+/// One whose size it does not have leaves without a word, and so does the last.
+#[test]
+fn a_view_that_leaves_gives_back_the_size_it_set() {
+    let state = SharedState::new();
+    let (_, pane) = state.with_mut(|s| s.seed_session("home"));
+    let mut receiver = register_stub(&state, pane);
+    let wide = attach_client(&state, "home");
+    let old = attach_client(&state, "home");
+    let small = attach_client(&state, "home");
+    let watcher = attach_client(&state, "home");
+    let wire = state.with_mut(|s| s.idspace.intern_resource(pane));
+    let dims = || state.with(|s| s.registry().terminal(pane).unwrap().dims);
+
+    handle_terminal_resize(&state, wide, &wire, (150, 40), None);
+    handle_terminal_resize(&state, old, &wire, (90, 20), None);
+    handle_terminal_resize(&state, small, &wire, (60, 15), None);
+    state.with_mut(|s| {
+        note_client_activity(s, old);
+        note_client_activity(s, wide);
+        note_client_activity(s, watcher);
+    });
+    drain(&mut receiver);
+
+    state.with_mut(|s| s.forget_connection(small));
+    assert_eq!(drain(&mut receiver), Some((150, 40)), "the one used last");
+    assert_eq!(dims(), (150, 40));
+    state.with_mut(|s| s.forget_connection(old));
+    assert_eq!(drain(&mut receiver), None, "the pane had another's size");
+    state.with_mut(|s| s.forget_connection(wide));
+    assert_eq!(drain(&mut receiver), None, "nobody left asked for a size");
+    assert_eq!(dims(), (150, 40));
+}
+
+/// A size lock of another view stands when the view that sized the pane
+/// before the claim leaves.
+#[test]
+fn a_view_that_leaves_does_not_move_a_locked_pane() {
+    let state = SharedState::new();
+    let (_, pane) = state.with_mut(|s| s.seed_session("home"));
+    let mut receiver = register_stub(&state, pane);
+    let first = attach_client(&state, "home");
+    let second = attach_client(&state, "home");
+    let holder = attach_client(&state, "home");
+    let wire = state.with_mut(|s| s.idspace.intern_resource(pane));
+
+    handle_terminal_resize(&state, first, &wire, (150, 40), None);
+    handle_terminal_resize(&state, second, &wire, (60, 15), None);
+    handle_size_lock(&state, holder, b"true");
+    drain(&mut receiver);
+
+    state.with_mut(|s| s.forget_connection(second));
+    assert_eq!(drain(&mut receiver), None, "the holder decides");
+}
+
 /// `phux.sized-by/v1` names the view whose size the pane has: the smaller
 /// phone's viewport under `smallest`, then the desktop's explicit resize,
 /// the phone again once the desktop leaves, and nobody once both have.
