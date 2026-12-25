@@ -1,6 +1,6 @@
 # Someone who had the Rust desktop app: their choices come along when this one starts, once, and the old files stay as they were.
-# before c="$XDG_CONFIG_HOME"; mkdir -p "$c/sh.phux.rune"; printf '{"font_size": 17.0, "theme": "nord", "glass": 40, "copy_on_select": true, "density": "compact", "tour_offered": true}' > "$c/sh.phux.rune/prefs.json"
-# before cat "$XDG_CONFIG_HOME/sh.phux.rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" > "$HOME/old"
+# before c="$XDG_CONFIG_HOME"; [ "$(uname)" != Darwin ] || c="$HOME/Library/Application Support"; ln -s "$c/sh.phux.rune" "$HOME/rune"; mkdir -p "$c/sh.phux.rune"; printf '{"font_size": 17.0, "theme": "nord", "glass": 40, "copy_on_select": true, "density": "compact", "tour_offered": true}' > "$c/sh.phux.rune/prefs.json"
+# before cat "$HOME/rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" > "$HOME/old"
 focus
 size 1000 700
 wait $
@@ -18,7 +18,8 @@ key enter
 wait Did not come along
 wait popup, no such command here
 wait 40, not in this app
-wait Ctrl+Shift+U
+linux wait Ctrl+Shift+U
+mac wait Split Right
 shot old-app-page.png
 key escape
 key escape
@@ -38,7 +39,7 @@ key enter
 wait c2
 wait a2
 wait b2
-sh cat "$XDG_CONFIG_HOME/sh.phux.rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" | cmp - "$HOME/old" && grep -c "^.old-app" "$XDG_CONFIG_HOME/phux/desktop.toml"
+sh cat "$HOME/rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" | cmp - "$HOME/old" && grep -c "^.old-app" "$XDG_CONFIG_HOME/phux/desktop.toml"
 wait ended 0
 # A window that opens later does not do it again.
 sh cp "$XDG_CONFIG_HOME/phux/desktop.toml" "$HOME/new"

@@ -17,6 +17,7 @@ pub struct State {
     pub own: File = File {},
     pub fault: str = "",
     pub at: u64 = 0,
+    pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// The theme the picker is on. Moving it does not change the window.
     pub pick: u64 = 0,
     pub themes: Vec<Theme> = [],
@@ -71,6 +72,8 @@ pub enum Early {
 
 pub enum Msg {
     Step { by: i64 },
+    /// The wheel, in points.
+    Turn { dy: f32 },
     Take,
     /// A click on that row.
     Pick { row: u64 },
@@ -117,7 +120,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
             let top: view desk.base.Over = f.over[f.over.len() - 1]
             if top.area == "settings" { out.asks.push(.Close); return }
         }
-        s.at = 0
+        s.at = 1
+        s.scroll = desk.base.Scroll {}
         if f.mac { ask_login(.None, mut out) }
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
@@ -137,7 +141,19 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if o.area != "settings" { return }
     match move msg {
         .Step { by } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by) } else { s.at = step_of(s.at, rows_of(s, f.mac).len(), by) }
+            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by); s.scroll.follow(n, fit(f, o.what), s.pick); return }
+            let rows = rows_of(s, f.mac)
+            s.at = step_of(s.at, rows.len(), by)
+            // Two groups never stand one after the other.
+            if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
+            if s.at > 0 && is_group(rows[s.at - 1]) { s.scroll.follow(rows.len(), fit(f, o.what), s.at - 1) }
+            s.scroll.follow(rows.len(), fit(f, o.what), s.at)
+        },
+        .Turn { dy } => {
+            if page(s, o.what) is .Some((_, n)) { s.pick = s.scroll.turn(dy, ROW, n, fit(f, o.what), s.pick); return }
+            let rows = rows_of(s, f.mac)
+            s.at = s.scroll.turn(dy, ROW, rows.len(), fit(f, o.what), s.at)
+            if is_group(rows[s.at]) { s.at += 1 }
         },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
@@ -310,35 +326,6 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     let rows = sheet(mac)
     if !came(s).is_empty() { rows.push("old") }
     rows
-}
-
-/// The rows of the settings. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
-pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "icon", "quick", "awake", "meta", "login", "start", "keys"].to_vec()
-    if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
-    rows
-}
-
-pub fn label(name: str) -> str {
-    if name == "theme" { "Theme" }
-    else if name == "font" { "Font" }
-    else if name == "size" { "Text size" }
-    else if name == "cursor" { "Cursor" }
-    else if name == "padding" { "Space around text" }
-    else if name == "scrollback" { "Scrollback" }
-    else if name == "copy" { "Copy on select" }
-    else if name == "bell" { "Sound at a bell" }
-    else if name == "meta" { "Option key types Alt" }
-    else if name == "notes" { "Notifications" }
-    else if name == "updates" { "Look for new versions" }
-    else if name == "ended" { "When an agent finishes" }
-    else if name == "icon" { "Icon in the menu bar" }
-    else if name == "quick" { "Quick terminal" }
-    else if name == "login" { "Open at login" }
-    else if name == "awake" { "Keep the computer awake" }
-    else if name == "start" { "Window start" }
-    else if name == "old" { "From the old app" }
-    else { "Keys" }
 }
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {

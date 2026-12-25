@@ -47,6 +47,12 @@ async function lacking(phux: string, script: string): Promise<string> {
   return (await asked.exited) === 0 ? "" : command;
 }
 
+/** The only system a script is for, as it says with `# only linux: WHY`, when this is another one. */
+export function elsewhere(text: string, system: string = process.platform): string {
+  const only = /^# only (linux|darwin)\b/m.exec(text)?.[1] ?? system;
+  return only === system ? "" : only;
+}
+
 /** An ssh-agent of this run with one key, `id` in the home of the run. */
 function startAgent(server: Server, socket: string): Bun.Subprocess {
   const agent = Bun.spawn(["ssh-agent", "-D", "-a", socket], {
@@ -173,6 +179,8 @@ function keep(name: string, folder: string, out: string | undefined): void {
 /** Runs one script against a server of its own. */
 async function runOne(path: string, options: Options): Promise<Ending> {
   const name = basename(path, ".desk");
+  const only = elsewhere(await Bun.file(path).text());
+  if (only !== "") return { name, status: "skipped", why: `it is only for ${only}` };
   const lacks = await lacking(options.phux, path);
   if (lacks !== "") return { name, status: "skipped", why: `${options.phux} has no \`${lacks}\`` };
   // What a script needs of the server is in a file of its name.

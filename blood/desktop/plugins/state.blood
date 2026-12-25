@@ -7,6 +7,7 @@ pub struct State {
     pub typed: str = "",
     /// The row that Return takes.
     pub at: u64 = 0,
+    pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// The rows that are ticked, by their id, where several may be.
     pub ticked: Vec<str> = [],
     /// It was answered, and closes for that reason.
@@ -18,6 +19,8 @@ pub struct State {
 pub enum Msg {
     Typed { text: str },
     Step { by: i64 },
+    /// The wheel, in points.
+    Turn { dy: f32 },
     /// Ticks the row that is picked, or takes the tick away.
     Tick,
     /// Takes that row, or the one that is picked, or the line.
@@ -71,7 +74,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if is_page(what) {
         let all = page_rows(f, what)
         match move msg {
-            .Step { by } => if !all.is_empty() { s.at = ((s.at.to_i64() + by + all.len().to_i64()) % all.len().to_i64()).to_u64() },
+            .Step { by } => s.go(f, all.len(), by),
+            .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, all.len(), fit(f), s.at) },
             .Take { row } => if (row ?? s.at) < all.len() { s.press(f, what, all[row ?? s.at].id, mut out) },
             .Card { yes } => out.asks.push(.PluginCard { yes }),
             .Typed { .. } | .Tick => {},
@@ -80,11 +84,9 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     }
     match move msg {
         .Card { yes } => out.asks.push(.PluginCard { yes }),
-        .Typed { text } => { s.typed = text; s.at = 0 },
-        .Step { by } => {
-            let n = rows(s, f).len().to_i64()
-            if n > 0 { s.at = ((s.at.to_i64() + by + n) % n).to_u64() }
-        },
+        .Typed { text } => { s.typed = text; s.at = 0; s.scroll = desk.base.Scroll {} },
+        .Step { by } => s.go(f, rows(s, f).len(), by),
+        .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, rows(s, f).len(), fit(f), s.at) },
         .Tick => tick(mut s, f, s.at),
         .Take { row } => {
             let .Some(q) = f.plugin_ask else { return }
@@ -104,6 +106,13 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Close)
         },
     }
+}
+
+/// Picks the next of `n` rows, round the ends.
+priv fn State.go(mut s: State, f: desk.base.Facts, n: u64, by: i64) {
+    if n == 0 { return }
+    s.at = ((s.at.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64()
+    s.scroll.follow(n, fit(f), s.at)
 }
 
 /// Once it is closed the action hears that there is no answer, unless it had one.

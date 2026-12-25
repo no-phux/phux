@@ -38,10 +38,10 @@ index a6bb04661b360563c91aa00c909f4c672fb7429b..c5c2ffde71de4d1537e76f24a9ff68b0
  }
  
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 1eb2db3f7f603e5e54f12a015c025e4daac0bf33..6a14e7b75f62ac49f3776f3e14f69320cb0dd83b 100644
+index 3b1d273c8109e5e203cb9881decd317ce688aed4..529f7730fb4e04f570da499587940a4aee4fb706 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2843,6 +2843,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
+@@ -3045,6 +3045,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
  static uint32_t xkb_keysym_to_utf32(xkb_keysym_t sym) { return (uint32_t)sym; }
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static int32_t named_key_code(xkb_keysym_t sym) { return sym == XKB_KEY_Return ? 13 : 0; }

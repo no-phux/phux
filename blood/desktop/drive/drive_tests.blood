@@ -14,6 +14,18 @@ test "a script is read line by line, without its comments" {
     assert why == "line 2: fly away"
 }
 
+test "a step for one system is left out on the other" {
+    let text = "linux key ctrl-shift-k\nmac key cmd-k\nsleep 1"
+    for mac in [true, false] {
+        let steps = match read_script(text, mac) { .Ok(s) => s.clone(), .Err(_) => [] }
+        assert steps.len() == 2
+        assert posted(steps[0]) == (ui.engine.EV_KEY, if mac { 1 } else { 3 }, 107, 0)
+        // One that cannot be read is told as it is written.
+        let why = match read_script("mac fly\nlinux fly", mac) { .Ok(_) => "", .Err(e) => e.clone() }
+        assert why == if mac { "line 1: mac fly" } else { "line 2: linux fly" }
+    }
+}
+
 test "a letter is typed, and with Control it is a key" {
     assert posted(steps_of("key a")[0]) == (ui.engine.EV_TEXT, 0, 97, 97)
     assert posted(steps_of("key ctrl-shift-d")[0]) == (ui.engine.EV_KEY, 3, 100, 0)

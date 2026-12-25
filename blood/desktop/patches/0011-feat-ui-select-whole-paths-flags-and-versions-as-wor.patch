@@ -137,14 +137,13 @@ index a9522bdf271992ccaa03f1c9b065c6486804bc3c..833edceababbc2020ae355ac699b5a65
  }
  
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index d3161cb2f1138dfd293c5cc8992adc2fdeca254c..1f61f919cc98d03e72c62c442bd6290c5e0c7acc 100644
+index c20b60886c38d2d828d29c350edfd6511e1646df..1aea2abb5049d5a95e2e032524ec4b03199e60a9 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -2111,3 +2111,17 @@ test "own_overlays leaves the find bar and the paste card to the app" {
-         assert rnt_shows(move paste, root.child("term_paste_backdrop").child("term_paste_card")) != own
+@@ -88,6 +88,20 @@ test "own_overlays leaves the find bar and the paste card to the app" {
      }
  }
-+
+ 
 +test "a word that wrapped is marked in each of its rows" {
 +    let s: PaneState = PaneState.new(6u64, 5u64, .Dark)
 +    rnt_feed(mut s, "a bcdefghijkl m\r\nabcde\r\nfg")
@@ -158,8 +157,12 @@ index d3161cb2f1138dfd293c5cc8992adc2fdeca254c..1f61f919cc98d03e72c62c442bd6290c
 +    let next: vt.Selection = vt.Selection { anchor: vt.AbsPoint.new(4u64, 0u64), focus: vt.AbsPoint.new(4u64, 0u64), kind: .Word }
 +    assert rn_selection_span(s, next, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
 +}
++
+ test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
+     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
+     s.min_contrast = 4.5
 diff --git a/pkg/vt/screen/select.blood b/pkg/vt/screen/select.blood
-index 76f350f79f18107f2158a5a73dfb6c697e5339fb..6be17dfdc16d9dd6db0aa38aff5f9fc424d61056 100644
+index f1cf49f88cfec01413b262523cdb0a5dc4a95723..c069e8cc6584a13df2385f865780264970882418 100644
 --- a/pkg/vt/screen/select.blood
 +++ b/pkg/vt/screen/select.blood
 @@ -133,18 +133,7 @@ priv fn sl_word_class(s: Screen, mut cache: PageReadCache, abs_row: u64, col: u6
@@ -259,7 +262,7 @@ index 0000000000000000000000000000000000000000..979ab4b82954e1382ad3352c8506e590
 +    }
 +}
 diff --git a/pkg/vt/select_tests.blood b/pkg/vt/select_tests.blood
-index 1fe13a1a18d275acf40467555b201ff643e9bbe7..989ca1c5b769bef2bf3575e7654557875d99dbc9 100644
+index 2e09442e1814501b3a3c68688d8f1e23978f5ec6..3046a3bb58602a6956f9b568baf012ad83ebbb69 100644
 --- a/pkg/vt/select_tests.blood
 +++ b/pkg/vt/select_tests.blood
 @@ -60,13 +60,29 @@ test "selection line joins soft-wrapped logical lines" {

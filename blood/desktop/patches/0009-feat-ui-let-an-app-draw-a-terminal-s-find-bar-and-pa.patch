@@ -19,14 +19,13 @@ index 0e7a3d6e0c2e25e08168d8ba297ae86874a6cad1..a9522bdf271992ccaa03f1c9b065c648
                  emit_find_pill(mut v, state, find_bar, pane_width)
              }
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 78b719debc440f4ebfe3c31b1db53c650455906d..d3161cb2f1138dfd293c5cc8992adc2fdeca254c 100644
+index d1c6e854634fed3da80ab732e133ee71b16fb729..c20b60886c38d2d828d29c350edfd6511e1646df 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -2083,3 +2083,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
-     assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
+@@ -60,6 +60,34 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
      view.close()
  }
-+
+ 
 +priv fn rnt_shows(move pane: PaneState, id: ui.Id) -> bool {
 +    let w: ui.Scene<u8> = ui.Scene.open<u8>(256u64, 500.0, 240.0)
 +    w.prefer(.Instant)
@@ -54,8 +53,12 @@ index 78b719debc440f4ebfe3c31b1db53c650455906d..d3161cb2f1138dfd293c5cc8992adc2f
 +        assert rnt_shows(move paste, root.child("term_paste_backdrop").child("term_paste_card")) != own
 +    }
 +}
++
+ test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
+     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
+     s.min_contrast = 4.5
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
-index d2b4ec95b07d7f4d082faec9782891cf5c58dbac..8dbf524e5645ab4bee5dae0ee0102317d21c736c 100644
+index 62080bfd795b01ec97654fd89d075e021e70a9da..4d91be9fcf5c6b67e1e3aebbe57b61a9ef0a4f77 100644
 --- a/pkg/ui/terminal/session.blood
 +++ b/pkg/ui/terminal/session.blood
 @@ -173,6 +173,9 @@ pub struct PaneState {

@@ -10,11 +10,11 @@ priv const FIELDS: [str; 10] = ["find", "find-in-pane", "rename-pane", "rename-s
 /// An app with the window that a person has before them.
 pub struct Desk { app: App, scene: ui.Scene<Event>, shell: ui.Window }
 
-priv fn Desk.shows(mut d: Desk) {
+pub fn Desk.shows(mut d: Desk) {
     let _ = d.scene.step_with(d.app, mut d.shell, ui.OutlineText {}, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) })
 }
 
-priv fn Desk.put(mut d: Desk, input: ui.Input) {
+pub fn Desk.put(mut d: Desk, input: ui.Input) {
     d.scene.input_with(mut d.app, input, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) }) { mut a, move event, move cmds => {
         a.update(move event, mut cmds)
         let _ = a.settle()
@@ -23,7 +23,7 @@ priv fn Desk.put(mut d: Desk, input: ui.Input) {
     d.shows()
 }
 
-priv fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.put(.Key { key, mods }) }
+pub fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.put(.Key { key, mods }) }
 
 /// One thing that a person does in a field; `n` says which.
 priv fn Desk.edit(mut d: Desk, n: u64) {
@@ -62,7 +62,7 @@ priv fn opened(field: str) -> App fails { std.Malformed } {
 }
 
 /// Its window, with the keyboard where the command that opened the field put it.
-priv fn desk_with(field: str) -> Desk fails { std.Malformed } {
+pub fn desk_with(field: str) -> Desk fails { std.Malformed } {
     let d = Desk { app: opened(field)?, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
     d.shows()
     if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }

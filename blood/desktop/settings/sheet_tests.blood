@@ -1,0 +1,19 @@
+namespace desk.settings
+
+test "the names of the groups are never picked, and a press moves no row" {
+    let s = loaded("", "")
+    let f = facts()
+    f.window.h = 420.0
+    f.over = []
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("settings"), .None, mut out)
+    f.over = [desk.base.Over { area: "settings", what: "sheet" }]
+    let rows = sheet(false)
+    assert rows[s.at] == "theme"
+    for way in [1i64, -1] { for _ in 0..rows.len() { update(mut s, f, .Step { by: way }, mut out); assert !is_group(rows[s.at]) } }
+    for _ in 0..40u64 { update(mut s, f, .Turn { dy: 9.0 }, mut out); assert !is_group(rows[s.at]) }
+    for _ in 0..40u64 { update(mut s, f, .Turn { dy: -9.0 }, mut out); assert !is_group(rows[s.at]) }
+    let first = s.scroll.top
+    update(mut s, f, .Pick { row: first + fit(f, "sheet") - 1 }, mut out)
+    assert s.scroll.first(rows.len(), fit(f, "sheet"), s.at) == first
+}

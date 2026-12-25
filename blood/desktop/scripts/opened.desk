@@ -11,12 +11,12 @@ run put-away
 open phux://run/ls
 wait cannot open that phux link
 run put-away
-open phux://folder/etc
+open phux://folder/usr/share
 wait Open a shell in this folder
 click Open
 type echo in-$PWD-$((1+1)); cat
 key enter
-wait in-/etc-2
+wait in-/usr/share-2
 open /usr/bin/env
 type echo in-$PWD-$((1+2)); cat
 key enter

@@ -86,7 +86,7 @@ test "dark and light are stored, and scrollback does not wrap" {
     for a in out.asks { if a is .Save { what, edits, .. } { if what == "desk" { own = patch("", edits) } } }
     assert own.contains("dark")
     let sized = loaded("[defaults]\nhistory-limit = 100000\n", "")
-    sized.at = 3
+    sized.at = sheet(false).find_index({ row => row == "scrollback" }) ?? 0
     let again = desk.base.Out {}
     update(mut sized, facts(), .Nudge { by: 1 }, mut again)
     assert !again.asks.any({ a => a is .Save { .. } })

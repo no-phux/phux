@@ -1,4 +1,4 @@
-# phux's terminal engine, written in Blood (blood/README.md), and the compiler
+# phux's terminal engine, written in Blood (blood/ghostty/README.md), and the compiler
 # that builds it. tools/src/dev/blood.ts does the same outside Nix.
 #
 # .config/blood-toolchain.json pins both, so moving the pin needs no hash here:

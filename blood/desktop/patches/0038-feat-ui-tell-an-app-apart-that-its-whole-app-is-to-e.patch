@@ -27,10 +27,10 @@ index d123a35976845c066c76500bec8a6e927c334b26..6bbbae1119bb4137fee4427f25714b60
              let slot_seq = r.live[ix].seq
              let close_idx = live_close_msg_idx(r, ix)
 diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index 27adbb3ae12bf8d434944c5c5924d66c363a32d6..51f35626d302b58f6b1e47477fa61897bb140c19 100644
+index 49c16747e324daaa4662293609ed49ba1dc0b38a..029b3c8495ca3c9c26586c9f709164b41c435447 100644
 --- a/pkg/ui/app/runner_internal_tests.blood
 +++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -457,6 +457,23 @@ test "QuitPolicy.Ask and LastWindowClosed handle closing the final window" {
+@@ -575,6 +575,23 @@ test "QuitPolicy.Ask and LastWindowClosed handle closing the final window" {
      }
  }
  

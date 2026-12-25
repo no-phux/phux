@@ -1,0 +1,43 @@
+namespace desk.base
+
+test "a press on a row in view moves no row" {
+    let s = Scroll {}
+    for at in 0..10u64 { s.follow(30, 10, at); assert s.top == 0 }
+    s.follow(30, 10, 10)
+    assert s.top == 1
+    for at in 1..11u64 { s.follow(30, 10, at); assert s.top == 1 }
+    s.follow(30, 10, 0)
+    assert s.top == 0
+}
+
+test "the wheel turns by its distance, and the picked row stays in view" {
+    let s = Scroll {}
+    // Three small turns make one row.
+    assert s.turn(10.0, 28.0, 30, 10, 0) == 0 && s.top == 0
+    assert s.turn(10.0, 28.0, 30, 10, 0) == 0 && s.top == 0
+    assert s.turn(10.0, 28.0, 30, 10, 0) == 1 && s.top == 1
+    assert s.turn(9000.0, 28.0, 30, 10, 1) == 20 && s.top == 20
+    // Back from the end at once.
+    assert s.turn(-28.0, 28.0, 30, 10, 29) == 28 && s.top == 19
+    assert s.turn(-9000.0, 28.0, 30, 10, 28) == 9 && s.top == 0
+}
+
+test "a list that fits never scrolls, nor does one without rows" {
+    let s = Scroll {}
+    assert s.turn(500.0, 28.0, 4, 10, 2) == 2 && s.top == 0
+    assert s.turn(500.0, 28.0, 0, 10, 0) == 0 && s.first(0, 10, 0) == 0
+}
+
+test "the row is in view in a window of any size" (seed: u64, mut random: std.Tape) {
+    let n = 1 + random.pick(60)
+    let s = Scroll {}
+    let at: u64 = 0
+    for _ in 0..12u64 {
+        let fit = 1 + random.pick(20)
+        if random.pick(2) == 0 { at = random.pick(n); s.follow(n, fit, at) }
+        else { at = s.turn(random.pick(900).to_f32() - 450.0, 28.0, n, fit, at) }
+        let first = s.first(n, fit, at)
+        assert at < n && first <= at && at < first + fit
+        assert first == 0 || first + fit <= n
+    }
+}

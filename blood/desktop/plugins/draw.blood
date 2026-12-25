@@ -3,6 +3,9 @@ namespace desk.plugins
 priv const ROW: f32 = 30.0
 priv const WIDE: f32 = 520.0
 
+/// How many rows have room in the window.
+priv fn fit(f: desk.base.Facts) -> u64 { std.num.max(f.window.h * 0.5 / ROW, 3.0).to_u64() }
+
 /// A page, or the list or the line that an action asks with.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let page = is_page(o.what)
@@ -17,12 +20,13 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type, then Return" } else if q.several { "Tab ticks one, Return takes them" } else { "Type to find one" }
             if s.typed.is_empty() { words(mut v, "typed", hint, 13.0, f.look.quiet) } else { words(mut v, "typed", s.typed, 13.0, f.look.text) }
             if q.text is .None {
-                // Around the picked one: `ui` has no call that brings a row into view.
-                let fit = std.num.max(f.window.h * 0.5 / ROW, 3.0).to_u64()
-                let first = desk.base.first_shown(all.len(), fit, s.at)
+                let fit = fit(f)
+                let first = s.scroll.first(all.len(), fit, s.at)
                 v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     for i in first..std.num.min(first + fit, all.len()) { row(f, all[i].1, i, i == s.at, if page { all[i].1.ticked } else { s.ticked.contains(all[i].1.id) }, mut v) }
                 }
+                let below = desk.base.more_below(all.len().saturating_sub(first + fit))
+                if !below.is_empty() { words(mut v, "below", below, 11.0, f.look.quiet) }
                 if all.is_empty() && !page { words(mut v, "none", if q.other { "Return takes what you typed" } else { "Nothing matches" }, 13.0, f.look.quiet) }
             }
         }
@@ -34,8 +38,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
         .Key { key: .Backspace, .. } => if s.typed.is_empty() { .Pass } else { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) },
         .Text { text } => .Send(.Typed { text: "${s.typed}${text}" }),
-        // The end does not go on at the start, as it does for a key.
-        .Wheel { dy, .. } => if dy > 0.0 && s.at + 1 < all.len() { .Send(.Step { by: 1 }) } else if dy < 0.0 && s.at > 0 { .Send(.Step { by: -1 }) } else { .Pass },
+        .Wheel { dy, .. } => .Send(.Turn { dy }),
         _ => .Pass,
     } }
 }

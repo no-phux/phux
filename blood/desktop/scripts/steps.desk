@@ -12,14 +12,17 @@ gone first-2
 type echo other-$((1+2)); cat
 key enter
 wait other-3
-key ctrl-alt-pageup
+linux key ctrl-alt-pageup
+mac key cmd-up
 wait first-2
 run new-pane
 gone first-2
 wait $
-key alt-1
+linux key alt-1
+mac key cmd-1
 wait first-2
-key ctrl-shift-pagedown
+linux key ctrl-shift-pagedown
+mac key cmd-shift-]
 gone first-2
 run next-session
 wait other-3

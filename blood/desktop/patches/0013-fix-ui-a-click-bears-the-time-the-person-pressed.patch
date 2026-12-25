@@ -171,59 +171,13 @@ index 5bd6db6975f1a2a1ad5a2284d12a8625aee28e3b..5a792e120b88dd6af598a4d263c60aa0
                      // 4 to 7 are a wheel notch up, down, left and right.
                      // EV_SCROLL carries no point; emit EV_MOVE first with the same timestamp so
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 60e1eb38af5ede917ac9c87ccc344c45cf641212..a2a666af78b3b1ba8cc3e7bd36668fa324c28f40 100644
+index a6acfb2376dbd8f20d276a107614b10fac6553ac..9839b895fa7ae8e6da67933ebe9060c9a054f19c 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2587,7 +2587,7 @@ static void check_x11(void) {
-     assert(mv.t_ns == sc.t_ns);
- 
-     // Wheel down (button 5) after leaving (-1, -1) routes to the new pane with no motion between.
--    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
-+    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
-     HostEvent left = pop_ev(&s);
-     assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16);
-     send_x11(&s, XCB_BUTTON_PRESS, 5, XCB_MOD_MASK_SHIFT, 500, 75);
-@@ -2599,7 +2599,7 @@ static void check_x11(void) {
-     assert(mv.t_ns == sc.t_ns);
- 
-     // Same coordinates after a leave still emit EV_MOVE before EV_SCROLL.
--    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
-+    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
-     (void)pop_ev(&s);
-     send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 500, 75);
-     mv = pop_ev(&s);
-@@ -2642,7 +2642,7 @@ static void check_x11(void) {
-     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) {
-         ui_linux_push(&s, (HostEvent){ .kind = EV_FOCUS, .t_ns = (uint64_t)i + 1uLL });
-     }
--    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0);
-+    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0, mono_ns());
-     send_x11(&s, XCB_BUTTON_PRESS, 4, XCB_MOD_MASK_SHIFT, -25, -50);
-     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) assert(pop_ev(&s).kind == EV_FOCUS);
-     mv = pop_ev(&s);
-@@ -8138,14 +8138,14 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
-             "#define UI_BUTTON_SHIFT   16u",
-             "#define UI_BUTTON_MASK    0x00030000u",
-         ] { assert abi.contains(row) }
--        assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
-+        assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);")
-         for row in [
--            "UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt) {",
-+            "UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns) {",
-             "_Static_assert((UI_BUTTON_MASK & (MOD_PRIMARY | MOD_SHIFT | MOD_ALT | MOD_SUPER | MOD_REPEAT)) == 0u",
-         ] { assert c.contains(row) }
-         for row in [
-             "static inline bool wayland_button_code(uint32_t button, uint32_t *out)",
--            "push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);",
-+            "push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y, input_ns(s, t));",
-         ] { assert wl.contains(row) }
-         for row in [
-             "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
-@@ -8213,3 +8213,47 @@ int main(void) {
-         assert ran.status is std.sys.Exit.Code { code: 0 }
-     }
+@@ -35,6 +35,50 @@ impl ui.App<Msg> for Meter {
+     fn on(mut s: Meter, msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
  }
-+
+ 
 +test "a click bears the time the person pressed, however late it is read" {
 +    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
 +        let c: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.c")?
@@ -267,6 +221,55 @@ index 60e1eb38af5ede917ac9c87ccc344c45cf641212..a2a666af78b3b1ba8cc3e7bd36668fa3
 +        assert run([exe])?.status is std.sys.Exit.Code { code: 0 }
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)
+@@ -2587,7 +2631,7 @@ static void check_x11(void) {
+     assert(mv.t_ns == sc.t_ns);
+ 
+     // Wheel down (button 5) after leaving (-1, -1) routes to the new pane with no motion between.
+-    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
++    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
+     HostEvent left = pop_ev(&s);
+     assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16);
+     send_x11(&s, XCB_BUTTON_PRESS, 5, XCB_MOD_MASK_SHIFT, 500, 75);
+@@ -2599,7 +2643,7 @@ static void check_x11(void) {
+     assert(mv.t_ns == sc.t_ns);
+ 
+     // Same coordinates after a leave still emit EV_MOVE before EV_SCROLL.
+-    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
++    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
+     (void)pop_ev(&s);
+     send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 500, 75);
+     mv = pop_ev(&s);
+@@ -2642,7 +2686,7 @@ static void check_x11(void) {
+     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) {
+         ui_linux_push(&s, (HostEvent){ .kind = EV_FOCUS, .t_ns = (uint64_t)i + 1uLL });
+     }
+-    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0);
++    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0, mono_ns());
+     send_x11(&s, XCB_BUTTON_PRESS, 4, XCB_MOD_MASK_SHIFT, -25, -50);
+     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) assert(pop_ev(&s).kind == EV_FOCUS);
+     mv = pop_ev(&s);
+@@ -8138,14 +8182,14 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+             "#define UI_BUTTON_SHIFT   16u",
+             "#define UI_BUTTON_MASK    0x00030000u",
+         ] { assert abi.contains(row) }
+-        assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
++        assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);")
+         for row in [
+-            "UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt) {",
++            "UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns) {",
+             "_Static_assert((UI_BUTTON_MASK & (MOD_PRIMARY | MOD_SHIFT | MOD_ALT | MOD_SUPER | MOD_REPEAT)) == 0u",
+         ] { assert c.contains(row) }
+         for row in [
+             "static inline bool wayland_button_code(uint32_t button, uint32_t *out)",
+-            "push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);",
++            "push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y, input_ns(s, t));",
+         ] { assert wl.contains(row) }
+         for row in [
+             "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
 index d65a401ea9400c841bb68dc1bd4d54252c5f5d54..c9d2c11fb9d662b1de7ae44c77e23a1d6d2f166c 100644
 --- a/pkg/ui/mac/shell_mac.m

@@ -18,14 +18,14 @@ sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
 wait ended 0
 # This shell does not say that it is back at its prompt, so the question stays and an answer is not typed. That is so
 # on Linux; on a Mac sh says it, and the question is gone at once.
-wait Waiting 1
-run waiting
-wait looks like a shell prompt
-type No
-key enter
-wait Nothing is sent from here
-gone not found
-click Dismiss
+linux wait Waiting 1
+linux run waiting
+linux wait looks like a shell prompt
+linux type No
+linux key enter
+linux wait Nothing is sent from here
+linux gone not found
+linux click Dismiss
 gone Waiting 1
 gone asks
 # One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
@@ -33,7 +33,8 @@ sh phux new -s far --json -- bash -c 'phux ask --id far-q --suggest Blue . "Whic
 wait Waiting 1
 run waiting
 wait Which colour?
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 wait Split Right
 key escape
 wait Which colour?

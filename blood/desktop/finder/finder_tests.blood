@@ -153,7 +153,7 @@ test "the history of panes is asked for, and sits below the rest" {
     assert all[0].title != "needle here"
 }
 
-test "a Mac shows Cmd, and five hundred panes stay a short list" {
+test "a Mac shows its sign for Command, and five hundred panes stay a short list" {
     let f = some_facts()
     f.mac = true
     f.keys = [
@@ -163,7 +163,9 @@ test "a Mac shows Cmd, and five hundred panes stay a short list" {
         (desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find"),
     ]
     let page = desk.base.Over { area: "finder", what: "keys" }
-    assert rows(State {}, f, page)[3].keys == "Cmd+K"
+    assert rows(State {}, f, page)[3].keys == "\u{2318}K"
+    // It is found by the word as well.
+    assert rows(State { query: "cmd" }, f, page).any({ r => r.title == "Find" })
     let panes: Vec<desk.base.PaneRow> = []
     for i in 0..500 { panes.push(desk.base.PaneRow { pane: pane(i.to_u32() + 10), name: "pane ${i}" }) }
     f.computers[0].sessions[0].tabs[0].panes = move panes

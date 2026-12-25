@@ -35,10 +35,10 @@ index d9fddab09f80c8206a561fb270f62fe0d7f1a39d..8d99cd1f0c9a0f247ebea5421e6bb99b
          case XKB_KEY_Home: case XKB_KEY_KP_Home: return 0xF729;
          case XKB_KEY_End: case XKB_KEY_KP_End: return 0xF72B;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index adbdc5be1b217d83447902877ec3685aef7349f7..e73c7e9786ac0ba1d4d3dccc24a68a63dd992e3a 100644
+index 769525a7c382d6cdde6fee3bc3615fb4f2838262..9b8b21c65ef6ec17f7303c0ccbd75e8c8701cfd6 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -58,8 +58,9 @@ test "shell_linux.c names every key and modifier the wire's way, so the one deco
+@@ -280,8 +280,9 @@ test "shell_linux.c names every key and modifier the wire's way, so the one deco
          for row in [
              "case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: return 9;", "case XKB_KEY_Return: case XKB_KEY_KP_Enter: return 13;",
              "case XKB_KEY_Escape: return 27;", "case XKB_KEY_BackSpace: return 127;", "case XKB_KEY_space: return 32;",

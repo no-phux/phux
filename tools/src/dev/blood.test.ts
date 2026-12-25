@@ -26,7 +26,12 @@ const COMMIT = "a".repeat(40);
 const pin = (over: object = {}): string =>
   JSON.stringify({
     commit: COMMIT,
-    bootstrap: { version: "0.0.19", archives: { "linux-x86_64": "b".repeat(64) } },
+    bootstrap: {
+      version: "0.0.19",
+      archives: Object.fromEntries(
+        ["linux-arm64", "linux-x86_64", "macos-arm64"].map((host) => [host, "b".repeat(64)]),
+      ),
+    },
     ...over,
   });
 

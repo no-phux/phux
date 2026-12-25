@@ -8,7 +8,8 @@ sh c="$XDG_CONFIG_HOME/phux"; mkdir -p "$c"; cp "$REPO/examples/lua/sessions.lua
 run find
 wait Find
 type switch session by name
-wait Ctrl+Alt+S
+linux wait Ctrl+Alt+S
+mac wait Ctrl+Option+S
 shot lua-find.png
 key escape
 key ctrl-alt-s

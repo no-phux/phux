@@ -81,7 +81,7 @@ index f78a450791d90ac6d248778d06c34d2f183f7188..50351768b71c7e920aa5a95842ddda41
      (void)handle;
      return 0;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 5f4b6db6e1819e3791e7af9ff07174cb3a8a9621..c4c1f68f7d020d0fa1cf2298cd3a074e9c0fd297 100644
+index 429fdb65b6a6f0260e7b10e7cf1d3d79c23a7691..57d66d8bae99114deefc60bc5544d6dcd2f2a25d 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2504,6 +2504,19 @@ int main(void) {
