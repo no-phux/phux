@@ -2,7 +2,7 @@
 namespace bphux.state
 
 /// Events nothing here follows. The server sends two of them for every key that is echoed.
-priv fn passed_over(tag: u64) -> bool { tag == 0x00 || (tag >= 0x03 && tag <= 0x07) || (tag >= 0x0c && tag <= 0x0e) }
+priv fn passed_over(tag: u64) -> bool { tag == 0x00 || tag == 0x03 || tag == 0x06 || tag == 0x07 || (tag >= 0x0c && tag <= 0x0e) }
 
 pub fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     let e = bphux.field(body, 2) ?? b""
@@ -12,8 +12,12 @@ pub fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
     if tag == 0x0d || tag == 0x0e { c.approvals_due = true; return }
     if passed_over(tag) { return }
     if tag == 0x0b { c.missed_events(); c.approvals_due = true; return }
-    c.touched = true
     let v = bphux.read_block(e, mut at)?
+    // Something was opened or closed. Of what is published only the snapshot has the name and the pane.
+    if tag == 0x04 { let kind = bphux.uint(v, 1); if kind == 3 || kind == 4 { c.missed_events() }; return }
+    if tag == 0x05 && !c.mirrors.any({ m => bphux.pane_field(body, 1) == .Some(m.id.clone()) }) { return }
+    c.touched = true
+    if tag == 0x05 { if bphux.pane_field(body, 1) is .Some(id) { c.mirrors.retain { m => m.id != id } }; return }
     // Sessions, their members and layouts.
     if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
     if tag == 0x18 { c.stale_elsewhere(bphux.field(v, 18) ?? b"") }
@@ -25,7 +29,11 @@ pub fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
         if tag == 0x08 && !c.is_popup(id) && bphux.read_uint(v, mut first, 1)? == 2 { c.ended_early(id, bphux.read_opt_i32(v, mut first)?, .None, false) }
         let from: u64 = 0
         let .Some(i) = c.pane_at(id) else { return }
-        if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
+        if tag == 0x01 {
+            c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)?
+            // It may have been the one that published something, of which no event says that it is gone.
+            if c.mirrors.any({ m => m.parent == .Some(id.clone()) && !m.gone }) { c.missed_events() }
+        }
         else if tag == 0x08 {
             let life = bphux.read_uint(v, mut from, 1)?
             c.client.panes[i].frozen = life == 1

@@ -27,6 +27,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         name(f, t, here, mut v)
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
+        shares(f, t, mut v)
         if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
         if !t.over.is_empty() {
             v.text("over", t.over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
@@ -43,6 +44,15 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             v.text("session", x.place(), v.style(small(f.look.quiet)))
         }
     }
+}
+
+/// A button for what its program publishes, whoever has the keyboard.
+priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let all = f.shares_of(t.pane)
+    if all.is_empty() { return }
+    let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
+    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
+    v.describe(0, "Show what the program in this pane publishes")
 }
 
 /// The usual width of a letter in the strip.

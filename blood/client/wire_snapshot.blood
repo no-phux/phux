@@ -27,6 +27,10 @@ pub struct SnapPane {
     pub signal: Option<i64> = .None,
     /// The client that alone may type.
     pub holder: Option<u64> = .None,
+    /// It takes input that is no key of a terminal.
+    pub controlled: bool = false,
+    /// The program that publishes it is gone.
+    pub absent: bool = false,
 }
 
 pub struct Snapshot {
@@ -140,6 +144,8 @@ priv fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
                 out.panes[n].status = read_opt_i32(exit, mut from)?
                 out.panes[n].signal = read_opt_i32(exit, mut from)?
             }
+            out.panes[n].absent = field(rest, 5) is .Some(_) && uint(rest, 5) == 0
+            out.panes[n].controlled = field(rest, 6) is .Some(_)
             if field(rest, 3) is .Some(_) { out.panes[n].holder = .Some(uint(rest, 3)) }
         } else if f.id == EXT_SESSION_STATE {
             let id = read_uint(v, mut i, 4)?.to_u32()

@@ -41,6 +41,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if bphux.pane_field(body, 1) is .Some(id) {
         if kind == bphux.RESOURCE_CLOSED && !c.is_popup(id) { c.ended_early(id, small(body, 2), small(body, 4), true) }
         if c.pane_at(id) is .Some(i) { c.pane_frame(i, kind, body) }
+        else if c.mirror_at(id) is .Some(i) { c.mirror_frame(i, kind, body) }
         else if kind == bphux.RESOURCE_CLOSED { let _ = c.last_closed(body) }
     }
 }
@@ -116,6 +117,7 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
         c.client.panes.push(pane)
         c.follow(p.id)
     }
+    c.learn_mirrors(s)
     c.want = .Some(s.focus.clone())
     bphux.subscribe(mut c.out)
     let n = c.ask(.Machine)

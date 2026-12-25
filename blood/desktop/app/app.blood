@@ -163,7 +163,7 @@ priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
     // A button of the changes that was pressed may be gone, and the keyboard with it.
-    if now is .Some(o) && (now != top || o.area == "changes") { cmds.focus(over_keys(o)) }
+    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -246,6 +246,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
+            .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
+            .HandBack { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.hand_back(on.pane) },
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
@@ -305,7 +307,7 @@ pub fn App.front(a: App) -> Option<u64> {
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
-    if act.name != "changes" && act.name != "view-file" && act.name != "ask-link" { a.windows[w].to_panes() }
+    a.windows[w].clear_dock(act.name)
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }

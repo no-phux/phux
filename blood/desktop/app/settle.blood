@@ -70,6 +70,7 @@ pub fn App.settle(mut a: App) -> bool {
         a.tell_notes(front, computers, shown)
     }
     if a.checked() { changed = true }
+    if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
         a.windows[w].look(mut asks)
@@ -218,7 +219,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock
-    if fresh && desk.changes.has_keys(a.windows[w].facts) { a.opened = .Some(a.windows[w].id) }
+    if fresh && a.windows[w].facts.beside_has_keys() { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
     a.windows[w].facts.faces = a.panes.faces
     a.windows[w].facts.show = p.show

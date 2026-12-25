@@ -22,18 +22,18 @@ pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 /// The list on the left, then the frames beside each other.
 priv struct Plan { list: Option<ui.Rect> = .None, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
-/// The least that the changes and the panes beside them have.
+/// The least that the changes or a page, and the panes beside them have.
 priv const LEAST_DOCK: f32 = 300.0
 
-/// Where the changes go. `rest` is what the list leaves. In a narrow window they take the panes' place.
+/// Where the changes or a page go. `rest` is what the list leaves. In a narrow window they take the panes' place.
 @derive(Copy, Eq)
 priv enum Dock { None, Beside { wide: f32 }, Over }
 
 /// Drawn over the panes only while the panel has the keyboard, so that nobody types into what is not seen.
 priv fn Window.docked(w: Window) -> Dock {
-    if !w.areas.changes.open { return .None }
+    if !w.areas.changes.open && !w.areas.pages.open { return .None }
     let rest = room_of(w.facts.window, w.list_wide(), 1)
-    if rest < 2.0 * LEAST_DOCK + GAP { return if w.facts.over.any({ o => o.area == "changes" }) { .Over } else { .None } }
+    if rest < 2.0 * LEAST_DOCK + GAP { return if w.facts.over.any({ o => desk.base.is_beside(o.area) }) { .Over } else { .None } }
     let wide = if w.dock_w > 0.0 { w.dock_w } else { rest * 0.45 }
     .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK - GAP), LEAST_DOCK).floor() }
 }
@@ -154,7 +154,7 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
     if o.area == "waiting" { id = id.child("card") }
-    if o.area == "changes" { return id.child("dock").child("changes").child(o.keys) }
+    if desk.base.is_beside(o.area) { return id.child("dock").child(o.area).child(o.keys) }
     id = id.child("over").child("area")
     for name in o.keys.split("/") { id = id.child(name) }
     id
@@ -208,7 +208,8 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         if f.show is .Some(at) { back(f, at, mut v) }
         if f.dock is .Some(at) {
             v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
-                v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
+                if w.areas.pages.open { v.scope("pages", |move m: desk.pages.Msg| -> Msg { .Pages(move m) }, |mut v: ui.View<desk.pages.Msg>| desk.pages.draw(w.areas.pages, f, at, mut v)) }
+                else { v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v)) }
             }
         }
         // Above all panes, since these are about them.
@@ -216,7 +217,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
         v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
         if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
-        if w.top() is .Some(o) && o.area != "waiting" && o.area != "changes" {
+        if w.top() is .Some(o) && o.area != "waiting" && !desk.base.is_beside(o.area) {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())
                 v.on_click(.Away)
@@ -226,7 +227,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
     // The changes stay beside the panes, so every command goes on working there.
-    if !f.over.is_empty() && !desk.changes.has_keys(f) {
+    if !f.over.is_empty() && !f.beside_has_keys() {
         v.key(.Escape, ui.Mods {}, .Away)
         if w.top() is .Some(o) && o.is_panel() {
             for k in f.keys { if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }

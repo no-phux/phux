@@ -16,7 +16,8 @@ wait third
 shot document.png
 key c
 wait copied: first
-sh echo fourth >> "$HOME/report.md"
+sh echo fourth >> "$HOME/report.md"; echo written
+wait written
 key r
 wait fourth
 key escape

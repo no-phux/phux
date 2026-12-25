@@ -13,6 +13,7 @@ pub struct Areas {
     pub settings: desk.settings.State = desk.settings.State {},
     pub places: desk.places.State = desk.places.State {},
     pub changes: desk.changes.State = desk.changes.State {},
+    pub pages: desk.pages.State = desk.pages.State {},
 }
 
 pub enum Msg {
@@ -34,6 +35,7 @@ pub enum Msg {
     Settings(desk.settings.Msg),
     Places(desk.places.Msg),
     Changes(desk.changes.Msg),
+    Pages(desk.pages.Msg),
 }
 
 /// Every command of every area.
@@ -48,6 +50,7 @@ pub fn all_commands() -> Vec<desk.base.Command> {
     add(mut out, "settings", desk.settings.commands())
     add(mut out, "places", desk.places.commands())
     add(mut out, "changes", desk.changes.commands())
+    add(mut out, "pages", desk.pages.commands())
     out
 }
 
@@ -67,6 +70,7 @@ pub fn Areas.command(mut a: Areas, f: desk.base.Facts, area: str, act: bphux.inp
     else if area == "settings" { desk.settings.command(mut a.settings, f, act, on, mut out) }
     else if area == "places" { desk.places.command(mut a.places, f, act, on, mut out) }
     else if area == "changes" { desk.changes.command(mut a.changes, f, act, on, mut out) }
+    else if area == "pages" { desk.pages.command(mut a.pages, f, act, on, mut out) }
 }
 
 /// A pane is dragged by its header, wherever that is drawn.
@@ -84,6 +88,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Settings(m) => desk.settings.update(mut a.settings, f, move m, mut out),
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
+        .Pages(m) => desk.pages.update(mut a.pages, f, move m, mut out),
         .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away => {},
     }
 }
@@ -99,6 +104,7 @@ pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.
     else if area == "settings" { desk.settings.heard(mut a.settings, f, move news, mut out) }
     else if area == "places" { desk.places.heard(mut a.places, f, move news, mut out) }
     else if area == "changes" { desk.changes.heard(mut a.changes, f, move news, mut out) }
+    else if area == "pages" { desk.pages.heard(mut a.pages, f, move news, mut out) }
 }
 
 /// Draws what an area has open over the window. The node of it that takes the keys is called `keys`.

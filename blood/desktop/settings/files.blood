@@ -75,7 +75,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Copied { .. } | .Shut { .. } => {},
-        .Checkout { .. } => {},
+        .Checkout { .. } | .Published { .. } => {},
         .Due { what } => if what == NEXT && !s.typed.is_empty() { s.guides = true },
     }
 }

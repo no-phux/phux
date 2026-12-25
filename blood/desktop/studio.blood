@@ -1,0 +1,38 @@
+/// Turns the pictures of pages into pixels beside the app, so that neither typing nor drawing waits for it.
+namespace desk
+
+priv struct Work { sketch: desk.app.Sketch, into: Vec<u8> }
+
+/// One picture is on its way at a time. The next is chosen when it is there, and is then the newest.
+priv struct Studio { busy: bool = false, spare: Vec<u8> = [] }
+
+/// How soon the app looks whether a picture is there.
+priv const PAINT_NS: u64 = 2000000
+
+/// Runs until `jobs` is closed.
+priv fn paint_all(jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.Painted>) {
+    loop {
+        let Work { sketch, into } = jobs.recv() ?? { return }
+        let pixels = move into
+        pixels.clear()
+        let size: Option<(u64, u64)> = match try image.decode_into(sketch.bytes, image.Caps.default(), mut pixels) { .Ok(h) => .Some((h.w.to_u64(), h.h.to_u64())), .Err(_) => .None }
+        let _ = done.send(desk.app.Painted { on: sketch.on.clone(), version: sketch.version, size, pixels: move pixels })
+    }
+}
+
+/// Shows what is ready and gives out what is next. True when a window has something new.
+priv fn paint(mut s: Studio, jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.Painted>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bool needs { ui.WindowHost } {
+    let changed = false
+    let wins = [w.id for w in a.windows]
+    for id in wins { let _ = r.with_window(id) { mut w => a.unhang(id, mut w) } }
+    if s.busy && done.try_recv() is .Ok(p) {
+        s.busy = false
+        for id in wins { let _ = r.with_window(id) { mut w => if a.hang(id, p, mut w) { changed = true } } }
+        let desk.app.Painted { pixels, .. } = move p
+        s.spare = move pixels
+    }
+    if !s.busy && a.to_paint() is .Some(sketch) {
+        s.busy = jobs.try_send(Work { sketch: move sketch, into: std.mem.take(mut s.spare) }) is .Ok(_)
+    }
+    changed
+}
