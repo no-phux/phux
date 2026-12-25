@@ -183,7 +183,8 @@ export async function besideCheck(
     await step("and searched", () => text().includes("it is a needle.txt"));
     keys("Enter");
     await step("one is typed, quoted", () =>
-      server.screen(work).lines.join("").includes(`deeper/it is a needle.txt'`),
+      // A long name wraps, and the screen's text ends each line without its spaces.
+      server.screen(work).lines.join("").replaceAll(" ", "").includes("deeper/itisaneedle.txt'"),
     );
     keys("C-u");
     keys("C-a", "G");
