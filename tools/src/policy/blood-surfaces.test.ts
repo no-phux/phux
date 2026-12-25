@@ -78,6 +78,10 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   expect(body.at(-1)?.["id"]).toBe("passed");
   expect(body.at(-1)?.["if"]).toBeUndefined();
   expect(str(job(blood, "roll")["if"])).toContain("needs.tip.outputs.tip != ''");
+  // The desktop app changes Blood's window kit, and no other lane sees that a new one no longer fits.
+  for (const part of ["desk-patches", "desk build", "desk test"]) {
+    expect(body.some((step) => (str(step["run"]) ?? "").includes(part))).toBe(true);
+  }
   // A job that ran out of time would turn the run red, so the steps give up first.
   const limits = body.map((step) => Number(step["timeout-minutes"] ?? 0));
   expect(limits.reduce((sum, each) => sum + each, 0)).toBeLessThan(Number(tip["timeout-minutes"]));

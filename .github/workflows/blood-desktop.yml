@@ -35,15 +35,7 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - name: Install what the app links and draws with
-        run: |
-          sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev libxkbcommon-dev \
-            libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
-            libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-aarch64-release.zip
-          echo "015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
-          sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
-          sudo ldconfig
+      - uses: ./.github/actions/desk-libs
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}

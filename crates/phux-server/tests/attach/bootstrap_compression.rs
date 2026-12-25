@@ -59,7 +59,11 @@ async fn hello(stream: &mut UnixStream, compression: CompressionSet) -> Compress
 /// Attach and read to `BOOTSTRAP_READY`, accounting every byte.
 async fn trace_attach(stream: &mut UnixStream) -> AttachTrace {
     let target = AttachTarget::ByName("bench".to_owned());
-    send_frame(stream, &attach(target, COLS, ROWS)).await;
+    trace(stream, attach(target, COLS, ROWS)).await
+}
+
+async fn trace(stream: &mut UnixStream, attach: FrameKind) -> AttachTrace {
+    send_frame(stream, &attach).await;
 
     let mut trace = AttachTrace {
         wire_bytes: 0,
@@ -91,7 +95,11 @@ fn compression_shrinks_the_bootstrap_without_changing_it() {
     let dir = TempDir::new().expect("tempdir");
     let socket = dir.path().join("phux.sock");
     let mut cmd = CommandBuilder::new("/bin/sh");
-    cmd.args(["-c", "sleep 0.4; seq 1 400; sleep 60"]);
+    // Lines with text: the empty end of a row takes no bytes worth shrinking.
+    cmd.args([
+        "-c",
+        "sleep 0.4; seq 1 400 | sed 's/$/ of the lines that a program printed in this pane, wide enough that fifty of them on the screen are worth a compressed frame/'; sleep 60",
+    ]);
 
     run_local(async move {
         let (shutdown, handle) = spawn_server_with_seed_cmd(socket.clone(), "bench", cmd);
@@ -155,6 +163,51 @@ fn compression_shrinks_the_bootstrap_without_changing_it() {
 
         drop(plain_stream);
         drop(deflate_stream);
+        let _ = shutdown.send(());
+        let _ = handle.await;
+    });
+}
+
+/// Numbered lines and blank ones, most of them scrolled off: a client that
+/// asks for history has every line, in order.
+#[test]
+fn an_attach_with_history_carries_every_line() {
+    let dir = TempDir::new().expect("tempdir");
+    let socket = dir.path().join("phux.sock");
+    let mut cmd = CommandBuilder::new("/bin/sh");
+    cmd.args(["-c", "seq 1 400 | sed 's/.*/line &./;G'; sleep 60"]);
+
+    run_local(async move {
+        let (shutdown, handle) = spawn_server_with_seed_cmd(socket.clone(), "bench", cmd);
+        let target = AttachTarget::ByName("bench".to_owned());
+        let deadline = tokio::time::Instant::now() + SOCKET_CONNECT_DEADLINE;
+        let text = loop {
+            let mut stream = wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
+            hello(&mut stream, CompressionSet::new()).await;
+            let mut request = attach(target.clone(), COLS, ROWS);
+            if let FrameKind::Attach {
+                request_scrollback,
+                scrollback_limit_lines,
+                ..
+            } = &mut request
+            {
+                *request_scrollback = true;
+                *scrollback_limit_lines = 50_000;
+            }
+            let prefix = trace(&mut stream, request).await.prefix;
+            let text = String::from_utf8_lossy(&prefix).into_owned();
+            if text.contains("line 400.") {
+                break text;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "no last line");
+        };
+        let numbers: Vec<u32> = text
+            .split("line ")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('.')?.0.parse().ok())
+            .collect();
+        assert_eq!(numbers, (1..=400).collect::<Vec<_>>());
+
         let _ = shutdown.send(());
         let _ = handle.await;
     });

@@ -34,7 +34,7 @@ jobs:
     name: engine (tip, arm64)
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 120
+    timeout-minutes: 150
     continue-on-error: true
     outputs:
       # Only the last step names the commit, so one that failed anywhere is never committed.
@@ -61,6 +61,13 @@ jobs:
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
+      # First, since it takes seconds: a Blood that our changes to its window kit do not fit is no pin yet.
+      - name: Our patches for the desktop app
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 5
+        env:
+          COMMIT: ${{ steps.roll.outputs.commit }}
+        run: bun tools/main.ts desk-patches "$COMMIT"
       - uses: ./.github/actions/blood-engine
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 25
@@ -81,11 +88,16 @@ jobs:
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
         run: bun tools/main.ts blood-lint
-      # The app is compiled with our patches to Blood, which may no longer fit or mean the same.
-      - name: Desktop app
+      - uses: ./.github/actions/desk-libs
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
-        run: bun tools/main.ts desk check
+      # Its scripts and the Mac are tried by the run that the new pin starts. They hold back the app alone.
+      - name: Desktop app
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 20
+        run: |
+          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
+          bun tools/main.ts desk test . --all-reaching
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
