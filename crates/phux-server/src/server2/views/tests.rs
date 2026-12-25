@@ -5,6 +5,7 @@ use phux_core::actor::PrincipalKind;
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
 use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::ids::StreamId;
+use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
@@ -103,6 +104,8 @@ impl Waiting {
             name: "test".to_owned(),
             platform: None,
             sees: Viewer::owner(),
+            may: Verbs::ALL,
+            reads: 0,
             kind: PrincipalKind::Human,
             chunk: 1024,
             wants: wire::Subscription::default(),

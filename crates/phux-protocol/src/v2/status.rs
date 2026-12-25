@@ -27,6 +27,42 @@ pub struct Status {
     pub progress: Option<Kept<Progress>>,
     /// One plain line, at most 256 bytes.
     pub note: Option<String>,
+    /// The agent in it, when the block itself is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// What runs in it, when that is seen. Each text has at most 256 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<Kept<Occupant>>,
+}
+
+/// What the server sees running in a terminal, in the words of the 1.x record
+/// `phux.pane-occupant/v1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one terminal"
+)]
+pub struct Occupant {
+    /// The program in the foreground.
+    pub foreground: String,
+    /// That is the shell the terminal was started with.
+    #[serde(default)]
+    pub is_pane_shell: bool,
+    /// More runs behind it.
+    #[serde(default)]
+    pub background: bool,
+    /// It reads a password.
+    #[serde(default)]
+    pub password: bool,
+    /// It reads whole lines, not keys.
+    #[serde(default)]
+    pub line_mode: bool,
+    /// The icon it set.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The file name of the script that a shell or interpreter runs.
+    #[serde(default)]
+    pub script: Option<String>,
 }
 
 /// What a block is doing.

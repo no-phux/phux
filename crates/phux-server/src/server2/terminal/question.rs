@@ -1,0 +1,248 @@
+//! The question a program asks with its title, and the answer that is typed
+//! for it.
+
+use phux_agent_session::asked::AskedPayload;
+use phux_core::block::Open;
+use phux_protocol::input::InputEvent;
+use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
+use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+use phux_protocol::v2::terminal::event_bytes;
+use phux_resource::creator::{
+    Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Occupant,
+    Reply,
+};
+
+use super::found::line;
+use super::{EVENT, named, typing};
+
+/// Most bytes in an answer. No system lets a program read a shorter line.
+const MOST_TYPED: usize = 1000;
+
+/// Most answers a program may propose.
+const MOST_PROPOSED: usize = 16;
+
+/// What a program asks now, if anything.
+#[derive(Debug, Default)]
+pub(super) struct Question {
+    open: Option<Ask>,
+    /// Names the next one. A program may use its own name again, and a
+    /// question that was settled may not.
+    asked: u64,
+    /// The program is gone and its shell waits for a command.
+    at_prompt: bool,
+}
+
+impl Question {
+    pub(super) const fn occupied(&mut self, by: &Occupant) {
+        self.at_prompt = by.is_pane_shell && !by.line_mode;
+    }
+
+    /// The program asks this now, and nothing else any more. Gives what is over
+    /// and what is open.
+    pub(super) fn asks(&mut self, asked: Option<AskedPayload>) -> (Option<AskId>, Option<Ask>) {
+        self.asked += 1;
+        let ask = asked.and_then(|asked| ask_of(asked, self.asked));
+        let had = std::mem::replace(&mut self.open, ask.clone());
+        (had.map(|had| had.id), ask)
+    }
+
+    /// Type an answer as a person would, if the program still asks.
+    pub(super) fn answer(&mut self, answer: &Answer, typed: &typing::Queue) -> AnswerVerdict {
+        let asks = |ask: &Ask| (&ask.id, ask.revision) == (&answer.ask, answer.revision);
+        if !self.open.as_ref().is_some_and(asks) {
+            return AnswerVerdict::TooLate;
+        }
+        if self.at_prompt {
+            // The shell would run it as a command.
+            return refused("the program that asked has ended, so it was not typed");
+        }
+        let text = match text_of(&answer.reply, self.open.as_ref()) {
+            Ok(text) => text,
+            Err(why) => return refused(why),
+        };
+        if typed.take(&input(&pasted(text))).is_some() {
+            return refused("the program does not read what is typed");
+        }
+        self.open = None;
+        match typed.take(&input(&entered())) {
+            None => AnswerVerdict::Taken,
+            Some(_) => AnswerVerdict::Unknown,
+        }
+    }
+}
+
+fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
+    let proposed = asked.suggestions.into_iter();
+    let proposed = proposed
+        .filter(|text| is_one_line(text))
+        .take(MOST_PROPOSED);
+    let options: Vec<_> = proposed
+        .enumerate()
+        .map(|(n, label)| AskOption {
+            id: n.to_string(),
+            label,
+            note: None,
+        })
+        .collect();
+    let form = if options.is_empty() {
+        AskForm::Text { multiline: false }
+    } else {
+        AskForm::Choice {
+            options,
+            many: false,
+            custom: true,
+        }
+    };
+    Some(Ask {
+        id: AskId::new(number.to_string()).ok()?,
+        revision: 1,
+        title: line(&asked.question)?,
+        body: None,
+        form: Open::Known(form),
+        open_in: None,
+        answerable: true,
+        answer_by: AnswerBy::Person,
+        until: None,
+        exact: true,
+    })
+}
+
+/// Whether it can be typed and entered as it is.
+fn is_one_line(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= MOST_TYPED && !text.chars().any(char::is_control)
+}
+
+/// What an answer says in words.
+fn text_of(reply: &Open<Reply>, ask: Option<&Ask>) -> Result<String, &'static str> {
+    let text = match reply.known() {
+        Some(
+            Reply::Text(text)
+            | Reply::Choice {
+                custom: Some(text), ..
+            },
+        ) => Some(text.clone()),
+        Some(Reply::Choice { chosen, .. }) => chosen.first().and_then(|id| label_of(ask?, id)),
+        _ => None,
+    };
+    text.filter(|text| is_one_line(text))
+        .ok_or("the answer is empty, too long or more than one line")
+}
+
+fn label_of(ask: &Ask, id: &str) -> Option<String> {
+    let AskForm::Choice { options, .. } = ask.form.known()? else {
+        return None;
+    };
+    let option = options.iter().find(|option| option.id == id)?;
+    Some(option.label.clone())
+}
+
+const fn pasted(text: String) -> InputEvent {
+    InputEvent::Paste(PasteEvent {
+        trust: PasteTrust::Trusted,
+        data: text.into_bytes(),
+    })
+}
+
+const fn entered() -> InputEvent {
+    InputEvent::Key(KeyEvent {
+        action: KeyAction::Press,
+        key: PhysicalKey::Enter,
+        mods: ModSet::empty(),
+        consumed_mods: ModSet::empty(),
+        composing: false,
+        text: None,
+        unshifted_codepoint: None,
+    })
+}
+
+fn input(event: &InputEvent) -> Input {
+    Input {
+        format: named(EVENT),
+        body: event_bytes(event).into(),
+        act: InputAct::Program,
+        operation: None,
+        quiet_ms: None,
+    }
+}
+
+fn refused(why: &str) -> AnswerVerdict {
+    AnswerVerdict::Refused {
+        why: why.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use phux_agent_session::asked::AskedPayload;
+    use phux_core::block::Open;
+    use phux_resource::creator::{Occupant, Reply};
+
+    use super::{Question, text_of};
+
+    fn asked(suggestions: &[&str]) -> AskedPayload {
+        AskedPayload {
+            id: String::new(),
+            question: "Go on?".to_owned(),
+            suggestions: suggestions.iter().map(|&text| text.to_owned()).collect(),
+            elapsed_seconds: None,
+            resource: None,
+        }
+    }
+
+    /// What a program proposes and a person says ends in a terminal, where a
+    /// second line would be a second answer.
+    #[test]
+    fn only_one_plain_line_is_typed() {
+        let mut question = Question::default();
+        let ask = question
+            .asks(Some(asked(&["yes", "no\rrm x"])))
+            .1
+            .unwrap();
+        let chose = |id: &str| {
+            let chosen = BTreeSet::from([id.to_owned()]);
+            text_of(
+                &Open::Known(Reply::Choice {
+                    chosen,
+                    custom: None,
+                }),
+                Some(&ask),
+            )
+        };
+        assert_eq!(chose("0"), Ok("yes".to_owned()));
+        assert!(chose("1").is_err());
+        for text in ["", " ", "a\nb", "a\u{1b}[201~b"] {
+            let reply = Open::Known(Reply::Text(text.to_owned()));
+            assert!(text_of(&reply, Some(&ask)).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_at_its_prompt_is_told_apart_from_a_program() {
+        let mut question = Question::default();
+        for (is_pane_shell, line_mode, at_prompt) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            question.occupied(&Occupant {
+                is_pane_shell,
+                line_mode,
+                ..Occupant::default()
+            });
+            assert_eq!(question.at_prompt, at_prompt);
+        }
+    }
+
+    /// Core shows no question again that was settled.
+    #[test]
+    fn a_question_that_is_asked_again_is_another_one() {
+        let mut question = Question::default();
+        let first = question.asks(Some(asked(&[]))).1.unwrap();
+        let (over, again) = question.asks(Some(asked(&[])));
+        assert_eq!(over.as_ref(), Some(&first.id));
+        assert_ne!(again.unwrap().id, first.id);
+        assert_eq!(question.asks(None).1, None);
+    }
+}

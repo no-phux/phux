@@ -1,36 +1,32 @@
-//! Bounded reads of host files for `Command::GetFile`. Any regular file the
-//! server's user can read, classified `INPUT` (an input holder could `cat`
-//! it). One chunk per request so a client resumes from its own offset; the
-//! final chunk carries the whole-file SHA-256.
+//! Bounded reads of host files. Any regular file the server's user can read.
+//! Asking takes the right to type (`INPUT`), for whoever has it could `cat` it.
+//! One chunk per request so a client resumes from its own offset; the final
+//! chunk carries the whole-file SHA-256.
 
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use phux_protocol::wire::frame::{
-    CommandResult, CommandValue, ErrorCode, FileChunk, MAX_FILE_UPLOAD_CHUNK,
-};
+use phux_protocol::wire::frame::{ErrorCode, FileChunk, MAX_FILE_UPLOAD_CHUNK};
 
-pub(super) struct GetFileRequest {
-    pub path: String,
-    pub offset: u64,
-    pub max_bytes: u32,
-}
-
-pub(super) async fn handle_get_file(request: GetFileRequest) -> CommandResult {
-    match tokio::task::spawn_blocking(move || {
-        read_chunk(Path::new(&request.path), request.offset, request.max_bytes)
-    })
-    .await
-    {
-        Ok(Ok(chunk)) => CommandResult::OkWith(CommandValue::FileChunk(chunk)),
-        Ok(Err((code, message))) => CommandResult::error(code, message),
-        Err(join_error) => CommandResult::error(
+/// Read at most `max_bytes` of the file at `path`, from `offset`.
+///
+/// # Errors
+///
+/// What kind of failure, and what to tell a person.
+pub(crate) async fn read(
+    path: String,
+    offset: u64,
+    max_bytes: u32,
+) -> Result<FileChunk, (ErrorCode, String)> {
+    let work = tokio::task::spawn_blocking(move || read_chunk(Path::new(&path), offset, max_bytes));
+    work.await.unwrap_or_else(|join_error| {
+        Err((
             ErrorCode::InternalError,
             format!("file download worker failed: {join_error}"),
-        ),
-    }
+        ))
+    })
 }
 
 /// Read at most `max_bytes` of `path` from `offset`. The digest is computed
@@ -99,7 +95,7 @@ fn open_error(err: std::io::Error) -> (ErrorCode, String) {
 }
 
 /// The SHA-256 of everything `reader` yields.
-pub(in crate::runtime) fn sha256_of(
+pub(crate) fn sha256_of(
     reader: &mut impl Read,
 ) -> std::io::Result<sha2::digest::Output<sha2::Sha256>> {
     use sha2::Digest as _;

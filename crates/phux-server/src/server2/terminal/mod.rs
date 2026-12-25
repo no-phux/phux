@@ -10,7 +10,10 @@
 //! as events ([`EVENT`]), which the engine encodes for the modes the program
 //! is in. Both go in as they came, one after the other.
 
+mod about;
+mod found;
 mod last;
+mod question;
 mod run;
 mod says;
 mod start;
@@ -124,7 +127,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: vec![named(TYPED), named(EVENT)],
-            methods: Vec::new(),
+            methods: about::methods(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.
@@ -154,7 +157,7 @@ impl Creator for Terminals {
                 Self::flavor(SHELL, "Terminal"),
                 Self::flavor(COMMAND, "Command"),
             ],
-            methods: Vec::new(),
+            methods: about::host_methods(),
         }
     }
 
@@ -183,6 +186,6 @@ impl Creator for Terminals {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(no_such_method(&call)))
+        about::answer_host(call)
     }
 }

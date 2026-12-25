@@ -371,8 +371,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Ok(())
             }
             Report::BlockAsk(ask) => {
-                if !self.flavor(id, at)?.facts.converses {
-                    let why = "its flavor does not say that it converses";
+                if !self.flavor(id, at)?.may_ask() {
+                    let why = "its flavor says neither that it converses nor that it can be typed into";
                     return Err(Failed::Not(why.to_owned()));
                 }
                 if self.live.entry(block).or_default().ask(ask)? {

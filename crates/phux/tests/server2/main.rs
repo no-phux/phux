@@ -26,6 +26,7 @@ mod open;
 mod person;
 mod pictures;
 mod place;
+mod read;
 mod says;
 mod server;
 mod watch;

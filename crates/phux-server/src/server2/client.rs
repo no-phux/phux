@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
+use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EventSent, ToClient};
 use tokio::sync::{Notify, mpsc};
@@ -26,6 +27,10 @@ pub(super) struct Client {
     pub(super) name: String,
     pub(super) platform: Option<String>,
     pub(super) sees: Viewer<'static>,
+    /// What it may do to what it sees.
+    pub(super) may: Verbs,
+    /// How many methods it waits for.
+    pub(super) reads: usize,
     /// Whether a person is at it, which decides who takes a lease from whom.
     pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.

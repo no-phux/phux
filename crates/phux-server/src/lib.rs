@@ -10,6 +10,7 @@
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+mod about;
 pub mod audit;
 pub mod auth;
 pub mod autosave;

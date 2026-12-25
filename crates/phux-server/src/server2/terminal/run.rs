@@ -11,8 +11,8 @@ use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::AgentEvent;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
-    SizeUnit, Started, Status, Stop, StreamWriter, ViewFailed, ViewStart,
+    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
+    Stop, StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
@@ -20,14 +20,16 @@ use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{
     ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
 };
-use tokio::sync::{broadcast, oneshot};
+use phux_terminal_api::agent_detect::AgentDetectEvent;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::last::Last;
+use super::question::Question;
 use super::says::Says;
 use super::start::cells;
 use super::typing;
-use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
+use super::{Runs, SCREEN, VT, about, found, lock, named, ready};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -50,6 +52,7 @@ pub(super) struct Run {
     port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
+    question: Mutex<Question>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -80,6 +83,7 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
+            question: Mutex::default(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -89,6 +93,7 @@ impl Run {
             output: engine.handle.output.subscribe(),
             exit: engine.exit_notify,
             events: engine.events,
+            found: engine.agent_state,
             status: Status::default(),
             last,
             says: Says::new(notes.then_some(engine.program_note)),
@@ -98,8 +103,6 @@ impl Run {
         };
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);
-        // The engine stops saying what it finds out of agents when nobody
-        // listens. Agents are creators of their own, later.
         tokio::task::spawn_local(follow.all());
         Ok(run)
     }
@@ -228,6 +231,8 @@ struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
     exit: Option<oneshot::Receiver<ExitOutcome>>,
     events: EventSource,
+    /// What the engine finds out about the program, while it does.
+    found: Option<mpsc::Receiver<AgentDetectEvent>>,
     /// What was last said of it.
     status: Status,
     last: Last,
@@ -263,6 +268,14 @@ fn missed(
     missed
 }
 
+/// The next one, and `None` once when no more come.
+async fn next<T>(from: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
+    match from {
+        Some(from) => from.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 impl Follow {
     async fn all(mut self) {
         let mut exit = self.exit.take();
@@ -295,6 +308,7 @@ impl Follow {
                 },
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
+                found = next(&mut self.found) => self.found(found),
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }
@@ -330,13 +344,31 @@ impl Follow {
         }
     }
 
+    fn found(&mut self, found: Option<AgentDetectEvent>) {
+        let Some(found) = found else {
+            self.found = None;
+            return;
+        };
+        if let AgentDetectEvent::AskSentinel(asked) = found {
+            let (over, ask) = lock(&self.run.question).asks(asked);
+            if let Some(over) = over {
+                self.run.port.withdraw_ask(&over);
+            }
+            if let Some(ask) = ask {
+                self.run.port.ask(ask);
+            }
+            return;
+        }
+        found::tell(&mut self.status, found);
+        if let Some(occupant) = &self.status.occupant {
+            lock(&self.run.question).occupied(occupant);
+        }
+        self.run.port.status(self.status.clone());
+    }
+
     fn event(&mut self, event: AgentEvent) {
         match event {
-            AgentEvent::TitleChanged { title } => {
-                let mut title: String = title.chars().filter(|c| !c.is_control()).collect();
-                title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
-                self.status.title = (!title.is_empty()).then_some(title);
-            }
+            AgentEvent::TitleChanged { title } => self.status.title = found::line(&title),
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
                 if fits {
@@ -407,11 +439,15 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(no_such_method(&call)))
+        about::answer(self.terminal.clone(), call)
     }
 
-    fn answer(&self, _: Answer) -> Local<AnswerVerdict> {
-        ready(AnswerVerdict::TooLate)
+    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
+        ready(if self.is_over() {
+            AnswerVerdict::TooLate
+        } else {
+            lock(&self.question).answer(&answer, &self.typed)
+        })
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

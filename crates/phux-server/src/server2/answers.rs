@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use phux_core::block::BlockKey;
 use phux_core::{OperationId, Stamp};
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::Answered;
 use phux_protocol::v2::{self as wire, Verdict};
@@ -96,6 +97,10 @@ impl Server {
             return Ok(());
         };
         let block = self.seen_block(one, ask.block)?.key;
+        if !one.may.contains(Verb::Input) {
+            let why = "you may not answer it";
+            return Err(No::new(ErrorCode::PermissionDenied, "not_allowed", why));
+        }
         let id = OperationId::from_bytes(*ask.operation.as_bytes());
         let unreadable = || No::new(ErrorCode::InvalidCommand, "malformed", "that is no answer");
         let asked: AskId = same::record(&ask.ask).ok_or_else(unreadable)?;

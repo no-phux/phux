@@ -27,7 +27,7 @@ use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
 use crate::state::OsKeys;
 
-type Answer = Result<(), No>;
+pub(super) type Answer = Result<(), No>;
 
 fn not_found(what: &str) -> No {
     No::new(
@@ -37,7 +37,7 @@ fn not_found(what: &str) -> No {
     )
 }
 
-fn not_yet(what: &str) -> No {
+pub(super) fn not_yet(what: &str) -> No {
     let why = format!("this server does not do {what} yet");
     No::new(ErrorCode::Unsupported, "not_yet", why)
 }
@@ -97,6 +97,7 @@ impl Server {
                 Ok(())
             }
             FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
+            FromClient::BlockRead(ask) => self.block_read(client, &ask),
             _ => Err(not_yet(name)),
         };
         if let Err(no) = answer {

@@ -71,6 +71,8 @@ pub struct Client {
     pub views: BTreeMap<StreamId, Screen>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
+    /// What was last told to run in each block.
+    pub occupants: BTreeMap<BlockKey, wire::Occupant>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
     /// Bytes read so far.
@@ -95,6 +97,7 @@ impl Client {
             changes: Vec::new(),
             views: BTreeMap::new(),
             said: Vec::new(),
+            occupants: BTreeMap::new(),
             refused: Vec::new(),
             read: 0,
             output: Vec::new(),
@@ -196,6 +199,11 @@ impl Client {
             let body = event.body.clone().unwrap();
             self.said.push((same(block), name.clone(), body));
         }
+        if let Some(wire::Change::Status { block, status }) = event.event.change.known()
+            && let Some(occupant) = &status.occupant
+        {
+            self.occupants.insert(same(block), occupant.known.clone());
+        }
         self.changes
             .extend(change(event.event.change.known().unwrap()));
         if event.more == Some(true) {
@@ -240,6 +248,7 @@ impl Client {
                 ToClient::SessionViewed(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
                 ToClient::Answered(ok) => ok.request_id,
+                ToClient::BlockResult(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
