@@ -135,7 +135,7 @@ pub enum Ask {
     CopySelect { on: bool },
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
-    Rebind { keys: Vec<(Chord, str)> },
+    Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
     /// The families for the text in the panes; the first that is there counts. None is the system's own.

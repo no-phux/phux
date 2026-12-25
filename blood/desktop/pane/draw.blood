@@ -51,7 +51,8 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     if e.kind is .Composing { text, .. } { return .Send(.Composing { text: text.clone() }) }
     let press: Option<bphux.state.Key> = match e.kind {
         .Key { key, repeat } => {
-            if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(_) { return .Pass }
+            let chord = desk.base.Chord.of(key, e.mods)
+            if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
         .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },

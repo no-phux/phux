@@ -10,7 +10,10 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
     v.describe(0, if s.doc is .Some(_) { "File" } else { "Changes" })
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => if press(key, e.mods) is .Some(m) { .Send(m) } else if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(_) { .Pass } else { .Take },
+        .Key { key, .. } => {
+            let chord = desk.base.Chord.of(key, e.mods)
+            if press(key, e.mods) is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
+        },
         .Text { .. } | .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,

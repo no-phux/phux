@@ -44,7 +44,7 @@ test "a new version is offered, and the app says when it is the old one" {
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"failed\",\"detail\":\"read-only\"}}", err: "" }, mut out)
     assert s.failed && s.said.contains("read-only")
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
-    assert titles(rows(s, f, "update")) == "Open the App Again"
+    assert titles(rows(s, f, "update")) == "Open the App Again, What Is New"
 }
 
 test "a password goes to ssh once and stays nowhere, and a second question says that it was wrong" {

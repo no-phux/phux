@@ -2,7 +2,6 @@
 /// phux desktop app. Started again, it opens these in the one that is open. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
 namespace desk
 
-pub const VERSION: str = "0.1.0"
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
@@ -19,7 +18,7 @@ priv fn socket() -> str needs { std.sys.Env } {
 pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
     if desk.edge.asked_by_ssh(args) is .Some(status) { return status }
-    if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${VERSION}\n") ?? {}; return 0 }
+    if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${desk.base.VERSION}\n") ?? {}; return 0 }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
     let script = desk.drive.Script.new([])

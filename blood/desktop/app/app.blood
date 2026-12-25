@@ -184,6 +184,11 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
+        // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
+        .Pane(.Key { key }) => {
+            let waits = if a.windows[w].top() is .Some(o) { desk.settings.waits_for_key(o) } else { false }
+            a.windows[w].update(if waits { Msg.Settings(.Next { key: key.clone() }) } else { Msg.Pane(.Key { key: key.clone() }) }, mut out)
+        },
         other => a.windows[w].update(move other, mut out),
     }
     a.carry_out(w, mut out)
@@ -250,7 +255,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
             .Notify { notices } => { a.notices = notices },
-            .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
+            .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
             .Manner { manner } => { a.manner = manner; a.panes.behave(manner) },

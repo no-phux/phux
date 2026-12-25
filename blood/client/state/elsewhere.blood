@@ -160,6 +160,9 @@ pub fn Core.session_of(c: Core, id: PaneId) -> Option<str> {
     .Some(c.client.sessions[row].name.clone())
 }
 
+/// Whether what another session holds has been read.
+pub fn Core.knows_elsewhere(c: Core, session: u32) -> bool { c.elsewhere.sessions.any({ s => s.id == session && s.known }) }
+
 /// The tabs of another session, in order. Empty while they are not known.
 pub fn Core.tabs_elsewhere(c: Core, session: u32) -> Vec<OtherTab> {
     let out: Vec<OtherTab> = []
