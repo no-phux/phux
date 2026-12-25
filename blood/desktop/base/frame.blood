@@ -130,6 +130,8 @@ pub struct Divider {
     /// It stands upright, between left and right.
     pub upright: bool,
     pub at: ui.Rect,
+    /// How far below its upper edge the line is of one that lies.
+    pub line: f32 = 0.0,
     /// Both sides and the line.
     pub area: ui.Rect,
 }

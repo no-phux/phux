@@ -96,6 +96,7 @@ pub fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.b
 
 /// Gives a pane from one session of a server to another.
 priv fn App.give(mut a: App, from: u64, to: u64, pane: bphux.state.PaneId, by: Option<(bphux.state.PaneId, bphux.state.Direction)>) {
+    a.going.push(Going { pane: pane.clone(), from: a.lines[from].id, to: a.lines[to].id, until: a.now + STILL_NS })
     let session = a.lines[to].core.client.session.name.clone()
     let key: Vec<u8> = if a.lines[from].core.client.pane(pane) is .Some(p) { p.key.clone() } else { [] }
     a.lines[from].core.act(.SendPane { pane: pane.clone(), session })

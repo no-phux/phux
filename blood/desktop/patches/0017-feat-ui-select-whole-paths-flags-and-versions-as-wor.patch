@@ -1,0 +1,238 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 19:18:44 +0000
+Subject: [PATCH] feat(ui): select whole paths, flags and versions as words
+
+A word in a terminal ends at space, quotes, brackets and ` | : ; , < > $ and the
+line of a box, no longer at any other sign, and goes on over a wrapped line.
+
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index 0cb902694d8041efcc71d3f4973347390d227004..3028ab051375d8f71c65e8b549e8a7b700686244 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -153,17 +153,6 @@ fn rn_viewport_abs_row(snap: vt.Snapshot, row: u64) -> u64 {
+     top + row
+ }
+ 
+-priv fn rn_scalar_word_class(cp: u32) -> u8 {
+-    if cp == 0u32 { return 3u8 }
+-    if cp <= 32u32 { return 0u8 }
+-    let is_word: bool = (cp >= 48u32 && cp <= 57u32)
+-        || (cp >= 65u32 && cp <= 90u32)
+-        || (cp >= 97u32 && cp <= 122u32)
+-        || cp == 95u32
+-        || cp >= 128u32
+-    if is_word { 1u8 } else { 2u8 }
+-}
+-
+ priv fn rn_build_row_cells(
+     row: vt.RowSnapshot,
+     row_idx: u64,
+@@ -183,7 +172,7 @@ priv fn rn_build_row_cells(
+         if !run.pinned {
+             let at: u64 = 0u64
+             while at < n && cur_col < r_end {
+-                cells[cur_col] = RnCellInfo { cls: rn_scalar_word_class(run.text.byte(at).to_u32()), kind: 0u8 }
++                cells[cur_col] = RnCellInfo { cls: vt.word_class(run.text.byte(at).to_u32()), kind: 0u8 }
+                 cur_col += 1u64
+                 at += 1u64
+             }
+@@ -192,7 +181,7 @@ priv fn rn_build_row_cells(
+             while at < n && cur_col < r_end {
+                 let next: u64 = se_next_pinned_cluster(run.text, at, n, method, row_idx, cur_col, unmerged_ri)
+                 let (cp, _) = se_decode_scalar(run.text, at, next)
+-                let cls: u8 = rn_scalar_word_class(cp)
++                let cls: u8 = vt.word_class(cp)
+                 let span_w: u64 = rn_cluster_width(run.text, at, next, row_idx, cur_col, method, wide_pua)
+                 let c_end: u64 = if cur_col + span_w > r_end { r_end } else { cur_col + span_w }
+                 if c_end >= cur_col + 2u64 {
+@@ -331,6 +320,44 @@ priv fn rn_expand_word_cells(cells: [RnCellInfo], col: u64, cols: u64) -> (u64,
+     (lo, hi)
+ }
+ 
++/// The cells of a row in view.
++priv fn rn_cells_of(state: PaneState, row: u64, cols: u64) -> Vec<RnCellInfo> {
++    rn_build_row_cells(state.snap.rows[row], row, cols, state.snap_width_method, state.snap_unmerged_ri.view_of(), state.snap_wide_pua.view_of())
++}
++
++/// Whether a word goes on from `row` into the next one, both in view.
++priv fn rn_word_wraps(state: PaneState, row: u64, cols: u64) -> bool {
++    if row + 1u64 >= state.snap.rows.len() || !state.snap.rows[row].wrapped { return false }
++    let above: Vec<RnCellInfo> = rn_cells_of(state, row, cols)
++    let below: Vec<RnCellInfo> = rn_cells_of(state, row + 1u64, cols)
++    above[cols - 1u64].cls == 1u8 && below[0u64].cls == 1u8
++}
++
++/// The columns of `abs_row` in a selection of words. In a wrapped line its first and last word can begin
++/// or end in rows beside it.
++priv fn rn_word_span(state: PaneState, start: vt.AbsPoint, end: vt.AbsPoint, row: u64, abs_row: u64, cols: u64) -> Option<(u64, u64)> {
++    if abs_row > start.abs_row && abs_row < end.abs_row { return .Some((0u64, cols)) }
++    let from: Option<u64> = if abs_row == start.abs_row { .Some(start.col) } else { .None }
++    let to: Option<u64> = if abs_row == end.abs_row { .Some(end.col) } else { .None }
++    if abs_row < start.abs_row {
++        if !rn_word_wraps(state, row, cols) { return .None }
++        let .Some((first, _)) = rn_word_span(state, start, end, row + 1u64, abs_row + 1u64, cols) else { return .None }
++        if first != 0u64 { return .None }
++        from = .Some(cols - 1u64)
++    } else if abs_row > end.abs_row {
++        if row == 0u64 || !rn_word_wraps(state, row - 1u64, cols) { return .None }
++        let .Some((_, last)) = rn_word_span(state, start, end, row - 1u64, abs_row - 1u64, cols) else { return .None }
++        if last != cols { return .None }
++        to = .Some(0u64)
++    }
++    let cells: Vec<RnCellInfo> = rn_cells_of(state, row, cols)
++    let cv: [RnCellInfo] = cells.view_of()
++    let lo: u64 = match from { .Some(col) => rn_expand_word_cells(cv, col, cols).0, .None => 0u64 }
++    let hi: u64 = match to { .Some(col) => rn_expand_word_cells(cv, col, cols).1, .None => cols }
++    let (c0, c1) = rn_align_wide_span(cv, cols, lo, hi)
++    if c0 < c1 { .Some((c0, c1)) } else { .None }
++}
++
+ fn rn_line_sel_bounds(snap: vt.Snapshot, top_continued: bool, start_abs: u64, end_abs: u64) -> (u64, u64) {
+     let rows: u64 = snap.rows.len()
+     if rows == 0u64 {
+@@ -377,6 +404,7 @@ fn rn_selection_span(
+         }
+         return .None
+     }
++    if sel.kind is vt.SelectionKind.Word { return rn_word_span(state, start, end, row, abs_row, cols) }
+     if abs_row < start.abs_row || abs_row > end.abs_row {
+         return .None
+     }
+@@ -421,35 +449,7 @@ fn rn_selection_span(
+             )
+             if c0 < c1 { .Some((c0, c1)) } else { .None }
+         }
+-        .Word => {
+-            if abs_row > start.abs_row && abs_row < end.abs_row {
+-                return .Some((0u64, cols))
+-            }
+-            let cells: Vec<RnCellInfo> = rn_build_row_cells(
+-                state.snap.rows[row],
+-                row,
+-                cols,
+-                state.snap_width_method,
+-                state.snap_unmerged_ri.view_of(),
+-                state.snap_wide_pua.view_of(),
+-            )
+-            let cv: [RnCellInfo] = cells.view_of()
+-            let c0_raw: u64 = if abs_row == start.abs_row {
+-                let (lo, _) = rn_expand_word_cells(cv, start.col, cols)
+-                lo
+-            } else {
+-                0u64
+-            }
+-            let c1_raw: u64 = if abs_row == end.abs_row {
+-                let (_, hi) = rn_expand_word_cells(cv, end.col, cols)
+-                hi
+-            } else {
+-                cols
+-            }
+-            let clamped_c1: u64 = if c1_raw > cols { cols } else { c1_raw }
+-            let (c0, c1) = rn_align_wide_span(cv, cols, c0_raw, clamped_c1)
+-            if c0 < c1 { .Some((c0, c1)) } else { .None }
+-        }
++        .Word => .None,
+     }
+ }
+ 
+diff --git a/pkg/vt/screen/select.blood b/pkg/vt/screen/select.blood
+index f1cf49f88cfec01413b262523cdb0a5dc4a95723..c069e8cc6584a13df2385f865780264970882418 100644
+--- a/pkg/vt/screen/select.blood
++++ b/pkg/vt/screen/select.blood
+@@ -133,18 +133,7 @@ priv fn sl_word_class(s: Screen, mut cache: PageReadCache, abs_row: u64, col: u6
+         return 3u64
+     }
+     let cp: u32 = sl_first_scalar(s, mut cache, abs_row, c)
+-    if cp == 0u32 {
+-        return 3u64
+-    }
+-    if cp <= 32 {
+-        return 0u64
+-    }
+-    let is_word: bool = (cp >= 48u32 && cp <= 57u32)
+-        || (cp >= 65u32 && cp <= 90u32)
+-        || (cp >= 97u32 && cp <= 122u32)
+-        || cp == 95u32
+-        || cp >= 128u32
+-    if is_word { 1u64 } else { 2u64 }
++    word_class(cp).to_u64()
+ }
+ 
+ priv fn expand_wrapped_rows(
+@@ -220,14 +209,12 @@ priv fn sl_bounds(s: Screen, mut cache: PageReadCache, sel: Selection) -> (u64,
+         sr = lo
+         er = hi
+     } else if kind is .Word {
+-        let cls_s: u64 = sl_word_class(s, mut cache, sr, start_col)
+-        while start_col > 0u64 && sl_word_class(s, mut cache, sr, start_col - 1u64) == cls_s {
+-            start_col -= 1u64
+-        }
+-        let cls_e: u64 = sl_word_class(s, mut cache, er, end_col)
+-        while end_col + 1u64 < s.cols && sl_word_class(s, mut cache, er, end_col + 1u64) == cls_e {
+-            end_col += 1u64
+-        }
++        let from: AbsPoint = sl_word_start(s, mut cache, AbsPoint.new(sr, start_col))
++        let to: AbsPoint = sl_word_end(s, mut cache, AbsPoint.new(er, end_col))
++        sr = from.abs_row
++        start_col = from.col
++        er = to.abs_row
++        end_col = to.col
+     } else if kind is .Block {
+         if sc > ec {
+             start_col = ec
+diff --git a/pkg/vt/screen/word.blood b/pkg/vt/screen/word.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..979ab4b82954e1382ad3352c8506e59099ea7157
+--- /dev/null
++++ b/pkg/vt/screen/word.blood
+@@ -0,0 +1,49 @@
++/// What a word is when one is selected.
++namespace vt
++
++/// 0 is space, 1 a part of a word, 2 one of the characters that end it, and 3 an empty cell.
++///
++/// Besides space these end a word, as in Ghostty: ' " │ ` | : ; , ( ) [ ] { } < > $
++/// Paths, flags and versions so stay whole.
++@budget(max_heap_allocs: 0)
++pub fn word_class(cp: u32) -> u8 {
++    if cp == 0u32 { return 3u8 }
++    if cp <= 32u32 { return 0u8 }
++    match cp {
++        34u32 | 36u32 | 39u32 | 40u32 | 41u32 | 44u32 | 58u32 | 59u32 | 60u32 | 62u32 => 2u8
++        91u32 | 93u32 | 96u32 | 123u32 | 124u32 | 125u32 | 0x2502u32 => 2u8
++        _ => 1u8
++    }
++}
++
++/// The first cell of the word that has `at`, also in a line that wrapped into its row.
++priv fn sl_word_start(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
++    let cls: u64 = sl_word_class(s, mut cache, at.abs_row, at.col)
++    let row: u64 = at.abs_row
++    let col: u64 = at.col
++    loop {
++        while col > 0u64 && sl_word_class(s, mut cache, row, col - 1u64) == cls { col -= 1u64 }
++        let goes_on: bool = cls == 1u64 && col == 0u64 && row > 0u64
++            && cm_cache_row_meta(mut cache, s.pages, row - 1u64).is_wrapped()
++            && sl_word_class(s, mut cache, row - 1u64, s.cols - 1u64) == cls
++        if !goes_on { return AbsPoint.new(row, col) }
++        row -= 1u64
++        col = s.cols - 1u64
++    }
++}
++
++/// Its last cell.
++priv fn sl_word_end(s: Screen, mut cache: PageReadCache, at: AbsPoint) -> AbsPoint {
++    let cls: u64 = sl_word_class(s, mut cache, at.abs_row, at.col)
++    let row: u64 = at.abs_row
++    let col: u64 = at.col
++    loop {
++        while col + 1u64 < s.cols && sl_word_class(s, mut cache, row, col + 1u64) == cls { col += 1u64 }
++        let goes_on: bool = cls == 1u64 && col + 1u64 == s.cols && row + 1u64 < s.pages.total_rows
++            && cm_cache_row_meta(mut cache, s.pages, row).is_wrapped()
++            && sl_word_class(s, mut cache, row + 1u64, 0u64) == cls
++        if !goes_on { return AbsPoint.new(row, col) }
++        row += 1u64
++        col = 0u64
++    }
++}

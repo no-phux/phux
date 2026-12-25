@@ -117,7 +117,7 @@ Each stage ships on its own and has a reason to stop.
 3. **Browser on Blood.** Replace both wasm modules with one. It is the easiest
    client to roll back, since a deploy undoes it. *Stop if* the page gets larger
    or the terminal code will not build for wasm.
-4. **TUI on Blood.** [`parity/`](./parity) measures how far it is. Grow `client/` into panes, status bar and keymaps, and ship
+4. **TUI on Blood.** Grow `client/` into panes, status bar and keymaps, and ship
    it beside the Rust one. *Stop if* it cannot pass the existing end-to-end suite.
 5. **Drop libghostty.** With 1 to 4 done, delete `phux-vt`, the Zig toolchain, the
    prebuilt engine archives and the wasm build scripts.

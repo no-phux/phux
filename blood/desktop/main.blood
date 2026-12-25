@@ -54,6 +54,8 @@ pub fn main() -> u8 needs { Io } {
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
+        // A script looks at what is there when a step is over, until it asks for `motion`.
+        if scripted { a.motion = .Instant }
         let edge = desk.edge.Edge.new(served, scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
@@ -127,6 +129,8 @@ pub fn main() -> u8 needs { Io } {
             // A script reads the panes and not the picture, so its next step must not come before the picture. Nor
             // before the server's word of what the script did there.
             if pace.draws(a.news(changed || scripted && a.flowed), now) { r.invalidate_all() }
+            // Without a screen nothing asks for the next picture of a motion.
+            if scripted && a.motion is .Full { r.invalidate_all() }
             if !scripted { for l in mut a.lines { l.rest(pace.reads_at(now)) } }
             let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
             if pace.wake() is .Some(t) { wake = sooner(wake, t) }
@@ -219,6 +223,8 @@ priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wak
 priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
+    if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.minute is .Some(t) { wake = sooner(wake, t) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
@@ -324,7 +330,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         // On a Mac only a panel that does not bring its app to the front is seen over a program that fills the screen.
         let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: if a.mac { .NonActivating } else { .Activating } } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
         let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }
-        sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind })
+        sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind, motion: a.motion })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }

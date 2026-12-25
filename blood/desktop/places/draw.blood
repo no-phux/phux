@@ -1,28 +1,29 @@
 namespace desk.places
 
-priv const ROW: f32 = 30.0
-priv const WIDE: f32 = 460.0
+priv const WIDE: f32 = 480.0
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o.what)
-    let wide = std.num.min(WIDE, f.window.w - 24.0)
-    let place = v.style(ui.Style { pad: ui.Insets { left: (f.window.w - wide) / 2.0, top: f.window.h / 8.0, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
-            if is_sign_in(o.what) { if s.signing is .Some(x) { sign_dialog(x, f, wide, mut v) }; return }
-            head(s, f, o.what, mut v)
-            if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
-            if o.what == "phone-code" { phone_code(s, f, mut v) }
-            v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
-                for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+    // A dialog of ssh asks something, and has more room around it than one with rows.
+    if is_sign_in(o.what) {
+        desk.base.dialog(f, .Middle, WIDE, desk.base.ASKS, 12.0, mut v) { mut v => if s.signing is .Some(x) { sign_dialog(x, f, mut v) } }
+        v.on_input { move _e => .Pass }
+        return
+    }
+    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v) { mut v =>
+        head(s, f, o.what, mut v)
+        if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
+        if o.what == "phone-code" { phone_code(s, f, mut v) }
+        v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * desk.base.ROW, f.window.h * 0.5) } }) { mut v =>
+            v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                if s.at < all.len() { desk.base.picked_ground(f, 0, s.at.to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
+                v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in 0..all.len() { row(f, all[i], i, mut v) } }
             }
-            foot(s, f, mut v)
         }
+        foot(s, f, mut v)
     }
     let typing = o.what == "computers"
-    if is_sign_in(o.what) { v.on_input { move _e => .Pass }; return }
     v.on_input { move e => match e.kind {
         .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
         .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
@@ -35,29 +36,28 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 /// A text of any length, on as many lines as it needs.
 priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
-    v.text(key, text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+    v.text(key, text, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(size, color) }))
 }
 
 priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
-    words_box(mut v, "title", title(what), 14.0, f.look.text)
-    if !s.typed.is_empty() { words_box(mut v, "typed", s.typed, 14.0, f.look.text); return }
+    desk.base.list_title(f, title(what), mut v)
+    if !s.typed.is_empty() { words_box(mut v, "typed", s.typed, desk.base.BODY, f.look.text); return }
     let said = words(s, f, what)
-    if !said.is_empty() { words_box(mut v, "words", said, 12.0, f.look.quiet) }
+    if !said.is_empty() { words_box(mut v, "words", said, desk.base.SMALL, f.look.quiet) }
 }
 
 /// What is being done, or what came of it.
 priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", 12.0, f.look.quiet) }
-    else if !s.said.is_empty() { words_box(mut v, "said", s.said, 12.0, if s.failed { f.look.warn } else { f.look.quiet }) }
+    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", desk.base.SMALL, f.look.quiet) }
+    else if !s.said.is_empty() { words_box(mut v, "said", s.said, desk.base.SMALL, if s.failed { f.look.warn } else { f.look.quiet }) }
 }
 
-priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
-        v.button_box("take", r.title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) })
-        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-            v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(if r.warns { f.look.warn } else { f.look.quiet }) }))
+priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
+        let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
+        v.button_box("take", r.title, .Fill, .Fill, v.style(desk.base.with_words(ground, desk.base.BODY, f.look.text)), .Take { row: .Some(i) })
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+            v.text("detail", r.detail, v.style(desk.base.words(desk.base.SMALL, if r.warns { f.look.warn } else { f.look.quiet })))
         }
     }
 }
@@ -67,10 +67,10 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(q) = f.sign else { return }
     desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
-        if q.pane is .Some(_) { desk.base.card_row("who", mut v) { mut v => desk.base.card_button(f, "show", "Show the Pane", mut v, .Signer) } }
+        if q.pane is .Some(_) { desk.base.card_row("who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
         desk.base.card_row("answers", mut v) { mut v =>
-            desk.base.card_button(f, "no", "Do Not Sign", mut v, .Sign { yes: false })
-            if q.armed { desk.base.card_button(f, "yes", "Sign Once", mut v, .Sign { yes: true }) } else { desk.base.card_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
+            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false })
+            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
         }
     }
 }

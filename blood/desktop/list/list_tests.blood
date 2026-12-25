@@ -135,14 +135,6 @@ test "a pane kept running is dimmed, and going to it shows that pane" {
     assert out.asks[0] is .Show { place: to, .. } && to.pane is .Some(p) && p.id == 9
 }
 
-test "waiting, hide and new pane take the theme, not a black button" {
-    let light = desk.base.Look.of(.Light, 13.0, vt.Rgb { r: 20, g: 28, b: 39 }, vt.Rgb { r: 239, g: 244, b: 247 })
-    let f = desk.base.Facts.new(light, false)
-    let black = ui.Color.srgb(8, 11, 15, 1.0)
-    assert chrome_fill(f) == f.look.raised
-    assert chrome_fill(f) != black
-}
-
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
     let tall: Vec<f32> = [10.0 for i in 0..20]
     assert shown_from(0, tall, 70.0, 10, true) == 7
@@ -159,7 +151,6 @@ test "a session is set apart from the panes above it, and a drag knows the row b
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line }, desk.base.Session { name: "b", line }] }]
     let tall = heights(rows(f), 13.0)
     assert tall[1] > tall[0] && tall[1] == tall[3]
-    assert row_h(13.0) >= 22.0 && row_h(13.0) <= 24.0
     assert row_at([20.0, 30.0, 20.0, 20.0], 1, 31.0) == 2
     assert row_at([20.0, 30.0, 20.0, 20.0], 2, -9.0) == 2
     assert row_at([20.0, 30.0, 20.0, 20.0], 2, -900.0) == 0

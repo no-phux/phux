@@ -3,7 +3,7 @@
 # takes a picture. Goes on after a failure; exits 1 if anything did not work.
 #
 # usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
-# `--socket` of phux-server.sh)
+# `--socket` of a server)
 # Then it asks the accessibility bus, as a screen reader does, what the app is called and what is in it.
 # Needs dbus-run-session, at-spi2-core, gdbus, xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
 set -uo pipefail

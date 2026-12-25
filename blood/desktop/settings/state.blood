@@ -150,9 +150,9 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.scroll.follow(rows.len(), fit(f, o.what), s.at)
         },
         .Turn { dy } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = s.scroll.turn(dy, ROW, n, fit(f, o.what), s.pick); return }
+            if page(s, o.what) is .Some((_, n)) { s.pick = s.scroll.turn(dy, desk.base.ROW, n, fit(f, o.what), s.pick); return }
             let rows = rows_of(s, f.mac)
-            s.at = s.scroll.turn(dy, ROW, rows.len(), fit(f, o.what), s.at)
+            s.at = s.scroll.turn(dy, desk.base.ROW, rows.len(), fit(f, o.what), s.at)
             if is_group(rows[s.at]) { s.at += 1 }
         },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },

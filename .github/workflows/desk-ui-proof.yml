@@ -88,7 +88,7 @@ jobs:
           cp "$RUNNER_TEMP/whole/mac" "$RUNNER_TEMP/flood/mac"
           bash blood/desktop/patches/probe/flood.sh "$RUNNER_TEMP/flood" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
       # The app's pictures are there to look at while the rest runs.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always()
         with:
           name: desk-ui-whole
@@ -140,7 +140,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/blood"
           "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always()
         with:
           name: desk-ui-proof
