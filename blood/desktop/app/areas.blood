@@ -25,6 +25,8 @@ pub enum Msg {
     Bar { clicks: u32 },
     /// A key that a command is bound to.
     Run { name: str },
+    /// A key that does nothing here. The keyboard stays where it is.
+    Stay,
     /// Takes away what is on top.
     Away,
     Pane(desk.pane.Msg),
@@ -94,7 +96,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
         .Pages(m) => desk.pages.update(mut a.pages, f, move m, mut out),
-        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away => {},
+        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away | .Stay => {},
     }
 }
 

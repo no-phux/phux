@@ -11,7 +11,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         tree(s, f, tree_h(f, at.h), mut v)
         for i in 0..sections_in(f, at.h) { section(f, f.sections[i], i, mut v) }
         if !f.widgets.is_empty() { v.text_box("plugins", std.text.join(f.widgets, " · "), .Fill, .Fixed { pt: row_h(f.look.size) }, v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..ink(f, f.look.quiet) })) }
-        if f.newer is .Some(newer) { v.button_styled("newer", "phux ${newer} is out", chrome(f, f.look.accent, mut v), .Run { name: "check-update" }) }
+        if f.newer is .Some(newer) { v.button_styled("newer", "A new phux is out", chrome(f, f.look.accent, mut v), .Run { name: "check-update" }) }
         v.row("foot", ui.Box { h: .Fixed { pt: STRIP }, gap: 8.0, align: .Center }) { mut v =>
             v.button_styled("new", "+ New pane", chrome(f, f.look.text, mut v), .Run { name: "new-pane" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })

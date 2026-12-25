@@ -1,0 +1,125 @@
+/// Hands on the keyboard: whatever is typed into a field, the app goes on, and what is marked has the keys.
+namespace desk.app
+
+/// Letters of one, two, three and four bytes, one of several parts, and a mark that stands on the letter before it.
+priv const LETTERS: [str; 9] = ["a", " ", "ä", "я", "漢", "👩‍👩‍👧", "🇩🇪", "e\u{301}", "\u{301}"]
+
+/// Every place that takes text, by the command that opens it. The last two are opened by a question.
+priv const FIELDS: [str; 10] = ["find", "find-in-pane", "rename-pane", "rename-session", "new-pane-in", "changes", "computers", "keys", "waiting", "sign-in"]
+
+/// An app with the window that a person has before them.
+pub struct Desk { app: App, scene: ui.Scene<Event>, shell: ui.Window }
+
+priv fn Desk.shows(mut d: Desk) {
+    let _ = d.scene.step_with(d.app, mut d.shell, ui.OutlineText {}, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) })
+}
+
+priv fn Desk.put(mut d: Desk, input: ui.Input) {
+    d.scene.input_with(mut d.app, input, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) }) { mut a, move event, move cmds => {
+        a.update(move event, mut cmds)
+        let _ = a.settle()
+        cmds
+    } }
+    d.shows()
+}
+
+priv fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.put(.Key { key, mods }) }
+
+/// One thing that a person does in a field; `n` says which.
+priv fn Desk.edit(mut d: Desk, n: u64) {
+    let cmd = ui.Mods { cmd: true }
+    let shift = ui.Mods { shift: true }
+    match n % 20 {
+        0 | 1 | 2 => d.press(.Backspace, ui.Mods {}),
+        3 => d.press(.Left, ui.Mods {}),
+        4 => d.press(.Right, ui.Mods {}),
+        5 => d.press(.Home, ui.Mods {}),
+        6 => d.press(.End, ui.Mods {}),
+        7 => d.press(.Left, shift),
+        8 => d.press(.Home, shift),
+        9 => d.press(.Char { ch: 'a' }, cmd),
+        10 => d.press(.Char { ch: 'x' }, cmd),
+        11 => d.press(.Char { ch: 'v' }, cmd),
+        12 => d.press(.Delete, ui.Mods {}),
+        13 => d.press(.Backspace, cmd),
+        14 => d.press(.Tab, if n % 3 == 0 { shift } else { ui.Mods {} }),
+        _ => d.put(.Commit { text: LETTERS[n / 64 % 9].clone() }),
+    }
+}
+
+/// An app with panes, where that field has the keyboard.
+priv fn opened(field: str) -> App fails { std.Malformed } {
+    let s = met()?
+    s.app.restyle(.None, 13.0)
+    if field == "waiting" { s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"да\",\"nein, später\"]}}}")? }
+    let _ = s.turn(1)?
+    if field == "sign-in" {
+        s.app.windows[0].areas.places.signing = .Some(desk.places.Signing { computer: "far", asks: .Some(desk.places.Question { text: "Password", kind: .Secret }) })
+        s.app.windows[0].facts.over.push(desk.base.Over { area: "places", what: "sign-in far", keys: "keys/box/sign/field" })
+    } else { s.app.command(field) }
+    let _ = s.turn(2)?
+    s.app
+}
+
+/// Its window, with the keyboard where the command that opened the field put it.
+priv fn desk_with(field: str) -> Desk fails { std.Malformed } {
+    let d = Desk { app: opened(field)?, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
+    d.shows()
+    if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
+    d
+}
+
+/// What is in that field now.
+priv fn text_in(a: App, field: str) -> str {
+    let all: view Areas = a.windows[0].areas
+    match field {
+        "find" | "keys" => all.finder.query.clone(),
+        "find-in-pane" => if all.pane.find is .Some(x) { x.text.clone() } else { "" },
+        "rename-pane" | "rename-session" => all.make.name.value.clone(),
+        "new-pane-in" => all.make.form.fields[all.make.form.at].value.clone(),
+        "changes" => all.changes.query.clone(),
+        "computers" => all.places.typed.clone(),
+        "waiting" => if all.waiting.drafts.is_empty() { "" } else { all.waiting.drafts[0].field.value.clone() },
+        _ => if all.places.signing is .Some(x) { x.secret.clone() } else { "" },
+    }
+}
+
+test "no letter ends the app, in any field, however it is edited" {
+    let n: u64 = 11
+    for field in FIELDS {
+        let d = desk_with(field)?
+        d.press(.End, ui.Mods {})
+        let had = text_in(d.app, field)
+        d.put(.Commit { text: "漢ä" })
+        std.test.assert_eq(field, text_in(d.app, field), "${had}漢ä")
+        let changes: u64 = 0
+        for _ in 0..300u64 {
+            n = (n * 1103515245 + 12345) % 2147483648
+            let before = text_in(d.app, field)
+            d.edit(n / 64)
+            if text_in(d.app, field) != before { changes += 1 }
+        }
+        assert changes > 60
+        assert d.app.windows[0].facts.over.len() == 1 || field == "changes"
+    }
+}
+
+test "in an open panel Tab does not take the keyboard to what nothing marks" {
+    for field in FIELDS {
+        let d = desk_with(field)?
+        for shift in [false, false, true, false] { d.press(.Tab, ui.Mods { shift }) }
+        let had = text_in(d.app, field)
+        d.put(.Commit { text: "x" })
+        assert text_in(d.app, field) != had
+    }
+}
+
+test "the place in a text stays while it is typed, though the keyboard is given again each time" {
+    for field in ["rename-pane", "find-in-pane", "new-pane-in", "waiting"] {
+        let d = desk_with(field)?
+        d.press(.Home, ui.Mods {})
+        let had = text_in(d.app, field)
+        for letter in ["漢", "ä", "x"] { d.put(.Commit { text: letter.clone() }) }
+        std.test.assert_eq(field, text_in(d.app, field), "漢äx${had}")
+    }
+}

@@ -45,3 +45,10 @@ test "a key that leads nowhere is not typed into the pane, and the first key twi
     update(mut twice, f, .Next { key }, mut sent)
     assert sent.asks.len() == 2 && sent.asks[1] is .Type { .. }
 }
+
+test "a key of the file that is typed in panes is left out and said, and the usual one stays" {
+    let text = "[keys]\ntoggle-list = \"space\"\nsettings = [\"x\", \"ctrl-b s\"]\nquit = \"f5\"\n"
+    let keys = keys_of(facts(), text)
+    assert !keys.one.any({ k => !k.0.is_free() }) && !keys.more.any({ k => !k.0[0].is_free() })
+    assert read_of("", text).fault.contains("desktop.toml")
+}

@@ -97,8 +97,11 @@ pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) { w.a
 
 pub fn Window.heard(mut w: Window, area: str, move news: desk.base.News, mut out: desk.base.Out) { w.areas.heard(w.facts, area, move news, mut out) }
 
-/// Lets the changes follow the pane with the keyboard.
-pub fn Window.look(mut w: Window, mut out: desk.base.Out) { desk.changes.look(mut w.areas.changes, w.facts, mut out) }
+/// Lets the changes follow the pane with the keyboard, and the search find what came late.
+pub fn Window.look(mut w: Window, mut out: desk.base.Out) {
+    desk.changes.look(mut w.areas.changes, w.facts, mut out)
+    desk.pane.catch_up(w.areas.pane, w.facts, mut out)
+}
 
 pub fn Window.command(mut w: Window, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) { w.areas.command(w.facts, area, act, on, mut out) }
 

@@ -63,10 +63,10 @@ priv fn names_another(text: str, url: str) -> bool {
 
 /// Without the marks around it.
 priv fn bare(word: str) -> str {
-    let round = "()[]<>{},.;:'\"`!/"
+    let round = std.bytes.of_str("()[]<>{},.;:'\"`!/")
     let (from, to) = (0u64, word.len())
-    while from < to && round.contains(word[from..from + 1]) { from += 1 }
-    while to > from && round.contains(word[to - 1..to]) { to -= 1 }
+    while from < to && round.contains(word.byte(from)) { from += 1 }
+    while to > from && round.contains(word.byte(to - 1)) { to -= 1 }
     word[from..to].clone()
 }
 

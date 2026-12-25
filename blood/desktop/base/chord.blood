@@ -46,6 +46,28 @@ pub fn Chord.is_press(c: Chord, key: bphux.state.Key, mac: bool) -> bool {
     own.code == key.code && own.mods == key.mods && own.text == key.text
 }
 
+/// As `parse_chord` reads it: `ctrl-shift-d`.
+pub fn Chord.spelled(c: Chord, mac: bool) -> str {
+    let out = ""
+    if mac && c.mods.cmd || !mac && c.mods.ctrl { out.push("cmd-") }
+    if mac && c.mods.ctrl || !mac && c.mods.cmd { out.push("ctrl-") }
+    if c.mods.opt { out.push("alt-") }
+    if c.mods.shift { out.push("shift-") }
+    for k in KEYS { if k.1 == c.key { out.push(k.0); return out } }
+    match c.key {
+        .Char { ch } => std.text.push_scalar(mut out, ch),
+        .F { n } => out.push("f${n}"),
+        _ => {},
+    }
+    out
+}
+
+/// Whether a command may have it. A key without Ctrl, Alt or Super is for the program in the pane, all but the
+/// function keys. Shift with Page Up and Page Down is the terminal's own, everywhere.
+pub fn Chord.is_free(c: Chord) -> bool {
+    c.mods.cmd || c.mods.ctrl || c.mods.opt || c.key is .F { .. } || c.mods.shift && c.key is .PageUp | .PageDown
+}
+
 /// As a menu writes it: `Ctrl+Shift+D`.
 pub fn Chord.shown(c: Chord, mac: bool) -> str {
     let out = ""
@@ -65,7 +87,7 @@ pub fn Chord.shown(c: Chord, mac: bool) -> str {
 
 priv fn key_named(part: str) -> Option<ui.KeyIn> {
     for k in KEYS { if k.0 == part { return .Some(k.1) } }
-    if part.len() == 1 { return .Some(.Char { ch: part.byte(0).to_u32() }) }
+    for ch in part.chars() { if std.text.from_scalar(ch) == part { return .Some(.Char { ch }) } }
     if part.byte(0) != 'f' { return .None }
     let n = std.num.parse_u64(part[1..]) ?? { return .None }
     if n >= 1 && n <= 12 { .Some(.F { n: n.to_u8() }) } else { .None }
