@@ -226,7 +226,10 @@ pub(super) fn history_window_start(total: usize, want: u32) -> usize {
 }
 
 /// Soft-wrap bit of one history row: true when it continues onto the next.
-fn history_row_is_wrapped(terminal: &GhosttyTerminal<'_>, y: u32) -> Result<bool, SynthesisError> {
+pub(super) fn history_row_is_wrapped(
+    terminal: &GhosttyTerminal<'_>,
+    y: u32,
+) -> Result<bool, SynthesisError> {
     let head = Point::History(PointCoordinate { x: 0, y });
     Ok(terminal.grid_ref(head)?.row()?.is_wrapped()?)
 }

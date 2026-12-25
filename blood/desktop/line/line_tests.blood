@@ -79,3 +79,20 @@ test "a text with a dot in it is taken back whole, and the others stay" {
     l.unsay("first")
     assert l.note.is_empty()
 }
+
+test "that a computer does not answer is taken back when it does" {
+    let l = Line.with(1, "box", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.server.host = "box"
+    l.server.typing.on = true
+    let second = 1_000_000_000u64
+    let keys = std.bytes.Bytes.new()
+    bphux.send_key(mut keys, bphux.state.PaneId { id: 1 }, bphux.state.Key { text: "a" })
+    l.server.typing.leaves(mut keys, true, second)
+    l.core.now_ns = 20 * second
+    l.tell_silence()
+    assert l.note == "box does not answer. What you type may be lost."
+    l.say("Something else.")
+    l.server.typing.heard_ns = 20 * second
+    l.tell_silence()
+    assert l.note == "Something else."
+}

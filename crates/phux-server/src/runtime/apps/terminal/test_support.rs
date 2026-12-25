@@ -70,6 +70,7 @@ pub(crate) fn detached_terminal() -> ResourceHandle {
 pub(crate) struct StubRx {
     pub(crate) snapshot: mpsc::Receiver<SnapshotRequest>,
     pub(crate) resize: ResizeReceiver,
+    pub(crate) default_colors: mpsc::Receiver<phux_terminal_api::actor::SetDefaultColorsRequest>,
     pub(crate) consumer_attach: mpsc::Receiver<ConsumerAttachRequest>,
     pub(crate) consumer_detach: mpsc::Receiver<ConsumerDetachRequest>,
     pub(crate) native_bootstrap: mpsc::Receiver<NativeBootstrapRequest>,
@@ -99,6 +100,7 @@ pub(crate) fn stub_terminal() -> (ResourceHandle, StubRx) {
     keep.push(Box::new(input_modes));
     let (consumer_attach, attach_rx) = channel(8);
     let (consumer_detach, detach_rx) = channel(8);
+    let (set_default_colors, default_colors) = channel(8);
     let (native_bootstrap, native_bootstrap_rx) = channel(8);
     let (native_publication, native_publication_rx) = channel(8);
     let facet = TerminalHandle {
@@ -118,12 +120,14 @@ pub(crate) fn stub_terminal() -> (ResourceHandle, StubRx) {
         pwd,
         process,
         resize,
+        set_default_colors,
         ..TerminalHandle::detached_for_test(80, 24)
     };
     let handle = facet.into_resource(None, broadcast::channel(8).0);
     let rx = StubRx {
         snapshot: snapshot_rx,
         resize: resize_rx,
+        default_colors,
         consumer_attach: attach_rx,
         consumer_detach: detach_rx,
         native_bootstrap: native_bootstrap_rx,

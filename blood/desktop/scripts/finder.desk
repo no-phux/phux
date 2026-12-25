@@ -39,7 +39,7 @@ wait Return to change it
 key enter
 wait Press the new key
 key space
-wait needs Ctrl, Alt or Super
+wait is typed in panes, so it needs
 key escape
 gone Press the new key
 key ctrl-shift-k

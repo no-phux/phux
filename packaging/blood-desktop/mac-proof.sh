@@ -76,6 +76,8 @@ check "a screen reader can read the terminal" grep -q TYPED_in_42 "$out/tree-typ
 check "Cmd-D" "$probe" key "$pid" d cmd
 check "picture of the split" picture 3-split
 check "accessibility tree of the split" tree tree-split
+rows() { grep -c 'value="TYPED_in_42"' "$out/$1.txt"; }
+check "the split keeps the lines of both panes: $(rows tree-typed), then $(rows tree-split)" [ "$(rows tree-typed)" = "$(rows tree-split)" ]
 # Where the terminal says its cursor is, for comparison with the one in the pictures.
 size="$(mktemp -u /tmp/size.XXXXXX | tr '[:upper:]' '[:lower:]')"
 "$probe" type "$pid" "stty size > $size" && "$probe" key "$pid" return

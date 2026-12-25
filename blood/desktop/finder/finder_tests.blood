@@ -72,6 +72,13 @@ test "the words may come in any order, and a word that is nowhere drops the row"
     assert rows(State { query: "zz" }, f, open_all())[0].title == "Nothing matches"
 }
 
+test "a menu is wide enough for its longest row, with the keys beside the title" {
+    let short = Row { title: "Copy", keys: "Ctrl+Shift+C", go: .None }
+    let long = Row { title: "Show or Hide Pages and Documents", keys: "Ctrl+Shift+P", go: .None }
+    assert menu_wide([short.clone()]) == 280.0
+    assert menu_wide([short, long]) > 330.0
+}
+
 test "the menu has only what applies to the pane that was clicked, and acts on that pane" {
     let f = some_facts()
     let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }

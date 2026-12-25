@@ -157,7 +157,7 @@ jobs:
           rule="$(sed -n "s/.*'-R=\(.*\)' --check-notarization.*/\1/p" scripts/install.sh)"
           team="$(sed -n 's/.*OU\] = "\(.*\)"$/\1/p' <<<"$rule")"
           accepts() { /usr/bin/codesign --verify --deep --strict "-R=$1" --check-notarization "$2"; }
-          of() { sed "s/sh.phux.blood/$1/" <<<"$rule"; }
+          of() { echo "${rule/sh.phux.blood/$1}"; }
           codesign -dv /Applications/Phux.app 2>&1 | grep -Fx "TeamIdentifier=$team"
           accepts "$(of sh.phux.rune)" /Applications/Phux.app
           if accepts "$(of sh.phux.rune | sed "s/$team/AAAAAAAAAA/")" /Applications/Phux.app; then echo "accepted another team"; exit 1; fi
