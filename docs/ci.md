@@ -166,5 +166,5 @@ budget twice, the run fails and `train-alert.yml` opens an issue. Use `just rune
 Pull requests only restore caches. Pushes to `main` and the
 [cache warmer](../.github/workflows/cache-warm.yml) save them. GitHub keeps
 10 GB in all and drops what was not used longest, so only a job that pull
-requests wait for keeps one, and the Mac desktop job. Rune caches omit Cargo's Git
+requests or a release wait for keeps one, and the Mac desktop job. Rune caches omit Cargo's Git
 history and installed binaries.
