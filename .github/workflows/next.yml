@@ -13,6 +13,8 @@ name: next
 on:
   schedule:
     - cron: "17 */4 * * *"
+    # GitHub delays and drops scheduled runs. This one is for when it did, and ends at once otherwise.
+    - cron: "57 */4 * * *"
   workflow_dispatch:
     inputs:
       sha:
@@ -29,12 +31,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only one of the two scheduled runs of a window does anything: the later of them sees the earlier.
+  # Ninety minutes hold both, and the next window's first is far enough away.
+  clock:
+    name: is this window taken?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.window.outputs.go }}
+    steps:
+      - id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          go=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            since="$(date -u -d '90 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
+            earlier="$(gh run list --workflow next.yml --event schedule --created ">=$since" --limit 20 --json databaseId \
+              --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID)] | length")"
+            if [ "$earlier" != 0 ]; then go=false; echo "::notice::an earlier run has this window"; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   # GitHub runs schedules from main only, so main starts BLOOD's: its tests,
   # which also try Blood's newest green compiler, and its channel. This job
   # goes when BLOOD merges.
   blood:
     name: start the blood channel
-    if: github.event_name == 'schedule'
+    needs: clock
+    if: github.event_name == 'schedule' && needs.clock.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -48,6 +75,8 @@ jobs:
 
   plan:
     name: choose builds
+    needs: clock
+    if: needs.clock.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
