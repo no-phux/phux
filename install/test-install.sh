@@ -143,7 +143,7 @@ for awk in mawk gawk original-awk busybox; do
   fi
   grep -Fxq "sha256: $(printf '1%.0s' {1..64})" <<<"$(TEST_PATH="$TMP/awk-$awk:/usr/bin:/bin" plan)" || fail "$awk"
 done
-if installer --help | grep -Fq '\'; then fail "--help prints an escape"; fi
+if [[ "$(installer --help)" == *'\'* ]]; then fail "--help prints an escape"; fi
 
 # --- installing ----------------------------------------------------------------
 
@@ -322,7 +322,7 @@ if [[ -n $real ]]; then
 fi
 
 no_leftovers() {
-  if find "$1" -maxdepth 1 -name '.phux-install*' -print -quit | grep -q .; then fail "$2 left transaction state"; fi
+  if [[ -n "$(find "$1" -maxdepth 1 -name '.phux-install*' -print -quit)" ]]; then fail "$2 left transaction state"; fi
 }
 no_leftovers "$TMP/stable" "a refused install"
 

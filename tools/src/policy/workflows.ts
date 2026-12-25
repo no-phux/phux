@@ -89,3 +89,14 @@ export function concurrencyGroup(owner: Table, context: Table): string {
     String(evaluate(body, context)),
   );
 }
+
+/** A job once for each `part` that its matrix names, or as it is. */
+export function matrixParts(lane: Table): Table[] {
+  const rows = list(table(table(lane["strategy"])["matrix"])["include"]).map(table);
+  const parts = rows.map((row) => str(row["part"])).filter((part) => part !== undefined);
+  if (parts.length === 0) return [lane];
+  return parts.map((part) => {
+    const text = JSON.stringify(lane).replaceAll("${{ matrix.part }}", part);
+    return table(JSON.parse(text) as unknown);
+  });
+}

@@ -17,6 +17,7 @@ const MAIN = "refs/heads/main";
  */
 export const SWEEP = [
   "linux-arm64-mbx-phux-check-",
+  "linux-arm64-mbx-phux-builds-",
   "linux-arm64-mbx-phux-test-",
   "v0-rust-phux-uniffi-",
   "v0-rust-phux-web-vt-",

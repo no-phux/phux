@@ -41,7 +41,10 @@ pub(crate) fn ensure_linger() -> Result<(), String> {
         if probe_linger() {
             Ok(())
         } else {
-            Err(format!("{err}\n  run: sudo loginctl enable-linger {}", user_name()))
+            Err(format!(
+                "{err}\n  run: sudo loginctl enable-linger {}",
+                user_name()
+            ))
         }
     })
 }

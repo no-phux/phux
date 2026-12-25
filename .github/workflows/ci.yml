@@ -105,9 +105,18 @@ jobs:
             .#nodejs_26 .#python3 .#jq .#minisign -- just guards
 
   lint:
-    name: rust lint
+    name: rust lint (${{ matrix.part }})
     needs: plan
     if: needs.plan.outputs.lint == 'true'
+    # `just rust-lint` in two halves that take about the same time.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: clippy
+            cache: check
+          - part: builds
+            cache: builds
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -118,8 +127,8 @@ jobs:
         id: lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: check
-      - run: nix develop -c just rust-lint
+          cache-lane: ${{ matrix.cache }}
+      - run: nix develop -c just rust-lint-${{ matrix.part }}
       - &mbx-export-headroom
         name: leave disk for the mbx objects export
         if: steps.lane.outputs.cache-save-eligible == 'true' && steps.lane.outputs.cache-hit != 'true'
@@ -405,13 +414,13 @@ jobs:
       qualify: ${{ needs.plan.outputs.rune_qualify == 'true' }}
       split: true
 
-  # Apple proof: the queue and release-bot PRs. Main pushes qualify the rest.
+  # Apple proof for a merge queue. A release PR has none: main moves under it,
+  # and each time it took the Mac runners for an hour. Its merge commit is
+  # qualified once, on main, and nothing ships before that (docs/ci.md).
   queue-apple:
     name: queue-apple
     needs: plan
-    if: >-
-      github.event_name == 'merge_group' ||
-      (github.event_name == 'pull_request' && needs.plan.outputs.release_qualify == 'true' && (needs.plan.outputs.rune == 'true' || needs.plan.outputs.release_metadata == 'true'))
+    if: github.event_name == 'merge_group'
     uses: ./.github/workflows/rune-macos.yml
     with:
       qualify: true

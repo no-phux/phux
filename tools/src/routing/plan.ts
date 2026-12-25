@@ -31,10 +31,11 @@ export type Trigger = "pull_request" | "push";
  * Bun leaves a shared stdout non-blocking, and a Cargo build that follows it
  * in one process panics on EAGAIN (os error 35). The web lane runs its two
  * recipes as parallel jobs; `just web-check` still runs both, in this order.
+ * The lint lane does the same with the two halves of `just rust-lint`.
  */
 export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]])[]> = {
   guards: [["guards"]],
-  lint: [["rust-lint"]],
+  lint: [["rust-lint-clippy"], ["rust-lint-builds"]],
   tests: [["test"]],
   e2e: [["e2e"]],
   ffi: [["binding-uniffi-test"]],
@@ -63,8 +64,8 @@ export const RELEASE_HEAD_PREFIXES = ["release-please--", "rune-release/"] as co
 
 /**
  * A same-repository release-bot pull request. Its merge commit is what gets
- * tagged, so it keeps full qualification, Apple included: a red bump commit
- * would wedge the release train. Bots merge these, so nobody waits on them.
+ * tagged, so it keeps full Linux qualification: a red bump commit would wedge
+ * the release train. Apple qualifies that commit once, on main.
  */
 export function releasePullRequest(event: unknown, repository: string): boolean {
   const head = table(table(table(event)["pull_request"])["head"]);
