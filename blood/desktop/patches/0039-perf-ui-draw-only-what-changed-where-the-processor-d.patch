@@ -943,7 +943,7 @@ index f655669c701c752249e1b628c11bd4713bf25e65..b82f5ce5cb0c36a1795314f48964c265
      if (g->target_view) wgpuTextureViewRelease(g->target_view);
      if (g->target_tex) wgpuTextureRelease(g->target_tex);
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 83e3381515cea5d570446b7e1baecd887fe429b5..53a6d312b2d458894dd25829ae9263ba706269ee 100644
+index 83e3381515cea5d570446b7e1baecd887fe429b5..4de4d7862fe84fbb6ec5ec4cf891095d8c786554 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -257,6 +257,27 @@ int main(void) {
@@ -983,3 +983,12 @@ index 83e3381515cea5d570446b7e1baecd887fe429b5..53a6d312b2d458894dd25829ae9263ba
          let sh_caller = gpu.find("shape_layer_glyphs(g->text, caller_runs, caller_rn, text_bytes, text_len, false,") ?? 0
          let sh_icon = gpu.find("shape_layer_glyphs(g->text, runs, ic_prefix, text_bytes, text_len, false,") ?? 0
          assert sh_caller > 0 && sh_icon > sh_caller
+@@ -8633,6 +8654,8 @@ static uint32_t draw_and_count(UiGpu *g, const ImageInst *arr, uint32_t n) {
+ int main(void) {
+     UiGpu *g = ui_gpu_create(NULL, W, H, 1.0f);
+     assert(g && g->image_cap == 1024u);
++    // A frame drawn in part uploads its ground first, which would take the failures meant for the images.
++    g->frugal = false;
+     uint8_t red[4] = { 255u, 0u, 0u, 255u };
+     uint32_t id = ui_gpu_upload_image(g, 0u, red, 4u, 1u, 1u);
+     assert(id != 0u);
