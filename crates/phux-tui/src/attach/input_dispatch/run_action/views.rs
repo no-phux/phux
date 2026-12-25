@@ -335,7 +335,7 @@ pub(in crate::attach) fn next_attention(
     // Its question, when the pane said what it asks: answered from here.
     if let Some(ask) = panes.get(&target).and_then(|slot| slot.ask.as_ref()) {
         ctx.overlays
-            .push(Box::new(super::ask::question_list(ask, ctx.theme)));
+            .push(Box::new(super::ask::question_list(&target, ask, ctx.theme)));
     }
     ctx.attention_navigation.save_origin_once(focused);
     focus_terminal(ctx.workspace, window, target.clone());
