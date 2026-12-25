@@ -69,6 +69,30 @@ begin() {
   osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
 }
 
+# As a log out asks it: the system goes on only when the answer is no error, and the app then ends.
+asked_to_quit() {
+  local said
+  said="$(osascript -e 'tell application "'"$app"'" to quit' 2>&1)"
+  result $? "$1: it says yes $said"
+  for _ in $(seq 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$pid" 2>/dev/null; then result 1 "$1: it ends"; else result 0 "$1: it ends"; fi
+}
+
+if [ "${ONLY:-}" = quit ]; then
+  mode=quit
+  settle_in
+  begin
+  reads "the window shows the session" work
+  asked_to_quit "asked to quit"
+  begin
+  for _ in 1 2 3 4; do finds_now "windows 0" && break; act chord cmd-shift-w; sleep 1; done
+  finds "windows 0" windows
+  result $? "it stays without a window"
+  asked_to_quit "asked to quit without a window"
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
 if [ "${ONLY:-}" = keys ]; then
   mode=keys
   settle_in
@@ -212,8 +236,7 @@ for mode in dark light; do
   sleep 1
   shot opened-again
   prints "the panes went on" "hello-$mode" work:0.0
-  act chord cmd-q
-  sleep 2
+  asked_to_quit "asked to quit"
   leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"
 done

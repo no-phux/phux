@@ -53,7 +53,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
 | Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
 | waits on time | On a Mac a short wait ends on time, and not 60 ms late, while a window is in front |
-| the end of the app | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window |
+| the end of the app | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window. Who asks gets no error, which would stop a log out |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0004 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
