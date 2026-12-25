@@ -55,6 +55,9 @@ fi
 # An engine built elsewhere brings it along. A Mac's must be signed before it goes in.
 features=()
 if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
+  # It ships with each push. A numbered release takes the time for whole-program optimization, which is
+  # most of a Mac's 40 minutes.
+  export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
   if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
     PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"

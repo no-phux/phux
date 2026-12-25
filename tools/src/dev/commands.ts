@@ -79,7 +79,14 @@ export const commands: Record<string, Command> = {
   },
   "roll-blood": {
     summary: "Move the Blood pin to its newest green commit and print it; nothing if unreleased.",
-    run: () => rollBlood(),
+    usage: "[COMMIT]",
+    help: "COMMIT is one that an earlier roll-blood printed, for another machine of the same run.",
+    run(args) {
+      const [commit, ...rest] = args;
+      const isOne = commit === undefined || /^[0-9a-f]{40}$/.test(commit);
+      if (rest.length > 0 || !isOne) throw new UsageError("takes one full COMMIT at most");
+      return rollBlood(undefined, commit);
+    },
   },
   "native-smoke": {
     summary: "Native contributor smoke: doctor, codec and VT tests, CLI and MCP build.",

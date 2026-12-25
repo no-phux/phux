@@ -408,10 +408,14 @@ function released(version: string): BloodPin["bootstrap"] {
  * Right after a release a commit calls itself the next one, which has no tag and no archives yet.
  * Then nothing is moved and nothing is printed.
  */
-export function rollBlood(root = ROOT): number {
+function newestCommit(): string {
   const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
   const newest = ["--status", "success", "--limit", "1", "--json", "headSha"];
-  const commit = newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+  return newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+}
+
+/** To COMMIT, or Blood's newest green one: jobs of one run must all move to the same. */
+export function rollBlood(root = ROOT, commit = newestCommit()): number {
   const file = `repos/${REPO}/contents/compiler/ir/version.blood?ref=${commit}`;
   const raw = ["api", "-H", "Accept: application/vnd.github.raw", file];
   const version = bloodVersion(gh("read Blood's version", raw));
