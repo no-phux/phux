@@ -9,6 +9,12 @@ pub fn beep() -> bool needs { AppSys } {
     true
 }
 
+/// Links of `scheme` open the app with the bundle id `app` from now on. False when it is not there, or not on macOS.
+pub fn give_links(scheme: str, app: str) -> bool needs { AppSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    AppSys.give_links(std.bytes.of_str(scheme).view_of(), std.bytes.of_str(app).view_of()) == 0i32
+}
+
 /// The number on the app's picture in the Dock. 0 takes it away.
 pub fn dock_number(n: u64) needs { AppSys } { if std.os.target() is .MacOs { AppSys.dock_number(n) } }
 

@@ -106,6 +106,23 @@ test("the blood channel is built beside the tests and published only after all o
   );
 });
 
+test("the desktop app never holds the client up, and follows it when it is switched on", () => {
+  const blood = workflow("blood.yml");
+  const app = ["desk", "desk-proof", "publish-desk"];
+  for (const [id, lane] of Object.entries(jobs(blood))) {
+    const waits = needsOf(lane).some((each) => app.includes(each));
+    expect([id, waits]).toEqual([id, id === "desk-proof" || id === "publish-desk"]);
+  }
+  expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
+  const publish = job(blood, "publish-desk");
+  expect(needsOf(publish)).toEqual(["publish", "desk", "desk-proof"]);
+  const gate = str(publish["if"]) ?? "";
+  for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
+    expect(gate).toContain(part);
+  }
+  expect(publish["concurrency"]).toEqual(job(blood, "publish")["concurrency"]);
+});
+
 test("only BLOOD signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
@@ -114,6 +131,9 @@ test("only BLOOD signs and publishes", () => {
   for (const [name, value] of secrets) {
     expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
   }
+  // The app's job runs nowhere else, and what tries the app has no secrets.
+  expect(str(job(blood, "desk")["if"])).toContain("&& github.ref == 'refs/heads/BLOOD'");
+  expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
   expect(table(job(blood, "cli")["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
   // A release that somebody downloads is always signed.
   for (const [file, id] of [

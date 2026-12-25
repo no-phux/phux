@@ -44,6 +44,15 @@ static DBusMessage *daemon_answer(DBusMessage *msg) {
     } else if (dbus_message_has_member(msg, "Notify")) {
         g_number++;
         dbus_message_append_args(out, DBUS_TYPE_UINT32, &g_number, DBUS_TYPE_INVALID);
+    } else if (dbus_message_has_member(msg, "Read")) {
+        DBusMessageIter it, outer, inner;
+        dbus_uint32_t light = 2;
+        dbus_message_iter_init_append(out, &it);
+        dbus_message_iter_open_container(&it, DBUS_TYPE_VARIANT, "v", &outer);
+        dbus_message_iter_open_container(&outer, DBUS_TYPE_VARIANT, "u", &inner);
+        dbus_message_iter_append_basic(&inner, DBUS_TYPE_UINT32, &light);
+        dbus_message_iter_close_container(&outer, &inner);
+        dbus_message_iter_close_container(&it, &outer);
     } else if (dbus_message_has_member(msg, "OpenFile")) {
         const char *handle = PORTAL_PATH "/request/x/phux1";
         dbus_message_append_args(out, DBUS_TYPE_OBJECT_PATH, &handle, DBUS_TYPE_INVALID);
@@ -130,8 +139,8 @@ static void check_notices(DBusConnection *other) {
     const char *yes = "approve", *open = "default", *text = "ls -l";
     dbus_uint32_t why = 1;
     CHECK(POST("ask\0T <1>\0a & <b>\0default\0Send\0approve\0Approve") == NATIVE_OK);
-    CHECK(strcmp(asked(), "Notify Phux 0  T <1> a &amp; &lt;b&gt; [default Open inline-reply Send approve Approve ] "
-                          "[[desktop-entry [sh.phux.rune ] ] [sound-name [message-new-instant ] ] ] 30000 ") == 0);
+    CHECK(strcmp(asked(), "Notify Phux Blood 0  T <1> a &amp; &lt;b&gt; [default Open inline-reply Send approve Approve ] "
+                          "[[desktop-entry [sh.phux.blood ] ] [sound-name [message-new-instant ] ] ] 30000 ") == 0);
     CHECK(strcmp(take(), "") == 0);
     signal_from(other, "ActionInvoked", 7, DBUS_TYPE_STRING, &yes);
     signal_from(g_daemon, "ActionInvoked", 9, DBUS_TYPE_STRING, &yes);
@@ -145,7 +154,7 @@ static void check_notices(DBusConnection *other) {
 
     /* The same id again takes the place of the first. */
     CHECK(POST("ask\0T\0b\0\0") == NATIVE_OK);
-    CHECK(strncmp(asked(), "Notify Phux 7 ", 14) == 0);
+    CHECK(strncmp(asked(), "Notify Phux Blood 7 ", 20) == 0);
     CHECK(strcmp(take(), "") == 0);
     CHECK(WITHDRAW("ask") == NATIVE_OK && strcmp(asked(), "CloseNotification 8 ") == 0);
     signal_from(g_daemon, "ActionInvoked", 8, DBUS_TYPE_STRING, &open);
@@ -186,6 +195,32 @@ static void check_dialogs(void) {
     CHECK(strcmp(take(), "fout|no dialogs here|") == 0);
 }
 
+static void setting_changed(const char *key, dbus_uint32_t value) {
+    DBusMessage *msg = dbus_message_new_signal(PORTAL_PATH, "org.freedesktop.portal.Settings", "SettingChanged");
+    const char *space = "org.freedesktop.appearance";
+    DBusMessageIter it, inner;
+    dbus_message_append_args(msg, DBUS_TYPE_STRING, &space, DBUS_TYPE_STRING, &key, DBUS_TYPE_INVALID);
+    dbus_message_iter_init_append(msg, &it);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_VARIANT, "u", &inner);
+    dbus_message_iter_append_basic(&inner, DBUS_TYPE_UINT32, &value);
+    dbus_message_iter_close_container(&it, &inner);
+    dbus_connection_send(g_daemon, msg, NULL);
+    dbus_message_unref(msg);
+    dbus_connection_flush(g_daemon);
+}
+
+static void check_look(void) {
+    CHECK(phux_native_watch_look() == NATIVE_OK);
+    CHECK(strcmp(asked(), "Read org.freedesktop.appearance color-scheme ") == 0);
+    CHECK(strcmp(take(), "dlight|") == 0);
+    setting_changed("color-scheme", 1);
+    CHECK(strcmp(take(), "ddark|") == 0);
+    setting_changed("contrast", 1);
+    CHECK(strcmp(take(), "") == 0);
+    setting_changed("color-scheme", 0);
+    CHECK(strcmp(take(), "ddark|") == 0);
+}
+
 int main(void) {
     CHECK(phux_native_app_wake_fd() == -1 && POST("a\0a\0a\0\0") == NATIVE_ERR_UNSUPPORTED);
 #ifdef NATIVE_BUS_LIBRARY /* one that is not there */
@@ -205,6 +240,7 @@ int main(void) {
     CHECK(strcmp(take(), "") == 0);
     check_notices(other);
     check_dialogs();
+    check_look();
     if (g_failed == 0) puts("app_linux: ok");
     return g_failed != 0;
 }

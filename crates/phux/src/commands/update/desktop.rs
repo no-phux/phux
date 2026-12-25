@@ -1,0 +1,293 @@
+//! Keep Phux Blood, the desktop app in Blood, at the newest build of the blood channel.
+//!
+//! The channel's manifest names the app's commit, which is often another one
+//! than the CLI's: the app is built only when it changed, and is published
+//! after the CLI (`phux-desktop-<release>-<target>.tar.gz`). Only an app that
+//! is already installed is replaced. The app checks nothing itself: it runs
+//! `phux update`, so the one gate is the one here. A release key signed the
+//! digest, and the bytes match it. A macOS app must be notarized by Apple too.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use phux_client_runtime::release::{self as shared, Build, Product};
+
+use super::apply::Staging;
+use super::{Plan, UpdateEnv, UpdateError, server_bundle};
+
+/// Where an app says which build it is, and how its directory is named.
+struct Layout {
+    name: &'static str,
+    build: &'static str,
+    program: &'static str,
+}
+
+const MACOS: Layout = Layout {
+    name: "Phux Blood.app",
+    build: "Contents/Resources/phux-build",
+    program: "Contents/MacOS/phux-blood",
+};
+const LINUX: Layout = Layout {
+    name: "phux-blood",
+    build: "phux-build",
+    program: "phux-blood",
+};
+
+const fn layout() -> &'static Layout {
+    if cfg!(target_os = "macos") {
+        &MACOS
+    } else {
+        &LINUX
+    }
+}
+
+/// What became of the installed app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Desktop {
+    /// Replaced; a running one is the old one until it is opened again.
+    Updated,
+    /// `--check`: a newer one is published, of this commit in short.
+    Available(String),
+    /// The newest there is.
+    Current,
+    /// Left as it was.
+    Failed(String),
+}
+
+impl Desktop {
+    /// The `--json` record: a stable token and why it failed.
+    pub(super) fn document(&self) -> serde_json::Value {
+        let (result, detail) = match self {
+            Self::Updated => ("updated", None),
+            Self::Available(commit) => ("available", Some(commit)),
+            Self::Current => ("current", None),
+            Self::Failed(why) => ("failed", Some(why)),
+        };
+        serde_json::json!({"result": result, "detail": detail})
+    }
+
+    /// The human line, when there is something to say.
+    pub(super) fn line(&self) -> Option<String> {
+        match self {
+            Self::Updated => {
+                Some("desktop:  Phux Blood updated; quit it and open it again".to_owned())
+            }
+            Self::Available(commit) => {
+                Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
+            }
+            Self::Current => None,
+            Self::Failed(why) => Some(format!("desktop:  Phux Blood was not updated ({why})")),
+        }
+    }
+}
+
+/// The app where the installer puts it, for this user.
+pub(super) fn installed() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    let places = if cfg!(target_os = "macos") {
+        vec![
+            Some(PathBuf::from("/Applications")),
+            home.map(|home| home.join("Applications")),
+        ]
+    } else {
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|data| data.is_absolute());
+        vec![data.or_else(|| home.map(|home| home.join(".local/share")))]
+    };
+    places.into_iter().flatten().find_map(|place| find(&place))
+}
+
+/// The app in `place`: a directory of its own that names its build.
+pub(super) fn find(place: &Path) -> Option<PathBuf> {
+    let app = place.join(layout().name);
+    let own = fs::symlink_metadata(&app).is_ok_and(|kind| kind.is_dir());
+    (own && app.join(layout().build).is_file()).then_some(app)
+}
+
+/// Whether the channel has a newer app than the installed one.
+pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
+    Some(if holds(app, build) {
+        Desktop::Current
+    } else {
+        Desktop::Available(build.commit().unwrap_or_default().chars().take(7).collect())
+    })
+}
+
+/// Put the installed app on the channel's newest one. `None` without an app, and on a channel
+/// that has none.
+pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
+    if holds(app, build) {
+        return Some(Desktop::Current);
+    }
+    Some(match replace(env, plan, build, app) {
+        Ok(()) => Desktop::Updated,
+        Err(err) => Desktop::Failed(err.to_string()),
+    })
+}
+
+/// After a rollback of the CLI, bring back the app that was used with the restored one, without a
+/// network. `None` when the app did not change since then.
+pub(super) fn go_back(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let app = env.desktop.as_deref()?;
+    let place = app.parent()?;
+    let kept = place.join(PREVIOUS);
+    if !kept_under(&kept, &plan.installed) {
+        return None;
+    }
+    let swapped = Staging::create(place).and_then(|staging| {
+        swap(app, &kept.join(APP), &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
+    });
+    Some(match swapped {
+        Ok(()) => Desktop::Updated,
+        Err(err) => Desktop::Failed(err.to_string()),
+    })
+}
+
+fn holds(app: &Path, build: &Build) -> bool {
+    fs::read_to_string(app.join(layout().build)).is_ok_and(|text| text.trim_end() == build.tag())
+}
+
+/// Beside the present app, the one that was used with the CLI before this one: `APP`, and in `CLI`
+/// the build of the CLI that it was replaced under. `phux update --rollback` brings it back. No name
+/// there ends in `.app`, so macOS never opens it.
+const PREVIOUS: &str = ".phux-blood-previous";
+const APP: &str = "app";
+const CLI: &str = "phux";
+
+/// Whether `kept` has an app that was replaced under the CLI `build`.
+fn kept_under(kept: &Path, build: &Build) -> bool {
+    kept.join(APP).is_dir()
+        && fs::read_to_string(kept.join(CLI)).is_ok_and(|text| text.trim_end() == build.tag())
+}
+
+fn not_replaced(err: &std::io::Error) -> UpdateError {
+    UpdateError::Install(format!("could not replace the app: {err}"))
+}
+
+fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Result<(), UpdateError> {
+    let place = app.parent().unwrap_or(app);
+    // Beside the app, so that the renames stay on one filesystem.
+    let staging = Staging::create(place)?;
+    let kept = place.join(PREVIOUS);
+    let fresh = if holds(&kept.join(APP), build) {
+        kept.join(APP)
+    } else {
+        download(env, plan.host_target, build, &staging)?
+    };
+    swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
+}
+
+/// Put `fresh` in the place of `app`, and `app` in `kept`, as replaced under `cli`. One that was
+/// kept under the same CLI stays instead: it is the one from before that CLI.
+fn swap(
+    app: &Path,
+    fresh: &Path,
+    kept: &Path,
+    staging: &Staging,
+    cli: &Build,
+) -> std::io::Result<()> {
+    let bundle = staging.path().join("kept");
+    let aside = bundle.join(APP);
+    fs::create_dir(&bundle)?;
+    fs::write(bundle.join(CLI), cli.tag())?;
+    fs::rename(app, &aside)?;
+    if let Err(err) = fs::rename(fresh, app) {
+        fs::rename(&aside, app)?;
+        return Err(err);
+    }
+    if kept_under(kept, cli) {
+        return Ok(());
+    }
+    if kept.exists() {
+        fs::remove_dir_all(kept)?;
+    }
+    fs::rename(&bundle, kept)
+}
+
+fn download(
+    env: &UpdateEnv<'_>,
+    target: &'static str,
+    build: &Build,
+    staging: &Staging,
+) -> Result<PathBuf, UpdateError> {
+    let cli = shared::asset(Product::Phux, build, target);
+    let asset = server_bundle::beside(&cli, "phux-desktop-");
+    let fresh = server_bundle::unpack(
+        env.releases,
+        env.release_keys,
+        &asset,
+        staging.path(),
+        layout().name,
+    )?;
+    if !fresh.join(layout().program).is_file() || !holds(&fresh, build) {
+        return Err(UpdateError::Archive(format!(
+            "{} is not Phux Blood of {}",
+            asset.name,
+            build.tag()
+        )));
+    }
+    // Tests have no app that Apple knows.
+    if cfg!(all(target_os = "macos", not(test))) {
+        runs_here(&fresh)?;
+        notarized(&fresh)?;
+    }
+    Ok(fresh)
+}
+
+/// Whether this macOS is new enough for the app.
+fn runs_here(app: &Path) -> Result<(), UpdateError> {
+    let info = app.join("Contents/Info.plist");
+    let needs = said(
+        std::process::Command::new("/usr/bin/plutil")
+            .args(["-extract", "LSMinimumSystemVersion", "raw", "-o", "-"])
+            .arg(info),
+    )?;
+    let has = said(std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion"))?;
+    new_enough(&has, &needs)
+}
+
+fn said(command: &mut std::process::Command) -> Result<String, UpdateError> {
+    let output = command.output();
+    output
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .ok_or_else(|| UpdateError::Install("could not read which macOS the app needs".to_owned()))
+}
+
+pub(super) fn new_enough(has: &str, needs: &str) -> Result<(), UpdateError> {
+    let parts = |version: &str| {
+        let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+        let mut next = || parts.next().unwrap_or(Some(0));
+        Some((next()?, next()?, next()?))
+    };
+    match (parts(has), parts(needs)) {
+        (Some(have), Some(need)) if have >= need => Ok(()),
+        _ => Err(UpdateError::Install(format!(
+            "it needs macOS {needs} or newer; this Mac has {has}"
+        ))),
+    }
+}
+
+/// Whether macOS would open it: sealed, ours, and signed with a certificate from Apple.
+fn notarized(app: &Path) -> Result<(), UpdateError> {
+    let said = std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg("-R=identifier \"sh.phux.blood\" and anchor apple generic")
+        .arg("--check-notarization")
+        .arg(app)
+        .output()
+        .map_err(|err| UpdateError::Signature(format!("could not run codesign: {err}")))?;
+    if said.status.success() {
+        return Ok(());
+    }
+    Err(UpdateError::Signature(format!(
+        "macOS does not accept the app: {}",
+        String::from_utf8_lossy(&said.stderr).trim()
+    )))
+}

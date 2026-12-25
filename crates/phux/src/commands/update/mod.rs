@@ -18,6 +18,7 @@
 
 pub(crate) mod apply;
 pub(crate) mod channel;
+mod desktop;
 mod model;
 mod outcome;
 pub(crate) mod progress;
@@ -47,6 +48,18 @@ pub(crate) use outcome::*;
 /// Run one `phux update` against injected effects, so the whole flow is
 /// testable with a fake [`ReleaseSource`] and a scratch bin directory.
 pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
+    let mut outcome = update_cli(opts, env)?;
+    // Also when the CLI is current: the app comes some minutes after it.
+    outcome.desktop = match outcome.action {
+        Action::Planned => None,
+        Action::Checked => desktop::check(env, &outcome.plan),
+        Action::RolledBack => desktop::go_back(env, &outcome.plan),
+        Action::UpToDate | Action::Installed => desktop::follow(env, &outcome.plan),
+    };
+    Ok(outcome)
+}
+
+fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
     let install = env.install.clone();
     let current = release::current_version()?;
     apply::recover_before_update(&install, opts)?;
@@ -72,6 +85,7 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
         binaries: Vec::new(),
         backup: None,
         handoff: None,
+        desktop: None,
     })
 }
 
@@ -93,16 +107,17 @@ fn resolve_plan(
     // A marker chooses the feed, never the identity of the running binary.
     let installed = own_build()?;
     (env.progress)(Phase::Checking(channel));
-    let published = env
-        .releases
-        .manifest(channel)
-        .and_then(|body| {
-            let minisig = env.releases.manifest_signature(channel);
-            signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
-            Ok(body)
-        })
-        .and_then(|body| release::published(&body, channel, host_target));
-    plan(
+    let body = env.releases.manifest(channel).and_then(|body| {
+        let minisig = env.releases.manifest_signature(channel);
+        signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
+        Ok(body)
+    });
+    let app = body
+        .as_deref()
+        .ok()
+        .and_then(|body| release::published_app(body, channel));
+    let published = body.and_then(|body| release::published(&body, channel, host_target));
+    let plan = plan(
         install,
         current,
         &installed,
@@ -110,7 +125,8 @@ fn resolve_plan(
         published,
         pin,
         host_target,
-    )
+    )?;
+    Ok(Plan { app, ..plan })
 }
 
 /// Download and verify before touching the live binaries.
@@ -184,6 +200,7 @@ fn install_release(
             binaries: would_replace,
             backup: None,
             handoff: None,
+            desktop: None,
         });
     }
 
@@ -214,6 +231,7 @@ fn install_release(
         binaries: replaced.binaries,
         backup: Some(replaced.backup),
         handoff: Some(handoff),
+        desktop: None,
     })
 }
 
@@ -311,6 +329,7 @@ fn rollback(
         restored_version: Some(version),
         target,
         pinned: false,
+        app: None,
         host_target: release::host_target().unwrap_or("unknown"),
     };
     let handoff = hand_off(opts, env);
@@ -322,6 +341,7 @@ fn rollback(
         binaries: restored.binaries,
         backup: None,
         handoff: Some(handoff),
+        desktop: None,
     })
 }
 
@@ -379,6 +399,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         release_keys: signature::RELEASE_KEYS,
         server_bundle: phux_config::server_bundle::root()
             .filter(|_| !phux_config::instance::is_dev_build()),
+        desktop: desktop::installed().filter(|_| !phux_config::instance::is_dev_build()),
     };
 
     let result = execute(opts, &env);

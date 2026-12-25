@@ -1,0 +1,203 @@
+# Uses the desktop packages that desk-build.yml made in the same run as a person does, on a Mac and on
+# Linux: installs, starts, types, takes pictures, updates, goes back and removes. Has no secrets, publishes
+# nothing, and checks what Apple's certificate is good for when the packages have one.
+name: desk-proof
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit that the packages were built from.
+        required: true
+        type: string
+      signed:
+        description: The Mac app has Apple's certificate and notarization, and Gatekeeper must take it.
+        required: false
+        type: boolean
+        default: false
+      trial:
+        description: A failure shows on the job and leaves the run green.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  # phux and its installer, with a key of this run in the place of the release key.
+  phux-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ inputs.trial }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # .cargo/config.toml links with mold, which the image does not have.
+      - name: Install the linker
+        run: sudo apt-get install -y --no-install-recommends build-essential mold pkg-config
+      - name: Install minisign
+        run: bash packaging/install-release-tools.sh minisign
+      - name: Build phux
+        run: |
+          set -euo pipefail
+          bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
+          tar -czf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-phux-${{ matrix.target }}
+          path: ${{ runner.temp }}/kit.tar.gz
+          retention-days: 3
+
+  mac:
+    # One job builds phux and does the rest: Macs are few, and nobody waits for this.
+    runs-on: macos-26
+    continue-on-error: ${{ inputs.trial }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-aarch64-apple-darwin
+          path: ${{ runner.temp }}/dist
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Install minisign
+        run: brew install --quiet minisign
+      - name: Build phux
+        env:
+          UNSIGNED: ${{ inputs.signed && '0' || '1' }}
+        run: bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
+      - name: Install Phux, the app that must stay as it is
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '[.[].tagName | select(startswith("rune-v"))][0]')"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-macos-arm64.zip' --output "$RUNNER_TEMP/phux.zip"
+          ditto -x -k "$RUNNER_TEMP/phux.zip" "$RUNNER_TEMP/phux"
+          app="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
+          ditto "$app" /Applications/Phux.app
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
+      - name: Install, use, update, go back and remove
+        env:
+          RUST_APP: /Applications/Phux.app
+          SIGNED: ${{ inputs.signed && '1' || '0' }}
+        run: bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
+      - name: Check the disk image
+        if: ${{ !cancelled() && inputs.signed }}
+        run: |
+          set -euo pipefail
+          image="$(find "$RUNNER_TEMP/dist" -name '*.dmg')"
+          (cd "$RUNNER_TEMP/dist" && shasum -a 256 --check "$(basename "$image").sha256")
+          xcrun stapler validate "$image"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
+      - uses: ./.github/actions/setup-bun
+        if: ${{ !cancelled() }}
+      - name: Run the scripts of the app
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+          PHUX="$RUNNER_TEMP/kit/phux" bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/proof/scripts"
+      - name: Try the installer
+        if: ${{ !cancelled() }}
+        run: |
+          bash install/test-install-app-macos.sh
+          bash install/test-install-blood-app-macos.sh
+      # The options are those of crates/phux/src/commands/update/desktop.rs, which the proof's own phux may
+      # lack. They must let a notarized app through, and stop one of another name or without a certificate.
+      - name: Try the signature check of phux update
+        if: ${{ !cancelled() }}
+        env:
+          SIGNED: ${{ inputs.signed && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          accepts() { /usr/bin/codesign --verify --deep --strict "-R=identifier \"$1\" and anchor apple generic" --check-notarization "$2"; }
+          accepts sh.phux.rune /Applications/Phux.app
+          if accepts sh.phux.blood /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
+          if [ "$SIGNED" = 1 ]; then accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"
+          elif accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-aarch64-apple-darwin
+          path: |
+            ${{ runner.temp }}/proof
+            !${{ runner.temp }}/proof/*/mac-probe
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux:
+    needs: phux-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ inputs.trial }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proof-phux-${{ matrix.target }}
+          path: ${{ runner.temp }}
+      - name: Install, use, update, go back and remove
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway grim wtype \
+            mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
+          # The app must open without this one, which few machines have.
+          if ldconfig -p | grep xcb-imdkit; then exit 1; fi
+          mkdir "$RUNNER_TEMP/kit"
+          tar -xzf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit"
+          desktop-file-validate packaging/blood-desktop/sh.phux.blood.desktop
+          bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
+      - uses: ./.github/actions/setup-bun
+        if: ${{ !cancelled() }}
+      - name: Run the scripts of the app
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+          PHUX="$RUNNER_TEMP/kit/phux" bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof/scripts"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-${{ matrix.target }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 14
