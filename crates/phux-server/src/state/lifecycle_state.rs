@@ -11,7 +11,7 @@
 
 use std::os::fd::RawFd;
 use std::path::PathBuf;
-use std::time::Instant;
+use tokio::time::Instant;
 
 use super::{ServerIncarnation, ServerState};
 

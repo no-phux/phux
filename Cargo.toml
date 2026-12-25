@@ -203,6 +203,11 @@ opt-level = 0
 [profile.test.package."*"]
 opt-level = 1
 
+# The model is small to build, and every debug build of the server holds all
+# it does to it: random histories take minutes without this.
+[profile.test.package.phux-core]
+opt-level = 1
+
 [profile.bench]
 inherits = "release"
 debug = "line-tables-only"

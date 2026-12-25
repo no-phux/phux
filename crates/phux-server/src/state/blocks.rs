@@ -6,8 +6,9 @@
 //!
 //! A release does this only while the `block-model` lab is on. It looks at
 //! what changed, logs a difference and reads the model again. A debug build
-//! always does it and looks at everything: a test fails at once, and a server
-//! someone uses logs the difference and goes on without the model.
+//! always does it, and looks at everything while there is little: a test fails
+//! at once, and a server someone uses logs the difference and goes on without
+//! the model.
 
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -27,14 +28,17 @@ const FAIL: &str = "BLOCK_MODEL_DIFFERENCES";
 /// What its log lines are from.
 const TARGET: &str = "phux::block_model";
 
-/// How many resources a debug build still follows. Comparing every record
-/// after every request, as core's own debug checks do too, takes longer the
-/// more there are: at 5,000, tests of large stores would only measure that.
-const MOST: usize = if cfg!(debug_assertions) {
-    2000
-} else {
-    usize::MAX
-};
+/// Whether to compare every record or only those a request touched. The first
+/// takes longer the more there are, so a debug build does it always while
+/// there are few, as core's own checks do, and then now and then.
+fn compared(org: &Org) -> Compare {
+    let records = org.resources().count();
+    if cfg!(debug_assertions) && (records <= 64 || records.is_multiple_of(64)) {
+        Compare::All
+    } else {
+        Compare::Touched
+    }
+}
 
 /// After how many changes the log says that nothing has differed.
 const SAY_EVERY: u64 = 1000;
@@ -63,7 +67,7 @@ pub(super) fn follows() -> bool {
 
 /// The model beside the records.
 pub(super) enum Beside {
-    /// Nobody asked for it, or there are too many records to compare.
+    /// Nobody asked for it.
     Off,
     /// It is followed.
     On(Box<Following>),
@@ -96,8 +100,7 @@ impl Beside {
 
     /// Read the records just installed as a model, if changes are followed.
     pub(super) fn start(org: &Org) -> Self {
-        let resources = org.resources().count();
-        if !follows() || resources > MOST {
+        if !follows() {
             return Self::Off;
         }
         let Ok(kept) = catch_unwind(AssertUnwindSafe(|| Kept::start(org))) else {
@@ -109,6 +112,7 @@ impl Beside {
             return Self::ended();
         }
         if !cfg!(debug_assertions) {
+            let resources = org.resources().count();
             tracing::info!(target: TARGET, resources, "the block model follows 1.x");
         }
         Self::On(Box::new(Following {
@@ -154,11 +158,7 @@ impl SessionTable {
             org,
             now,
         };
-        let compare = if cfg!(debug_assertions) {
-            Compare::All
-        } else {
-            Compare::Touched
-        };
+        let compare = compared(org);
         let followed = catch_unwind(AssertUnwindSafe(|| following.kept.follow(&step, compare)));
         let (what, goes_on) = match followed {
             Ok(Followed::InStep | Followed::OutOfStep) => {

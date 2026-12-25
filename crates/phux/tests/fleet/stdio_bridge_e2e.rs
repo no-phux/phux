@@ -27,12 +27,23 @@ fn bridge() -> (
     tokio::net::UnixListener,
     tokio::process::Child,
 ) {
+    bridge_with(&[])
+}
+
+fn bridge_with(
+    env: &[(&str, &str)],
+) -> (
+    tempfile::TempDir,
+    tokio::net::UnixListener,
+    tokio::process::Child,
+) {
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("phux.sock");
     let listener = tokio::net::UnixListener::bind(&socket).expect("bind uds");
     let child = tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
         .args(["stdio-bridge", "--socket"])
         .arg(&socket)
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -127,7 +138,7 @@ async fn bridge_fails_fast_with_a_diagnostic_when_the_socket_is_missing() {
 
 #[tokio::test]
 async fn bridge_exits_when_its_real_stdout_pipe_stays_backpressured() {
-    let (_dir, listener, mut child) = bridge();
+    let (_dir, listener, mut child) = bridge_with(&[("PHUX_BRIDGE_WRITE_TIMEOUT_MS", "1000")]);
     // Keep both native pipe handles open: neither stdin EOF nor a broken
     // stdout pipe may substitute for the bridge's buffered-write deadline.
     let _stdin = child.stdin.take().expect("stdin");

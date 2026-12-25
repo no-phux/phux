@@ -249,6 +249,15 @@ impl Model {
         }
     }
 
+    /// Whether a debug build holds this change to all the records and not only
+    /// to those it touched. That costs as much as there are records, so of many
+    /// changes to a large model only some are.
+    #[cfg(debug_assertions)]
+    pub(super) fn is_held_to_whole(&self) -> bool {
+        let records = self.blocks.len() + self.receipts.len();
+        records <= 128 || records.is_multiple_of(64)
+    }
+
     /// The narrow check, the full one and the indexes must agree. Panics if
     /// they don't: whichever is wrong, the next request would build on it.
     #[cfg(debug_assertions)]

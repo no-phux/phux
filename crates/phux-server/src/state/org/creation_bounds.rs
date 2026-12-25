@@ -152,6 +152,23 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
 fn incremental_groups_refuse_wire_size_overflow_without_partial_creation() {
     let mut state = ServerState::new();
     let session = destination(&mut state);
+    // Names as long as they may be take most of the room.
+    for _ in 0..180 {
+        create(&mut state, session, CreatePlacement::NewGroup).unwrap();
+    }
+    let key = state.org().session(&session).unwrap().arrangement.unwrap();
+    let mut arrangement = state.org().arrangement(&key).unwrap().clone();
+    for group in &mut arrangement.groups {
+        group.name = Some("n".repeat(256));
+    }
+    state
+        .commit_system(Op::ArrangementReplace {
+            owner: phux_core::ArrangementOwner::Session(session),
+            expected: arrangement.revision,
+            groups: arrangement.groups,
+            slot_tabs: false,
+        })
+        .unwrap();
     let mut refused = false;
     for _ in 0..1500 {
         let before = state.org().clone();
