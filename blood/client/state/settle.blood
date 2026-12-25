@@ -1,15 +1,20 @@
-/// What follows from a change: what is told to programs and to the server, and when to look again.
+/// What follows after any change, and when the client has to look again.
 namespace bphux.state
+
+/// How long a pane says who typed into it; faded for the second half.
+priv const TYPED_NS: u64 = 1600000000
+/// A pane that printed this recently is left alone.
+priv const PACK_NS: u64 = 1000000000
 
 /// After any change: tells programs which of them has the focus, writes waiting layout edits and
 /// drops notices that have been up long enough.
 pub fn Core.settle(mut c: Core) {
     let now = c.now_ns
     c.client.notices.retain { n => n.until_ns > now }
-    for i in 0..c.client.panes.len() {
-        if c.client.panes[i].typed_by.is_empty() { continue }
-        c.client.panes[i].typed_faded = now >= c.client.panes[i].typed_ns + TYPED_NS / 2
-        if now >= c.client.panes[i].typed_ns + TYPED_NS { c.client.panes[i].typed_by = "" }
+    for p in mut c.client.panes {
+        if p.typed_by.is_empty() { continue }
+        p.typed_faded = now >= p.typed_ns + TYPED_NS / 2
+        if now >= p.typed_ns + TYPED_NS { p.typed_by = "" }
     }
     if !(c.client.connection is .Attached) { return }
     if c.two is .Some(_) { c.settle_two(); return }
@@ -21,6 +26,8 @@ pub fn Core.settle(mut c: Core) {
     c.settle_reach()
     c.settle_machines()
     c.settle_missed()
+    c.settle_stopped()
+    c.settle_expected()
     c.settle_history()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)
@@ -42,19 +49,21 @@ pub fn Core.settle(mut c: Core) {
 
 /// Packs a little of the history nobody reads, some pages a round, so that it costs no wait.
 /// Copy mode reads it row by row, which packed pages are slow at.
-fn Core.pack_history(mut c: Core) {
+pub fn Core.pack_history(mut c: Core) {
     let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
     let busy = false
-    for i in 0..c.client.panes.len() {
-        if c.now_ns < c.client.panes[i].printed_ns + PACK_NS { busy = true; continue }
-        if copied == .Some(c.client.panes[i].id.clone()) { continue }
-        if c.client.panes[i].replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
+    for p in mut c.client.panes {
+        if c.now_ns < p.printed_ns + PACK_NS { busy = true; continue }
+        if copied == .Some(p.id.clone()) { continue }
+        if p.replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
     }
     // The allocator keeps what packing freed until it is told.
     if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }
 }
 
-fn Core.write_layout(mut c: Core) {
+pub fn Core.write_layout(mut c: Core) {
+    c.forget_moved()
+    if c.edits.is_empty() { return }
     let doc = c.doc.clone()
     for e in c.edits { doc.edit(e) }
     if doc == c.doc { c.edits.clear(); return }
@@ -68,9 +77,13 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.stopped_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
-    if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
+    if c.client.overlay is .Some(.Sign { ask }) { 
+        let next = if c.now_ns < ask.armed_ns() { ask.armed_ns() } else { ask.until_ns }
+        at = .Some(std.num.min(at ?? next, next))
+    }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
     // One already asked for wakes this when it comes.
     if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }

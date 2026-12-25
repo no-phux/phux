@@ -1,6 +1,6 @@
 namespace bphux.screen
 
-fn named(title: str, program_title: str, agent: str, cwd: str) -> str {
+priv fn named(title: str, program_title: str, agent: str, cwd: str) -> str {
     pane_name(bphux.state.Pane {
         id: bphux.state.PaneId { id: 1 }, title: title.clone(), program_title: program_title.clone(),
         agent: agent.clone(), cwd: cwd.clone(), replica: bphux.Replica.new(2, 1),
@@ -31,7 +31,7 @@ test "an agent is found by its tab's given name, else by its pane's folder" {
     assert found("", "/srv/app") == "app"
 }
 
-fn found(name: str, cwd: str) -> str {
+priv fn found(name: str, cwd: str) -> str {
     let p = pane_with(1, 1, 1, "")
     p.cwd = cwd.clone()
     whereabouts(tab_of(name, leaf_of(1), 1), p, "/home/me")

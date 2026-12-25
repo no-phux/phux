@@ -1,17 +1,17 @@
 /// The dialogue with a plugin's action: what is taken, what ends it, and what is answered.
 namespace bphux.state
 
-fn hears(mut t: Talk, text: str) -> str {
+priv fn hears(mut t: Talk, text: str) -> str {
     match t.feed(std.bytes.of_str(text)) { .Nothing => "", .Asks { effect } => effect.needs_word(), .Broken { why } => "! ${why}" }
 }
 
-fn once(text: str) -> str { let t = Talk {}; hears(mut t, "{\"type\":\"request\",\"id\":1,\"effect\":${text}}\n") }
+priv fn once(text: str) -> str { let t = Talk {}; hears(mut t, "{\"type\":\"request\",\"id\":1,\"effect\":${text}}\n") }
 
 test "requests come one at a time, in order, and are answered by number" {
     let t = Talk {}
     assert hears(mut t, "{\"type\":\"request\",\"id\":1,").is_empty()
     std.test.assert_eq("in two parts", hears(mut t, "\"effect\":{\"effect\":\"read_panes\"}}\n"), "panes.read")
-    std.test.assert_eq("answer", t.well("{\"kind\":\"focused\"}"), "{\"type\":\"reply\",\"id\":1,\"result\":{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}}\n")
+    std.test.assert_eq("answer", t.answer("{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}"), "{\"type\":\"reply\",\"id\":1,\"result\":{\"status\":\"success\",\"value\":{\"kind\":\"focused\"}}}\n")
     std.test.assert_eq("next", hears(mut t, "{\"type\":\"request\",\"id\":2,\"effect\":{\"effect\":\"notify\",\"message\":\"hi\"}}\n"), "client.notify")
     std.test.assert_eq("no", t.answer(unmet(.Refused, "a \"b\"")), "{\"type\":\"reply\",\"id\":2,\"result\":{\"status\":\"refused\",\"reason\":\"a \\\"b\\\"\"}}\n")
     assert t.ended() == "child exited without complete"
@@ -30,7 +30,7 @@ test "one that speaks out of turn or out of bounds is stopped" {
         assert hears(mut t, bad).starts_with("!")
     }
     let long = ""
-    for _ in 0..MOST_FRAME + 1 { long.push("x") }
+    for _ in 0..=MOST_FRAME { long.push("x") }
     t = Talk {}
     assert hears(mut t, long).contains("limit")
     t = Talk { id: 128 }

@@ -171,6 +171,9 @@ a Lua thread of its own:
 - Server calls fail with `unsupported` for now: Lua in the app has no server
   connection yet.
 
+The [Blood app](./blood-desktop.md#your-lua-file) loads the file too, and server
+calls work there.
+
 ## From a shell
 
 ```sh

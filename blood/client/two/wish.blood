@@ -3,7 +3,7 @@ namespace bphux.two
 
 /// Where the keyboard is to go.
 @derive(Copy, Eq, Show)
-enum Wish {
+priv enum Wish {
     /// To what this request makes.
     Asked { request: u32 },
     /// To this block once it is here. The session's view `by` has it, if it has it at all. `first`: it
@@ -13,19 +13,19 @@ enum Wish {
 
 /// A divider that stands elsewhere than the layout says.
 @derive(Eq, Show)
-struct Moved {
-    a: Key,
-    b: Key,
-    share: u64,
+pub struct Moved {
+    priv a: Key,
+    priv b: Key,
+    priv share: u64,
     /// Everything on the side of each, to know it by when one leaves. Empty when there was none.
-    of_a: Vec<Key> = [],
-    of_b: Vec<Key> = [],
+    priv of_a: Vec<Key> = [],
+    priv of_b: Vec<Key> = [],
     /// The request that moves it for everyone, until it is answered, and the view that has it moved.
-    asked: Option<u32> = .None,
-    by: Option<u64> = .None,
+    priv asked: Option<u32> = .None,
+    priv by: Option<u64> = .None,
 }
 
-fn Moved.is_between(m: Moved, a: Key, b: Key) -> bool { (m.a == a && m.b == b) || (m.a == b && m.b == a) }
+priv fn Moved.is_between(m: Moved, a: Key, b: Key) -> bool { (m.a == a && m.b == b) || (m.a == b && m.b == a) }
 
 /// What a request makes gets the keyboard, unless the person goes somewhere else first.
 pub fn Own.asked_focus(mut o: Own, request: u32) { o.wish = .Some(.Asked { request }) }
@@ -45,13 +45,8 @@ pub fn Own.answered(mut o: Own, v: View, request: u32, done: Option<Applied>) {
         if done is .Some(d) { if d.block is .Some(block) { o.wish = .Some(.Block { block, by, first: d.made_tab }) } }
     }
     if done is .None { o.shut.retain { s => s.0 != request }; o.dividers.retain { m => m.asked != .Some(request) } }
-    for i in 0..o.dividers.len() { if o.dividers[i].asked == .Some(request) { o.dividers[i].by = by; o.dividers[i].asked = .None } }
+    for d in mut o.dividers { if d.asked == .Some(request) { d.by = by; d.asked = .None } }
     o.settle(v)
-}
-
-/// Gives the keyboard to a block as soon as it is here, unless the person goes somewhere else first.
-pub fn Own.focus_when_here(mut o: Own, v: View, block: Key) {
-    if !o.focus(v, block) { o.wish = .Some(.Block { block, by: .None, first: false }) }
 }
 
 /// Draws the divider between two blocks at `share`, only here. It ends when the layout says the same
@@ -66,7 +61,7 @@ pub fn Own.set_divider(mut o: Own, v: View, a: Key, b: Key, share: u64) {
 /// Draws it where the layout says.
 pub fn Own.forget_divider(mut o: Own, a: Key, b: Key) { o.dividers.retain { m => !m.is_between(a, b) } }
 
-fn Own.settle_dividers(mut o: Own, v: View) {
+pub fn Own.settle_dividers(mut o: Own, v: View) {
     let kept: Vec<Moved> = []
     for old in o.dividers {
         if old.by is .Some(by) { if v.view >= by { continue } }
@@ -79,7 +74,7 @@ fn Own.settle_dividers(mut o: Own, v: View) {
     o.dividers = move kept
 }
 
-fn Own.settle_wish(mut o: Own, v: View) {
+pub fn Own.settle_wish(mut o: Own, v: View) {
     let .Some(.Block { block, by, first }) = o.wish else { return }
     let to = block
     if first { if v.tab_of(block) is .Some(tab) { if v.tab(tab) is .Some(t) { if t.layout.stack_of(block) is .Some(s) { to = s.first() } } } }
@@ -92,30 +87,30 @@ fn Own.settle_wish(mut o: Own, v: View) {
 
 /// Where the layout has it. When one of the two left, others of the same sides stand for it from then
 /// on.
-fn Moved.find(mut m: Moved, v: View) -> Option<u64> {
+pub fn Moved.find(mut m: Moved, v: View) -> Option<u64> {
     if divider(v, m.a, m.b) is .Some(d) {
         m.of_a = d.of_a.clone()
         m.of_b = d.of_b.clone()
         return .Some(d.share)
     }
-    for a in m.of_a.clone() {
-        for b in m.of_b.clone() {
-            if divider(v, a, b) is .Some(d) {
-                m.a = a
-                m.b = b
-                m.of_a = d.of_a.clone()
-                m.of_b = d.of_b.clone()
-                return .Some(d.share)
-            }
-        }
-    }
+    let (a, b, d) = m.stand_in(v)?
+    m.a = a
+    m.b = b
+    m.of_a = d.of_a.clone()
+    m.of_b = d.of_b.clone()
+    .Some(d.share)
+}
+
+/// Two blocks of the same sides that a divider is still between.
+priv fn Moved.stand_in(m: Moved, v: View) -> Option<(Key, Key, Divider)> {
+    for a in m.of_a { for b in m.of_b { if divider(v, a, b) is .Some(d) { return .Some((a, b, move d)) } } }
     .None
 }
 
-struct Divider { share: u64, of_a: Vec<Key>, of_b: Vec<Key> }
+priv struct Divider { share: u64, of_a: Vec<Key>, of_b: Vec<Key> }
 
 /// The one divider between two blocks: where it stands, and what is on the side of each.
-fn divider(v: View, a: Key, b: Key) -> Option<Divider> {
+priv fn divider(v: View, a: Key, b: Key) -> Option<Divider> {
     let tab = v.tab(v.tab_of(a)?)?
     let at: view Layout = tab.layout
     loop {

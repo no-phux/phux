@@ -1,0 +1,69 @@
+# A page of a real Chrome in the desktop app, through `phux agent page mirror`: a link, a field, the wheel and
+# giving it back (blood/desktop/scripts/page). By hand, or when the code between the two changes. The picture is
+# an artifact.
+name: desk-page
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["blooddesk/**"]
+    paths:
+      - .github/workflows/desk-page.yml
+      - tools/src/blood/desk-page.ts
+      - blood/desktop/scripts/page/**
+      - blood/desktop/pages/**
+      - blood/desktop/studio.blood
+      - blood/desktop/app/shares.blood
+      - blood/client/state/mirrors.blood
+      - crates/phux-producer/src/page_mirror.rs
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desk-page-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  chrome:
+    if: github.repository == 'no-phux/phux'
+    # Chrome is there on x86_64 only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/wgpu-native
+      - name: Install what the app links and draws with
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev libxkbcommon-dev \
+            libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
+            libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
+          sudo ldconfig
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - name: Build phux
+        run: |
+          nix develop -c cargo build --locked -p phux
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - name: Use the page
+        run: bun tools/main.ts desk page
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-page
+          path: "*.png"
+          if-no-files-found: ignore
+          retention-days: 14

@@ -43,7 +43,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
 | `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
-| `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches. |
+| `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches, and the Blood desktop app from looking once a day. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
 | `[lua]` | The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md. |

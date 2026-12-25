@@ -7,11 +7,12 @@ pub const PATH_QUERY: u8 = 0x56
 pub const PATH_RESULTS: u8 = 0xD4
 
 /// The features of HELLO_OK's server that this client asks about.
-pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false, pub receipts: bool = false, pub colors: bool = false, pub agent: bool = false }
+@derive(Copy)
+pub struct ServerCan { pub list: bool = false, pub list_far: bool = false, pub paths: bool = false, pub receipts: bool = false, pub colors: bool = false, pub agent: bool = false, pub reopen: bool = false, pub checkout: bool = false, pub files: bool = false }
 
 pub fn server_can(hello_ok: [u8]) -> ServerCan {
     let caps = field(hello_ok, 4) ?? b""
-    ServerCan { list: caps.len() >= 5 && caps[3] & 0x80 != 0, list_far: caps.len() >= 5 && caps[2] & 8 != 0, paths: caps.len() >= 9 && caps[8] & 1 != 0, receipts: caps.len() >= 5 && caps[4] & 0x10 != 0, colors: caps.len() >= 9 && caps[5] & 0x20 != 0, agent: caps.len() >= 9 && caps[5] & 4 != 0 }
+    ServerCan { list: caps.len() >= 5 && caps[3] & 0x80 != 0, list_far: caps.len() >= 5 && caps[2] & 8 != 0, paths: caps.len() >= 9 && caps[8] & 1 != 0, receipts: caps.len() >= 5 && caps[4] & 0x10 != 0, colors: caps.len() >= 9 && caps[5] & 0x20 != 0, agent: caps.len() >= 9 && caps[5] & 4 != 0, reopen: caps.len() >= 13 && caps[12] & 0x80 != 0, checkout: caps.len() >= 9 && caps[7] & 4 != 0, files: caps.len() >= 9 && caps[7] & 2 != 0 }
 }
 
 /// An empty `path` is the home directory.
@@ -57,7 +58,7 @@ pub fn read_paths(body: [u8]) -> bphux.state.PathsFound fails { std.Malformed } 
 }
 
 /// A count, then records of a name and a byte. A record may have grown since.
-fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
+priv fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
     let out: Vec<(str, u8)> = []
     if b.len() == 0 { return out }
     let at: u64 = 0
@@ -70,4 +71,4 @@ fn read_rows(b: [u8]) -> Vec<(str, u8)> fails { std.Malformed } {
     out
 }
 
-fn words_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(field(body, id) ?? b"") }
+priv fn words_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(field(body, id) ?? b"") }

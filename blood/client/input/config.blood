@@ -7,27 +7,27 @@ namespace bphux.input
 pub struct Named { pub name: str, pub args: Vec<toml.Entry> = [] }
 
 /// One line of a binding table, before its keys are read.
-struct Row { key: str, value: toml.Value, layer: u64 }
+priv struct Row { key: str, value: toml.Value, layer: u64 }
 
-struct ModeRows { name: str, rows: Vec<Row> = [], exclusive: bool = false, options_layer: Option<u64> = .None }
+priv struct ModeRows { name: str, rows: Vec<Row> = [], exclusive: bool = false, options_layer: Option<u64> = .None }
 
 /// The settled tables.
-struct Bindings {
-    prefix: str = "C-a",
-    defaults: bool = true,
-    after_prefix: Vec<Row> = [],
-    global: Vec<Row> = [],
-    modes: Vec<ModeRows> = [],
-    which_key: bool = true,
-    which_key_ms: u64 = 400,
-    copy_stay: bool = false,
+pub struct Bindings {
+    priv prefix: str = "C-a",
+    priv defaults: bool = true,
+    priv after_prefix: Vec<Row> = [],
+    priv global: Vec<Row> = [],
+    priv modes: Vec<ModeRows> = [],
+    priv which_key: bool = true,
+    priv which_key_ms: u64 = 400,
+    priv copy_stay: bool = false,
     /// `[defaults] mouse`: whether this client takes the mouse at all.
-    mouse: bool = true,
+    priv mouse: bool = true,
     /// Keys of the prefix table whose last word is "none".
-    unbound: Vec<Vec<Chord>> = [],
+    priv unbound: Vec<Vec<Chord>> = [],
     /// The same of the global table.
-    unbound_everywhere: Vec<Vec<Chord>> = [],
-    problems: Vec<str> = [],
+    priv unbound_everywhere: Vec<Vec<Chord>> = [],
+    priv problems: Vec<str> = [],
 }
 
 pub fn Named.bare(name: str) -> Named { Named { name: name.clone() } }
@@ -48,7 +48,7 @@ pub fn Named.bool_arg(a: Named, key: str) -> Option<bool> {
 }
 
 /// The action a binding's value names: `"detach"` or `{ action = "split-pane", ... }`.
-fn read_action(v: toml.Value) -> Option<Named> {
+priv fn read_action(v: toml.Value) -> Option<Named> {
     match v {
         .Str(name) => .Some(Named { name: canonical_action(name) }),
         .Table(entries) => {
@@ -66,7 +66,7 @@ fn read_action(v: toml.Value) -> Option<Named> {
 }
 
 /// Reads the layers, oldest first, over the shipped keys.
-fn Bindings.read(layers: [str]) -> Bindings {
+pub fn Bindings.read(layers: [str]) -> Bindings {
     let b = Bindings {}
     b.add_layer(SHIPPED_KEYS, 0)
     for i in 0..layers.len() { b.add_layer(layers[i], i + 1) }
@@ -74,7 +74,7 @@ fn Bindings.read(layers: [str]) -> Bindings {
     b
 }
 
-fn Bindings.add_layer(mut b: Bindings, text: str, layer: u64) {
+priv fn Bindings.add_layer(mut b: Bindings, text: str, layer: u64) {
     let doc = try { toml.parse(text)? } catch {
         toml.Error { line, msg, .. } => {
             b.problems.push("config line ${line}: ${msg}; using the keys without it")
@@ -102,7 +102,7 @@ fn Bindings.add_layer(mut b: Bindings, text: str, layer: u64) {
 }
 
 /// A later layer replaces an entry whole, or adds to it when `merge` is on.
-fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool) -> bool {
+priv fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool) -> bool {
     let .Table(entries) = table else { return false }
     for e in entries {
         let value = e.value.clone()
@@ -119,7 +119,7 @@ fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool) -> b
     true
 }
 
-fn merged(old: Vec<toml.Entry>, new: Vec<toml.Entry>) -> toml.Value {
+priv fn merged(old: Vec<toml.Entry>, new: Vec<toml.Entry>) -> toml.Value {
     let out: Vec<toml.Entry> = []
     for o in old {
         let kept = true
@@ -130,13 +130,13 @@ fn merged(old: Vec<toml.Entry>, new: Vec<toml.Entry>) -> toml.Value {
     toml.Value.Table { entries: move out }
 }
 
-fn Bindings.mode_at(mut b: Bindings, name: str) -> u64 {
+priv fn Bindings.mode_at(mut b: Bindings, name: str) -> u64 {
     for i in 0..b.modes.len() { if b.modes[i].name == name { return i } }
     b.modes.push(ModeRows { name: name.clone() })
     b.modes.len() - 1
 }
 
-fn Bindings.add_modes(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
+priv fn Bindings.add_modes(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
     let .Table(entries) = v else { return false }
     let ok = true
     for e in entries {
@@ -146,7 +146,7 @@ fn Bindings.add_modes(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
     ok
 }
 
-fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
+priv fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
     let .Table(entries) = v else { return false }
     for e in entries {
         // Options for a mode no table defines do nothing, as in phux.
@@ -161,42 +161,42 @@ fn Bindings.add_options(mut b: Bindings, v: toml.Value, layer: u64) -> bool {
 
 /// The newest spelling of a key wins and `"none"` unbinds it. Then `defaults = false` drops what only
 /// the shipped layer set, all but the way into the command palette.
-fn Bindings.settle(mut b: Bindings) {
+pub fn Bindings.settle(mut b: Bindings) {
     b.unbound_everywhere = settle_rows(mut b.global)
     b.unbound = settle_rows(mut b.after_prefix)
-    for i in 0..b.modes.len() { let _ = settle_rows(mut b.modes[i].rows) }
+    for m in mut b.modes { let _ = settle_rows(mut m.rows) }
     if !b.defaults {
         let own = binds_palette(b.global) || binds_palette(b.after_prefix)
         for m in b.modes { if binds_palette(m.rows) { own = true } }
         drop_shipped(mut b.global, own)
         drop_shipped(mut b.after_prefix, own)
-        for i in 0..b.modes.len() { drop_shipped(mut b.modes[i].rows, own) }
+        for m in mut b.modes { drop_shipped(mut m.rows, own) }
         b.modes.retain { m => !m.rows.is_empty() }
     }
     by_key(mut b.global)
     by_key(mut b.after_prefix)
-    for i in 0..b.modes.len() { by_key(mut b.modes[i].rows) }
+    for m in mut b.modes { by_key(mut m.rows) }
     b.modes.sort_by { (x: ModeRows, y: ModeRows) -> std.Ordering => x.name.cmp(y.name) }
 }
 
-fn by_key(mut rows: Vec<Row>) { rows.sort_by { (x: Row, y: Row) -> std.Ordering => x.key.cmp(y.key) } }
+priv fn by_key(mut rows: Vec<Row>) { rows.sort_by { (x: Row, y: Row) -> std.Ordering => x.key.cmp(y.key) } }
 
-fn row_action(v: toml.Value) -> str {
+priv fn row_action(v: toml.Value) -> str {
     if v is .Str(s) { return s.clone() }
     v.get_str("action") ?? ""
 }
 
-fn binds_palette(rows: Vec<Row>) -> bool {
+priv fn binds_palette(rows: Vec<Row>) -> bool {
     for r in rows { if r.layer > 0 && row_action(r.value) == "command-palette" { return true } }
     false
 }
 
-fn drop_shipped(mut rows: Vec<Row>, own_palette: bool) {
+priv fn drop_shipped(mut rows: Vec<Row>, own_palette: bool) {
     rows.retain { r => r.layer > 0 || (!own_palette && row_action(r.value) == "command-palette") }
 }
 
 /// Gives the keys that "none" took away.
-fn settle_rows(mut rows: Vec<Row>) -> Vec<Vec<Chord>> {
+priv fn settle_rows(mut rows: Vec<Row>) -> Vec<Vec<Chord>> {
     let unbound: Vec<Vec<Chord>> = []
     let read: Vec<Option<Vec<Chord>>> = []
     for r in rows { read.push(try { .Some(parse_chords(r.key)?) } catch { BadBinding { .. } => .None }) }

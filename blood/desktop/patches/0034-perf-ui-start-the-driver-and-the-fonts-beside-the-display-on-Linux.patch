@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 05:13:57 +0000
+Subject: [PATCH] perf(ui): start the driver and the fonts beside the display
+ on Linux
+
+Loading the graphics driver and asking Fontconfig take most of the time to the first picture, and need
+nothing from X11 or Wayland. They run on two threads while the window is made, and a window waits for
+both. What fails there is tried again where it was before, with the same way out to OpenGL.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index f68de36070aaa5d7ae458ba4365b49fa1ea7c788..0537087c1f4432151201c031a59ac428b8a08a7d 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -875,11 +875,13 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+         s->gpu = ui_gpu_create(NULL, s->w_pt, s->h_pt, s->scale);
+         ok = s->gpu != NULL;
+     } else {
++        ui_gpu_warm();
+         if (!s->no_key) compose_open(s);
+         const char *wl = getenv("WAYLAND_DISPLAY");
+         const char *x = getenv("DISPLAY");
+         ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
+         if (!ok) fprintf(stderr, "ui linux: no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) display to open a window on\n");
++        ui_gpu_warm_end();
+     }
+     if (!ok) {
+         destroy_shell(s, false);
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index 59e5492ea5f203eb2ac207bf32252ec363f99977..74f20fb040c5a8e909b2295d78e149bce2e497bc 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -222,6 +222,10 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
+ bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
+ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
+ 
++// Starts what every window needs whatever its display is: the driver and the fonts. ui_gpu_create on the same
++// thread takes them, and each ui_gpu_warm must be followed by a ui_gpu_warm_end, which waits for what is left.
++void     ui_gpu_warm(void);
++void     ui_gpu_warm_end(void);
+ UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
+ // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
+ uint32_t ui_gpu_max_dim(const UiGpu *g);
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 4a2c6d374e0fa2ddbe8cb39326b1bba6cd28c243..e80a179baad083906ff459b86c0fb6c2fdde3724 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -831,6 +831,52 @@ static void release_instance(void) {
+     pthread_mutex_unlock(&g_instance_mu);
+ }
+ 
++// What ui_gpu_warm started on this thread and nobody has waited for yet.
++static _Thread_local struct { pthread_t instance, text; bool has_instance, has_text; } t_warm;
++
++static void *warm_instance(void *none) {
++    pthread_mutex_lock(&g_instance_mu);
++    if (!g_instance) g_instance = create_vulkan_instance();
++    pthread_mutex_unlock(&g_instance_mu);
++    return none;
++}
++
++static void *warm_text(void *none) {
++    (void)none;
++    return ui_text_create(1.0f);
++}
++
++void ui_gpu_warm(void) {
++    ui_gpu_warm_end();
++    // A thread that does not start costs only the time it would have saved.
++    t_warm.has_instance = pthread_create(&t_warm.instance, NULL, warm_instance, NULL) == 0;
++    t_warm.has_text = pthread_create(&t_warm.text, NULL, warm_text, NULL) == 0;
++}
++
++static UiText *take_text(float scale) {
++    void *text = NULL;
++    if (t_warm.has_text) pthread_join(t_warm.text, &text);
++    t_warm.has_text = false;
++    if (!text) return ui_text_create(scale);
++    ui_text_set_scale(text, scale);
++    return text;
++}
++
++void ui_gpu_warm_end(void) {
++    void *text = NULL;
++    if (t_warm.has_text) pthread_join(t_warm.text, &text);
++    if (t_warm.has_instance) pthread_join(t_warm.instance, NULL);
++    t_warm.has_text = t_warm.has_instance = false;
++    ui_text_destroy(text);
++    pthread_mutex_lock(&g_instance_mu);
++    // No window came of it.
++    if (g_instance && g_instance_refs == 0u) {
++        wgpuInstanceRelease(g_instance);
++        g_instance = NULL;
++    }
++    pthread_mutex_unlock(&g_instance_mu);
++}
++
+ // `no_adapter` is set when the backend has no driver that can draw to `surf`, not when it fails later.
+ static UiGpu *create_on(
+     WGPUBackendType backend, const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale, bool *no_adapter
+@@ -945,7 +991,7 @@ static UiGpu *create_on(
+     g->queue = wgpuDeviceGetQueue(g->device);
+ 
+     if (!g->headless) choose_surface_format(g, surf->kind);
+-    g->text = ui_text_create(g->scale);
++    g->text = take_text(g->scale);
+     // Windowed targets are configured on first render, after the shell has
+     // selected the compositing mode. Headless readback needs its target now.
+     if (!g->queue || !g->text || !make_pipelines(g) || !make_resources(g) || (g->headless && !configure_targets(g))) {
+@@ -2092,6 +2138,9 @@ void ui_gpu_destroy(UiGpu *g) {
+ #else
+ #include <errno.h>
+ 
++void ui_gpu_warm(void) {}
++void ui_gpu_warm_end(void) {}
++
+ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
+     (void)surf; (void)width_pt; (void)height_pt; (void)scale;
+     errno = ENOSYS;
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 7c757c2559ed51e82f29c3188d5dcc4ab1ca438e..79fecc98f6d00ce9c21f8e093c627289cda4522c 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -1494,6 +1494,8 @@ uint64_t ui_gpu_render_scene(
+ void ui_gpu_resize(UiGpu *, uint32_t, uint32_t, float) {}
+ void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
+ UiText *ui_gpu_text(UiGpu *) { return NULL; }
++void ui_gpu_warm(void) {}
++void ui_gpu_warm_end(void) {}
+ float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
+ 
+ static uint64_t present_flags(uint64_t host, uint64_t flags) {
+@@ -3790,6 +3792,8 @@ static int retired = 0;
+ void ui_gpu_retire_swapchain(UiGpu *) { retired++; }
+ void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
+ UiText *ui_gpu_text(UiGpu *) { return NULL; }
++void ui_gpu_warm(void) {}
++void ui_gpu_warm_end(void) {}
+ float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
+ 
+ static void present(uint64_t host) {
+@@ -3975,6 +3979,8 @@ void ui_gpu_resize(UiGpu *, uint32_t, uint32_t, float) {}
+ void ui_gpu_retire_swapchain(UiGpu *) {}
+ void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
+ UiText *ui_gpu_text(UiGpu *) { return NULL; }
++void ui_gpu_warm(void) {}
++void ui_gpu_warm_end(void) {}
+ float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
+ 
+ enum { WIN = 7, STATE = 50, HIDDEN = 51, FULL = 52 };

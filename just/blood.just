@@ -54,9 +54,10 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     fi
     bun tools/main.ts blood-tui-compare --phux target/debug/phux --blood target/blood/bphux "$@"
 
-# Drives the Blood client against the unfinished 2.0 server, next to that server's own client.
+# Drives the Blood client step by step against today's server, then against the unfinished 2.0
+# server, next to that server's own client.
 [group('test')]
-[doc('Check the Blood terminal client on a server of protocol 2.0.')]
+[doc('Check the Blood terminal client step by step, and on a server of protocol 2.0.')]
 blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     #!/usr/bin/env bash
     set -euo pipefail
@@ -65,5 +66,6 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
       cargo build --locked -p phux --features phux/blood-tui --bin phux
       cargo build --locked -p phux --features phux/line2 --bin phux2-server --bin phux2-attach
     fi
+    bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
     bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
       target/debug/phux2-server target/debug/phux2-attach

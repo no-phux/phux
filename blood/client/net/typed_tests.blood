@@ -1,6 +1,6 @@
 namespace bphux.net
 
-fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
+priv fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     bphux.send_key(mut out, bphux.state.PaneId { id: 1 }, bphux.state.Key { text: "a" })
     t.leaves(mut out, up, 0)
@@ -8,7 +8,7 @@ fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
 }
 
 /// A greeting by the server `who`, for the connection `token`, that says `came` of the one before.
-fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
+priv fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 5, [who])
     bphux.put_field(mut b, 10, [token])
@@ -16,7 +16,7 @@ fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
     b
 }
 
-fn started() -> Typing {
+priv fn started() -> Typing {
     let t = Typing { on: true }
     t.greeted(greeting(1, 1, .None))
     t

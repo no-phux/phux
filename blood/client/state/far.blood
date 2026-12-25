@@ -3,23 +3,23 @@
 namespace bphux.state
 
 /// ErrorCode SatelliteUnreachable.
-const UNREACHABLE: u64 = 107
-const ASK_AGAIN_NS: u64 = 5000000000
+priv const UNREACHABLE: u64 = 107
+priv const ASK_AGAIN_NS: u64 = 5000000000
 
 /// What the server says after "satellite HOST " when that machine is away. No field names the host.
-const AWAY: [str; 5] = ["is unreachable", "link is down", "link dropped before ", "did not answer ", "proxy withdrawal cancelled "]
+priv const AWAY: [str; 5] = ["is unreachable", "link is down", "link dropped before ", "did not answer ", "proxy withdrawal cancelled "]
 
 /// So long a far pane may take to show something after a key before its computer is asked.
-const ASK_NS: u64 = 1000000000
+priv const ASK_NS: u64 = 1000000000
 /// So long nothing may come before that computer is called silent.
-const SILENT_NS: u64 = 3000000000
+priv const SILENT_NS: u64 = 3000000000
 
 /// A key went to a pane of a linked machine, and nothing has come from there since. The server here
 /// answers for itself, and may take half a minute to see that the other one is gone.
-struct Reach { pane: PaneId, typed_ns: u64, asked: Option<u32> = .None }
+pub struct Reach { pub pane: PaneId, pub typed_ns: u64, pub asked: Option<u32> = .None }
 
 /// Whether what is typed can go to this pane. One whose machine is away gets nothing, now or later.
-fn Core.reaches(mut c: Core, id: PaneId) -> bool {
+pub fn Core.reaches(mut c: Core, id: PaneId) -> bool {
     if id.host.is_empty() { return true }
     if c.pane_at(id) is .Some(i) { if c.client.panes[i].down {
         c.say(.Warning, "${id.host} does not answer; nothing was typed")
@@ -31,7 +31,7 @@ fn Core.reaches(mut c: Core, id: PaneId) -> bool {
 }
 
 /// Something came from that machine.
-fn Core.heard_far(mut c: Core, host: str) {
+pub fn Core.heard_far(mut c: Core, host: str) {
     if host.is_empty() { return }
     if c.reach is .Some(r) { if r.pane.host == host { c.reach = .None } }
 }
@@ -44,14 +44,14 @@ pub fn Core.silent_far(c: Core) -> Option<(str, u64)> {
     .Some((r.pane.host.clone(), (c.now_ns - r.typed_ns) / ASK_NS))
 }
 
-fn Core.reach_wake(c: Core) -> Option<u64> {
+pub fn Core.reach_wake(c: Core) -> Option<u64> {
     let .Some(r) = c.reach else { return .None }
     let next = r.typed_ns + ASK_NS
     .Some(if c.now_ns < next { next } else { r.typed_ns + ((c.now_ns - r.typed_ns) / ASK_NS + 1) * ASK_NS })
 }
 
 /// Asks for the pane's screen, as an answer to that comes from the machine itself.
-fn Core.settle_reach(mut c: Core) {
+pub fn Core.settle_reach(mut c: Core) {
     let .Some(r) = c.reach else { return }
     if r.asked is .Some(_) || c.now_ns < r.typed_ns + ASK_NS { return }
     let to = r.pane.clone()
@@ -61,7 +61,7 @@ fn Core.settle_reach(mut c: Core) {
     c.reach = .Some(Reach { pane: to, typed_ns: since, asked: .Some(n) })
 }
 
-fn host_away(text: str) -> Option<str> {
+priv fn host_away(text: str) -> Option<str> {
     if !text.starts_with("satellite ") { return .None }
     let rest = text[10..text.len()].clone()
     let end = rest.find(" ") ?? { return .None }
@@ -70,13 +70,13 @@ fn host_away(text: str) -> Option<str> {
 }
 
 /// Marks the panes of the machine the error is about. False when it is about something else.
-fn Core.note_away(mut c: Core, code: u64, text: str) -> bool {
+pub fn Core.note_away(mut c: Core, code: u64, text: str) -> bool {
     if code != UNREACHABLE { return false }
     let host = host_away(text) ?? { return false }
     let news = false
-    for i in 0..c.client.panes.len() {
-        if c.client.panes[i].id.host != host || c.client.panes[i].down { continue }
-        c.client.panes[i].down = true
+    for p in mut c.client.panes {
+        if p.id.host != host || p.down { continue }
+        p.down = true
         news = true
     }
     let typed = if c.reach is .Some(r) { r.pane.host == host } else { false }
@@ -85,12 +85,12 @@ fn Core.note_away(mut c: Core, code: u64, text: str) -> bool {
     news || c.client.panes.any { p => p.down && p.id.host == host }
 }
 
-fn Core.settle_far(mut c: Core) {
+pub fn Core.settle_far(mut c: Core) {
     if c.now_ns < c.ask_far_ns { return }
     c.ask_far_ns = c.now_ns + ASK_AGAIN_NS
-    for i in 0..c.client.panes.len() {
-        if !c.client.panes[i].down { continue }
-        let id = c.client.panes[i].id.clone()
+    for p in c.client.panes {
+        if !p.down { continue }
+        let id = p.id.clone()
         let n = c.ask(.Gone)
         bphux.attach_pane(mut c.out, n, id, c.role)
     }

@@ -381,6 +381,7 @@ priv fn memory_usage(term: Term, out: Any) -> i32 needs { std.Unsafe } {
 @export("ghostty_color_palette_default")
 pub fn color_palette_default(out: Any) {
     provide { std.Unsafe } {
+        if out.is_null() { return }
         let palette = default_palette()
         for i in 0..256 { let _ = store<CRgb>(out.at(i * 3), palette[i]) }
     }

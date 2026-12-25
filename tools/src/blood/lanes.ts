@@ -24,6 +24,15 @@ const CLIENT = [
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
 ];
+/** The desktop app has the client's state, links and wire in it. */
+const DESKTOP = [
+  ".github/workflows/blood-desktop.yml",
+  "blood/{desktop,client}/**",
+  "blood/lint-known.json",
+  "tools/src/blood/{desk*,lint*,rig,lock}.ts",
+];
+/** How blood.yml names a run in which somebody chose the jobs. */
+export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
 const CLIENT_TARGETS = "phux:automation_e2e:,phux:lifecycle_e2e:,phux:terminal_e2e:";
 
@@ -33,6 +42,8 @@ export interface Lanes {
   /** The same on x86_64, where C passes structs differently. */
   readonly pool_x86: boolean;
   readonly client: boolean;
+  /** The desktop app in Blood, and the linter for all of our Blood. */
+  readonly desktop: boolean;
   readonly browser: boolean;
   readonly rune: boolean;
   /** Any of the above, or a release: they all start from the engine. */
@@ -56,29 +67,51 @@ export function lanes(
   // A test's own change says nothing about the client, unless the client is judged by it.
   const client =
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
+  const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const browser = all || needed.has("web");
   const rune = all || needed.has("rune");
   const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
-    ? { unit_mode: isNarrow && !client ? unitMode : "workspace", unit_targets: unitTargets }
+    ? {
+        unit_mode: isNarrow && !client && !desktop ? unitMode : "workspace",
+        unit_targets: unitTargets,
+      }
     : { unit_mode: "narrow", unit_targets: CLIENT_TARGETS };
   return {
     pool,
     pool_x86: pool && !isNarrow && (isBlood || all),
     client,
+    desktop,
     browser,
     rune,
-    engine: pool || client || browser || rune || released,
+    engine: pool || client || desktop || browser || rune || released,
     ...archive,
   };
 }
 
+/** Of what a change needs, or of everything, no more than the jobs in ONLY. */
+export function only(chosen: Lanes, names: readonly string[]): Lanes {
+  const wants = (name: string): boolean => names.includes(name);
+  const some = {
+    pool: chosen.pool && wants("pool"),
+    pool_x86: chosen.pool_x86 && wants("pool"),
+    client: chosen.client && wants("client"),
+    desktop: chosen.desktop && wants("desktop"),
+    browser: chosen.browser && wants("browser"),
+    rune: chosen.rune && wants("rune"),
+  };
+  const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
+  return { ...chosen, ...some, ...(some.pool ? {} : narrow) };
+}
+
 /** The newest commit below HEAD that the workflow passed, looked for on this branch first. */
 function lastGreen(branch: string): string | undefined {
-  for (const name of new Set([branch, "BLOOD"])) {
+  for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "50"];
-    const only = ["--status", "success", "--json", "headSha", "--jq", ".[]"];
+    const only = ["--status", "success", "--json", "headSha,displayTitle", "--jq", ".[]"];
     for (const run of ghLines([...query, ...only])) {
       const sha = str(table(run)["headSha"]) ?? "";
+      // It says nothing about the jobs that somebody left out.
+      if (str(table(run)["displayTitle"])?.startsWith(PARTIAL) === true) continue;
       if (/^[0-9a-f]{40}$/.test(sha) && isBelow(sha)) return sha;
     }
   }
@@ -105,9 +138,19 @@ function changed(branch: string): string[] | undefined {
   }
 }
 
+export interface Options {
+  readonly everything: boolean;
+  readonly released: boolean;
+  /** Not chosen by what changed, but these: pool, client, desktop, browser, rune. */
+  readonly names: readonly string[];
+}
+
 /** For blood.yml's `plan`: BRANCH is what it runs on. */
-export function main(branch: string, everything: boolean, released: boolean): number {
-  const chosen = lanes(everything ? undefined : changed(branch), branch === "BLOOD", released);
+export function main(branch: string, options: Options): number {
+  const { everything, released, names } = options;
+  const isAll = everything || names.length > 0;
+  const needed = lanes(isAll ? undefined : changed(branch), branch === "BLOOD", released);
+  const chosen = names.length > 0 ? only(needed, names) : needed;
   console.error(chosen);
   writeOutputs({ ...chosen });
   return 0;

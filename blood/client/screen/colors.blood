@@ -22,15 +22,15 @@ pub fn theme_choice(layers: Vec<str>) -> ThemeChoice {
     ThemeChoice { file: t.get_str("file") ?? "", name: if usable { name.clone() } else { "" } }
 }
 
-struct Named { v: toml.Value }
+pub struct Named { priv v: toml.Value }
 
-fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
+pub fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
     for k in keys { if n.v.get_str(k) is .Some(s) { if hex_color(s) is .Some(c) { return .Some(c) } } }
     .None
 }
 
 /// `#rrggbb` or `#rrggbbaa`.
-fn hex_color(s: str) -> Option<Rgb> {
+priv fn hex_color(s: str) -> Option<Rgb> {
     let t = s.trim()
     if !t.starts_with("#") || (t.len() != 7 && t.len() != 9) { return .None }
     let v: u32 = 0
@@ -45,6 +45,16 @@ fn hex_color(s: str) -> Option<Rgb> {
     .Some(Rgb.hex(v))
 }
 
+priv const BRIGHT: [(str, str, str); 6] = [
+    ("bright_red", "color9", ""), ("bright_green", "color10", ""), ("bright_yellow", "color11", ""), ("bright_blue", "color12", ""),
+    ("bright_magenta", "color13", "bright_purple"), ("bright_cyan", "color14", ""),
+]
+
+/// A fifth of the way to white, for a bright colour that a theme leaves out.
+priv fn Rgb.lit(c: Rgb) -> Rgb { Rgb { r: lit(c.r), g: lit(c.g), b: lit(c.b) } }
+
+priv fn lit(x: u8) -> u8 { (x.to_f64() + (255.0 - x.to_f64()) * 0.2).round().to_u8() }
+
 /// The palette of a theme file's text; `.None` when it does not parse or lacks a colour nothing can
 /// stand in for. `light` says a file called `light.mode` lies beside it.
 pub fn Palette.read(text: str, light: bool) -> Option<Palette> {
@@ -56,8 +66,8 @@ pub fn Palette.read(text: str, light: bool) -> Option<Palette> {
     let .Some(green) = n.get(["green", "color2"]) else { return .None }
     let .Some(yellow) = n.get(["yellow", "color3"]) else { return .None }
     let .Some(blue) = n.get(["blue", "color4"]) else { return .None }
-    let .Some(_) = n.get(["magenta", "color5", "purple"]) else { return .None }
-    let .Some(_) = n.get(["cyan", "color6"]) else { return .None }
+    let .Some(magenta) = n.get(["magenta", "color5", "purple"]) else { return .None }
+    let .Some(cyan) = n.get(["cyan", "color6"]) else { return .None }
     let mode = n.v.get_str("mode") ?? n.v.get_str("theme_type") ?? ""
     let dark = if !mode.is_empty() {
         std.text.ascii_lower_str(mode.trim()) != "light"
@@ -65,11 +75,11 @@ pub fn Palette.read(text: str, light: bool) -> Option<Palette> {
         !light && bg.r.to_u64() + bg.g.to_u64() + bg.b.to_u64() <= 382
     }
     let ansi: [Rgb; 16] = [fg; 16]
-    ansi[0] = bg
-    ansi[1] = red
-    ansi[2] = green
-    ansi[3] = yellow
-    ansi[4] = blue
+    let plain = [bg, red, green, yellow, blue, magenta, cyan, fg]
+    for i in 0..8 { ansi[i] = plain[i] }
+    ansi[8] = n.get(["muted", "color8"]) ?? fg
+    ansi[15] = n.get(["bright_foreground", "bright_fg", "color15"]) ?? fg
+    for i in 0..BRIGHT.len() { ansi[9 + i] = n.get([BRIGHT[i].0, BRIGHT[i].1, BRIGHT[i].2]) ?? plain[1 + i].lit() }
     .Some(Palette {
         bg, fg, ansi, accent: n.get(["accent"]) ?? blue,
         selection: .Some(n.get(["selection", "selection_background", "color8", "color0"]) ?? bg), dark,

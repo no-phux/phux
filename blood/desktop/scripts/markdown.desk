@@ -1,0 +1,30 @@
+# A Markdown file is read as a document. A link in it is asked about, or leads to the file beside it.
+focus
+size 1100 700
+wait $
+sh printf '%s\n' '# The plan' '' 'Some **bold words**, *slanted ones*, ~~gone~~ and `code`, and enough of it that the line has to be broken somewhere.' '' '- first' '- second' '  1. deep' '- [x] done' '' '> A quote of two' '> lines.' '' '## Costs' '' '| Name | Cost |' '| --- | ---: |' '| apple | 5 |' '| fig | 120 |' '' '```sh' 'just check' '```' '' '<script>run()</script>' '' 'See [the site](https://far.example/x) or [the notes](notes.md).' > "$HOME/plan.md" && echo 'only notes here' > "$HOME/notes.md"
+wait ended 0
+type clear; echo see $HOME/plan.md:1
+key enter
+wait plan.md:1
+move cell 1 8
+ctrl click cell 1 8
+wait Open this file?
+key enter
+wait The plan
+wait just check
+gone ## Costs
+shot markdown.png
+click the site
+wait Open this link to far.example?
+wait https://far.example/x
+key escape
+gone Open this link
+key m
+wait ## Costs
+key m
+gone ## Costs
+click the notes
+wait only notes here
+key escape
+gone only notes here

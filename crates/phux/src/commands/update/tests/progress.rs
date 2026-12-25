@@ -16,6 +16,7 @@ fn record(fake: &FakeReleases, install: Install, opts: &UpdateOpts) -> Vec<Phase
         install,
         release_keys: &[&release_key],
         server_bundle: None,
+        desktop: None,
     };
     execute(opts, &env).unwrap();
     seen.into_inner()

@@ -248,7 +248,7 @@ pub fn key_encoder_encode(encoder: Any, event: Any, buf: Any, cap: std.ffi.CSize
 @repr(C) @derive(Copy)
 pub struct CMouseEvent { pub action: i32, pub button: i32, pub mods: u16, pub at: CPosition }
 
-const NO_BUTTON: i32 = -1
+priv const NO_BUTTON: i32 = -1
 
 @export("ghostty_mouse_event_new")
 pub fn mouse_event_new(allocator: Any, out: Any) -> i32 {
@@ -342,7 +342,7 @@ priv fn is_unsafe_byte(b: u8) -> bool {
     }
 }
 
-const PASTE_END: str = "\x1b[201~"
+priv const PASTE_END: str = "\x1b[201~"
 
 @export("ghostty_paste_encode")
 pub fn paste_encode(data: Any, len: std.ffi.CSize, bracketed: bool, buf: Any, cap: std.ffi.CSize, written: Any) -> i32 {

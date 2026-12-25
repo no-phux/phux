@@ -2,15 +2,15 @@
 /// (crates/phux-tui/src/attach/input_dispatch/run_action/urls.rs, crates/phux-client/src/search.rs).
 namespace bphux.input
 
-const MAX_LINKS: u64 = 200
+priv const MAX_LINKS: u64 = 200
 /// One noisy pane cannot fill the list.
-const FOUND_PER_PANE: u64 = 20
-const MAX_FOUND: u64 = 50
+priv const FOUND_PER_PANE: u64 = 20
+priv const MAX_FOUND: u64 = 50
 /// Characters kept on each side of a match.
-const AROUND: u64 = 60
+priv const AROUND: u64 = 60
 
 /// The `http(s)://` links in `text`, last first, each once.
-fn links(text: str) -> Vec<str> {
+priv fn links(text: str) -> Vec<str> {
     let found: Vec<str> = []
     let rest: view str = text
     loop {
@@ -29,9 +29,9 @@ fn links(text: str) -> Vec<str> {
     found
 }
 
-fn ends_link(b: u8) -> bool { b <= 32 || b == 127 || b == '"' || b == '\'' || b == '<' || b == '>' || b == '`' || b == '|' }
+priv fn ends_link(b: u8) -> bool { b <= 32 || b == 127 || b == '"' || b == '\'' || b == '<' || b == '>' || b == '`' || b == '|' }
 
-fn link_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> bphux.state.Action {
+priv fn link_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     if focus is .Some(id) { if c.pane(id) is .Some(p) { if p.replica.drawable() {
         for l in links(all_text(p.replica.screen)) { rows.push(bphux.state.Choice { label: l.clone(), action: .CopyText { text: l.clone() } }) }
@@ -42,10 +42,10 @@ fn link_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> bphux.
 
 /// A line with the text in it. `up` counts lines from the pane's last one with text, `nth` matches
 /// from the newest.
-struct Hit { up: u64, nth: u64, line: str }
+priv struct Hit { up: u64, nth: u64, line: str }
 
 /// The lines that hold `needle`, last first. Letter case counts, as in `phux search`.
-fn lines_with(lines: Vec<str>, needle: str) -> Vec<Hit> {
+priv fn lines_with(lines: Vec<str>, needle: str) -> Vec<Hit> {
     let out: Vec<Hit> = []
     if needle.is_empty() { return out }
     // Blank rows under the prompt are not lines anyone counts up from.
@@ -63,7 +63,7 @@ fn lines_with(lines: Vec<str>, needle: str) -> Vec<Hit> {
     out
 }
 
-fn times_in(line: str, needle: str) -> u64 {
+priv fn times_in(line: str, needle: str) -> u64 {
     let n: u64 = 0
     let rest: view str = line
     loop {
@@ -74,7 +74,7 @@ fn times_in(line: str, needle: str) -> u64 {
 }
 
 /// `line` with `AROUND` characters on each side of the first match, `…` where it was cut.
-fn clipped(line: str, needle: str) -> str {
+priv fn clipped(line: str, needle: str) -> str {
     let at = line.find(needle) ?? return line.clone()
     let before = line[..at]
     let after = line[at + needle.len()..]

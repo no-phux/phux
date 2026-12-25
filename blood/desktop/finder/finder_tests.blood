@@ -1,0 +1,202 @@
+namespace desk.finder
+
+priv fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
+
+priv fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
+
+test "a page at once stops at the ends, and one row goes round" {
+    let all = [Row { title: "a", why: why.clone(), go: .None } for why in ["no", "", "", "", "no"]]
+    assert step(all, 1, 8) == 3 && step(all, 3, -8) == 1 && step(all, 1, 2) == 3
+    assert step(all, 3, 1) == 1 && step(all, 1, -1) == 3
+    assert step([], 0, 8) == 0
+}
+
+priv fn some_facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.commands = [
+        desk.base.Command { name: "copy", title: "Copy", group: .Pane, needs: .Selection, menu: true, mac: "cmd-c", linux: "ctrl-shift-c" },
+        desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, menu: true, mac: "cmd-d", linux: "ctrl-shift-d" },
+        desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
+        desk.base.Command { name: "quit", title: "Quit", group: .App, mac: "cmd-q", linux: "ctrl-shift-q" },
+        desk.base.Command { name: "find", title: "Find", group: .App, mac: "cmd-k", linux: "ctrl-shift-k" },
+    ]
+    f.keys = [
+        (desk.base.parse_chord("ctrl-shift-c", false) ?? desk.base.Chord { key: .Char { ch: 'c' } }, "copy"),
+        (desk.base.parse_chord("ctrl-shift-d", false) ?? desk.base.Chord { key: .Char { ch: 'd' } }, "split-right"),
+        (desk.base.parse_chord("ctrl-shift-q", false) ?? desk.base.Chord { key: .Char { ch: 'q' } }, "quit"),
+        (desk.base.parse_chord("ctrl-shift-k", false) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find"),
+    ]
+    f.over = [desk.base.Over { area: "finder", what: "all" }]
+    f.focus = .Some(pane(1))
+    f.computers = [desk.base.Computer {
+        name: "gcp", up: true,
+        sessions: [desk.base.Session {
+            name: "work", line: line(),
+            tabs: [desk.base.Tab { index: 0, name: "work", panes: [
+                desk.base.PaneRow { pane: pane(1), name: "integrate" },
+                desk.base.PaneRow { pane: pane(2), name: "desk" },
+            ] }],
+        }],
+    }]
+    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: .Some("which file?") }]
+    f.recent = [pane(2), pane(1)]
+    f
+}
+
+priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
+
+priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
+
+test "an empty finder shows what waits, then sessions, panes and commands, and not the pane already open" {
+    let f = some_facts()
+    let all = rows(State {}, f, open_all())
+    assert names(all) == "Waiting desk Sessions work Panes desk Commands Split Right"
+    assert all[1].go is .Show { .. }
+}
+
+test "typing finds a pane, a session, a computer and a command, best first, and marks the match" {
+    let f = some_facts()
+    let all = rows(State { query: "spl" }, f, open_all())
+    assert all[0].title == "Split Right"
+    assert all[0].keys == "Ctrl+Shift+D"
+    assert !all[0].marks.is_empty()
+    let hit = rows(State { query: "desk" }, f, open_all())
+    assert hit[0].title == "desk"
+    assert rows(State { query: "gcp" }, f, open_all())[0].title == "gcp"
+    assert rows(State { query: "work" }, f, open_all())[0].title == "work"
+}
+
+test "the words may come in any order, and a word that is nowhere drops the row" {
+    let f = some_facts()
+    assert rows(State { query: "right spl" }, f, open_all())[0].title == "Split Right"
+    assert rows(State { query: "zz" }, f, open_all())[0].title == "Nothing matches"
+}
+
+test "the menu has only what applies to the pane that was clicked, and acts on that pane" {
+    let f = some_facts()
+    let menu = desk.base.Over { area: "finder", what: "menu", on: .Some(pane(2)) }
+    assert names(rows(State {}, f, menu)) == "Split Right"
+    f.selection = .Some(pane(2))
+    f.focus = .Some(pane(2))
+    assert names(rows(State {}, f, menu)) == "Copy Split Right"
+    f.over = [menu.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    assert out.asks.len() == 2
+    let ran = out.asks[1].clone()
+    if ran is .Run { on, .. } { assert on == .Some(pane(2)) } else { assert false }
+}
+
+test "what cannot be done is not taken, and moving the highlight asks for nothing" {
+    let f = some_facts()
+    let s = State { query: "copy" }
+    let all = rows(s, f, open_all())
+    assert all[0].title == "Copy" && !all[0].why.is_empty()
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    assert out.asks.is_empty()
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert out.asks.is_empty()
+}
+
+test "five hundred panes still put the one that was typed first" {
+    let f = some_facts()
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..500 { panes.push(desk.base.PaneRow { pane: pane(i.to_u32() + 10), name: "pane ${i}" }) }
+    panes[400].name = "needle"
+    f.computers[0].sessions[0].tabs[0].panes = move panes
+    let all = rows(State { query: "needle" }, f, open_all())
+    assert all[0].title == "needle"
+    assert all.len() <= 49
+}
+
+test "the keys page is the commands that have a key" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    let all = rows(State {}, f, page)
+    assert names(all) == "Copy Split Right Quit Find"
+    assert all[1].keys == "Ctrl+Shift+D"
+    assert rows(State { query: "quit" }, f, page)[0].title == "Quit"
+}
+
+test "a pressed key spells as the chord that was written" {
+    let linux = desk.base.parse_chord("ctrl-shift-k", false) ?? { assert false; return }
+    assert spell_of(linux, false) == "ctrl-shift-k"
+    let mac = desk.base.parse_chord("cmd-,", true) ?? { assert false; return }
+    assert spell_of(mac, true) == "cmd-,"
+}
+
+test "the history of panes is asked for, and sits below the rest" {
+    let f = some_facts()
+    f.over = [open_all()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "needle" }, mut out)
+    let asked = false
+    for a in out.asks { if a is .Search { text } { if text == "needle" { asked = true } } }
+    assert asked
+    assert history(some_facts(), "needle").is_empty()
+    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
+    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
+    let all = rows(State { query: "needle" }, f, open_all())
+    let head = all.len()
+    for i in 0..all.len() { if all[i].title == "In panes" { head = i } }
+    assert head < all.len() && all[all.len() - 1].title == "needle here"
+    assert all[0].title != "needle here"
+}
+
+test "a Mac shows Cmd, and five hundred panes stay a short list" {
+    let f = some_facts()
+    f.mac = true
+    f.keys = [
+        (desk.base.parse_chord("cmd-c", true) ?? desk.base.Chord { key: .Char { ch: 'c' } }, "copy"),
+        (desk.base.parse_chord("cmd-d", true) ?? desk.base.Chord { key: .Char { ch: 'd' } }, "split-right"),
+        (desk.base.parse_chord("cmd-q", true) ?? desk.base.Chord { key: .Char { ch: 'q' } }, "quit"),
+        (desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find"),
+    ]
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    assert rows(State {}, f, page)[3].keys == "Cmd+K"
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..500 { panes.push(desk.base.PaneRow { pane: pane(i.to_u32() + 10), name: "pane ${i}" }) }
+    f.computers[0].sessions[0].tabs[0].panes = move panes
+    f.mac = false
+    assert rows(State { query: "pane" }, f, open_all()).len() <= 49
+}
+
+priv fn chord(text: str, mac: bool) -> desk.base.Chord {
+    desk.base.parse_chord(text, mac) ?? desk.base.Chord { key: .Char { ch: 'x' } }
+}
+
+test "a key can be changed, a conflict is named, and backspace puts the usual one back" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    assert armed(s) && out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-d", false) }, mut out)
+    assert fault_of(s).contains("Split Right")
+    assert out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-g", false) }, mut out)
+    assert !armed(s)
+    let wrote = ""
+    for a in out.asks { if a is .Run { act, .. } { wrote = desk.base.argument(act, "chord") } }
+    assert wrote == "ctrl-shift-g"
+    let again = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut again)
+    update(mut s, f, .Bind { chord: desk.base.Chord { key: .Backspace } }, mut again)
+    let back = ""
+    for a in again.asks { if a is .Run { act, .. } { back = desk.base.argument(act, "chord") } }
+    assert back == "usual"
+}
+
+test "a command is found by what a person calls it" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    for (query, title) in [("resize", "Move the Divider Left"), ("new session", "New Pane in Another Place"), ("kill", "Close Pane"), ("sidebar", "Show or Hide the List")] {
+        let all = rows(State { query: query.clone() }, f, open_all())
+        assert all.any({ r => r.title == title })
+    }
+}

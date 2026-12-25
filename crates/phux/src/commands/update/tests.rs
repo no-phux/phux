@@ -172,6 +172,7 @@ fn run_with_bundle(
         install,
         release_keys: &[&release_key],
         server_bundle,
+        desktop: None,
     };
     execute(opts, &env)
 }
@@ -203,13 +204,13 @@ fn publish(fake: &mut FakeReleases, workdir: &Path, tag: &str) -> Asset {
 }
 
 fn publish_next(fake: &mut FakeReleases, workdir: &Path, sha: &str) -> Asset {
-    let (artifact, digest) = publish_artifact(
-        fake,
-        workdir,
-        &Build::Commit(Channel::Next, sha.to_owned()),
-        sha,
-    );
-    fake.name(Channel::Next, "9.9.9", sha, &digest);
+    publish_commit(fake, workdir, Channel::Next, sha)
+}
+
+fn publish_commit(fake: &mut FakeReleases, workdir: &Path, channel: Channel, sha: &str) -> Asset {
+    let build = Build::Commit(channel, sha.to_owned());
+    let (artifact, digest) = publish_artifact(fake, workdir, &build, sha);
+    fake.name(channel, "9.9.9", sha, &digest);
     artifact
 }
 
@@ -490,5 +491,6 @@ fn a_full_update_installs_verifies_and_hands_off() {
 
 mod bundle;
 mod channels;
+mod desktop;
 mod progress;
 mod releases;

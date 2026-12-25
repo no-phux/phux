@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn leaf(id: u32) -> Node {
+priv fn leaf(id: u32) -> Node {
     .Leaf { slot: Slot { entries: [Entry { entry: [], pane: PaneId.local(id) }] } }
 }
 

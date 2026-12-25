@@ -2,7 +2,7 @@
 /// the escapes read are `crates/phux-plugin/src/widgets.rs`'s. The loop runs the commands.
 namespace bphux.screen
 
-const SECOND: u64 = 1_000_000_000
+priv const SECOND: u64 = 1_000_000_000
 
 pub struct Command {
     pub argv: Vec<str>,
@@ -14,8 +14,29 @@ pub struct Command {
 /// The commands of the bar's `exec` widgets. `Client.outputs` holds their last lines in this order.
 pub fn Screen.commands(s: Screen) -> Vec<Command> { s.look.commands.clone() }
 
+/// What a widget of a plugin says: words, or the first line of what a program prints.
+pub enum Words { Fixed(str), Printed(Command) }
+
+/// `item` is one entry of a plugin's `bar`. `.None` for the kinds that are about the terminal client itself.
+pub fn widget_words(item: str) -> Option<Words> {
+    let all = parsed("w = ${item}")?
+    let e = all.get_table("w")?
+    match e.get_str("kind") ?? "" {
+        "text" => .Some(.Fixed(plain_line(e.get_str("value") ?? ""))),
+        "exec" => if command_of(e) is .Some(c) { .Some(.Printed(c)) } else { .None },
+        _ => .None,
+    }
+}
+
+/// The first line of a program's output, without its colors.
+pub fn plain_line(text: str) -> str {
+    let out = ""
+    for p in output_pieces(text, false, Theme.house(Outer {})) { out.push(p.text) }
+    out.trim()
+}
+
 /// `.None` when the config gives no usable command or interval.
-fn command_of(e: toml.Value) -> Option<Command> {
+priv fn command_of(e: toml.Value) -> Option<Command> {
     let argv: Vec<str> = []
     if e.get_str("command") is .Some(line) {
         if line.trim().is_empty() { return .None }
@@ -41,10 +62,10 @@ fn command_of(e: toml.Value) -> Option<Command> {
 }
 
 /// A year, in seconds. More would not fit in the clock's numbers.
-const LONGEST: u64 = 31_536_000
+priv const LONGEST: u64 = 31_536_000
 
 /// `500ms`, `30s`, `2m`, `1h`, or a bare count of seconds.
-fn duration(text: str) -> Option<u64> {
+priv fn duration(text: str) -> Option<u64> {
     let t = text.trim()
     let (digits, unit) = if t.ends_with("ms") { (t[..t.len() - 2].clone(), SECOND / 1000) }
         else if t.ends_with("s") { (t[..t.len() - 1].clone(), SECOND) }
@@ -57,11 +78,11 @@ fn duration(text: str) -> Option<u64> {
 }
 
 /// The most characters of a line that are read.
-const MOST_CHARS: u64 = 4096
+priv const MOST_CHARS: u64 = 4096
 
 /// A line of a program's output. SGR escapes style it when `ansi`; every other escape and control
 /// character is dropped, so none reaches the terminal. Text no escape styled stays plain.
-fn output_pieces(line: str, ansi: bool, t: Theme) -> Vec<Piece> {
+priv fn output_pieces(line: str, ansi: bool, t: Theme) -> Vec<Piece> {
     let cs: Vec<u32> = []
     for c in line.chars() {
         let n: u32 = c
@@ -113,17 +134,17 @@ fn output_pieces(line: str, ansi: bool, t: Theme) -> Vec<Piece> {
 
 /// What SGR has set so far.
 @derive(Copy, Eq)
-struct Sgr {
-    fg: Option<vt.PackedColor> = .None,
-    bg: Option<vt.PackedColor> = .None,
-    bold: bool = false,
-    dim: bool = false,
-    italic: bool = false,
-    underline: bool = false,
-    reverse: bool = false,
+pub struct Sgr {
+    priv fg: Option<vt.PackedColor> = .None,
+    priv bg: Option<vt.PackedColor> = .None,
+    priv bold: bool = false,
+    priv dim: bool = false,
+    priv italic: bool = false,
+    priv underline: bool = false,
+    priv reverse: bool = false,
 }
 
-fn Sgr.piece(p: Sgr, move text: str, t: Theme) -> Piece {
+priv fn Sgr.piece(p: Sgr, move text: str, t: Theme) -> Piece {
     if p == (Sgr {}) { return Piece { text } }
     let s = vt.Style.default()
     // Dim is the theme's quiet color, as in the config's style tables.
@@ -137,7 +158,7 @@ fn Sgr.piece(p: Sgr, move text: str, t: Theme) -> Piece {
 }
 
 /// Takes one `;` list, up to the first number that makes no sense. Unknown numbers do nothing.
-fn Sgr.apply(mut p: Sgr, params: str) {
+pub fn Sgr.apply(mut p: Sgr, params: str) {
     let ns: Vec<u64> = []
     for word in params.split(";") {
         if word.is_empty() {

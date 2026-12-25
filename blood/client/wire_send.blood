@@ -19,6 +19,7 @@ pub const SET_METADATA: u8 = 81
 pub const SUBSCRIBE_METADATA: u8 = 84
 
 pub const DO_ATTACH: u8 = 1
+pub const DO_DETACH: u8 = 2
 pub const DO_KILL: u8 = 3
 pub const DO_GET_STATE: u8 = 5
 pub const DO_GET_SCREEN: u8 = 7
@@ -32,14 +33,21 @@ pub const DO_ASK: u8 = 18
 pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
+pub const DO_GET_FILE: u8 = 59
+pub const DO_CHECKOUT: u8 = 60
+pub const DO_DOCUMENT_INPUT: u8 = 72
 pub const DO_CLOSE_TAB: u8 = 29
+pub const DO_HOLD_CLOSE: u8 = 94
+pub const DO_REOPEN_CLOSED: u8 = 95
 pub const DO_APPLY_INPUT: u8 = 20
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
 pub const DO_SESSION_RENAME: u8 = 32
 pub const DO_SESSION_DELETE: u8 = 34
 pub const DO_RESOURCE_CREATE: u8 = 35
+pub const DO_RESOURCE_MOVE: u8 = 36
 pub const DO_RESOURCE_RENAME: u8 = 38
+pub const DO_RESOURCE_REMOVE: u8 = 40
 pub const DO_ARRANGEMENT_GET: u8 = 45
 pub const DO_ARRANGEMENT_REPLACE: u8 = 46
 pub const DO_SESSION_KILL: u8 = 55
@@ -52,7 +60,8 @@ pub enum Target {
     Name { name: str },
     Id { id: u32 },
     /// Named, and created when there is none.
-    Create { name: str },
+    /// The two others are for its first pane.
+    Create { name: str, argv: Vec<str> = [], cwd: str = "" },
 }
 
 pub fn put_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId) {
@@ -85,11 +94,14 @@ pub fn attach_to(mut out: std.bytes.Bytes, target: Target, attach_id: u32, role:
         .Last => t.push_byte(0),
         .Name { name } => { t.push_byte(1); put_text(mut t, name) },
         .Id { id } => { t.push_byte(2); t.push_u32_be(id) },
-        .Create { name } => {
+        .Create { name, argv, cwd } => {
             t.push_byte(3)
             put_text(mut t, name)
-            // No command, no directory.
-            t.push_bytes([0, 0])
+            t.push_byte(if argv.is_empty() { 0 } else { 1 })
+            if !argv.is_empty() { t.push_u32_be(argv.len().to_u32()) }
+            for a in argv { put_text(mut t, a) }
+            t.push_byte(if cwd.is_empty() { 0 } else { 1 })
+            if !cwd.is_empty() { put_text(mut t, cwd) }
         },
     }
     let body = std.bytes.Bytes.new()
@@ -138,84 +150,7 @@ pub fn resize_pane(mut out: std.bytes.Bytes, p: bphux.state.PaneId, cols: u16, r
     put_frame(mut out, RESIZE_TERMINAL, body)
 }
 
-pub fn send_key(mut out: std.bytes.Bytes, p: bphux.state.PaneId, k: bphux.state.Key) { to_pane(mut out, INPUT_KEY, p, key_event(k)) }
-
-fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
-    let ev = std.bytes.Bytes.new()
-    ev.push_u32_be(match k.press { .Release => 0u32, .Down => 1u32, .Repeat => 2u32 })
-    ev.push_u32_be(k.code)
-    ev.push_u16_be(k.mods)
-    ev.push_u16_be(k.consumed)
-    ev.push_byte(0)
-    if k.text.is_empty() { ev.push_byte(0) } else {
-        ev.push_byte(1)
-        put_text(mut ev, k.text)
-    }
-    match k.unshifted {
-        .None => ev.push_byte(0),
-        .Some(c) => { ev.push_byte(1); ev.push_u32_be(c) },
-    }
-    ev
-}
-
-/// Text the person did not see first is not `trusted`: the server may refuse it to a program that
-/// would run it.
-pub fn send_paste(mut out: std.bytes.Bytes, p: bphux.state.PaneId, text: [u8], trusted: bool) { to_pane(mut out, INPUT_PASTE, p, paste_event(text, trusted)) }
-
-fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
-    let ev = std.bytes.Bytes.new()
-    ev.push_byte(if trusted { 0 } else { 1 })
-    ev.push_u32_be(text.len().to_u32())
-    ev.push_bytes(text)
-    ev
-}
-
-/// The same, and the server says whether the program got it. `operation` lets it refuse a repeat.
-pub fn apply_paste(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: bphux.state.PaneId, text: [u8]) {
-    let ev = std.bytes.Bytes.new()
-    ev.push_byte(3)
-    ev.push_byte(1)
-    ev.push_u32_be(text.len().to_u32())
-    ev.push_bytes(text)
-    let c = std.bytes.Bytes.new()
-    c.push_byte(DO_APPLY_INPUT)
-    c.push_bytes(operation)
-    put_pane(mut c, p)
-    c.push_u16_be(1)
-    c.push_u32_be(ev.len().to_u32())
-    c.push_bytes(ev)
-    command(mut out, request, c)
-}
-
-/// The middle of the cell, in the server's pixels.
-pub fn send_mouse(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, cell: Option<(u64, u64)>) {
-    let (x, y) = middle(m, cell)
-    mouse_at(mut out, p, m, x, y)
-}
-
-/// A cell has the pixels that the server was told, or those it takes when no client says.
-fn middle(m: bphux.state.Mouse, cell: Option<(u64, u64)>) -> (f64, f64) {
-    let (w, h) = cell ?? (8, 16)
-    ((m.col.to_f64() + 0.5) * w.to_f64(), (m.row.to_f64() + 0.5) * h.to_f64())
-}
-
-fn mouse_at(mut out: std.bytes.Bytes, p: bphux.state.PaneId, m: bphux.state.Mouse, x: f64, y: f64) { to_pane(mut out, INPUT_MOUSE, p, mouse_event(m, x, y)) }
-
-fn mouse_event(m: bphux.state.Mouse, x: f64, y: f64) -> std.bytes.Bytes {
-    let ev = std.bytes.Bytes.new()
-    ev.push_u32_be(match m.kind { .Down => 0u32, .Up => 1u32, .Move => 2u32 })
-    ev.push_u32_be(m.button)
-    ev.push_u16_be(m.mods)
-    ev.push_u64_be(x.to_bits())
-    ev.push_u64_be(y.to_bits())
-    ev
-}
-
-pub fn send_focus(mut out: std.bytes.Bytes, p: bphux.state.PaneId, gained: bool) {
-    to_pane(mut out, INPUT_FOCUS, p, if gained { b"\x00" } else { b"\x01" })
-}
-
-fn to_pane(mut out: std.bytes.Bytes, kind: u8, p: bphux.state.PaneId, event: [u8]) {
+priv fn to_pane(mut out: std.bytes.Bytes, kind: u8, p: bphux.state.PaneId, event: [u8]) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, pane_bytes(p))
     put_field(mut body, 2, event)
@@ -238,11 +173,32 @@ pub fn ping(mut out: std.bytes.Bytes, nonce: u64) {
     put_frame(mut out, PING, body)
 }
 
-fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
+priv fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
     let body = std.bytes.Bytes.new()
     put_field(mut body, 1, be(request.to_u64(), 4))
     put_field(mut body, 2, what)
     put_frame(mut out, COMMAND, body)
+}
+
+/// The start of a file on `host`, or on the server's own computer when that is empty.
+pub fn get_file(mut out: std.bytes.Bytes, request: u32, host: str, path: str, most: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_GET_FILE)
+    if host.is_empty() { c.push_byte(0) } else { c.push_byte(1); put_text(mut c, host) }
+    put_text(mut c, path)
+    c.push_bytes(be(0, 8))
+    c.push_u32_be(most)
+    command(mut out, request, c)
+}
+
+/// `ask` is JSON. The last byte is the version of the answers that this client reads.
+pub fn checkout(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, ask: str) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_CHECKOUT)
+    put_pane(mut c, p)
+    put_text(mut c, ask)
+    c.push_byte(2)
+    command(mut out, request, c)
 }
 
 pub fn kill_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
@@ -256,6 +212,26 @@ pub fn kill_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) 
 pub fn close_tab(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId]) {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_CLOSE_TAB)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    command(mut out, request, c)
+}
+
+/// Takes panes of one session off the screen and ends them after `keep_ms`, unless they are reopened.
+pub fn hold_close(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId], keep_ms: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_HOLD_CLOSE)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    c.push_u32_be(keep_ms)
+    c.push_byte(0)
+    command(mut out, request, c)
+}
+
+/// Brings them back where they were.
+pub fn reopen_closed(mut out: std.bytes.Bytes, request: u32, panes: [bphux.state.PaneId]) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_REOPEN_CLOSED)
     c.push_u16_be(panes.len().to_u16())
     for p in panes { put_pane(mut c, p) }
     command(mut out, request, c)
@@ -277,6 +253,48 @@ pub fn take_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId)
     put_pane(mut c, p)
     c.push_byte(1)
     c.push_u32_be(0)
+    command(mut out, request, c)
+}
+
+/// The right to type there beside others who only share it, for so long.
+pub fn share_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, ms: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_TAKE_INPUT)
+    put_pane(mut c, p)
+    c.push_byte(0)
+    c.push_u32_be(ms)
+    command(mut out, request, c)
+}
+
+pub fn detach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_DETACH)
+    put_pane(mut c, p)
+    command(mut out, request, c)
+}
+
+/// Below zero as the wire has it, in two's complement.
+priv fn signed(n: i64) -> u64 { if n < 0 { 0xFFFFFFFFFFFFFFFF - (-(n + 1)).to_u64() } else { n.to_u64() } }
+
+/// Input to a page or a document: crates/phux-protocol/src/wire/frame/command/document_input.rs.
+pub fn document_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, input: bphux.state.MirrorInput) {
+    let i = std.bytes.Bytes.new()
+    match input {
+        .Visit { url } => { i.push_byte(0); put_text(mut i, url) },
+        .Click { x, y } => { i.push_byte(1); i.push_u32_be(x); i.push_u32_be(y) },
+        .Type { text } => { i.push_byte(2); put_text(mut i, text) },
+        .Key { key } => { i.push_byte(3); i.push_byte(match key { .Enter => 0, .Tab => 1, .Backspace => 2, .Escape => 3, .Up => 4, .Down => 5, .Left => 6, .Right => 7 }) },
+        .Scroll { right, down } => { i.push_byte(4); i.push_u64_be(signed(right)); i.push_u64_be(signed(down)) },
+        .Paste { text } => { i.push_byte(5); put_text(mut i, text); i.push_byte(1) },
+        .Copy => { i.push_byte(6); i.push_u32_be(0) },
+        .Drag { x, y, to_x, to_y } => { i.push_byte(9); for at in [x, y, to_x, to_y] { i.push_u32_be(at) } },
+        .SelectAll => i.push_byte(10),
+    }
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_DOCUMENT_INPUT)
+    put_pane(mut c, p)
+    c.push_u32_be(i.len().to_u32())
+    c.push_bytes(i)
     command(mut out, request, c)
 }
 
@@ -405,7 +423,11 @@ pub fn get_screen(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId,
 /// Asks what a pane asks now, which may be older than this attach. The answer is JSON.
 pub fn get_question(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
     if !p.host.is_empty() { return }
-    let json = "{\"type\":\"current_questions\",\"target\":{\"type\":\"handle\",\"resource\":{\"Local\":{\"id\":${p.id}}}}}"
+    ask_agents(mut out, request, "{\"type\":\"current_questions\",\"target\":{\"type\":\"handle\",\"resource\":{\"Local\":{\"id\":${p.id}}}}}")
+}
+
+/// One of the requests that are JSON, and are answered with JSON.
+pub fn ask_agents(mut out: std.bytes.Bytes, request: u32, json: str) {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_NATIVE_AGENT)
     put_text(mut c, json)

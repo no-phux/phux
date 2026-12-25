@@ -78,17 +78,25 @@ pub struct Pane {
     /// Its agent wants attention, whatever its state.
     pub urgent: bool = false,
     /// The two reasons for that.
-    high: bool = false,
-    asks_there: bool = false,
+    pub high: bool = false,
+    pub asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
+    /// Someone searches it or selects all of it, and so wants every older row.
+    pub searched: bool = false,
     pub bell: bool = false,
+    /// Its program reads a password: the terminal does not show what is typed.
+    pub password: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,
     /// Its own shell is at its prompt, so whatever asked is gone.
     pub asker_gone: bool = false,
+    /// Nothing but its own shell is in front, at a prompt or reading a line.
+    pub own_shell: bool = false,
+    /// The file that an interpreter runs, as "build.sh" for a `bash`.
+    pub script: str = "",
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
     /// Its programs are stopped.
@@ -153,7 +161,8 @@ pub enum Connection {
 @derive(Copy, Eq, Show)
 pub enum Level { Info, Warning, Failure }
 
-pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
 
 /// Zero-based cells of the whole terminal.
 @derive(Copy, Eq, Show)
@@ -185,22 +194,6 @@ pub struct Copy {
 /// shown, or one of them in full, or what came of deciding one.
 @derive(Eq, Show)
 pub enum Then { Nothing, Reported, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool } }
-
-/// Which agents the sidebar lists.
-@derive(Copy, Eq, Show)
-pub enum AgentScope { All, Session, NeedsYou }
-
-/// Why someone should look at a pane, weakest first.
-@derive(Copy, Eq, Show)
-pub enum UnseenMark { Output, Bell, Finished }
-
-/// A pane, of any session, that nobody has looked at since something happened in it. `since_ns` is
-/// when this client first heard so; a stronger mark keeps it.
-pub struct Unseen { pub pane: PaneId, pub session: str, pub mark: UnseenMark, pub since_ns: u64 }
-
-/// An agent of another session, or a pane there that asks for the person. In the order of `sessions`,
-/// and then those of linked machines, whose `session_id` is 0.
-pub struct FarAgent { pub pane: PaneId, pub session: str, pub session_id: u32, pub name: str, pub state: str, pub asks: bool = false, pub seen: bool = false }
 
 pub struct Client {
     pub connection: Connection = .Connecting,
@@ -264,27 +257,6 @@ pub struct Client {
 @derive(Copy, Eq, Show)
 pub enum Signal { Interrupt, Freeze, Resume, Terminate, Kill }
 
-@derive(Copy, Eq, Show)
-pub enum Press { Release, Down, Repeat }
-
-/// A key as phux sends it: `code` is phux's physical key (`bphux.KEY_*`), `mods` are `bphux.MOD_*`.
-pub struct Key {
-    pub press: Press = .Down,
-    pub code: u32 = 0,
-    pub mods: u16 = 0,
-    /// The modifiers that went into `text`.
-    pub consumed: u16 = 0,
-    pub text: str = "",
-    pub unshifted: Option<u32> = .None,
-}
-
-@derive(Copy, Eq, Show)
-pub enum MouseKind { Down, Up, Move }
-
-/// `button` is phux's: 0 none, 1 left, 2 right, 3 middle, 4 and 5 wheel up and down.
-@derive(Copy, Eq, Show)
-pub struct Mouse { pub kind: MouseKind, pub button: u32 = 0, pub mods: u16 = 0, pub col: u64, pub row: u64 }
-
 /// Everything a person can ask of the client. `input` makes them, `state` carries them out. Where
 /// an action names no pane or tab it means the focused one.
 pub enum Action {
@@ -313,8 +285,28 @@ pub enum Action {
     NextSplitTab,
     PreviousSplitTab,
     RenamePane { name: str },
-    /// Puts `pane` to the right of `beside`, in whatever tab that is.
-    MovePane { pane: PaneId, beside: PaneId },
+    /// Puts `pane` on that side of `beside`, in whatever tab that is.
+    MovePane { pane: PaneId, beside: PaneId, side: Direction = .Right },
+    /// Gives a pane a tab of its own, right after the one it was in.
+    PaneToTab { pane: PaneId },
+    /// The same for one that no tab shows.
+    ShowPane { pane: PaneId },
+    /// Gives `pane` to another session of this server, whose own connection takes it with `TakePane`.
+    SendPane { pane: PaneId, session: str },
+    /// `key` is what `Pane.key` says of it there.
+    TakePane { pane: PaneId, key: Vec<u8>, beside: Option<PaneId>, side: Direction },
+    /// Gives every pane of the tab in view the same room.
+    EvenOut,
+    /// The layout as it was, if it has the same panes still.
+    PutBack { doc: Doc, pane: PaneId },
+    /// Closes panes at once. With `undo` the server keeps them for a while, for `Reopen`.
+    ClosePanes { panes: Vec<PaneId>, undo: bool },
+    Reopen { panes: Vec<PaneId> },
+    NamePane { pane: PaneId, name: str },
+    /// For a pane that a restart ended, by its lasting name: runs its command again, which the person has
+    /// seen, or drops the record of it.
+    StartStopped { key: Vec<u8> },
+    DismissStopped { key: Vec<u8> },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.
@@ -409,6 +401,11 @@ pub enum Action {
     /// Asks the person for that answer in words, and gives it.
     TypeReply { to: bphux.two.Asked, custom: bool, title: str },
     TypedReply { text: str },
+    /// Opens a pane in a tab of its own, or on that side of another. Without `argv` it runs the shell.
+    NewPaneIn { cwd: str, argv: Vec<str> },
+    NewPaneBeside { pane: PaneId, side: Direction, cwd: str, argv: Vec<str> },
+    /// Asks what directories are in `path`, empty for home. The answer is in `Core.browsed`.
+    Browse { path: str },
     /// Asks what directories are in `path`, empty for home, while `Wait` is up.
     ListFolder { path: str, host: str },
     /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.
@@ -425,6 +422,10 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// A yes by a button, from a client that showed the whole link itself and never answers by a key.
+    LinkAgree,
+    /// Whether the server keeps its computer from sleeping: `off`, `while-agents-work` or `always`.
+    KeepAwake { mode: str },
     /// The same on "Use your ssh key?".
     SignLeft,
     SignEnter,
@@ -468,7 +469,7 @@ pub fn Node.slots(n: Node) -> Vec<view Slot> {
 }
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
-    for i in 0..c.panes.len() { if c.panes[i].id == id { return .Some(c.panes[i]) } }
+    for p in c.panes { if p.id == id { return .Some(p) } }
     .None
 }
 

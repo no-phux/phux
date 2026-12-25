@@ -1,0 +1,342 @@
+namespace desk.waiting
+
+test "questions lead, oldest first, and a finish is not a row" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    saw(mut s, [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")], [], [], mut desk.base.Out {})
+    f.waiting = [wait(line, 2, "new", "Second?"), wait(line, 1, "old", "First?")]
+    let names = ""
+    for c in cards(s, f) { names.push("${c.name} ") }
+    assert names == "old new "
+}
+
+test "the question of the pane in front is the one that opens" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")]
+    f.focus = .Some(desk.base.PaneRef { line, pane: bphux.state.PaneId { host: "", id: 2 } })
+    let s = State {}
+    command(mut s, f, desk.base.named("waiting"), .None, mut desk.base.Out {})
+    assert s.chosen == "q2"
+}
+
+test "a question that leaves before return is not sent, and the row says so" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
+    f.waiting = []
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } })
+    let said = ""
+    for c in cards(s, f) { if c.about is .Moved { said.push(c.note) } }
+    assert said.contains("moved on")
+}
+
+test "a question out of sight is a notice, and one that leaves is withdrawn" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], [], [], mut out)
+    assert out.asks.any({ a => a is .Notice { note } && note.id == "q1" && note.title == "ship" })
+    let gone = desk.base.Out {}
+    saw(mut s, [], [], [], mut gone)
+    assert gone.asks.any({ a => a is .Withdraw { id } && id == "q1" })
+}
+
+test "an approval is told when its list arrives, and it counts" {
+    let f = facts()
+    let s = State {}
+    let out = desk.base.Out {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut out)
+    assert out.asks.any({ a => a is .Notice { note } && note.id == "aa" && note.title == "Approval" })
+    assert held_ids(s).len() == 1
+}
+
+test "a question on screen is not told until that pane leaves" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "ship", "Ship it?")
+    let shown = [desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], shown, [], mut out)
+    assert out.asks.is_empty()
+    saw(mut s, [w.clone()], [], [], mut out)
+    assert out.asks.len() == 1
+}
+
+test "a choice answers the card it came from, not the one the key is on" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "first", "One?"), wait(line, 2, "second", "Two?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, f.waiting, [], [], mut desk.base.Out {})
+    update(mut s, f, .Choice { id: "q2", text: "Yes" }, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("Yes") })
+    assert !out.asks.any({ a => a is .Input { act: .Answer { id, .. }, .. } && id == "q1" })
+}
+
+test "a draft stays with its question when another arrives in its place" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let first = wait(line, 1, "first", "One?")
+    let second = wait(line, 2, "second", "Two?")
+    let s = State {}
+    let out = desk.base.Out {}
+    // The older question is seen first, so it takes the place an index would have kept.
+    saw(mut s, [first.clone()], [], [], mut desk.base.Out {})
+    f.waiting = [second.clone()]
+    update(mut s, f, .Typed { id: "q2", text: "for-two" }, mut out)
+    f.waiting = [first.clone(), second.clone()]
+    assert cards(s, f)[0].id == "q1"
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("for-two") })
+    update(mut s, f, .Typed { id: "q1", text: "for-one" }, mut out)
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert chosen(s) == "q2"
+    assert draft_for(s, "q1") == "for-one"
+}
+
+test "approve acts on the approval that was shown, and says so if the list changed" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    // The second change came while the first was being read.
+    read_it(mut s, f)
+    read_it(mut s, f)
+    let out = desk.base.Out {}
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    let said = ""
+    for c in cards(s, f) { if c.id == "aa" { said.push(c.note) } }
+    assert said.contains("changed")
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa", "bb"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, args, .. } && what == "decide" && args.len() > 2 && args[args.len() - 1] == "aa" })
+    assert !out.asks.any({ a => a is .Exec { args, .. } && args.len() > 2 && args[args.len() - 1] == "bb" })
+}
+
+test "a question answered elsewhere is not a row, unless something was typed for it" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let q = wait(line, 1, "ship", "Ship it?")
+    f.waiting = [q.clone()]
+    let s = State {}
+    update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
+    f.waiting = []
+    assert !cards(s, f).any({ c => c.about is .Moved })
+    f.waiting = [q.clone()]
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut desk.base.Out {})
+    f.waiting = []
+    update(mut s, f, .Step { by: 1 }, mut desk.base.Out {})
+    assert cards(s, f).any({ c => c.about is .Moved && c.note.contains("moved on") })
+}
+
+test "ids that are no longer waiting are forgotten" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let old = wait(line, 1, "old", "First?")
+    let new = wait(line, 2, "new", "Second?")
+    let s = State {}
+    let told = desk.base.Out {}
+    saw(mut s, [old.clone()], [], [], mut told)
+    assert told.asks.len() == 1
+    saw(mut s, [], [], [], mut desk.base.Out {})
+    let again = desk.base.Out {}
+    saw(mut s, [old.clone()], [], [], mut again)
+    assert again.asks.len() == 1
+    saw(mut s, [], [], [], mut desk.base.Out {})
+    saw(mut s, [new.clone()], [], [], mut desk.base.Out {})
+    saw(mut s, [new.clone(), old.clone()], [], [], mut desk.base.Out {})
+    let f = facts()
+    f.waiting = [old.clone(), new.clone()]
+    let names = ""
+    for c in cards(s, f) { names.push("${c.name} ") }
+    assert names == "new old "
+}
+
+test "a field edit is the answer, and a line break is not one" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    let change = ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "Yes\n" }
+    update(mut s, f, .Edited { id: "q1", change }, mut out)
+    assert !draft_for(s, "q1").contains("\n")
+    update(mut s, f, .Send, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
+    assert out.asks.any({ a => a is .Withdraw { id } && id == "q1" })
+}
+
+test "escape closes the list and keeps the draft" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    update(mut s, f, .Typed { id: "q1", text: "keep" }, mut desk.base.Out {})
+    let out = desk.base.Out {}
+    update(mut s, f, .Close, mut out)
+    assert out.asks.any({ a => a is .Close })
+    assert draft_for(s, "q1") == "keep"
+}
+
+test "opening the list gives the keyboard to that card's field" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "ship", "Ship it?")]
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("waiting"), .None, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/c0/answer" })
+}
+
+test "where an answer might run as a command nothing is typed, from the card or from the notice" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "sh", "Ship it?")
+    w.doubtful = true
+    f.waiting = [w]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    replied(mut s, f, "q1", .Typed { text: "Yes" }, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } }) && s.fault == DOUBT && cards(s, f).len() == 1
+    assert out.asks.any({ a => a is .Notice { note } && note.title == "Nothing was sent" })
+    update(mut s, f, .Visit { id: "q1" }, mut out)
+    assert out.asks[out.asks.len() - 1] is .Show { .. }
+    let gone = desk.base.Out {}
+    update(mut s, f, .Dismiss { id: "q1" }, mut gone)
+    assert gone.asks[0] is .Input { act: .Answer { text: .None, .. }, .. }
+}
+
+test "a card says which session and computer its pane is in" {
+    let w = wait(desk.base.LineId { n: 1, gen: 0 }, 1, "sh", "Go on?")
+    w.place.session = "work"
+    assert whose(w) == "sh, in work"
+    w.computer = "box"
+    assert whose(w) == "sh, in work on box"
+}
+
+test "a shell prompt with nothing after it is not a place to type an answer" {
+    assert desk.base.at_prompt("$") && desk.base.at_prompt("  $ ") && desk.base.at_prompt("phall@box:~$")
+    assert !desk.base.at_prompt("") && !desk.base.at_prompt("Ship it?") && !desk.base.at_prompt("heard:Yes")
+}
+
+/// The person has had time to read what is held.
+priv fn read_it(mut s: State, f: desk.base.Facts) { heard(mut s, f, .Due { what: "quiet" }, mut desk.base.Out {}) }
+
+priv fn open_facts() -> desk.base.Facts {
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f
+}
+
+priv fn approvals(list: str) -> desk.base.News {
+    .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":${list}}", err: "" }
+}
+
+priv fn facts() -> desk.base.Facts {
+    desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+}
+
+test "the list closes after the person's answer, and stays when a question goes away by itself" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f.waiting = [wait(line, 1, "agent", "Go on?")]
+    assert tend(mut s, f) == .Stays
+    let gone = facts()
+    // The person may be in the middle of a word.
+    assert tend(mut s, gone) == .Stays
+    assert field_keys(s, gone) == "keys"
+    s.chosen = f.waiting[0].id.clone() ?? ""
+    put_draft(mut s, f, s.chosen.clone(), "Yes")
+    let out = desk.base.Out {}
+    send(mut s, f, mut out)
+    assert tend(mut s, f) == .Stays && tend(mut s, gone) == .Closes
+}
+
+test "a notice has no buttons when the system would cut one of them" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let out = desk.base.Out {}
+    let long = "Yes, install the update and all that it needs; rm -r work"
+    saw(mut State {}, [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, desk.base.Waiting { answers: [long, "No"], ..wait(line, 2, "two", "Go on?") }], [], [], mut out)
+    assert out.asks[0] is .Notice { note } && note.answers.len() == 2
+    assert out.asks[1] is .Notice { note } && note.answers.is_empty() && note.typed is .Some(_)
+}
+
+test "a notice answers its own question, and approves only what it showed whole" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    let f = facts()
+    f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, wait(line, 2, "two", "Stop?")]
+    s.held = [Held { id: "short", title: "Close pane", who: "", credential: false }, Held { id: "long", title: "x".repeat(200), who: "", credential: false }]
+    s.chosen = f.waiting[1].id.clone() ?? ""
+    let out = desk.base.Out {}
+    replied(mut s, f, f.waiting[0].id ?? "", .Chose { at: 1 }, mut out)
+    assert out.asks[0] is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "No"
+    assert f.waiting[1].is(s.chosen)
+    let decided = desk.base.Out {}
+    replied(mut s, f, "short", .Chose { at: 1 }, mut decided)
+    assert decided.asks[0] is .Exec { args, .. } && args[1] == "approve" && args[args.len() - 1] == "short"
+    // The long one has no such button.
+    let none = desk.base.Out {}
+    replied(mut s, f, "long", .Chose { at: 1 }, mut none)
+    replied(mut s, f, "gone", .Chose { at: 0 }, mut none)
+    assert none.asks.is_empty()
+}
+
+priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
+    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: .Some("q${id}"), asked: "q${id}", text: desk.base.if_any(text) }
+}
+
+test "an approval that comes into the open list is chosen, and not decided before it can be read" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    assert chosen(s) == "aa"
+    let out = desk.base.Out {}
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+}
+
+test "an approval says the name of its pane" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }, name: "build" }
+    let tab = desk.base.Tab { index: 0, name: "", panes: [row] }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"]}]"), mut desk.base.Out {})
+    assert cards(s, f)[0].text == "Close pane build (@4)"
+}
+
+test "a question is told once though its program seems to be gone for a while" {
+    let s = State {}
+    let w = wait(desk.base.LineId { n: 1, gen: 0 }, 1, "one", "Go on?")
+    let first = desk.base.Out {}
+    saw(mut s, [w.clone()], [], [], mut first)
+    let back = desk.base.Out {}
+    saw(mut s, [], [], ["q1"], mut back)
+    assert first.asks.len() == 1 && back.asks.len() == 1 && back.asks[0] is .Withdraw { .. }
+    let again = desk.base.Out {}
+    saw(mut s, [w.clone()], [], [], mut again)
+    assert again.asks.is_empty()
+    // It was answered, and the same is asked once more.
+    saw(mut s, [], [], [], mut again)
+    saw(mut s, [w], [], [], mut again)
+    assert again.asks.len() == 1
+}

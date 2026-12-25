@@ -1,0 +1,41 @@
+/// Says that an agent has finished or failed, when nobody looks at its pane just then.
+namespace desk.app
+
+/// How an agent's pane was marked at the last look, and whether the system was told since.
+pub struct Marked { priv on: desk.base.PaneRef, priv mark: desk.base.Mark, priv told: bool = false }
+
+/// Each end of work is told once. `shown` are the panes that the person can see.
+pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.base.PaneRef]) {
+    let before = std.mem.take(mut a.marks)
+    for c in computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
+        // One in several places is told of once.
+        if p.mark is .Quiet || a.marks.any({ m => m.on == p.pane }) { continue }
+        let now = Marked { on: p.pane.clone(), mark: p.mark }
+        let had = before.find_index({ m => m.on == p.pane })
+        if had is .Some(i) {
+            now.told = before[i].told && before[i].mark == p.mark
+            let is_end = before[i].mark is .Working && (p.mark is .Finished || p.mark is .Failed)
+            if is_end && a.notices is .All && !shown.any({ x => x == p.pane }) {
+                now.told = true
+                a.effects.push(.Notice { note: desk.base.Notice { id: end_id(p.pane), title: p.name.clone(), body: if p.mark is .Failed { "Failed" } else { "Finished" } } })
+            }
+        }
+        a.marks.push(move now)
+    } } } }
+    for m in before {
+        if m.told && (shown.any({ x => x == m.on }) || !a.marks.any({ x => x.on == m.on && x.told })) {
+            a.effects.push(.Withdraw { id: end_id(m.on) })
+            for x in mut a.marks { if x.on == m.on { x.told = false } }
+        }
+    }
+}
+
+priv fn end_id(on: desk.base.PaneRef) -> str { "end:${on.line.n}.${on.line.gen}/${on.pane.host}@${on.pane.id}" }
+
+/// Where the pane is whose notice was clicked.
+pub fn App.ended_at(a: App, w: u64, id: str) -> Option<desk.base.Place> {
+    for c in a.windows[w].facts.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
+        if end_id(p.pane) == id { return .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
+    } } } }
+    .None
+}

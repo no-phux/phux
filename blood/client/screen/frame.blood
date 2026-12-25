@@ -32,7 +32,7 @@ pub struct Frame {
     /// `.None` hides it.
     pub cursor: Option<Cursor>,
     /// What is drawn from now on: 0 the panes, 1 the popup, 2 what lies over both.
-    layer: u8 = 0,
+    priv layer: u8 = 0,
     /// The layer of each cell, while anybody asks.
     priv covered: Vec<u8> = [],
     /// Nothing lies over the panes, whose cells can be taken for the next frame.
@@ -80,10 +80,10 @@ priv fn Frame.blank(mut f: Frame, count: u64) {
 }
 
 /// Has `put` note what it draws over, for `covers`.
-fn Frame.watch(mut f: Frame) { f.covered = Vec.filled<u8>(f.cells.len(), 0) }
+pub fn Frame.watch(mut f: Frame) { f.covered = Vec.filled<u8>(f.cells.len(), 0) }
 
 /// Whether something above `layer` was drawn in `r`.
-fn Frame.covers(f: Frame, r: bphux.state.Rect, layer: u8) -> bool {
+pub fn Frame.covers(f: Frame, r: bphux.state.Rect, layer: u8) -> bool {
     if f.covered.is_empty() { return false }
     for y in r.y..std.num.min(r.y + r.h, f.rows) {
         for x in r.x..std.num.min(r.x + r.w, f.cols) { if f.covered[y * f.cols + x] > layer { return true } }
@@ -112,10 +112,14 @@ pub fn width(s: str) -> u64 {
 
 /// Finds the characters that belong to the one before: a mark, a skin tone, and whatever follows a
 /// zero-width joiner. Terminals draw those as one.
-struct Joining { begun: bool = false, joined: bool = false }
+@derive(Copy)
+pub struct Joining { priv begun: bool = false, priv joined: bool = false }
+
+/// At the start of a text.
+pub fn Joining.new() -> Joining { Joining {} }
 
 /// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.
-fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {
+pub fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {
     let .Some(w) = columns(c) else { return .None }
     if w > 0 && !(j.begun && (j.joined || (c >= 0x1F3FB && c <= 0x1F3FF))) {
         j.begun = true
@@ -155,13 +159,6 @@ pub fn Frame.text_at(f: Frame, x: u64, y: u64) -> str {
     if glyph == TAIL { "" } else { std.text.from_scalar(glyph) }
 }
 
-/// One row as text, trailing blanks kept.
-pub fn Frame.row_text(f: Frame, y: u64) -> str {
-    let out = ""
-    for x in 0..f.cols { out.push(f.text_at(x, y)) }
-    out
-}
-
 /// Writes a cell of one column. A double-width character half covered by it loses the other half.
 pub fn Frame.put(mut f: Frame, x: u64, y: u64, glyph: u32, style: vt.Style) {
     if x >= f.cols || y >= f.rows { return }
@@ -192,7 +189,7 @@ pub fn Frame.write(mut f: Frame, x: u64, y: u64, end: u64, text: str, style: vt.
 }
 
 /// Adds a combining mark to the character in a cell.
-fn Frame.join(mut f: Frame, x: u64, y: u64, mark: u32) {
+pub fn Frame.join(mut f: Frame, x: u64, y: u64, mark: u32) {
     if y >= f.rows { return }
     let text = f.text_at(x, y)
     std.text.push_scalar(mut text, mark)

@@ -1,0 +1,79 @@
+/// The panes that did not come back with the server: what ran in each, to start it again or to put it away.
+namespace desk.make
+
+priv const LOST_W: f32 = 560.0
+priv const MOST_LOST: u64 = 6
+
+priv struct Gone { computer: str, session: str, pane: desk.base.Lost }
+
+priv fn all_lost(f: desk.base.Facts) -> Vec<Gone> {
+    let out: Vec<Gone> = []
+    for c in f.computers { for s in c.sessions { for p in s.lost { out.push(Gone { computer: c.name.clone(), session: s.name.clone(), pane: p.clone() }) } } }
+    out
+}
+
+/// Opens the card, with that pane picked or none. Return starts only what a person picked.
+priv fn show_lost(mut s: State, act: bphux.input.Named, mut out: desk.base.Out) {
+    s.lost = desk.base.if_any(desk.base.argument(act, "key"))
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: "not-back" } })
+}
+
+priv fn with_lost(mut s: State, f: desk.base.Facts, name: str, key: str, mut out: desk.base.Out) {
+    let all = all_lost(f)
+    let i = all.find_index({ g => g.pane.key == key }) ?? { return }
+    let act = desk.base.named(name)
+    act.args.push(toml.Entry { key: "key", value: .Str(key.clone()) })
+    act.args.push(toml.Entry { key: "computer", value: .Str(all[i].computer.clone()) })
+    // The card goes with the last of them, and when there is a pane to see.
+    if name == "start-lost" || all.len() == 1 { out.asks.push(.Close) } else { s.lost = .None }
+    out.asks.push(.Run { act, on: .None })
+}
+
+priv fn step_lost(mut s: State, f: desk.base.Facts, way: Way) {
+    let all = all_lost(f)
+    if all.is_empty() { return }
+    let at = match all.find_index({ g => s.lost == .Some(g.pane.key.clone()) }) { .Some(i) => stepped(i, all.len(), way), .None => if way is .On { 0 } else { all.len() - 1 } }
+    s.lost = .Some(all[at].pane.key.clone())
+}
+
+priv fn lost_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let all = all_lost(f)
+    let wide = std.num.min(LOST_W, f.window.w - 16.0)
+    let at_row = all.find_index({ g => s.lost == .Some(g.pane.key.clone()) }) ?? 0
+    let shown = std.num.min(all.len(), std.num.min(MOST_LOST, std.num.max((f.window.h * 0.8 - 90.0) / 76.0, 1.0).to_u64()))
+    let first = if at_row < shown { 0 } else { at_row + 1 - shown }
+    at(mut v, "keys", (f.window.w - wide) / 2.0, f.window.h / 8.0) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
+            let title = if all.is_empty() { "Every pane came back" } else if all.len() > shown { "Did not come back: ${all.len()} panes" } else { "Did not come back" }
+            v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+            v.text_box("why", "The phux server was started anew. It starts shells again by itself, but a command only when you say so.", .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
+            for i in first..first + shown { lost_row(f, all[i], i, s.lost == .Some(all[i].pane.key.clone()), mut v) }
+        }
+    }
+    if s.lost is .Some(key) {
+        v.key(.Enter, ui.Mods {}, .StartLost { key: key.clone() })
+        v.key(.Delete, ui.Mods {}, .DismissLost { key: key.clone() })
+    }
+    v.key(.Down, ui.Mods {}, .NextLost { way: .On })
+    v.key(.Up, ui.Mods {}, .NextLost { way: .Back })
+}
+
+priv fn lost_row(f: desk.base.Facts, g: Gone, i: u64, picked: bool, mut v: ui.View<Msg>) {
+    let p: view desk.base.Lost = g.pane
+    let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }) })
+    let quiet = v.style(ui.Style { font: font(), color: .Some(f.look.quiet) })
+    v.row_at("lost", i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: look }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let where = if g.computer.is_empty() { g.session.clone() } else { "${g.session} on ${g.computer}" }
+            v.text_box("name", "${p.name}  ·  ${where}", .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+            // All of it: a person says yes to this and to nothing else.
+            if p.command is .Some(command) { v.text_box("command", command, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.text) })) }
+            for k in 0..p.env.len() { v.text_box("env ${k}", "with ${p.env[k]}", .Fill, .Hug, quiet) }
+            if p.path is .Some(path) { v.text_box("path", "in ${path}", .Fill, .Hug, quiet) }
+            if p.fault is .Some(fault) { v.text_box("fault", "It cannot be started from here: ${fault}", .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) })) }
+        }
+        if p.command is .Some(_) && p.fault is .None { button(f, "start", "Start Again", if picked { f.look.accent } else { f.look.line }, ui.Color.clear(), f.look.text, .StartLost { key: p.key.clone() }, mut v) }
+        button(f, "dismiss", "Dismiss", f.look.line, ui.Color.clear(), f.look.text, .DismissLost { key: p.key.clone() }, mut v)
+    }
+}

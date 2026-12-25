@@ -2,6 +2,9 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
+import { desk, patchCheck } from "./desk.ts";
+import { deskPage } from "./desk-page.ts";
+import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { liveCheck } from "./live.ts";
@@ -13,6 +16,7 @@ import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { talkCheck } from "./live-talk.ts";
+import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
@@ -25,6 +29,41 @@ import { realCheck } from "./outer-real.ts";
 import { PROBES, runProbes } from "./run.ts";
 
 export const commands: Record<string, Command> = {
+  desk: {
+    summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
+    usage:
+      "build desk.main -o FILE | check | test . | run [--jobs N] [--out DIR] [--config FILE] [--may-skip NAME=REASON] SCRIPT... | page",
+    help: "`run` builds the app and drives it by each script against a throwaway phux server (blood/desktop/README.md), with the phux of this tree or the one that PHUX names. It ends with what was skipped and why; in CI a skip fails, unless --may-skip gives a reason for that script. `page` does it with a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
+    run(args) {
+      if (args[0] === "run") return deskRun(args.slice(1));
+      if (args[0] === "page") return deskPage();
+      const code = desk(args);
+      if (code !== 0 || args[0] !== "check") return code;
+      return lint(filesToJudge(), "Quick");
+    },
+  },
+  "blood-lint": {
+    summary: "Lint phux's own Blood; any finding fails, advice too",
+    usage: "[--written] [FILE...]",
+    help:
+      "Without FILE all of blood/client, blood/desktop and blood/ghostty. Findings from before this gate\n" +
+      "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
+      "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
+    async run(args) {
+      if (args[0] === "--written") return lintWritten(args[1] ?? hookFile(await Bun.stdin.text()));
+      if (args[0] === "--warm") return warmFor(required(args[1], "FILE"));
+      return args.length > 0 ? lintGiven(args) : lint();
+    },
+  },
+  "desk-patches": {
+    summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
+    usage: "[COMMIT]",
+    help: "COMMIT is a whole commit of Blood, without one the pinned commit. Run it with each new pin; it needs no compiler. `desk check` then says whether the patched packages compile.",
+    run([commit, ...rest]) {
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      return patchCheck(commit);
+    },
+  },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
     usage: "CLIENT PHUX",
@@ -72,8 +111,8 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--released]",
-    help: "--released says that this run builds the release archives, which need the engine.",
+    usage: "BRANCH [--everything] [--released] [--only NAMES]",
+    help: "--released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser and rune, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -81,9 +120,12 @@ export const commands: Record<string, Command> = {
         options: {
           everything: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
+          only: { type: "string", default: "" },
         },
       });
-      return chooseLanes(required(positionals[0], "BRANCH"), values.everything, values.released);
+      const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
+      const { everything, released } = values;
+      return chooseLanes(required(positionals[0], "BRANCH"), { everything, released, names });
     },
   },
   "blood-packed": {

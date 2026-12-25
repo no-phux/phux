@@ -1,0 +1,94 @@
+# The graphics library of Blood's windows on Linux, at the commit in .config/wgpu-native.json. The ready-made
+# one reserves about 190 MB for every window, and can not be asked for less (anomalyco/blood#812), so this
+# builds the same source with one line changed. `"use": "ready"` in that file goes back to the ready-made one.
+name: wgpu-native
+description: Put wgpu-native's headers and library into a folder
+inputs:
+  prefix:
+    description: The folder that gets include/webgpu, lib, and the notices in share/wgpu-native
+    default: /usr/local
+outputs:
+  built:
+    description: Whether it was built now, so that desk-wgpu.yml, the only one that may, keeps it
+    value: ${{ steps.build.outputs.built }}
+  key:
+    description: What it is kept under
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        pin=.config/wgpu-native.json
+        arch="$(uname -m)"
+        {
+          echo "arch=$arch"
+          echo "use=$(jq -er .use "$pin")"
+          echo "tag=$(jq -er .tag "$pin")"
+          echo "commit=$(jq -er .commit "$pin")"
+          echo "digest=$(jq -er --arg arch "$arch" '.ready[$arch]' "$pin")"
+        } >>"$GITHUB_OUTPUT"
+    - id: cache
+      if: steps.pin.outputs.use == 'built'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/wgpu-native
+        key: wgpu-native-${{ steps.pin.outputs.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('.github/actions/wgpu-native/*') }}
+    - id: build
+      if: steps.pin.outputs.use == 'built' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        COMMIT: ${{ steps.pin.outputs.commit }}
+        NOTICES: ${{ github.action_path }}/notices.sh
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/wgpu-native"
+        src="$RUNNER_TEMP/wgpu-native-src"
+        git init -q "$src"
+        git -C "$src" fetch -q --depth 1 https://github.com/gfx-rs/wgpu-native "$COMMIT"
+        git -C "$src" checkout -q --detach FETCH_HEAD
+        git -C "$src" submodule update -q --init --depth 1
+        sed -i 's/memory_hints: Default::default(),/memory_hints: wgt::MemoryHints::MemoryUsage,/' "$src/src/conv.rs"
+        # The line is there once, or this version does it in another way.
+        test "$(git -C "$src" diff --numstat | tr '\t' ' ')" = "1 1 src/conv.rs"
+        start=$SECONDS
+        # What Blood asks for: WGSL on Vulkan, and OpenGL where there is no Vulkan.
+        what=(--no-default-features --features wgsl,vulkan,gles)
+        (cd "$src" && cargo build --release --locked "${what[@]}")
+        echo "wgpu-native was built in $((SECONDS - start)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+        mkdir -p "$out/include/webgpu" "$out/lib"
+        cp "$src/ffi/webgpu-headers/webgpu.h" "$src/ffi/wgpu.h" "$out/include/webgpu"
+        cp "$src/target/release/libwgpu_native.so" "$out/lib"
+        legal="$out/share/wgpu-native"
+        mkdir -p "$legal"
+        bash "$NOTICES" "$src" "${what[@]}" >"$legal/NOTICES.md"
+        cp "$(cd "$src" && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$legal/RUST-LIBRARY-COPYRIGHT.html"
+        echo "built=true" >>"$GITHUB_OUTPUT"
+        (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+    - if: steps.pin.outputs.use == 'ready'
+      shell: bash
+      env:
+        TAG: ${{ steps.pin.outputs.tag }}
+        ARCH: ${{ steps.pin.outputs.arch }}
+        DIGEST: ${{ steps.pin.outputs.digest }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/wgpu-native"
+        zip="$RUNNER_TEMP/wgpu-native.zip"
+        curl -fsSL --retry 3 -o "$zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$TAG/wgpu-linux-$ARCH-release.zip"
+        echo "$DIGEST  $zip" | sha256sum --check
+        unzip -qo "$zip" 'include/*' 'lib/*.so' -d "$out"
+        (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+    - shell: bash
+      env:
+        PREFIX: ${{ inputs.prefix }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/wgpu-native"
+        sha256sum --check SHA256SUMS
+        as=(); if [ ! -w "$PREFIX" ]; then as=(sudo); fi
+        "${as[@]}" mkdir -p "$PREFIX"
+        "${as[@]}" cp -R include lib "$PREFIX/"
+        if [ -d share ]; then "${as[@]}" cp -R share "$PREFIX/"; fi

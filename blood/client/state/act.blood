@@ -1,6 +1,8 @@
 /// What each `Action` does: to this client's view, and in frames for the server.
 namespace bphux.state
 
+priv const AWAKE_KEY: str = "phux.keep-awake.mode/v1"
+
 pub fn Core.act(mut c: Core, a: Action) {
     if c.type_ahead(a) { return }
     if c.two is .Some(_) { if c.act_two(a) { return } }
@@ -22,23 +24,6 @@ pub fn Core.act(mut c: Core, a: Action) {
             c.tty.push_str("\x1b]52;c;")
             c.tty.push_str(std.enc.base64_str(std.bytes.of_str(text), .Standard))
             c.tty.push_str("\x07")
-        },
-        .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
-        .Dismiss => { c.client.overlay = .None; c.declined() },
-        .SetCopy { copy } => {
-            if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }
-            c.client.copy = .Some(copy.clone())
-        },
-        .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
-        .SetMode { name } => { c.client.mode = name.clone() },
-        .SetPending { keys } => { c.client.pending = keys.clone() },
-        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
-        .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
-        .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
-        .FoldProject { key } => c.fold_project(key),
-        .ToggleSync => {
-            c.client.sync_panes = !c.client.sync_panes
-            c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
         },
         .ReloadConfig => { c.reload = true },
         .Welcome => { c.welcome = true },
@@ -76,8 +61,9 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ClosePopup => c.close_popup(),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
-        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
+        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),
         .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
+        .KeepAwake { mode } => bphux.set_metadata(mut c.out, .None, AWAKE_KEY, std.bytes.of_str("\"${mode}\"")),
         .TakeInput => {
             let .Some(p) = c.focused() else { return }
             let n = c.ask(.Plain { what: "Could not take the wheel" })
@@ -97,6 +83,42 @@ pub fn Core.act(mut c: Core, a: Action) {
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
         .ScrollToTop => c.scroll_to(.Top),
         .ScrollToBottom => c.scroll_to(.Bottom),
+        .Show | .Dismiss | .SetCopy | .LeaveCopy | .SetMode | .SetPending | .ToggleSidebar | .ShowAgents | .ShowAgentsOn | .FoldProject | .ToggleSync => c.act_on_view(a),
+        .SwitchSession | .SwitchHost | .NewSession | .RenameSession | .KillSession | .Detach => c.act_on_session(a),
+        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } | .NewPaneIn { .. } | .NewPaneBeside { .. } | .Browse { .. } | .StartStopped { .. } | .DismissStopped { .. } => c.act_on_place(a),
+        .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
+        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
+        .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
+        | .LockTab { .. } => c.act_on_tab(a),
+    }
+}
+
+/// The actions that change only what this client shows.
+priv fn Core.act_on_view(mut c: Core, a: Action) {
+    match a {
+        .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
+        .Dismiss => { c.client.overlay = .None; c.declined() },
+        .SetCopy { copy } => {
+            if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }
+            c.client.copy = .Some(copy.clone())
+        },
+        .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
+        .SetMode { name } => { c.client.mode = name.clone() },
+        .SetPending { keys } => { c.client.pending = keys.clone() },
+        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
+        .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
+        .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
+        .FoldProject { key } => c.fold_project(key),
+        .ToggleSync => {
+            c.client.sync_panes = !c.client.sync_panes
+            c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
+        },
+        _ => {},
+    }
+}
+
+priv fn Core.act_on_session(mut c: Core, a: Action) {
+    match a {
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
         .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
@@ -114,19 +136,16 @@ pub fn Core.act(mut c: Core, a: Action) {
             // With no server to answer, leaving is up to this client.
             if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false }
         },
-        .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
-        | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
-        .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }
-        | .LockTab { .. } => c.act_on_tab(a),
+        _ => {},
     }
 }
 
-fn Core.focused(c: Core) -> Option<PaneId> {
+pub fn Core.focused(c: Core) -> Option<PaneId> {
     match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None }
 }
 
 /// The panes typing goes to: the focused one, or every one on screen while they are in step.
-fn Core.typed_into(c: Core) -> Vec<PaneId> {
+pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
     let out: Vec<PaneId> = []
     if c.client.popup is .Some(p) { out.push(p.pane.clone()); return out }
     let .Some(t) = c.client.tab() else { return out }
@@ -135,17 +154,27 @@ fn Core.typed_into(c: Core) -> Vec<PaneId> {
     out
 }
 
-fn Core.send_key(mut c: Core, k: Key) {
+pub fn Core.send_key(mut c: Core, k: Key) {
     if !(k.press is .Release) { c.scroll_to(.Bottom) }
     for p in c.typed_into() { if c.reaches(p) { bphux.send_key(mut c.out, p, k) } }
 }
 
-fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
+/// A key or a paste for that pane, whether or not it has the keyboard.
+pub fn Core.type_into(mut c: Core, pane: PaneId, a: Action) {
+    if c.pane_at(pane) is .None { return }
+    match a {
+        .SendKey { key } => if c.two is .Some(_) { c.key_two(pane, key) } else { bphux.send_key(mut c.out, pane, key) },
+        .Paste { text } => if c.two is .Some(_) { c.put_two(pane, .Paste { text: text.clone(), trusted: true }) } else { bphux.send_paste(mut c.out, pane, text, true) },
+        _ => {},
+    }
+}
+
+pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
     let .Some(p) = c.focused() else { return }
     if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }
 }
 
-fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
+pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
     if !c.client.panes[i].replica.drawable() { return }
     c.client.panes[i].replica.screen.scroll(to)
     c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
@@ -153,7 +182,7 @@ fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
 
 /// Makes a layout change now and sends it when the server's layout is known to be current. A
 /// divider dragged through many places waits as one change.
-fn Core.edit(mut c: Core, move e: Edit) {
+pub fn Core.edit(mut c: Core, move e: Edit) {
     let sent: u64 = 0
     for w in c.waiting { if w.why is .Replace { edits, .. } { sent = edits } }
     let last = c.edits.len()
@@ -162,13 +191,13 @@ fn Core.edit(mut c: Core, move e: Edit) {
     c.place()
 }
 
-fn same_divider(x: Edit, y: Edit) -> bool {
+priv fn same_divider(x: Edit, y: Edit) -> bool {
     let .Ratio { a, b, .. } = x else { return false }
     let .Ratio { a: c, b: d, .. } = y else { return false }
     a == c && b == d
 }
 
-fn Core.act_on_pane(mut c: Core, a: Action) {
+priv fn Core.act_on_pane(mut c: Core, a: Action) {
     let i = c.client.active
     if i >= c.client.tabs.len() { return }
     let focus = c.client.tabs[i].focus.clone()
@@ -197,11 +226,11 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
             c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
         },
         .HidePane { pane } => { if c.entry_of(pane) is .Some(entry) { c.edit(.Hide { entry }) } },
-        .MovePane { pane, beside } => {
+        .MovePane { pane, beside, side } => {
             let .Some(entry) = c.entry_of(pane) else { return }
             let .Some(to) = c.entry_of(beside) else { return }
             c.want = .Some(pane.clone())
-            c.edit(.Beside { entry, beside: to })
+            c.edit(.Beside { entry, beside: to, side })
         },
         .NextSplitTab => c.step_split_tab(focus, true),
         .PreviousSplitTab => c.step_split_tab(focus, false),
@@ -217,7 +246,7 @@ fn Core.act_on_pane(mut c: Core, a: Action) {
 }
 
 /// Moves the divider of `pane` in the tab `i`. False when there is none that can.
-fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
+pub fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64) -> bool {
     let .Some(m) = nudge(c.client.tabs[i].root, pane, to, cells, c.area) else { return false }
     let before = c.edits.clone()
     c.edit(.Ratio { a: m.a, b: m.b, ratio: m.ratio.to_f32() })
@@ -232,9 +261,9 @@ fn Core.nudge_pane(mut c: Core, i: u64, pane: PaneId, to: Direction, cells: u64)
 }
 
 /// The next of `n` after `i`, going round.
-fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
+priv fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
 
-fn Core.step_pane(mut c: Core, on: bool) {
+priv fn Core.step_pane(mut c: Core, on: bool) {
     let .Some(t) = c.client.tab() else { return }
     let slots = t.root.slots()
     for i in 0..slots.len() {
@@ -246,7 +275,7 @@ fn Core.step_pane(mut c: Core, on: bool) {
     }
 }
 
-fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
+priv fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
     let .Some(t) = c.client.tab() else { return }
     let next: Option<PaneId> = .None
     for s in t.root.slots() {
@@ -256,12 +285,12 @@ fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
 }
 
 /// The id a pane has in the layout.
-fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
+pub fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
     for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == pane { return .Some(e.entry.clone()) } } } }
     .None
 }
 
-fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom: bool) {
+pub fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom: bool) {
     let .Some(i) = c.pane_at(from) else { return }
     let .Some(m) = c.member_of(from) else {
         c.say(.Failure, "Only a pane of this session can be split")
@@ -277,7 +306,7 @@ fn Core.split(mut c: Core, from: PaneId, dir: SplitDir, what: bphux.Launch, zoom
 }
 
 /// The server refuses PHUX_ variables for a pane of a session, so `env` sets them.
-fn by_env(what: bphux.Launch) -> bphux.Launch {
+priv fn by_env(what: bphux.Launch) -> bphux.Launch {
     if what.env.is_empty() || what.argv.is_empty() { return what.clone() }
     let argv: Vec<str> = ["/usr/bin/env"]
     for e in what.env { argv.push("${e.0}=${e.1}") }
@@ -285,13 +314,13 @@ fn by_env(what: bphux.Launch) -> bphux.Launch {
     bphux.Launch { argv, cwd: what.cwd.clone() }
 }
 
-fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
+pub fn Core.create(mut c: Core, what: bphux.Launch, cols: u64, rows: u64, place: bphux.Place, name: str, zoom: bool) {
     let n = c.ask(.Create { name: name.clone(), zoom })
     let op = c.operation(n)
     bphux.create_pane(mut c.out, n, op, c.session, by_env(what), cols.to_u16(), rows.to_u16(), place)
 }
 
-fn Core.act_on_tab(mut c: Core, a: Action) {
+priv fn Core.act_on_tab(mut c: Core, a: Action) {
     let count = c.client.tabs.len()
     let i = c.client.active
     if a is .NewTab {
@@ -330,15 +359,15 @@ fn Core.act_on_tab(mut c: Core, a: Action) {
     }
 }
 
-fn Core.show_hidden(mut c: Core) {
+priv fn Core.show_hidden(mut c: Core) {
     let tabs: Vec<NewTab> = []
     let first: Option<PaneId> = .None
-    for i in 0..c.members.len() {
-        if c.members[i].kind != 0 || c.members[i].session != c.session { continue }
-        let id = if c.members[i].live is .Some(p) { p.clone() } else { continue }
+    for m in c.members {
+        if m.kind != 0 || m.session != c.session { continue }
+        let id = if m.live is .Some(p) { p.clone() } else { continue }
         if c.entry_of(id) is .Some(_) || c.is_popup(id) { continue }
         if first is .None { first = .Some(id) }
-        let key = c.members[i].key.clone()
+        let key = m.key.clone()
         tabs.push(NewTab { tab: c.fresh_id(), entry: c.fresh_id(), key })
     }
     if tabs.is_empty() { c.say(.Info, "no hidden panes"); return }
@@ -347,7 +376,7 @@ fn Core.show_hidden(mut c: Core) {
 }
 
 /// Sixteen bytes nothing else has.
-fn Core.fresh_id(mut c: Core) -> Vec<u8> {
+pub fn Core.fresh_id(mut c: Core) -> Vec<u8> {
     c.request += 1
     c.operation(c.request)
 }

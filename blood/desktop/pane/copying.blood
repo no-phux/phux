@@ -1,0 +1,82 @@
+/// Copying with the keyboard, as the picture of a pane shows it.
+namespace desk.pane
+
+/// What of the pane is selected, when it is letters from one place to another.
+pub fn Panes.picked(p: Panes, on: desk.base.PaneRef) -> Option<vt.Selection> {
+    let g = p.of(on)?
+    let s = g.view.selection?
+    if s.kind is .Char { .Some(s) } else { .None }
+}
+
+/// Puts the cursor and the selection of `copy` in the picture. Without one they go, when they were there.
+pub fn Panes.mark(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, copy: Option<view bphux.state.Copy>) {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return }
+    p.all[i].mark(mut pane, copy)
+}
+
+priv fn Glass.mark(mut g: Glass, mut pane: bphux.state.Pane, copy: Option<view bphux.state.Copy>) {
+    let .Some(c) = copy else {
+        if std.mem.take(mut g.cursor) is .Some(_) { g.pick(mut pane, .None) }
+        return
+    }
+    if g.cursor is .Some(_) { g.hold_still(mut pane) }
+    if g.cursor != .Some(c.cursor) { g.cursor = .Some(c.cursor); g.seen = .None }
+    let want = selection_of(c, pane.replica.screen.cols())
+    if g.view.selection != want || pane.replica.screen.selection() != want { g.pick(mut pane, want) }
+}
+
+/// A view of the newest lines goes along with them. This one stays.
+priv fn Glass.hold_still(mut g: Glass, mut pane: bphux.state.Pane) {
+    let .Some(was) = g.seen else { return }
+    let now = ever(pane.replica.screen)
+    if pane.replica.screen.viewport_offset() > 0 || now <= was.all { return }
+    pane.replica.screen.scroll(.Delta((now - was.all).to_i64()))
+    pane.scroll = pane.replica.screen.viewport_offset()
+}
+
+priv fn Glass.pick(mut g: Glass, mut pane: bphux.state.Pane, s: Option<vt.Selection>) {
+    if s is .Some(x) { pane.replica.screen.set_selection(x) } else { pane.replica.screen.clear_selection() }
+    g.view.selection = s
+    g.seen = .None
+}
+
+/// Whole lines run from the first column to the last.
+priv fn selection_of(c: bphux.state.Copy, cols: u64) -> Option<vt.Selection> {
+    let a = c.anchor?
+    let b = c.cursor
+    let (from, to) = if a.row < b.row || a.row == b.row && a.col <= b.col { (a, b) } else { (b, a) }
+    .Some(match c.shape {
+        .Char => vt.Selection { anchor: vt.AbsPoint.new(a.row, a.col), focus: vt.AbsPoint.new(b.row, b.col), kind: .Char },
+        .Block => vt.Selection { anchor: vt.AbsPoint.new(a.row, a.col), focus: vt.AbsPoint.new(b.row, b.col), kind: .Block },
+        .Line => vt.Selection { anchor: vt.AbsPoint.new(from.row, 0), focus: vt.AbsPoint.new(to.row, cols - 1), kind: .Char },
+    })
+}
+
+/// Draws the cursor of the keyboard's selection instead of the program's.
+priv fn point(mut v: ui.terminal.PaneState, at: bphux.state.Pos) {
+    let top = v.term.scrollback_len() - v.term.viewport_offset()
+    v.snap.cursor = if at.row >= top && at.row < top + v.term.rows() { .Visible { row: at.row - top, col: at.col, shape: .Block, blink: false } } else { .Hidden }
+}
+
+/// What the strip above the pane says while everything in it is selected, or empty.
+pub fn Glass.has_all(g: Glass, r: bphux.Replica) -> Option<str> {
+    if !g.whole { return .None }
+    let s = r.screen.selection()?
+    let n = "${s.focus.abs_row + 1} lines selected"
+    .Some(if r.older is .Some(_) || r.left_out && r.asked_older { "${n}, older ones are coming" } else { n })
+}
+
+/// Takes in the older lines that came since everything was selected.
+pub fn Glass.reach_up(mut g: Glass, mut pane: bphux.state.Pane) {
+    if !g.whole { return }
+    let .Some(s) = pane.replica.screen.selection() else { g.whole = false; return }
+    if s.anchor != vt.AbsPoint.new(0, 0) { g.pick(mut pane, .Some(vt.Selection { anchor: vt.AbsPoint.new(0, 0), ..s })) }
+}
+
+/// Everything the pane has, older lines too.
+priv fn pick_all(mut v: ui.terminal.PaneState) {
+    let s = vt.Selection { anchor: vt.AbsPoint.new(0, 0), focus: vt.AbsPoint.new(v.term.total_rows() - 1, v.term.cols() - 1), kind: .Char }
+    v.term.set_selection(s)
+    v.selection = .Some(s)
+    v.snap_dirty = true
+}

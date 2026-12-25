@@ -37,26 +37,26 @@ priv fn set_mode(mut m: vt.Modes, word: u16, on: bool) {
     }
 }
 
-priv fn read_rgb(mut r: SnapIn) -> vt.Rgb fails { SnapError } { vt.Rgb.new(r.r8()?, r.r8()?, r.r8()?) }
+priv fn read_rgb(mut r: Payload) -> vt.Rgb fails { Error } { vt.Rgb.new(r.r8()?, r.r8()?, r.r8()?) }
 
 /// A program's change to a default color. The default itself is the server's.
-priv fn read_dynamic(mut r: SnapIn) -> Option<vt.Rgb> fails { SnapError } {
+priv fn read_dynamic(mut r: Payload) -> Option<vt.Rgb> fails { Error } {
     let _ = r.skip(4)?
     let changed = r.r8()? != 0
     let c = read_rgb(mut r)?
     if changed { .Some(c) } else { .None }
 }
 
-priv fn read_terminal(mut r: SnapIn, mut term: vt.Terminal) -> (Declared, Shared) fails { SnapError } {
+priv fn read_terminal(mut r: Payload, mut term: vt.Terminal) -> (Declared, Shared) fails { Error } {
     let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
-    if cols != term.cols() || rows != term.rows() { fail SnapError.Corrupt }
+    if cols != term.cols() || rows != term.rows() { fail Error.Corrupt }
     // The size in pixels.
     let (wide, tall) = (r.r32()?, r.r32()?)
     if wide >= cols.to_u32() && tall >= rows.to_u32() { term.pixel_size = .Some(vt.PixelSize.new(wide, tall)) }
     let (top, bottom, left, right) = (r.r16()?.to_u64(), r.r16()?.to_u64(), r.r16()?.to_u64(), r.r16()?.to_u64())
     let _ = r.r8()?
     let (active, screens, last_cp) = (r.r16()?.to_u64(), r.r16()?.to_u64(), r.r32()?)
-    if screens == 0 || screens > 2 || active > 1 { fail SnapError.Corrupt }
+    if screens == 0 || screens > 2 || active > 1 { fail Error.Corrupt }
     // The cursor's shape at first, whose blinking counts, and what a shell draws again.
     let _ = r.skip(2)?
     let blink = r.r8()? == 2
@@ -96,10 +96,10 @@ priv fn read_terminal(mut r: SnapIn, mut term: vt.Terminal) -> (Declared, Shared
 }
 
 /// Reads a SCREEN record into `s` and returns how many pages follow it.
-priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared) -> u64 fails { SnapError } {
+priv fn read_screen(mut r: Payload, mut s: vt.Screen, d: Declared, shared: Shared) -> u64 fails { Error } {
     let pages = r.r16()?.to_u64()
     let _ = r.r64()?
-    if pages == 0 { fail SnapError.Corrupt }
+    if pages == 0 { fail Error.Corrupt }
     s.cursor.col = std.num.min(r.r16()?.to_u64(), d.cols - 1)
     s.cursor.row = std.num.min(r.r16()?.to_u64(), d.rows - 1)
     s.cursor.shape = match r.r8()? { 0 => .Bar, 2 => .Underline, _ => .Block }
@@ -143,12 +143,12 @@ priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared
 }
 
 /// The pen's link is the last thing in its record, so a damaged one costs only itself.
-priv fn pen_link(mut r: SnapIn) -> Option<vt.Hyperlink> {
+priv fn pen_link(mut r: Payload) -> Option<vt.Hyperlink> {
     if r.left() == 0 || r.b.view_of()[r.at] == 0 { return .None }
-    try { read_link(mut r)? } catch { SnapError.Corrupt => .None }
+    try { read_link(mut r)? } catch { Error.Corrupt => .None }
 }
 
-priv fn read_kitty_keyboard(mut r: SnapIn) -> vt.KittyStack fails { SnapError } {
+priv fn read_kitty_keyboard(mut r: Payload) -> vt.KittyStack fails { Error } {
     let depth = (r.r8()? & 7).to_u64()
     let stack = vt.KittyStack.new()
     for i in 0..8 {

@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_keys() -> Vec<str> {
+priv fn golden_keys() -> Vec<str> {
     [
         "Pane|\" -|Split below",
         "Pane|% ||Split right",
@@ -58,7 +58,7 @@ fn golden_keys() -> Vec<str> {
     ]
 }
 
-fn golden_which_key() -> Vec<str> {
+priv fn golden_which_key() -> Vec<str> {
     [
         "130 24 cursor none",
         "                                                                                                                                  ",
@@ -112,7 +112,7 @@ fn golden_which_key() -> Vec<str> {
     ]
 }
 
-fn golden_which_key_small() -> Vec<str> {
+priv fn golden_which_key_small() -> Vec<str> {
     [
         "80 12 cursor none",
         "      ╭ C-a ─────────────────────────────────────────────────────────────╮      ",

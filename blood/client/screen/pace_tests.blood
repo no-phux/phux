@@ -1,6 +1,6 @@
 namespace bphux.screen
 
-const MS: u64 = 1000000
+priv const MS: u64 = 1000000
 
 test "output is drawn at once after a lull and then once in a gap" {
     let p = Pace {}

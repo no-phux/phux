@@ -1,0 +1,77 @@
+/// What a program itself wants to say (OSC 9 and 777, `phux notify`), as words above the panes and as a
+/// notice of the system when nobody looks at its pane.
+namespace desk.app
+
+/// `up`: the notice is there still.
+priv struct Noted { on: desk.base.PaneRef, computer: str, text: str, at_ns: u64, up: bool = true }
+
+/// The same words from the same pane are one notice for that long. Two connections to a server hear each note.
+priv const ONCE_NS: u64 = 5000000000
+
+/// It shares its id with the notice of an end, so that a pane has one notice, the newest, and a click finds it.
+pub fn App.tell_notes(mut a: App, front: u64, computers: [desk.base.Computer], shown: [desk.base.PaneRef]) {
+    for n in 0..a.lines.len() {
+        // The box of the terminal client is not drawn here.
+        if a.lines[n].core.client.overlay is .Some(.Toast { .. }) { a.lines[n].core.client.overlay = .None }
+        let computer = a.lines[n].computer.clone()
+        for x in std.mem.take(mut a.lines[n].core.notes) {
+            let on = listed_as(computers, computer, x.pane) ?? desk.base.PaneRef { line: a.lines[n].id, pane: x.pane.clone() }
+            let text = "${x.title}\n${x.body}"
+            if a.notes.any({ o => o.computer == computer && o.on.pane == x.pane && o.text == text && a.now < o.at_ns + ONCE_NS }) { continue }
+            let seen = in_view(a.lines, shown, computer, x.pane)
+            let name = name_in(computers, computer, x.pane) ?? ""
+            let title = if name.is_empty() { x.title.clone() } else { "${name}: ${x.title}" }
+            if front < a.windows.len() && a.showing(front) is .Some(k) { a.lines[k].post(worded(if seen { x.title } else { title }, x.body)) }
+            let tells = x.loud && !seen && !(a.notices is .None)
+            // A quiet note leaves the notice of a loud one where it is.
+            let up = tells || a.notes.any({ o => o.on == on && o.up })
+            a.notes.retain { o => o.on != on }
+            if tells { a.effects.push(.Notice { note: desk.base.Notice { id: end_id(on), title, body: x.body.clone() } }) }
+            a.notes.push(Noted { on, computer: computer.clone(), text, at_ns: a.now, up })
+        }
+    }
+    let seen: Vec<str> = []
+    for o in mut a.notes { if o.up && shown.any({ s => s == o.on }) { o.up = false; seen.push(end_id(o.on)) } }
+    for id in seen { a.effects.push(.Withdraw { id: id.clone() }) }
+    a.notes.retain { o => o.up || a.now < o.at_ns + ONCE_NS }
+}
+
+/// A program must not cover the pane with it.
+priv const LONGEST_NOTE: u64 = 160
+
+priv fn worded(title: str, body: str) -> str { cut(if body.is_empty() { title } else { "${title}: ${body}" }, LONGEST_NOTE) }
+
+/// The pane as the list has it, which may be by another connection.
+priv fn listed_as(computers: [desk.base.Computer], computer: str, pane: bphux.state.PaneId) -> Option<desk.base.PaneRef> {
+    for c in computers { if c.name == computer { for s in c.sessions { for t in s.tabs { for p in t.panes { if p.pane.pane == pane { return .Some(p.pane.clone()) } } } } } }
+    .None
+}
+
+priv fn in_view(lines: [desk.line.Line], shown: [desk.base.PaneRef], computer: str, pane: bphux.state.PaneId) -> bool {
+    shown.any({ s => s.pane == pane && lines.any({ l => l.id == s.line && l.computer == computer }) })
+}
+
+/// A button or a field of a notice answers what it was about, and the window stays as it is.
+pub fn App.heard_notice(mut a: App, id: str, reply: desk.base.Reply) {
+    if reply is .Opened { a.open_notice(id); return }
+    let w = a.front() ?? { return }
+    let facts = a.windows[w].facts.clone()
+    let out = desk.base.Out {}
+    desk.waiting.replied(mut a.windows[w].areas.waiting, facts, id, reply, mut out)
+    a.carry_out(w, mut out)
+}
+
+/// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
+priv fn App.open_notice(mut a: App, id: str) {
+    let w = a.front() ?? { return }
+    for item in a.windows[w].facts.waiting {
+        if item.is(id) && item.place.pane is .Some(_) {
+            a.show(w, item.place.clone(), .Here)
+            return
+        }
+    }
+    if a.ended_at(w, id) is .Some(place) { a.show(w, place, .Here); return }
+    let out = desk.base.Out {}
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    a.carry_out(w, mut out)
+}

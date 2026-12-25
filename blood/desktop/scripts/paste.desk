@@ -1,0 +1,26 @@
+# A paste of several lines asks first where they would run.
+focus
+size 1000 640
+wait $
+type clear; printf 'echo a$((1+1))\necho b$((1+1))\n'
+key enter
+gone clear
+wait echo b
+drag cell 1 1 cell 2 20
+run copy
+wait copied: echo a
+run paste
+wait Paste 2 lines into
+shot paste.png
+key escape
+gone Paste 2 lines into
+gone a2
+run paste
+wait Paste 2 lines into
+key enter
+gone Paste 2 lines into
+# The first has run, the second waits for Return.
+wait a2
+gone b2
+key enter
+wait b2

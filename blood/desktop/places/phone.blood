@@ -1,0 +1,188 @@
+/// Lets a phone in: a code to scan, the devices that may come, and taking that back. It is this computer that
+/// they reach, whatever the pane is on.
+namespace desk.places
+
+/// How often the devices are asked for while a code is up, so that a phone that used it is seen.
+priv const WATCH_MS: u64 = 3000
+/// How long a code can be used. Then it goes from the screen, too.
+priv const LASTS_MS: u64 = 600000
+priv const TAILSCALE: str = "https://tailscale.com/download"
+
+/// A code that is up. `link` is a secret, and what the code says.
+pub struct Code { pub link: str, pub credential: str, pub lines: Vec<Vec<bool>>, pub way: str }
+
+pub struct Device { pub id: str, pub seen: str }
+
+/// Why there is no code yet, as far as the person can do something about it.
+@derive(Copy, Eq, Show)
+pub enum Door { Open, Closed, NoNetwork, Late }
+
+pub struct Phones {
+    pub code: Option<Code> = .None,
+    pub devices: Vec<Device> = [],
+    pub door: Door = .Open,
+}
+
+pub fn State.phones_open(mut s: State, mut out: desk.base.Out) {
+    s.open("phones", mut out)
+    list_devices(mut out)
+}
+
+/// Makes a code. `way` is what the person allows for it: nothing more than there is, or `--enable` or `--iroh`.
+pub fn State.pair_phone(mut s: State, way: str, mut out: desk.base.Out) {
+    s.phones.code = .None
+    s.phones.door = .Open
+    s.open("phone-code", mut out)
+    let args: Vec<str> = ["phux", "pair", "--json", "--enroll"]
+    if way == "enable" || way == "iroh" { args.push("--${way}") }
+    s.start("Making a code", "phone-code", args, mut out)
+}
+
+pub fn State.take_back(mut s: State, id: str, mut out: desk.base.Out) {
+    s.start("Taking it back", "phone-gone", ["phux", "pair", "revoke", "--json", "--", id.clone()], mut out)
+}
+
+pub fn State.copy_phone_link(mut s: State, mut out: desk.base.Out) {
+    let .Some(c) = s.phones.code else { return }
+    out.asks.push(.Copy { text: c.link.clone() })
+    s.said = "Copied. Whoever has the link can come in, once"
+    s.failed = false
+}
+
+priv fn list_devices(mut out: desk.base.Out) { out.asks.push(.Exec { area: "places", what: "phones", args: ["phux", "pair", "ls", "--json"], cwd: "" }) }
+
+/// What `phux pair` said.
+pub fn State.coded(mut s: State, f: desk.base.Facts, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    // The person closed it meanwhile, and nobody is to see the code.
+    if !f.over.any({ o => o.area == "places" && o.what == "phone-code" }) { return }
+    let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
+    let link = text_at(v, "connect_link")
+    if ok && !link.is_empty() {
+        let .Some(lines) = qr(link) else { s.say("The link is too long for a code"); return }
+        s.failed = false
+        s.said = ""
+        s.phones.code = .Some(Code { credential: text_at(v, "credential_id"), way: way_of(link, v.get_view("relay") is .Some(.Object { .. })), link, lines })
+        out.asks.push(.After { area: "places", what: "phones-again", ms: WATCH_MS })
+        out.asks.push(.After { area: "places", what: "phone-late ${text_at(v, "credential_id")}", ms: LASTS_MS })
+        return
+    }
+    let why = "${said}${err}"
+    if why.contains("mode is unset") { s.phones.door = .Closed; s.said = ""; s.failed = false }
+    else if ok || ["private network address", "no_overlay_address"].any({ w => why.contains(w) }) { s.phones.door = .NoNetwork; s.said = ""; s.failed = false }
+}
+
+/// How the phone gets here, as far as the link tells.
+priv fn way_of(link: str, relay: bool) -> str {
+    if relay { return "It comes through the relay, which cannot read it" }
+    if link.contains("iroh=") { return "It finds this computer by its key, from any network" }
+    let at = link.find("url=") ?? { return "" }
+    let rest = link[at + 4..].clone()
+    let host = rest.replace("%3A", ":").replace("%2F", "/")
+    host = host[(host.find("//") ?? 0) + 2..].clone()
+    host = host[..std.bytes.of_str(host).find_index({ b => b == 47 || b == 38 || b == 35 }) ?? host.len()].clone()
+    if host.contains(".ts.net") || host.starts_with("100.") { return "It comes over your tailnet: Tailscale has to be on there, signed in as here" }
+    "It comes to ${host}, which it has to be able to reach"
+}
+
+/// Who may come. A code whose device has been here did its job.
+pub fn State.heard_devices(mut s: State, f: desk.base.Facts, said: str, mut out: desk.base.Out) {
+    let v = std.json.decode<std.json.Value>(said) ?? { return }
+    let all = v.get_view("credentials") ?? { return }
+    s.phones.devices = []
+    let n: u64 = 0
+    let used = false
+    while all.at_view(n) is .Some(c) {
+        n += 1
+        // One with a link that still runs is a code that nobody used.
+        if text_at(c, "status") != "active" || !text_at(c, "link_expires_at").is_empty() { continue }
+        let id = text_at(c, "id")
+        let seen = text_at(c, "last_seen")
+        if s.phones.code is .Some(x) && x.credential == id && !seen.is_empty() { used = true }
+        s.phones.devices.push(Device { id, seen })
+    }
+    if !used { return }
+    s.phones.code = .None
+    if f.over.len() > 0 && f.over[f.over.len() - 1].what == "phone-code" { out.asks.push(.Close); s.phones_open(mut out); s.said = "The phone is paired" }
+}
+
+/// Its time is over. A newer one stays.
+pub fn State.code_late(mut s: State, credential: str) {
+    if !(s.phones.code is .Some(c) && c.credential == credential) { return }
+    s.phones.code = .None
+    s.phones.door = .Late
+}
+
+/// Looks again while the code is up.
+pub fn State.watch_phones(s: State, mut out: desk.base.Out) {
+    if s.phones.code is .None { return }
+    list_devices(mut out)
+    out.asks.push(.After { area: "places", what: "phones-again", ms: WATCH_MS })
+}
+
+/// phux keeps no names of them.
+priv fn called(id: str) -> str { "Device ${id[..std.num.min(id.len(), 8)]}" }
+
+/// A time as phux writes it, `2026-12-25T03:11:44Z`, for a person.
+priv fn when(seen: str) -> str { if seen.is_empty() { "was not here yet" } else if seen.len() < 16 { "was here ${seen}" } else { "was here ${seen[..10]} at ${seen[11..16]} UTC" } }
+
+pub fn phone_rows(s: State, what: str) -> Vec<Row> {
+    if !s.doing.is_empty() { return [] }
+    let out: Vec<Row> = []
+    if what == "phones" {
+        out.push(Row { title: "Pair a Phone", detail: "shows a code to scan", run: .Some(desk.base.named("pair-phone")) })
+        for d in s.phones.devices { out.push(Row { title: called(d.id), detail: when(d.seen), run: with("paired-device", "id", d.id) }) }
+        return out
+    }
+    if what.starts_with("phone ") { return [Row { title: "Take It Back", detail: "it cannot come again until it is paired again", run: with("unpair-device", "id", what[6..].clone()), leaves: true }] }
+    if s.phones.code is .Some(_) { return [Row { title: "Copy the Link", detail: "to open it on the phone in another way", run: .Some(desk.base.named("copy-phone-link")) }] }
+    match s.phones.door {
+        .Closed => out.push(Row { title: "Let Phones In", detail: "over your private network; phux restarts, panes stay", run: with("pair-phone", "way", "enable") }),
+        .NoNetwork => {
+            out.push(Row { title: "Pair Without a Private Network", detail: "a public relay helps, and cannot read it", run: with("pair-phone", "way", "iroh") })
+            out.push(Row { title: "Get Tailscale", detail: "a private network of your devices", run: .Some(desk.base.named("get-tailscale")) })
+        },
+        .Late => out.push(Row { title: "Make Another", run: .Some(desk.base.named("pair-phone")) }),
+        .Open => out.push(Row { title: "Try Again", run: .Some(desk.base.named("pair-phone")) }),
+    }
+    out
+}
+
+pub fn phone_words(s: State, what: str) -> str {
+    if what == "phones" { return if s.phones.devices.is_empty() { "With phux on a phone you see and answer what runs on this computer" } else { "These may come in to this computer" } }
+    if what.starts_with("phone ") { return "It may come in to this computer. One that is here now stays until it leaves" }
+    if s.phones.code is .Some(c) { return "Scan it with the camera of the phone. It works once, for ten minutes. ${c.way}." }
+    match s.phones.door {
+        .Closed => "This computer lets nobody in from outside yet",
+        .NoNetwork => "This computer has no private network that the phone could come over",
+        .Late => "Ten minutes are over, and the code works no more",
+        .Open => "",
+    }
+}
+
+/// The code, black on white in every theme: a camera finds no light one on dark.
+priv fn phone_code(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let .Some(c) = s.phones.code else { return }
+    let n = (c.lines.len() + 8).to_f32()
+    // Squares of whole pixels, so that no line runs between them.
+    let one = std.num.max((std.num.min(300.0, f.window.h * 0.45) * f.window.scale / n).floor(), 1.0) / f.window.scale
+    v.row("middle", ui.Box { w: .Fill, h: .Hug, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.all(8.0) }) }) { mut v =>
+        let white = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(16777215, 1.0)), radius: 6.0, pad: ui.Insets.all(one * 4.0) })
+        v.col("code", ui.Box { w: .Fixed { pt: one * n }, h: .Fixed { pt: one * n }, style: white }) { mut v =>
+            for y in 0..c.lines.len() {
+                v.canvas_static("line ${y}", ui.Size { w: one * c.lines.len().to_f32(), h: one }) { mut p => squares(c.lines[y], one, mut p) }
+            }
+        }
+        v.describe(0, "The code for the phone")
+    }
+}
+
+priv fn squares(line: [bool], one: f32, mut p: ui.canvas.Ctx) {
+    let ink = ui.canvas.StrokeStyle { width: one, ink: ui.Color.from_rgb(0, 1.0) }
+    let from: Option<u64> = .None
+    for x in 0..line.len() + 1 {
+        let dark = x < line.len() && line[x]
+        if dark && from is .None { from = .Some(x) }
+        if dark { continue }
+        if std.mem.take(mut from) is .Some(a) { p.line(ui.canvas.Pt.new(a.to_f32() * one, one / 2.0), ui.canvas.Pt.new(x.to_f32() * one, one / 2.0), ink) }
+    }
+}

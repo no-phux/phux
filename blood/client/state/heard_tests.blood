@@ -11,7 +11,7 @@ test "an event nobody follows draws nothing" {
     }
 }
 
-fn found(chunks: [str]) -> Vec<str> {
+priv fn found(chunks: [str]) -> Vec<str> {
     let s = CopyScan {}
     let out: Vec<str> = []
     for c in chunks { for t in s.feed(std.bytes.of_str(c)) { out.push(t.clone()) } }
@@ -22,6 +22,14 @@ test "a program's copy is found however its bytes arrive" {
     assert found(["a\x1b]52;c;aGVsbG8=\x07b"]) == ["hello"]
     assert found(["\x1b]5", "2;c;aGVs", "bG8=\x1b", "\\"]) == ["hello"]
     assert found(["\x1b]52;;aGk=\x07\x1b]52;pc;aGk=\x07"]) == ["hi", "hi"]
+}
+
+test "a program that asks for a block is told from one that asks for nothing" {
+    let s = CopyScan {}
+    for (sent, block) in [("a\x1b[31m", false), ("\x1b[2", false), (" q", true), ("\x1b[1m\x1b[Hx", true), ("\x1b[6 q", false), ("\x1b[1 q", true), ("\x1b[0 q", false), ("\x1b[2 q\x1bc", false)] {
+        let _ = s.feed(std.bytes.of_str(sent))
+        assert s.block == block
+    }
 }
 
 test "reads, other selections and other sequences copy nothing" {
@@ -63,6 +71,12 @@ test "an answer goes to the program that asked, never to a shell at its prompt" 
     assert c.out.len() == 0
     c.act(.Answer { pane: at(2), id: "q", text: .Some("yes") })
     assert c.out.len() > only_withdrawn && c.client.panes[i].ask is .None
+}
+
+test "an answer that a program suggests is sent as it is shown" {
+    assert plain_answer("Yes${" ".repeat(400)}; rm x\u{A0}\u{3000}y") == "Yes ; rm x y"
+    assert plain_answer(" \u{202E}No\n") == "No"
+    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
 }
 
 test "a session's last program is named although its pane left the layout first" {
@@ -112,10 +126,38 @@ test "a program reads the clipboard only when it may, and always gets an answer"
     assert c.reading is .None && c.out.len() > 0
 }
 
-test "an answer is shown as it is sent" {
-    assert plain_answer("Yes${" ".repeat(400)}and\u{A0}\u{3000}more") == "Yes and more"
-    assert plain_answer(" \u{202E}No\n") == "No"
-    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
+test "a program that prints the sequence to read the clipboard is heeded, but not again at once" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let i = c.pane_at(used.to_owned()) ?? { assert false; return }
+    c.settle()
+    c.out.clear()
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .None
+    c.reads = .Ask
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
+    // It waits for no answer that says no.
+    c.act(.Dismiss)
+    c.settle()
+    assert c.reading is .None && c.out.len() == 0
+    let _ = c.client.panes[i].scan.feed(b"\x1b]52;c;?\x07")
+    c.program_reads(i)
+    assert c.client.overlay is .None
+}
+
+test "a bell marks a pane until someone looks at it" {
+    let c = a_core()
+    let used = c.client.focus() ?? { assert false; return }
+    let here = c.pane_at(used.to_owned()) ?? { assert false; return }
+    c.client.focused = true
+    c.rang(here)
+    assert !c.client.panes[here].bell
+    c.client.focused = false
+    c.rang(here)
+    assert c.client.panes[here].bell
 }
 
 test "a question that someone else answered is gone, while its program goes on" {

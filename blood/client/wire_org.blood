@@ -5,7 +5,7 @@ namespace bphux
 /// Deeper trees than this are refused, as the server refuses them.
 priv const MAX_DEPTH: u64 = 64
 
-fn key_of(b: [u8]) -> Vec<u8> { b.to_vec() }
+priv fn key_of(b: [u8]) -> Vec<u8> { b.to_vec() }
 
 pub fn read_layout(b: [u8]) -> bphux.state.Layout fails { std.Malformed } {
     bphux.state.Layout {
@@ -31,7 +31,7 @@ pub fn read_doc(b: [u8]) -> bphux.state.Doc fails { std.Malformed } {
     bphux.state.Doc { groups }
 }
 
-fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { std.Malformed } {
+priv fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { std.Malformed } {
     if depth >= MAX_DEPTH { fail std.Malformed { at } }
     let n = read_block(b, mut at)?
     let i: u64 = 0
@@ -46,7 +46,7 @@ fn read_node(b: [u8], mut at: u64, depth: u64) -> bphux.state.DocNode fails { st
     .Split { dir, ratio, first, second }
 }
 
-fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed } {
+priv fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed } {
     let main = read_entry(b, mut at)?
     if at >= b.len() { return bphux.state.DocSlot { entries: [main] } }
     let stored = read_uint(b, mut at, 2)?
@@ -61,7 +61,7 @@ fn read_slot(b: [u8], mut at: u64) -> bphux.state.DocSlot fails { std.Malformed 
     bphux.state.DocSlot { entries, stored }
 }
 
-fn read_entry(b: [u8], mut at: u64) -> bphux.state.DocEntry fails { std.Malformed } {
+priv fn read_entry(b: [u8], mut at: u64) -> bphux.state.DocEntry fails { std.Malformed } {
     let entry = read_raw(b, mut at, 16)?.to_vec()
     let tag = read_uint(b, mut at, 1)?
     if tag == 0 { return bphux.state.DocEntry { entry, key: read_raw(b, mut at, 16)?.to_vec() } }
@@ -87,12 +87,12 @@ pub fn doc_bytes(d: bphux.state.Doc) -> std.bytes.Bytes {
     out
 }
 
-fn put_block(mut out: std.bytes.Bytes, b: [u8]) {
+priv fn put_block(mut out: std.bytes.Bytes, b: [u8]) {
     out.push_u32_be(b.len().to_u32())
     out.push_bytes(b)
 }
 
-fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
+priv fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     match n {
         .Leaf { slot } => {
@@ -115,7 +115,7 @@ fn node_bytes(n: bphux.state.DocNode) -> std.bytes.Bytes {
     b
 }
 
-fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
+priv fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
     b.push_bytes(e.entry)
     match e.far {
         .None => { b.push_byte(0); b.push_bytes(e.key) },
@@ -124,7 +124,7 @@ fn put_entry(mut b: std.bytes.Bytes, e: bphux.state.DocEntry) {
 }
 
 /// The names and values in a record. One that cannot be read is left out.
-fn read_attrs(b: [u8]) -> Vec<(str, str)> {
+priv fn read_attrs(b: [u8]) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     let at: u64 = 0
     while next_field(b, mut at) is .Some(f) {
@@ -135,7 +135,7 @@ fn read_attrs(b: [u8]) -> Vec<(str, str)> {
     out
 }
 
-fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
+priv fn read_pair(b: [u8]) -> (str, str) fails { std.Malformed } {
     let at: u64 = 0
     let name = read_text(b, mut at)?
     (name, read_text(b, mut at)?)
@@ -153,6 +153,7 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: if field(v, 27) is .Some(_) { .Some(uint(v, 27).to_u32()) } else { .None },
                 ephemeral: uint(v, 6) == 1,
                 layout: key_of(field(v, 18) ?? b""),
+                revision: uint(v, 26),
                 attrs: read_attrs(v),
             })
         } else if f.id == 4 {
@@ -164,11 +165,24 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: pane_field(v, 28),
                 instance: key_of(field(v, 34) ?? b""),
                 activation: uint(v, 17),
+                revision: uint(v, 26),
+                stopped: stopped_by_restart(v),
             })
         } else if f.id == 1 { out.authority = key_of(v) } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
     }
     out
 }
+
+/// Its program ended without the server's seeing how, or never got to run before the server stopped.
+priv fn stopped_by_restart(v: [u8]) -> bool {
+    let state = uint(v, 29)
+    let how = field(v, 30) ?? b""
+    state == COMPLETED && how.len() > 0 && how[0] == UNOBSERVED || state == FAILED && uint(v, 52) == 1
+}
+
+priv const COMPLETED: u64 = 3
+priv const FAILED: u64 = 4
+priv const UNOBSERVED: u8 = 2
 
 /// The pane is in the live target of the change.
 pub fn read_committed(b: [u8]) -> bphux.state.Committed {
@@ -176,7 +190,7 @@ pub fn read_committed(b: [u8]) -> bphux.state.Committed {
 }
 
 /// Starts an organization command: its tag and the id that lets the server refuse a repeat.
-fn org_change(tag: u8, operation: [u8]) -> std.bytes.Bytes {
+priv fn org_change(tag: u8, operation: [u8]) -> std.bytes.Bytes {
     let c = std.bytes.Bytes.new()
     c.push_byte(tag)
     put_field(mut c, 1, operation)
@@ -288,10 +302,28 @@ pub fn spawn_on(mut out: std.bytes.Bytes, request: u32, what: Launch, cols: u16,
     put_frame(mut out, SPAWN_RESOURCE, b)
 }
 
+/// Gives a pane to another session. `from` and `to` are sessions and the change each is at.
+pub fn move_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], from: (Vec<u8>, u64), to: (Vec<u8>, u64)) {
+    let c = org_change(DO_RESOURCE_MOVE, operation)
+    put_field(mut c, 3, member)
+    put_field(mut c, 11, from.0)
+    put_field(mut c, 12, be(from.1, 8))
+    put_field(mut c, 13, to.0)
+    put_field(mut c, 14, be(to.1, 8))
+    command(mut out, request, c)
+}
+
 pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8], name: str) {
     let c = org_change(DO_RESOURCE_RENAME, operation)
     put_field(mut c, 3, member)
     if !name.is_empty() { put_field(mut c, 5, std.bytes.of_str(name)) }
+    command(mut out, request, c)
+}
+
+/// Refused while its program runs.
+pub fn remove_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8]) {
+    let c = org_change(DO_RESOURCE_REMOVE, operation)
+    put_field(mut c, 3, member)
     command(mut out, request, c)
 }
 

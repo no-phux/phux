@@ -7,7 +7,7 @@ import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
-const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "browser", "rune"];
+const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "desktop", "browser", "rune"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -54,20 +54,23 @@ test("Android links libghostty by name, never an engine meant for the host", () 
 
 test("Blood's newest commit holds nothing back, and moves the pin only when all of it passed", () => {
   const blood = workflow("blood.yml");
-  const tip = job(blood, "tip");
-  expect(tip["continue-on-error"]).toBe(true);
-  // Every other job counts, and none but these two waits for the tip.
-  expect(job(blood, "compilers")["continue-on-error"]).toBe(true);
+  const bloods = workflow("blood-tip.yml");
+  const tip = job(bloods, "tip");
+  // All that tries the tip leaves the run green.
+  for (const [id, lane] of Object.entries(jobs(bloods))) {
+    expect([id, lane["continue-on-error"]]).toEqual([id, true]);
+  }
+  // Every other job counts, and none but one waits for the tip.
   for (const [id, lane] of Object.entries(jobs(blood))) {
-    const isBloods = id === "tip" || id === "compilers";
-    expect([id, lane["continue-on-error"]]).toEqual([id, isBloods ? true : undefined]);
-    const waits = needsOf(lane).includes("tip");
-    expect([id, waits]).toEqual([id, id === "compilers" || id === "roll"]);
+    expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
+    expect([id, needsOf(lane).includes("tip")]).toEqual([id, id === "roll"]);
   }
   const rolls = needsOf(job(blood, "roll"));
-  expect([...JUDGES, "compilers"].filter((id) => !rolls.includes(id))).toEqual([]);
+  expect(JUDGES.filter((id) => !rolls.includes(id))).toEqual([]);
+  expect(str(job(blood, "roll")["if"])).toContain("needs.tip.outputs.compilers == 'true'");
+  const both = readFileSync(repoPath(".github/workflows/blood-tip.yml"), "utf8");
   for (const system of ["linux", "macos"]) {
-    expect(str(job(blood, "roll")["if"])).toContain(`needs.compilers.outputs.${system} == 'true'`);
+    expect(both).toContain(`jobs.compilers.outputs.${system} == 'true'`);
   }
   // A failure is hidden from `needs`, so the commit has to come from the last step.
   expect(table(tip["outputs"])["tip"]).toBe("${{ steps.passed.outputs.commit }}");
@@ -84,7 +87,9 @@ test("the blood channel is built beside the tests and published only after all o
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
-  expect([...JUDGES, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
+  // The app has a publish of its own, which waits for its tests.
+  const judges = JUDGES.filter((id) => id !== "desktop");
+  expect([...judges, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "!cancelled()", "needs.cli.result == 'success'"]) {
@@ -103,6 +108,24 @@ test("the blood channel is built beside the tests and published only after all o
   );
 });
 
+test("the desktop app never holds the client up, and follows it when it is switched on", () => {
+  const blood = workflow("blood.yml");
+  const app = ["desktop", "desk", "desk-proof", "publish-desk"];
+  for (const [id, lane] of Object.entries(jobs(blood))) {
+    const waits = needsOf(lane).some((each) => app.includes(each));
+    // `roll` moves the compiler for all of them.
+    expect([id, waits]).toEqual([id, ["desk-proof", "publish-desk", "roll"].includes(id)]);
+  }
+  expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
+  const publish = job(blood, "publish-desk");
+  expect(needsOf(publish)).toEqual(["publish", "desktop", "desk", "desk-proof"]);
+  const gate = str(publish["if"]) ?? "";
+  for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
+    expect(gate).toContain(part);
+  }
+  expect(publish["concurrency"]).toEqual(job(blood, "publish")["concurrency"]);
+});
+
 test("only BLOOD signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
@@ -111,6 +134,9 @@ test("only BLOOD signs and publishes", () => {
   for (const [name, value] of secrets) {
     expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
   }
+  // The app's job runs nowhere else, and what tries the app has no secrets.
+  expect(str(job(blood, "desk")["if"])).toContain("&& github.ref == 'refs/heads/BLOOD'");
+  expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
   expect(table(job(blood, "cli")["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
   // A release that somebody downloads is always signed.
   for (const [file, id] of [

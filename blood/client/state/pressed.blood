@@ -1,0 +1,23 @@
+/// What a person does with keys and the mouse, as actions carry it.
+namespace bphux.state
+
+@derive(Copy, Eq, Show)
+pub enum Press { Release, Down, Repeat }
+
+/// A key as phux sends it: `code` is phux's physical key (`bphux.KEY_*`), `mods` are `bphux.MOD_*`.
+pub struct Key {
+    pub press: Press = .Down,
+    pub code: u32 = 0,
+    pub mods: u16 = 0,
+    /// The modifiers that went into `text`.
+    pub consumed: u16 = 0,
+    pub text: str = "",
+    pub unshifted: Option<u32> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum MouseKind { Down, Up, Move }
+
+/// `button` is phux's: 0 none, 1 left, 2 right, 3 middle, 4 and 5 wheel up and down.
+@derive(Copy, Eq, Show)
+pub struct Mouse { pub kind: MouseKind, pub button: u32 = 0, pub mods: u16 = 0, pub col: u64, pub row: u64 }

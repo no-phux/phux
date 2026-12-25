@@ -201,6 +201,7 @@ pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigEr
 #[cfg(feature = "blood-tui")]
 mod blood;
 mod home;
+pub(crate) mod host_pipe;
 mod local;
 pub(crate) mod native;
 mod reconnect;

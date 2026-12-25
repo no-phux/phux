@@ -71,6 +71,8 @@ Rust in a module of its own.
   program built so dies on an older processor, such as a Raspberry Pi 4's.
   `blood-engine` asks for the oldest ones instead, and `ghostty/baseline.sh`
   looks for newer instructions in every engine CI builds.
+- `ghostty/nulls.sh` calls every entry point of an engine with the nulls the header
+  allows, because a trap in one answers zero, which reads as success.
 - Snapshots use libghostty's wire format, so old and new builds of phux can
   attach to each other.
 - Blood passes C structs by pointer on every processor, and holds pointers in 64

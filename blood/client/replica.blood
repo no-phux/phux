@@ -1,6 +1,7 @@
 /// Client state for one attached terminal, with no I/O: frames go in, a screen comes out.
 namespace bphux
 
+@derive(Copy)
 pub enum Phase {
     /// Nothing drawable yet.
     Waiting,
@@ -30,10 +31,12 @@ pub struct Older {
 
 /// The largest page worth asking for.
 /// As much as HELLO says.
-const MOST_PAGE_BYTES: u64 = 8 * 1024 * 1024
-const MOST_PAGE_ROWS: u64 = 4096
+priv const MOST_PAGE_BYTES: u64 = 8 * 1024 * 1024
+priv const MOST_PAGE_ROWS: u64 = 4096
 
 pub struct Replica {
+    /// A program rang the bell since someone last asked.
+    pub rang: bool = false,
     pub screen: vt.Terminal,
     /// The screen being staged: its bytes, rows and columns.
     priv sent: std.bytes.Bytes,
@@ -60,9 +63,9 @@ pub struct Replica {
     pub closed: bool,
     pub stale_frames: u64,
     /// The pixels of a cell that the server was told last.
-    cell: (u64, u64),
+    priv cell: (u64, u64),
     /// Those whose pixels are on their way.
-    pictures: bphux.snap.Pictures,
+    priv pictures: bphux.snap.Pictures,
 }
 
 pub fn Replica.new(cols: u64, rows: u64) -> Replica {
@@ -82,7 +85,7 @@ pub fn Replica.new(cols: u64, rows: u64) -> Replica {
     }
 }
 
-fn generation(body: [u8], stream: u64, bootstrap: u64) -> Generation {
+priv fn generation(body: [u8], stream: u64, bootstrap: u64) -> Generation {
     Generation { stream: uint(body, stream), bootstrap: uint(body, bootstrap) }
 }
 
@@ -143,7 +146,7 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
 }
 
 /// A whole screen is there.
-fn Replica.published(mut r: Replica) {
+pub fn Replica.published(mut r: Replica) {
     // Packed at once, so that the next pane to arrive can use the pages.
     if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
     r.again = r.shown
@@ -153,13 +156,14 @@ fn Replica.published(mut r: Replica) {
 }
 
 /// The server's terminal answers queries; a replica must drop its own replies.
-fn Replica.drop_replies(mut r: Replica) {
+pub fn Replica.drop_replies(mut r: Replica) {
     let dropped: Vec<vt.Event> = []
     r.screen.drain_events(mut dropped)
+    if dropped.any({ e => e is .Bell }) { r.rang = true }
 }
 
 /// Shows the screen that `sent` draws. True when older rows were kept from before.
-fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
+pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     let next = blank(r.size.0, r.size.1)
     next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
     next.feed(sent)
@@ -175,7 +179,7 @@ fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
 
 /// Shows the terminal whose state `sent` is, or marks it unreadable. `cursor` is where its older rows
 /// go on.
-fn Replica.restore(mut r: Replica, sent: [u8], cursor: Option<[u8]>) {
+pub fn Replica.restore(mut r: Replica, sent: [u8], cursor: Option<[u8]>) {
     match move (try bphux.snap.decode(sent, blank(r.size.0, r.size.1))) {
         .Ok(got) => {
             let bphux.snap.Restored { term, past, pictures } = move got
@@ -216,7 +220,7 @@ pub fn Replica.page(mut r: Replica, kind: u8, body: [u8], now: u64) -> u64 {
     added
 }
 
-const BUSY_NS: u64 = 100_000_000
+priv const BUSY_NS: u64 = 100_000_000
 
 pub fn Replica.text(r: Replica) -> str {
     let out = ""

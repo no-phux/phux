@@ -1,0 +1,75 @@
+namespace desk.app
+
+priv fn stopped(mut a: App) {
+    a.lines[0].server.absent = true
+    a.lines[0].core.client.connection = .Lost { why: "closed", tries: 1 }
+    let _ = a.settle()
+}
+
+priv fn starts(a: App) -> u64 {
+    let n: u64 = 0
+    for e in a.effects { if e is .Exec { to, .. } { if to.area == START { n += 1 } } }
+    n
+}
+
+test "a server that is not there when the app opens is started once" {
+    let a = app_with("")
+    a.local = .New
+    stopped(mut a)
+    let _ = a.settle()
+    assert starts(a) == 1
+    assert a.windows[0].facts.frames[0].notice == .Some("Starting phux on this computer")
+    assert a.windows[0].facts.frames[0].help is .None
+}
+
+test "a server that stopped is started by the person only" {
+    let a = app_with("")
+    a.lines[0].core.client.connection = .Attached
+    let _ = a.settle()
+    assert a.local is .Met
+    stopped(mut a)
+    assert starts(a) == 0
+    assert a.windows[0].facts.frames[0].help == .Some("Start")
+    a.command("start-server")
+    a.command("start-server")
+    assert starts(a) == 1
+}
+
+test "a start that failed says why, and can be tried again" {
+    let a = app_with("")
+    stopped(mut a)
+    a.heard_start(.Ran { what: "start", status: .Some(1), out: "", err: "phux: error: no room\nhint: x" })
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].notice == .Some("phux could not be started: no room")
+    assert a.windows[0].facts.frames[0].help == .Some("Try Again")
+}
+
+test "a computer without the program phux is told so" {
+    let a = app_with("")
+    stopped(mut a)
+    a.heard_start(.Ran { what: "start", status: .None, out: "", err: "phux cannot be started" })
+    let _ = a.settle()
+    assert (a.windows[0].facts.frames[0].notice ?? "").contains("phux.sh") && a.windows[0].facts.frames[0].help == .Some("Try Again")
+}
+
+test "nothing is started on another computer" {
+    let a = app_with("")
+    a.local = .New
+    a.lines[0].computer = "mini"
+    stopped(mut a)
+    assert starts(a) == 0
+    assert a.windows[0].facts.frames[0].help is .None
+}
+
+test "keys that are typed while the server starts wait for it" {
+    let a = app_with("")
+    a.local = .New
+    a.lines[0].core.placed = false
+    stopped(mut a)
+    assert !a.gives_up(0)
+    a.heard_start(.Ran { what: "start", status: .Some(0), out: "", err: "" })
+    assert !a.gives_up(0)
+    assert a.trouble(0).0 is .None
+    stopped(mut a)
+    assert a.gives_up(0)
+}

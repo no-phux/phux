@@ -1,12 +1,12 @@
 namespace bphux.state
 
-const HID: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
-const T2: bphux.two.Key = bphux.two.Key { hi: 1, lo: 6 }
+priv const HID: bphux.two.Key = bphux.two.Key { hi: 1, lo: 5 }
+priv const T2: bphux.two.Key = bphux.two.Key { hi: 1, lo: 6 }
 
-fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}" }
+priv fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}" }
 
 /// The session while the third pane is hidden, and once it is in a tab of its own.
-fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } {
+priv fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } {
     let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${leaf_json(B)}}}"
     let first = tab_json(T, layout)
     let keys = if hidden { "\"${T.text()}\"" } else { "\"${T.text()}\",\"${T2.text()}\"" }
@@ -17,13 +17,13 @@ fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } {
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
 }
 
-fn inputs(mut c: Core) -> u64 {
+priv fn inputs(mut c: Core) -> u64 {
     let n: u64 = 0
     for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { n += 1 } }
     n
 }
 
-fn hidden_one() -> Core fails { std.Malformed } {
+priv fn hidden_one() -> Core fails { std.Malformed } {
     let c = met()?
     open_first(mut c)?
     hides(mut c, 5, true)?

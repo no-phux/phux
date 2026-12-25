@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Shop</title>
+<style>
+  body { margin: 0; height: 4000px; font: 32px sans-serif; background: linear-gradient(#fff, #88f) }
+  a, input, p { position: absolute; left: 100px; box-sizing: border-box }
+  a { top: 100px; width: 400px; height: 100px; font-size: 48px }
+  input { top: 300px; width: 600px; height: 60px; font-size: 32px }
+  p { position: fixed; top: 400px }
+</style>
+<p id="said"></p>
+<script>
+  // The first page is one link. The second has the field, and says what a person did in it.
+  const basket = location.pathname === "/basket";
+  document.body.insertAdjacentHTML("afterbegin", basket ? '<input aria-label="Name">' : '<a href="/basket">To the basket</a>');
+  const field = document.querySelector("input");
+  let key = "none";
+  const tell = () => {
+    const text = basket ? `basket: typed ${field.value || "nothing"}, key ${key}, at ${Math.round(scrollY)}` : "front";
+    document.getElementById("said").textContent = text;
+    fetch("/said", { method: "POST", body: text });
+  };
+  addEventListener("keydown", (e) => { key = e.key; tell(); });
+  addEventListener("input", tell);
+  addEventListener("scroll", tell);
+  tell();
+</script>

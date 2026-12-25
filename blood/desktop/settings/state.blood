@@ -1,0 +1,362 @@
+/// Settings live in two files in one folder. `config.toml` is the file phux reads, and only keys it
+/// already has are written there: theme, notifications, scrollback, and the `[rune]` keys that mean
+/// the same thing. Everything else is `desktop.toml`. A file that was not read, or that could not be
+/// read, is never written. A write reads the file again, changes that text, and writes; a text that
+/// does not parse is left as it was.
+namespace desk.settings
+
+priv const SIZE_LEAST: i64 = 8
+priv const SIZE_MOST: i64 = 32
+priv const SIZE_USUAL: i64 = 13
+priv const SCROLL_USUAL: i64 = 50000
+
+pub struct State {
+    /// `config.toml`.
+    pub config: File = File {},
+    /// `desktop.toml`.
+    pub own: File = File {},
+    pub fault: str = "",
+    pub at: u64 = 0,
+    /// The theme the picker is on. Moving it does not change the window.
+    pub pick: u64 = 0,
+    pub themes: Vec<Theme> = [],
+    /// The fonts to pick from.
+    pub fonts: Vec<str> = [],
+    pub watching: bool = false,
+    /// Changes made before their file was read. They are written once it is.
+    pub early: Vec<Early> = [],
+    /// Keys found in a `[desktop]` table, kept until `desktop.toml` can take them.
+    pub moved: Vec<desk.base.Edit> = [],
+    /// Whether the app opens at login, once the system has said so.
+    pub login: Option<native.AtLogin> = .None,
+    /// The keys pressed so far of a command that has several, one after the other.
+    pub typed: Vec<desk.base.Chord> = [],
+    /// What the old app kept, until it is taken over.
+    pub old: Old = .Unknown,
+    /// What is said once the window has a pane.
+    pub unsaid: str = "",
+    /// What came from the old app, until `App.greet` has said it.
+    pub came: str = "",
+    /// The page of what can come next is up. Someone who knows the keys is done before it.
+    pub guides: bool = false,
+}
+
+/// Which of the two files.
+@derive(Copy, Eq)
+pub enum Which { Config, Own }
+
+/// How it stands with a file. It is written only when it is `Missing` or `Held`.
+pub enum Standing {
+    /// Not read yet.
+    Waiting,
+    Missing,
+    Held,
+    Broken { why: str },
+}
+
+pub struct File {
+    pub path: str = "",
+    pub how: Standing = .Waiting,
+    /// The text last applied, so a save of our own is not taken for a change from outside.
+    pub text: str = "",
+}
+
+pub enum Early {
+    Edits { which: Which, edits: Vec<desk.base.Edit> },
+    /// A command that goes by the value that is there now, which the file says.
+    Again { act: bphux.input.Named },
+}
+
+pub enum Msg {
+    Step { by: i64 },
+    Take,
+    /// A click on that row.
+    Pick { row: u64 },
+    /// Left or right on a value.
+    Nudge { by: i64 },
+    /// The first key of several.
+    First { chord: desk.base.Chord },
+    /// A key after it, as it would go to a pane.
+    Next { key: bphux.state.Key },
+    /// A press on one of the page.
+    Chosen { chord: desk.base.Chord },
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "settings", title: "Settings", group: .App, also: "preferences options font theme colors", mac: "cmd-,", linux: "ctrl-shift-," },
+        desk.base.Command { name: "bigger-text", title: "Bigger Text", group: .App, mac: "cmd-=", linux: "ctrl-shift-=" },
+        desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, mac: "cmd-minus", linux: "ctrl-shift-minus" },
+        desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
+        desk.base.Command { name: "bind-key", title: "Change a Key", group: .App, given: "chord" },
+        desk.base.Command { name: "old-app", title: "What Came from the Old App", group: .App, also: "rust rune settings moved migrate import" },
+        desk.base.Command { name: "lend-keys", title: "Lend Your SSH Keys", group: .App, given: "name" },
+        desk.base.Command { name: "let-plugin", title: "Let a Plugin Do More", group: .Plugin, given: "id" },
+    ]
+}
+
+/// Starts reading the files. Called once when a window opens, and safe to call again.
+/// `old` is where the old app keeps its choices, or nothing.
+pub fn begin(mut s: State, old: str, mut out: desk.base.Out) {
+    if s.watching { return }
+    s.watching = true
+    if s.themes.is_empty() { s.themes = house() }
+    if !old.is_empty() { s.old = .Asked; out.asks.push(.Load { area: "settings", what: "old", path: old.clone() }) }
+    out.asks.push(.Exec { area: "settings", what: "path", args: ["phux", "config", "path"], cwd: "" })
+}
+
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
+    if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
+    if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
+    if act.name == "old-app" { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }); return }
+    if act.name == "settings" {
+        if !f.over.is_empty() {
+            let top: view desk.base.Over = f.over[f.over.len() - 1]
+            if top.area == "settings" { out.asks.push(.Close); return }
+        }
+        s.at = 0
+        if f.mac { ask_login(.None, mut out) }
+        out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
+        return
+    }
+    if s.config.how is .Waiting { s.early.push(.Again { act: act.clone() }); return }
+    let now = read_now(s).size
+    let next = if act.name == "bigger-text" { now + 1 } else if act.name == "smaller-text" { now - 1 } else { SIZE_USUAL }
+    let held = std.num.max(std.num.min(next, SIZE_MOST), SIZE_LEAST)
+    if held == now { return }
+    write_config(mut s, f, [set_value("rune.font-size", "${held}")], mut out)
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .First { chord } { first(mut s, chord, mut out); return }
+    if f.over.is_empty() { return }
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    if o.area != "settings" { return }
+    match move msg {
+        .Step { by } => {
+            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by) } else { s.at = step_of(s.at, rows_of(s, f.mac).len(), by) }
+        },
+        .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
+        .Take => take(mut s, f, o, mut out),
+        .Nudge { by } => nudge(mut s, f, by, mut out),
+        .Next { key } => next(mut s, f, key, mut out),
+        .Chosen { chord } => step(mut s, f, chord, mut out),
+        .First { .. } => {},
+    }
+}
+
+priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
+    if n == 0 { return 0 }
+    if by < 0 { (from + n - 1) % n } else { (from + 1) % n }
+}
+
+priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
+    if o.what == "themes" { keep_theme(mut s, f, mut out); return }
+    if o.what == "old" { return }
+    if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
+    if o.what == "fonts" { keep_font(mut s, f, mut out); return }
+    let rows = rows_of(s, f.mac)
+    if s.at >= rows.len() { return }
+    let read = read_now(s)
+    match rows[s.at] {
+        "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
+        "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
+        "font" => open_fonts(mut s, mut out),
+        "scrollback" | "size" | "padding" => {},
+        "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", if read.manner.bell { "false" } else { "true" })], mut out),
+        "meta" => nudge(mut s, f, 1, mut out),
+        "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
+        "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
+        "updates" => write_config(mut s, f, [set_value("update.check", if read.updates { "false" } else { "true" })], mut out),
+        "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
+        "icon" => write_config(mut s, f, [set_value("rune.menu-bar-icon", if read.manner.icon { "false" } else { "true" })], mut out),
+        "login" => change_login(s, mut out),
+        "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
+        "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
+        "old" => { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
+        "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
+        _ => {},
+    }
+}
+
+/// The server does it for its own computer. The file is for its next start, and it is told now.
+priv fn keep_awake(mut s: State, f: desk.base.Facts, mode: str, mut out: desk.base.Out) {
+    write_config(mut s, f, [set_string("defaults.keep-awake", mode)], mut out)
+    for c in f.computers { if c.name.is_empty() && c.up { out.input(c.line, .KeepAwake { mode: mode.clone() }) } }
+}
+
+priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let rows = rows_of(s, f.mac)
+    if s.at >= rows.len() { return }
+    match rows[s.at] {
+        "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),
+        "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
+        "scrollback" => step_scroll(mut s, f, by, mut out),
+        "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),
+        _ => {},
+    }
+}
+
+priv const SCROLLS: [i64; 4] = [2000, 10000, 50000, 100000]
+
+priv fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let now = read_now(s).scrollback
+    let i: u64 = 0
+    for k in 0..SCROLLS.len() { if SCROLLS[k] <= now { i = k } }
+    let next = if by < 0 { if i == 0 { 0 } else { i - 1 } } else { std.num.min(i + 1, SCROLLS.len() - 1) }
+    if SCROLLS[next] == now { return }
+    write_config(mut s, f, [set_value("defaults.history-limit", "${SCROLLS[next]}")], mut out)
+}
+
+priv fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let shapes: [(str, vt.CursorShape); 3] = [("block", .Block), ("bar", .Bar), ("underline", .Underline)]
+    if s.pick >= shapes.len() { return }
+    let (name, shape) = shapes[s.pick]
+    write_config(mut s, f, [set_string("rune.cursor-style", name)], mut out)
+    out.asks.push(.Cursor { shape })
+    out.asks.push(.Close)
+}
+
+priv fn cursor_at(shape: vt.CursorShape) -> u64 { if shape is .Bar { 1 } else if shape is .Underline { 2 } else { 0 } }
+
+priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
+    let name = desk.base.argument(act, "command")
+    let spell = desk.base.argument(act, "chord")
+    if name.is_empty() { return }
+    let key = if name.contains(":") { "keys.\"${name}\"" } else { "keys.${name}" }
+    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key(key)], mut out); return }
+    write_desk(mut s, f, [set_string(key, spell)], mut out)
+}
+
+/// Writes down all that a plugin may do from now on, as words with blanks between them.
+priv fn let_plugin(mut s: State, f: desk.base.Facts, id: str, may: str, mut out: desk.base.Out) {
+    if id.is_empty() || id.contains("\"") { return }
+    let all = [std.json.encode(w) for w in may.split(" ") if !w.is_empty()]
+    write_desk(mut s, f, [if all.is_empty() { drop_key("plugins.\"${id}\"") } else { set_value("plugins.\"${id}\"", "[${std.text.join(all, ", ")}]") }], mut out)
+}
+
+/// The keys of all commands, after there are others.
+pub fn rebind(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let Bound { one, more } = keys_of(f, s.own.text)
+    out.asks.push(.Rebind { keys: one, after: more })
+}
+
+/// Lets the panes of that computer use the ssh-agent of this one, or no more.
+priv fn lend_keys(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    if !f.computers.any({ c => c.name == name && !name.is_empty() }) { return }
+    let lent = f.computers.any({ c => c.name == name && c.lent })
+    write_desk(mut s, f, [set_value("lend-keys.\"${name}\"", if lent { "false" } else { "true" })], mut out)
+}
+
+priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let had = s.fault.clone()
+    let read = read_now(s)
+    let keys = keys_of(f, s.own.text)
+    read.keys = move keys.one
+    read.after = move keys.more
+    if read.fault != had && !read.fault.is_empty() { s.fault = read.fault.clone(); tell(f, s.fault, mut out) }
+    let theme_file = read.theme_file.clone()
+    apply(s, f, read, mut out)
+    if !theme_file.is_empty() { out.asks.push(.Load { area: "settings", what: "theme:${theme_file}", path: theme_file.clone() }) }
+    if s.themes.len() < 3 { s.themes = house() }
+}
+
+priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
+    let line = if f.focus is .Some(p) { p.line } else if !f.frames.is_empty() { f.frames[0].line } else { return }
+    out.asks.push(.Say { line, text: fault.clone() })
+}
+
+priv fn apply(s: State, f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
+    // One of the person's own keeps what is shown until its file is read.
+    let own = read.theme_named() is .Some(_)
+    let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else if own { .Some(f.look.kind) } else { .None }
+    out.asks.push(.Restyle { kind, size: read.size.to_f32() })
+    out.asks.push(.Font { names: read.fonts.clone() })
+    out.asks.push(.Manner { manner: read.manner })
+    // One that is still to be read paints itself.
+    if worn(s, read) is .Some(t) { out.asks.push(.Paint { ink: .Some(t.ink()) }) } else if read.theme_named() is .None { out.asks.push(.Paint { ink: .None }) }
+    out.asks.push(.CopySelect { on: read.copy })
+    out.asks.push(.Lend { to: read.lent.clone() })
+    out.asks.push(.LookForUpdates { on: read.updates })
+    out.asks.push(.Grant { rights: read.rights.clone() })
+    out.asks.push(.ListPlugins)
+    out.asks.push(.Cursor { shape: read.cursor })
+    out.asks.push(.Rebind { keys: read.keys.clone(), after: read.after.clone() })
+    out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })
+}
+
+/// Whether a new window should be a shell at home, rather than what was open last.
+pub fn wants_home(text: str) -> bool { read_of("", text).start is .Home }
+
+/// The rows now: who had the old app has one more.
+priv fn rows_of(s: State, mac: bool) -> Vec<str> {
+    let rows = sheet(mac)
+    if !came(s).is_empty() { rows.push("old") }
+    rows
+}
+
+/// The rows of the settings. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
+pub fn sheet(mac: bool) -> Vec<str> {
+    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "icon", "awake", "meta", "login", "start", "keys"].to_vec()
+    if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
+    rows
+}
+
+pub fn label(name: str) -> str {
+    if name == "theme" { "Theme" }
+    else if name == "font" { "Font" }
+    else if name == "size" { "Text size" }
+    else if name == "cursor" { "Cursor" }
+    else if name == "padding" { "Space around text" }
+    else if name == "scrollback" { "Scrollback" }
+    else if name == "copy" { "Copy on select" }
+    else if name == "bell" { "Sound at a bell" }
+    else if name == "meta" { "Option key types Alt" }
+    else if name == "notes" { "Notifications" }
+    else if name == "updates" { "Look for new versions" }
+    else if name == "ended" { "When an agent finishes" }
+    else if name == "icon" { "Icon in the menu bar" }
+    else if name == "login" { "Open at login" }
+    else if name == "awake" { "Keep the computer awake" }
+    else if name == "start" { "Window start" }
+    else if name == "old" { "From the old app" }
+    else { "Keys" }
+}
+
+pub fn value_of(name: str, read: Read) -> str {
+    if name == "theme" {
+        if read.theme_named() is .Some((from, id)) { if from is .House { title_of_house(id) } else { id } }
+        else if read.theme_dark is .Some(dark) { if dark { "Dark" } else { "Light" } }
+        else { "System" }
+    } else if name == "font" { if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() } }
+    else if name == "size" { "${read.size} pt" }
+    else if name == "cursor" { if read.cursor is .Bar { "Bar" } else if read.cursor is .Underline { "Underline" } else { "Block" } }
+    else if name == "padding" { if read.manner.pad > 0.0 { "${read.manner.pad.round().to_i64()} pt" } else { "None" } }
+    else if name == "scrollback" { "${read.scrollback} lines" }
+    else if name == "copy" { if read.copy { "On" } else { "Off" } }
+    else if name == "bell" { if read.manner.bell { "On" } else { "Off" } }
+    else if name == "meta" { meta_label(read.manner.meta) }
+    else if name == "notes" { if read.notes { "On" } else { "Off" } }
+    else if name == "updates" { if read.updates { "Once a day" } else { "Only when you ask" } }
+    else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
+    else if name == "icon" { if read.manner.icon { "On" } else { "Off" } }
+    else if name == "awake" { if read.awake == "always" { "Always" } else if read.awake == "while-agents-work" { "While an agent works" } else { "Off" } }
+    else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }
+    else if name == "old" { "What came along" }
+    else { "All keys" }
+}
+
+pub fn themes_of(s: State) -> [Theme] { s.themes.clone() }
+
+pub fn picked(s: State) -> u64 { s.pick }
+
+pub fn at_of(s: State) -> u64 { s.at }
+
+pub fn fault_of(s: State) -> str { s.fault.clone() }
+
+pub fn text_of(s: State) -> str { s.config.text.clone() }
+
+pub fn desk_of(s: State) -> str { s.own.text.clone() }
+
+priv fn read_now(s: State) -> Read { read_of(text_of(s), desk_of(s)) }

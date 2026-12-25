@@ -1,0 +1,31 @@
+# A computer that wants a password: ssh asks in a dialog, and then its panes are here.
+# The ssh here is not one: it lets a person in who gave the password once.
+# needs host-pipe
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; esac\nif [ ! -e "$HOME/let-in" ]; then\n[ -n "$SSH_ASKPASS" ] || { echo "vault: Permission denied (password)." >&2; exit 255; }\necho "Authorized people only" >&2\n[ "$("$SSH_ASKPASS" "Is vault the right one (yes/no)? ")" = yes ] || exit 255\nfor n in 1 2 3; do word=$("$SSH_ASKPASS" "vault password: ") || exit 255; [ "$word" = "open me" ] && { touch "$HOME/let-in"; exit 0; }; done\nexit 255\nfi\ncase "$*" in *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault
+wait ended 0
+run reconnect
+wait Sign in
+click Sign in
+wait Sign in to vault
+wait Is vault the right one
+wait Authorized people only
+click Yes, Go On
+wait vault password
+type wrong
+wait 5 characters
+key enter
+wait That was not accepted
+type open me
+wait 7 characters
+gone open me
+shot sign-in.png
+key enter
+gone Sign in to vault
+gone vault \u00B7 not reached
+gone Sign in
+sh PHUX_SOCKET="$HOME/box/s" phux kill --server
+wait ended 0
+# Its server is there, with a shell in it.
+wait shell, button

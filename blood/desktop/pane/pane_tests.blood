@@ -1,0 +1,285 @@
+namespace desk.pane
+
+priv fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
+
+priv fn pull(kind: ui.DragKind) -> Msg {
+    .Pull { on: on(), drag: ui.DragEvent { kind, x: 1.0, y: 1.0, start_x: 1.0, start_y: 1.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0) } }
+}
+
+test "a press on a name gives its pane the keyboard, and pulling it carries the pane" {
+    let s = State {}
+    let panes = desk.pane.Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
+    let out = desk.base.Out {}
+    update(mut s, f, pull(.Start), mut out)
+    update(mut s, f, pull(.Move), mut out)
+    assert out.asks.len() == 3
+    assert out.asks[0] is .Focus { .. }
+    assert out.asks[2] is .Carry { .. }
+}
+
+priv fn facts(t: desk.base.Tile) -> desk.base.Facts {
+    let panes = desk.pane.Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
+    f.focus = .Some(t.pane.clone())
+    f.frames.push(desk.base.Frame { line: t.pane.line, tiles: [t.clone()] })
+    f
+}
+
+priv fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
+
+priv fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
+    .Mouse { on: on(), event: ui.InputEvent { kind, x, y, rect: ui.Rect.new(0.0, 0.0, 800.0, 480.0), mods: ui.Mods { shift }, time_ns: 0 } }
+}
+
+priv fn sent(out: desk.base.Out) -> str {
+    let s = ""
+    for a in out.asks { if a is .Input { act: .SendMouse { mouse, .. }, .. } { s.push("${mouse.kind}${mouse.button}@${mouse.col},${mouse.row} ") } }
+    s
+}
+
+test "a program with the mouse is told of the button that is dragged, once for each cell" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Move, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Down { button: .Right, clicks: 1 }, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Move, 25.0, 5.0, false), mut out)
+    update(mut s, f, event(.Move, 26.0, 5.0, false), mut out)
+    update(mut s, f, event(.Up { button: .Right }, 26.0, 5.0, false), mut out)
+    let b = bphux.input.B_RIGHT
+    assert sent(out) == "MouseKind.Down${b}@0,0 MouseKind.Move${b}@2,0 MouseKind.Up${b}@2,0 "
+}
+
+test "with Shift the mouse is the person's until the button comes up" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Down { button: .Left, clicks: 1 }, 5.0, 5.0, true), mut out)
+    update(mut s, f, event(.Move, 25.0, 5.0, false), mut out)
+    assert out.asks.len() == 2
+    assert out.asks.all({ a => a is .Touch { .. } })
+}
+
+test "the wheel is arrow keys for a pager, and only where the person types" {
+    let s = State {}
+    let t = tile_of()
+    t.arrows = true
+    let f = facts(t)
+    let out = desk.base.Out {}
+    let turn: ui.InputKind = .Wheel { dx: 0.0, dy: -40.0, precise: false }
+    update(mut s, f, event(turn.clone(), 5.0, 5.0, false), mut out)
+    assert out.asks.len() == 3
+    assert out.asks[0] is .Input { act: .SendKey { .. }, .. }
+    f.focus = .None
+    update(mut s, f, event(turn.clone(), 5.0, 5.0, false), mut out)
+    assert out.asks.len() == 3
+}
+
+test "a touchpad scrolls as far as the fingers move, and a wheel by whole rows" {
+    let s = State {}
+    let f = facts(tile_of())
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Wheel { dx: 0.0, dy: -10.0, precise: true }, 5.0, 5.0, false), mut out)
+    update(mut s, f, event(.Wheel { dx: 0.0, dy: -40.0, precise: false }, 5.0, 5.0, false), mut out)
+    assert moved(out.asks[0]) == 10.0
+    assert moved(out.asks[1]) == 60.0
+}
+
+test "whoever types is done with what they selected" {
+    let s = State {}
+    let f = facts(tile_of())
+    f.selection = .Some(on())
+    let out = desk.base.Out {}
+    update(mut s, f, .Key { key: desk.base.text_key("a") }, mut out)
+    assert out.asks[0] is .Touch { touch: .Deselect, .. }
+    assert out.asks[1] is .Type { .. }
+}
+
+test "a middle click pastes what is selected into the pane under it, unless the program has the mouse" {
+    let t = tile_of()
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, facts(t), event(.Down { button: .Middle, clicks: 1 }, 5.0, 5.0, false), mut out)
+    assert out.asks.any({ a => a is .PasteSelected { .. } })
+    heard(mut s, facts(t), .Loaded { what: "paste", text: .Some("ls\nls"), fault: "" }, mut out)
+    assert out.asks[out.asks.len() - 1] is .Open { .. }
+    assert s.paste is .Some(p) && p.on == on()
+    update(mut s, facts(t), event(.Up { button: .Middle }, 5.0, 5.0, false), mut out)
+    t.mouse = true
+    let theirs = desk.base.Out {}
+    update(mut s, facts(t), event(.Down { button: .Middle, clicks: 1 }, 5.0, 5.0, false), mut theirs)
+    assert !theirs.asks.any({ a => a is .PasteSelected { .. } }) && !sent(theirs).is_empty()
+}
+
+priv fn pasted(whole: bool, text: str) -> desk.base.Out {
+    let s = State {}
+    let t = tile_of()
+    t.whole = whole
+    let out = desk.base.Out {}
+    paste(mut s, facts(t), on(), text, mut out)
+    out
+}
+
+test "a paste asks only when the program would run it" {
+    assert pasted(false, "ls\nls\n").asks[0] is .Open { .. }
+    assert !(pasted(true, "ls\nls\n").asks[0] is .Open { .. })
+    // One line waits for Return, as if it was typed.
+    assert !(pasted(false, "ls\n").asks[0] is .Open { .. })
+    // The mark that ends a paste would let the rest of it act as keys.
+    assert pasted(true, "a\x1b[201~b").asks[0] is .Open { .. }
+    assert pasted(false, "\n").asks.is_empty()
+}
+
+priv fn followed(target: ui.terminal.LinkTarget) -> Link {
+    let s = State {}
+    let t = tile_of()
+    t.cwd = "/work"
+    let out = desk.base.Out {}
+    follow(mut s, facts(t), on(), target, false, mut out)
+    (move s.link) ?? Link { on: on(), shown: "", opens: false }
+}
+
+test "only links of the web open, and a file is shown with its folder" {
+    assert followed(.Url("https://example.com/a")).opens
+    assert !followed(.Url("javascript:alert(1)")).opens
+    assert !followed(.Url("file:///etc/passwd")).opens
+    let l = followed(.File { path: "src/a.rs", line: .Some(3), col: .None })
+    assert l.shown == "/work/src/a.rs" && l.line == .Some(3)
+}
+
+test "a link that was shown in full opens at once, but not one that would open as another" {
+    for (url, asks) in [("https://example.com/a", false), ("https://example.com", false), ("https://example.com/a/../b", true), ("file:///etc/passwd", true)] {
+        let s = State {}
+        let out = desk.base.Out {}
+        follow(mut s, facts(tile_of()), on(), .Url(url.clone()), true, mut out)
+        assert out.asks.len() == 1 && (out.asks[0] is .Open { .. }) == asks
+    }
+}
+
+test "the text of a link may say anything but another address" {
+    let url = "https://good.example.com/a/b?c=1"
+    for text in ["click here", "(see v1.2.3)", "good.example.com", "https://good.example.com/a", "good.example.com/a/b,", "HTTPS://GOOD.example.com/"] { assert !names_another(text, url) }
+    for text in ["https://bank.com", "go to bank.com now", "example.com", "good.example.co", "http://good.example.com", "www.good.example.com", "10.0.0.1", "good.example.com:81/a"] { assert names_another(text, url) }
+}
+
+/// A pane of a server whose terminal shows `text`.
+priv fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
+    let p = bphux.state.Pane { id: on().pane, replica: bphux.Replica.new(20, 4) }
+    p.replica.screen.feed(std.bytes.of_str(text))
+    p.replica.gen = bphux.Generation { stream: 1, bootstrap: gen }
+    p.replica.phase = .Live
+    p
+}
+
+test "a pane that is sent anew stays where the person was, with what is selected" {
+    let panes = Panes.new()
+    let old = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 1)
+    let _ = panes.look_at(on(), mut old, true, 1.0, 0)
+    let _ = panes.touch(on(), mut old, .By { points: 40.0 }, 0)
+    let back = old.replica.screen.viewport_offset()
+    assert back > 0
+    old.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 1), focus: vt.AbsPoint.new(3, 1), kind: .Char })
+    let _ = panes.look_at(on(), mut old, false, 1.0, 0)
+    // Two more lines came first, so the text is at other rows.
+    let new = pane_with("a\r\nb\r\none\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 2)
+    let _ = panes.look_at(on(), mut new, false, 1.0, 0)
+    assert new.replica.screen.viewport_offset() == back && new.scroll == back
+    assert new.replica.screen.selected_text() == "hree\nfo"
+    let other = pane_with("a\r\nb\r\nc\r\nd\r\ne\r\nf", 3)
+    let _ = panes.look_at(on(), mut other, false, 1.0, 0)
+    assert !panes.selected(on())
+}
+
+test "a view that was put back is let go once the person scrolls, not when lines come" {
+    let new = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 2)
+    new.replica.screen.scroll(.Top)
+    let put = Hold { gen: new.replica.gen, back: 9, put: 2, rows: 6 }
+    assert !put.scrolled(new.replica.screen)
+    new.replica.screen.feed(std.bytes.of_str("\r\neleven"))
+    assert new.replica.screen.viewport_offset() == 3 && !put.scrolled(new.replica.screen)
+    new.replica.screen.scroll(.Bottom)
+    assert put.scrolled(new.replica.screen)
+}
+
+test "what shows nothing is written out" {
+    assert visible("a\x1bb") == "a^[b"
+    assert visible("a\u{202e}b") == "a?b"
+}
+
+test "a search counts capitals when one was typed, and ends when it is closed" {
+    let s = State {}
+    let f = facts(tile_of())
+    let out = desk.base.Out {}
+    find(mut s, on(), mut out)
+    update(mut s, f, .Look { text: "err" }, mut out)
+    update(mut s, f, .Look { text: "Err" }, mut out)
+    assert out.asks[1] is .Touch { touch: .Find { exact: false, .. }, .. }
+    assert out.asks[2] is .Touch { touch: .Find { exact: true, .. }, .. }
+    heard(mut s, f, .Shut { what: "find" }, mut out)
+    assert out.asks[3] is .Touch { touch: .Found, .. }
+    assert s.find is .None
+}
+
+priv fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
+
+test "a dropped path is quoted when a shell would read it otherwise" {
+    assert quoted(["/a/b.txt", "/a b", "/it's", "-rf"]) == "/a/b.txt '/a b' '/it'\\''s' '-rf' "
+}
+
+test "a program reads the clipboard only after a yes, and a no lets it know" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Read)
+    let f = facts(t)
+    let no = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: false }, mut no)
+    assert no.asks.len() == 1 && no.asks[0] is .Input { act: .Dismiss, .. }
+    let yes = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
+    assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
+}
+
+test "a link that a program asks for opens only by the button" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Open { url: "https://a.test/x", host: "a.test", note: "", ready: true })
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut out)
+    update(mut s, f, .Allow { on: on(), yes: false }, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
+}
+
+test "two screens of different scale have each their own cells" {
+    let panes = Panes.new()
+    let plain = ui.terminal.CellMetrics.default_mono()
+    panes.cells = [ui.terminal.CellMetrics { cell_h: 16.0, scale_factor: 1.0, ..plain }, ui.terminal.CellMetrics { cell_h: 16.5, scale_factor: 2.0, ..plain }]
+    assert panes.cell_on(2.0).cell_h == 16.5 && panes.cell_on(1.0).cell_h == 16.0
+    // A screen that nobody measured yet.
+    assert panes.cell_on(1.25).cell_h == 16.0
+    panes.resize(20.0, 0.0)
+    assert panes.cells.is_empty()
+}
+
+test "rows that the person scrolled up to are not drawn again for each new one below" {
+    let panes = Panes.new()
+    let p = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    let _ = panes.look_at(on(), mut p, true, 1.0, 0)
+    let _ = panes.touch(on(), mut p, .By { points: 1000.0 }, 0)
+    let _ = panes.look_at(on(), mut p, true, 1.0, 0)
+    let at = p.replica.screen.viewport_offset()
+    assert at >= 4
+    p.replica.screen.feed(b"\r\neleven")
+    p.replica.seq += 1
+    assert p.replica.screen.viewport_offset() == at + 1
+    assert !panes.look_at(on(), mut p, true, 1.0, 1000)
+    assert panes.wake() is .Some(_)
+    assert panes.look_at(on(), mut p, true, 1.0, BAR_NS)
+    p.replica.screen.scroll(.Bottom)
+    assert panes.look_at(on(), mut p, true, 1.0, BAR_NS + 1)
+}

@@ -1,0 +1,59 @@
+namespace desk.splits
+
+/// Two sessions side by side, the second of another computer, 400 points each.
+priv fn two() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.frames = [frame(1, 0.0, ""), frame(2, 400.0, "far")]
+    f
+}
+
+priv fn frame(n: u32, x: f32, computer: str) -> desk.base.Frame {
+    let line = desk.base.LineId { n, gen: 0 }
+    let tiles: Vec<desk.base.Tile> = []
+    for i in 0u32..2 {
+        let left = x + i.to_f32() * 200.0
+        tiles.push(desk.base.Tile { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n * 10 + i) }, at: ui.Rect.new(left, 30.0, 200.0, 400.0), head: ui.Rect.new(left, 0.0, 200.0, 30.0), cols: 20, rows: 20 })
+    }
+    desk.base.Frame { line, computer: computer.clone(), head: ui.Rect.new(x, 0.0, 400.0, 30.0), body: ui.Rect.new(x, 30.0, 400.0, 400.0), tiles }
+}
+
+priv fn pull(kind: ui.DragKind, x: f32, y: f32) -> ui.DragEvent {
+    ui.DragEvent { kind, x, y, start_x: 10.0, start_y: 10.0, dx: x - 10.0, dy: y - 10.0, rect: ui.Rect.new(0.0, 0.0, 200.0, 30.0) }
+}
+
+test "a pane lands on the side it is let go at, and nowhere on itself" {
+    let f = two()
+    let on = f.frames[0].tiles[0].pane.clone()
+    let s = State {}
+    let out = desk.base.Out {}
+    carry(mut s, f, on, pull(.Start, 10.0, 10.0), mut out)
+    assert s.carried is .None
+    carry(mut s, f, on, pull(.Move, 390.0, 200.0), mut out)
+    assert s.landing is .Some(l) && l.side == .Right && l.at == ui.Rect.new(300.0, 30.0, 100.0, 400.0)
+    carry(mut s, f, on, pull(.Move, 100.0, 200.0), mut out)
+    assert s.landing is .None && s.carried is .Some(_)
+    carry(mut s, f, on, pull(.Move, 300.0, 40.0), mut out)
+    carry(mut s, f, on, pull(.End, 300.0, 40.0), mut out)
+    assert s.landing is .None && s.carried is .None
+    assert out.asks.len() == 1 && out.asks[0] is .Move { side: .Up, .. }
+}
+
+test "a pull that is given up moves nothing" {
+    let f = two()
+    let s = State {}
+    let out = desk.base.Out {}
+    carry(mut s, f, f.frames[0].tiles[0].pane, pull(.Move, 390.0, 200.0), mut out)
+    carry(mut s, f, f.frames[0].tiles[0].pane, pull(.Cancel, 390.0, 200.0), mut out)
+    assert out.asks.is_empty() && s.landing is .None && s.carried is .None
+}
+
+test "a pane of another computer takes half of the whole session" {
+    let f = two()
+    let l = land(f, f.frames[0].tiles[0].pane, 410.0, 200.0)
+    assert l is .Some(x) && x.side == .Left && x.at == ui.Rect.new(400.0, 30.0, 200.0, 400.0)
+}
+
+test "a divider goes to the pointer, however far it was pulled already" {
+    let d = desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(300.0, 0.0, 8.0, 100.0), area: ui.Rect.new(0.0, 0.0, 1000.0, 100.0) }
+    assert pulled_to(d, pull(.Move, 400.0, 20.0)) == 0.4
+}

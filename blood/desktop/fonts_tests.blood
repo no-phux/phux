@@ -1,0 +1,37 @@
+namespace desk
+
+test "with no font chosen a cell is as wide as the letters that are drawn in it" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+        defer r.close()
+        let nothing: u32 = 0
+        let _ = r.next(mut nothing, { _s, mut sh => { sh.window(1, "Cells", 200.0, 100.0) } }, { _w, _s, mut _v => {} }, { mut _s, move _msg, mut _cmds => {} })
+        // A computer that can not draw has nothing to measure.
+        if !r.is_open(1) { return }
+        let worn = ""
+        let slim: f32 = 0.0
+        let cell: f32 = 0.0
+        let _ = r.with_window(1) { mut w =>
+            worn = wear_first(mut w, [])
+            slim = w.measure_text("iiiiiiiiii", 13.0, PLAIN, "") / 10.0
+            cell = measure(mut w, PLAIN, 13.0, 1.0, 0.0).cell_w
+        }
+        assert worn == USUAL
+        assert slim > 0.0 && (cell - slim).abs() < 0.01
+    }
+}
+
+test "rows are whole pixels high on a screen of any scale" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+        defer r.close()
+        let nothing: u32 = 0
+        let _ = r.next(mut nothing, { _s, mut sh => { sh.window(1, "Cells", 200.0, 100.0) } }, { _w, _s, mut _v => {} }, { mut _s, move _msg, mut _cmds => {} })
+        if !r.is_open(1) { return }
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let high: f32 = 0.0
+            let _ = r.with_window(1) { mut w => high = measure(mut w, PLAIN, 13.0, scale, 0.0).cell_h * scale }
+            assert high >= 8.0 && (high - high.round()).abs() < 0.001
+        }
+    }
+}

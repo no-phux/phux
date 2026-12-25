@@ -1,7 +1,7 @@
 /// The cases of motion.rs's own tests.
 namespace bphux.input
 
-fn row_of(s: str) -> Vec<u32> {
+priv fn row_of(s: str) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in s.chars() {
         let n: u32 = c

@@ -1,0 +1,360 @@
+/// The panes as this window draws them. A connection owns each terminal. `ui.terminal` draws a copy of its
+/// visible rows, and keeps what only this window knows: the drag of a selection, the search, the link
+/// under the pointer. It borrows the terminal for one call at a time, so nothing is kept twice.
+namespace desk.pane
+
+/// What a pane was when its copy was made.
+@derive(Copy, Eq)
+pub struct Seen { pub gen: bphux.Generation, priv seq: u64, pub scroll: u64, pub all: u64, pub cols: u64, pub rows: u64 }
+
+pub struct Glass {
+    pub pane: desk.base.PaneRef,
+    pub view: ui.terminal.PaneState,
+    /// The window that keeps its images.
+    pub win: Option<u32> = .None,
+    pub seen: Option<Seen> = .None,
+    /// When that was.
+    priv drawn_ns: u64 = 0,
+    /// The person lets the cursor blink.
+    priv blinks: bool = true,
+    /// It has the letters of its size and font.
+    priv fitted: bool = false,
+    /// The cells of the screen it is on.
+    pub cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono(),
+    /// When it has to be looked at again.
+    pub wake: Option<u64> = .None,
+    /// The rows it had ever had when the person left the last one.
+    pub left: Option<u64> = .None,
+    /// The row and column of the last click, from the first row it ever had. Shift selects from there.
+    priv clicked: Option<(u64, u64)> = .None,
+    /// The row at the top when a search began, counted like `left`.
+    priv searched: Option<u64> = .None,
+    /// What the person looks at, and what of it is still to be found in a terminal that was sent anew.
+    pub held: Option<Hold> = .None,
+    pub lost: Option<Hold> = .None,
+    /// How many came since.
+    pub below: u64 = 0,
+    /// Where the cursor is that copies with the keyboard.
+    pub cursor: Option<bphux.state.Pos> = .None,
+    /// Everything was selected, and what is older still comes.
+    pub whole: bool = false,
+}
+
+pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
+
+pub struct Panes {
+    pub all: Vec<Glass>,
+    /// Those out of sight whose images a window still has.
+    pub gone: Vec<Glass> = [],
+    /// The cells of each scale that a window has: two screens can differ.
+    pub cells: Vec<ui.terminal.CellMetrics> = [],
+    pub size: f32,
+    /// The height of a row in text sizes, as it was asked for.
+    pub line: f32 = 0.0,
+    pub faces: desk.base.Faces = desk.base.Faces {},
+    priv manner: desk.base.Manner = desk.base.Manner {},
+    pub kind: ui.terminal.ThemeKind = .Dark,
+    /// The theme's own colours, under those that programs set.
+    priv palette: vt.Palette,
+    /// The person's cursor. None leaves the program's.
+    priv shape: Option<vt.CursorShape> = .None,
+    /// A theme file's colours are in use, so a text-size change must not put the house colours back.
+    priv custom: bool = false,
+}
+
+pub fn Panes.new() -> Panes {
+    Panes { all: [], size: 13.0, palette: vt.Palette.default_dark() }
+}
+
+pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
+    let i = p.all.find_index({ g => g.pane == pane }) ?? { return .None }
+    p.all.get_view(i)
+}
+
+/// Lets go of all but these.
+pub fn Panes.keep(mut p: Panes, kept: [desk.base.PaneRef]) {
+    let i: u64 = 0
+    while i < p.all.len() {
+        if kept.any({ k => k == p.all[i].pane }) { i += 1; continue }
+        if (try p.all.remove(i)) is .Ok(g) { if g.win is .Some(_) { p.gone.push(move g) } }
+    }
+}
+
+/// Takes the images of panes that are gone out of their window.
+pub fn Panes.release(mut p: Panes, win: u32, mut to: ui.Window) needs { ui.WindowHost } {
+    for g in mut p.gone { if g.win == .Some(win) { g.view.release_gpu_media(mut to); g.win = .None } }
+    p.gone.retain { g => g.win is .Some(_) }
+}
+
+/// Hands new images to the window. True when it has to be drawn again.
+pub fn Panes.sync(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
+    if !p.all[i].view.media.needs_sync { return false }
+    std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
+    let waits = p.all[i].view.has_pending_media_sync()
+    if waits { p.all[i].view.sync_gpu_media(mut to); p.all[i].win = .Some(win) }
+    std.mem.swap(mut p.all[i].view.term, mut pane.replica.screen)
+    waits
+}
+
+/// Whether text is selected in the pane.
+pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
+    if p.of(pane) is .Some(g) { g.selected() } else { false }
+}
+
+/// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
+pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
+    if p.custom && p.kind == kind { return desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg) }
+    p.custom = false
+    p.wear(kind, size, .None)
+}
+
+/// The same, with the colours of a theme file when there are some.
+pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Option<desk.base.Ink>) -> desk.base.Look {
+    let one = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
+    p.kind = kind
+    p.palette = one.term.palette.clone()
+    p.custom = ink is .Some(_)
+    if ink is .Some(c) {
+        p.palette.base_fg = c.fg
+        p.palette.base_bg = c.bg
+        p.palette.base_cursor = c.cursor
+        p.palette.base_ansi = c.ansi
+    }
+    // Open panes keep their place. The next look paints these colours under the program's own.
+    for g in mut p.all {
+        // The letter under the cursor and the selection have the colours of the view.
+        g.view.set_theme(kind)
+        g.seen = .None
+        g.fitted = false
+    }
+    desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+}
+
+/// The cursor the person asked for, until they leave it to the program.
+pub fn Panes.cursor(mut p: Panes, shape: vt.CursorShape) {
+    if p.shape == .Some(shape) { return }
+    p.shape = .Some(shape)
+    for g in mut p.all { g.seen = .None }
+}
+
+/// A program's own shape goes before the person's. A block is also what a terminal has until it is told.
+priv fn prefer(mut v: ui.terminal.PaneState, wish: Option<vt.CursorShape>, asked: bool) {
+    let .Some(want) = wish else { return }
+    let .Visible { row, col, shape, blink } = v.snap.cursor else { return }
+    if shape is .Block && !asked { v.snap.cursor = .Visible { row, col, shape: want, blink } }
+}
+
+/// What the server tells programs that ask for the terminal's colours: text, then background.
+pub fn Panes.colors(p: Panes) -> Vec<u8> {
+    let (f, b) = (p.palette.base_fg, p.palette.base_bg)
+    [f.r, f.g, f.b, b.r, b.g, b.b]
+}
+
+priv fn put_on(f: desk.base.Faces, mut view: ui.terminal.PaneState) {
+    view.mono_face = f.plain
+    view.bold_face = f.bold
+    view.italic_face = f.slanted
+    view.bold_italic_face = f.both
+}
+
+pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
+    p.faces = faces
+    p.cells = []
+    for g in mut p.all { put_on(faces, mut g.view); g.fitted = false }
+}
+
+pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
+    p.manner = manner
+    for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
+}
+
+/// The cells of a screen. One that is not measured yet has those of another.
+pub fn Panes.cell_on(p: Panes, scale: f32) -> ui.terminal.CellMetrics {
+    for c in p.cells { if c.scale_factor == scale { return c } }
+    p.cells.get(0) ?? ui.terminal.CellMetrics.default_mono()
+}
+
+/// Another size: all has to be measured anew.
+pub fn Panes.resize(mut p: Panes, size: f32, line: f32) {
+    if size == p.size && line == p.line { return }
+    p.cells = []
+    p.line = line
+    p.size = size
+    for g in mut p.all { g.fitted = false }
+}
+
+pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
+    let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
+    view.own_overlays = true
+    view.cursor_blink_enabled = false
+    put_on(p.faces, mut view)
+    view.min_contrast = p.manner.contrast
+    // An emoji is as wide as the cells it has. A Mac's text does that by itself.
+    view.color_emoji_icons = std.os.target_os() == 0
+    Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
+}
+
+priv fn lend(mut g: Glass, mut pane: bphux.state.Pane, body: |mut ui.terminal.PaneState| -> ()) {
+    std.mem.swap(mut g.view.term, mut pane.replica.screen)
+    body(mut g.view)
+    std.mem.swap(mut g.view.term, mut pane.replica.screen)
+}
+
+/// Puts the theme's colours under a program's own. A terminal that the server sent anew has the usual ones.
+priv fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
+    if to.base_bg == from.base_bg && to.base_fg == from.base_fg && to.base_ansi == from.base_ansi { return false }
+    to.base_ansi = from.base_ansi
+    to.base_fg = from.base_fg
+    to.base_bg = from.base_bg
+    to.base_cursor = from.base_cursor
+    true
+}
+
+/// Copies what changed in a pane that is in view. True when it has to be drawn again.
+pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, scale: f32, now_ns: u64) -> bool {
+    if !pane.replica.drawable() { return false }
+    let i = p.all.find_index({ g => g.pane == on }) ?? {
+        let g = p.fresh(on)
+        p.all.push(move g)
+        p.all.len() - 1
+    }
+    let changed = p.all[i].view.focused != focused
+    if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
+    p.all[i].view.focused = focused
+    p.all[i].put_back(mut pane)
+    p.all[i].reach_up(mut pane)
+    p.all[i].count_below(pane.replica.screen)
+    p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
+    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
+    let metrics = p.cell_on(scale)
+    let fitted = p.all[i].fitted && p.all[i].cell.scale_factor == metrics.scale_factor && p.all[i].view.snap.size == pane.replica.screen.size()
+    if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
+    if fitted && !p.all[i].view.snap_dirty && p.all[i].only_grew(now, now_ns) { return changed }
+    p.all[i].drawn_ns = now_ns
+    let size = p.size
+    let shape = p.shape
+    let block = pane.scan.block
+    let cursor = p.all[i].cursor
+    lend(mut p.all[i], mut pane) { mut v =>
+        if !fitted { v.set_metrics(metrics, size) }
+        v.snap_dirty = true
+        v.flush_snapshot()
+        prefer(mut v, shape, block)
+        if cursor is .Some(at) { point(mut v, at) }
+    }
+    p.all[i].plan(mut pane, now_ns)
+    p.all[i].fitted = true
+    p.all[i].cell = metrics
+    p.all[i].hold(pane.replica.screen, pane.replica.gen)
+    // Its program is in the middle of a drawing: the last whole picture stays.
+    if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
+    true
+}
+
+/// What the person does to the picture. What `ui.terminal` would send to the program is dropped: the server
+/// writes to programs, and it encodes what they get.
+pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, touch: desk.base.Touch, now_ns: u64) -> Vec<ui.terminal.PaneAction> {
+    let out: Vec<ui.terminal.PaneAction> = []
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
+    if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
+    p.all[i].lost = .None
+    let from = p.all[i].from(touch, pane.replica.screen)
+    lend(mut p.all[i], mut pane) { mut v => match touch {
+        .Input { input } => v.handle_input(input, now_ns, mut out),
+        .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
+        .SelectAll => pick_all(mut v),
+        .CopyMode => {},
+        .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
+        .By { points } => { let _ = v.scroll_by(points, now_ns) },
+        .Find { text, exact } => search(mut v, text, exact, from),
+        .Step { older } => v.find_next(if older { -1 } else { 1 }),
+        .Found => end_search(mut v, from),
+        .Leave => { v.hover = .None },
+    } }
+    p.all[i].moved(mut pane, now_ns)
+    match touch {
+        .SelectAll => { p.all[i].whole = true },
+        .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
+        .Input { .. } | .Bottom | .By { .. } | .Leave => {},
+    }
+    pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole
+    if p.all[i].view.drag is .None { p.all[i].hold(pane.replica.screen, pane.replica.gen) }
+    out.retain { a => !(a is .SendBytes(_)) }
+    out
+}
+
+/// `ui.terminal` extends a selection with Shift, and has none after a plain click.
+pub fn Glass.anchor(mut g: Glass, input: ui.terminal.PaneInput, mut t: vt.Terminal) {
+    let .PointerDown { button: .Left, col, row, mods, clicks: .Single, .. } = input else { return }
+    let gone = t.primary.evicted_rows
+    if !mods.shift { g.clicked = .Some((gone + t.scrollback_len() - t.viewport_offset() + row, col)); return }
+    if g.selected() { return }
+    let .Some(at) = g.clicked else { return }
+    if at.0 < gone { return }
+    let from = vt.AbsPoint.new(at.0 - gone, at.1)
+    let s = vt.Selection { anchor: from, focus: from, kind: .Char }
+    t.set_selection(s)
+    g.view.selection = .Some(s)
+}
+
+/// The panes that have something to do by now.
+pub fn Panes.due(p: Panes, now_ns: u64) -> Vec<desk.base.PaneRef> { [g.pane.clone() for g in p.all if (g.wake ?? now_ns + 1) <= now_ns] }
+
+/// When the next one has.
+pub fn Panes.wake(p: Panes) -> Option<u64> {
+    let at: Option<u64> = .None
+    for g in p.all { if g.wake is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    at
+}
+
+/// True when it looks different now.
+pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, now_ns: u64) -> bool {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
+    let out: Vec<ui.terminal.PaneAction> = []
+    p.all[i].view.dirty = false
+    lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
+    let changed = p.all[i].view.dirty
+    if changed { p.all[i].moved(mut pane, now_ns) } else { p.all[i].plan(mut pane, now_ns) }
+    changed
+}
+
+/// The connection learns how far up the person looks.
+pub fn Glass.moved(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
+    pane.scroll = pane.replica.screen.viewport_offset()
+    g.plan(mut pane, now_ns)
+}
+
+priv fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
+    let at: Option<u64> = .None
+    let blinks = g.blinks
+    lend(mut g, mut pane) { mut v =>
+        v.cursor_blink_enabled = if v.snap.cursor is .Visible { blink, .. } { blink && blinks } else { false }
+        at = v.next_tick_deadline_ns(now_ns)
+    }
+    g.wake = at
+}
+
+/// How often the bar moves beside rows that stand still.
+priv const BAR_NS: u64 = 250000000
+
+/// The person reads rows that scrolled away, which nothing changes any more: there is only more below. Sets when
+/// the bar at the side is due.
+priv fn Glass.only_grew(mut g: Glass, now: Seen, now_ns: u64) -> bool {
+    let .Some(was) = g.seen else { return false }
+    let above = now.scroll >= now.rows && was.scroll >= was.rows && now.all - now.scroll == was.all - was.scroll
+    if !above || was.gen != now.gen || now_ns >= g.drawn_ns + BAR_NS { return false }
+    g.wake = .Some(std.num.min(g.wake ?? now_ns + BAR_NS, g.drawn_ns + BAR_NS))
+    true
+}
+
+/// All rows that a terminal has had, those it let go of too.
+pub fn ever(t: vt.Terminal) -> u64 { t.primary.evicted_rows + t.primary.pages.total_rows }
+
+priv fn Glass.count_below(mut g: Glass, t: vt.Terminal) {
+    if t.viewport_offset() == 0 { g.left = .None; g.below = 0; return }
+    let now = ever(t)
+    let left = g.left ?? now
+    g.left = .Some(left)
+    g.below = now.saturating_sub(left)
+}

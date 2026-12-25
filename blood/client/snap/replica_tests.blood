@@ -1,9 +1,9 @@
 /// A pane that is sent as the server's own state, from the first frame to the last page.
 namespace bphux.snap
 
-const THE_PANE: [u8; 5] = [0, 0, 0, 0, 1]
+priv const THE_PANE: [u8; 5] = [0, 0, 0, 0, 1]
 
-fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 1, THE_PANE)
     bphux.put_field(mut b, 2, bphux.be(7, 8))
@@ -12,10 +12,10 @@ fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
     b
 }
 
-fn num(value: u64, width: u64) -> Vec<u8> { bphux.be(value, width).view_of().to_vec() }
+priv fn num(value: u64, width: u64) -> Vec<u8> { bphux.be(value, width).view_of().to_vec() }
 
 /// `snapshot`, whose history goes on at the cursor `c1`.
-fn sent_native(mut r: bphux.Replica, codec: Vec<u8>, snapshot: Vec<u8>) {
+priv fn sent_native(mut r: bphux.Replica, codec: Vec<u8>, snapshot: Vec<u8>) {
     r.apply(bphux.BOOTSTRAP_BEGIN, frame([(4, codec.clone()), (5, num(24, 2)), (6, num(5, 2)), (8, num(40, 8))]))
     let half = snapshot.len() / 2
     r.apply(bphux.BOOTSTRAP_CHUNK, frame([(5, snapshot[0..half].to_vec())]))
@@ -23,11 +23,11 @@ fn sent_native(mut r: bphux.Replica, codec: Vec<u8>, snapshot: Vec<u8>) {
     r.apply(bphux.BOOTSTRAP_READY, frame([(4, b"c1".to_vec())]))
 }
 
-fn ask_now(mut r: bphux.Replica) {
+priv fn ask_now(mut r: bphux.Replica) {
     if std.mem.take(mut r.older) is .Some(o) { o.asked = true; r.older = .Some(move o) }
 }
 
-fn scrolled_bytes() -> Vec<u8> {
+priv fn scrolled_bytes() -> Vec<u8> {
     for m in made_by_libghostty() { if m.name.ends_with("scrolled") { return m.snapshot.clone() } }
     []
 }
@@ -57,7 +57,7 @@ test "a pane sent as state shows, goes on, and gets its older rows" {
     assert q.unreadable && q.older is .None && q.screen.scrollback_len() == had
 }
 
-fn no(reason: u64, bytes: u64, rows: u64) -> std.bytes.Bytes {
+priv fn no(reason: u64, bytes: u64, rows: u64) -> std.bytes.Bytes {
     frame([(4, b"c1".to_vec()), (5, [reason.to_u8()]), (6, num(bytes, 4)), (7, num(rows, 4))])
 }
 

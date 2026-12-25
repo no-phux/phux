@@ -1,0 +1,32 @@
+namespace desk.app
+
+priv fn registry(mut a: App, move text: str) { a.hosts_said(.Ran { what: "hosts", status: .Some(0), out: text, err: "" }) }
+
+priv fn dials(a: App) -> str {
+    let out = ""
+    for e in a.effects { match e { .Dial { computer, .. } => out.push("${computer} "), .Leave { n } => out.push("-${n} "), _ => {} } }
+    out
+}
+
+test "every computer that is not paused is connected to once" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\"},{\"name\":\"nap\",\"enabled\":false}]}")
+    let _ = a.settle()
+    let _ = a.settle()
+    std.test.assert_eq("dials", dials(a), "box ")
+    connect(mut a)
+    assert dials(a).is_empty()
+    let names: Vec<str> = [c.name.clone() for c in a.windows[0].facts.computers]
+    std.test.assert_eq("list", std.text.join(names, ","), ",box,nap")
+    assert a.windows[0].facts.computers[2].stands == .Paused
+    // One that was removed is left, and one whose only session has ended is left alone.
+    registry(mut a, "{\"hosts\":[]}")
+    std.test.assert_eq("left", dials(a), "-${a.lines[1].id.n} ")
+}
+
+test "a registry that cannot be read changes nothing" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\"}]}")
+    registry(mut a, "nonsense")
+    assert a.hosts.len() == 1
+}

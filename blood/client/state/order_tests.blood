@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// Four sessions, d of which is this one. The server keeps `order`, which is as text of JSON.
-fn ordered(order: str) -> Core {
+priv fn ordered(order: str) -> Core {
     let c = a_core()
     let records: Vec<SessionRecord> = []
     c.client.sessions.clear()
@@ -16,7 +16,7 @@ fn ordered(order: str) -> Core {
 }
 
 /// The order is changed on the server.
-fn Core.told_order(mut c: Core, order: str) {
+priv fn Core.told_order(mut c: Core, order: str) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, [2])
     bphux.put_field(mut body, 2, std.bytes.of_str(ORDER_KEY))
@@ -25,7 +25,7 @@ fn Core.told_order(mut c: Core, order: str) {
     assert ok == .Some(true)
 }
 
-fn row_names(rows: Vec<SessionRow>) -> str { std.text.join([r.name.clone() for r in rows], "") }
+priv fn row_names(rows: Vec<SessionRow>) -> str { std.text.join([r.name.clone() for r in rows], "") }
 
 test "sessions are listed as people dragged them, the others after that" {
     let stored = "[\"${key_text(id16(4))}\",\"${key_text(id16(9))}\",\"${key_text(id16(1))}\"]"
@@ -52,6 +52,13 @@ test "an order that changes while this runs is taken" {
     assert row_names(sidebar_order(c.client)) == "bcad"
     c.told_order("")
     assert row_names(sidebar_order(c.client)) == "cadb"
+}
+
+test "a dragged order is written and taken at once" {
+    let c = ordered("")
+    c.keep_order([key_text(id16(4)), key_text(id16(1))])
+    assert row_names(sidebar_order(c.client)).starts_with("bc")
+    assert !c.out.is_empty()
 }
 
 test "the order that is there is asked for at the attach" {

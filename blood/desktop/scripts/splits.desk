@@ -1,0 +1,41 @@
+# Split, move between panes, fill, go back, even out, across two sessions.
+size 1000 640
+focus
+wait $
+# The list names every session, open or not.
+run toggle-list
+gone This computer
+type echo a$((1+1))
+key enter
+wait a2
+run split-right
+type echo b$((1+1))
+key enter
+wait b2
+run split-down
+type echo c$((1+1))
+key enter
+wait c2
+# The pane fills the window, and again when one comes back to it.
+run fill-window
+gone a2
+sh phux new -s other --json
+wait ended 0
+run show-beside session=other
+wait other, text
+type echo d$((1+1))
+key enter
+wait d2
+run go-back
+gone a2
+wait c2
+run go-back
+wait a2
+wait d2
+run even-out
+# To the left into the other session, and type there.
+run focus-left
+type echo e$((1+1))
+key enter
+wait e2
+shot splits.png

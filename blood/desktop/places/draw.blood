@@ -1,0 +1,104 @@
+namespace desk.places
+
+priv const ROW: f32 = 30.0
+priv const WIDE: f32 = 460.0
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let all = rows(s, f, o.what)
+    let wide = std.num.min(WIDE, f.window.w - 24.0)
+    let place = v.style(ui.Style { pad: ui.Insets { left: (f.window.w - wide) / 2.0, top: f.window.h / 8.0, right: 0.0, bottom: 0.0 } })
+    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
+            if is_sign_in(o.what) { if s.signing is .Some(x) { sign_dialog(x, f, wide, mut v) }; return }
+            head(s, f, o.what, mut v)
+            if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
+            if o.what == "phone-code" { phone_code(s, f, mut v) }
+            v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
+                for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+            }
+            foot(s, f, mut v)
+        }
+    }
+    let typing = o.what == "computers"
+    if is_sign_in(o.what) { v.on_input { move _e => .Pass }; return }
+    v.on_input { move e => match e.kind {
+        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        .Key { key: .Backspace, .. } => if typing && !s.typed.is_empty() { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) } else { .Pass },
+        .Text { text } => if typing { .Send(.Typed { text: "${s.typed}${text}" }) } else { .Pass },
+        _ => .Pass,
+    } }
+}
+
+/// A text of any length, on as many lines as it needs.
+priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+    v.text(key, text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+}
+
+priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
+    words_box(mut v, "title", title(what), 14.0, f.look.text)
+    if !s.typed.is_empty() { words_box(mut v, "typed", s.typed, 14.0, f.look.text); return }
+    let said = words(s, f, what)
+    if !said.is_empty() { words_box(mut v, "words", said, 12.0, f.look.quiet) }
+}
+
+/// What is being done, or what came of it.
+priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", 12.0, f.look.quiet) }
+    else if !s.said.is_empty() { words_box(mut v, "said", s.said, 12.0, if s.failed { f.look.warn } else { f.look.quiet }) }
+}
+
+priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+        let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
+        v.button_box("take", r.title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) })
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+            v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(if r.warns { f.look.warn } else { f.look.quiet }) }))
+        }
+    }
+}
+
+/// Asks whether a pane of another computer may sign with a key of this one. It takes no keys, so nothing that
+/// is typed answers it.
+pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let .Some(q) = f.sign else { return }
+    v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
+        v.col("sign", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
+            who(f, q, mut v)
+            words_box(mut v, "key", q.key, 12.0, f.look.quiet)
+            words_box(mut v, "care", "Say yes only when you expect it.", 12.0, f.look.quiet)
+            v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                answer(f, "no", "Do Not Sign", false, mut v)
+                answer(f, "yes", "Sign Once", true, mut v)
+                if !q.armed { v.describe(ui.DISABLED, "") }
+            }
+        }
+    }
+}
+
+/// Who asks. A click on the name goes to the pane.
+priv fn who(f: desk.base.Facts, q: desk.base.Sign, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    if q.pane is .None { words_box(mut v, "who", "${q.said()}.", 13.0, f.look.text); return }
+    let rest = "${q.wish()}."
+    let room = std.num.max(std.num.min(WIDE, f.window.w - 32.0) - 44.0 - rest.len().to_f32() * LETTER, 60.0)
+    v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 0.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 4.0, right: 8.0, bottom: 4.0 } }) }) { mut v =>
+        v.button_styled("name", ui.tokens.fit(q.name, (room / LETTER).to_u64(), .Right), v.style(ui.Style { font, color: .Some(f.look.accent), bg: .Some(ui.Color.clear()), radius: 4.0, hover_bg: .Some(f.look.picked) }), .Signer)
+        v.text("wish", rest, v.style(ui.Style { font, color: .Some(f.look.text) }))
+    }
+}
+
+/// The usual width of a letter there.
+priv const LETTER: f32 = 6.8
+
+priv fn answer(f: desk.base.Facts, key: str, label: str, yes: bool, mut v: ui.View<Msg>) {
+    let off = yes && !(f.sign is .Some(q) && q.armed)
+    let style = ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) }
+    if off { style.opacity = 0.45; style.hover_bg = .None }
+    v.button_styled(key, label, v.style(style), .Sign { yes })
+}

@@ -1,13 +1,13 @@
 /// Going somewhere by name: a pane, the session before, a line that was found, a link.
 namespace bphux.input
 
-const KEYS: str = "[keybindings.global]\n\"F1\" = { action = \"focus-pane\", tab = 1, pane = 0 }\n\"F2\" = { action = \"focus-pane\", window = 0, pane = 1 }\n\"F3\" = { action = \"focus-pane\", tab = 0, pane = 9 }\n"
-const F1: str = "\x1bOP"
-const F2: str = "\x1bOQ"
-const F3: str = "\x1bOR"
-const F4: str = "\x1bOS"
+priv const KEYS: str = "[keybindings.global]\n\"F1\" = { action = \"focus-pane\", tab = 1, pane = 0 }\n\"F2\" = { action = \"focus-pane\", window = 0, pane = 1 }\n\"F3\" = { action = \"focus-pane\", tab = 0, pane = 9 }\n"
+priv const F1: str = "\x1bOP"
+priv const F2: str = "\x1bOQ"
+priv const F3: str = "\x1bOR"
+priv const F4: str = "\x1bOS"
 
-fn Rig.said(r: Rig) -> str {
+pub fn Rig.said(r: Rig) -> str {
     let n = r.core.client.notices.len()
     if n == 0 { "" } else { r.core.client.notices[n - 1].text.clone() }
 }
@@ -39,7 +39,7 @@ test "last-session goes back and forth, by the session's name now" {
     assert !r.did.any({ a => a is .SwitchSession { .. } })
 }
 
-fn Rig.finds(mut r: Rig, text: str, move panes: Vec<bphux.state.PaneText>) {
+priv fn Rig.finds(mut r: Rig, text: str, move panes: Vec<bphux.state.PaneText>) {
     r.core.act(found(text, panes))
 }
 

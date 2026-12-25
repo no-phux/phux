@@ -1,0 +1,215 @@
+/// What the server answers to a request, or refuses.
+namespace bphux.state
+
+pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
+    let .Some(i) = c.waiting.find_index({ w => w.request == request }) else { return }
+    let w = c.waiting.remove(i) ?? { return }
+    let at: u64 = 0
+    let tag = bphux.read_uint(r, mut at, 1)?
+    if tag == 2 || tag == 3 {
+        c.refused_with(move w, tag, r)?
+        return
+    }
+    if c.reach is .Some(asked) { if asked.asked == .Some(request) { c.reach = .None } }
+    if w.why is .Talk { c.talk_answered(request, ""); return }
+    if w.why is .Open { pane, berth } { c.berthed(pane, berth); return }
+    if w.why is .Send { c.sent_pane(request, false, ""); return }
+    if w.why is .Answered { pane, id } { c.withdraw(pane, id); return }
+    if w.why is .Drive { id, copies } { c.drove(id, copies, if tag == 1 && r[at] == 4 { at += 1; .Some(std.text.from_utf8_lossy(bphux.read_block(r, mut at)?)) } else { .None }); return }
+    if tag != 1 { return }
+    let kind = bphux.read_uint(r, mut at, 1)?
+    if w.why is .Checkout {
+        if kind == 11 { c.checked_out(request, bphux.read_block(r, mut at)?) } else if kind == 10 { c.got_file(request, r, mut at)? } else { c.not_checked_out(request, "no answer") }
+        return
+    }
+    let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
+    if w.why is .FindPanes { run } {
+        if kind == 2 && run == c.finding_run { c.find_panes(bphux.read_snapshot(r[at..r.len()])?) }
+        return
+    }
+    if w.why is .Machines {
+        if kind == 2 {
+            let s = bphux.read_snapshot(r[at..r.len()])?
+            c.client.machines = s.machines.clone()
+            c.machines_known = true
+            c.used_lately(s)
+            c.watch_peers()
+        }
+        return
+    }
+    if w.why is .Missed {
+        if kind == 2 { c.caught_up(bphux.read_snapshot(r[at..r.len()])?) }
+        return
+    }
+    if w.why is .Asked { pane } {
+        if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
+        return
+    }
+    if w.why is .Proposal { key } {
+        if kind == 3 { c.proposed(key, bphux.read_text(r, mut at)?) }
+        return
+    }
+    if w.why is .ReadPane { pane } {
+        c.reads_done.push(PaneText { pane: pane.clone(), lines: screen_lines(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) })
+        return
+    }
+    if w.why is .FindText { run } {
+        if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
+        return
+    }
+    match w.why {
+        .Page => { if kind == 6 { c.paged(bphux.read_page(v)) } },
+        .Layout => {
+            if kind != 7 { return }
+            let l = bphux.read_layout(v)?
+            c.layout = l.key.clone()
+            c.revision = l.revision
+            c.doc = l.doc.clone()
+            c.place()
+            if c.again { c.refresh() }
+        },
+        .LayoutElsewhere { session } => { if kind == 7 { c.layout_elsewhere(session, bphux.read_layout(v)?) } },
+        .Replace { edits, doc } => {
+            c.strangers = 0
+            if kind != 8 { return }
+            c.doc = doc.clone()
+            c.revision = bphux.read_committed(v).revision
+            c.edits.drop_front(edits)
+            c.place()
+        },
+        .Create { name, zoom } => {
+            if kind == 8 {
+                c.want = bphux.read_committed(v).pane
+                c.dress = .Some((name.clone(), zoom))
+                c.talk_opened(request, c.want.clone(), "creation lacks an exact execution receipt")
+            }
+            c.refresh()
+        },
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+    }
+}
+
+/// A request that was refused: `tag` is 2 for one with an error of its own, 3 for one about the layout.
+priv fn Core.refused_with(mut c: Core, move w: Waiting, tag: u64, r: [u8]) fails { std.Malformed } {
+    let request = w.request
+    let text = refusal(r)?
+    if tag == 2 && r.len() > 2 { if c.note_away(r[1].to_u64() * 256 + r[2].to_u64(), text) && w.why is .Plain { .. } | .Gone { return } }
+    if w.why is .Talk { c.talk_answered(request, text); return }
+    if w.why is .Create { .. } { c.talk_opened(request, .None, text) }
+    if w.why is .Open { pane, berth } { c.not_berthed(pane, berth, if tag == 2 && r.len() > 2 { r[1].to_u64() * 256 + r[2].to_u64() } else { 0 }, text); return }
+    if w.why is .Checkout { c.not_checked_out(request, text); return }
+    if w.why is .Drive { id, copies } { c.not_driven(id, copies, if tag == 2 && r.len() > 2 { r[1].to_u64() * 256 + r[2].to_u64() } else { 0 }, text); return }
+    if w.why is .Send { c.sent_pane(request, tag == 3 && r.len() > 1 && r[1] == 2, text); return }
+    c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
+}
+
+pub fn Core.paged(mut c: Core, move p: Page) {
+    let Page { sessions, members, inbox, next, authority } = move p
+    c.page.inbox = move inbox
+    if !authority.is_empty() { c.authority = move authority }
+    c.page.sessions.append_move(move sessions)
+    c.page.members.append_move(move members)
+    if !next.is_empty() {
+        let n = c.ask(.Page)
+        bphux.get_organization(mut c.out, n, next)
+        return
+    }
+    let all = std.mem.replace(mut c.page, Page {})
+    c.members = move all.members
+    let key: Vec<u8> = []
+    c.keys.clear()
+    c.origins.clear()
+    c.revisions = [(s.key.clone(), s.revision) for s in all.sessions]
+    for s in all.sessions {
+        if s.live is .Some(id) {
+            c.origins.push((id, s.attrs.clone()))
+            c.keys.push((id, s.key.clone()))
+            for row in mut c.client.sessions { if row.id == id { row.name = s.name.clone() } }
+            if s.key != all.inbox && c.client.sessions.find_index({ x => x.id == id }) is .None { c.client.sessions.push(SessionRow { id, name: s.name.clone() }) }
+            if id == c.client.session.id {
+                c.client.session.name = s.name.clone()
+                c.session = s.key.clone()
+                c.ephemeral = s.ephemeral
+                key = s.layout.clone()
+            }
+        }
+    }
+    c.client.sessions.retain { x => all.sessions.any { s => s.live == .Some(x.id) } }
+    c.send_panes()
+    c.place_projects()
+    c.place_sessions()
+    c.watch_peers()
+    c.watch_elsewhere(all.sessions, all.inbox)
+    c.watch_stopped()
+    // Only there does the server say which session was used last.
+    if !c.client.machines.is_empty() || c.client.recent_first { c.ask_machines() }
+    if key.is_empty() {
+        c.doc = Doc {}
+        c.place()
+        if c.again { c.refresh() }
+        return
+    }
+    let n = c.ask(.Layout)
+    bphux.get_layout(mut c.out, n, key)
+}
+
+pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
+    match why {
+        .Page | .Layout => {
+            c.say(.Failure, "Could not read the layout: ${text}")
+            if c.again { c.refresh() }
+        },
+        .Replace { edits, .. } => {
+            // Someone else changed the layout first: read theirs and make the change on it.
+            if stale { c.refresh(); return }
+            // The server looks at the panes before it looks at the revision, so a pane that has just left says this.
+            if text.contains("non-member") && c.strangers < 3 { c.strangers += 1; c.refresh(); return }
+            c.strangers = 0
+            c.edits.drop_front(edits)
+            c.place()
+            c.say(.Failure, "Could not change the layout: ${text}")
+        },
+        .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
+        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Proposal { key } => c.not_proposed(key, text),
+        .FindPanes { run } => {
+            if run != c.finding_run { return }
+            c.finding = .None
+            c.say(.Failure, "Find in all panes failed: ${text}")
+        },
+        .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
+        .FindText { run } => { if run == c.finding_run { c.find_text("") } },
+        .Plain { what } => c.say(.Failure, "${what}: ${text}"),
+        .Answered { pane, .. } => {
+            c.say(.Failure, "Answer not typed: ${text}")
+            // The question waits still.
+            let n = c.ask(.Asked { pane: pane.clone() })
+            bphux.get_question(mut c.out, n, pane)
+        },
+    }
+}
+
+priv fn refusal(r: [u8]) -> str fails { std.Malformed } {
+    let at: u64 = 1
+    if r[0] == 2 {
+        let _ = bphux.read_uint(r, mut at, 2)?
+        return bphux.read_text(r, mut at)?
+    }
+    let tag = bphux.read_uint(r, mut at, 1)?
+    let b = bphux.read_block(r, mut at)?
+    let from: u64 = 0
+    if tag == 0 { "this client is not allowed to" }
+    else if tag == 1 { "it is gone" }
+    else if tag == 2 || tag == 3 { "it changed meanwhile" }
+    else if tag == 4 { "it is not empty" }
+    else if tag == 5 { "the server cannot do that (${bphux.read_text(b, mut from)?})" }
+    else if tag == 6 {
+        let _ = bphux.read_text(b, mut from)?
+        bphux.read_text(b, mut from)?
+    }
+    else if tag == 7 { "that name is taken" }
+    else if tag == 8 { "the server cannot tell whether it happened" }
+    else if tag == 9 { "someone else holds it" }
+    else if tag == 11 { "the server could not save it (${bphux.read_text(b, mut from)?})" }
+    else { "the server refused it" }
+}

@@ -1,0 +1,28 @@
+namespace desk.edge
+
+/// What came of the watched file. The app also asks phux for its computers as it starts, and that answer
+/// comes when it comes.
+priv fn heard(events: [desk.app.Event]) -> u64 {
+    let n: u64 = 0
+    for e in events { if e is .Heard { to, .. } && to.area == "settings" { n += 1 } }
+    n
+}
+
+test "a watched file is told of when it changes, and one that is missing when it appears" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-watch")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/desktop.toml"
+        let e = Edge.new("", true)
+        let a = desk.app.App.new(false)
+        a.effects.push(.Watch { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
+        let missing = heard(e.turn(mut a, 0))
+        let still = heard(e.turn(mut a, WATCH_NS))
+        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("start = \"home\"\n"))?; true } catch { std.sys.IoError { .. } => false }
+        let early = heard(e.turn(mut a, WATCH_NS + 1))
+        let there = heard(e.turn(mut a, WATCH_NS * 2))
+        let same = heard(e.turn(mut a, WATCH_NS * 3))
+        Edge.close(move e)
+        assert wrote && missing == 1 && still == 0 && early == 0 && there == 1 && same == 0
+    } } }
+}

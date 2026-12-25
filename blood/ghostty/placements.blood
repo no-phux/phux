@@ -56,7 +56,7 @@ pub fn placed(term: Term, index: u64) -> Placed {
         src_w: p.src_w, src_h: p.src_h,
         cols: p.req_cols, rows: p.req_rows, z: p.z_index, kind: kind_of(p.anchor),
         external: p.placement_id != 0,
-        preferred: (p.anchor is .Virtual) && preferred_placement(term.vt.sink.kitty, p.alt_screen, p.image_id, true) == .Some(index),
+        preferred: (p.anchor is .Virtual) && preferred_placement(term.vt.sink.kitty, p.alt_screen, p.image_id, .Virtual) == .Some(index),
         rooted, alternate: p.alt_screen, row, col,
     }
 }
@@ -73,10 +73,10 @@ pub struct ChainRoot { pub index: u64, pub cols: i64, pub rows: i64 }
 
 pub fn root_of(st: vt.KittyGraphicsStore, index: u64) -> Option<ChainRoot> {
     let root = ChainRoot { index, cols: 0, rows: 0 }
-    for _ in 0..PARENT_LIMIT + 1 {
+    for _ in 0..=PARENT_LIMIT {
         let p = st.placements[root.index]
         let .Relative { parent_image_id, parent_placement_id, offset_col, offset_row } = p.anchor else { return .Some(root) }
-        let .Some(parent) = find_placement(st, p.alt_screen, parent_image_id, parent_placement_id, false) else { return .None }
+        let .Some(parent) = find_placement(st, p.alt_screen, parent_image_id, parent_placement_id) else { return .None }
         root = ChainRoot {
             index: parent,
             cols: clamp_i32(root.cols + offset_col.to_i64()),
@@ -94,23 +94,28 @@ priv fn origin_of(root: vt.KittyPlacement, r: ChainRoot) -> (bool, i64, i64) {
 }
 
 /// The placement a program named: exactly, or the preferred one for id 0.
-pub fn find_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id: u32, virtual_only: bool) -> Option<u64> {
-    if id == 0 { return preferred_placement(st, alternate, image, virtual_only) }
-    for i in 0..st.placements.len() {
-        let p = st.placements[i]
-        if p.alt_screen == alternate && p.image_id == image && p.placement_id == id {
-            return if virtual_only && !(p.anchor is .Virtual) { .None } else { .Some(i) }
-        }
-    }
-    .None
+pub fn find_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id: u32) -> Option<u64> {
+    if id == 0 { return preferred_placement(st, alternate, image, .Any) }
+    st.placements.find_index { p => p.alt_screen == alternate && p.image_id == image && p.placement_id == id }
 }
 
+/// The same of those that placeholder characters draw.
+pub fn find_virtual(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id: u32) -> Option<u64> {
+    if id == 0 { return preferred_placement(st, alternate, image, .Virtual) }
+    let i = find_placement(st, alternate, image, id)?
+    if st.placements[i].anchor is .Virtual { .Some(i) } else { .None }
+}
+
+/// Which placements are looked at.
+@derive(Copy, Eq)
+priv enum Among { Any, Virtual }
+
 /// The lowest id a program gave, or else the oldest placement without one.
-pub fn preferred_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, virtual_only: bool) -> Option<u64> {
+priv fn preferred_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, among: Among) -> Option<u64> {
     let best: Option<u64> = .None
     for i in 0..st.placements.len() {
         let p = st.placements[i]
-        if p.alt_screen != alternate || p.image_id != image || (virtual_only && !(p.anchor is .Virtual)) { continue }
+        if p.alt_screen != alternate || p.image_id != image || (among == .Virtual && !(p.anchor is .Virtual)) { continue }
         let better = match best {
             .None => true,
             .Some(b) => p.placement_id != 0 && (st.placements[b].placement_id == 0 || p.placement_id < st.placements[b].placement_id),

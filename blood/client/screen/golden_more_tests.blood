@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_light() -> Vec<str> {
+priv fn golden_light() -> Vec<str> {
     [
         "80 12 cursor 58 4",
         " Agents          2 │ 0 edit   1 ● logs  +             work noon  + session   ●1 ",
@@ -32,7 +32,7 @@ fn golden_light() -> Vec<str> {
     ]
 }
 
-fn golden_themed() -> Vec<str> {
+priv fn golden_themed() -> Vec<str> {
     [
         "80 12 cursor 58 4",
         " Agents          2 │ 0 edit   1 ● logs  +             work noon  + session   ●1 ",
@@ -62,7 +62,7 @@ fn golden_themed() -> Vec<str> {
     ]
 }
 
-fn golden_mirrored() -> Vec<str> {
+priv fn golden_mirrored() -> Vec<str> {
     [
         "80 12 cursor 38 3",
         "─ zsh · app ──────────────────┬─ nvim · app ────────────────┤ Agents          2 ",

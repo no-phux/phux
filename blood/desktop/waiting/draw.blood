@@ -1,0 +1,139 @@
+namespace desk.waiting
+
+/// So many letters of answers go side by side.
+priv const IN_ROW: u64 = 44
+
+/// What this area has open over the window: the waiting list, over the panes beside the list.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = o
+    let all = cards(s, f)
+    v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
+        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.55, gap: 8.0, style: box }) { mut v =>
+            if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
+            v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
+                for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
+            }
+            if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+            if answering(s, all) { v.text("how", if s.held.is_empty() { "Return sends an answer." } else { "Return sends an answer. An approval has its own key." }, v.style(ink(f, f.look.quiet))) }
+        }
+    }
+    bind(s, f, mut v)
+}
+
+priv fn answering(s: State, all: [Card]) -> bool {
+    all.any({ c => c.id == chosen(s) && c.about is .Question && !c.doubtful })
+}
+
+priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let box = v.style(ui.Style { pad: ui.Insets.all(6.0), radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) })
+    v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
+        v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.quiet)))
+            if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
+        }
+        if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
+        if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
+        if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
+        if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
+        if !c.choices.is_empty() && c.note.is_empty() {
+            choices(f, c, mut v)
+        }
+        if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
+        if c.about is .Question { aside(s, f, c, mut v) }
+        if c.about is .Approval { decisions(s, f, c, here, mut v) }
+        if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
+    }
+}
+
+/// To see what the question is about, and what else to do with one that cannot be answered from here.
+priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    if c.doubtful && fault(s) != DOUBT { v.text("doubt", DOUBT, v.style(ink(f, f.look.warn))) }
+    if c.id.is_empty() { return }
+    v.row("aside", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        plain(f, "Show the Pane", mut v, .Visit { id: c.id.clone() })
+        if c.doubtful || c.text.is_empty() { plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() }) }
+    }
+}
+
+priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
+    v.button_box(text, text, .Hug, .Hug, style, move msg)
+}
+
+/// The keys act on the chosen card, the buttons on their own.
+priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    if c.credential { v.text("where", "Approve it in the terminal client.", v.style(ink(f, f.look.quiet))) }
+    v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        if !c.credential { decision(s, f, c, "Approve", true, mut v) }
+        decision(s, f, c, "Deny", false, mut v)
+    }
+    if !here { return }
+    let yes = if c.credential { "" } else { "${f.keys_of("approve")} approves. " }
+    v.text("keys", "${yes}${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
+}
+
+priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
+    v.button_box(text, text, .Hug, .Hug, style, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
+}
+
+/// Side by side when there is room to show all of each, else one below the other.
+priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    let letters: u64 = 0
+    for x in c.choices { letters += x.len() + 3 }
+    if letters <= IN_ROW {
+        v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
+    } else {
+        v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }
+    }
+}
+
+/// The text of a button is cut where the room ends. This one goes on in a next line.
+priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground) })
+    v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
+        v.on_click(.Choice { id: id.clone(), text: text.clone() })
+        v.text("text", text, v.style(ink(f, f.look.text)))
+    }
+}
+
+priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
+    v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { id: id.clone(), text: text.clone() })
+}
+
+priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    if !here {
+        let shown = if draft_for(s, c.id).is_empty() { "Type an answer" } else { draft_for(s, c.id) }
+        v.text("field", shown, v.style(ink(f, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text })))
+        return
+    }
+    let id = c.id.clone()
+    let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(f.look.accent), font: face(f), color: .Some(f.look.text) })
+    v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 14.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
+    v.on_key(.Enter, ui.Mods {}, .Send)
+    v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
+    v.on_key(.Escape, ui.Mods {}, .Close)
+    v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+}
+
+priv fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let id = chosen(s)
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Enter, ui.Mods {}, .Send)
+    for k in f.keys {
+        if k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Step { by: 1 }) }
+        if k.1 == "approve" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: true, shown: held_ids(s) }) }
+        if k.1 == "deny" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: false, shown: held_ids(s) }) }
+    }
+}
+
+priv fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.look.size, ui.FACE_REGULAR) }
+
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: face(f), color: .Some(color) } }
+
+

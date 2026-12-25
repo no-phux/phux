@@ -8,16 +8,16 @@ pub struct PaneText { pub pane: PaneId, pub session: str = "", pub lines: Vec<st
 /// A search whose panes have all been read.
 pub struct Found { pub text: str, pub panes: Vec<PaneText> = [] }
 
-struct Finding { found: Found, next: u64 = 0 }
+priv struct Finding { found: Found, next: u64 = 0 }
 
-fn Core.find(mut c: Core, text: str) {
+pub fn Core.find(mut c: Core, text: str) {
     c.finding_run += 1
     c.finding = .Some(Finding { found: Found { text: text.clone() } })
     let n = c.ask(.FindPanes { run: c.finding_run })
     bphux.get_state(mut c.out, n)
 }
 
-fn Core.find_panes(mut c: Core, s: bphux.Snapshot) {
+pub fn Core.find_panes(mut c: Core, s: bphux.Snapshot) {
     let panes: Vec<PaneText> = []
     for p in s.panes {
         if p.kind != 0 { continue }
@@ -33,7 +33,7 @@ fn Core.find_panes(mut c: Core, s: bphux.Snapshot) {
 }
 
 /// Asks the next pane, or hands over what they all said.
-fn Core.find_next(mut c: Core) {
+pub fn Core.find_next(mut c: Core) {
     let ask: Option<PaneId> = .None
     if c.finding is .Some(f) { if f.next < f.found.panes.len() { ask = .Some(f.found.panes[f.next].pane.clone()) } } else { return }
     if ask is .Some(pane) {
@@ -45,7 +45,7 @@ fn Core.find_next(mut c: Core) {
 }
 
 /// `json` is empty for a pane this client may not read, which then has no lines.
-fn Core.find_text(mut c: Core, json: str) {
+pub fn Core.find_text(mut c: Core, json: str) {
     let lines = screen_lines(json)
     c.finding = match std.mem.take(mut c.finding) {
         .Some(f) => {
@@ -59,11 +59,20 @@ fn Core.find_text(mut c: Core, json: str) {
     c.find_next()
 }
 
+/// Reads what a pane of any session shows and its newest `rows` of history. The answer comes to
+/// `reads_done`, without lines when it may not be read. False when this server cannot be asked.
+pub fn Core.read_pane(mut c: Core, pane: PaneId, rows: u32) -> bool {
+    if !(c.two is .None) || !(c.client.connection is .Attached) { return false }
+    let n = c.ask(.ReadPane { pane: pane.clone() })
+    bphux.get_screen(mut c.out, n, pane, rows)
+    true
+}
+
 /// The history rows read from each pane, the most the server gives.
-const FIND_ROWS: u32 = 10000
+priv const FIND_ROWS: u32 = 10000
 
 /// The rows of a `GET_SCREEN` answer. `soft_wrap` lists those that go on in the next one.
-fn screen_lines(json: str) -> Vec<str> {
+priv fn screen_lines(json: str) -> Vec<str> {
     let v = std.json.decode<std.json.Value>(json) ?? { return [] }
     let rows: Vec<str> = []
     let goes_on: Vec<u64> = []

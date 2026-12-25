@@ -412,3 +412,90 @@ fn a_script_that_fails_at_load_backs_off_and_one_that_stops_stays_stopped() {
         log("denied")
     );
 }
+
+/// One `phux lua serve` and the pipes a client holds.
+struct Served {
+    child: std::process::Child,
+    to: std::process::ChildStdin,
+    from: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+}
+
+impl Served {
+    fn start(home: &TestHome) -> Self {
+        let mut child = home
+            .command(&["--socket", "absent.sock", "lua", "serve"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let to = child.stdin.take().unwrap();
+        let from = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        Self { child, to, from }
+    }
+
+    fn say(&mut self, line: &serde_json::Value) {
+        std::io::Write::write_all(&mut self.to, format!("{line}\n").as_bytes()).unwrap();
+    }
+
+    fn hear(&mut self) -> serde_json::Value {
+        serde_json::from_str(&self.from.next().unwrap().unwrap()).unwrap()
+    }
+}
+
+#[test]
+fn a_client_without_lua_runs_the_file_through_serve() {
+    use serde_json::json;
+
+    let home = TestHome::new();
+    let init = home.config_toml().with_file_name("init.lua");
+    std::fs::create_dir_all(init.parent().unwrap()).unwrap();
+    std::fs::write(
+        &init,
+        r#"
+        rex.action{ name = "greet", title = "Greet", run = function()
+            local id = assert(rex.ui.pick{ title = "Who?", items = { { id = "a", title = "Ann" } } })
+            rex.client.queue("pane.split", { direction = "right" })
+            if id ~= "a" then error("no " .. id, 0) end
+        end }
+        rex.bind("ctrl+alt+g", "greet")
+    "#,
+    )
+    .unwrap();
+    let mut lua = Served::start(&home);
+
+    // What is run while the file is read waits for it.
+    lua.say(&json!({ "load": {} }));
+    lua.say(&json!({ "run": { "id": 7, "name": "greet", "pane": "@1" } }));
+    let loaded = lua.hear();
+    assert_eq!(loaded["loaded"]["actions"][0]["name"], "greet", "{loaded}");
+    assert_eq!(loaded["loaded"]["keys"][0]["runs"], "greet", "{loaded}");
+    let key = loaded["loaded"]["keys"][0]["key"].clone();
+    let ask = lua.hear();
+    assert_eq!(ask["ask"]["items"][0]["label"], "Ann", "{ask}");
+    lua.say(&json!({ "answer": { "id": ask["ask"]["id"], "picked": ["a"] } }));
+    let wish = lua.hear();
+    assert_eq!(
+        (&wish["do"]["op"], &wish["do"]["to"], &wish["do"]["on"]),
+        (&json!("split"), &json!("right"), &json!("@1")),
+        "{wish}"
+    );
+    lua.say(&json!({ "did": { "id": wish["do"]["id"] } }));
+    let done = lua.hear();
+    assert_eq!(
+        done,
+        json!({ "done": { "id": 7, "name": "greet", "why": null } })
+    );
+
+    // A mistake says where, and the keys of the last good file stay.
+    std::fs::write(&init, "\n\nrex.nothing.at.all()").unwrap();
+    lua.say(&json!({ "load": {} }));
+    let broken = lua.hear();
+    let why = broken["loaded"]["error"].as_str().unwrap();
+    assert!(why.contains("init.lua:3"), "{why}");
+    lua.say(&json!({ "press": { "key": key } }));
+    assert_eq!(lua.hear()["ask"]["title"], "Who?");
+
+    let Served { mut child, to, .. } = lua;
+    drop(to);
+    assert!(child.wait().unwrap().success());
+}

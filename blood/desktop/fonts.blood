@@ -1,0 +1,81 @@
+/// The font of the panes. Every window of `ui` has its own list of fonts, so each gets it.
+namespace desk
+
+/// The places in that list: upright, bold, slanted, and both.
+priv const PLAIN: u8 = 16
+priv const BOLD: u8 = 17
+priv const SLANTED: u8 = 18
+priv const BOTH: u8 = 19
+
+/// The fonts that a window was asked to have.
+priv struct Worn { win: u32, fonts: Vec<str> }
+
+/// Gives the font to the windows that do not have it yet. True when the letters may have another size now.
+priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost } {
+    worn.retain { x => r.is_open(x.win) }
+    let changed = false
+    for win in [w.id for w in a.windows if r.is_open(w.id)] {
+        if worn.any({ x => x.win == win && x.fonts == a.fonts }) { continue }
+        worn.retain { x => x.win != win }
+        worn.push(Worn { win, fonts: a.fonts.clone() })
+        let got = ""
+        let _ = r.with_window(win) { mut w => got = wear_first(mut w, a.fonts) }
+        if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
+        a.panes.dress(if got.is_empty() { desk.base.Faces {} } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH } })
+        changed = true
+    }
+    changed
+}
+
+/// The system's own font with letters of one width.
+priv const USUAL: str = "monospace"
+
+/// The first of the fonts that is there, or the usual one. Empty when there is not even that.
+priv fn wear_first(mut w: ui.Window, fonts: [str]) -> str needs { ui.WindowHost } {
+    for name in fonts { if wear(mut w, name) { return name.clone() } }
+    if wear(mut w, USUAL) { USUAL.clone() } else { "" }
+}
+
+priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
+    if !w.font(PLAIN, name, ui.FACE_REGULAR) { return false }
+    // A family without these gives what is nearest.
+    let _ = w.font(BOLD, name, ui.FACE_BOLD)
+    let _ = w.font(SLANTED, name, ui.FACE_REGULAR + ui.FONT_SLANTED)
+    let _ = w.font(BOTH, name, ui.FACE_BOLD + ui.FONT_SLANTED)
+    true
+}
+
+/// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
+priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    let (size, line) = (a.look.size, a.manner.line)
+    a.panes.resize(size, line)
+    for id in [w.id for w in a.windows] {
+        let .Some(info) = r.window(id) else { continue }
+        if info.scale <= 0.0 || a.panes.cells.any({ c => c.scale_factor == info.scale }) { continue }
+        let _ = r.with_window(id) { mut w => a.panes.cells.push(measure(mut w, a.panes.faces.plain, size, info.scale, line)) }
+    }
+}
+
+/// `line` is the height of a row in text sizes, or 0 for what the font wants.
+priv fn measure(mut w: ui.Window, face: u8, size: f32, scale: f32, line: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let plain = ui.terminal.CellMetrics.default_mono()
+    let ten = w.measure_text("MMMMMMMMMM", size, face, "")
+    let out = ui.terminal.CellMetrics { pad_x: 0.0, pad_y: 0.0, scale_factor: scale, ..plain }
+    if ten >= 20.0 { out.cell_w = ten / 10.0 }
+    if w.font_metrics(size, face) is .Some(m) {
+        if m.valid() && m.line_h() >= 8.0 {
+            out.cell_h = m.line_h() * 1.12
+            out.ascent = m.ascent
+            out.descent = m.descent
+        }
+    }
+    if line > 0.0 {
+        // What is more than the letters need goes above and below them.
+        let high = std.num.max(size * line, 8.0)
+        out.ascent += std.num.max((high - out.cell_h) / 2.0, 0.0)
+        out.cell_h = high
+    }
+    // Rows of whole pixels: a frame that a program draws has no gap from one to the next.
+    out.cell_h = std.num.max((out.cell_h * scale).round(), 1.0) / scale
+    out
+}

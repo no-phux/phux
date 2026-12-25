@@ -1,0 +1,22 @@
+namespace bphux.net
+
+test "what a program may do with the clipboard outlives a connection" {
+    provide { std.sys.Host } {
+        let core = fresh(80, 24)
+        core.reads = .Ask
+        core.copies = .Deny
+        let next = renewed(mut core, .None, 0)
+        assert next.reads is .Ask && next.copies is .Deny
+    }
+}
+
+test "changes are followed before the sessions are read, so that none falls between the two" {
+    provide { std.sys.Host } {
+        let core = fresh(80, 24)
+        ask_for(mut core, .Last, [], bphux.Offer {})
+        let kinds = frames(core.out).split(" ")
+        let follows = kinds.find_index({ k => k == "${bphux.SUBSCRIBE_EVENTS}" }) ?? { assert false; return }
+        let reads = kinds.find_index({ k => k == "${bphux.COMMAND}" }) ?? { assert false; return }
+        assert follows < reads
+    }
+}

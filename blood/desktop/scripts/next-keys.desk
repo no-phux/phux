@@ -1,0 +1,26 @@
+# A command with two keys, one after the other, and the page of what can come next.
+focus
+size 1100 700
+wait This computer
+sh printf '[keys]\nsplit-right = ["ctrl-shift-d", "ctrl-b v"]\nsettings = "ctrl-b s"\ncheck-computer = "ctrl-b c c"\n' > "$(dirname "$(phux config path)")/desktop.toml"
+wait ended 0
+run keys
+wait Up and down
+type settings
+wait Ctrl+B S
+key escape
+gone Ctrl+B S
+key ctrl-b
+wait Ctrl+B, then
+wait More keys
+shot next-keys.png
+type s
+wait Keep the computer awake
+key escape
+gone Keep the computer awake
+key ctrl-b
+type c
+type c
+wait Check Again
+wait Copy the Report
+shot check.png

@@ -7,37 +7,36 @@
 namespace bphux.net
 
 /// The words of `crates/phux-client-runtime/src/control/typed.rs`.
-const MAY_BE_LOST: str = "Keys typed as the link dropped may not have reached the pane."
-const ARE_LOST: str = "Keys typed as the link dropped didn't reach the pane."
+priv const MAY_BE_LOST: str = "Keys typed as the link dropped may not have reached the pane."
+priv const ARE_LOST: str = "Keys typed as the link dropped didn't reach the pane."
+/// So long nothing may come before the line is called silent.
+priv const SILENT_NS: u64 = 3000000000
 
 /// A connection that broke with keys nobody vouched for: its name, its server's, and all it was sent.
-struct Broken { token: Vec<u8>, server: Vec<u8>, sent: u64 }
+priv struct Broken { token: Vec<u8>, server: Vec<u8>, sent: u64 }
 
-/// So long nothing may come before the line is called silent.
-const SILENT_NS: u64 = 3000000000
-
-struct Typing {
-    /// Only for a server on another machine. This one's own takes what it is sent.
-    on: bool = false,
-    token: Vec<u8> = [],
-    server: Vec<u8> = [],
+pub struct Typing {
+    /// In a terminal only for a server on another machine. This one's own takes what it is sent.
+    pub on: bool = false,
+    pub token: Vec<u8> = [],
+    pub server: Vec<u8> = [],
     /// Keys and pastes sent on this connection, and how many of them the server vouched for.
-    sent: u64 = 0,
-    sure: u64 = 0,
+    pub sent: u64 = 0,
+    pub sure: u64 = 0,
     /// What `sent` was when the probe that is on its way left.
-    probe: Option<u64> = .None,
+    pub probe: Option<u64> = .None,
     /// When that probe left, and when the server last sent anything.
-    asked_ns: u64 = 0,
-    heard_ns: u64 = 0,
-    broken: Option<Broken> = .None,
+    pub asked_ns: u64 = 0,
+    pub heard_ns: u64 = 0,
+    pub broken: Option<Broken> = .None,
     /// Typed while there was no server to take it.
-    unsent: u64 = 0,
+    pub unsent: u64 = 0,
     /// What is to be said once the session is on screen.
-    said: str = "",
+    pub said: str = "",
 }
 
 /// How many of these frames are keys and pastes, which is what the server counts.
-fn typed_in(frames: [u8]) -> u64 {
+pub fn typed_in(frames: [u8]) -> u64 {
     let n: u64 = 0
     let at: u64 = 0
     while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
@@ -49,7 +48,7 @@ fn typed_in(frames: [u8]) -> u64 {
 }
 
 /// Takes note of what is about to be sent, or thrown away when there is no server.
-fn Typing.leaves(mut t: Typing, mut out: std.bytes.Bytes, up: bool, now_ns: u64) {
+pub fn Typing.leaves(mut t: Typing, mut out: std.bytes.Bytes, up: bool, now_ns: u64) {
     if !t.on || out.len() == 0 { return }
     let n = typed_in(out)
     if n == 0 { return }
@@ -58,14 +57,14 @@ fn Typing.leaves(mut t: Typing, mut out: std.bytes.Bytes, up: bool, now_ns: u64)
     t.ask(mut out, now_ns)
 }
 
-fn Typing.ask(mut t: Typing, mut out: std.bytes.Bytes, now_ns: u64) {
+pub fn Typing.ask(mut t: Typing, mut out: std.bytes.Bytes, now_ns: u64) {
     if t.probe is .Some(_) || t.sent == t.sure { return }
     t.probe = .Some(t.sent)
     t.asked_ns = now_ns
     bphux.ping(mut out, t.sent)
 }
 
-fn Typing.answered(mut t: Typing, nonce: u64, mut out: std.bytes.Bytes, now_ns: u64) {
+pub fn Typing.answered(mut t: Typing, nonce: u64, mut out: std.bytes.Bytes, now_ns: u64) {
     if t.probe != .Some(nonce) { return }
     t.sure = nonce
     t.probe = .None
@@ -74,21 +73,21 @@ fn Typing.answered(mut t: Typing, nonce: u64, mut out: std.bytes.Bytes, now_ns: 
 
 /// For how many seconds a probe has waited while nothing at all came. A link can break long before
 /// anything says so, and until then the screen only looks quiet.
-fn Typing.silent(t: Typing, now_ns: u64) -> Option<u64> {
+pub fn Typing.silent(t: Typing, now_ns: u64) -> Option<u64> {
     if t.probe is .None { return .None }
     let since = std.num.max(t.asked_ns, t.heard_ns)
     if now_ns < since + SILENT_NS { .None } else { .Some((now_ns - since) / SECOND_NS) }
 }
 
 /// When `silent` answers something else, if nothing comes.
-fn Typing.wake(t: Typing, now_ns: u64) -> Option<u64> {
+pub fn Typing.wake(t: Typing, now_ns: u64) -> Option<u64> {
     if t.probe is .None { return .None }
     let since = std.num.max(t.asked_ns, t.heard_ns)
     .Some(if now_ns < since + SILENT_NS { since + SILENT_NS } else { since + ((now_ns - since) / SECOND_NS + 1) * SECOND_NS })
 }
 
 /// The connection is gone.
-fn Typing.lost(mut t: Typing) {
+pub fn Typing.lost(mut t: Typing) {
     if t.sent > t.sure {
         // Two in a row: the second never got as far as a name.
         if t.broken is .Some(_) || t.server.is_empty() { t.unsent += t.sent - t.sure }
@@ -98,7 +97,7 @@ fn Typing.lost(mut t: Typing) {
 }
 
 /// Another connection, with nothing lost: this client closed the last one itself.
-fn Typing.anew(mut t: Typing) {
+pub fn Typing.anew(mut t: Typing) {
     t.token = []
     t.server = []
     t.sent = 0
@@ -107,11 +106,11 @@ fn Typing.anew(mut t: Typing) {
 }
 
 /// What the next connection's greeting names.
-fn Typing.resumes(t: Typing) -> Vec<u8> { match t.broken { .Some(b) => b.token.clone(), .None => [] } }
+pub fn Typing.resumes(t: Typing) -> Vec<u8> { match t.broken { .Some(b) => b.token.clone(), .None => [] } }
 
 /// The server's greeting. Only the same run of the same server can say what came on the old
 /// connection.
-fn Typing.greeted(mut t: Typing, body: [u8]) {
+pub fn Typing.greeted(mut t: Typing, body: [u8]) {
     t.server = (bphux.field(body, 5) ?? b"").to_vec()
     t.token = (bphux.field(body, 10) ?? b"").to_vec()
     let missing = std.mem.take(mut t.unsent)

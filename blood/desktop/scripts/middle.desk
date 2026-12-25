@@ -1,0 +1,37 @@
+# A middle click pastes what was selected last, and leaves what was copied alone.
+focus
+size 1000 640
+wait $
+type clear; printf 'one two\necho a$((1+1))\necho b$((1+1))\n'
+key enter
+gone clear
+wait echo b
+# A word goes in as it is.
+click cell 1 1
+click cell 1 1
+run copy
+wait copied: one
+click cell 1 5
+click cell 1 5
+middle cell 4 20
+wait $ two
+key ctrl-u
+gone $ two
+run paste
+wait $ one
+key ctrl-u
+gone $ one
+# Several lines ask first, as in every paste.
+drag cell 2 1 cell 3 20
+middle cell 4 20
+wait Paste 2 lines into
+shot middle.png
+key escape
+gone Paste 2 lines into
+gone a2
+# A program with the mouse gets the click itself.
+type clear; printf '\033[?1000h\033[?1006h'; cat -v
+key enter
+gone clear
+middle cell 4 20
+wait [<1;

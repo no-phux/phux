@@ -1,0 +1,71 @@
+/// The other computers: phux's registry says which there are, and a connection to each follows its sessions.
+namespace desk.app
+
+/// `endpoint` is where it is, as phux has it.
+pub struct Host { pub name: str, pub paused: bool = false, pub endpoint: str = "" }
+
+/// Who asks for the registry. No area has this name.
+priv const HOSTS: str = "app"
+
+pub fn App.ask_hosts(mut a: App) {
+    a.effects.push(.Exec { to: Asker { win: 0, area: HOSTS, what: "hosts" }, args: ["phux", "host", "ls", "--role", "remote", "--json"], cwd: "" })
+}
+
+/// What cannot be read changes nothing.
+pub fn App.hosts_said(mut a: App, news: desk.base.News) {
+    let .Ran { status, out, .. } = news else { return }
+    if status != .Some(0) { return }
+    let .Some(hosts) = read_hosts(out) else { return }
+    a.hosts = move hosts
+    let gone: Vec<u32> = []
+    for l in a.lines {
+        let here = l.computer.is_empty() || a.hosts.any({ h => h.name == l.computer && !h.paused })
+        if !here && !l.server.left { gone.push(l.id.n) }
+    }
+    for n in gone { a.effects.push(.Leave { n }) }
+}
+
+priv fn read_hosts(text: str) -> Option<Vec<Host>> {
+    let v = std.json.decode<std.json.Value>(text) ?? { return .None }
+    let all = v.get_view("hosts")?
+    let out: Vec<Host> = []
+    let n: u64 = 0
+    while all.at_view(n) is .Some(h) {
+        n += 1
+        let name = if h.get_view("name") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let endpoint = if h.get_view("endpoint") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let on = if h.get_view("enabled") is .Some(x) { x.as_bool() ?? true } else { true }
+        if !name.is_empty() { out.push(Host { name, paused: !on, endpoint }) }
+    }
+    .Some(out)
+}
+
+/// Connects to the computers that nothing is connected to. The connection shows whichever session was used
+/// last there, and since no window has it in view it changes no size.
+pub fn App.reach_hosts(mut a: App) {
+    let new: Vec<str> = []
+    // This one is in no registry. The windows may all show far sessions.
+    if a.unreached("") { new.push("") }
+    for h in a.hosts { if !h.paused && a.unreached(h.name) { new.push(h.name.clone()) } }
+    for name in new { let _ = a.dial(name, .Last) }
+}
+
+/// Nothing is connected there or tries to be. One session ending is no reason to stay away from the others;
+/// when there are none, only the person connects again.
+priv fn App.unreached(a: App, name: str) -> bool {
+    for e in a.effects { if e is .Dial { computer, .. } { if computer == name { return false } } }
+    let more = true
+    for l in a.lines {
+        if l.computer != name { continue }
+        if !l.server.left { return false }
+        more = l.server.away || l.core.client.sessions.len() > 1
+    }
+    more
+}
+
+/// Tries again, now. One whose session has ended goes to another session.
+pub fn App.connect(mut a: App, computer: str) {
+    let live = false
+    for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.try_now(); live = true } }
+    if !live { let _ = a.dial(computer, .Last) }
+}

@@ -4,11 +4,11 @@
 namespace bphux.screen
 
 @derive(Copy, Eq)
-enum Takes { Text, Needed, Count, Style, Truth, Action, Argv, Often }
+priv enum Takes { Text, Needed, Count, Style, Truth, Action, Argv, Often }
 
 /// The options of a kind, in the order they are read. An alias stands after its name. `.None` for a
 /// kind there is not.
-fn options_of(kind: str) -> Option<Vec<(str, Takes)>> {
+priv fn options_of(kind: str) -> Option<Vec<(str, Takes)>> {
     let all: Vec<(str, Takes)> = match kind {
         "windows" => [("active", .Style), ("inactive", .Style), ("index", .Style), ("separator", .Text), ("format", .Text)],
         "session-name" => [("prefix", .Text), ("max-len", .Count), ("max_len", .Count), ("format", .Text)],
@@ -27,16 +27,16 @@ fn options_of(kind: str) -> Option<Vec<(str, Takes)>> {
 }
 
 /// The options every kind takes.
-const COMMON: [str; 3] = ["style", "min-cols", "max-cols"]
+priv const COMMON: [str; 3] = ["style", "min-cols", "max-cols"]
 
 /// Actions that need to be told what to act on, which a click cannot.
-const WITH_TARGET: [str; 12] = [
+priv const WITH_TARGET: [str; 12] = [
     "select-tab", "focus-direction", "resize-pane", "focus-pane", "switch-session", "switch-host",
     "toggle-project-group", "signal-terminal", "set-pane", "plugin-action", "plugin-pane", "move-tab",
 ]
 
 /// The line for the first widget of `[status]` that is wrong; empty when none is.
-fn bar_problem(status: toml.Value) -> str {
+priv fn bar_problem(status: toml.Value) -> str {
     for side in ["left", "center", "right"] {
         for e in status.get_array(side) ?? [] {
             let kind = e.get_str("kind") ?? bare(e)
@@ -48,9 +48,9 @@ fn bar_problem(status: toml.Value) -> str {
     ""
 }
 
-fn config_error(why: str) -> str { "config error: ${why} (run: phux config check)" }
+priv fn config_error(why: str) -> str { "config error: ${why} (run: phux config check)" }
 
-fn option_problem(e: toml.Value, takes: [(str, Takes)]) -> str {
+priv fn option_problem(e: toml.Value, takes: [(str, Takes)]) -> str {
     let .Table { entries } = e else { return missing(takes) }
     let ends: Vec<i64> = []
     for key in COMMON {
@@ -88,7 +88,7 @@ fn option_problem(e: toml.Value, takes: [(str, Takes)]) -> str {
 }
 
 /// What to say of the first option in `takes` that cannot be left out.
-fn missing(takes: [(str, Takes)]) -> str {
+priv fn missing(takes: [(str, Takes)]) -> str {
     for t in takes {
         if t.1 == .Needed { return "`${t.0}` is required — a `text` widget with nothing to render is always a mistake" }
         if t.1 == .Action || t.1 == .Argv { return "`${t.0}` is required" }
@@ -96,7 +96,7 @@ fn missing(takes: [(str, Takes)]) -> str {
     ""
 }
 
-fn value_problem(key: str, takes: Takes, v: toml.Value) -> str {
+priv fn value_problem(key: str, takes: Takes, v: toml.Value) -> str {
     match takes {
         .Text | .Needed => if v is .Str { .. } { "" } else { "`${key}` must be a string, got ${type_of(v)}" },
         .Style => if v is .Table { .. } { "" } else { "`${key}` must be a style table" },
@@ -127,7 +127,7 @@ fn value_problem(key: str, takes: Takes, v: toml.Value) -> str {
     }
 }
 
-fn type_of(v: toml.Value) -> str {
+priv fn type_of(v: toml.Value) -> str {
     match v {
         .Str { .. } => "string",
         .Int { .. } => "integer",

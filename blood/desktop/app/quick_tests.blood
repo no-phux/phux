@@ -1,0 +1,80 @@
+namespace desk.app
+
+/// This computer's server took the app to the session that was used last, which is `name`.
+priv fn landed(quick: bool, name: str, all: [str]) -> App {
+    let a = App.new(false)
+    a.quick = quick
+    a.open_window("", .Last)
+    a.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true }
+    on_session(mut a, name, all)
+    a
+}
+
+/// Makes the connections that were asked for, with these sessions there.
+priv fn on_session(mut a: App, name: str, all: [str]) {
+    for e in std.mem.take(mut a.effects) {
+        let .Dial { n, computer, target } = e else { continue }
+        let l = desk.line.Line.with(n, computer, "", target.clone(), bphux.state.Core.new(80, 24, [1, 2]))
+        l.core.client.session.name = name.clone()
+        l.core.client.sessions = [bphux.state.SessionRow { id: 1, name: x.clone() } for x in all]
+        a.lines.push(move l)
+        attached(mut a, a.lines.len() - 1, [1])
+    }
+}
+
+priv fn listed_in(a: App) -> str { std.text.join([s.name.clone() for s in a.windows[0].facts.computers[0].sessions], " ") }
+
+test "the app never opens on the quick terminal, and does not list it" {
+    let a = landed(true, "quick", ["quick", "work"])
+    // The one that it goes to.
+    assert a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "work" })
+    on_session(mut a, "work", ["quick", "work"])
+    assert a.windows[0].facts.frames[0].session == "work"
+    assert listed_in(a) == "work"
+}
+
+test "what is typed at the start does not go to the quick terminal" {
+    let a = App.new(false)
+    a.quick = true
+    a.open_window("", .Last)
+    a.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true }
+    tap(mut a, "ls")
+    on_session(mut a, "quick", ["quick", "work"])
+    assert !a.early.is_empty() && a.early.all({ e => e.line != a.lines[0].id.n })
+    on_session(mut a, "work", ["quick", "work"])
+    assert a.early.is_empty()
+}
+
+test "a session that is called quick is one like all when there is no quick terminal" {
+    let a = landed(false, "quick", ["quick", "work"])
+    assert a.windows[0].facts.frames[0].session == "quick"
+    assert listed_in(a) == "quick work"
+}
+
+test "a window that shows the quick terminal's session lists it, and the next start does not go back to it" {
+    let a = landed(true, "work", ["quick", "work"])
+    assert listed_in(a) == "work"
+    a.visit(0, "", "quick", .None, .Here)
+    on_session(mut a, "quick", ["quick", "work"])
+    assert listed_in(a) == "quick work"
+    let kept = a.kept()
+    let next = App.new(false)
+    next.quick = true
+    assert kept.contains("quick") && next.restore(kept)
+    assert next.effects.any({ e => e is .Dial { target: .Last, .. } })
+}
+
+test "a question in the quick terminal counts, and is reached" {
+    let a = landed(true, "work", ["quick", "work"])
+    a.visit(0, "", "quick", .None, .Right)
+    on_session(mut a, "quick", ["quick", "work"])
+    a.drop_frame(0, 1)
+    a.lines[1].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go on?" })
+    let _ = a.settle()
+    assert listed_in(a) == "work"
+    assert a.windows[0].facts.waiting.len() == 1
+    let place = a.windows[0].facts.waiting[0].place.clone()
+    a.show(0, place, .Here)
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].session == "quick"
+}

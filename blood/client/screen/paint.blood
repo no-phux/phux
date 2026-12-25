@@ -12,7 +12,7 @@ priv fn same(a: Frame, b: Frame, at: u64) -> bool {
     was.glyph == now.glyph
 }
 
-fn go(mut out: std.bytes.Bytes, x: u64, y: u64) {
+priv fn go(mut out: std.bytes.Bytes, x: u64, y: u64) {
     out.push_str("\x1b[")
     out.push_u64(y + 1)
     out.push_byte(';')
@@ -20,7 +20,7 @@ fn go(mut out: std.bytes.Bytes, x: u64, y: u64) {
     out.push_byte('H')
 }
 
-fn push_color(mut out: std.bytes.Bytes, color: vt.PackedColor, base: u64) {
+priv fn push_color(mut out: std.bytes.Bytes, color: vt.PackedColor, base: u64) {
     match color.to_color() {
         .Default => {},
         .Indexed(i) => {
@@ -49,7 +49,7 @@ fn push_color(mut out: std.bytes.Bytes, color: vt.PackedColor, base: u64) {
     }
 }
 
-const ATTRS: [(u16, str); 8] = [
+priv const ATTRS: [(u16, str); 8] = [
     (vt.ATTR_BOLD, ";1"),
     (vt.ATTR_DIM, ";2"),
     (vt.ATTR_ITALIC, ";3"),
@@ -61,7 +61,7 @@ const ATTRS: [(u16, str); 8] = [
 ]
 
 /// Sets the pen to exactly `s`, whatever it was.
-fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
+priv fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
     out.push_str("\x1b[0")
     if !s.is_default() {
         for a in ATTRS { if s.has_attr(a.0) { out.push_str(a.1) } }
@@ -96,7 +96,7 @@ fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
 
 /// Where the terminal's cursor and pen are while one frame is written.
 @derive(Copy)
-struct Pen {
+priv struct Pen {
     x: u64 = 0,
     y: u64 = 0,
     placed: bool = false,
@@ -112,29 +112,29 @@ struct Pen {
 }
 
 /// Unchanged cells this few are written again and not jumped over: a jump costs about this much.
-const GAP: u64 = 6
+priv const GAP: u64 = 6
 
 /// The first column of the character left of `x`.
-fn before(f: Frame, x: u64, y: u64) -> u64 { if x > 1 && f.cells[y * f.cols + x - 1].glyph == TAIL { x - 2 } else { x - 1 } }
+priv fn before(f: Frame, x: u64, y: u64) -> u64 { if x > 1 && f.cells[y * f.cols + x - 1].glyph == TAIL { x - 2 } else { x - 1 } }
 
-fn skin_tone(glyph: u32) -> bool { glyph >= 0x1F3FB && glyph <= 0x1F3FF }
+priv fn skin_tone(glyph: u32) -> bool { glyph >= 0x1F3FB && glyph <= 0x1F3FF }
 
 /// Half a flag, a skin tone and every text of several code points come from here on. Of two
 /// characters that a terminal joins, one is such.
-const JOINS: u32 = 0x1F1E6
+priv const JOINS: u32 = 0x1F1E6
 
 /// Whether a row has any such character, which it mostly has not.
-fn may_join(f: Frame, y: u64) -> bool {
+priv fn may_join(f: Frame, y: u64) -> bool {
     let most: u32 = 0
     for i in y * f.cols..(y + 1) * f.cols { most = std.num.max(most, f.cells[i].glyph) }
     most >= JOINS
 }
 
-fn half_flag(glyph: u32) -> bool { glyph >= 0x1F1E6 && glyph <= 0x1F1FF }
+priv fn half_flag(glyph: u32) -> bool { glyph >= 0x1F1E6 && glyph <= 0x1F1FF }
 
 /// Whether some terminals draw the character at `x` as part of the one before it: a skin tone, the
 /// second half of a flag, or what follows a joiner.
-fn joins_back(f: Frame, x: u64, y: u64) -> bool {
+priv fn joins_back(f: Frame, x: u64, y: u64) -> bool {
     if x == 0 { return false }
     let row = y * f.cols
     let glyph = f.cells[row + x].glyph
@@ -153,11 +153,11 @@ fn joins_back(f: Frame, x: u64, y: u64) -> bool {
 }
 
 /// The first column past the character at `x`.
-fn past(f: Frame, x: u64, y: u64) -> u64 { if x + 1 < f.cols && f.cells[y * f.cols + x + 1].glyph == TAIL { x + 2 } else { x + 1 } }
+priv fn past(f: Frame, x: u64, y: u64) -> u64 { if x + 1 < f.cols && f.cells[y * f.cols + x + 1].glyph == TAIL { x + 2 } else { x + 1 } }
 
 /// Writes a cell, and all it may be joined with. Those cells are blanked first, for a terminal that
 /// joins them, or takes half a flag for a narrow character, leaves some as they were.
-fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
+priv fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
     if pen.run_end > x && pen.run_y == y { return }
     if !pen.joins { push_text(mut out, f, x, y, mut pen, false); return }
     let end = past(f, x, y)
@@ -181,7 +181,7 @@ fn push_cell(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen) {
 }
 
 /// Writes one cell alone, a blank of its color for `blank`.
-fn push_text(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen, blank: bool) {
+priv fn push_text(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen, blank: bool) {
     let c = f.cells[y * f.cols + x]
     if !pen.placed || pen.y != y || pen.x != x { go(mut out, x, y) }
     if !pen.styled || pen.style != c.style {
@@ -209,7 +209,7 @@ fn push_text(mut out: std.bytes.Bytes, f: Frame, x: u64, y: u64, mut pen: Pen, b
 }
 
 /// From here to the end of the row is blank in the terminal's own colors.
-fn blank_after(f: Frame, x: u64, y: u64) -> bool {
+priv fn blank_after(f: Frame, x: u64, y: u64) -> bool {
     for i in x..f.cols {
         let c = f.cells[y * f.cols + i]
         if c.glyph != ' ' || !c.style.is_default() { return false }
@@ -218,20 +218,20 @@ fn blank_after(f: Frame, x: u64, y: u64) -> bool {
 }
 
 /// Where the characters the terminal may have joined with the one before `x` begin, not before `least`.
-fn run_start(f: Frame, x: u64, y: u64, least: u64) -> u64 {
+priv fn run_start(f: Frame, x: u64, y: u64, least: u64) -> u64 {
     let at = x
     while at > least && joins_back(f, at, y) { at = before(f, at, y) }
     std.num.max(at, least)
 }
 
 /// Where they end, from the character that ends at `x` on.
-fn run_end(f: Frame, x: u64, y: u64) -> u64 {
+priv fn run_end(f: Frame, x: u64, y: u64) -> u64 {
     let at = x
     while at < f.cols && (f.cells[y * f.cols + at].glyph == TAIL || joins_back(f, at, y)) { at += 1 }
     at
 }
 
-fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut pen: Pen) {
+priv fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut pen: Pen) {
     let x: u64 = 0
     // The first column not written yet, once something in this row was.
     let after: Option<u64> = .None
@@ -319,7 +319,7 @@ pub fn paint(was: Frame, now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
     out.push_str("\x1b[?2026l")
 }
 
-fn push_cursor(mut out: std.bytes.Bytes, cursor: Option<Cursor>) {
+priv fn push_cursor(mut out: std.bytes.Bytes, cursor: Option<Cursor>) {
     let .Some(c) = cursor else {
         out.push_str("\x1b[?25l")
         return

@@ -1,0 +1,89 @@
+namespace desk.pane
+
+/// Draws the panes in view, each at its place, and their names above them.
+pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
+    for i in 0..f.frames.len() {
+        names(f, f.frames[i], i, mut v)
+        v.stack_at("frame", i, ui.Box.fill()) { mut v =>
+            for k in 0..f.frames[i].tiles.len() {
+                let t: view desk.base.Tile = f.frames[i].tiles[k]
+                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, mut v) }
+            }
+            for k in 0..f.frames[i].still.len() {
+                let t: view desk.base.Tile = f.frames[i].still[k]
+                at(mut v, "still", k, t.at) { mut v => still(f, t, panes, mut v) }
+            }
+        }
+    }
+}
+
+/// A box at that place of a stack.
+pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
+}
+
+pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+    v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
+        if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
+        if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
+        v.describe(0, t.name)
+    }
+    v.on_input { move e => match e.kind {
+        .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
+        .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
+        _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
+    } }
+}
+
+/// The part of it with the cursor, when another screen gave the pane a larger size.
+priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
+    let (cell_w, cell_h) = (g.view.metrics.cell_w, g.view.metrics.cell_h)
+    let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane(g.view, mut v); return }
+    // At the end of a box that is too small it reaches out at the start by as much.
+    v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane(g.view, mut v) }
+        }
+    }
+}
+
+/// The last picture of a pane whose server is not reached now, paler than one that lives.
+priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+    v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
+        if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+        v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(0.5) }) }
+        v.describe(0, "${t.name}, not connected")
+    }
+}
+
+/// Says that there is more below while the person reads further up.
+pub fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    v.row("news", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+        let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 12.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.line), ..small(f.look.text) })
+        v.button_styled("below", "New output below", style, .Bottom { on: t.pane.clone() })
+    }
+}
+
+/// Whether the program with the keyboard wants to know that a key came up.
+pub fn releases(f: desk.base.Facts) -> bool {
+    let .Some(on) = f.focus else { return false }
+    if f.tile(on) is .Some(t) { t.releases } else { false }
+}
+
+/// What a key does while the panes have the keyboard. One that a command is bound to is left to it.
+pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Composing { text, .. } { return .Send(.Composing { text: text.clone() }) }
+    let press: Option<bphux.state.Key> = match e.kind {
+        .Key { key, repeat } => {
+            let chord = desk.base.Chord.of(key, e.mods)
+            if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
+            desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
+        },
+        .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
+        .Text { text } => .Some(desk.base.text_key(text)),
+        _ => .None,
+    }
+    if press is .Some(key) { .Send(.Key { key }) } else { .Pass }
+}

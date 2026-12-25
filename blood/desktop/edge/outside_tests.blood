@@ -1,0 +1,94 @@
+namespace desk.edge
+
+priv fn titles(items: [native.MenuItem]) -> str {
+    std.text.join([if i is .Command(c) { "${if c.checked { "*" } else { "" }}${c.title}" } else { "-" } for i in items], ", ")
+}
+
+priv fn row(line: desk.base.LineId, name: str) -> desk.base.Session { desk.base.Session { name: name.clone(), line, in_view: name == "home" } }
+
+/// This computer with two sessions, one that is reached and one that is not, and a question.
+priv fn some_facts() -> desk.base.Facts {
+    let f = mac_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [
+        desk.base.Computer { name: "", up: true, sessions: [row(line, "home"), row(line, "work")] },
+        desk.base.Computer { name: "box", up: true, sessions: [row(line, "logs")] },
+        desk.base.Computer { name: "gone", up: false, sessions: [row(line, "old")] },
+    ]
+    let place = desk.base.Place { line, session: "work", pane: .Some(bphux.state.PaneId { host: "", id: 3 }) }
+    f.waiting = [desk.base.Waiting { place, computer: "", name: "claude", id: .Some("q"), text: .Some("Run\u{202e} it?\nrm -r x\u{1b}[0m") }]
+    f
+}
+
+test "the Dock's menu has what waits, the sessions that can be reached, and what can be begun" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let e = Edge.new("", false)
+        let items = e.entries(some_facts())
+        let quiet = e.entries(mac_facts())
+        Edge.close(move e)
+        assert titles(items) == "claude: Run it? rm -r x [0m, -, *home, work, logs on box, -, New Window, New Pane"
+        assert titles(quiet) == "New Window, New Pane"
+    } }
+}
+
+test "an entry leads to its place, also when the menu was opened before something went" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let e = Edge.new("", false)
+        let f = some_facts()
+        let items = e.entries(f)
+        let question = f.waiting[0].place.clone()
+        f.waiting = []
+        let _ = e.entries(f)
+        let first: Option<desk.base.Place> = if items[0] is .Command(c) { e.led_to(c.command) } else { .None }
+        let other = e.led_to("new-window") is .None && e.led_to("go/99") is .None && e.led_to("go/x") is .None
+        Edge.close(move e)
+        assert first == .Some(question) && other
+    } }
+}
+
+test "the icon in the menu bar says how much waits, and that nothing does" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let e = Edge.new("", false)
+        let f = some_facts()
+        f.held = 1
+        let items = e.entries(f)
+        let busy = bar_icon(f, items)
+        let quiet = bar_icon(mac_facts(), [])
+        Edge.close(move e)
+        assert busy.title == "2" && busy.hint == "phux: 2 waiting" && titles(busy.items).contains("1 approval waits")
+        assert quiet.title == "" && titles(quiet.items) == "Nothing waits, -, Show the Window"
+    } }
+}
+
+test "the system gets the icon only while the person wants it, and each menu once" {
+    provide { std.sys.Host } { provide { std.os.Libc, native.AppHost.Memory } {
+        let e = Edge.new("", false)
+        let a = desk.app.App.new(true)
+        a.open_window("", .Last)
+        e.show_outside(a)
+        let without = native.MemoryAppCtrl.bar_icon() is .None
+        let dock = native.MemoryAppCtrl.dock_menu().len()
+        native.AppHost.set_dock_menu([]) ?? {}
+        a.manner.icon = true
+        e.show_outside(a)
+        let with = native.MemoryAppCtrl.bar_icon() is .Some(_)
+        let again = native.MemoryAppCtrl.dock_menu().len()
+        a.manner.icon = false
+        e.show_outside(a)
+        let gone = native.MemoryAppCtrl.bar_icon() is .None
+        Edge.close(move e)
+        assert without && dock > 0 && with && again == 0 && gone
+    } }
+}
+
+test "who asked about opening at login hears the answer, once" {
+    provide { std.sys.Host } { provide { std.os.Libc, native.AppHost.Memory } {
+        let e = Edge.new("", false)
+        e.ask_login(desk.app.Asker { win: 4, area: "settings", what: "login" }, .Some(true))
+        let got = native.AppHost.poll_app_event() ?? .None
+        let heard: Option<desk.app.Event> = if got is .Some(.Login { state, message }) { e.told_login(state, message) } else { .None }
+        let twice = e.told_login(.On, "")
+        Edge.close(move e)
+        assert heard is .Some(.Heard { to, news: .AtLogin { state: .On, .. } }) && to.win == 4 && twice is .None
+    } }
+}

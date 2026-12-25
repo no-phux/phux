@@ -1,0 +1,172 @@
+/// The dialog in which ssh asks for a password, a code, or whether a computer is the right one.
+namespace desk.places
+
+/// A sign-in that is open. It is gone with its dialog, and what was typed with the answer.
+pub struct Signing {
+    pub computer: str,
+    /// What ssh said so far.
+    pub said: str = "",
+    pub asks: Option<Question> = .None,
+    /// What is typed. It is drawn as dots, and no reader is told more than how long it is.
+    pub secret: str = "",
+    /// An answer was given, and what comes next is not known yet.
+    pub given: bool = false,
+    /// The last question, to say so when it comes again.
+    pub last: str = "",
+    /// It ended without being let in.
+    pub over: bool = false,
+}
+
+pub struct Question { pub kind: Kind, pub text: str }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Secret, YesNo, Notice }
+
+/// More than this of what ssh says is not kept.
+priv const SAID_MOST: u64 = 4000
+
+pub fn is_sign_in(what: str) -> bool { what.starts_with("sign-in ") }
+
+/// The field has the keyboard while it is there, and the dialog otherwise.
+priv const FIELD: str = "keys/box/sign/field"
+
+pub fn State.keys_go(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(x) = s.signing else { return }
+    if f.over.is_empty() || !is_sign_in(f.over[f.over.len() - 1].what) { return }
+    let keys = if x.asks is .Some(q) && q.kind is .Secret { FIELD.clone() } else { "keys" }
+    out.asks.push(.Open { over: desk.base.Over { area: "places", what: "sign-in ${x.computer}", keys } })
+}
+
+pub fn State.sign_in(mut s: State, name: str, mut out: desk.base.Out) {
+    if name.is_empty() { return }
+    let again = s.signing is .Some(x) && x.computer == name
+    s.signing = .Some(Signing { computer: name.clone() })
+    if !again { s.open("sign-in ${name}", mut out) }
+    out.asks.push(.SignIn { computer: name.clone() })
+}
+
+/// ssh sends the kind of question on a line of its own. It names only two; a question about the key of a
+/// computer is known by its words.
+priv fn question(text: str) -> Question {
+    let at = text.find("\n") ?? 0
+    let kind = text[..at].clone()
+    let words = text[std.num.min(at + 1, text.len)..].trim().clone()
+    if kind == "none" { return Question { kind: .Notice, text: words } }
+    Question { kind: if kind == "confirm" || words.contains("(yes/no") { .YesNo } else { .Secret }, text: words }
+}
+
+/// What came of the sign-in.
+pub fn State.hear_sign_in(mut s: State, what: str, text: str) {
+    let .Some(x) = std.mem.take(mut s.signing) else { return }
+    match what {
+        "said" => { x.said.push(text); if x.said.len() > SAID_MOST { x.said = x.said[x.said.floor_char_boundary(x.said.len() - SAID_MOST)..].clone() } },
+        "asked" => { x.asks = .Some(question(text)); x.secret = ""; x.given = false },
+        "unasked" => { x.asks = .None; x.secret = "" },
+        "secret" => if x.asks is .Some(q) && q.kind is .Secret { x.secret.push(first_line(text)) },
+        _ => {},
+    }
+    s.signing = .Some(move x)
+}
+
+/// A password that was copied with the end of its line has none here.
+priv fn first_line(text: str) -> str { text[..text.find("\r") ?? (text.find("\n") ?? text.len)].clone() }
+
+pub fn State.signed(mut s: State, ok: bool, err: str, mut out: desk.base.Out) {
+    let .Some(x) = s.signing.clone() else { return }
+    if ok { out.asks.push(.Connect { computer: x.computer.clone() }); out.asks.push(.Close) }
+    s.signing = .Some(Signing { over: !ok, asks: .None, secret: "", given: false, said: if err.is_empty() { x.said.clone() } else { err.clone() }, ..x })
+}
+
+pub fn State.rub(mut s: State) {
+    let .Some(x) = s.signing.clone() else { return }
+    let end = x.secret.floor_char_boundary(std.num.max(x.secret.len(), 1) - 1)
+    s.signing = .Some(Signing { secret: x.secret[..end].clone(), ..x })
+}
+
+/// Gives the answer, and forgets it here.
+pub fn State.answer(mut s: State, f: desk.base.Facts, yes: bool, mut out: desk.base.Out) {
+    let .Some(x) = s.signing.clone() else { return }
+    let .Some(q) = x.asks.clone() else { return }
+    let text = match q.kind {
+        .Secret => if yes { x.secret.clone() } else { return },
+        .YesNo => if yes { "yes" } else { "no" },
+        .Notice => return,
+    }
+    s.signing = .Some(Signing { last: q.text.clone(), asks: .None, given: true, secret: "", ..x })
+    out.asks.push(.Answer { text })
+    s.keys_go(f, mut out)
+}
+
+/// What stands in the dialog above the field.
+priv fn sign_words(x: Signing) -> str {
+    if x.asks is .Some(q) { return if !x.last.is_empty() && q.text == x.last { "That was not accepted. ${q.text}" } else { q.text.clone() } }
+    if x.over { return "You are not signed in." }
+    if x.given { "Checking…" } else { "Connecting…" }
+}
+
+pub fn sign_dialog(x: Signing, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    let inner = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+    v.col("sign", ui.Box { w: .Fixed { pt: wide - 16.0 }, h: .Hug, gap: 10.0, style: inner }) { mut v =>
+        v.text("title", "Sign in to ${x.computer}", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
+        // Its banner may hold a link to sign in by. What it says comes from the other computer.
+        let said = desk.pane.visible_lines(x.said.trim())
+        if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
+        v.text("asks", desk.pane.visible_lines(sign_words(x)), v.style(ui.Style { font, color: .Some(if x.over { f.look.warn } else { f.look.text }) }))
+        if x.asks is .Some(q) && q.kind is .Secret { dots(x.secret, f, mut v) }
+        v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+            let calm = v.style(button_look(f.look.text, f.look.picked))
+            let main = v.style(button_look(f.look.ground, f.look.accent))
+            if link_in(x.said) is .Some(l) { v.button_styled("link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", calm, .Follow { url: l.0.clone() }) }
+            if x.asks is .Some(q) && q.kind is .YesNo {
+                v.button_styled("no", "No", calm, .Answer { yes: false })
+                v.button_styled("yes", "Yes, Go On", calm, .Answer { yes: true })
+            } else {
+                v.button_styled("cancel", "Cancel", calm, .Cancel)
+                if x.asks is .Some(q) && q.kind is .Secret { v.button_styled("yes", "Sign In", main, .Answer { yes: true }) }
+                if x.over { v.button_styled("again", "Try Again", main, .Again) }
+            }
+        }
+    }
+}
+
+priv fn button_look(ink: ui.Color, ground: ui.Color) -> ui.Style {
+    ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_trim: .Cap, color: .Some(ink), bg: .Some(ground) }
+}
+
+/// The field for what nobody may read.
+priv fn dots(secret: str, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let n = [c for c in secret.chars()].len()
+    let shown = "\u{2022}".repeat(std.num.min(n, 48))
+    let frame = v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(f.look.accent), bg: .Some(f.look.ground) })
+    v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: frame }) { mut v =>
+        // What a reader says lies under the dots and has no colour.
+        v.text("name", "Not shown, ${n} characters", v.style(ui.Style { font: ui.Font.sized(4.0, ui.FACE_REGULAR), color: .Some(ui.Color.clear()) }))
+        v.row("typed", ui.Box { w: .Fill, h: .Fill, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+            if n > 0 { v.text("dots", shown, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text) })) }
+            v.rect("caret", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { bg: .Some(f.look.text) }) })
+        }
+    }
+    // It is for what was drawn last, the whole field.
+    sign_keys(f, mut v)
+}
+
+/// A question of yes or no takes no key: Return may still be on its way from the last answer.
+priv fn sign_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.on_input { move e => match e.kind {
+        .Key { key: .Enter, repeat: false } => .Send(.Entered),
+        .Key { key: .Backspace, .. } => .Send(.Rub),
+        .Key { key, .. } => if f.bound(desk.base.Chord.of(key, e.mods)) == .Some("paste") { .Send(.Paste) } else { .Pass },
+        .Text { text } => .Send(.Secret { text: text.clone() }),
+        _ => .Pass,
+    } }
+}
+
+/// So much of where a link leads is on its button. The end of a host says whose it is.
+priv const HOST: u64 = 32
+
+/// A link that ssh showed, as a sign-in in the browser needs, and the host of it.
+priv fn link_in(said: str) -> Option<(str, str)> {
+    for word in std.text.split(said.replace("\n", " "), " ") { if word.trim().starts_with("https://") && bphux.state.web_link(word.trim()) is .Some(l) { return .Some(l.clone()) } }
+    .None
+}

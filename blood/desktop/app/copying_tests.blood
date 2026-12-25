@@ -1,0 +1,99 @@
+namespace desk.app
+
+/// The app with the keyboard in pane 1, which shows `text` in four rows of twenty.
+priv fn reading(text: str) -> App {
+    let a = typing_app()
+    let k = a.lines[0].core.client.panes.find_index({ p => p.id == pane_no(1) }) ?? 0
+    a.lines[0].core.client.panes[k].replica = bphux.Replica.new(20, 4)
+    a.lines[0].core.client.panes[k].replica.phase = .Live
+    a.lines[0].core.client.panes[k].replica.gen = bphux.Generation { stream: 1, bootstrap: 1 }
+    prints(mut a, text)
+    a
+}
+
+priv fn prints(mut a: App, text: str) {
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.replica.screen.feed(std.bytes.of_str(text)) } }
+    let _ = a.settle()
+}
+
+priv fn does(mut a: App, touch: desk.base.Touch) {
+    let on = a.windows[0].facts.focus.clone() ?? { return }
+    let out = desk.base.Out {}
+    a.touch(0, on, touch, mut out)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+}
+
+priv fn taps(mut a: App, keys: str) { for i in 0..keys.len() { let key = keys[i..i + 1].clone(); tap(mut a, key); let _ = a.settle() } }
+
+priv fn copied(a: App) -> str {
+    let out = ""
+    for e in a.effects { if e is .Copy { text } { out = text.clone() } }
+    out
+}
+
+priv fn says(a: App) -> str { a.windows[0].facts.frames[0].tiles[0].copying.clone() ?? "" }
+
+test "copy mode takes what the keys selected, and the program gets none of them" {
+    let a = reading("one two three\r\nfour")
+    does(mut a, .CopyMode)
+    assert says(a).starts_with("Copy mode")
+    taps(mut a, "k0wve")
+    assert a.windows[0].facts.selection is .Some(_)
+    taps(mut a, "y")
+    std.test.assert_eq("copied", copied(a), "two")
+    assert says(a) == "" && a.windows[0].facts.selection is .None && left(mut a, 0) == ""
+    tap(mut a, "a")
+    std.test.assert_eq("typed", left(mut a, 0), "1:a ")
+}
+
+test "copy mode keeps to its text and its view while the program writes on" {
+    let a = reading("a1\r\na2\r\na3\r\nword")
+    does(mut a, .CopyMode)
+    taps(mut a, "0ve")
+    prints(mut a, "\r\nb\r\nc\r\nd\r\ne\r\nf")
+    for p in a.lines[0].core.client.panes { if p.id == pane_no(1) { assert p.scroll == 5 } }
+    taps(mut a, "y")
+    std.test.assert_eq("copied", copied(a), "word")
+}
+
+test "a search in copy mode selects what it found" {
+    let a = reading("needle\r\nhay\r\nhay")
+    does(mut a, .CopyMode)
+    taps(mut a, "?need")
+    std.test.assert_eq("typed", says(a), "?need_")
+    let out = desk.base.Out {}
+    out.asks.push(.Type { key: bphux.state.Key { press: .Down, code: bphux.input.K_ENTER } })
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    taps(mut a, "y")
+    std.test.assert_eq("copied", copied(a), "need")
+}
+
+test "copy mode ends when its pane loses the keyboard, and when the mouse is used" {
+    let a = reading("one")
+    does(mut a, .CopyMode)
+    does(mut a, .Input { input: .PointerDown { button: .Left, col: 0, row: 0, mods: vt.KeyMods {}, clicks: .Single, x_pt: 0.0, y_pt: 0.0 } })
+    assert says(a) == ""
+    does(mut a, .CopyMode)
+    a.focus(0, desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(2) })
+    let _ = a.settle()
+    assert a.lines[0].core.client.copy is .None
+}
+
+test "Select All takes the lines above the view too" {
+    let a = reading("a\r\nb\r\nc\r\nd\r\ne\r\nf")
+    does(mut a, .SelectAll)
+    for p in a.lines[0].core.client.panes { if p.id == pane_no(1) { std.test.assert_eq("all", p.replica.screen.selected_text(), "a\nb\nc\nd\ne\nf") } }
+    assert a.windows[0].facts.selection is .Some(_)
+    std.test.assert_eq("says how much", says(a), "6 lines selected")
+    // Two more came in front of what was the oldest.
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) {
+        assert p.searched
+        p.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 0), focus: vt.AbsPoint.new(5, 19), kind: .Char })
+    } }
+    let _ = a.settle()
+    std.test.assert_eq("takes them in", says(a), "6 lines selected")
+    does(mut a, .Deselect)
+    std.test.assert_eq("let go", says(a), "")
+}

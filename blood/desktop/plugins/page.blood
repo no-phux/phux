@@ -1,0 +1,68 @@
+/// "Plugins": what is there, whether it is on, what each may do, and why one failed. The person's Lua is one of
+/// them. Every row is also a command.
+namespace desk.plugins
+
+/// Whether this is one of the pages, and not the question of an action.
+pub fn is_page(what: str) -> bool { what == "plugins" || what.starts_with("plugin ") }
+
+pub fn page_title(f: desk.base.Facts, what: str) -> str {
+    if what == "plugins" { return "Plugins" }
+    for p in f.plugins { if "plugin ${p.id}" == what { return p.name.clone() } }
+    what[7..].clone()
+}
+
+/// What stands under the title.
+pub fn page_words(s: State, f: desk.base.Facts, what: str) -> str {
+    if !s.fault.is_empty() { return s.fault.clone() }
+    if what == "plugins" { return if f.plugins.is_empty() { "None yet. phux plugin install adds one" } else { "Their actions are in Find" } }
+    for p in f.plugins { if "plugin ${p.id}" == what { return p.note.clone() } }
+    "It is no longer there"
+}
+
+pub fn page_rows(f: desk.base.Facts, what: str) -> Vec<desk.base.PluginRow> {
+    let out: Vec<desk.base.PluginRow> = []
+    for p in f.plugins {
+        if what == "plugins" { out.push(desk.base.PluginRow { id: "plugin id=${p.id}", label: p.name.clone(), detail: if !p.failed.is_empty() { "failed" } else if p.on is .Off { "off" } else { p.note.clone() } }); continue }
+        if "plugin ${p.id}" != what { continue }
+        if !p.failed.is_empty() { out.push(desk.base.PluginRow { id: "plugin-failure id=${p.id}", label: "Failed last: ${p.failed}", detail: "" }) }
+        match p.on {
+            .Always => out.push(desk.base.PluginRow { id: "load-plugins", label: "Load Again", detail: "it is also loaded when it is saved" }),
+            .On => out.push(desk.base.PluginRow { id: "switch-plugin id=${p.id} to=off", label: "Turn Off", detail: "removes its actions, links and rows" }),
+            .Off => out.push(desk.base.PluginRow { id: "switch-plugin id=${p.id} to=on", label: "Turn On", detail: "" }),
+        }
+        for r in p.may { out.push(desk.base.PluginRow { id: "right ${r.right}", label: "It may ${r.words}", detail: if r.given { "allowed" } else { "asks first" }, ticked: r.given }) }
+    }
+    out
+}
+
+/// Does what a row of a page says.
+pub fn State.press(mut s: State, f: desk.base.Facts, what: str, id: str, mut out: desk.base.Out) {
+    if !id.starts_with("right ") { out.asks.push(.Run { act: desk.base.named(id), on: .None }); return }
+    let .Some(p) = f.plugins.find({ p => "plugin ${p.id}" == what }) else { return }
+    let may = [r.right.clone() for r in p.may if r.given != (r.right == id[6..])]
+    let act = bphux.input.Named { name: "let-plugin", args: [toml.Entry { key: "id", value: .Str(p.id.clone()) }, toml.Entry { key: "may", value: .Str(std.text.join(may, " ")) }] }
+    out.asks.push(.Run { act, on: .None })
+}
+
+/// Turning one on or off is for phux, which starts and stops what it runs in the server too.
+priv fn State.switch(mut s: State, id: str, to: str, mut out: desk.base.Out) {
+    if id.is_empty() || to != "on" && to != "off" { return }
+    s.fault = ""
+    out.asks.push(.Exec { area: "plugins", what: "switched", args: ["phux", "plugin", if to == "on" { "enable" } else { "disable" }, "--json", "--", id.clone()], cwd: "" })
+}
+
+/// What can be asked of a page by command.
+pub fn State.page_command(mut s: State, act: bphux.input.Named, mut out: desk.base.Out) {
+    let id = desk.base.argument(act, "id")
+    match act.name {
+        "plugins" | "plugin" => {
+            s = State {}
+            if act.name == "plugins" { out.asks.push(.ListPlugins) }
+            out.asks.push(.Open { over: desk.base.Over { area: "plugins", what: if act.name == "plugins" { "plugins" } else { "plugin ${id}" } } })
+        },
+        "switch-plugin" => s.switch(id, desk.base.argument(act, "to"), mut out),
+        "plugin-failure" => out.asks.push(.PluginFailure { id }),
+        "load-plugins" => { s.fault = ""; out.asks.push(.ListPlugins) },
+        _ => {},
+    }
+}

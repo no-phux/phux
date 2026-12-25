@@ -319,6 +319,17 @@ pub(crate) struct AgentPipeArgs {
     pub(crate) host: String,
 }
 
+// Its help is declared on the `Command::HostPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct HostPipeArgs {
+    /// The machine, as its `[[remote]]` entry names it.
+    #[usage(value_name = "NAME")]
+    pub(crate) host: String,
+    /// Where the client listens. Without it ssh may ask here for what the machine wants.
+    #[usage(value_name = "SOCKET")]
+    pub(crate) socket: Option<std::path::PathBuf>,
+}
+
 // `phux stdio-bridge` takes no arguments; its help is declared on the
 // `Command::StdioBridge` variant.
 #[derive(Debug, Args)]

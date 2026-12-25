@@ -229,7 +229,8 @@ const SECTIONS: &[Section] = &[
         key: "update",
         header: "[update]",
         summary: "The terminal UI's background release check: `check = false` \
-                  stops it looking for a newer phux when a client attaches.",
+                  stops it looking for a newer phux when a client attaches, \
+                  and the Blood desktop app from looking once a day.",
     },
     Section {
         key: "restore",

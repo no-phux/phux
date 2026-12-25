@@ -1,0 +1,26 @@
+# Types as soon as the connection to another computer is lost. All of it waits for the pane to be back.
+# Its ssh is not one: it takes half a second, and the way is cut by ending what it runs.
+# needs host-pipe
+focus
+size 1000 640
+wait $
+run toggle-list
+type old=old
+key enter
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nsleep 0.5\necho $$ >> "$HOME/box/ways"\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; for n in 1; do phux new -s r$n --json; done; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run toggle-list
+run reconnect
+wait r1, text
+run toggle-list
+run show session=r1
+type far=far; echo up$far
+key enter
+wait upfar
+repeat 20
+sh for p in $(cat "$HOME/box/ways"); do kill $p; done; : > "$HOME/box/ways"
+wait trying again
+type echo "[$old$far]k{n}x$((1+1))"
+key enter
+wait [far]k{n}x2
+end

@@ -11,6 +11,8 @@
 # When `tip` fails, its job is red and the run is not: it says something about Blood, and nothing about
 # this commit, whose release must not wait for Blood. The pin stays where it is.
 name: blood
+# The next run looks for the last one that says something about all of a commit.
+run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
 
 on:
   push:
@@ -22,6 +24,10 @@ on:
         description: On another branch, build the release archives too. They are not signed or published.
         type: boolean
         default: false
+      only:
+        description: On another branch, run no more than these - pool, client, desktop, browser, rune.
+        type: string
+        default: ""
       tip:
         description: On BLOOD, also try Blood's newest green commit.
         type: boolean
@@ -49,22 +55,34 @@ jobs:
     # Forks have neither the branch nor the build caches.
     if: github.repository == 'no-phux/phux'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     outputs:
       engine: ${{ steps.lanes.outputs.engine }}
       pool: ${{ steps.lanes.outputs.pool }}
       pool_x86: ${{ steps.lanes.outputs.pool_x86 }}
       client: ${{ steps.lanes.outputs.client }}
+      desktop: ${{ steps.lanes.outputs.desktop }}
       browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
+      desk: ${{ steps.desk.outputs.desk }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      # All of the history hangs now and then. Then it is fetched again.
+      - &fetch
+        id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with: &history
           fetch-depth: 0
           persist-credentials: false
+      - &refetch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        with: *history
       - uses: ./.github/actions/setup-bun
       - id: release
         env:
@@ -73,15 +91,25 @@ jobs:
         run: |
           if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
+      - id: desk
+        if: github.ref == 'refs/heads/BLOOD'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP: ${{ vars.BLOOD_DESKTOP }}
+        run: |
+          options=()
+          if [ "$DESKTOP" = on ]; then options+=(--published); fi
+          bun tools/main.ts desk-plan "$GITHUB_SHA" "${options[@]}"
       - id: lanes
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ steps.release.outputs.phux }}
+          ONLY: ${{ github.ref_name != 'BLOOD' && inputs.only || '' }}
         run: |
           options=()
           if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
           if [ "$RELEASE" = true ]; then options+=(--released); fi
-          bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" "${options[@]}"
+          bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
   engine:
     name: engine ${{ matrix.target }}
@@ -117,7 +145,7 @@ jobs:
   test-build:
     name: test build (arm64)
     needs: [plan, engine]
-    if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true'
+    if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true' || needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps: &test-build
@@ -210,6 +238,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
@@ -250,6 +279,15 @@ jobs:
           CHECK: ${{ matrix.check }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
+
+  # The desktop app: its own tests, and its scripts against a server.
+  desktop:
+    name: desktop
+    needs: [plan, test-build]
+    if: needs.plan.outputs.desktop == 'true'
+    uses: ./.github/workflows/blood-desktop.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # The browser client in real Chrome against a real server, both on this engine.
   browser:
@@ -330,16 +368,14 @@ jobs:
       actions: read
       contents: write
     # next.yml's: one publish of a channel at a time.
-    concurrency:
+    concurrency: &channel
       group: next-blood
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *fetch
+      - *refetch
       - uses: ./.github/actions/setup-bun
       # Another run may have published a newer commit meanwhile.
       - id: plan
@@ -361,156 +397,72 @@ jobs:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist
 
-  tip:
-    name: engine (tip, arm64)
-    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
-    runs-on: ubuntu-24.04-arm
-    # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 110
-    continue-on-error: true
-    outputs:
-      # Only the last step names the commit, so one that failed anywhere is never committed.
-      tip: ${{ steps.passed.outputs.commit }}
-      source: ${{ steps.roll.outputs.source }}
-      moved: ${{ steps.roll.outputs.moved }}
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - name: Blood's newest green commit
-        id: roll
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          # Inside `echo` a failure would be lost, and would look like nothing to do.
-          commit=$(bun tools/main.ts roll-blood)
-          if [ -z "$commit" ]; then
-            echo "waiting=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
-          fi
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/blood-engine
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 25
-        with:
-          github-token: ${{ github.token }}
-          lock: "true"
-      # The job `client` does this with the pinned compiler.
-      - name: Terminal client
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
-          "$BLOOD" test
-      - uses: ./.github/actions/setup-rust-lane
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: test
-      # This lane decides the module's bytes; the pinned ones only show that it builds and works.
-      - name: Browser engine
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: |
-          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-          nix develop -c just web-vt-check
-      - name: phux's tests
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 40
-        env:
-          NEXTEST_PROFILE: ci
-        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.roll.outputs.waiting != 'true'
-        with:
-          name: tested
-          include-hidden-files: true
-          path: |
-            .config/blood-toolchain.json
-            blood/client/package.blood
-            blood/client/package.lock
-            blood/ghostty/package.blood
-            blood/ghostty/package.lock
-            clients/phux-web/vendor/ghostty-vt.wasm
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: suites-tip-arm64
-          path: ${{ runner.temp }}/suites
-          if-no-files-found: ignore
-      # The run is green all the same, so this is where a person sees it.
-      - name: Say that it failed
-        if: failure()
-        env:
-          COMMIT: ${{ steps.roll.outputs.commit }}
-        run: |
-          said="Blood's newest green commit ${COMMIT:-(not found)} does not pass here. The pin stays, and the channel goes on with the pinned one."
-          echo "::error title=Blood's tip::$said"
-          echo "$said" >> "$GITHUB_STEP_SUMMARY"
-      - name: Name the commit that passed
-        id: passed
-        env:
-          COMMIT: ${{ steps.roll.outputs.commit }}
-        run: echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+  # Phux Blood, the desktop app, when it has changed since the last one. The client never waits for it.
+  # Until the variable BLOOD_DESKTOP is `on` it is not published, and its failures leave the run green.
+  desk:
+    needs: plan
+    if: needs.plan.outputs.desk == 'true' && github.ref == 'refs/heads/BLOOD'
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      sign: true
+      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
+    secrets:
+      APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+      APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+  desk-proof:
+    needs: desk
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
+      signed: true
+      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
 
-  # The next push and the next publish find these in place of building the compiler in each job.
-  compilers:
-    name: compiler (tip, ${{ matrix.system }})
-    needs: tip
-    if: needs.tip.outputs.tip != '' && needs.tip.outputs.moved == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            system: linux
-          - os: xcode-27
-            system: macos
-    runs-on: ${{ matrix.os }}
-    # Like `tip`, its failure is one of Blood's. The pin then stays, as neither output is there.
-    continue-on-error: true
-    timeout-minutes: 60
-    outputs:
-      linux: ${{ steps.passed.outputs.linux }}
-      macos: ${{ steps.passed.outputs.macos }}
+  # After the client. A test that failed holds back both.
+  publish-desk:
+    name: publish the desktop app
+    needs: [publish, desktop, desk, desk-proof]
+    if: >-
+      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    concurrency: *channel
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *fetch
+      - *refetch
       - uses: ./.github/actions/setup-bun
-      - name: Move the pin here too
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TIP: ${{ needs.tip.outputs.tip }}
-        run: test "$(bun tools/main.ts roll-blood "$TIP")" = "$TIP"
-      - uses: ./.github/actions/blood-engine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github-token: ${{ github.token }}
-          lock: "true"
-      - id: passed
-        env:
-          SYSTEM: ${{ matrix.system }}
-        run: echo "$SYSTEM=true" >> "$GITHUB_OUTPUT"
+          pattern: desk-*
+          path: dist
+          merge-multiple: true
+      - run: bash packaging/sign-release.sh dist/*.sha256
+      - run: bun tools/main.ts release-manifest blood-desktop --sha "$GITHUB_SHA" --dist dist
+
+  tip:
+    name: tip
+    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
+    uses: ./.github/workflows/blood-tip.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   roll:
     name: commit what was tested
-    needs: [engine, tests, tests-x86, client, terminal, browser, rune, tip, compilers]
+    needs: [engine, tests, tests-x86, client, terminal, desktop, browser, rune, tip]
     if: >-
       ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
-      (needs.tip.outputs.moved != 'true' ||
-      (needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true')) }}
+      (needs.tip.outputs.moved != 'true' || needs.tip.outputs.compilers == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

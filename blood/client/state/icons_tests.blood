@@ -14,7 +14,7 @@ test "a folder's pattern may leave out any run of characters" {
     assert !folder_fits("/a*a", "/a")
 }
 
-fn iconed(rules: Vec<IconRule>, runs: str, cwd: str, own: str) -> str {
+priv fn iconed(rules: Vec<IconRule>, runs: str, cwd: str, own: str) -> str {
     let c = a_core()
     c.client.home = "/home/me"
     c.client.icons = rules.clone()

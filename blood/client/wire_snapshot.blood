@@ -27,6 +27,10 @@ pub struct SnapPane {
     pub signal: Option<i64> = .None,
     /// The client that alone may type.
     pub holder: Option<u64> = .None,
+    /// It takes input that is no key of a terminal.
+    pub controlled: bool = false,
+    /// The program that publishes it is gone.
+    pub absent: bool = false,
 }
 
 pub struct Snapshot {
@@ -75,7 +79,7 @@ pub fn read_snapshot(b: [u8]) -> Snapshot fails { std.Malformed } {
     out
 }
 
-fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
+priv fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
     let i: u64 = 0
     let m = bphux.state.Machine { host: read_text(r, mut i)?, away: read_some(r, mut i)? }
     if m.away { let _ = read_text(r, mut i)? }
@@ -96,7 +100,7 @@ fn read_machine(r: [u8]) -> bphux.state.Machine fails { std.Malformed } {
     m
 }
 
-fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {
+priv fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } {
     for _ in 0..read_uint(b, mut at, 4)? {
         let r = read_block(b, mut at)?
         let i: u64 = 0
@@ -119,7 +123,7 @@ fn read_facets(b: [u8], mut at: u64, mut out: Snapshot) fails { std.Malformed } 
     }
 }
 
-fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
+priv fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
     let at: u64 = 0
     while next_field(b, mut at) is .Some(f) {
         let v = b[f.from..f.to]
@@ -140,6 +144,8 @@ fn read_extension(b: [u8], mut out: Snapshot) fails { std.Malformed } {
                 out.panes[n].status = read_opt_i32(exit, mut from)?
                 out.panes[n].signal = read_opt_i32(exit, mut from)?
             }
+            out.panes[n].absent = field(rest, 5) is .Some(_) && uint(rest, 5) == 0
+            out.panes[n].controlled = field(rest, 6) is .Some(_)
             if field(rest, 3) is .Some(_) { out.panes[n].holder = .Some(uint(rest, 3)) }
         } else if f.id == EXT_SESSION_STATE {
             let id = read_uint(v, mut i, 4)?.to_u32()

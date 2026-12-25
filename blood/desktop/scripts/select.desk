@@ -1,0 +1,39 @@
+# Selecting with the mouse, and copying what is selected.
+focus
+size 1000 640
+wait $
+type clear; seq 1 5; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 200); echo; echo at the end
+key enter
+gone clear
+wait at the end
+# A word, with two clicks.
+click cell 6 10
+click cell 6 10
+run copy
+wait copied: beta_gamma
+# The line with three. It was wrapped, and is one line all the same.
+click cell 7 3
+click cell 7 3
+click cell 7 3
+run copy
+wait copied: xxxxxxxx
+# From one place to another.
+click cell 4 1
+shift click cell 6 5
+shot select.png
+run copy
+wait copied: 4
+# Past the edge the pane scrolls.
+type clear; seq 1 300
+key enter
+wait 300
+hold cell 10 1 240 20
+wait 250
+drop 240 20
+# Looking further up, with more coming below.
+sh phux send-keys work 'echo more' Enter
+wait New output below
+shot below.png
+click New output below
+gone New output below
+wait more

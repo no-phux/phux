@@ -1,0 +1,76 @@
+/// Requests that wait for their answer, and what each is for.
+namespace bphux.state
+
+/// What a request's answer is for.
+priv enum Why {
+    Page,
+    Layout,
+    LayoutElsewhere { session: u32 },
+    /// The first `edits` waiting edits, which made `doc`.
+    Replace { edits: u64, doc: Doc },
+    /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
+    Create { name: str, zoom: bool },
+    /// A pane's metadata under `key`.
+    Record { pane: PaneId, key: str },
+    /// A command to run in a box.
+    Popup { title: str, hold: bool, host: str },
+    /// Nothing is said however it ends.
+    Gone,
+    /// Something a plugin's action asked for.
+    Talk,
+    /// Which machine the server is on.
+    Machine,
+    /// The label stored for one session.
+    ProjectTag,
+    SessionOrder,
+    /// Only a refusal matters; `what` begins the sentence that reports it.
+    Plain { what: str },
+    /// What a pane asked before this client came.
+    Asked { pane: PaneId },
+    /// What would run in a pane that a restart ended.
+    Proposal { key: Vec<u8> },
+    /// An answer that was typed into a pane that is not shown. Its question ends when it has arrived.
+    Answered { pane: PaneId, id: str },
+    /// The panes a search will read, and then one of them.
+    FindPanes { run: u64 },
+    FindText { run: u64 },
+    /// The text of a pane, for `reads`.
+    ReadPane { pane: PaneId },
+    /// What the linked machines run.
+    Machines,
+    /// What events that were lost would have said.
+    Missed,
+    /// A shell on a linked machine, and then a pane that is to go into the layout.
+    Spawn { host: str, berth: Berth },
+    Open { pane: PaneId, berth: Berth },
+    /// A pane goes to another session.
+    Send,
+    /// About the checkout that a pane is in.
+    Checkout,
+    /// Input to what a program publishes, or the right to it.
+    Drive { id: PaneId, copies: bool },
+}
+
+priv struct Waiting { request: u32, why: Why }
+
+pub fn Core.ask(mut c: Core, move why: Why) -> u32 {
+    c.request += 1
+    c.waiting.push(Waiting { request: c.request, why })
+    c.request
+}
+
+/// The id of the change request `n` makes: the server does it once however often it arrives.
+pub fn Core.operation(c: Core, n: u32) -> Vec<u8> {
+    let id = c.seed.clone()
+    for i in 0..4 { id.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
+    id
+}
+
+/// Reads the sessions, their members and this session's layout again.
+pub fn Core.refresh(mut c: Core) {
+    if c.waiting.any({ w => w.why is .Page | .Layout }) { c.again = true; return }
+    c.again = false
+    c.page = Page {}
+    let n = c.ask(.Page)
+    bphux.get_organization(mut c.out, n, [])
+}

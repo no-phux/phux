@@ -21,19 +21,22 @@ pub struct LinkAsk {
     pub until_ns: u64,
 }
 
+/// From when an answer is taken. One before that was meant for what stood there before.
+pub fn LinkAsk.ready_ns(l: LinkAsk) -> u64 { l.quiet_ns + QUIET_NS }
+
 /// A link the person agreed to, for the event loop to open once `port` is forwarded, if any.
 pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str, pub port: Option<u16> = .None }
 
-const QUIET_NS: u64 = 1000000000
+priv const QUIET_NS: u64 = 1000000000
 /// A little before the server takes silence for a no.
-const LINK_NS: u64 = 59000000000
+priv const LINK_NS: u64 = 59000000000
 /// How long after a no every link is refused unasked.
-const COOL_NS: u64 = 3000000000
-const MAX_LINK: u64 = 8192
+priv const COOL_NS: u64 = 3000000000
+priv const MAX_LINK: u64 = 8192
 
 /// The link as it will be opened and its host, or `.None` for anything but an absolute http or
 /// https link with a host and no user name or password.
-fn web_link(raw: str) -> Option<(str, str)> {
+pub fn web_link(raw: str) -> Option<(str, str)> {
     if raw.is_empty() || raw.len() > MAX_LINK { return .None }
     // A browser reads `\` as `/`, so the host it opens could be another than the one shown.
     for i in 0..raw.len() { if !graphic(raw.byte(i)) || raw.byte(i) == 92 { return .None } }
@@ -50,26 +53,26 @@ fn web_link(raw: str) -> Option<(str, str)> {
 }
 
 /// Whether `host` names the machine that says it.
-fn loops(host: str) -> bool {
+priv fn loops(host: str) -> bool {
     let digits = host.starts_with("127.")
     for ch in host.chars() { if ch != '.' && (ch < '0' || ch > '9') { digits = false } }
     digits || host == "localhost" || host.ends_with(".localhost") || host == "0.0.0.0" || host == "::1" || host == "[::1]" || host == "::" || host == "[::]"
 }
 
-fn graphic(b: u8) -> bool { b > 32 && b < 127 }
+priv fn graphic(b: u8) -> bool { b > 32 && b < 127 }
 
 /// `text` without what could hide or reorder it: names come from the server.
-fn plain_name(text: str) -> str {
+priv fn plain_name(text: str) -> str {
     let out = ""
     for ch in text.chars() { std.text.push_scalar(mut out, if ch >= 32 && ch < 127 { ch } else { 63 }) }
     out
 }
 
-const WHOAMI_KEY: str = "phux.whoami/v1"
+priv const WHOAMI_KEY: str = "phux.whoami/v1"
 
 /// The machine in the server's word about itself, as the Rust client shortens it: the first label of
 /// a DNS name, and an address whole.
-fn machine_name(json: [u8]) -> str {
+priv fn machine_name(json: [u8]) -> str {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? { return "" }
     let version = match v.get_view("schema_version") { .Some(n) => n.as_i64() ?? 0, .None => 0 }
     if version != 1 { return "" }
@@ -83,8 +86,8 @@ fn machine_name(json: [u8]) -> str {
     if end == 0 { host } else { host[..end].clone() }
 }
 
-fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
-    let busy = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => false, _ => true }
+pub fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
+    let busy = !c.client.may_be_asked()
     let cooling = if c.link_no_ns is .Some(at) { c.now_ns < at + COOL_NS } else { false }
     let link = web_link(raw)
     let .Some(l) = link else { c.answer_link(pane, id, false); return }
@@ -106,26 +109,20 @@ pub fn Core.answer_link(mut c: Core, pane: PaneId, id: u64, opened: bool) {
 }
 
 /// Whether the person can have seen who asks and where the link goes.
-fn legible(c: Client, l: LinkAsk) -> bool {
+priv fn legible(c: Client, l: LinkAsk) -> bool {
     let width = std.num.min(c.cols, 40) - std.num.min(c.cols, 6)
     if width < 10 { return false }
     l.who.len() / width + l.host.len() / width + l.note.len() / width + 8 + (if l.note.is_empty() { 0 } else { 2 }) < c.rows
 }
 
-fn Core.act_on_link(mut c: Core, a: Action) {
-    let l = match c.client.overlay { .Some(.Link { link }) => link.clone(), _ => { return } }
-    let armed = c.now_ns >= l.quiet_ns + QUIET_NS
+pub fn Core.act_on_link(mut c: Core, a: Action) {
+    let .Some(.Link { link }) = c.client.overlay else { return }
+    let l = link.clone()
+    let armed = c.now_ns >= l.ready_ns()
     l.quiet_ns = c.now_ns
     match a {
-        .LinkOpen => {
-            if armed && l.top == 0 && c.now_ns < l.until_ns && legible(c.client, l) {
-                c.link = .None
-                c.client.overlay = .None
-                let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
-                c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
-                return
-            }
-        },
+        .LinkOpen => { if armed && l.top == 0 && legible(c.client, l) && c.agree(l) { return } },
+        .LinkAgree => { if armed && c.agree(l) { return } },
         .LinkNo => { if armed { c.client.overlay = .None; return } },
         .LinkDecline => { c.client.overlay = .None; return },
         .LinkScroll { rows } => {
@@ -137,8 +134,18 @@ fn Core.act_on_link(mut c: Core, a: Action) {
     c.client.overlay = .Some(.Link { link: l })
 }
 
+/// The person said yes, in time.
+priv fn Core.agree(mut c: Core, l: LinkAsk) -> bool {
+    if c.now_ns >= l.until_ns { return false }
+    c.link = .None
+    c.client.overlay = .None
+    let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
+    c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
+    true
+}
+
 /// However the question went away without a yes, the answer is no.
-fn Core.settle_link(mut c: Core) {
+pub fn Core.settle_link(mut c: Core) {
     let l = match c.link { .Some(l) => l.clone(), .None => return }
     if c.client.overlay is .Some(.Link { link }) {
         if link.id == l.1 && link.pane == l.0 && c.now_ns < link.until_ns { return }

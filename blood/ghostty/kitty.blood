@@ -201,7 +201,7 @@ priv fn undo_cursor(mut term: Term) {
 
 /// Words the reply to the command just run as libghostty does, or takes it back.
 priv fn settle_reply(mut term: Term) needs { std.Unsafe, Heap } {
-    let last = try { term.vt.sink.events.pop()? } catch { _ => return }
+    let last = try { term.vt.sink.events.pop()? } catch { std.NotFound { .. } => return }
     let .Reply(bytes) = move last else { return }
     // Kitty answers only a program that named its image.
     if is_nameless(term.command) { return }
@@ -252,7 +252,7 @@ priv fn placed_by(term: Term, c: vt.KittyCommand) -> Option<u64> {
     let named = if c.image_id != 0 { Option.Some(c.image_id) } else { st.find_by_number(c.image_number) }
     let image = named ?? st.images[st.images.len() - 1].id
     let alternate = term.vt.is_alt_screen()
-    if c.placement_id != 0 { return find_placement(st, alternate, image, c.placement_id, false) }
+    if c.placement_id != 0 { return find_placement(st, alternate, image, c.placement_id) }
     let last = st.placements.len() - 1
     if st.placements[last].image_id == image && st.placements[last].alt_screen == alternate { .Some(last) } else { .None }
 }

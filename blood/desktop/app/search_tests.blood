@@ -1,0 +1,45 @@
+namespace desk.app
+
+priv fn sought(pane: u32) -> Sought {
+    let place = desk.base.Place { line: desk.base.LineId { n: 1, gen: 0 }, pane: .Some(bphux.state.PaneId.local(pane)) }
+    Sought { place, computer: "", name: "p${pane}", rows: NEAR }
+}
+
+priv fn read_as(mut s: Search, pane: u32, lines: [str]) {
+    s.take(desk.base.LineId { n: 1, gen: 0 }, bphux.state.PaneText { pane: bphux.state.PaneId.local(pane), lines: lines.to_vec() })
+}
+
+priv fn hits(s: Search) -> str { std.text.join(["${h.name}:${h.text}:${h.from}:${h.back}" for h in s.hits], " ") }
+
+test "the newest line of the first pane comes first, and capitals count only when typed" {
+    let s = Search { text: "err", all: [sought(1), sought(2)] }
+    read_as(mut s, 1, ["an Err", "fine", "ERR"])
+    read_as(mut s, 2, ["none"])
+    s.look_at()
+    s.look_at()
+    std.test.assert_eq("hits", hits(s), "p1:ERR:0:0 p1:an Err:3:2")
+    s = Search { text: "Err", all: s.all }
+    s.look_at()
+    std.test.assert_eq("hits", hits(s), "p1:an Err:3:2")
+}
+
+test "one pane cannot fill the list" {
+    let s = Search { text: "x", all: [sought(1)] }
+    let lines: Vec<str> = []
+    for _ in 0..500 { lines.push("x") }
+    read_as(mut s, 1, lines)
+    s.look_at()
+    assert s.hits.len() == IN_ONE
+}
+
+test "a search ends with the finder" {
+    let a = app_with("")
+    a.windows[0].facts.over = [desk.base.Over { area: "finder" }]
+    a.search(0, "text")
+    let _ = a.settle()
+    assert a.windows[0].facts.search is .Some(_)
+    a.windows[0].facts.over = []
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows[0].facts.search is .None && !a.busy
+}

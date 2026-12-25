@@ -134,7 +134,7 @@ priv fn put_dynamic(mut b: std.bytes.Bytes, standard: Option<CRgb>, change: Opti
 priv fn put_wire_palette(mut b: std.bytes.Bytes, term: Term) {
     for c in term.palette { put_rgb(mut b, c) }
     let changes: Vec<Option<vt.Rgb>> = term.vt.palette.overrides.clone()
-    while changes.len() < 256 { changes.push(.None) }
+    if changes.len() < 256 { changes.append_move([.None for _ in changes.len()..256]) }
     for i in 0..32 {
         let mask: u8 = 0
         for bit in 0..8 { if changes[i * 8 + bit] is .Some(_) { mask |= (1 << bit).to_u8() } }
@@ -260,6 +260,7 @@ pub fn first_with_ready(s: vt.Screen) -> u64 {
 }
 
 /// A cluster's codepoints after its first, and where it is.
+@derive(Copy)
 priv struct Cluster { row: u16, col: u16, index: u32 }
 
 /// Rows of one Blood page turned into wire words, and what those words refer to.

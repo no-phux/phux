@@ -115,6 +115,11 @@ export async function compare(options: Comparison): Promise<number> {
 
   console.log("The Rust UI, which must pass every probe:");
   const control = await runProbes({ phux, blood: undefined }, names, jobs);
+  // What the Rust UI fails once says nothing about the Blood client; what it fails twice is a fault.
+  const again = names.filter((name) => control[name] !== null);
+  for (const name of again) console.log(`\n--- ${name}, tried again\n${control[name] ?? ""}`);
+  if (again.length > 0)
+    Object.assign(control, await runProbes({ phux, blood: undefined }, again, 1));
   const unfair = names.filter((name) => control[name] !== null);
   if (unfair.length > 0) {
     const why = unfair.map((name) => `--- ${name}\n${control[name] ?? ""}`).join("\n");

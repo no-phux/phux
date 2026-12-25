@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 20:42:50 +0000
+Subject: [PATCH] fix(ui): a click bears the time the person pressed
+
+Both hosts stamped a click when the app read it. After some busy time two
+clicks were no double click, or two slow ones were.
+
+diff --git a/pkg/ui/linux/drop_linux.c b/pkg/ui/linux/drop_linux.c
+index 1a1404295183a0d19d36359b129e837b6f6b209f..9fb04e1a87219519acda999cede97e2b0f23d45c 100644
+--- a/pkg/ui/linux/drop_linux.c
++++ b/pkg/ui/linux/drop_linux.c
+@@ -7,7 +7,7 @@ UI_LINUX_INTERNAL void linux_drops_reset(LinuxShell *s) {
+ }
+ 
+ static void push_drag(LinuxShell *s, uint32_t phase) {
+-    push_point(s, UI_EV_DROP, phase << UI_DROP_SHIFT, s->drops.x, s->drops.y);
++    push_point(s, UI_EV_DROP, phase << UI_DROP_SHIFT, s->drops.x, s->drops.y, mono_ns());
+ }
+ 
+ // Ends a drag: what was dropped, or that nothing was.
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index c584c8222048bd5c61652364e9fdba10ce7843f4..74fef322e9d8b7a8182128ab72caf47ccea4fda1 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -384,10 +384,22 @@ UI_LINUX_INTERNAL int32_t clamp_fp16(double v) {
+     return (int32_t)llround(scaled);
+ }
+ 
+-UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt) {
+-    push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = mono_ns() });
++UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns) {
++    push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = t_ns });
+ }
+ 
++// When the person did it, on our clock. The display server counts milliseconds from a start of its own, so an event
++// is as far from the last one as the server says, but never in the future: that shows the last one was read late.
++// After a jump of its clock, now.
++static uint64_t input_clock_ns(UiInputClock *c, uint32_t ms, uint64_t now) {
++    int64_t ns = (int64_t)c->ns + (int64_t)(int32_t)(ms - c->ms) * 1000000;
++    bool fits = c->ns != 0uLL && ns <= (int64_t)now && ns + UI_INPUT_LATE_NS >= (int64_t)now;
++    *c = (UiInputClock){ .ns = fits ? (uint64_t)ns : now, .ms = ms };
++    return c->ns;
++}
++
++UI_LINUX_INTERNAL uint64_t input_ns(LinuxShell *s, uint32_t ms) { return input_clock_ns(&s->input_clock, ms, mono_ns()); }
++
+ UI_LINUX_INTERNAL float ui_scale_of(const LinuxShell *s) {
+     return (s && s->ui_scale > 0.0f) ? s->ui_scale : 1.0f;
+ }
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index e283b2a6b94b3c27d4858dbe34255c698ac2a7c7..663508f901520b4789f6654c0139e81631afbb4f 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -100,6 +100,13 @@ typedef struct LinuxPosts {
+     uint64_t  quit_pending_ns;
+ } LinuxPosts;
+ 
++// The last pointer event: when, on our clock, and on the display server's.
++typedef struct UiInputClock {
++    uint64_t ns; // 0 before the first
++    uint32_t ms;
++} UiInputClock;
++#define UI_INPUT_LATE_NS 10000000000ll // an event older than this is a jump of the server's clock
++
+ typedef struct LinuxShell {
+     UiSurfaceKind kind;
+     UiGpu        *gpu;
+@@ -253,6 +260,7 @@ typedef struct LinuxShell {
+     bool            fd_first;
+     uint32_t        fd_next;
+     UiShellCore     core;
++    UiInputClock input_clock;
+     HostEvent inbox[INBOX_CAP];
+     uint32_t  head, tail;
+     bool      quit_pending;
+@@ -328,7 +336,8 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
+ UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
+ UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
+ UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
+-UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);
++UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);
++UI_LINUX_INTERNAL uint64_t input_ns(LinuxShell *s, uint32_t ms);
+ UI_LINUX_INTERNAL float    ui_scale_of(const LinuxShell *s);
+ UI_LINUX_INTERNAL float    effective_scale(const LinuxShell *s);
+ UI_LINUX_INTERNAL void     ui_linux_wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t *gh_out, float *es_out);
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index 98ed9901e52f3d42b2163601864054650cd1c2b8..bd1a4b0f4205a8016b201ae9623b5fad24f5b6b7 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -556,7 +556,7 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
+     // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+-    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
++    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y, mono_ns());
+ }
+ static void ptr_frame(void *d, struct wl_pointer *p);
+ // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
+@@ -570,7 +570,7 @@ static void pointer_left(LinuxShell *s) {
+     ptr_frame(s, NULL);
+     s->ptr_inside = false;
+     s->ptr_held = 0u;
+-    if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
++    if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0, mono_ns());
+ }
+ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+     (void)p; (void)ser;
+@@ -579,12 +579,12 @@ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     pointer_left(s);
+ }
+ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+-    (void)p; (void)t;
++    (void)p;
+     LinuxShell *s = d;
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
+-    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
++    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y, input_ns(s, t));
+ }
+ // Linux input codes (linux/input-event-codes.h) as UI_BUTTON_*; -1 for a button no window reports.
+ static int32_t wl_button(uint32_t code) {
+@@ -599,7 +599,7 @@ static int32_t wl_button(uint32_t code) {
+ }
+ // A press and a release carry the point they happened at, so the host can tell a click from a drag.
+ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
+-    (void)p; (void)t;
++    (void)p;
+     LinuxShell *s = d;
+     bool down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+     if (down) wl_clip_set_serial(s, ser);
+@@ -607,7 +607,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+     if (b < 0) return;
+     uint8_t bit = (uint8_t)(1u << b);
+     s->ptr_held = (uint8_t)(down ? s->ptr_held | bit : s->ptr_held & ~bit);
+-    push_point(s, down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | ((uint32_t)b << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
++    push_point(s, down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | ((uint32_t)b << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y, input_ns(s, t));
+ }
+ // The UI_WHEEL_* bits of this frame. Only fingers have phases: Wayland promises a stop for them alone.
+ static uint32_t axis_wheel_mods(LinuxShell *s) {
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index b7b75572f77963dddb690efb2f7a2eb0428b7870..96289c88c516207540b9c97168cd09b693fdd20b 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1233,7 +1233,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+             if (!s->ignores_mouse) {
+                 const xcb_motion_notify_event_t *mn = (const xcb_motion_notify_event_t *)ev;
+                 push_point(s, EV_MOVE, x11_pointer_mods(s, mn->state),
+-                           mn->event_x / effective_scale(s), mn->event_y / effective_scale(s));
++                           mn->event_x / effective_scale(s), mn->event_y / effective_scale(s), input_ns(s, mn->time));
+             }
+         } else if (type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE) {
+             if (!s->ignores_mouse) {
+@@ -1241,7 +1241,8 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                 int32_t b = x11_button(bp->detail);
+                 if (b >= 0) {
+                     push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP,
+-                               x11_pointer_mods(s, bp->state) | ((uint32_t)b << UI_BUTTON_SHIFT), bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
++                               x11_pointer_mods(s, bp->state) | ((uint32_t)b << UI_BUTTON_SHIFT), bp->event_x / effective_scale(s), bp->event_y / effective_scale(s),
++                               input_ns(s, bp->time));
+                 } else if (type == XCB_BUTTON_PRESS && bp->detail >= 4 && bp->detail <= 7) {
+                     // 4 to 7 are a wheel notch up, down, left and right.
+                     // EV_SCROLL carries no point; emit EV_MOVE first with the same timestamp so
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 559e9f22ec624b7caf57e3f4367480cc1a627020..e9ec8073af7b40c9825bd3323579b7fce7081682 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -2427,7 +2427,7 @@ static void check_x11(void) {
+     assert(mv.t_ns == sc.t_ns);
+ 
+     // Wheel down (button 5) after leaving (-1, -1) routes to the new pane with no motion between.
+-    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
++    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
+     HostEvent left = pop_ev(&s);
+     assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16);
+     send_x11(&s, XCB_BUTTON_PRESS, 5, XCB_MOD_MASK_SHIFT, 500, 75);
+@@ -2439,7 +2439,7 @@ static void check_x11(void) {
+     assert(mv.t_ns == sc.t_ns);
+ 
+     // Same coordinates after a leave still emit EV_MOVE before EV_SCROLL.
+-    push_point(&s, EV_MOVE, 0u, -1.0, -1.0);
++    push_point(&s, EV_MOVE, 0u, -1.0, -1.0, mono_ns());
+     (void)pop_ev(&s);
+     send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 500, 75);
+     mv = pop_ev(&s);
+@@ -2482,7 +2482,7 @@ static void check_x11(void) {
+     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) {
+         ui_linux_push(&s, (HostEvent){ .kind = EV_FOCUS, .t_ns = (uint64_t)i + 1uLL });
+     }
+-    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0);
++    push_point(&s, EV_MOVE, UI_MOD_SHIFT, 1.0, 2.0, mono_ns());
+     send_x11(&s, XCB_BUTTON_PRESS, 4, XCB_MOD_MASK_SHIFT, -25, -50);
+     for (uint32_t i = 0; i < INBOX_CAP - 3u; i++) assert(pop_ev(&s).kind == EV_FOCUS);
+     mv = pop_ev(&s);
+@@ -6694,3 +6694,47 @@ int main(void) {
+         assert ran.status is .Code(0)
+     }
+ }
++
++test "a click bears the time the person pressed, however late it is read" {
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        let c: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.c")?
++        let x11: str = std.sys.Fs.read_text("pkg/ui/linux/x11_linux.c")?
++        let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
++        let mac: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
++        assert x11.contains("input_ns(s, bp->time)") && x11.contains("input_ns(s, mn->time)")
++        assert wl.contains("s->ptr_x, s->ptr_y, input_ns(s, t));")
++        assert mac.contains("uint64_t ts = event_ns(e);")
++        let at = c.find("static uint64_t input_clock_ns(") ?? 0
++        let end = c.find("UI_LINUX_INTERNAL uint64_t input_ns(") ?? 0
++        assert at > 0 && end > at
++        let td = std.r#test.TempDir.with_prefix("ui_linux_input_clock")?
++        defer std.r#test.TempDir.close_quiet(move td)
++        let cpath: str = td.join("clock.c")?
++        let exe: str = td.join(bin_name("clock"))?
++        let src: str = r##"#include <stdbool.h>
++#include <stdint.h>
++#define UI_INPUT_LATE_NS 10000000000ll
++typedef struct UiInputClock { uint64_t ns; uint32_t ms; } UiInputClock;
++"##
++        src.push(c[at..end])
++        src.push(r##"
++#define MS 1000000uLL
++int main(void) {
++    UiInputClock c = { 0 };
++    uint64_t t = 50000 * MS;
++    if (input_clock_ns(&c, 0xFFFFFF9Cu, t) != t) return 1;
++    // Pressed 200 ms later, over the wrap of the server's count, and read after 900 ms of work.
++    if (input_clock_ns(&c, 100u, t + 900 * MS) != t + 200 * MS) return 2;
++    // Read sooner than the first ones were: those were late, and this one is now.
++    if (input_clock_ns(&c, 1100u, t + 1150 * MS) != t + 1150 * MS) return 3;
++    if (input_clock_ns(&c, 1300u, t + 1400 * MS) != t + 1350 * MS) return 4;
++    // Another clock: the server started again.
++    if (input_clock_ns(&c, 5u, t + 60000 * MS) != t + 60000 * MS) return 5;
++    return 0;
++}
++"##)
++        std.sys.write_text(cpath, src)?
++        assert run([cc_bin(), "-std=c23", "-Wall", "-Wextra", "-Werror", cpath, "-o", exe.clone()])?.status is std.sys.Exit.Code { code: 0 }
++        assert run([exe])?.status is std.sys.Exit.Code { code: 0 }
++    }
++}
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 4e79cd2116b9cb76fb1f467eb931d427b41ae4dd..e15f1e118e69e8e3906cc2d61c2784bb332644a6 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -381,6 +381,14 @@ static inline uint64_t shell_now_ns(const MacShell *s) {
+     return mac_mono_ns();
+ }
+ 
++// When the person did it, which AppKit counts in seconds on this same clock: two clicks stay as far apart as they
++// were, however late the app reads them. An event made by a program may bear no time, or a wrong one.
++static uint64_t event_ns(NSEvent *e) {
++    uint64_t now = mac_mono_ns();
++    double ns = e.timestamp * 1e9;
++    return ns > 0.0 && ns <= (double)now && ns + 1e10 >= (double)now ? (uint64_t)ns : now;
++}
++
+ // Converts a CADisplayLink targetTimestamp (seconds in the mach_absolute_time / CACurrentMediaTime
+ // domain) to monotonic nanoseconds, falling back to now_ns when non-finite, non-positive, behind
+ // now_ns, or more than UI_DISPLAY_LINK_MAX_LEAD_NS ahead, and clamping against last_ns.
+@@ -1375,7 +1383,7 @@ static void push_pointer(MacShell *s, NSEvent *e, uint32_t kind, uint32_t mods)
+         .mods = mods,
+         .a = (int32_t)lround(pt.x * inv_ui * 16.0),
+         .b = (int32_t)lround(pt.y * inv_ui * 16.0),
+-        .t_ns = shell_now_ns(s),
++        .t_ns = event_ns(e),
+     });
+ }
+ 
+@@ -1444,7 +1452,7 @@ static void side_button_drag_or_up(MacShell *s, NSEvent *e, bool up) {
+                 .mods = translate_mods(e.modifierFlags),
+                 .a = (int32_t)lround(pt.x * inv_ui * 16.0),
+                 .b = (int32_t)lround(pt.y * inv_ui * 16.0),
+-                .t_ns = shell_now_ns(s),
++                .t_ns = event_ns(e),
+             });
+         }
+     }
+@@ -2975,7 +2983,7 @@ static uint64_t blood_ui_poll_impl(
+                     [NSApp sendEvent:e];
+                     tl_live_poll.in_appkit_send = false;
+                 } else {
+-                    uint64_t ts = shell_now_ns(dst);
++                    uint64_t ts = event_ns(e);
+                     double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
+                     bool has_sibling = shell_has_sibling_above_metal(dst);
+                     bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;

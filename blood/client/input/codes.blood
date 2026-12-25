@@ -9,7 +9,7 @@ priv const KEYPAD: [u32; 19] = [95, 96, 104, 107, 90, 97, 98, 108, 112, 111, 109
 
 /// The physical key behind a kitty key number. A letter of another alphabet is unidentified, and its
 /// codepoint still travels with the key. `.None` is a number no key has.
-fn kitty_key(n: u32) -> Option<u32> {
+priv fn kitty_key(n: u32) -> Option<u32> {
     if n == 27 { return .Some(K_ESCAPE) }
     if n == 13 { return .Some(K_ENTER) }
     if n == 9 { return .Some(K_TAB) }
@@ -35,7 +35,7 @@ fn kitty_key(n: u32) -> Option<u32> {
 
 /// One more than a bit set of shift, alt, ctrl, super, hyper, meta, caps lock and num lock. phux has
 /// no hyper or meta, so they count as super and alt.
-fn kitty_mods(code: u32) -> u16 {
+priv fn kitty_mods(code: u32) -> u16 {
     let bits = if code == 0 { 0 } else { code - 1 }
     let each: [u16; 8] = [SHIFT, ALT, CTRL, SUPER, SUPER, ALT, CAPS_LOCK, NUM_LOCK]
     let mods: u16 = 0
@@ -46,12 +46,12 @@ fn kitty_mods(code: u32) -> u16 {
 }
 
 /// xterm's modifier code is the low four bits of kitty's.
-fn xterm_mods(code: u32) -> u16 {
+priv fn xterm_mods(code: u32) -> u16 {
     kitty_mods(if code == 0 { 1 } else { 1 + ((code - 1) & 15) })
 }
 
 /// The final byte of `CSI 1 ; mods X` and of `ESC O X`.
-fn letter_key(final: u8) -> Option<u32> {
+priv fn letter_key(final: u8) -> Option<u32> {
     match final {
         'A' => .Some(K_UP),
         'B' => .Some(K_DOWN),
@@ -68,7 +68,7 @@ fn letter_key(final: u8) -> Option<u32> {
 }
 
 /// The number in `CSI n ; mods ~`, by VT220 and xterm convention. 11 is F5, as in phux's own client.
-fn tilde_key(n: u32) -> Option<u32> {
+priv fn tilde_key(n: u32) -> Option<u32> {
     match n {
         1 | 7 => .Some(K_HOME),
         2 => .Some(K_INSERT),

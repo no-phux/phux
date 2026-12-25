@@ -1,0 +1,197 @@
+/// The connections. Each is to one session of one computer and keeps its own state.
+namespace desk.line
+
+pub struct Line {
+    pub id: desk.base.LineId,
+    pub computer: str,
+    /// What the server said and was asked. Only the app reads it.
+    pub core: bphux.state.Core,
+    pub server: Server,
+    /// Until then what is typed is thrown away: it is the rest of a line whose start was.
+    pub deaf_ns: u64 = 0,
+    /// A message that stays until the person puts it away.
+    pub note: str = "",
+    /// The command that shows more of it.
+    pub offer: Option<str> = .None,
+    /// Where to go once it is attached.
+    priv goal: Option<desk.base.Place> = .None,
+    pub runs: Vec<Run> = [],
+    pub last: Option<Keyed> = .None,
+    /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
+    pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
+    pub evicted: u64 = 0,
+    /// What a program posted last.
+    priv posted: str = "",
+    /// This computer's ssh-agent, when the panes there may use it over this connection.
+    pub agent: Option<bphux.net.Serving> = .None,
+    /// The actions of plugins that run for it, and which list of plugins it was told of.
+    pub acting: bphux.net.Acting = bphux.net.Acting.new(),
+    pub listed: u64 = 0,
+}
+
+/// The pane that had the keyboard, by its lasting name, and the run of its program.
+pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
+
+/// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
+pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activation: u64, pub name: str = "", pub key: str = "" }
+
+/// `path` is the socket of this computer's server.
+pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
+    Line.with(n, computer, path, move target, bphux.net.fresh(80, 24))
+}
+
+/// `core` has not been told anything yet.
+pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
+    // No terminal answers here: the pane itself asks the person.
+    core.reads = .Ask
+    core.kind = .App
+    core.gives_notes = true
+    core.client.away = computer.clone()
+    Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, computer, move target) }
+}
+
+/// Serves it once. A new connection gets another `gen`.
+pub fn Line.turn(mut l: Line) -> bool needs { Io } {
+    let shown = l.core.placed
+    if shown { l.last = l.keyed() }
+    let dials = l.server.dials
+    // Something of the core's own is over now, which only the picture has to say.
+    let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
+    let changed = l.server.turn(mut l.core) || due
+    if l.server.dials != dials { l.id.gen += 1 }
+    l.tell_silence()
+    l.keep_failures()
+    if !shown { l.back_to_last() }
+    if l.core.placed {
+        if changed { l.look_for_new() }
+        l.say(std.mem.take(mut l.server.typing.said))
+        if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
+    }
+    changed
+}
+
+/// What came with the last turn was not drawn. Output that nobody sees is read once in a while.
+pub fn Line.not_drawn(mut l: Line) { if std.mem.take(mut l.core.printed) { l.server.rest(l.core) } }
+
+/// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
+pub fn Line.back_to_last(mut l: Line) {
+    if !l.core.placed { return }
+    let .Some(k) = l.last else { return }
+    if k.pane == l.lasting_focus() { return }
+    if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
+}
+
+/// Says once that a computer does not answer what was typed: long before the connection to it is given up.
+pub fn Line.tell_silence(mut l: Line) {
+    let silent: Option<(str, u64)> = if l.server.typing.silent(l.core.now_ns) is .Some(n) { .Some((l.server.host.clone(), n)) } else { l.core.silent_far() }
+    if l.core.client.silent is .None { if silent is .Some(q) { l.say("${if q.0.is_empty() { "The server" } else { q.0.clone() }} does not answer. What you type may be lost.") } }
+    l.core.client.silent = move silent
+}
+
+/// What could not be done is said above the panes until it is read. The rest of what the core says is for a
+/// client without room for it.
+priv fn Line.keep_failures(mut l: Line) {
+    for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning || n.from is .Some(_) { l.say(n.text) } }
+}
+
+/// Says so when a pane has another program than it had, or the person thinks their work is still there.
+pub fn Line.look_for_new(mut l: Line) {
+    let n: u64 = 0
+    for p in l.core.client.panes {
+        let .Some((instance, activation)) = l.core.run_of(p.id) else { continue }
+        let run = Run { pane: p.id.clone(), instance, activation, key: l.core.key_name(p.id) }
+        match l.runs.find_index({ r => r.pane == p.id || !r.key.is_empty() && r.key == run.key }) {
+            .Some(i) => if l.runs[i].instance != run.instance || l.runs[i].activation != run.activation {
+                n += 1
+                l.runs[i] = move run
+            },
+            .None => l.runs.push(move run),
+        }
+    }
+    // One that is not there is gone, unless the server has not said yet what it has, or is starting it again.
+    if !l.core.members.is_empty() { l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) || l.core.still_has(r.key) } }
+    if n > 0 { l.say(started_again(n)) }
+}
+
+priv fn started_again(n: u64) -> str {
+    if n == 1 { "A pane was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
+}
+
+/// Whether it shows that session.
+pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.session() == session }
+
+/// It shows its session, and what is sent now gets there.
+pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
+
+/// Nothing that waits for it has a chance. One that never got there is given up at the first no.
+pub fn Line.is_hopeless(l: Line) -> bool {
+    if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }
+    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None && !l.server.is_open(), .Connecting | .Attached => false }
+}
+
+/// The pane that has the keyboard here, or had it when the connection was lost.
+pub fn Line.keyed(l: Line) -> Option<Keyed> {
+    if l.core.placed { if l.core.client.focus() is .Some(p) { return .Some(Keyed { pane: l.core.lasting(p), run: l.core.run_of(p) }) } }
+    l.last.clone()
+}
+
+/// The session it shows, or the one it goes to.
+pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() { l.server.goes_to() } else { l.core.client.session.name.clone() } }
+
+/// Adds to what is said until the person puts it away.
+pub fn Line.say(mut l: Line, text: str) {
+    if text.is_empty() || l.note.contains(text) { return }
+    l.note = if l.note.is_empty() { text.clone() } else { "${l.note} · ${text}" }
+}
+
+/// Takes that back, as far as it is still there.
+pub fn Line.unsay(mut l: Line, text: str) {
+    // The text may itself have the dot in it, as names do.
+    l.note = l.note.replace(" · ${text}", "").replace("${text} · ", "").replace(text, "")
+}
+
+/// Says what a program posted, in place of what one posted before: "90%" becomes "done".
+pub fn Line.post(mut l: Line, text: str) {
+    let before = std.mem.replace(mut l.posted, text.clone())
+    if !before.is_empty() && l.note.contains(before) { l.note = l.note.replace(before, text) } else { l.say(text) }
+}
+
+/// The lasting name of the pane that has the keyboard here, or empty.
+pub fn Line.lasting_focus(l: Line) -> str { if l.core.client.focus() is .Some(p) { l.core.lasting(p) } else { "" } }
+
+/// To a tab or a pane of its session, now or as soon as it is attached.
+pub fn Line.go(mut l: Line, to: desk.base.Place) {
+    if !l.core.placed { l.goal = .Some(to.clone()); return }
+    if to.tab is .Some(index) { l.core.act(.SelectTab { index }) }
+    if to.pane is .Some(p) {
+        if l.core.hidden().any({ h => h.0 == p }) { l.core.act(.ShowPane { pane: p.clone() }) } else { l.core.go_to_pane(p) }
+    }
+}
+
+/// The program that is the way to its computer ended without a word, or never started.
+pub fn Line.never_called(mut l: Line, said: str) needs { std.os.Libc } { l.server.never_called(mut l.core, said) }
+
+/// When it next has something to do, on the clock of `core.now_ns`.
+pub fn Line.wake(l: Line) -> Option<u64> {
+    let a = l.server.wake(l.core.now_ns)
+    // The button of a link looks another way from then on.
+    if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
+    if l.core.client.silent is .None { if l.server.typing.wake(l.core.now_ns) is .Some(t) { a = .Some(std.num.min(a ?? t, t)) } }
+    let .Some(b) = l.core.wake() else { return a }
+    .Some(std.num.min(a ?? b, b))
+}
+
+/// Why there is no connection.
+pub fn Line.why(l: Line) -> Option<str> { match l.core.client.connection { .Lost { why, .. } | .Ended { why } => desk.base.if_any(why), .Connecting | .Attached => .None } }
+
+/// What to say of a line that is not up.
+pub fn Line.notice(l: Line) -> Option<str> {
+    match l.core.client.connection {
+        .Attached | .Connecting => .None,
+        .Lost { why, .. } => .Some(if l.server.stands is .Lost | .Trying { "${why}; trying again" } else { why.clone() }),
+        .Ended { why } => .Some(if why.is_empty() { "this session ended" } else { why.clone() }),
+    }
+}
+
+/// Sends what the core has for the server.
+pub fn Line.send(mut l: Line) needs { Io } { l.server.send(mut l.core) }

@@ -1,0 +1,225 @@
+/// The form for a new pane somewhere else: the folder, what runs there, the session and the computer. Each
+/// is typed, and what there is to choose from is below.
+namespace desk.make
+
+priv const FOLDER: u64 = 0
+priv const RUN: u64 = 1
+priv const SESSION: u64 = 2
+priv const COMPUTER: u64 = 3
+priv const HERE: str = "This computer"
+priv const MOST_ROWS: u64 = 6
+
+/// The names under which agents are installed.
+priv const AGENTS: [str; 12] = ["claude", "codex", "opencode", "gemini", "cursor-agent", "amp", "aider", "goose", "grok", "pi", "omp", "fx"]
+
+pub struct Form {
+    priv fields: Vec<ui.TextField> = [],
+    /// The field that is typed in, and the proposal for it that Return takes.
+    pub at: u64 = 0,
+    pub pick: Option<u64> = .None,
+    /// Where the pane goes, and beside which one.
+    priv put: desk.base.Put = .Here,
+    priv by: Option<desk.base.PaneRef> = .None,
+    /// The agents found on this computer.
+    priv agents: Vec<str> = [],
+}
+
+priv fn field_names() -> [str; 4] { ["folder", "run", "session", "computer"] }
+
+pub fn Form.text(m: Form, at: u64) -> str { if at < m.fields.len() { m.fields[at].value.trim().clone() } else { "" } }
+
+pub fn Form.set(mut m: Form, at: u64, text: str) { m.fields[at].set(text); m.pick = .None }
+
+/// It starts out as here: the folder, session and computer of the pane, and the shell.
+priv fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, put: desk.base.Put, mut out: desk.base.Out) {
+    let agents = std.mem.take(mut s.form.agents)
+    s.form = Form { fields: [ui.TextField {}, ui.TextField {}, ui.TextField {}, ui.TextField {}], agents, put, by: on.clone() }
+    if on is .Some(p) && f.tile(p) is .Some(t) { s.form.set(FOLDER, t.folder) }
+    if f.at < f.frames.len() {
+        s.form.set(SESSION, f.frames[f.at].session)
+        s.form.set(COMPUTER, shown_computer(f.frames[f.at].computer))
+    }
+    out.asks.push(.Exec { area: "make", what: "agents", args: find_agents(), cwd: "" })
+    // Who splits to go elsewhere says where first.
+    s.form.at = if put is .Here { FOLDER } else { COMPUTER }
+    s.form.fields[s.form.at].select_all()
+    show_field(s.form.at, mut out)
+    ask_folder(s, f, mut out)
+}
+
+/// The person's shell knows where they installed things, which this app does not.
+priv fn find_agents() -> Vec<str> {
+    let all = ""
+    // One at a time: some shells answer for the first name only.
+    for a in AGENTS { all.push("command -v ${a}; ") }
+    ["/bin/sh", "-c", "exec \"$${SHELL:-/bin/sh}\" -ic '${all}'"]
+}
+
+/// `command -v` gives a path for each, or how an alias is made.
+priv fn found_agents(said: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in AGENTS { for line in said.split("\n") {
+        let line = line.trim()
+        if line == a || line.ends_with("/${a}") || line.starts_with("alias ${a}=") || line.starts_with("${a}=") { out.push(a.clone()); break }
+    } }
+    out
+}
+
+priv fn show_field(at: u64, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "make", what: "new-pane-in", keys: "keys/box/${field_names()[at]}/text" } }) }
+
+priv fn shown_computer(name: str) -> str { if name.is_empty() { HERE } else { name.clone() } }
+
+pub fn Form.computer(m: Form) -> str { let c = m.text(COMPUTER); if c == HERE { "" } else { c } }
+
+priv fn computer_of(f: desk.base.Facts, name: str) -> Option<view desk.base.Computer> {
+    let i = f.computers.find_index({ c => c.name == name })?
+    .Some(f.computers[i])
+}
+
+/// The folder that was typed, in full. Empty for home.
+pub fn Form.folder(m: Form, f: desk.base.Facts) -> str {
+    let text = m.text(FOLDER)
+    if !(text == "~" || text.starts_with("~/")) { return text }
+    let home: Option<str> = if computer_of(f, m.computer()) is .Some(c) { c.home.clone() } else { .None }
+    if home is .Some(path) { "${path}${text[1..]}" } else { "" }
+}
+
+/// What was typed, as the directory to look in and the first letters of a name in it.
+priv fn cut_path(path: str) -> (str, str) {
+    let at: Option<u64> = try path.rfind("/")
+    let .Some(i) = at else { return ("", path.clone()) }
+    (if i == 0 { "/" } else { path[..i].clone() }, path[i + 1..].clone())
+}
+
+priv fn ask_folder(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(c) = computer_of(f, s.form.computer()) else { return }
+    let path = cut_path(s.form.folder(f)).0
+    if c.folder is .Some(had) && had.0 == path { return }
+    out.input(c.line, .Browse { path })
+}
+
+/// As many proposals as leave the button in view in a low window.
+priv fn rows_in(f: desk.base.Facts) -> u64 {
+    let room = (f.window.h - 230.0) / PROPOSAL
+    if room < 1.0 { 0 } else { std.num.min(room.to_u64(), MOST_ROWS) }
+}
+
+/// What can be taken for the field that is typed in: how it is shown, and what it puts there.
+priv fn proposals(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
+    let m: view Form = s.form
+    let typed = m.text(m.at)
+    let out: Vec<(str, str)> = []
+    if m.at == FOLDER { folders(m, f, mut out) }
+    else if m.at == RUN {
+        out.push(("Your shell", ""))
+        for a in agents_on(m, f) { if a.starts_with(typed) { out.push((a.clone(), a.clone())) } }
+    }
+    else if m.at == COMPUTER { for c in f.computers { out.push((shown_computer(c.name), shown_computer(c.name))) } }
+    else if computer_of(f, m.computer()) is .Some(c) { for x in c.sessions { out.push((x.name.clone(), x.name.clone())) } }
+    let room = rows_in(f)
+    if out.len() > room { out.truncate(room) }
+    out
+}
+
+priv fn is_agent(name: str) -> bool {
+    for a in AGENTS { if a == name { return true } }
+    false
+}
+
+/// Those installed here, or elsewhere those that run there now: nothing tells what is installed there.
+priv fn agents_on(m: Form, f: desk.base.Facts) -> Vec<str> {
+    if m.computer().is_empty() { return m.agents.clone() }
+    let out: Vec<str> = []
+    let .Some(c) = computer_of(f, m.computer()) else { return out }
+    for x in c.sessions { for t in x.tabs { for p in t.panes { if p.agent is .Some(x) { if is_agent(x) && !out.contains(x) { out.push(x.clone()) } } } } }
+    out
+}
+
+priv fn folders(m: Form, f: desk.base.Facts, mut out: Vec<(str, str)>) {
+    let .Some(c) = computer_of(f, m.computer()) else { return }
+    let .Some(had) = c.folder else { return }
+    let (dir, part) = cut_path(m.folder(f))
+    if had.0 != dir { return }
+    let base = if had.1.path == "/" { "" } else { had.1.path.clone() }
+    let low = part.lower()
+    for e in had.1.entries {
+        if !e.0.lower().starts_with(low) || e.0.starts_with(".") && !part.starts_with(".") { continue }
+        out.push((e.0.clone(), "${base}/${e.0}/"))
+    }
+}
+
+/// A proposal that is already there is none to Return.
+priv fn picked(s: State, all: [(str, str)]) -> Option<u64> {
+    let i = s.form.pick?
+    if i < all.len() { .Some(i) } else { .None }
+}
+
+priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    let all = proposals(s, f)
+    match move msg {
+        .Filled { at, change } => {
+            if at >= s.form.fields.len() { return }
+            let before = s.form.fields[at].value.clone()
+            let _ = s.form.fields[at].apply_change(change)
+            if at != s.form.at || s.form.fields[at].value != before { s.form.pick = .None }
+            s.form.at = at
+            if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
+        },
+        .Step { way } => {
+            s.form.at = stepped(s.form.at, 4, way)
+            s.form.pick = .None
+            s.form.fields[s.form.at].select_all()
+            out.asks.push(.Close)
+            show_field(s.form.at, mut out)
+        },
+        .Look { way } => {
+            let n = all.len()
+            if n == 0 { return }
+            s.form.pick = .Some(if s.form.pick is .Some(i) { stepped(i, n, way) } else { match way { .Back => n - 1, .On => 0 } })
+        },
+        .Take { row } => take(mut s, f, all, row, mut out),
+        .Enter => if picked(s, all) is .Some(i) { take(mut s, f, all, i, mut out) } else { open_pane(s, f, mut out) },
+        .Open => open_pane(s, f, mut out),
+        .Typed { .. } | .Named | .Pick { .. } | .Answer { .. } | .Undo | .Back { .. } | .Next { .. } | .StartLost { .. } | .DismissLost { .. } | .NextLost { .. } => {},
+    }
+}
+
+priv fn take(mut s: State, f: desk.base.Facts, all: [(str, str)], row: u64, mut out: desk.base.Out) {
+    if row >= all.len() { return }
+    let at = s.form.at
+    s.form.set(at, all[row].1)
+    if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
+}
+
+/// Whether the name is of no session there, so that a slip of the finger is seen before it makes one.
+priv fn makes_session(s: State, f: desk.base.Facts) -> bool {
+    let .Some(c) = computer_of(f, s.form.computer()) else { return false }
+    let name = s.form.text(SESSION)
+    !name.is_empty() && !c.sessions.any({ x => x.name == name })
+}
+
+/// Why the pane cannot be opened as it stands, or empty.
+priv fn wrong(s: State, f: desk.base.Facts) -> str {
+    if computer_of(f, s.form.computer()) is .None { return "There is no computer called ${s.form.text(COMPUTER)}." }
+    if s.form.text(SESSION).is_empty() { return "Give the session a name." }
+    if computer_of(f, s.form.computer()) is .Some(c) && c.folder is .Some(had) && had.1.refused is .Some(r) && s.form.folder(f).starts_with(had.0) && !had.0.is_empty() { return "${had.0}: ${r.1}" }
+    ""
+}
+
+priv fn open_pane(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if !wrong(s, f).is_empty() { return }
+    let run = s.form.text(RUN)
+    // Through the person's shell, which knows where their programs are.
+    let argv: Vec<str> = if run.is_empty() { [] } else { ["/bin/sh", "-c", "exec \"$${SHELL:-/bin/sh}\" -ic \"$$1\"", "sh", run] }
+    let folder = s.form.folder(f)
+    if folder.len() > 1 && folder.ends_with("/") { folder = folder[..folder.len() - 1].clone() }
+    out.asks.push(.Close)
+    let (computer, session) = (s.form.computer(), s.form.text(SESSION))
+    if !(s.form.put is .Here) && s.form.by is .Some(by) {
+        for x in f.frames { if x.line == by.line && x.computer == computer && x.session == session {
+            out.input(by.line, .NewPaneBeside { pane: by.pane.clone(), side: if s.form.put is .Below { .Down } else { .Right }, cwd: folder, argv })
+            return
+        } }
+    }
+    out.asks.push(.Make { computer, session, cwd: folder, argv, put: s.form.put })
+}

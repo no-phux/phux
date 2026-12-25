@@ -1,0 +1,18 @@
+# The server is started anew. A shell comes back by itself. A pane with a command of its own does not: the
+# list has it, the card says what ran there, and it runs again when the person says so.
+focus
+size 1000 640
+wait $
+sh echo 'echo it runs; read x' > "$HOME/build.sh"
+sh phux spawn -- bash "$HOME/build.sh" > /dev/null
+wait build.sh
+sh phux server restart
+wait did not come back.
+shot lost.png
+click Show
+wait Start Again
+shot lost-card.png
+click Start Again
+wait it runs
+gone did not come back
+shot lost-again.png

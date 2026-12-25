@@ -1,0 +1,16 @@
+# The list in dark and light. Waiting, Hide and New pane follow the theme.
+focus
+size 1100 700
+wait This computer
+run new-pane
+wait sh
+shot rows-dark.png
+run settings
+wait Settings
+click Theme
+wait Return keeps it
+click Light
+wait Settings
+key escape
+wait This computer
+shot rows-light.png

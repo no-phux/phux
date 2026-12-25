@@ -1,13 +1,13 @@
 namespace bphux.state
 
-const OTHER: bphux.two.Key = bphux.two.Key { hi: 1, lo: 77 }
+priv const OTHER: bphux.two.Key = bphux.two.Key { hi: 1, lo: 77 }
 
-fn line_json(k: bphux.two.Key, name: str, unseen: u64) -> str {
+priv fn line_json(k: bphux.two.Key, name: str, unseen: u64) -> str {
     "{\"host\":\"${S.text()}\",\"session\":{\"key\":\"${k.text()}\",\"name\":\"${name}\",\"tabs\":[\"${T.text()}\"],\"attrs\":{\"project\":\"web\"}},\"blocks\":1,\"needs_you\":1,\"unseen\":${unseen}}"
 }
 
 /// A core that has the list of two sessions, `live` 5.
-fn listed_two() -> Core fails { std.Malformed } {
+priv fn listed_two() -> Core fails { std.Malformed } {
     let c = met()?
     let out = gone_out(mut c)
     let asked = out.find_index({ f => f.0 == bphux.two.HOST_READ }) ?? { return c }
@@ -16,11 +16,11 @@ fn listed_two() -> Core fails { std.Malformed } {
     c
 }
 
-fn of_list(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+priv fn of_list(mut c: Core, live: u64, change: str) fails { std.Malformed } {
     c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
 }
 
-fn names_of(c: Core) -> Vec<str> { c.client.sessions.map { s => s.name.clone() } }
+priv fn names_of(c: Core) -> Vec<str> { c.client.sessions.map { s => s.name.clone() } }
 
 test "the list of sessions follows the server's" {
     let c = listed_two()?

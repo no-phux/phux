@@ -1,0 +1,145 @@
+# Tries phux's patches to Blood's window kit (blood/desktop/patches) on a Mac: its tests of them, and the
+# probe in a real window. Runs by hand only, as all of phux shares five Mac runners:
+# `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
+name: desk-ui-proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: desk-ui-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Get Blood and patch it
+        run: |
+          set -euo pipefail
+          commit="$(jq -r .commit .config/blood-toolchain.json)"
+          git init -q "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          git checkout -q --detach FETCH_HEAD
+          git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
+          cp -R "$GITHUB_WORKSPACE/blood/desktop/patches/probe" apps/ui-probe
+          cp -R "$GITHUB_WORKSPACE/blood/desktop/native" apps/ui-native
+      - name: Test blood/desktop/native
+        run: |
+          cd blood/desktop/native/mac
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
+          "$RUNNER_TEMP/app_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UniformTypeIdentifiers -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
+          "$RUNNER_TEMP/ask_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
+          "$RUNNER_TEMP/signs_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
+          "$RUNNER_TEMP/outside_mac_tests"
+      - name: Build the app, and get the released one
+        id: apps
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
+          mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
+          gh release download --repo no-phux/phux v0.190.1 --pattern 'phux-v*-aarch64-apple-darwin.tar.gz'
+          gh release download --repo no-phux/phux rune-v0.1.104 --pattern 'phux-rune-*-macos-arm64.zip'
+          tar -xzf phux-v*.tar.gz && unzip -q phux-rune-*.zip
+          phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
+          rust="$PWD/$(find . -path '*.app/Contents/MacOS/*' -type f -name 'phux-rune' | head -1)"
+          ls -l "$phux" "$rust" "$RUNNER_TEMP/desk"
+          { echo "phux=$phux"; echo "rust=$rust"; } >>"$GITHUB_OUTPUT"
+      - name: Use the whole app
+        shell: bash
+        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/whole" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Ours against the released app, on the graphics of a Mac.
+      - name: Measure how soon the app shows a session
+        shell: bash
+        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        run: bash blood/desktop/patches/probe/start.sh "$RUNNER_TEMP/start" "${{ steps.apps.outputs.phux }}" "blood=$RUNNER_TEMP/desk" "rust=${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Endless output in a pane
+        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/flood"
+          cp "$RUNNER_TEMP/whole/mac" "$RUNNER_TEMP/flood/mac"
+          bash blood/desktop/patches/probe/flood.sh "$RUNNER_TEMP/flood" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The app's pictures are there to look at while the rest runs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-ui-whole
+          path: |
+            ${{ runner.temp }}/whole/*.png
+            ${{ runner.temp }}/whole/*.txt
+            ${{ runner.temp }}/whole/*.log
+            ${{ runner.temp }}/flood/*.log
+            ${{ runner.temp }}/flood/*.png
+            ${{ runner.temp }}/start/*.log
+            ${{ runner.temp }}/start/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      # Its notices would lie over the pictures of the app.
+      - name: Build the probe
+        if: ${{ !cancelled() }}
+        run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
+      - name: Use it
+        if: ${{ !cancelled() }}
+        run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
+      - name: Blood's smoke test, without and with the patches
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git -C "$RUNNER_TEMP/blood" worktree add -q --detach "$RUNNER_TEMP/plain"
+          for tree in plain blood; do
+            cd "$RUNNER_TEMP/$tree"
+            xcrun clang -std=c23 -fobjc-arc -DUI_METAL_TEST pkg/ui/mac/{smoke,shell,metal,a11y}_mac.m \
+              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/smoke-$tree"
+            echo "== $tree"
+            "$RUNNER_TEMP/smoke-$tree" --headless-render "$RUNNER_TEMP/smoke-$tree.png" --frames 180 2>&1 | tail -30 || true
+            # It says only that "hooks" failed: ask the accessibility checks in it one by one.
+            {
+              echo '#define main smoke_main'
+              echo '#include "smoke_mac.m"'
+              echo '#undef main'
+              echo 'int main(void) { @autoreleasepool {'
+              grep -o '^static bool verify_a11y_[a-z_]*(void)' pkg/ui/mac/smoke_mac.m | sed 's/.* \(verify[a-z0-9_]*\).*/printf("%s %s\\n", \1() ? "ok  " : "FAIL", "\1");/'
+              echo '} return 0; }'
+            } >pkg/ui/mac/parts_mac.m
+            xcrun clang -std=c23 -fobjc-arc -Wno-unused-function -DUI_METAL_TEST pkg/ui/mac/{parts,shell,metal,a11y}_mac.m \
+              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/parts-$tree" &&
+              "$RUNNER_TEMP/parts-$tree" || true
+          done
+      - name: Blood's tests
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/blood"
+          "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desk-ui-proof
+          path: |
+            ${{ runner.temp }}/proof
+            !${{ runner.temp }}/proof/mac
+          if-no-files-found: warn
+          retention-days: 14

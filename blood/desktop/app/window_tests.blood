@@ -1,0 +1,34 @@
+namespace desk.app
+
+priv fn corners(a: App) -> str {
+    let f: view desk.base.Facts = a.windows[0].facts
+    let list = if f.list is .Some(r) { "list ${r.y.to_u64()} " } else { "" }
+    "${list}head ${f.frames[0].head.x.to_u64()} ${f.frames[0].head.h.to_u64()}"
+}
+
+test "the list and the first name make room for the window's buttons" {
+    let a = app_with("")
+    std.test.assert_eq("without", corners(a), "list 0 head 228 30")
+    assert a.windows[0].set_corner(78.0, 32.0)
+    assert !a.windows[0].set_corner(78.0, 32.0)
+    let _ = a.settle()
+    std.test.assert_eq("with the list", corners(a), "list 0 head 228 32")
+    a.windows[0].list_w = 160.0
+    let _ = a.settle()
+    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 168 32")
+    a.windows[0].list = false
+    let _ = a.settle()
+    std.test.assert_eq("without the list", corners(a), "head 130 32")
+    // Full screen.
+    let _ = a.windows[0].set_corner(0.0, 0.0)
+    let _ = a.settle()
+    std.test.assert_eq("full screen", corners(a), "head 52 30")
+}
+
+test "a press on the empty part at the top is taken once" {
+    let a = app_with("")
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.In { win: a.windows[0].id, msg: .Bar { clicks: 2 } }, mut c)
+    assert a.windows[0].take_press() == .Some(2)
+    assert a.windows[0].take_press() is .None
+}

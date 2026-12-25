@@ -1,0 +1,16 @@
+# The server stops while the app is open. Nothing starts it again but the person, and then the keyboard is
+# back in the pane.
+focus
+size 1000 640
+wait $
+sh kill $(phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p')
+wait The phux server on this computer has stopped.
+wait not reached
+shot stopped.png
+click Start
+wait again. What ran
+click OK
+gone What ran
+type echo back-$((1+1))
+key enter
+wait back-2

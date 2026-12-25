@@ -1,0 +1,18 @@
+# After another size the person looks at the same lines, with the same text selected.
+focus
+size 1000 640
+wait $
+type clear; seq 1 400; echo la''st
+key enter
+wait last
+run scroll-up
+gone last
+click cell 5 2
+click cell 5 2
+size 900 500
+gone 399
+shot resized.png
+run copy
+wait copied: 3
+run scroll-bottom
+wait last

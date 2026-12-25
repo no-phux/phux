@@ -18,7 +18,7 @@ priv struct CTracked { block: Any, reserved: u64 }
 priv const LOST: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// Exit codes from here up mark a borrowed prompt mark; no program can exit with one.
-const BORROWED: i32 = 0x50480000
+priv const BORROWED: i32 = 0x50480000
 
 pub fn screen_of(t: vt.Terminal, alternate: bool) -> view vt.Screen { if alternate { t.alt } else { t.primary } }
 
@@ -94,7 +94,7 @@ priv fn borrowed_slot(p: vt.PromptPhase) -> Option<u64> {
 /// Reads the borrowed marks back into `moved` and leaves the screen with its own marks alone.
 priv fn settle(mut s: vt.Screen, alternate: bool, old: Vec<Tracked>, replaced: Vec<Option<vt.PromptPhase>>, mut moved: Vec<Tracked>) {
     let own = vt.PromptMarks.new()
-    let at: Vec<Option<(u64, u64)>> = old.map { t => { .None } }
+    let at: Vec<Option<(u64, u64)>> = [.None for _ in old]
     for i in 0..s.marks.len() {
         let .Some(m) = s.marks.get(i) else { break }
         let .Some(slot) = borrowed_slot(m.phase) else { own.record(m); continue }

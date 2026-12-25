@@ -1,0 +1,38 @@
+# What is typed right after something closes arrives in the pane that is left. Nothing waits between the two.
+focus
+size 1100 700
+wait $
+run find
+wait Split Right
+key escape
+type echo after-find-$((1+1))
+key enter
+wait after-find-2
+run settings
+wait Text size
+key escape
+type echo after-settings-$((1+1))
+key enter
+wait after-settings-2
+run keys
+wait Go Back
+key escape
+type echo after-keys-$((1+1))
+key enter
+wait after-keys-2
+run changes
+wait not in a Git repository
+key escape
+type echo after-changes-$((1+1))
+key enter
+wait after-changes-2
+# A list with a question in it.
+type phux ask --id live-q --suggest Yes . "Ship it?" && read answer && echo heard:$answer
+key enter
+wait Waiting 1
+run waiting
+wait Return sends an answer
+key escape
+type typed
+key enter
+wait heard:typed

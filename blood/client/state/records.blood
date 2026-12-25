@@ -1,7 +1,7 @@
 /// What the server keeps about panes and about itself, as it comes in.
 namespace bphux.state
 
-fn Core.metadata_value(mut c: Core, body: [u8]) {
+pub fn Core.metadata_value(mut c: Core, body: [u8]) {
     let n = bphux.uint(body, 1).to_u32()
     let .Some(at) = c.waiting.find_index({ w => w.request == n }) else { return }
     let w = c.waiting.remove(at) ?? { return }
@@ -11,7 +11,7 @@ fn Core.metadata_value(mut c: Core, body: [u8]) {
     if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b""); c.client.here = c.machine.clone() }
 }
 
-fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
+pub fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     let scope = bphux.field(body, 1) ?? b""
     let key = text_of(body, 2)
     // Someone ran `phux config reload`. A key taken away asks for nothing.
@@ -26,7 +26,7 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
 }
 
 /// Both records are JSON objects, absent when the pane has no agent or its program is not known.
-fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
+pub fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == UNSEEN_KEY { c.set_mark(id, json); return }
     if key == NOTIFY_KEY { c.set_quiet(id, json); return }
     if key == NOTE_KEY { c.noted(id, json); return }
@@ -34,6 +34,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
         if key == AGENT_KEY { c.peer_record(id, v) }
+        if key == OCCUPANT_KEY { c.occupied_elsewhere(id, v) }
         if key == ASKED_KEY { if c.peers.find_index({ p => p.pane == id }) is .Some(k) { c.peers[k].asks_there = json == b"1"; c.count_peers() } }
         return
     }
@@ -41,7 +42,10 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == OCCUPANT_KEY {
         c.client.panes[i].foreground = word(v, "foreground")
         c.client.panes[i].icon = word(v, "icon")
-        c.client.panes[i].asker_gone = yes(v, "is_pane_shell") && !yes(v, "line_mode")
+        c.client.panes[i].script = word(v, "script")
+        c.client.panes[i].own_shell = yes(v, "is_pane_shell")
+        c.client.panes[i].asker_gone = shell_waits(v)
+        c.client.panes[i].password = yes(v, "password")
     } else {
         c.client.panes[i].agent = word(v, "name")
         c.client.panes[i].high = word(v, "attention") == "high"
@@ -53,20 +57,23 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
 }
 
 /// A question that was answered or withdrawn, here or by another client, is gone. No event says so.
-fn Core.asks_here(mut c: Core, id: PaneId, asks: bool) {
+priv fn Core.asks_here(mut c: Core, id: PaneId, asks: bool) {
     if asks { if !c.asking.contains(id) { c.asking.push(id.clone()) }; return }
     if !c.asking.contains(id) { return }
     c.asking.retain { p => p != id }
     // A 2.0 session says itself what its blocks ask.
-    if c.pane_at(id) is .Some(i) { if c.two is .None { c.client.panes[i].ask = .None } } else { c.peer_asked(id, "") }
+    if c.pane_at(id) is .Some(i) { if c.two is .None { c.client.panes[i].ask = .None } } else { c.asked_elsewhere(id, .None) }
 }
 
-fn yes(v: std.json.Value, key: str) -> bool {
+/// The shell is at its prompt, so it and no program would take what is typed.
+priv fn shell_waits(v: std.json.Value) -> bool { yes(v, "is_pane_shell") && !yes(v, "line_mode") }
+
+priv fn yes(v: std.json.Value, key: str) -> bool {
     let .Some(x) = v.get_view(key) else { return false }
     x.as_bool() ?? false
 }
 
-fn word(v: std.json.Value, key: str) -> str {
+priv fn word(v: std.json.Value, key: str) -> str {
     let .Some(x) = v.get_view(key) else { return "" }
     x.as_str() ?? ""
 }

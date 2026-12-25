@@ -1,0 +1,41 @@
+# Lending the ssh keys of this computer to another one: every signature is asked about.
+# The ssh here is not one: it runs what it is given on this computer, with another server.
+# needs agent-pipe
+# ssh agent
+focus
+size 1100 700
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault; mkdir -p "$HOME/box"; phux --socket "$HOME/box/s" new -s vaulted --json -c "$HOME/box"
+run reconnect
+wait vaulted
+run computers
+wait 1 session
+key down enter
+wait Lend Your SSH Keys
+shot lend-keys.png
+click Lend Your SSH Keys
+wait Stop Lending Your SSH Keys
+key escape
+key escape
+click box
+wait vaulted on vault
+type clear; echo hi > t; ssh-keygen -Y sign -f ~/id.pub -n test t; echo ended $((40+$?))
+key enter
+wait on vault wants to sign with your key
+wait SHA256:
+shot sign.png
+# Typing answers nothing: it goes on to the program.
+type y
+click Do Not Sign
+gone Sign Once
+wait ended 295
+key enter
+type clear; ssh-keygen -Y sign -f ~/id.pub -n test t; echo ended $((40+$?)); head -1 t.sig
+key enter
+wait on vault wants to sign with your key
+# A yes in the first moment is not taken, so that a click under way signs nothing.
+gone Sign Once, button, dimmed
+click Sign Once
+gone Sign Once
+wait ended 40
+wait BEGIN SSH SIGNATURE

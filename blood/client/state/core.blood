@@ -2,43 +2,6 @@
 /// actions go in; bytes for the server and the terminal come out. No I/O.
 namespace bphux.state
 
-/// What a request's answer is for.
-enum Why {
-    Page,
-    Layout,
-    /// The first `edits` waiting edits, which made `doc`.
-    Replace { edits: u64, doc: Doc },
-    /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
-    Create { name: str, zoom: bool },
-    /// A pane's metadata under `key`.
-    Record { pane: PaneId, key: str },
-    /// A command to run in a box.
-    Popup { title: str, hold: bool, host: str },
-    /// Nothing is said however it ends.
-    Gone,
-    /// Something a plugin's action asked for.
-    Talk,
-    /// Which machine the server is on.
-    Machine,
-    /// The label stored for one session.
-    ProjectTag,
-    SessionOrder,
-    /// Only a refusal matters; `what` begins the sentence that reports it.
-    Plain { what: str },
-    /// What a pane asked before this client came.
-    Asked { pane: PaneId },
-    /// The panes a search will read, and then one of them.
-    FindPanes { run: u64 },
-    FindText { run: u64 },
-    /// What the linked machines run.
-    Machines,
-    /// What events that were lost would have said.
-    Missed,
-    /// A shell on a linked machine, and then a pane that is to go into the layout.
-    Spawn { host: str, berth: Berth },
-    Open { pane: PaneId, berth: Berth },
-}
-
 /// One run of phux without a terminal: `RunPhux`.
 pub struct Errand {
     pub args: Vec<str>,
@@ -48,14 +11,12 @@ pub struct Errand {
     pub input: str = "",
 }
 
-struct Waiting { request: u32, why: Why }
-
-struct Sized { pane: PaneId, cols: u64, rows: u64, cell: Option<(u64, u64)> }
-
 pub struct Core {
     pub client: Client,
     /// Frames to send.
     pub out: std.bytes.Bytes,
+    /// How many bells rang in its panes.
+    pub bells: u64 = 0,
     /// Bytes for the person's terminal: bells and clipboard writes.
     pub tty: std.bytes.Bytes,
     /// Leave this session for another.
@@ -67,30 +28,37 @@ pub struct Core {
     /// What a program that copies may do.
     pub copies: Copies = .Allow,
     pub reads: Copies = .Deny,
-    reading: Option<Reading> = .None,
-    declines: bool = false,
+    priv reading: Option<Reading> = .None,
+    priv declines: bool = false,
     /// The link request on screen, and when one was last turned down.
-    link: Option<(PaneId, u64)> = .None,
-    link_no_ns: Option<u64> = .None,
+    priv link: Option<(PaneId, u64)> = .None,
+    priv link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
     pub signing: Signing = Signing {},
-    early: Vec<Early> = [],
+    /// What programs publish, and what was copied from it, for the app to take.
+    pub mirrors: Vec<Mirror> = [],
+    pub mirror_copy: Option<str> = .None,
+    priv early: Vec<Early> = [],
+    /// The server announced an approval, and the list has not been read since.
+    pub approvals_due: bool = false,
+    /// Panes whose folder was asked for, since the server says it only when it changes.
+    folders: Vec<PaneId> = [],
     /// Events were lost and not yet read back, which is not done before `missed_ns`.
-    missed: bool = false,
-    missed_ns: u64 = 0,
+    priv missed: bool = false,
+    priv missed_ns: u64 = 0,
     /// When the panes of machines that are away are next asked for.
-    ask_far_ns: u64 = 0,
-    reach: Option<Reach> = .None,
-    ask_machines_ns: u64 = 0,
+    priv ask_far_ns: u64 = 0,
+    pub reach: Option<Reach> = .None,
+    priv ask_machines_ns: u64 = 0,
     /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
-    machines_known: bool = false,
+    pub machines_known: bool = false,
     /// The server said that it stops only to start again.
     pub restarts: bool = false,
-    looking: Option<Looking> = .None,
+    priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
-    can: bphux.ServerCan,
-    colors: Vec<u8> = [],
+    priv can: bphux.ServerCan,
+    priv colors: Vec<u8> = [],
     /// This view keeps its pane sizes, whoever else attaches.
     pub locked: bool = false,
     /// What phux itself is to be run for, for the event loop to take.
@@ -102,12 +70,12 @@ pub struct Core {
     pub reporting: Option<str> = .None,
     /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
-    finding: Option<Finding> = .None,
-    finding_run: u64 = 0,
+    priv finding: Option<Finding> = .None,
+    priv finding_run: u64 = 0,
     /// A search that is done, for the event loop to take.
     pub found: Option<Found> = .None,
     /// This client, as the server names it.
-    me: u64 = 0,
+    priv me: u64 = 0,
     pub redraw: bool = false,
     pub reload: bool = false,
     /// `client.collapsed` changed, for the event loop to save.
@@ -116,6 +84,8 @@ pub struct Core {
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
     pub touched: bool = false,
+    /// A program wrote something. Whether it can be seen, its pane knows.
+    pub printed: bool = false,
     /// Ask the server only for replays: it sent a state this client could not read.
     pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
@@ -123,91 +93,116 @@ pub struct Core {
     /// This connection came to nothing and another one may.
     pub retry: bool = false,
     pub talking: Talking = Talking {},
-    talks: u64 = 0,
+    priv talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
+    pub kind: Kind = .Terminal,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,
     /// The server's layout and the change it is at.
-    doc: Doc,
-    revision: u64 = 0,
-    layout: Vec<u8> = [],
-    session: Vec<u8> = [],
+    priv doc: Doc,
+    priv revision: u64 = 0,
+    priv layout: Vec<u8> = [],
+    priv session: Vec<u8> = [],
     /// Who keeps the server's records.
-    authority: Vec<u8> = [],
-    ephemeral: bool = false,
-    members: Vec<Member> = [],
+    priv authority: Vec<u8> = [],
+    priv ephemeral: bool = false,
+    pub members: Vec<Member> = [],
     /// Memory was freed and not yet given back.
-    loose: bool = false,
-    peers: Vec<Peer> = [],
+    priv loose: bool = false,
+    priv peers: Vec<Peer> = [],
+    /// The panes of this server that ask something, as it says.
+    priv asking: Vec<PaneId> = [],
+    priv elsewhere: Elsewhere = Elsewhere {},
+    /// What a restart of the server ended. Only read by a client that looks everywhere.
+    pub stopped: Vec<Stopped> = [],
+    /// Those a person put away. The server still has them for a moment.
+    priv dismissed: Vec<Vec<u8>> = [],
+    /// Panes that were read, for the loop to take: `Core.read_pane`.
+    pub reads_done: Vec<PaneText> = [],
     /// The durable key of each session, by its live number.
-    keys: Vec<(u32, Vec<u8>)> = [],
+    priv keys: Vec<(u32, Vec<u8>)> = [],
     /// What each session's record says of it, by its live number, and the one stored label.
-    origins: Vec<(u32, Vec<(str, str)>)> = [],
-    tag_of: str = "",
+    priv origins: Vec<(u32, Vec<(str, str)>)> = [],
+    priv tag_of: str = "",
     /// The stored order of sessions, as the text of their keys.
-    order: Vec<str> = [],
-    tag: str = "",
+    priv order: Vec<str> = [],
+    priv tag: str = "",
     /// Finished agents the person saw before this attach: `seen_here` of the one before.
     pub visited: Vec<PaneId> = [],
-    edits: Vec<Edit> = [],
+    priv edits: Vec<Edit> = [],
+    priv sending: Vec<Sending> = [],
+    priv expected: Vec<Expected> = [],
+    /// What `check_out` was asked for. The client takes them.
+    pub checked: Vec<CheckedOut> = [],
+    /// The directory last asked for with `Browse`, and what is in it.
+    pub browsed: Option<(str, Folder)> = .None,
+    priv browsing: Option<(u32, str)> = .None,
+    /// Panes that were closed here and may come back.
+    priv closed: Vec<PaneId> = [],
+    /// How often in a row a layout was refused for naming a pane that is not here.
+    priv strangers: u8 = 0,
+    /// Panes that the server is putting back where they were.
+    priv returning: Vec<PaneId> = [],
+    /// At what change each session is, by its key.
+    priv revisions: Vec<(Vec<u8>, u64)> = [],
     /// The pages read so far.
-    page: Page,
-    waiting: Vec<Waiting> = [],
-    request: u32 = 0,
+    priv page: Page,
+    priv waiting: Vec<Waiting> = [],
+    priv request: u32 = 0,
     /// Random bytes that keep this connection's operation ids apart from any other's.
-    seed: Vec<u8>,
+    priv seed: Vec<u8>,
     /// Something changed while the layout was being read.
-    again: bool = false,
-    want: Option<PaneId> = .None,
+    priv again: bool = false,
+    priv want: Option<PaneId> = .None,
     /// What to do with that one once it is there: name its tab, zoom it.
-    dress: Option<(str, bool)> = .None,
+    priv dress: Option<(str, bool)> = .None,
     /// `[chrome] new-tab-after-current`: a tab this client opens goes right after the one in view.
     pub tab_next: bool = false,
-    sized: Vec<Sized> = [],
+    priv sized: Vec<Sized> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
+    /// The attach ended because the server stops. Another one may take its place.
+    pub stopping: bool = false,
     /// The layout has been read once, so there is something to show.
     pub placed: bool = false,
     /// The unseen marks as the server has them, and the panes whose marks are followed.
     pub marks: Vec<Mark> = [],
-    /// The panes of this server that ask something, as it says.
-    asking: Vec<PaneId> = [],
-    marked: Vec<PaneId> = [],
+    priv marked: Vec<PaneId> = [],
     /// Panes whose notes and agents are not announced.
     pub muted: Vec<PaneId> = [],
     /// Notes that are for the person wherever they look, for the event loop to take.
     pub notes: Vec<PaneNote> = [],
-    in_view: Vec<PaneId> = [],
+    /// The client shows notes in its own way: all of them go to `notes`, and no box opens.
+    pub gives_notes: bool = false,
+    priv in_view: Vec<PaneId> = [],
     /// What the server calls its machine; empty until it says.
-    machine: str = "",
+    priv machine: str = "",
     /// The 2.0 server this is attached to. `.None` for one of 1.x.
     pub two: Option<bphux.two.Link> = .None,
     /// Questions of a 2.0 session that the person put away here, and the answer being typed.
-    put_away: Vec<bphux.two.Asked> = [],
-    typing: Option<Typing> = .None,
+    priv put_away: Vec<bphux.two.Asked> = [],
+    priv typing: Option<Typing> = .None,
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
-    ahead: Option<Ahead> = .None,
-    coming: Option<Coming> = .None,
+    priv ahead: Option<Ahead> = .None,
+    priv no_landing: bool = false,
+    priv coming: Option<Coming> = .None,
     /// The pane told it has the focus.
-    told: Option<PaneId> = .None,
+    priv told: Option<PaneId> = .None,
 }
 
-/// How long a pane says who typed into it; faded for the second half.
-const TYPED_NS: u64 = 1600000000
-const NOTICE_NS: u64 = 4000000000
-/// A pane that printed this recently is left alone.
-const PACK_NS: u64 = 1000000000
-const RELOAD_KEY: str = "phux.config.reload/v1"
+priv const NOTICE_NS: u64 = 4000000000
+priv const RELOAD_KEY: str = "phux.config.reload/v1"
 /// `phux server restart` says so before it stops the server.
-const RESTART_KEY: str = "phux.server.restart/v1"
-const PROJECT_KEY: str = "phux.session.project/v1"
-const AGENT_KEY: str = "phux.agent/v1"
-const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
-/// That a program of a linked machine asks something. What it asks stays there.
-const ASKED_KEY: str = "phux.agent.asked/v1"
+priv const RESTART_KEY: str = "phux.server.restart/v1"
+priv const PROJECT_KEY: str = "phux.session.project/v1"
+priv const AGENT_KEY: str = "phux.agent/v1"
+priv const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
+/// That a program asks something. Nothing else says that it no longer does. What one of a linked
+/// machine asks stays there.
+priv const ASKED_KEY: str = "phux.agent.asked/v1"
 
 /// `seed` is 12 random bytes.
 pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
@@ -230,20 +225,7 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
     c.tell_colors()
 }
 
-fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
-
-fn Core.ask(mut c: Core, move why: Why) -> u32 {
-    c.request += 1
-    c.waiting.push(Waiting { request: c.request, why })
-    c.request
-}
-
-/// The id of the change request `n` makes: the server does it once however often it arrives.
-fn Core.operation(c: Core, n: u32) -> Vec<u8> {
-    let id = c.seed.clone()
-    for i in 0..4 { id.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
-    id
-}
+pub fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
 pub fn Core.say(mut c: Core, level: Level, text: str) {
     // The same again keeps the one there is.
@@ -251,151 +233,16 @@ pub fn Core.say(mut c: Core, level: Level, text: str) {
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
 }
 
-/// Reads the sessions, their members and this session's layout again.
-pub fn Core.refresh(mut c: Core) {
-    if c.waiting.any({ w => w.why is .Page | .Layout }) { c.again = true; return }
-    c.again = false
-    c.page = Page {}
-    let n = c.ask(.Page)
-    bphux.get_organization(mut c.out, n, [])
-}
+pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
 
-fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
-
-fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
-    for i in 0..c.members.len() { if c.members[i].live is .Some(p) { if p == id { return .Some(c.members[i]) } } }
+pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
+    for m in c.members { if m.live is .Some(p) { if p == id { return .Some(m) } } }
     .None
 }
 
-/// Starts showing a terminal the attach did not bring.
-fn Core.adopt(mut c: Core, id: PaneId) {
-    c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
-    let n = c.ask(.Plain { what: "Could not show a pane" })
-    bphux.attach_pane(mut c.out, n, id, c.role)
-    c.follow(id)
-}
-
-/// Asks who is in a pane, now and whenever it changes.
-fn Core.follow(mut c: Core, id: PaneId) {
-    if id.host.is_empty() {
-        let q = c.ask(.Asked { pane: id.clone() })
-        bphux.get_question(mut c.out, q, id)
-        // A note is news only as it comes, so an old one is not read.
-        bphux.watch(mut c.out, id, NOTE_KEY)
-    }
-    // Who is in it is not passed on from a linked machine.
-    for key in [AGENT_KEY, ASKED_KEY, OCCUPANT_KEY] {
-        if key == OCCUPANT_KEY && !id.host.is_empty() { continue }
-        let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
-        bphux.follow(mut c.out, n, id, key)
-    }
-}
-
-/// Lays the tabs out again from the server's layout and the edits still waiting.
-fn Core.place(mut c: Core) {
-    c.placed = true
-    let doc = c.doc.clone()
-    for e in c.edits { doc.edit(e) }
-    let was: Vec<u8> = match c.client.tab() { .Some(t) => t.id.clone(), .None => [] }
-    let first = c.client.tabs.is_empty()
-    let tabs = project(doc, c.members, c.client.tabs)
-    let ids: Vec<PaneId> = []
-    for t in tabs { for s in t.root.slots() { for e in s.entries { ids.push(e.pane.clone()) } } }
-    c.client.tabs = move tabs
-    let keep = c.client.tabs.find_index { t => t.id == was }
-    let last = std.num.max(c.client.tabs.len(), 1) - 1
-    c.client.active = keep ?? std.num.min(c.client.active, last)
-    c.client.last_tab = std.num.min(c.client.last_tab, last)
-    let kept = ids.clone()
-    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
-    for w in c.waiting { if w.why is .Open { pane, .. } { kept.push(pane.clone()) } }
-    c.client.panes.retain { p => kept.contains(p.id) }
-    c.sized.retain { s => kept.contains(s.pane) }
-    for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
-    for i in 0..c.client.panes.len() {
-        for m in c.members {
-            if m.live is .Some(p) {
-                if p == c.client.panes[i].id {
-                    c.client.panes[i].key = m.key.clone()
-                    c.client.panes[i].title = m.name.clone()
-                }
-            }
-        }
-    }
-    let want = c.want.clone()
-    let from = c.client.active
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(from); if !c.on_its_way() { c.landed() } } }
-    if first { c.client.last_tab = c.client.active }
-    c.watch_unseen()
-}
-
-/// `from` is the tab that was in view; a split is still in it.
-fn Core.dress_tab(mut c: Core, from: u64) {
-    let .Some(d) = std.mem.take(mut c.dress) else { return }
-    if d.1 { c.client.tabs[c.client.active].zoomed = true }
-    let tab = c.client.tabs[c.client.active].id.clone()
-    if c.tab_next && c.client.active > from + 1 { c.edit(.Move { tab: tab.clone(), to: from + 1 }) }
-    if !d.0.is_empty() { c.edit(.Rename { tab, name: d.0.clone() }) }
-}
-
-/// Focuses a pane wherever it is. False when no tab has it.
-fn Core.focus_pane(mut c: Core, id: PaneId) -> bool {
-    if c.two is .Some(_) { return c.focus_two(id) }
-    let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(id) }) else { return false }
-    c.select(i)
-    show_entry(mut c.client.tabs[i].root, id)
-    if c.client.tabs[i].focus != id {
-        let old = std.mem.replace(mut c.client.tabs[i].focus, id.clone())
-        c.client.tabs[i].last_focus = .Some(old)
-    }
-    true
-}
-
-/// Shows `id` in its slot.
-fn show_entry(mut n: Node, id: PaneId) {
-    let old = std.mem.replace(mut n, .Leaf { slot: Slot { entries: [] } })
-    n = shown_in(move old, id)
-}
-
-fn shown_in(move n: Node, id: PaneId) -> Node {
-    match move n {
-        .Leaf { slot } => {
-            let s = move slot
-            if s.entries.find_index({ e => e.pane == id }) is .Some(i) { s.shown = i }
-            .Leaf { slot: s }
-        },
-        .Split { dir, ratio, first, second } => {
-            let a = shown_in(move first, id)
-            let b = shown_in(move second, id)
-            .Split { dir, ratio, first: a, second: b }
-        },
-    }
-}
-
-fn Core.select(mut c: Core, index: u64) {
-    if c.two is .Some(_) { c.select_two(index); return }
-    if index >= c.client.tabs.len() || index == c.client.active { return }
-    c.client.last_tab = c.client.active
-    c.client.active = index
-}
-
-/// Tells the server the size of every pane on screen that changed. Nothing is said while the window
-/// is too small for the tab: the sizes are leftovers then.
-pub fn Core.fit(mut c: Core, spots: [Spot]) {
-    if !fits(spots) || !(c.client.connection is .Attached) { return }
-    if c.two is .Some(_) { c.fit_two(spots); return }
-    for s in spots {
-        let i = c.sized.find_index { x => x.pane == s.pane }
-        if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h && c.sized[n].cell == c.cell { continue } }
-        bphux.resize_pane(mut c.out, s.pane, s.rect.w.to_u16(), s.rect.h.to_u16(), c.cell)
-        if c.cell is .Some(cell) { for p in mut c.client.panes { if p.id == s.pane { p.replica.set_cell(cell) } } }
-        let now = Sized { pane: s.pane.clone(), cols: s.rect.w, rows: s.rect.h, cell: c.cell }
-        match i { .Some(n) => { c.sized[n] = now }, .None => c.sized.push(now) }
-    }
-}
-
-pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
-    if c.client.cols == cols && c.client.rows == rows { return }
-    c.client.cols = cols
-    c.client.rows = rows
+/// Which run of its program a pane holds: the server's word for itself, and a number. Both stay the same
+/// over an upgrade in place, and one changes when the program is started again.
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+    let .Some(m) = c.member_of(id) else { return .None }
+    if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
 }

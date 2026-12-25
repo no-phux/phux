@@ -56,7 +56,8 @@ only when none is found.
                                   survive logout and reboot. Default: ask on a terminal,
                                   install otherwise (also $PHUX_NO_SERVICE=1).
   --app                           Install the Phux desktop app from its own feed; takes no
-                                  channel or pin.
+                                  pin. With --channel blood, install Phux Blood, the app on
+                                  Blood, beside it, and the blood channel's CLI.
   --desktop                       The same as --app.
   --applications-dir <dir>        Desktop destination (default: /Applications if writable,
                                   else ~/Applications on macOS; $XDG_DATA_HOME or
@@ -334,9 +335,10 @@ verify_signature() {
 }
 
 # Download PRODUCT's asset for TARGET into the work directory and verify it.
+# $1 is what to say when it is not there.
 fetch_verified() {
   download "$asset_url" "${work}/${asset_name}" \
-    || die "could not download ${asset_name}; nothing was installed"
+    || die "${1:-could not download ${asset_name}}; nothing was installed"
   verify_signature
   if [ -z "$build_sha256" ]; then
     download "$sidecar_url" "${work}/sidecar" \
