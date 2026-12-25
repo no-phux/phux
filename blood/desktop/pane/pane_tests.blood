@@ -164,7 +164,7 @@ test "a link that was shown in full opens at once, but not one that would open a
 test "the text of a link may say anything but another address" {
     let url = "https://good.example.com/a/b?c=1"
     for text in ["click here", "(see v1.2.3)", "good.example.com", "https://good.example.com/a", "good.example.com/a/b,", "HTTPS://GOOD.example.com/"] { assert !names_another(text, url) }
-    for text in ["ä", "漢 bank ü", "\"é\"", "👩‍👩‍👧"] { assert !names_another(text, url) }
+    for text in ["ä", "漢 bank ü", "\"é\"", "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}"] { assert !names_another(text, url) }
     for text in ["https://bank.com", "go to bank.com now", "example.com", "good.example.co", "http://good.example.com", "www.good.example.com", "10.0.0.1", "good.example.com:81/a"] { assert names_another(text, url) }
 }
 
