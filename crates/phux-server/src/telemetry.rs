@@ -103,6 +103,8 @@ where
     }
 }
 
+mod crash;
+pub use crash::install_server_panic_hook;
 mod rotation;
 use rotation::rotate_server_log_if_needed;
 pub use rotation::run_log_rotation_task;
@@ -264,69 +266,6 @@ pub fn init_with_level(
     Ok(guard)
 }
 
-/// Whether the server panic hook is installed (re-install would chain).
-static SERVER_PANIC_HOOK_INSTALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Install a panic hook that logs the message and backtrace through `tracing`
-/// (and synchronously to `PHUX_LOG`), then chains the previous hook.
-///
-/// Idempotent. For long-running daemons only, after [`init`]. The backtrace is
-/// taken whatever `RUST_BACKTRACE` says: nobody sets it before a crash.
-pub fn install_server_panic_hook() {
-    use std::sync::atomic::Ordering;
-    if SERVER_PANIC_HOOK_INSTALLED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        let location = info
-            .location()
-            .map_or_else(|| "<unknown>".to_owned(), ToString::to_string);
-        tracing::error!(
-            panic.location = %location,
-            panic.message = %info,
-            panic.backtrace = %backtrace,
-            "server panic",
-        );
-        // Under `panic = "abort"` the queued event is never flushed; write it
-        // synchronously too.
-        append_panic_record_synchronously(&location, &info.to_string(), &backtrace);
-        previous(info);
-    }));
-}
-
-/// Append a panic record straight to `PHUX_LOG`, bypassing the non-blocking
-/// appender whose guard never flushes under `panic = "abort"`. A duplicate
-/// under unwind beats silence. Every failure is swallowed: a panic here
-/// would abort with no record.
-fn append_panic_record_synchronously(
-    location: &str,
-    message: &str,
-    backtrace: &std::backtrace::Backtrace,
-) {
-    let Some(path) = std::env::var_os(ENV_LOG_PATH).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        // 0o600, like `harden_log_sink` (ADR-0028).
-        options.mode(0o600);
-    }
-    if let Ok(mut file) = options.open(PathBuf::from(path)) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            file,
-            "server panic (synchronous crash record) location={location} message={message} backtrace={backtrace}"
-        );
-        let _ = file.flush();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
@@ -334,7 +273,11 @@ mod tests {
 
     /// Run `f` with `key` set (or removed), then restore it, holding the
     /// shared lib-test environment lock throughout.
-    fn with_env<R>(key: &str, value: Option<&std::ffi::OsStr>, f: impl FnOnce() -> R) -> R {
+    pub(super) fn with_env<R>(
+        key: &str,
+        value: Option<&std::ffi::OsStr>,
+        f: impl FnOnce() -> R,
+    ) -> R {
         let _lock = crate::test_support::env_lock();
         let prev = std::env::var_os(key);
         // Both arms change the process-global environment. Every lib test
@@ -352,7 +295,7 @@ mod tests {
         out
     }
 
-    fn mode(path: &Path) -> u32 {
+    pub(super) fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::metadata(path)
             .expect("metadata")
@@ -361,7 +304,7 @@ mod tests {
             & 0o777
     }
 
-    fn read(path: &Path) -> String {
+    pub(super) fn read(path: &Path) -> String {
         std::fs::read_to_string(path).expect("read")
     }
 
@@ -409,47 +352,6 @@ mod tests {
                 Ok(())
             },
         )
-    }
-
-    /// The synchronous crash record lands without a guard, at 0o600, and
-    /// only when `PHUX_LOG` names a sink.
-    #[test]
-    fn panic_record_is_written_synchronously_at_owner_only_mode() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("panic-sync.log");
-        let record = || {
-            append_panic_record_synchronously(
-                "src/thing.rs:42:7",
-                "panicked at 'kaboom'",
-                &std::backtrace::Backtrace::disabled(),
-            );
-        };
-        with_env(ENV_LOG_PATH, None, record);
-        assert!(!path.exists());
-        with_env(ENV_LOG_PATH, Some(path.as_os_str()), record);
-        let contents = read(&path);
-        assert!(contents.contains("src/thing.rs:42:7") && contents.contains("kaboom"));
-        assert_eq!(mode(&path), 0o600);
-    }
-
-    /// Nobody has set `RUST_BACKTRACE` when it happens.
-    #[test]
-    fn a_panic_records_the_names_of_functions() -> std::io::Result<()> {
-        crate::test_support::with_private_state(a_panic_records_the_names_of_functions, || {
-            #[inline(never)]
-            fn breaks_here() {
-                panic!("forced");
-            }
-
-            let dir = tempfile::tempdir().expect("tempdir");
-            let path = dir.path().join("crash.log");
-            with_env(ENV_LOG_PATH, Some(path.as_os_str()), || {
-                install_server_panic_hook();
-                std::panic::catch_unwind(breaks_here).expect_err("it breaks");
-            });
-            let record = read(&path);
-            assert!(record.contains("breaks_here"), "{record}");
-        })
     }
 
     /// The writer creates parent and file at 0o600 (re-tightening a looser
