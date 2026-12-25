@@ -2,7 +2,9 @@
 #
 # A push to BLOOD is tested and built for release side by side, and published when all of it is green.
 # `engine` builds the engine and the terminal client once for each Linux, and every other job takes them.
-# `plan` leaves out what the change cannot break; a run started by hand or by the clock on BLOOD does all.
+# `plan` leaves out what the change cannot break, and all that another run has passed with the same files:
+# a branch that was green is only built and published. A run started by hand or by the clock on BLOOD does
+# all of the rest, and leaves a commit whose push still has a run to that one.
 #
 # That run also tries Blood's newest green commit (`tip`). When every lane passes, that commit, the
 # packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
@@ -68,6 +70,7 @@ jobs:
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
       desk: ${{ steps.desk.outputs.desk }}
+      proven: ${{ steps.proof.outputs.proven }}
     steps:
       # All of the history hangs now and then. Then it is fetched again.
       - &fetch
@@ -84,7 +87,13 @@ jobs:
         timeout-minutes: 5
         with: *history
       - uses: ./.github/actions/setup-bun
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOCK: ${{ github.ref_name == 'BLOOD' && github.event_name == 'workflow_dispatch' && '--clock' || '' }}
+        run: bun tools/main.ts blood-proof "$GITHUB_SHA" ${CLOCK:+"$CLOCK"}
       - id: release
+        if: steps.proof.outputs.busy != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
@@ -92,7 +101,7 @@ jobs:
           if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
-        if: vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
+        if: steps.proof.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts desk-plan "$GITHUB_SHA"
@@ -100,9 +109,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ steps.release.outputs.phux }}
+          DONE: ${{ (steps.proof.outputs.proven != '' || steps.proof.outputs.busy == 'true') && 'true' || '' }}
           ONLY: ${{ github.ref_name != 'BLOOD' && inputs.only || '' }}
         run: |
-          options=()
+          options=(${DONE:+--proven})
           if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
@@ -129,7 +139,9 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+          proven-run: ${{ needs.plan.outputs.proven }}
+          compiler: "false"
+      - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.target }}
@@ -424,10 +436,10 @@ jobs:
       ref: ${{ github.sha }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
-  # After the client. A test that failed holds back both.
+  # Apart from phux, which it does not wait for: an app works with an older server, and the other way round.
   publish-desk:
     name: publish the desktop app
-    needs: [publish, desktop, windows, desk, desk-proof]
+    needs: [client, desktop, windows, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}

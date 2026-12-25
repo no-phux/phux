@@ -130,7 +130,7 @@ test("the blood channel is built beside the tests and published only after all o
   );
 });
 
-test("the desktop app never holds the client up, and follows it when it is switched on", () => {
+test("the desktop app never holds the client up, and does not wait for it either", () => {
   const blood = workflow("blood.yml");
   const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
@@ -141,7 +141,7 @@ test("the desktop app never holds the client up, and follows it when it is switc
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
-  expect(needsOf(publish)).toEqual(["publish", "desktop", "windows", "desk", "desk-proof"]);
+  expect(needsOf(publish)).toEqual(["client", "desktop", "windows", "desk", "desk-proof"]);
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);

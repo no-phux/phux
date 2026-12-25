@@ -18,6 +18,8 @@ const ENGINE = [
   "blood/{ghostty,engine}/**",
   "tools/src/dev/blood.ts",
 ];
+/** The Rust side of the engine's C calls. C passes structs differently on each processor. */
+const CALLS = ["crates/phux-vt/**", "Cargo.lock"];
 const CLIENT = [
   "blood/{client,model}/**",
   "tools/src/blood/**",
@@ -46,7 +48,7 @@ const CLIENT_TARGETS = "phux:automation_e2e:,phux:lifecycle_e2e:,phux:terminal_e
 export interface Lanes {
   /** phux's tests on the engine, on arm64. */
   readonly pool: boolean;
-  /** The same on x86_64, where C passes structs differently. */
+  /** The same on x86_64, for a change of the engine or of the calls to it. */
   readonly pool_x86: boolean;
   readonly client: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
@@ -63,11 +65,7 @@ export interface Lanes {
 }
 
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
-export function lanes(
-  paths: readonly string[] | undefined,
-  isBlood: boolean,
-  released: boolean,
-): Lanes {
+export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
   const { needed, unitMode, unitTargets } = new Classifier().classify(paths ?? []);
   const isNarrow = !all && unitMode === "narrow";
@@ -88,7 +86,7 @@ export function lanes(
     : { unit_mode: "narrow", unit_targets: CLIENT_TARGETS };
   return {
     pool,
-    pool_x86: pool && !isNarrow && (isBlood || all),
+    pool_x86: all || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
     desktop,
     windows,
@@ -152,6 +150,8 @@ function changed(branch: string): string[] | undefined {
 
 export interface Options {
   readonly everything: boolean;
+  /** Its files have passed in another run. */
+  readonly proven: boolean;
   readonly released: boolean;
   /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune. */
   readonly names: readonly string[];
@@ -159,9 +159,13 @@ export interface Options {
 
 /** For blood.yml's `plan`: BRANCH is what it runs on. */
 export function main(branch: string, options: Options): number {
-  const { everything, released, names } = options;
-  const isAll = everything || names.length > 0;
-  const needed = lanes(isAll ? undefined : changed(branch), branch === "BLOOD", released);
+  const { everything, proven, released, names } = options;
+  const paths = (): string[] | undefined => {
+    if (names.length > 0) return undefined;
+    if (proven) return [];
+    return everything ? undefined : changed(branch);
+  };
+  const needed = lanes(paths(), released);
   const chosen = names.length > 0 ? only(needed, names) : needed;
   console.error(chosen);
   writeOutputs({ ...chosen });

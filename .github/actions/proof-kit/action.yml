@@ -1,0 +1,61 @@
+# phux and its installer as proof-phux.sh makes them, with a key of their own in the place of the release
+# key. They take ten minutes to build and are the same until phux changes, so they are kept as an artifact.
+name: proof-kit
+description: Take the phux that proves the desktop app's install and update, or build it.
+
+inputs:
+  github-token:
+    description: Reads this repository's artifacts.
+    required: true
+  unsigned:
+    description: This phux also takes a Mac app without a certificate.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Take the one that was built from the same phux
+      id: kept
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        UNSIGNED: ${{ inputs.unsigned }}
+      run: |
+        sources=(crates blood/engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo .config/blood-toolchain.json
+          scripts/install.sh packaging/blood-desktop/proof-phux.sh)
+        files=$(git ls-tree HEAD -- "${sources[@]}" | git hash-object --stdin)
+        name="proof-phux-$(uname -s)-$(uname -m)-$UNSIGNED-${files:0:16}"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+        # A fork can upload one by this name.
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+          [.artifacts[] | select((.expired | not)
+            and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
+        [ -n "$run" ] || exit 0
+        gh run download "$run" -R "$GITHUB_REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/kept-kit"
+        mkdir "$RUNNER_TEMP/kit"
+        tar -xzf "$RUNNER_TEMP/kept-kit/kit.tar.gz" -C "$RUNNER_TEMP/kit"
+        echo "kept=true" >> "$GITHUB_OUTPUT"
+    - uses: ./.github/actions/blood-engine
+      if: steps.kept.outputs.kept != 'true'
+      with:
+        github-token: ${{ inputs.github-token }}
+    - name: Build it
+      if: steps.kept.outputs.kept != 'true'
+      shell: bash
+      env:
+        UNSIGNED: ${{ inputs.unsigned == 'true' && '1' || '0' }}
+      run: |
+        # .cargo/config.toml links with mold, which the image does not have.
+        [ "$RUNNER_OS" = macOS ] || bash packaging/install-release-tools.sh build-essential mold pkg-config minisign
+        bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
+        tar -czf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit" .
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.kept.outputs.kept != 'true'
+      with:
+        name: ${{ steps.kept.outputs.name }}
+        path: ${{ runner.temp }}/kit.tar.gz
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 14
+        overwrite: true

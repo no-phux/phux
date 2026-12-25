@@ -16,6 +16,10 @@ inputs:
     description: Off for a job that needs only the engine. BLOOD is then unset when the run built one.
     required: false
     default: "true"
+  proven-run:
+    description: An earlier run that passed on the same files. Its engine is this one.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -29,10 +33,11 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        PROVEN: ${{ inputs.proven-run }}
       run: |
         case "$(uname -s)" in Darwin) system=apple-darwin ;; *) system=unknown-linux-gnu ;; esac
         engine="$RUNNER_TEMP/handed-engine"
-        if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --dir "$engine" \
+        if gh run download "${PROVEN:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" --dir "$engine" \
           --name "engine-$(uname -m | sed s/arm64/aarch64/)-$system" 2>/dev/null; then
           if [ -f "$engine/bin/bphux" ]; then chmod +x "$engine/bin/bphux"; fi
           echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
