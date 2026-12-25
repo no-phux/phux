@@ -176,6 +176,23 @@ pub struct StoredOrg {
     pub unreadable_receipts: Vec<UnreadableReceipt>,
     /// The journal position of the last commit.
     pub journal_seq: u64,
+    /// The first numbers no earlier run can have given out. `None` from a
+    /// store that a phux without this record wrote.
+    pub first_free: Option<FirstFree>,
+}
+
+/// The first pane and session wire ids that were never given out, so that no
+/// later pane answers to the `@N` of one that is gone.
+///
+/// A phux without this record does not move it. Panes that such a phux made
+/// still move the start past themselves; the numbers of those it also closed
+/// are not known here, and may be given again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstFree {
+    /// The next pane's `@N`.
+    pub pane: u32,
+    /// The next session's wire id.
+    pub session: u32,
 }
 
 impl StoredOrg {
@@ -234,6 +251,9 @@ pub trait OrgStore: Send + fmt::Debug {
         now: Stamp,
     ) -> Result<(), StoreError>;
 
+    /// Store `first` with the next [`Self::commit`], in its transaction.
+    fn set_first_free(&mut self, first: FirstFree);
+
     /// Write a whole organization in one transaction: the authority and every
     /// record. Records already stored under the same keys are replaced.
     ///
@@ -278,6 +298,8 @@ impl OrgStore for MemOrgStore {
     fn commit(&mut self, _: &Transition, _: u64, _: Stamp) -> Result<(), StoreError> {
         self.check()
     }
+
+    fn set_first_free(&mut self, _: FirstFree) {}
 
     fn import(&mut self, _: &Org) -> Result<(), StoreError> {
         self.check()

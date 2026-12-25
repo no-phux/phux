@@ -29,4 +29,4 @@ key enter
 wait in-7
 open phux://tab/other/1
 open phux://tab/other/9
-wait has no tab 9
+wait has no tab 8

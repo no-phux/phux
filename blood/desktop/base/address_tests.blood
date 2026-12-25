@@ -1,0 +1,59 @@
+namespace desk.base
+
+priv fn row(n: u32, id: u32, host: str) -> PaneRow { PaneRow { pane: PaneRef { line: LineId { n, gen: 0 }, pane: bphux.state.PaneId { host: host.clone(), id } }, name: "p${id}" } }
+
+/// This computer, `box`, which is there, and `away`, which is not.
+priv fn world() -> Vec<Computer> {
+    let line = LineId { n: 1, gen: 0 }
+    let far = LineId { n: 2, gen: 0 }
+    let work = Session { name: "work", line, known: true, tabs: [Tab { index: 0, name: "code", panes: [row(1, 1, ""), row(1, 2, "")] }, Tab { index: 1, name: "logs", panes: [row(1, 7, "edge")] }], hidden: [row(1, 5, "")] }
+    [
+        Computer { name: "", up: true, stands: .Here, sessions: [work, Session { name: "box/odd", line, known: true }] },
+        Computer { name: "box", up: true, stands: .Here, sessions: [Session { name: "work", line: far, known: true, tabs: [Tab { index: 0, name: "", panes: [row(2, 2, ""), row(2, 9, "")] }] }] },
+        Computer { name: "away", up: false, stands: .Lost },
+    ]
+}
+
+priv fn pane_at(text: str) -> str {
+    match find_address(world(), text) {
+        .At { place } => "${place.line.n} ${place.session} ${if place.tab is .Some(t) { "tab ${t}" } else if place.pane is .Some(p) { pane_address("", p) } else { "" }}".trim(),
+        .Not { why, early } => if early { "${why} early" } else { why.clone() },
+    }
+}
+
+test "an address finds the pane, the tab or the session that it names" {
+    for (said, there) in [
+        ("@2", "1 work @2"), ("@5", "1 work @5"), ("edge/@7", "1 work edge/@7"), ("box/@2", "2 work @2"),
+        ("work", "1 work"), ("work:1", "1 work tab 1"), ("work:logs", "1 work tab 1"), ("work:0.1", "1 work @2"),
+        ("box/work", "2 work"), ("box/work:0.1", "2 work @9"), ("box/odd", "1 box/odd"),
+        ("phux://pane/box/%402", "2 work @2"), ("phux://session/work:0", "1 work tab 0"), ("phux://tab/work/1", "1 work tab 0"),
+    ] { assert pane_at(said) == there }
+}
+
+test "an address that names nothing says which part is not there" {
+    for (said, why) in [
+        ("@9", "There is no pane @9."), ("box/@7", "There is no pane box/@7."),
+        ("who/@2", "No computer here is called \"who\". Add it under Computers."),
+        ("away/@1", "away is not reached."), ("away/work", "away is not reached."),
+        ("none", "There is no session \"none\"."), ("work:9", "Session \"work\" has no tab 9."), ("work:0.4", "Session \"work\" has no pane 0.4."),
+    ] { assert pane_at(said) == why }
+}
+
+test "a name with a slash waits until this computer's own sessions are known" {
+    let all = world()
+    all[0].up = false
+    for text in ["box/work", "box/work:0.1", "phux://session/box/work"] {
+        assert find_address(all, text) is .Not { early: true, .. }
+    }
+    assert find_address(all, "box/@2") is .At { .. }
+}
+
+test "only what can be an address is taken as one" {
+    let all = world()
+    for text in ["@2", "box/@2", "who/@2", "phux://pane/@2", "box/work", "away/x", "work:9"] { assert is_address(all, text) }
+    for text in ["work", "src/main.blood:3", "me@box", "12:30", "new pane", "https://a.b/c", "phux://folder/a", "@", "@x"] { assert !is_address(all, text) }
+}
+
+test "a link that names no pane, session or tab has no address" {
+    for bad in ["phux://pane/3", "phux://pane/", "phux://session/", "phux://session/@3", "phux://session/a%0Ab", "phux://session/a%4", "phux://tab/work/0", "phux://tab/2", "phux://folder/a", "work"] { assert linked_address(bad) is .None }
+}

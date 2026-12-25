@@ -202,7 +202,8 @@ async fn selected_resolves_percent_name_through_the_agent_resolver() {
 async fn selected_splits_a_complete_miss_from_a_partial_view() {
     let (result, notices, _) = run_selected(ScriptSpec::new(), "@9").await;
     assert!(
-        matches!(result, Err(KillError::NoSuchTarget { ref target }) if target == "@9"),
+        matches!(result, Err(KillError::Miss { ref target, ref miss })
+                if target == "@9" && miss.degradation.is_complete()),
         "{result:?}"
     );
     assert!(notices.is_empty());
@@ -212,8 +213,8 @@ async fn selected_splits_a_complete_miss_from_a_partial_view() {
     assert!(
         matches!(
             result,
-            Err(KillError::Unresolved { ref target, ref degradation })
-                if target == "@9" && degradation.notices() == [NOTICE]
+            Err(KillError::Miss { ref target, ref miss })
+                if target == "@9" && miss.degradation.notices() == [NOTICE]
         ),
         "{result:?}"
     );
