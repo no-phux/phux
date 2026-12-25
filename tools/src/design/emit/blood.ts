@@ -7,8 +7,10 @@ const hex = (c: string) => c.slice(1, 7);
 
 /** A line a theme: its colours are background, foreground, cursor, accent and the sixteen of a terminal. */
 export function emitBloodThemes(themes: CatalogTheme[], aliases: Record<string, string>): string {
-  const colors = (t: CatalogTheme) => [t.bg, t.fg, t.cursor, t.accent ?? t.cursor, ...t.ansi].map(hex).join(" ");
-  const line = (t: CatalogTheme) => `    (${str(t.id)}, ${str(t.name)}, ${t.dark}, ${str(colors(t))}),`;
+  const colors = (t: CatalogTheme) =>
+    [t.bg, t.fg, t.cursor, t.accent ?? t.cursor, ...t.ansi].map(hex).join(" ");
+  const line = (t: CatalogTheme) =>
+    `    (${str(t.id)}, ${str(t.name)}, ${t.dark}, ${str(colors(t))}),`;
   const old = Object.entries(aliases).sort(([a], [b]) => (a < b ? -1 : 1));
   return [
     `// ${HEADER}`,
