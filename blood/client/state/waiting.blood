@@ -66,6 +66,9 @@ pub fn Core.operation(c: Core, n: u32) -> Vec<u8> {
     id
 }
 
+/// Whether the sessions, their members or the layout are being read, or are to be read again.
+pub fn Core.is_reading(c: Core) -> bool { c.again || c.waiting.any({ w => w.why is .Page | .Layout }) }
+
 /// Reads the sessions, their members and this session's layout again.
 pub fn Core.refresh(mut c: Core) {
     if c.waiting.any({ w => w.why is .Page | .Layout }) { c.again = true; return }

@@ -123,6 +123,12 @@ pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == 
 /// It shows its session, and what is sent now gets there.
 pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
 
+/// Nothing is left to show of its session. A server that was started anew answers before it has started its
+/// programs again, and what is about to come back is waited for.
+pub fn Line.is_over(l: Line) -> bool {
+    l.server.left || l.core.placed && l.core.client.tabs.is_empty() && !l.runs.any({ r => l.core.brings_back(r.key) })
+}
+
 /// Nothing that waits for it has a chance. One that never got there is given up at the first no.
 pub fn Line.is_hopeless(l: Line) -> bool {
     if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }
