@@ -184,6 +184,21 @@ pub(crate) enum ServerAction {
         #[usage(flatten)]
         json: JsonOpt,
     },
+
+    /// Stop the server, which ends every program in it
+    ///
+    /// Names the sessions and counts the programs that end, then asks;
+    /// `--yes` stops at once. The sessions themselves stay in the server's
+    /// store: the next start relaunches them (`restore.on-start`). A
+    /// `phux service` unit does not start the server again by itself.
+    Stop {
+        /// Stop without asking.
+        #[usage(long, short = 'y')]
+        yes: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
 }
 
 /// Run a relay, enroll routes, or connect a server to one

@@ -84,6 +84,8 @@ pub struct Core {
     ask_machines_ns: u64 = 0,
     /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
     machines_known: bool = false,
+    /// The server said that it stops only to start again.
+    pub restarts: bool = false,
     looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -197,6 +199,8 @@ const NOTICE_NS: u64 = 4000000000
 /// A pane that printed this recently is left alone.
 const PACK_NS: u64 = 1000000000
 const RELOAD_KEY: str = "phux.config.reload/v1"
+/// `phux server restart` says so before it stops the server.
+const RESTART_KEY: str = "phux.server.restart/v1"
 const PROJECT_KEY: str = "phux.session.project/v1"
 const AGENT_KEY: str = "phux.agent/v1"
 const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
@@ -246,7 +250,7 @@ pub fn Core.say(mut c: Core, level: Level, text: str) {
 }
 
 /// Reads the sessions, their members and this session's layout again.
-fn Core.refresh(mut c: Core) {
+pub fn Core.refresh(mut c: Core) {
     if c.waiting.any({ w => w.why is .Page | .Layout }) { c.again = true; return }
     c.again = false
     c.page = Page {}
@@ -391,86 +395,4 @@ pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
     if c.client.cols == cols && c.client.rows == rows { return }
     c.client.cols = cols
     c.client.rows = rows
-}
-
-/// After any change: tells programs which of them has the focus, writes waiting layout edits and
-/// drops notices that have been up long enough.
-pub fn Core.settle(mut c: Core) {
-    let now = c.now_ns
-    c.client.notices.retain { n => n.until_ns > now }
-    for i in 0..c.client.panes.len() {
-        if c.client.panes[i].typed_by.is_empty() { continue }
-        c.client.panes[i].typed_faded = now >= c.client.panes[i].typed_ns + TYPED_NS / 2
-        if now >= c.client.panes[i].typed_ns + TYPED_NS { c.client.panes[i].typed_by = "" }
-    }
-    if !(c.client.connection is .Attached) { return }
-    if c.two is .Some(_) { c.settle_two(); return }
-    c.settle_reading()
-    c.settle_link()
-    c.settle_signing()
-    c.settle_looking()
-    c.settle_far()
-    c.settle_reach()
-    c.settle_machines()
-    c.settle_missed()
-    c.settle_history()
-    c.pack_history()
-    c.trim_pictures(MOST_PICTURES)
-    c.fit_popup()
-    c.settle_talk()
-    c.report_in_view()
-    let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
-    if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
-    if focus != c.told {
-        if c.told is .Some(p) { if c.pane_at(p) is .Some(_) { bphux.send_focus(mut c.out, p, false) } }
-        if focus is .Some(p) {
-            bphux.send_focus(mut c.out, p, true)
-            if c.pane_at(p) is .Some(i) { c.client.panes[i].bell = false }
-        }
-        c.told = move focus
-    }
-    if !c.edits.is_empty() && !c.waiting.any({ w => w.why is .Page | .Layout | .Replace { .. } }) { c.write_layout() }
-}
-
-/// Packs a little of the history nobody reads, some pages a round, so that it costs no wait.
-/// Copy mode reads it row by row, which packed pages are slow at.
-fn Core.pack_history(mut c: Core) {
-    let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
-    let busy = false
-    for i in 0..c.client.panes.len() {
-        if c.now_ns < c.client.panes[i].printed_ns + PACK_NS { busy = true; continue }
-        if copied == .Some(c.client.panes[i].id.clone()) { continue }
-        if c.client.panes[i].replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
-    }
-    // The allocator keeps what packing freed until it is told.
-    if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }
-}
-
-fn Core.write_layout(mut c: Core) {
-    let doc = c.doc.clone()
-    for e in c.edits { doc.edit(e) }
-    if doc == c.doc { c.edits.clear(); return }
-    let n = c.ask(.Replace { edits: c.edits.len(), doc: doc.clone() })
-    let op = c.operation(n)
-    bphux.replace_layout(mut c.out, n, op, c.layout, c.revision, doc, true)
-}
-
-/// When the next notice goes away.
-pub fn Core.wake(c: Core) -> Option<u64> {
-    let at: Option<u64> = .None
-    for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
-    if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
-    if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
-    if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
-    if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
-    if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
-    // One already asked for wakes this when it comes.
-    if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }
-    for p in c.client.panes {
-        if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
-        if p.typed_by.is_empty() { continue }
-        let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
-        at = .Some(std.num.min(at ?? next, next))
-    }
-    at
 }

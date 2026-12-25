@@ -264,3 +264,8 @@ test "a light theme, the mirrored layout and copy mode match the Rust client's" 
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
 }
+
+test "who typed is named in a person's words" {
+    assert typist_name("phux-tui/0.191.0") == "another terminal" && typist_name("bphux/0.1.0") == "another terminal"
+    assert typist_name("claude") == "claude" && typist_name(" my-tool/2 ") == "my-tool" && typist_name("") == ""
+}

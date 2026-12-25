@@ -10,6 +10,7 @@ use phux_plugin::catalog::{CatalogRow, CatalogSnapshot, CatalogStatus};
 use phux_plugin::health::{HealthFact, HealthReport};
 
 use super::{PackageEvidence, observe_packages};
+use crate::human::printable;
 
 struct Inspection {
     source: CatalogSnapshot,
@@ -32,7 +33,11 @@ pub(super) fn run(
             if json {
                 return print_json(&inspection);
             }
-            print_text(&inspection, inspect);
+            if inspect {
+                print_text(&inspection);
+            } else {
+                print_list(&inspection);
+            }
             ExitCode::SUCCESS
         }
         Err(error) => super::fail(json, &error),
@@ -185,18 +190,42 @@ fn manifest_for_row<'a>(
         .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
 }
 
-fn print_text(inspection: &Inspection, inspect: bool) {
+fn print_list(inspection: &Inspection) {
     if inspection.report.plugins.is_empty() {
         outln!("No plugins configured. Install one with `phux plugin install SOURCE`.");
     }
+    let mut rows = inspection.source.rows.iter();
     for plugin in &inspection.report.plugins {
-        print_plugin(plugin, inspect);
+        let row = rows
+            .find(|row| row.manifest_path == plugin.manifest_path && row.enabled == plugin.enabled);
+        let manifest = row.and_then(|row| manifest_for_row(inspection, row));
+        for line in super::listing::lines(plugin, row, manifest) {
+            outln!("{}", printable(&line));
+        }
+    }
+    match &inspection.packages {
+        Ok(owner) => {
+            for diagnostic in &owner.diagnostics {
+                outln!("{}", printable(diagnostic));
+            }
+        }
+        Err(error) => outln!(
+            "the installed packages cannot be read: {}",
+            printable(error)
+        ),
+    }
+    for error in &inspection.report.errors {
+        outln!("{}", printable(error));
+    }
+}
+
+fn print_text(inspection: &Inspection) {
+    for plugin in &inspection.report.plugins {
+        print_plugin(plugin);
     }
     print_fact("frontend", &inspection.report.frontend);
     print_server(&inspection.report);
-    if inspect {
-        print_server_records(&inspection.report);
-    }
+    print_server_records(&inspection.report);
     if let Err(error) = &inspection.packages {
         outln!("package observer unknown: {}", encoded(error));
     }
@@ -209,7 +238,7 @@ fn print_text(inspection: &Inspection, inspect: bool) {
         outln!("health error: {}", encoded(error));
     }
 }
-fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
+fn print_plugin(plugin: &phux_plugin::health::PluginHealth) {
     let id = plugin.plugin_id.as_deref().unwrap_or("<unresolved>");
     let version = plugin.version.value.as_deref().unwrap_or("version unknown");
     outln!(
@@ -225,9 +254,7 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
     );
     print_fact("package", &plugin.package);
     print_fact("package version", &plugin.package_version);
-    if inspect {
-        print_details(plugin);
-    }
+    print_details(plugin);
     for runtime in &plugin.runtime {
         outln!(
             "  runtime {}:{}",
@@ -235,8 +262,7 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
             encoded(&runtime.entry_id)
         );
         print_fact("runtime activation", &runtime.activation);
-        if inspect
-            && runtime.kind == "startup"
+        if runtime.kind == "startup"
             && let Some(id) = &plugin.plugin_id
         {
             let target = format!("{id}/{}", runtime.entry_id);

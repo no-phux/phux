@@ -1,4 +1,4 @@
-/// Small answers for the loop: a session's name, and how far a pane has come.
+/// Small steps of the loop: a new state, a connection, a session's name, and how far a pane has come.
 namespace bphux.net
 
 /// The name that a 2.0 session is asked for by. One is made when there is none.
@@ -11,4 +11,15 @@ fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
     let id = c.focus()?
     let p = c.pane(id)?
     .Some((p.id.clone(), p.replica.seq))
+}
+
+fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
+
+fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
+
+fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
+    c.now_ns = std.sys.Clock.now()
+    c
 }

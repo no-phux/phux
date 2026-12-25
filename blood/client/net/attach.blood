@@ -9,6 +9,8 @@ const T_SIGNAL: u64 = 3
 
 const RETRY_NS: u64 = 500000000
 const TRIES: u64 = 20
+/// How long a server is waited for that said it starts again. launchd can hold one back for a minute.
+const RESTART_NS: u64 = 90000000000
 
 /// The status that tells the launcher that the server did not come back. The launcher says the rest.
 const GONE: u8 = 69
@@ -131,22 +133,12 @@ fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: std.os
 }
 
 /// The status of a program that a signal ended, as a shell gives it.
-fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
-
-fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
-
-fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
-    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
-    c.now_ns = std.sys.Clock.now()
-    c
-}
-
 /// Runs one connection after another until the client is done.
 fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
     let told_plain = false
-    let patience = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
+    let usual = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
+    let patience = usual
     let lost_ns = core.now_ns
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
@@ -154,6 +146,8 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         if core.two is .None {
             bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, ui.typing.resumes(), !ui.far.name.is_empty())
             bphux.attach_to(mut core.out, target, 1, core.role)
+            // The answer follows the attach's own, and saves a far server's line a round trip.
+            core.refresh()
         }
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
@@ -165,7 +159,8 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
         std.os.close_quiet(move server)
         // A server that takes the connection and drops it is not hurried.
         let at_once = core.placed
-        if core.placed { tries = 0; refused = 0; lost_ns = std.sys.Clock.now() }
+        if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
+        if core.restarts { patience = std.num.max(patience, RESTART_NS) }
         let two = std.mem.take(mut core.two)
         // What they showed last stays until there is something newer.
         let kept: Vec<bphux.state.Pane> = []
@@ -186,7 +181,7 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
-                core.client.connection = .Lost { why: why.clone(), tries }
+                core.client.connection = .Lost { why: if core.restarts { "it is starting again" } else { why.clone() }, tries }
                 ui.typing.lost()
                 if two is .Some(l) { ui.typing.unsent += l.unopened() }
             },
