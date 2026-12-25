@@ -294,6 +294,10 @@ pub struct PaneBlob {
     /// Replayable scrollback history that precedes the viewport, or empty.
     #[serde(default)]
     pub scrollback_bytes: Vec<u8>,
+    /// Whether the two replays above leave the empty end of a row empty.
+    /// An older image wrote it as spaces, which the resume takes out.
+    #[serde(default)]
+    pub blanks_erased: bool,
     /// How the process ended, for a pane retained after its exit (ADR-0124);
     /// the resumed image closes it with `SERVER_SHUTDOWN` carrying this exit.
     #[serde(default)]
