@@ -1,0 +1,274 @@
+/// Selections: the terminal's own, and the ones derived from a point.
+namespace engine
+
+/// The screen's columns a selection covers in `row`, or (-1, -1).
+pub fn selected_columns(s: vt.Screen, row: u64) -> (i32, i32) {
+    let .Some(sel) = s.selection else { return (-1, -1) }
+    let (a, b) = sel.ordered()
+    if row < a.abs_row || row > b.abs_row { return (-1, -1) }
+    if sel.kind is .Block {
+        return (std.num.min(a.col, b.col).to_i32(), std.num.max(a.col, b.col).to_i32())
+    }
+    let from = if row == a.abs_row { a.col } else { 0 }
+    let to = if row == b.abs_row { b.col } else { s.cols - 1 }
+    (from.to_i32(), to.to_i32())
+}
+
+/// The cell a reference names on the screen that is showing.
+pub fn ref_at(term: Term, r: CGridRef) -> Option<vt.AbsPoint> needs { std.Unsafe } {
+    let .Some((_, row)) = ref_target(r) else { return .None }
+    let s = active_screen(term.vt)
+    if ref_alternate(r) != term.vt.is_alt_screen() || row >= s.pages.total_rows || r.x.to_u64() >= s.cols { return .None }
+    .Some(vt.AbsPoint.new(row, r.x.to_u64()))
+}
+
+pub fn set_selection(mut term: Term, value: Option<Addr>) -> i32 needs { std.Unsafe } {
+    let .Some(value) = value else { term.vt.clear_selection(); return OK }
+    let sel = load<CSelection>(value)
+    let .Some(from) = ref_at(term, sel.start) else { return INVALID }
+    let .Some(to) = ref_at(term, sel.end) else { return INVALID }
+    term.vt.set_selection(vt.Selection { anchor: from, focus: to, kind: if sel.rectangle { .Block } else { .Char } })
+    OK
+}
+
+pub fn get_selection(t: Addr, term: Term, out: Addr) -> i32 needs { std.Unsafe } {
+    let .Some(sel) = active_screen(term.vt).selection else { return NO_VALUE }
+    store_selection(t, term, out, sel.anchor, sel.focus, sel.kind is .Block)
+}
+
+pub fn store_selection(t: Addr, term: Term, out: Addr, a: vt.AbsPoint, b: vt.AbsPoint, rectangle: bool) -> i32 needs { std.Unsafe } {
+    store<CSelection>(out, CSelection {
+        start: new_ref(t, term.vt, a.abs_row, a.col.to_u16()),
+        end: new_ref(t, term.vt, b.abs_row, b.col.to_u16()),
+        rectangle,
+    })
+}
+
+/// The cell after or before `p` in reading order.
+pub fn step(s: vt.Screen, p: vt.AbsPoint, forward: bool) -> Option<vt.AbsPoint> {
+    if forward {
+        if p.col + 1 < s.cols { return .Some(vt.AbsPoint.new(p.abs_row, p.col + 1)) }
+        return if p.abs_row + 1 < s.pages.total_rows { .Some(vt.AbsPoint.new(p.abs_row + 1, 0)) } else { .None }
+    }
+    if p.col > 0 { return .Some(vt.AbsPoint.new(p.abs_row, p.col - 1)) }
+    if p.abs_row > 0 { .Some(vt.AbsPoint.new(p.abs_row - 1, s.cols - 1)) } else { .None }
+}
+
+pub fn is_before(a: vt.AbsPoint, b: vt.AbsPoint) -> bool { a.abs_row < b.abs_row || (a.abs_row == b.abs_row && a.col < b.col) }
+
+priv fn first_cell() -> vt.AbsPoint { vt.AbsPoint.new(0, 0) }
+priv fn last_cell(s: vt.Screen) -> vt.AbsPoint { vt.AbsPoint.new(s.pages.total_rows - 1, s.cols - 1) }
+
+/// The first cell from `p` through `limit` that holds text other than `blanks`.
+priv fn seek_text(s: vt.Screen, p: vt.AbsPoint, limit: vt.AbsPoint, blanks: Vec<u32>) -> Option<vt.AbsPoint> {
+    let forward = !is_before(limit, p)
+    let at = p
+    loop {
+        let cp = codepoint_of(s, at.abs_row, at.col)
+        if cp != 0 && !blanks.contains(cp) { return .Some(at) }
+        if at == limit { return .None }
+        let .Some(next) = step(s, at, forward) else { return .None }
+        at = next
+    }
+    .None
+}
+
+pub fn select_all(s: vt.Screen) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    let blanks: Vec<u32> = [0x20, 0x09]
+    let .Some(from) = seek_text(s, first_cell(), last_cell(s), blanks) else { return .None }
+    let .Some(to) = seek_text(s, last_cell(s), first_cell(), blanks) else { return .None }
+    .Some((from, to))
+}
+
+/// The codepoint a word test sees at `p`: the padding around a wide character counts as that
+/// character. 0 means no text.
+priv fn word_scalar(s: vt.Screen, p: vt.AbsPoint) -> u32 {
+    let width = raw_cell(s, p.abs_row, p.col).width_bits()
+    if width == vt.WIDE_TAIL && p.col > 0 { return codepoint_of(s, p.abs_row, p.col - 1) }
+    if width != vt.WIDE_HEAD { return codepoint_of(s, p.abs_row, p.col) }
+    let below = p.abs_row + 1
+    if below >= s.pages.total_rows || raw_cell(s, below, 0).width_bits() != vt.WIDE_PRIMARY { return 0 }
+    codepoint_of(s, below, 0)
+}
+
+pub fn select_word(s: vt.Screen, p: vt.AbsPoint, boundary: Vec<u32>) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    let first = word_scalar(s, p)
+    if first == 0 { return .None }
+    let kind = boundary.contains(first)
+    .Some((word_edge(s, p, false, boundary, kind), word_edge(s, p, true, boundary, kind)))
+}
+
+/// The last cell from `p` that still belongs to its word. A word crosses a row only where it wraps.
+priv fn word_edge(s: vt.Screen, p: vt.AbsPoint, forward: bool, boundary: Vec<u32>, kind: bool) -> vt.AbsPoint {
+    let at = p
+    loop {
+        let .Some(next) = step(s, at, forward) else { return at }
+        let upper = if forward { at.abs_row } else { next.abs_row }
+        if next.abs_row != at.abs_row && !s.row_meta(upper).is_wrapped() { return at }
+        let cp = word_scalar(s, next)
+        if cp == 0 || boundary.contains(cp) != kind { return at }
+        at = next
+    }
+    at
+}
+
+/// The first word from `from` towards `to`.
+pub fn select_word_between(s: vt.Screen, from: vt.AbsPoint, to: vt.AbsPoint, boundary: Vec<u32>) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    let forward = is_before(from, to)
+    let at = from
+    loop {
+        if select_word(s, at, boundary) is .Some(word) { return .Some(word) }
+        if at == to { return .None }
+        let .Some(next) = step(s, at, forward) else { return .None }
+        at = next
+    }
+    .None
+}
+
+/// The unwrapped line around `p`, without the blanks at its ends unless `blanks` is `None`.
+pub fn select_line(s: vt.Screen, p: vt.AbsPoint, blanks: Option<Vec<u32>>, by_semantic: bool) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    let (top, bottom) = (p.abs_row, p.abs_row)
+    while top > 0 && s.row_meta(top - 1).is_wrapped() { top -= 1 }
+    while bottom + 1 < s.pages.total_rows && s.row_meta(bottom).is_wrapped() { bottom += 1 }
+    let from = vt.AbsPoint.new(top, 0)
+    let to = vt.AbsPoint.new(bottom, s.cols - 1)
+    if by_semantic {
+        let kind = semantic_at(s, p.abs_row, p.col)
+        from = semantic_edge(s, p, from, false, kind)
+        to = semantic_edge(s, p, to, true, kind)
+    }
+    let .Some(skip) = blanks else { return .Some((from, to)) }
+    let .Some(a) = seek_text(s, from, to, skip) else { return .None }
+    let .Some(b) = seek_text(s, to, from, skip) else { return .None }
+    .Some((a, b))
+}
+
+priv fn semantic_edge(s: vt.Screen, p: vt.AbsPoint, limit: vt.AbsPoint, forward: bool, kind: i32) -> vt.AbsPoint {
+    let at = p
+    while at != limit {
+        let .Some(next) = step(s, at, forward) else { return at }
+        if semantic_at(s, next.abs_row, next.col) != kind { return at }
+        at = next
+    }
+    at
+}
+
+/// The rows of the last prompt at or above `row` and of the first one below it.
+priv fn prompts_around(s: vt.Screen, row: u64) -> (Option<u64>, Option<u64>) {
+    let above: Option<u64> = .None
+    let below: Option<u64> = .None
+    for i in 0..s.marks.len() {
+        let .Some(m) = s.marks.get(i) else { continue }
+        if !(m.phase is .Prompt) { continue }
+        if m.abs_row <= row { above = .Some(std.num.max(above ?? 0, m.abs_row)) }
+        if m.abs_row > row { below = .Some(std.num.min(below ?? m.abs_row, m.abs_row)) }
+    }
+    (above, below)
+}
+
+/// The output of the command around `p`: from its first text to the last before the next prompt.
+pub fn select_output(s: vt.Screen, p: vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    if semantic_at(s, p.abs_row, p.col) != 0 { return .None }
+    let (above, below) = prompts_around(s, p.abs_row)
+    if below is .Some(row) { if row == 0 { return .None } }
+    let end = if below is .Some(row) { vt.AbsPoint.new(row - 1, s.cols - 1) } else { last_cell(s) }
+    let .Some(prompt) = above else {
+        if below is .None { return .None }
+        return .Some((first_cell(), seek_text(s, end, first_cell(), []) ?? first_cell()))
+    }
+    output_after(s, vt.AbsPoint.new(prompt, 0), end)
+}
+
+/// The first run of output text between a prompt and `end`.
+priv fn output_after(s: vt.Screen, prompt: vt.AbsPoint, end: vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
+    let from: Option<vt.AbsPoint> = .None
+    let to = end
+    let at = prompt
+    loop {
+        let output = semantic_at(s, at.abs_row, at.col) == 0
+        if !output && !(from is .None) { break }
+        if output && codepoint_of(s, at.abs_row, at.col) != 0 {
+            if from is .None { from = .Some(at) }
+            to = at
+        }
+        if at == end { break }
+        let .Some(next) = step(s, at, true) else { break }
+        at = next
+    }
+    if from is .Some(a) { .Some((a, to)) } else { .None }
+}
+
+/// The caller's codepoints, `fallback` when it passed none, or `None` for a length without a list.
+priv fn code_list(p: Slot, len: u64, fallback: [u32]) -> Option<Vec<u32>> needs { std.Unsafe } {
+    let out: Vec<u32> = []
+    if p.is_null() && len > 0 { return .None }
+    if p.is_null() { for c in fallback { out.push(c) }; return .Some(out) }
+    for i in 0..len { out.push(load<u32>(p.at(i * 4))) }
+    .Some(out)
+}
+
+pub fn default_boundary() -> Vec<u32> {
+    [0, 0x20, 0x09, 0x27, 0x22, 0x2502, 0x60, 0x7C, 0x3A, 0x3B, 0x2C, 0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D, 0x3C, 0x3E, 0x24]
+}
+
+@repr(C) @derive(Copy)
+priv struct CWordOptions { size: u64, at: CGridRef, points: Slot, len: u64 }
+@repr(C) @derive(Copy)
+priv struct CLineOptions { size: u64, at: CGridRef, points: Slot, len: u64, semantic: bool }
+
+/// Whether an options struct holds at least the fields this version reads. The line options are the
+/// word options and one flag.
+priv fn holds(options: Addr, bytes: u64) -> bool needs { std.Unsafe } { load<u64>(options) >= bytes }
+
+/// Answers a selection query about the cell `r` names.
+priv fn select_at(t: Addr, r: CGridRef, out: Addr, f: (vt.Screen, vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)>) -> i32 needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return INVALID }
+    defer { give(t, move term) }
+    let .Some(p) = ref_at(term, r) else { return INVALID }
+    let .Some((a, b)) = f(active_screen(term.vt), p) else { return NO_VALUE }
+    store_selection(t, term, out, a, b, false)
+}
+
+@export("ghostty_terminal_select_word")
+pub fn terminal_select_word(t: Option<Addr>, options: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(options), .Some(out)) = (t, options, out) else { return INVALID }
+        if !holds(options, std.mem.size_of<CWordOptions>()) { return INVALID }
+        let o = load<CWordOptions>(options)
+        let .Some(boundary) = code_list(o.points, o.len, default_boundary().view_of()) else { return INVALID }
+        select_at(t, o.at, out) { s, p => select_word(s, p, boundary) }
+    }
+}
+
+@export("ghostty_terminal_select_line")
+pub fn terminal_select_line(t: Option<Addr>, options: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(options), .Some(out)) = (t, options, out) else { return INVALID }
+        if !holds(options, std.mem.size_of<CWordOptions>() + 1) { return INVALID }
+        let o = load<CLineOptions>(options)
+        let .Some(blanks) = code_list(o.points, o.len, [0, 0x20, 0x09]) else { return INVALID }
+        select_at(t, o.at, out) { s, p => select_line(s, p, .Some(blanks.clone()), o.semantic) }
+    }
+}
+
+@export("ghostty_terminal_select_output")
+pub fn terminal_select_output(t: Option<Addr>, r: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(r), .Some(out)) = (t, r, out) else { return INVALID }
+        select_at(t, load<CGridRef>(r), out) { s, p => select_output(s, p) }
+    }
+}
+
+@export("ghostty_terminal_select_all")
+pub fn terminal_select_all(t: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let .Some((a, b)) = select_all(active_screen(term.vt)) else { return NO_VALUE }
+        store_selection(t, term, out, a, b, false)
+    }
+}
+
+// Selections as values
+

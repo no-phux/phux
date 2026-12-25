@@ -45,7 +45,6 @@ priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
     true
 }
 
-/// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
 /// Where the quick terminal comes: on the screen with the pointer.
 priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: u32) needs { ui.WindowHost } {
     let i = a.windows.find_index({ w => w.is_quick() && w.opens is .None }) ?? { return }
@@ -55,6 +54,7 @@ priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.A
     a.windows[i].lay_quick(at.visible_rect(), at.top_left_origin())
 }
 
+/// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
 priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
     let (size, line) = (a.look.size, a.manner.line)
     a.panes.resize(size, line)

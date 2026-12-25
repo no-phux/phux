@@ -3,13 +3,12 @@
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the
 # Nix sandbox allows neither. So phux's own engine, in Blood, is built first
-# (nix/blood-engine.nix) and handed over through GHOSTTY_DIR, with the headers
-# of the Ghostty commit build.rs pins. `bun tools/main.ts ghostty-pin` fails
-# when ghosttyRev drifts from build.rs.
+# (nix/blood-engine.nix) and handed over through GHOSTTY_DIR.
 #
 # Blood builds no static library for an Intel Mac. There alone the engine is
 # libghostty, built the way build.rs builds it, with that commit's own Zig
-# package set and the pinned Zig release.
+# package set and the pinned Zig release. `bun tools/main.ts ghostty-pin` fails when
+# ghosttyRev drifts from build.rs.
 #
 # Built with crane in two derivations: the dependency graph (keyed on the
 # Cargo manifests and Cargo.lock only) and the workspace on top of it, so a
@@ -50,7 +49,7 @@ let
     if stdenv.hostPlatform.system == "x86_64-darwin" then
       libghosttyVt
     else
-      callPackage ./blood-engine.nix { headers = "${ghosttySrc}/include"; };
+      callPackage ./blood-engine.nix { };
   ghosttyZigDeps = callPackage "${ghosttySrc}/deps/packages.nix" { zig_0_17 = zigPinned; };
   libghosttyVt = stdenv.mkDerivation {
     pname = "libghostty-vt";

@@ -48,10 +48,6 @@ beforeEach(() => {
     "Cargo.lock",
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${REV}#${REV}"\n`,
   );
-  put(
-    "blood/ghostty/headers.sh",
-    `revision=${REV}\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
-  );
   put(".config/zig-toolchain.json", JSON.stringify({ version: ZIG }));
   put("nix/package.nix", `  ghosttyRev = "${REV}";\n`);
   world = {
@@ -111,14 +107,6 @@ test("a binding revision that differs from its resolved commit fails", async () 
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${"f".repeat(40)}#${REV}"\n`,
   );
   await fails("binding revision does not match");
-});
-
-test("Blood headers from another revision fail", async () => {
-  put(
-    "blood/ghostty/headers.sh",
-    `revision=bad\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
-  );
-  await fails("differs from the Blood engine's headers");
 });
 
 test("a Nix package on another engine revision fails", async () => {

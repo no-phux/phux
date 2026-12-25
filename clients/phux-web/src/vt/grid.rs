@@ -94,14 +94,14 @@ impl Terminal {
     /// The base grapheme of the current cell (or space if blank/unreadable).
     fn cell_base_char(&self, cells: u32) -> char {
         let vt = &*self.vt;
-        vt.w_u32(self.grapheme_buf, self.grapheme_buf + CODEPOINT_BUFFER_SIZE);
-        vt.w_u32(self.grapheme_buf + 4, 1);
-        vt.w_u32(self.grapheme_buf + 8, 0);
+        vt.w_word(self.grapheme_buf, self.grapheme_buf + CODEPOINT_BUFFER_SIZE);
+        vt.w_word(self.grapheme_buf + WORD, 1);
+        vt.w_word(self.grapheme_buf + 2 * WORD, 0);
         let status = self.cells_get(cells, ROW_CELLS_DATA_GRAPHEMES_BUF, self.grapheme_buf);
         // The grid intentionally exposes only the base codepoint. A cluster
         // longer than one returns OUT_OF_SPACE after writing that prefix.
         if !matches!(status, GHOSTTY_SUCCESS | GHOSTTY_OUT_OF_SPACE)
-            || vt.r_u32(self.grapheme_buf + 8) == 0
+            || vt.r_u32(self.grapheme_buf + 2 * WORD) == 0
         {
             return ' ';
         }
