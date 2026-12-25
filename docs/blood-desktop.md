@@ -44,7 +44,7 @@ computer, session and pane, also those of other computers.
   and starts it again when you say so.
 
 The first time, the app starts a phux server when none runs, and opens a shell. If you
-had the older desktop app, your settings come along once. The older app keeps its own.
+had the older desktop app, [your settings come along once](./move-desktop.md). The older app keeps its own.
 
 ## Ten keys
 

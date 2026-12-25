@@ -1,6 +1,6 @@
 ---
 group: customize
-order: 0.6
+order: 0.65
 nav: Coming from the old desktop app
 ---
 
