@@ -194,8 +194,8 @@ pub fn shift(start: u64, by: i64, visible: u64, count: u64) -> u64 {
 }
 
 /// How many tree rows fit under the heading and above New pane.
-pub fn tree_rows(h: f32) -> u64 {
-    let room = h - TOP - 36.0
+pub fn tree_rows(h: f32, newer: str) -> u64 {
+    let room = h - TOP - (if newer.is_empty() { 36.0 } else { 72.0 })
     std.num.max((room / ROW).to_u64(), 1)
 }
 
@@ -207,7 +207,7 @@ pub fn window_end(start: u64, visible: u64, count: u64) -> u64 {
 
 priv fn metrics(s: State, f: desk.base.Facts, all: [Row]) -> (u64, u64, u64) {
     let h = if f.list is .Some(r) { r.h } else { 400.0 }
-    (current(f), all.len(), tree_rows(h))
+    (current(f), all.len(), tree_rows(h, f.newer))
 }
 
 /// The tree row of the pane that has the keyboard, or 0.
@@ -217,7 +217,7 @@ pub fn current(f: desk.base.Facts) -> u64 {
 
 /// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
 pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
-    let vis = tree_rows(at.h)
+    let vis = tree_rows(at.h, f.newer)
     let start = shown_from(s.anchor, vis, row, rows(f).len(), true)
     let down = if row < start { 0.0 } else { (row - start).to_f32() }
     let y = at.y + TOP + down * ROW + (ROW - 24.0) / 2.0

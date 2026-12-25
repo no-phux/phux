@@ -120,6 +120,8 @@ pub enum Ask {
     Rebind { keys: Vec<(Chord, str)> },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
+    /// Whether the app may look for a new version by itself.
+    LookForUpdates { on: bool },
 }
 
 /// Colours taken from a theme file. The pane's own colours still win where it set them.

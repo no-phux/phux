@@ -18,6 +18,7 @@ pub struct Read {
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
+    pub updates: bool = true,
     pub start: Start = .Last,
     pub theme_name: str = "",
     pub theme_file: str = "",
@@ -60,6 +61,7 @@ pub fn read_of(config: str, desk: str) -> Read {
         r.copy = rune.get_bool("copy-on-select") ?? false
         let mode = notes.get_str("mode") ?? "system"
         r.notes = mode != "off"
+        if doc.get_table("update") is .Some(t) { r.updates = t.get_bool("check") ?? true }
         r.theme_name = theme.get_str("name") ?? ""
         r.theme_file = theme.get_str("file") ?? ""
         if doc.get("remote") is .Some(.Array { items }) {

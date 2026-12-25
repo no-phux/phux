@@ -14,11 +14,16 @@ pub struct State {
     /// A computer that the person signs in to, and how often it is still tried.
     pub signing: Option<(str, u64)> = .None,
     pub update: Update = .Unknown,
+    pub channel: Channel = .Unknown,
 }
 
 /// What is known of a newer phux.
 @derive(Eq, Show)
 pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
+
+/// Which versions phux takes. The ones in Blood have a line of their own.
+@derive(Copy, Eq, Show)
+pub enum Channel { Unknown, Stable, Early, Other }
 
 pub enum Msg {
     Typed { text: str },
@@ -27,6 +32,8 @@ pub enum Msg {
     Take { row: Option<u64> },
     /// Whether a pane of another computer may sign with a key of this one.
     Sign { yes: bool },
+    /// Goes to the pane that asks.
+    Signer,
 }
 
 /// A sign-in is given this many tries, each so far from the last.
@@ -49,8 +56,10 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "remove-computer", title: "Remove", group: .App, given: "name" },
         desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
+        desk.base.Command { name: "show-signer", title: "Show Who Wants to Sign", group: .App, needs: .Sign },
         desk.base.Command { name: "check-update", title: "Check for a New Version", group: .App },
         desk.base.Command { name: "install-update", title: "Install the New Version", group: .App },
+        desk.base.Command { name: "update-channel", title: "Choose the Versions", group: .App, given: "channel" },
     ]
 }
 
@@ -69,8 +78,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "remove-computer" => s.start("Removing ${name}", "changed", ["phux", "host", "rm", "--role", "remote", "--", name], mut out),
         "allow-signature" => sign(f, true, mut out),
         "refuse-signature" => sign(f, false, mut out),
+        "show-signer" => show_signer(f, mut out),
         "check-update" => { s.open("update", mut out); s.start("Looking for a new version", "check", ["phux", "update", "--check", "--json"], mut out) },
         "install-update" => { s.open("update", mut out); s.start("Installing the new version; everything goes on running", "install", ["phux", "update", "--json"], mut out) },
+        "update-channel" => s.follow(desk.base.argument(act, "channel"), mut out),
         _ => {},
     }
 }
@@ -109,14 +120,27 @@ priv fn State.sign_in(mut s: State, f: desk.base.Facts, name: str, mut out: desk
 
 priv fn sign(f: desk.base.Facts, yes: bool, mut out: desk.base.Out) { if f.sign is .Some(q) { out.input(q.line, .SignPress { yes }) } }
 
+priv fn show_signer(f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(q) = f.sign else { return }
+    if q.pane is .Some(p) { out.asks.push(.Show { place: desk.base.Place { line: p.line, pane: .Some(p.pane.clone()) }, put: .Here }) }
+}
+
+/// phux writes the choice down, and installs what is the newest of them.
+priv fn State.follow(mut s: State, channel: str, mut out: desk.base.Out) {
+    if channel != "stable" && channel != "next" { return }
+    s.open("update", mut out)
+    s.start("Installing the newest ${if channel == "next" { "early" } else { "stable" }} version; everything goes on running", "install", ["phux", "update", "--channel", channel.clone(), "--json"], mut out)
+}
+
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .Signer { show_signer(f, mut out); return }
     if msg is .Sign { yes } { sign(f, yes, mut out); return }
     let what = if f.over.is_empty() { return } else { f.over[f.over.len() - 1].what.clone() }
     let all = rows(s, f, what)
     match move msg {
         .Typed { text } => { s.typed = text; s.at = 0; s.said = "" },
         .Step { by } => if !all.is_empty() { s.at = ((s.at.to_i64() + by + all.len().to_i64()) % all.len().to_i64()).to_u64() },
-        .Sign { .. } => {},
+        .Sign { .. } | .Signer => {},
         .Take { row } => {
             let i = std.num.min(row ?? s.at, all.len())
             if i >= all.len() { return }
@@ -135,7 +159,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             let ok = status == .Some(0)
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
-            if what == "check" && ok { s.update = checked(said) }
+            if what == "check" && ok { s.update = checked(said); s.channel = channel_of(said) }
             if what == "install" { s.installed(ok, said) }
             if what == "signing" { if ok { s.show_sign_in(f, said, mut out) } else { s.signing = .None } }
         },
@@ -175,7 +199,16 @@ priv fn why_failed(err: str) -> str {
 
 priv fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-priv fn checked(said: str) -> Update {
+priv fn channel_of(said: str) -> Channel {
+    match text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, "channel") {
+        "stable" => .Stable,
+        "next" => .Early,
+        "" => .Unknown,
+        _ => .Other,
+    }
+}
+
+pub fn checked(said: str) -> Update {
     let v = std.json.decode<std.json.Value>(said) ?? { return .Unknown }
     let now = text_at(v, "current_label")
     let newer = if v.get_view("update_available") is .Some(x) { x.as_bool() ?? false } else { false }

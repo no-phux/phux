@@ -41,7 +41,8 @@ pub struct App {
     pub opened: Option<u32> = .None,
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
     pub lent: Vec<str> = [],
-    pub asked_sign: Option<(desk.base.LineId, u64)> = .None,
+    pub asked_sign: Option<desk.base.Sign> = .None,
+    pub updates: Updates = Updates {},
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -95,6 +96,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
             if to.area == START { a.heard_start(news); return }
+            if to.area == UPDATES { a.heard_updates(to.what, news); return }
             if to.area == EARLY { a.pasted(to, news); return }
             let w = a.window(to.win) ?? { return }
             let top = a.windows[w].top()
@@ -220,6 +222,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
             .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
             .Lend { to } => a.lend(to),
+            .LookForUpdates { on } => { a.updates.wanted = on },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
@@ -260,6 +263,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }
+    if act.name == "check-update" { a.updates.seen() }
     if on is .None {
         if act.name == "paste" { a.paste(w); return }
         if shared && a.keep_run(w, act, command) { return }

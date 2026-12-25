@@ -11,6 +11,7 @@ pub fn App.settle(mut a: App) -> bool {
     a.find_kept()
     a.look_everywhere()
     a.share_agent()
+    a.look_for_updates()
     for l in mut a.lines { l.core.learn_folders() }
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
@@ -37,8 +38,8 @@ pub fn App.settle(mut a: App) -> bool {
     let waiting = a.waiting()
     for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
     for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
-    let asked = a.asked_sign
-    let sign = a.asks_to_sign()
+    let asked = a.asked_sign.clone()
+    let sign = a.asks_to_sign(computers)
     if asked != a.asked_sign { changed = true }
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
@@ -49,6 +50,7 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.sign = .None
+        w.facts.newer = a.updates.newer.clone()
         w.facts.selection = selection_in(a.panes, w.facts.frames)
     }
     if !a.windows.is_empty() {
@@ -232,7 +234,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
             tile.well = end.1
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
-            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }
+            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica) }
             if a.lines[n].core.client.copy is .Some(c) { if c.pane == t.pane { tile.copying = copying(c) } }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }

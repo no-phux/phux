@@ -156,6 +156,9 @@ Like `ssh -A` while attached: during `phux attach mini` or while the app shows `
 
 Each signature first asks (pane, host, key); anything but a deliberate yes refuses: TUI Left then Enter or Sign; app ⌘Return (Ctrl+Shift+Return on Linux) or its button. A question ignores both for half a second; typing never answers. Unanswered, it refuses after 60 s. No "always allow"; listing keys isn't asked about.
 
+In the Blood app, choose Computers, the computer, then **Lend Your SSH Keys**. It is kept under `[lend-keys]` in `desktop.toml` beside `config.toml` and goes before `forward-agent` there.
+Each signature shows a card that says which pane asks; only a click on **Sign Once** signs, never a key.
+
 On the server, set `agent = true` under `[forward]` and run `phux upgrade`. New panes get `SSH_AUTH_SOCK` pointing at the server's owner-only broker socket, **replacing** any inherited agent even when no client serves. Existing panes keep their old value; the path survives restarts. Both ends allow only listing and signing; the client refuses signatures for keys its agent lacks.
 
 An unanswered request fails at once with no serving client, or after 60 s; its pane gets a [note](./scripting.md#notes) why, at most every five minutes. Only clients watching that pane see it.

@@ -46,11 +46,29 @@ pub struct Facts {
     pub search: Option<Search> = .None,
     /// Who wants to sign with one of the person's keys, in the window in front.
     pub sign: Option<Sign> = .None,
+    /// The version of phux that came out since the person last looked, or empty.
+    pub newer: str = "",
 }
 
-/// A pane of another computer asks the ssh-agent of this one. `who` and `key` are for the person to read.
+/// A pane of another computer asks the ssh-agent of this one.
 @derive(Eq)
-pub struct Sign { pub line: LineId, pub id: u64, pub who: str, pub key: str }
+pub struct Sign {
+    pub line: LineId,
+    pub id: u64,
+    pub computer: str,
+    /// Which pane it is, where the server knows, and what the list calls it.
+    pub pane: Option<PaneRef> = .None,
+    pub name: str = "",
+    pub key: str,
+    /// Until then a yes is not taken: it may have been meant for something else.
+    pub armed: bool = false,
+}
+
+/// Who asks, as a sentence.
+pub fn Sign.said(s: Sign) -> str { "${if s.name.is_empty() { "A process" } else { s.name }} ${s.wish()}" }
+
+/// The end of it, after the name.
+pub fn Sign.wish(s: Sign) -> str { "on ${s.computer} wants to sign with your key" }
 
 /// One tab of one session, with its splits. All places are points within the window.
 pub struct Frame {
@@ -99,7 +117,7 @@ pub struct Tile {
     pub below: u64 = 0,
     /// Which match of the search is in view, counted from the newest as 1, and how many there are.
     pub found: Option<(u64, u64)> = .None,
-    /// What copying with the keyboard says there. Empty when nobody does.
+    /// What copying with the keyboard, or a selection of everything, says there. Empty when there is none.
     pub copying: str = "",
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,

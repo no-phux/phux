@@ -64,18 +64,36 @@ pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
         v.col("sign", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
-            words_box(mut v, "who", "${q.who}.", 13.0, f.look.text)
+            who(f, q, mut v)
             words_box(mut v, "key", q.key, 12.0, f.look.quiet)
             words_box(mut v, "care", "Say yes only when you expect it.", 12.0, f.look.quiet)
             v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
                 answer(f, "no", "Do Not Sign", false, mut v)
                 answer(f, "yes", "Sign Once", true, mut v)
+                if !q.armed { v.describe(ui.DISABLED, "") }
             }
         }
     }
 }
 
+/// Who asks. A click on the name goes to the pane.
+priv fn who(f: desk.base.Facts, q: desk.base.Sign, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    if q.pane is .None { words_box(mut v, "who", "${q.said()}.", 13.0, f.look.text); return }
+    let rest = "${q.wish()}."
+    let room = std.num.max(std.num.min(WIDE, f.window.w - 32.0) - 44.0 - rest.len().to_f32() * LETTER, 60.0)
+    v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) }) }) { mut v =>
+        v.button_styled("name", ui.tokens.fit(q.name, (room / LETTER).to_u64(), .Right), v.style(ui.Style { font, color: .Some(f.look.accent), radius: 4.0, hover_bg: .Some(f.look.picked) }), .Signer)
+        v.text("wish", rest, v.style(ui.Style { font, color: .Some(f.look.text) }))
+    }
+}
+
+/// The usual width of a letter there.
+priv const LETTER: f32 = 6.8
+
 priv fn answer(f: desk.base.Facts, key: str, label: str, yes: bool, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) })
-    v.button_styled(key, label, style, .Sign { yes })
+    let off = yes && !(f.sign is .Some(q) && q.armed)
+    let style = ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) }
+    if off { style.opacity = 0.45; style.hover_bg = .None }
+    v.button_styled(key, label, v.style(style), .Sign { yes })
 }

@@ -69,11 +69,17 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
 
 priv fn update_rows(s: State) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
-    match s.update {
+    let out = match s.update {
         .Newer { next, .. } => [Row { title: "Install ${next}", detail: "everything goes on running", run: .Some(desk.base.named("install-update")) }],
         .Installed => [Row { title: "Open the App Again", detail: "your windows come back", run: .Some(desk.base.named("restart-app")) }],
         .Current { .. } | .Unknown => [Row { title: "Look Again", run: .Some(desk.base.named("check-update")) }],
     }
+    match s.channel {
+        .Stable => out.push(Row { title: "Take Early Versions", detail: "each change as soon as it is ready", run: with("update-channel", "channel", "next") }),
+        .Early => out.push(Row { title: "Take Stable Versions", detail: "you have the early ones", run: with("update-channel", "channel", "stable") }),
+        .Unknown | .Other => {},
+    }
+    out
 }
 
 /// What stands under the title.

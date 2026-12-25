@@ -27,18 +27,24 @@ pub fn App.share_agent(mut a: App) {
 }
 
 /// The first question there is. A notice of it is made once, and goes with it.
-pub fn App.asks_to_sign(mut a: App) -> Option<desk.base.Sign> {
+pub fn App.asks_to_sign(mut a: App, computers: [desk.base.Computer]) -> Option<desk.base.Sign> {
     let found: Option<desk.base.Sign> = .None
     for l in a.lines {
         if found is .Some(_) { break }
         let .Some(.Sign { ask }) = l.core.client.overlay else { continue }
         let lines = ask.text.split("\n")
-        if lines.len() > 1 { found = .Some(desk.base.Sign { line: l.id, id: ask.id, who: lines[0].clone(), key: lines[1].clone() }) }
+        if lines.len() < 2 { continue }
+        let q = desk.base.Sign { line: l.id, id: ask.id, computer: l.computer.clone(), key: lines[1].clone(), armed: l.core.now_ns >= ask.armed_ns() }
+        if l.core.signs_for(ask.id) is .Some(id) {
+            q.name = name_in(computers, l.computer, id) ?? ""
+            if !q.name.is_empty() { q.pane = .Some(desk.base.PaneRef { line: l.id, pane: id }) }
+        }
+        found = .Some(move q)
     }
-    let now: Option<(desk.base.LineId, u64)> = if found is .Some(q) { .Some((q.line, q.id)) } else { .None }
-    if now == a.asked_sign { return found }
-    if a.asked_sign is .Some(_) { a.effects.push(.Withdraw { id: SIGN }) }
-    a.asked_sign = now
-    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { id: SIGN, title: "Sign with your SSH key?", body: q.who.clone() }) }
+    let had = std.mem.replace(mut a.asked_sign, found.clone())
+    let same = if had is .Some(h) && found is .Some(q) { h.line == q.line && h.id == q.id } else { had is .None && found is .None }
+    if same { return found }
+    if had is .Some(_) { a.effects.push(.Withdraw { id: SIGN }) }
+    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { id: SIGN, title: "Sign with your SSH key?", body: "${q.said()}." }) }
     found
 }

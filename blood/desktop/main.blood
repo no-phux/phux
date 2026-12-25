@@ -38,6 +38,7 @@ pub fn main() -> u8 needs { Io } {
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
+        if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         begin(mut a, args, kept.text)
         // The windows that take what other apps drop.
         let takes: Vec<u32> = []
@@ -153,6 +154,7 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if !a.effects.is_empty() || a.busy || a.opened is .Some(_) { wake = .Some(now) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
     for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
     wake
 }
