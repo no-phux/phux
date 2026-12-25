@@ -58,12 +58,12 @@
 mod answers;
 mod asks;
 mod before;
+mod calls;
 mod client;
 mod host;
 mod keep;
 mod lease;
 mod place;
-mod read;
 mod rest;
 mod same;
 mod sizes;
@@ -95,6 +95,7 @@ use keep::Stored;
 use rest::Rest;
 use terminal::Terminals;
 
+pub use answers::JUDGES_WITHIN;
 pub use place::SOCKET;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
@@ -116,6 +117,9 @@ pub struct Config {
     pub notes: bool,
     /// More creators that are built into it, beside the one of terminals.
     pub creators: Vec<Arc<dyn Creator>>,
+    /// How long a creator gets to judge an answer before its sender hears
+    /// that nobody knows.
+    pub judges_within: Duration,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -174,7 +178,14 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let stored = Stored::new(opened.store, opened.journal_seq);
     let registry = Registry::new(opened.model, stored, Rest::default(), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
-    let host = Host::new(registry, known, id, config.name, opened.claimed);
+    let host = Host::new(
+        registry,
+        known,
+        id,
+        config.name,
+        opened.claimed,
+        config.judges_within,
+    );
 
     before::settle(&host).await;
     // The store's lock is held, so whatever socket is there is a dead one.
@@ -265,6 +276,7 @@ pub fn run(
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
         creators: Vec::new(),
+        judges_within: JUDGES_WITHIN,
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {

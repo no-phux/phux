@@ -8,7 +8,7 @@ use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
-use phux_protocol::wire::frame::AgentEvent;
+use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
     InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
@@ -27,9 +27,10 @@ use tokio_util::sync::CancellationToken;
 use super::last::Last;
 use super::question::Question;
 use super::says::Says;
+use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{Runs, SCREEN, VT, about, found, lock, named, ready};
+use super::{FROZEN, Runs, SCREEN, VT, about, found, lock, named, ready};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -53,6 +54,7 @@ pub(super) struct Run {
     terminal: TerminalHandle,
     typed: typing::Queue,
     question: Mutex<Question>,
+    signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -84,6 +86,7 @@ impl Run {
             terminal: terminal.clone(),
             typed,
             question: Mutex::default(),
+            signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -377,6 +380,10 @@ impl Follow {
                 self.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::TerminalControl { lifecycle, .. } => {
+                let is_frozen = lifecycle == ResourceLifecycle::Frozen;
+                self.status.note = is_frozen.then(|| FROZEN.to_owned());
+            }
             _ => return,
         }
         self.run.port.status(self.status.clone());
@@ -394,6 +401,9 @@ impl Follow {
     async fn end(mut self, outcome: Option<ExitOutcome>) {
         while let Some(said) = self.events.try_recv() {
             self.event(said.event);
+        }
+        if self.status.note.take().is_some() {
+            self.run.port.status(self.status.clone());
         }
         self.says.rest(&self.run.port);
         self.keep();
@@ -439,7 +449,13 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        about::answer(self.terminal.clone(), call)
+        if about::is_one(&call) {
+            return about::answer(self.terminal.clone(), call);
+        }
+        if self.is_over() {
+            return ready(Err(Refused::new("its program is gone").into()));
+        }
+        Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }
 
     fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {

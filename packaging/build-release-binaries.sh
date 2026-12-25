@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build distributable CLI binaries on phux's Blood engine (blood/ghostty/README.md), with an explicit
-# Rust CPU floor. tools/src/dev/blood.ts sets the engine's, and blood/ghostty/baseline.sh checks it.
+# Build distributable CLI binaries on phux's Blood engine (blood/engine/README.md), with an explicit
+# Rust CPU floor. tools/src/dev/blood.ts sets the engine's, and packaging/check-engine-baseline.sh checks it.
 # GHOSTTY_DIR names an engine already built, for a system whose clang is too old to build it.
 set -euo pipefail
 # shellcheck source=dev/lib/output.sh

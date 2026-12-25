@@ -109,7 +109,12 @@ mod tests {
                 assert!(std::panic::catch_unwind(breaks_here).is_err());
             });
             let record = read(&path);
-            assert!(record.contains("breaks_here"), "{record}");
+            assert!(record.contains("backtrace=   0:"), "{record}");
+            // CI takes the names out of its test binaries.
+            let here = std::backtrace::Backtrace::force_capture().to_string();
+            if here.contains("a_panic_records") {
+                assert!(record.contains("breaks_here"), "{record}");
+            }
         })
     }
 }

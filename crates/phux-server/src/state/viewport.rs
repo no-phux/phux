@@ -204,6 +204,59 @@ impl ServerState {
         }
     }
 
+    /// `client` no longer shows `terminal` at a size of its own: forget the
+    /// size it asked for. If the Terminal has that client's size, it goes to
+    /// the size asked for by the attached view used last. With no such view
+    /// it keeps the size, so a relaunch does not reflow it twice.
+    pub(super) fn give_back_size(&mut self, client: ClientId, terminal: ResourceId) {
+        if let Some(c) = self.clients.attached.get_mut(&client) {
+            c.explicit_sizes.remove(&terminal);
+        }
+        let is_held = self
+            .terminal_size_owner(terminal)
+            .is_some_and(|owner| owner != client);
+        if is_held
+            || self.clients.sized_by.get(&terminal) != Some(&client)
+            || self.retained().exit(terminal).is_some()
+        {
+            return;
+        }
+        let Some((heir, dims, cell_px)) = self
+            .terminal_viewport_clients(terminal)
+            .filter_map(|c| {
+                let &(dims, cell_px) = c.explicit_sizes.get(&terminal)?;
+                Some((c.active_seq, c.id, dims, cell_px))
+            })
+            .max_by_key(|&(seq, id, ..)| (seq, id))
+            .map(|(_, id, dims, cell_px)| (id, dims, cell_px))
+        else {
+            return;
+        };
+        if self.resize_engine(terminal, dims, cell_px) {
+            self.note_sized_by(terminal, Some(heir));
+        }
+    }
+
+    /// Resize `terminal`'s engine and record its new size. False when it has
+    /// no engine to resize, or that one did not take the request.
+    fn resize_engine(
+        &mut self,
+        terminal: ResourceId,
+        dims: (u16, u16),
+        cell_px: Option<(u16, u16)>,
+    ) -> bool {
+        let is_resized = self
+            .resources()
+            .handle(terminal)
+            .and_then(|handle| handle.companion::<crate::resource::companions::Resizable>())
+            .is_some_and(|engine| engine.resize(dims, cell_px));
+        if is_resized && let Some(pane) = self.registry_mut().terminal_mut(terminal) {
+            pane.dims = dims;
+            return true;
+        }
+        false
+    }
+
     /// The authoritative `(cols, rows)` for a Terminal from its subscribers'
     /// viewports and the `window-size` policy. `None` under `Manual` or with
     /// no usable viewport; zero dimensions are ignored. `latest` serves the
@@ -316,13 +369,7 @@ impl ServerState {
             if self.retained().exit(terminal).is_some() {
                 continue;
             }
-            let resized = self
-                .resources()
-                .handle(terminal)
-                .and_then(|handle| handle.companion::<crate::resource::companions::Resizable>())
-                .is_some_and(|engine| engine.resize((cols, rows), cell_px));
-            if resized && let Some(pane) = self.registry_mut().terminal_mut(terminal) {
-                pane.dims = (cols, rows);
+            if self.resize_engine(terminal, (cols, rows), cell_px) {
                 let sizer = self.viewport_sizer(terminal, (cols, rows));
                 self.note_sized_by(terminal, sizer);
             }

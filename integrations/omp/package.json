@@ -1,6 +1,6 @@
 {
   "name": "@phux/omp",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "phux integration for Oh My Pi: terminal tools and agent status.",
   "homepage": "https://docs.phux.sh/",
   "type": "module",
@@ -35,7 +35,7 @@
   "devDependencies": {
     "@oh-my-pi/pi-coding-agent": "18.14.2",
     "@oh-my-pi/pi-ai": "18.14.2",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "typescript": "7.0.2"
   },
   "engines": {

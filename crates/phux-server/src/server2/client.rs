@@ -30,7 +30,7 @@ pub(super) struct Client {
     /// What it may do to what it sees.
     pub(super) may: Verbs,
     /// How many methods it waits for.
-    pub(super) reads: usize,
+    pub(super) calls: usize,
     /// Whether a person is at it, which decides who takes a lease from whom.
     pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.

@@ -219,7 +219,7 @@ impl super::host::Server {
             // Everyone here is the owner, until there are others.
             sees: Viewer::owner(),
             may: Verbs::ALL,
-            reads: 0,
+            calls: 0,
             kind: PrincipalKind::Human,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),

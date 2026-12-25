@@ -138,7 +138,7 @@ const ROUTES: Record<string, Surface[]> = {
   ".config/zig-toolchain.json": [...SHARED, "rune"],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
-  "blood/ghostty/**": ["rune"],
+  "blood/engine/**": ["rune"],
   "tools/src/dev/blood.ts": ["rune"],
   "blood/**": [],
   // The lint lane runs build-features-check against the real graph.

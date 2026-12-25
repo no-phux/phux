@@ -54,6 +54,11 @@ fn method(name: &str, need: Need) -> MethodSpec {
     }
 }
 
+/// Whether this is one of [`methods`].
+pub(super) fn is_one(call: &Call) -> bool {
+    [CHECKOUT, GET_FILE].contains(&call.method.as_str())
+}
+
 pub(super) fn answer(terminal: TerminalHandle, call: Call) -> Local<Answered> {
     Box::pin(async move {
         match call.method.as_str() {
@@ -140,7 +145,7 @@ mod tests {
     use phux_protocol::wire::frame::ErrorCode;
 
     use super::{host_methods, methods};
-    use crate::server2::read::may_use;
+    use crate::server2::calls::may_use;
 
     /// Whoever only looks gets no file and no Git, which reach further than
     /// the screen they see.

@@ -96,7 +96,14 @@ impl Waiting {
         let rest = Rest::default();
         let registry = Registry::new(opened.model, stored, rest, server, Box::new(OsKeys));
         let registry = registry.map_err(|why| why.to_string())?;
-        let host = Host::new(registry, known, server, "test".to_owned(), Vec::new());
+        let host = Host::new(
+            registry,
+            known,
+            server,
+            "test".to_owned(),
+            Vec::new(),
+            crate::server2::JUDGES_WITHIN,
+        );
         let (out, written) = Out::new();
         let id = (1, StreamId::new(1).ok_or("no stream")?);
         let client = Client {
@@ -105,7 +112,7 @@ impl Waiting {
             platform: None,
             sees: Viewer::owner(),
             may: Verbs::ALL,
-            reads: 0,
+            calls: 0,
             kind: PrincipalKind::Human,
             chunk: 1024,
             wants: wire::Subscription::default(),

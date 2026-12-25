@@ -1,4 +1,4 @@
-//! A safe Rust driver for the Blood terminal engine (`blood/ghostty`) compiled
+//! A safe Rust driver for the Blood terminal engine (`blood/engine`) compiled
 //! to WebAssembly (`ghostty-vt.wasm`). It implements `libghostty-vt`'s public
 //! C ABI (`include/ghostty/vt.h`). The engine loads as a separate module that
 //! imports nothing and is driven through the WebAssembly JS API, with pointers
@@ -63,7 +63,6 @@ pub struct Vt {
     formatter_set: Function,
     formatter_format: Function,
     formatter_free: Function,
-    ghostty_free: Function,
     codepoint_width: Function,
     snapshot: Option<SnapshotAbi>,
     snapshot_verified: Cell<bool>,
@@ -92,8 +91,8 @@ impl Vt {
         let snapshot = SnapshotAbi::install(&exports, &memory);
         let vt = Self {
             memory,
-            alloc: f("ghostty_wasm_alloc")?,
-            free: f("ghostty_wasm_free")?,
+            alloc: f("ghostty_alloc")?,
+            free: f("ghostty_free")?,
             terminal_new: f("ghostty_terminal_new")?,
             terminal_free: f("ghostty_terminal_free")?,
             terminal_get: f("ghostty_terminal_get")?,
@@ -121,7 +120,6 @@ impl Vt {
             formatter_set: f("ghostty_formatter_set")?,
             formatter_format: f("ghostty_formatter_format_alloc")?,
             formatter_free: f("ghostty_formatter_free")?,
-            ghostty_free: f("ghostty_free")?,
             codepoint_width: f("ghostty_unicode_codepoint_width")?,
             bell: BellHook::install(&exports),
             snapshot,
@@ -148,11 +146,11 @@ impl Vt {
     /// row/cell iterators and scratch buffers.
     #[must_use]
     pub fn terminal(self: &Rc<Self>, cols: u16, rows: u16) -> Terminal {
-        let term_out = self.wasm_alloc(4);
+        let term_out = self.wasm_alloc(WORD);
         let args = [0.0, f64::from(term_out), f64::from(cols), f64::from(rows)];
         let _ = self.call(&self.terminal_new, &args);
         let term = self.r_u32(term_out);
-        self.wasm_free(term_out, 4);
+        self.wasm_free(term_out, WORD);
         self.terminal_from_handle(term)
     }
 
@@ -165,13 +163,13 @@ impl Vt {
             ];
             let _ = self.call(&self.terminal_set, &args);
         }
-        let state_out = self.wasm_alloc(4);
+        let state_out = self.wasm_alloc(WORD);
         let _ = self.call(&self.rs_new, &[0.0, f64::from(state_out)]);
         let state = self.r_u32(state_out);
-        self.wasm_free(state_out, 4);
-        let iter_slot = self.wasm_alloc(4);
+        self.wasm_free(state_out, WORD);
+        let iter_slot = self.wasm_alloc(WORD);
         let _ = self.call(&self.row_iter_new, &[0.0, f64::from(iter_slot)]);
-        let cells_slot = self.wasm_alloc(4);
+        let cells_slot = self.wasm_alloc(WORD);
         let _ = self.call(&self.cells_new, &[0.0, f64::from(cells_slot)]);
         Terminal {
             vt: Rc::clone(self),
@@ -179,7 +177,7 @@ impl Vt {
             state,
             iter_slot,
             cells_slot,
-            scratch: self.wasm_alloc(8),
+            scratch: self.wasm_alloc(SCRATCH_SIZE),
             style_buf: self.wasm_alloc(CELL_STYLE_SIZE),
             grapheme_buf: self.wasm_alloc(GRAPHEME_SCRATCH_SIZE),
             grid: std::cell::RefCell::new(None),
@@ -202,15 +200,15 @@ impl Vt {
 
     /// [`Self::allocated_output`] without the text conversion.
     fn allocated_bytes(&self, call: impl FnOnce(u32, u32) -> i32) -> Option<Vec<u8>> {
-        let slots = self.alloc_zeroed(8).ok()?;
-        let status = call(slots, slots + 4);
-        let (ptr, len) = (self.r_u32(slots), self.r_u32(slots + 4));
-        self.wasm_free(slots, 8);
+        let slots = self.alloc_zeroed(2 * WORD).ok()?;
+        let status = call(slots, slots + WORD);
+        let (ptr, len) = (self.r_u32(slots), self.r_u32(slots + WORD));
+        self.wasm_free(slots, 2 * WORD);
         if ptr == 0 {
             return (status == GHOSTTY_SUCCESS).then(Vec::new);
         }
         let bytes = self.bytes().subarray(ptr, ptr + len).to_vec();
-        let _ = self.call(&self.ghostty_free, &[0.0, f64::from(ptr), f64::from(len)]);
+        self.wasm_free(ptr, len);
         (status == GHOSTTY_SUCCESS).then_some(bytes)
     }
 
@@ -250,12 +248,12 @@ impl Vt {
 
     fn wasm_free(&self, ptr: u32, len: u32) {
         if ptr != 0 {
-            let _ = self.call(&self.free, &[f64::from(ptr), f64::from(len)]);
+            let _ = self.call(&self.free, &[0.0, f64::from(ptr), f64::from(len)]);
         }
     }
 
     fn wasm_alloc(&self, len: u32) -> u32 {
-        self.call(&self.alloc, &[f64::from(len)]) as u32
+        self.call(&self.alloc, &[0.0, f64::from(len)]) as u32
     }
 
     // A fresh view each access: the ArrayBuffer detaches whenever the engine
@@ -269,6 +267,13 @@ impl Vt {
         for i in 0..4 {
             b.set_index(ptr + i, (v >> (8 * i)) as u8);
         }
+    }
+
+    /// Write a pointer or `size_t`. [`Self::r_u32`] reads one, since neither
+    /// passes 32 bits here.
+    fn w_word(&self, ptr: u32, v: u32) {
+        self.w_u32(ptr, v);
+        self.w_u32(ptr + 4, 0);
     }
 
     fn r_u32(&self, ptr: u32) -> u32 {

@@ -36,8 +36,8 @@ impl Vt {
             .ok_or(NativeCodecError::Unavailable)?;
         let continuation = to_wasm_usize(max_bytes)?;
         let reader = self.alloc_zeroed(READER_SIZE)?;
-        self.w_u32(reader, abi.reader_index);
-        let slot = match self.alloc_zeroed(4) {
+        self.w_word(reader, abi.reader_index);
+        let slot = match self.alloc_zeroed(WORD) {
             Ok(slot) => slot,
             Err(error) => {
                 self.wasm_free(reader, READER_SIZE);
@@ -63,12 +63,12 @@ impl Vt {
                 if handle == 0 {
                     return Err(NativeCodecError::InvalidHandle);
                 }
-                self.w_u32(slot, continuation);
+                self.w_word(slot, continuation);
                 let option = SNAPSHOT_DECODER_OPT_MAX_CONTINUATION_BYTES;
                 let args = [f64::from(handle), option, f64::from(slot)];
                 check_status(self.call_i32(&abi.decoder_set, &args)?, 0)
             });
-        self.wasm_free(slot, 4);
+        self.wasm_free(slot, WORD);
         result.map(|()| decoder)
     }
 
@@ -246,7 +246,7 @@ impl NativeDecoder {
         self.state = DecoderState::Failed;
         let vt = Rc::clone(&self.vt);
         let abi = vt.snapshot.as_ref().ok_or(NativeCodecError::Unavailable)?;
-        let slot = vt.alloc_zeroed(4)?;
+        let slot = vt.alloc_zeroed(WORD)?;
         let (status, consumed, len) = abi.with_source(std::mem::take(&mut self.staged), || {
             vt.call_i32(
                 &abi.decoder_ready,
@@ -254,7 +254,7 @@ impl NativeDecoder {
             )
         });
         let term = vt.r_u32(slot);
-        vt.wasm_free(slot, 4);
+        vt.wasm_free(slot, WORD);
         // Own a transferred terminal first, so every failure below frees it.
         let terminal = (term != 0).then(|| vt.terminal_from_handle(term));
         check_status(status?, consumed)?;
@@ -348,17 +348,17 @@ impl NativeDecoder {
         }
     }
 
-    /// One u32-sized progress value (`usize` and `uint32_t` on wasm32).
+    /// One progress value: a word or a `uint32_t`, and never past 32 bits.
     fn progress(&self, data: f64) -> Result<u32, NativeCodecError> {
         let vt = &*self.vt;
         let abi = vt.snapshot.as_ref().ok_or(NativeCodecError::Unavailable)?;
-        let out = vt.alloc_zeroed(4)?;
+        let out = vt.alloc_zeroed(WORD)?;
         let status = vt.call_i32(
             &abi.decoder_get,
             &[f64::from(self.handle), data, f64::from(out)],
         );
         let value = vt.r_u32(out);
-        vt.wasm_free(out, 4);
+        vt.wasm_free(out, WORD);
         check_status(status?, 0)?;
         Ok(value)
     }

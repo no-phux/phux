@@ -2,14 +2,14 @@
 #
 # A push to BLOOD is tested and built for release side by side, and published when all of it is green.
 # `engine` builds the engine and the terminal client once for each Linux, and every other job takes them.
-# `plan` leaves out what the change cannot break; a run started by hand or by the clock on BLOOD does all.
+# `plan` leaves out what the change cannot break, and what another run has passed on the same files (`passed`).
+# A run started by hand or by the clock on BLOOD does all of the rest. While the push of its commit still has
+# a run, that is only x86_64.
 #
 # That run also tries Blood's newest green commit (`tip`). When every lane passes, that commit, the
 # packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
-# as artifacts. A commit that calls itself a release Blood has not published has no release to be built
-# with. Then the lane says so and stops there, green, and nothing is moved.
-# When `tip` fails, the run stays green, since this commit's release must not wait for Blood. The pin
-# stays too, and an issue says so.
+# as artifacts. When `tip` fails, the run stays green, since this commit's release must not wait for Blood.
+# The pin stays too, and an issue says so.
 name: blood
 # The next run looks for the last one that says something about all of a commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
@@ -68,6 +68,9 @@ jobs:
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
       desk: ${{ steps.desk.outputs.desk }}
+      busy: ${{ steps.push.outputs.busy }}
+      kept: ${{ steps.lanes.outputs.kept }}
+      sums: ${{ steps.lanes.outputs.sums }}
     steps:
       # All of the history hangs now and then. Then it is fetched again.
       - &fetch
@@ -84,7 +87,13 @@ jobs:
         timeout-minutes: 5
         with: *history
       - uses: ./.github/actions/setup-bun
+      - id: push
+        if: github.ref == 'refs/heads/BLOOD' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun tools/main.ts blood-proof busy "$GITHUB_SHA"
       - id: release
+        if: steps.push.outputs.busy != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
@@ -92,7 +101,7 @@ jobs:
           if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
-        if: vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
+        if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/BLOOD' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts desk-plan "$GITHUB_SHA"
@@ -100,9 +109,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ steps.release.outputs.phux }}
+          BUSY: ${{ steps.push.outputs.busy }}
           ONLY: ${{ github.ref_name != 'BLOOD' && inputs.only || '' }}
         run: |
           options=()
+          if [ "$BUSY" = true ]; then options+=(--x86); fi
           if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
@@ -129,7 +140,10 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+          kept-run: ${{ needs.plan.outputs.kept }}
+          kept-sum: ${{ fromJSON(needs.plan.outputs.sums || '{}')[format('engine-{0}', matrix.target)] }}
+          compiler: "false"
+      - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.target }}
@@ -172,7 +186,7 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # C passes structs differently here, so the engine's entry points do too.
+  # C passes structs differently here.
   test-build-x86:
     name: test build (x86_64)
     needs: [plan, engine]
@@ -225,7 +239,7 @@ jobs:
     steps: *tests
 
   client:
-    name: terminal client, its own tests
+    name: engine and terminal client, their own tests
     needs: [plan, engine]
     if: needs.plan.outputs.client == 'true'
     runs-on: ubuntu-24.04-arm
@@ -238,6 +252,10 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      - working-directory: blood/engine
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
       - working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
@@ -344,6 +362,13 @@ jobs:
           qualify: "false"
           phase: test
 
+  passed:
+    needs: [plan, engine, tests, tests-x86, client, terminal, desktop, windows, browser, rune]
+    if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
+    uses: ./.github/workflows/blood-passed.yml
+    with:
+      needs: ${{ toJSON(needs) }}
+
   # The archives that `publish` puts out. They wait for no test. Each is installed and attaches.
   cli:
     needs: [plan, engine]
@@ -420,10 +445,10 @@ jobs:
       ref: ${{ github.sha }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
-  # After the client. A test that failed holds back both.
+  # Does not wait for phux: `desk-proof` tries the app with the phux that is out as well.
   publish-desk:
     name: publish the desktop app
-    needs: [publish, desktop, windows, desk, desk-proof]
+    needs: [plan, engine, test-build, client, desktop, windows, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
@@ -475,8 +500,9 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, cli, publish, desk, desk-proof, publish-desk, tip, roll]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' }}
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, publish, desk, desk-proof, publish-desk, tip, roll]
+    # While the run of the push goes on, only that one closes the issue.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
       issues: write
     uses: ./.github/workflows/blood-report.yml

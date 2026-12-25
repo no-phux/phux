@@ -1,6 +1,0 @@
-/// `fence`: a model of phux-server's output-pump generation fencing (state/resource_table/pumps.rs).
-Package {
-    name: "fence"
-    version: "0.1.0"
-    deps: [Dep { name: "verify", source: .Blood }]
-}

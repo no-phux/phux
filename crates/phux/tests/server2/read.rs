@@ -94,7 +94,7 @@ fn a_terminal_tells_of_its_checkout_and_of_files() {
     let index = work.join(".git/index");
     assert!(!index.exists(), "it was staged all the same");
     let unknown = read(&mut client, block, "NEWER", &json!({})).unwrap_err();
-    assert_eq!(unknown.code, ErrorCode::Unsupported);
+    assert_eq!(unknown.code, ErrorCode::NotFound);
     let nobody = BlockKey::from_bytes([9; 16]);
     let hidden = read(&mut client, nobody, CHECKOUT, &json!({"op": "status"}));
     assert_eq!(hidden.unwrap_err().code, ErrorCode::NotFound);

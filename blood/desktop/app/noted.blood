@@ -73,6 +73,6 @@ priv fn App.open_notice(mut a: App, id: str) {
     }
     if a.ended_at(w, id) is .Some(place) { a.show(w, place, .Here); return }
     let out = desk.base.Out {}
-    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: "keys" } })
     a.carry_out(w, mut out)
 }

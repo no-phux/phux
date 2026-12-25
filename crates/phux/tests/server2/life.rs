@@ -289,7 +289,6 @@ fn a_block_closed_while_it_runs_ends_quietly() {
     let dir = home.path().join("two");
     let mut server = program(home.path(), &dir).spawn().unwrap();
     let socket = dir.join(SOCKET);
-    until("a socket", || socket.exists().then_some(()));
     let mut client = Client::new(&socket);
     let key = session(&mut client, "work");
     let block = made(&client.done(&Request::open_tab(key, None, &OpenTab::of(sh()))));

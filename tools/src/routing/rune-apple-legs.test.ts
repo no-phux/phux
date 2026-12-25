@@ -130,7 +130,7 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   for (const [index, id] of ["evidence", "archive"].entries()) {
     const first = uploads[index * 2] ?? {};
     const retry = uploads[index * 2 + 1] ?? {};
-    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'`;
+    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'${id === "archive" ? " && inputs.release == 'true'" : ""}`;
     expect(first["id"]).toBe(id);
     expect(first["if"]).toBe(gate);
     expect(first["continue-on-error"]).toBe(true);
@@ -151,17 +151,16 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   ).toBe("${{ inputs.qualify }}");
   // A tag and the nightly call pass no qualify input, so the default stays on.
   expect(withInput(job(workflow("rune-client.yml"), "build"), "qualify")).toBeUndefined();
-  expect(withInput(job(workflow("cache-warm.yml"), "rune"), "qualify")).toBeUndefined();
 });
 
-test("the device bundle is a required sibling with its own cache and forensic artifact", () => {
+test("the device bundle is a required sibling without a cache, with a forensic artifact", () => {
   const build = workflow("rune-build.yml");
   const simulator = job(build, "ios-native");
   const device = job(build, "ios-device");
   // Both legs are required: same host selection and no advisory waiver.
   expect(str(device["name"])).toBe("ios-device");
   expect(device["runs-on"]).toBe(simulator["runs-on"]);
-  expect(device["if"]).toBe(simulator["if"]);
+  expect(str(device["if"])).toContain(str(simulator["if"]) ?? "missing");
   expect(device["continue-on-error"]).toBeUndefined();
   expect(device["timeout-minutes"]).toBe(simulator["timeout-minutes"]);
   const sim = steps(simulator).map(run).join("\n");
@@ -178,7 +177,9 @@ test("the device bundle is a required sibling with its own cache and forensic ar
   expect(desktop["runs-on"]).toBe(simulator["runs-on"]);
   expect(desktop["continue-on-error"]).toBeUndefined();
   expect(withInput(steps(desktop)[1] ?? {}, "phase")).toBe("test");
-  const driver = steps(action("rune-host")).find((step) => step["if"] === "inputs.phase == 'test'");
+  const driver = steps(action("rune-host")).find(
+    (step) => step["if"] === "inputs.phase == 'test' && inputs.shard == ''",
+  );
   expect(run(driver ?? {})).toContain("cargo test --locked --package xtask");
   expect(sim).not.toContain("cargo test --locked --package xtask");
   expect(sim).toContain('cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"');
@@ -187,17 +188,9 @@ test("the device bundle is a required sibling with its own cache and forensic ar
     "--target aarch64-apple-ios-sim --features opencode-view -- -D warnings",
   ])
     expect(sim).toContain(command);
-  // Independent cache series, and only main writes either.
-  const cache = (lane: Table) =>
-    steps(lane).filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
-  const [simCache, deviceCache] = [cache(simulator), cache(device)];
-  expect(simCache.length).toBe(1);
-  expect(deviceCache.length).toBe(1);
-  expect(withInput(simCache[0] ?? {}, "shared-key")).toBe("rune-ios-native");
-  expect(withInput(deviceCache[0] ?? {}, "shared-key")).toBe("rune-ios-device");
-  for (const step of [...simCache, ...deviceCache]) {
-    expect(withInput(step, "save-if")).toBe("${{ github.ref == 'refs/heads/main' }}");
-    expect(withInput(step, "cache-on-failure")).toBe("false");
+  // GitHub keeps 10 GB of caches in all. These would push out those of pull requests.
+  for (const lane of [simulator, device]) {
+    expect(steps(lane).some((step) => uses(step).startsWith("Swatinem/rust-cache@"))).toBe(false);
   }
   // The simulator keeps its app forensics; the sharded qualify job uploads each
   // lane's evidence; the device uploads only JSON/log forensics under a non-rune name.

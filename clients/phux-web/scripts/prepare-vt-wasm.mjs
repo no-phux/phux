@@ -6,8 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 // Every function the client looks up in src/vt.rs and src/vt/*, and what the
 // smoke test calls.
 const CALLS = [
-  'ghostty_wasm_alloc', 'ghostty_wasm_free', 'ghostty_free',
-  'ghostty_wasm_alloc_opaque', 'ghostty_wasm_take_opaque', 'ghostty_wasm_free_opaque',
+  'ghostty_alloc', 'ghostty_free',
   'ghostty_terminal_new', 'ghostty_terminal_free', 'ghostty_terminal_get', 'ghostty_terminal_set',
   'ghostty_terminal_vt_write', 'ghostty_terminal_resize', 'ghostty_terminal_scroll_viewport',
   'ghostty_terminal_grid_ref', 'ghostty_grid_ref_hyperlink_uri',

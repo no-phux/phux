@@ -1,7 +1,7 @@
 name: Cache warm
 
 # Pull requests restore Rust caches but never save them (a PR entry is
-# restorable only from that PR, and it evicts main's). Two clocks:
+# restorable only from that PR, and it evicts main's).
 #
 #   00:10 UTC — the Linux mbx lanes (check, test, icount) and the uniffi
 #   dependency cache, plus both browser dependency caches. The mbx key is
@@ -14,12 +14,10 @@ name: Cache warm
 #   Browser warms qualify the same recipes as CI and seed caches even when
 #   the merge queue's exact-tree receipt skips the main-push web jobs.
 #
-#   06:17 UTC — the Rune lane, unchanged. Its job does not run at 00:10.
-#   An unchanged key restores exactly and saves nothing.
+# Rune has no warm of its own: pushes to main save its caches.
 on:
   schedule:
     - cron: "10 0 * * *"
-    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       linux-only:
@@ -32,15 +30,14 @@ permissions:
   contents: read
 
 concurrency:
-  # Isolate both clocks: the dispatcher never waits for its dispatched run,
-  # and a pending Rune warm cannot replace or block the Linux-only warm.
-  group: cache-warm-${{ github.ref }}-${{ inputs.linux-only == true && 'linux' || github.event_name == 'schedule' && github.event.schedule == '10 0 * * *' && 'dispatch' || 'rune' }}
+  # The dispatcher never waits for its dispatched run.
+  group: cache-warm-${{ github.ref }}-${{ github.event_name == 'schedule' && 'dispatch' || 'linux' }}
   cancel-in-progress: false
 
 jobs:
   dispatch-linux:
     name: dispatch the Linux-only cache warm
-    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.event.schedule == '10 0 * * *'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -51,16 +48,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh workflow run cache-warm.yml --repo "$GH_REPO" --ref main -f linux-only=true
 
-  rune:
-    if: github.ref == 'refs/heads/main' && inputs.linux-only != true && (github.event_name != 'schedule' || github.event.schedule == '17 6 * * *')
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/rune-build.yml
-
   rust-lint:
-    name: warm rust lint
+    name: warm rust lint (${{ matrix.part }})
     if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: clippy
+            cache: check
+          - part: builds
+            cache: builds
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -74,11 +72,11 @@ jobs:
         id: lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: check
+          cache-lane: ${{ matrix.cache }}
           record-main-cache: "true"
       - name: mbx save decision
         run: echo "hit=${{ steps.lane.outputs.cache-hit }} reason=${{ steps.lane.outputs.cache-save-reason }} key=${{ steps.lane.outputs.cache-key }}"
-      - run: nix develop -c just rust-lint
+      - run: nix develop -c just rust-lint-${{ matrix.part }}
       - name: leave disk headroom for the objects save
         if: steps.lane.outputs.cache-save-eligible == 'true' && steps.lane.outputs.cache-hit != 'true'
         run: bun tools/main.ts mbx-export-headroom
@@ -94,6 +92,9 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
+      # Panics give their place without symbols, and each binary is a third
+      # smaller to store, load and hand to the test jobs.
+      CARGO_PROFILE_DEV_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

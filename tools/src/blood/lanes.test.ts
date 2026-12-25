@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { lanes, only, PARTIAL } from "./lanes.ts";
+import { greens, lanes, only, PARTIAL } from "./lanes.ts";
 
-const chosen = (paths: string[] | undefined, isBlood = false, released = false): string =>
-  Object.entries(lanes(paths, isBlood, released))
+const chosen = (paths: string[] | undefined, released = false): string =>
+  Object.entries(lanes(paths, released))
     .flatMap(([name, value]) => (value === true ? [name] : []))
     .join(" ");
 
@@ -29,30 +29,29 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
 test("the engine, an unknown path and no known base run everything", () => {
   const all = "pool pool_x86 client desktop windows browser rune engine";
   expect(chosen(undefined)).toBe(all);
-  expect(chosen(["blood/ghostty/src/screen.blood"])).toBe(all.replace(" windows", ""));
+  expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["crates/phux-protocol/src/lib.rs"], true)).toBe(
-    all.replace(" desktop windows", ""),
-  );
-  expect(chosen(["nobody/knows.this"], true)).toBe(all.replace(" desktop windows", ""));
+  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune engine");
+  // Another processor passes structs differently.
+  expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
 
 test("a change of one test runs that test", () => {
-  const one = lanes(["crates/phux/tests/far_links.rs"], true, false);
+  const one = lanes(["crates/phux/tests/far_links.rs"], false);
   expect(one).toMatchObject({ pool: true, pool_x86: false, client: false, unit_mode: "narrow" });
   expect(one.unit_targets).toContain("phux:far_links");
   // The client is judged by this one.
-  expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false, false).client).toBe(true);
+  expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
 });
 
 test("the client's jobs get their programs without the whole workspace", () => {
-  const one = lanes(["blood/client/src/app.blood"], true, false);
+  const one = lanes(["blood/client/src/app.blood"], false);
   expect(one.unit_mode).toBe("narrow");
   expect(one.unit_targets).toContain("phux:terminal_e2e");
 });
 
 test("a person can ask for one job, and such a run is no proof of the others", () => {
-  const one = only(lanes(undefined, false, false), ["desktop"]);
+  const one = only(lanes(undefined, false), ["desktop"]);
   expect(one).toMatchObject({ desktop: true, client: false, pool: false, pool_x86: false });
   expect(one).toMatchObject({ rune: false, engine: true, unit_mode: "narrow" });
   const workflow = readFileSync(repoPath(".github/workflows/blood.yml"), "utf8");
@@ -61,6 +60,24 @@ test("a person can ask for one job, and such a run is no proof of the others", (
   );
 });
 
+test("a pushed commit is green when the run of its push is, whatever the clock's run came to", () => {
+  const [x, y] = ["a".repeat(40), "b".repeat(40)];
+  const run = (event: string, conclusion: string, headSha = x): object => ({
+    event,
+    conclusion,
+    headSha,
+    displayTitle: "blood",
+  });
+  const clock = run("workflow_dispatch", "success");
+  for (const pushed of ["cancelled", "failure", ""]) {
+    expect(greens([clock, run("push", pushed)])).toEqual([]);
+  }
+  expect(greens([run("workflow_dispatch", "failure"), run("push", "success")])).toEqual([x]);
+  // A lane's branch, and what `roll` commits, have no run of a push.
+  expect(greens([clock, run("push", "failure", y)])).toEqual([x]);
+  expect(greens([{ ...clock, displayTitle: "only client" }])).toEqual([]);
+});
+
 test("a release needs the engine whatever changed", () => {
-  expect(chosen(["docs/install.md"], true, true)).toBe("engine");
+  expect(chosen(["docs/install.md"], true)).toBe("engine");
 });

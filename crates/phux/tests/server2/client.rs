@@ -19,12 +19,12 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{act_of, event_bytes};
+use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::server::SOON;
+use crate::server::{SOON, until};
 
 /// A record of one side as the other's: they are the same JSON.
 #[track_caller]
@@ -83,7 +83,8 @@ pub struct Client {
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
-        let stream = UnixStream::connect(socket).unwrap();
+        // The file is there a moment before anyone listens.
+        let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
         let mut client = Self {
             stream,
@@ -456,6 +457,36 @@ impl Client {
                 asked_by: None,
             };
             claim.into()
+        })
+    }
+
+    /// Use one of the methods of a terminal that send signals.
+    pub fn signal(
+        &mut self,
+        block: BlockKey,
+        method: &str,
+        signal: Signal,
+        operation: OperationId,
+        confirm: bool,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        let args = serde_json::to_vec(&SignalArgs { signal }).unwrap();
+        self.ask(|request_id| {
+            let call = ask::BlockCall {
+                request_id,
+                caller: None,
+                to: Box::new(ask::Target::Block(block)),
+                method: method.to_owned(),
+                args: wire::Opaque::new(SIGNAL_ARGS, args),
+                operation: same(&operation),
+                confirm: confirm.then_some(true),
+                within_ms: None,
+                asked_by: None,
+            };
+            call.into()
         })
     }
 

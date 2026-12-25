@@ -171,6 +171,7 @@ impl Face {
     pub(super) fn ask_to_copy(&mut self) {
         let is_busy = self.dialog.overlays.is_active()
             || self.copying.is_some()
+            || self.sessions.is_going()
             || self.person.keys.is_pending();
         if is_busy {
             return;
