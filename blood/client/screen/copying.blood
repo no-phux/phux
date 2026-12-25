@@ -23,6 +23,15 @@ priv fn copy_text(c: bphux.state.Copy) -> str {
     "${text}· ${if c.search_back { "?" } else { "/" }}${c.search}${if c.typing { "_" } else { "" }} "
 }
 
+/// The same, shorter where the way out would not fit beside it.
+priv fn copy_words(c: bphux.state.Copy, w: u64) -> str {
+    let text = copy_text(c)
+    if width(text) + width(COPY_KEYS[COPY_KEYS.len() - 1]) + 4 <= w { return text }
+    let from = text.find(" mode · ") ?? return text
+    let rest = text[from + " mode · ".len()..]
+    " Copy · ${rest[(rest.find("· ") ?? return text) + "· ".len()..]}"
+}
+
 /// Over the last row, as wide as the panes.
 priv fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, area: bphux.state.Rect) {
     if area.w == 0 || f.rows == 0 { return }
@@ -30,7 +39,7 @@ priv fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, area: bphux.s
     let y = f.rows - 1
     let end = area.x + area.w
     f.fill(bphux.state.Rect { x: area.x, y, w: area.w, h: 1 }, s)
-    let x = f.write(area.x, y, end, clip(copy_text(c), area.w), s)
+    let x = f.write(area.x, y, end, clip(copy_words(c, area.w), area.w), s)
     for keys in COPY_KEYS {
         if width(keys) + 4 > end - x { continue }
         let _ = f.write(end - width(keys) - 1, y, end, keys, s)

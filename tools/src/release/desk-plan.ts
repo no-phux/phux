@@ -14,7 +14,7 @@ const APP = [
   "blood/{desktop,client,ghostty,engine}/**",
   "packaging/blood-desktop/**",
   "packaging/sign-macos-desktop.sh",
-  ".config/blood-toolchain.json",
+  ".config/{blood-toolchain,wgpu-native}.json",
   ".github/workflows/desk-build.yml",
   ".github/actions/{blood-engine,wgpu-native}/**",
   "tools/src/blood/desk*.ts",

@@ -24,8 +24,8 @@ priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, n: u64
     desk.base.card(f, .Wants { on: t.pane.clone() }, n, f.look.warn, wants_words(f, t, w), mut v) { mut v =>
         let (yes, ready) = if w is .Open { ready, .. } { ("Open Link", ready) } else { ("Allow Once", true) }
         desk.base.card_row("answers", mut v) { mut v =>
-            desk.base.card_button(f, "no", "No", mut v, .Allow { on: t.pane.clone(), yes: false })
-            if ready { desk.base.card_button(f, "yes", yes, mut v, .Allow { on: t.pane.clone(), yes: true }) }
+            desk.base.button(f, "no", "No", .Calm, mut v, .Allow { on: t.pane.clone(), yes: false })
+            if ready { desk.base.button(f, "yes", yes, .Calm, mut v, .Allow { on: t.pane.clone(), yes: true }) }
             else { v.text("soon", yes, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), ..small(f.look.quiet) })) }
         }
     }

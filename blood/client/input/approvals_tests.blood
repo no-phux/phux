@@ -45,7 +45,7 @@ test "approvals lists what is held, and Enter reads the list again for one in fu
     r.send("rm\r")
     assert r.typed() == "" && r.errands() == "" && r.core.client.overlay is .Some(.Wait { .. })
     r.core.act(.Show { overlay: approvals_shown(listed(), .None) })
-    std.test.assert_eq(r.menu(), r.menu(), "Approvals · attached server (snapshot): Close pane @4 · requester 3 · 'aa', 1Password credential request · requester 3 · 'bb', Refresh pending approvals,")
+    std.test.assert_eq(r.menu(), r.menu(), "Approvals: Close pane @4 · requester 3 · 'aa', 1Password credential request · requester 3 · 'bb', Look again,")
     r.send("\r")
     assert r.core.errands[0].then == .Review { id: "aa" }
     std.test.assert_eq("reads again", r.errands(), "approvals --json")
@@ -125,7 +125,7 @@ test "one that is gone, or a list that is none, approves nothing" {
         assert title == "Approval not confirmed"
     }
     let .Menu { rows, foot, .. } = approvals_shown("{\"approvals\":[]}", .None) else { assert false; return }
-    assert rows.len() == 1 && foot == "No pending approvals on the attached server"
+    assert rows.len() == 1 && foot == "Nothing to approve"
 }
 
 test "a sheet scrolls to its last row and no further" {

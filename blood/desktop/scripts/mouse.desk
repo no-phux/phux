@@ -8,7 +8,7 @@ shot mouse-hidden.png
 click Show the List
 wait This computer
 click Find
-wait Sessions
+wait Commands
 click Settings
 wait Scrollback
 key escape

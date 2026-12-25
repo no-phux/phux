@@ -2,7 +2,7 @@
 focus
 linux key ctrl-shift-k
 mac key cmd-k
-wait Sessions
+wait Commands
 shot finder.png
 type spl
 linux wait Ctrl+Shift+D
@@ -12,7 +12,7 @@ gone Split
 # Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.
 linux key ctrl-shift-k
 mac key cmd-k
-wait Sessions
+wait Commands
 type wä漢
 key backspace
 key backspace
@@ -28,7 +28,7 @@ key enter
 wait 599
 linux key ctrl-shift-k
 mac key cmd-k
-wait Sessions
+wait Commands
 type up-there
 wait In panes
 key enter
@@ -39,7 +39,7 @@ key escape
 gone Older match
 # A row that waited for a key does not wait after the page is closed, and takes no letter.
 run keys
-wait Return to change it
+wait change it
 key enter
 wait Press the new key
 key space
@@ -48,7 +48,7 @@ key escape
 gone Press the new key
 linux key ctrl-shift-k
 mac key cmd-k
-wait Sessions
+wait Commands
 key space
 key escape
 gone Sessions

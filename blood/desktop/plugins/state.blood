@@ -75,7 +75,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         let all = page_rows(f, what)
         match move msg {
             .Step { by } => s.go(f, all.len(), by),
-            .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, all.len(), fit(f), s.at) },
+            .Turn { dy } => { s.at = s.scroll.turn(dy, desk.base.ROW, all.len(), fit(f), s.at) },
             .Take { row } => if (row ?? s.at) < all.len() { s.press(f, what, all[row ?? s.at].id, mut out) },
             .Card { yes } => out.asks.push(.PluginCard { yes }),
             .Typed { .. } | .Tick => {},
@@ -86,7 +86,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Card { yes } => out.asks.push(.PluginCard { yes }),
         .Typed { text } => { s.typed = text; s.at = 0; s.scroll = desk.base.Scroll {} },
         .Step { by } => s.go(f, rows(s, f).len(), by),
-        .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, rows(s, f).len(), fit(f), s.at) },
+        .Turn { dy } => { s.at = s.scroll.turn(dy, desk.base.ROW, rows(s, f).len(), fit(f), s.at) },
         .Tick => tick(mut s, f, s.at),
         .Take { row } => {
             let .Some(q) = f.plugin_ask else { return }

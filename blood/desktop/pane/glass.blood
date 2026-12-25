@@ -214,7 +214,8 @@ priv fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
 
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
 pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, scale: f32, now_ns: u64) -> bool {
-    if !pane.replica.drawable() { return false }
+    // A pane that was resized keeps its last whole screen until the server has sent another.
+    if pane.replica.gen.bootstrap == 0 { return false }
     let i = p.all.find_index({ g => g.pane == on }) ?? {
         let g = p.fresh(on)
         p.all.push(move g)

@@ -5,13 +5,18 @@ pub struct Look {
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// Points of the text in the panes.
     pub size: f32 = 13.0,
-    /// The one background, of the panes and the window alike.
+    /// Behind the panes.
     pub ground: ui.Color,
+    /// Behind the list and what else stands beside the panes.
+    pub side: ui.Color,
     /// Behind what lies over the window.
     pub raised: ui.Color,
-    /// Behind the row that is picked or under the pointer.
+    /// Behind the row that is picked, and behind the one under the pointer.
     pub picked: ui.Color,
+    pub under: ui.Color,
     pub line: ui.Color,
+    /// Around what lies over the window.
+    pub edge: ui.Color,
     pub text: ui.Color,
     pub quiet: ui.Color,
     pub accent: ui.Color,
@@ -27,13 +32,17 @@ pub struct Look {
 pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.Rgb) -> Look {
     let inks = if kind is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let ink = ui.Color.srgb(text.r, text.g, text.b, 1.0)
+    let dark = kind is .Dark
     Look {
         kind, size, text: ink
         ground: ui.Color.srgb(ground.r, ground.g, ground.b, 1.0)
         // A little off the ground, whatever the theme: towards the text in the dark, and towards white in the light.
-        raised: if kind is .Dark { between(ground, text, 0.06) } else { between(ground, vt.Rgb { r: 255, g: 255, b: 255 }, 0.6) }
-        picked: between(ground, text, if kind is .Light { 0.14 } else { 0.12 })
-        line: between(ground, text, 0.20)
+        raised: if dark { between(ground, text, 0.08) } else { between(ground, vt.Rgb { r: 255, g: 255, b: 255 }, 0.7) }
+        side: between(ground, text, if dark { 0.035 } else { 0.045 })
+        picked: between(ground, text, if dark { 0.18 } else { 0.13 })
+        under: between(ground, text, if dark { 0.12 } else { 0.07 })
+        line: between(ground, text, if dark { 0.15 } else { 0.16 })
+        edge: between(ground, text, if dark { 0.22 } else { 0.20 })
         quiet: from_bits(inks.ink(.Quiet).rgb)
         accent: from_bits(inks.ink(.Link).rgb)
         good: from_bits(inks.ink(.Ok).rgb)

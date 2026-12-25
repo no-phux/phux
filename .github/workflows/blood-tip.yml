@@ -87,6 +87,10 @@ jobs:
           "$BLOOD" test
           cd ../engine
           "$BLOOD" test
+      - name: Benchmarks
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 4
+        run: bun tools/main.ts blood-bench blood/client
       # A Blood with rules that our code breaks does not become the pin.
       - name: Lint our Blood
         if: steps.roll.outputs.waiting != 'true'

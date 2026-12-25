@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { bench } from "./bench.ts";
 import { desk, patchCheck } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
@@ -37,6 +38,19 @@ export const commands: Record<string, Command> = {
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");
+    },
+  },
+  "blood-bench": {
+    summary: "Run a Blood package's benchmarks against what its bench.json records",
+    usage: "PACKAGE [--save]",
+    help: "It fails when one allocates over a tenth more than recorded, or takes over five times as long. --save records what it finds. BLOOD names the compiler.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { save: { type: "boolean", default: false } },
+      });
+      return bench(required(positionals[0], "PACKAGE"), values.save);
     },
   },
   "blood-lint": {

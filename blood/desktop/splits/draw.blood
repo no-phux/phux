@@ -9,7 +9,8 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
     for i in 0..f.dividers.len() {
         let d: view desk.base.Divider = f.dividers[i]
-        at(mut v, "divider", i, d.at) { mut v => divider(f, d, mut v) }
+        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.comes(0.0) }
+        v.col_at("divider", i, ui.Box.fill().with_style(v.style(look))) { mut v => divider(f, d, mut v) }
     }
 }
 
@@ -27,7 +28,7 @@ pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 priv fn wash(r: ui.Rect, fill: ui.Color, edge: ui.Color, mut v: ui.View<Msg>) {
-    v.stack("wash", ui.Box.fixed(r.w, r.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill, radius: 4.0, border_w: 1.0, border_color: edge }) }
+    v.stack("wash", ui.Box.fixed(r.w, r.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill, radius: desk.base.ROUND, border_w: 1.0, border_color: edge }) }
 }
 
 /// What this area has open over the window.
@@ -38,7 +39,7 @@ priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.Vie
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
-priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }
+priv fn small(ink: ui.Color) -> ui.Style { desk.base.words(desk.base.SMALL, ink) }
 
 /// How high the card is that says it.
 pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { desk.base.card_high(message(f, x), wide, if x.notice is .None || x.help is .Some(_) { 1 } else { 0 }) }
@@ -55,9 +56,9 @@ priv const ALONE: f32 = 380.0
 
 priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<Msg>) {
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
-        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        let look = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, ..desk.base.raised(f) })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(ALONE, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
-            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(says_ink(f, x)) })) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(desk.base.SMALL, says_ink(f, x)))) }
             helps(f, x, mut v)
         }
     }
@@ -84,27 +85,27 @@ priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, name: str, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.picked), ..small(f.look.text) })
-    v.button_styled(key, label, style, .Run { name: name.clone() })
+    desk.base.small_button(f, key, label, .Calm, mut v, .Run { name: name.clone() })
 }
 
 /// There is no picture to show.
 priv fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
     v.col("why", ui.Box { w: .Fixed { pt: x.body.w }, h: .Fixed { pt: x.body.h }, gap: 12.0, align: .Center, justify: .Center }) { mut v =>
-        if x.opening { if !x.session.is_empty() { v.text("text", "Going to ${x.session}", v.style(ui.Style { color: .Some(f.look.quiet) })) } }
+        if x.opening { if !x.session.is_empty() { v.text("text", "Going to ${x.session}", v.style(desk.base.words(desk.base.BODY, f.look.quiet))) } }
         else if x.notice is .None {
-            v.text("text", "There is no pane in ${x.session}.", v.style(ui.Style { color: .Some(f.look.quiet) }))
-            button(f, "new", "New Pane", "new-pane", mut v)
+            v.text("text", "There is no pane in ${x.session}.", v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
+            desk.base.button(f, "new", "New Pane", .Main, mut v, .Run { name: "new-pane" })
         }
     }
 }
 
 priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
-    let ink = f.look.line
-    // Between two panes there is one cell. In its middle the line touches the letters of neither.
+    // The list and the panel have a ground of their own, and need no line.
+    let drawn = d.of is .Split { .. } || d.of is .Frames { .. }
+    // Beside the letters of both sides there is the same room.
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
-        let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
+        let r = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
+        if drawn { let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line }) }
     }
     v.describe(0, if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
     v.on_drag { e =>

@@ -1,7 +1,7 @@
 namespace desk.pages
 
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let look = v.style(ui.Style { bg: .Some(f.look.ground), blocks_input: true })
+    let look = v.style(ui.Style { bg: .Some(f.look.side), blocks_input: true })
     let uses = if s.share(f) is .Some(x) { x.picture && may_use(x) } else { false }
     let drives = if s.share(f) is .Some(x) { x.drives } else { false }
     v.col("keys", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: look }) { mut v =>
@@ -33,7 +33,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 
 priv fn nothing(f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.row("head", row_box(HEAD, mut v)) { mut v =>
-        one_row("name", "Pages and documents", face(f, f.look.text), mut v)
+        desk.base.one_line("name", "Pages and documents", .Fill, face(f, f.look.text), mut v)
         button(f, "close", "Close", "Close this panel", .Close, mut v)
     }
     said(f, "none", "No program publishes a page or a document now. An agent can show its browser with phux agent page mirror, and a document with phux agent doc open.", f.look.quiet, mut v)
@@ -41,7 +41,7 @@ priv fn nothing(f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mut v: ui.View<Msg>) {
     v.row("head", row_box(HEAD, mut v)) { mut v =>
-        one_row("name", if x.name.is_empty() { if x.picture { "Page" } else { "Document" } } else { x.name }, face(f, f.look.text), mut v)
+        desk.base.one_line("name", if x.name.is_empty() { if x.picture { "Page" } else { "Document" } } else { x.name }, .Fill, face(f, f.look.text), mut v)
         if x.parent is .Some(p) { let n = f.shares_of(p).len(); if n > 1 { button(f, "next", "Next of ${n}", "Show the next one of this pane", .Next, mut v) } }
         if x.drives { button(f, "back", "Hand Back", "Let the agent go on with this page", .HandBack, mut v) }
         if !x.picture {
@@ -52,7 +52,7 @@ priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mu
     }
     v.row("state", row_box(HEAD, mut v)) { mut v =>
         let (words, ink) = how(f, x)
-        one_row("text", words, face(f, ink), mut v)
+        desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
     }
     if x.picture { picture(f, at, x, mut v) } else { document(s, f, at, mut v) }
 }
@@ -145,26 +145,18 @@ priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let text = if !has_keys(f) { "${keys} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() }
         else if s.share(f) is .Some(x) { if !x.picture { "Space page   ${if is_markdown(x.media) { "m source   " } else { "" }}c copy   Esc close" } else if x.drives { "Keys go to the page   ${keys} close" } else if may_use(x) { "Click or type to use it   Esc close" } else { "Esc close" } }
         else { "Esc close" }
-    v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
+    v.row("foot", row_box(FOOT, mut v)) { mut v => desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) }
 }
 
-priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) } }
+priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
 priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
 priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
-    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, ink))) }
-}
-
-/// As much of it as fits on one line.
-priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
-    let high = (look.font.size_pt * 1.35).ceil()
-    let ink = v.style(look)
-    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
+    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
-    v.button_styled(key, label, style, move msg)
+    desk.base.small_button(f, key, label, .Bare, mut v, move msg)
     v.describe(0, says)
 }

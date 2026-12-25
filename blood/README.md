@@ -20,19 +20,18 @@ bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
-just blood-tui-check                          # the terminal client, by 135 probes and phux's own tests
+just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
 ## Measure it
 
 ```sh
-(cd blood/client && $BLOOD bench .)                       # drawing, finding, the palette
+bun tools/main.ts blood-bench blood/client                # drawing, finding, the palette
 bun tools/main.ts desk bench app/desk_bench_tests.blood   # a window and a key
 ```
 
-`bench --save` and `--compare` say whether a change made something slower. Keep the machine quiet meanwhile.
-`blood/bench/live.py` attaches the client to a throwaway server and compares its screen with
-`phux snapshot`; it types into the session and resizes it.
+CI runs the first against `blood/client/bench.json`, and fails when a benchmark allocates over a tenth more than
+recorded. Times are printed and stop nothing. `--save` records anew.
 
 ## Move to a newer Blood
 

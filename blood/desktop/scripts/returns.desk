@@ -9,7 +9,7 @@ mac key cmd-k
 type mine
 wait session
 key enter
-gone Return to open
+gone Panes, sessions
 type echo in-$((40+2))
 key enter
 wait in-42

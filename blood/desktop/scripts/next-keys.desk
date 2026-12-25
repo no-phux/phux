@@ -5,7 +5,7 @@ wait This computer
 sh printf '[keys]\nsplit-right = ["ctrl-shift-d", "ctrl-b v"]\nsettings = "ctrl-b s"\ncheck-computer = "ctrl-b c c"\n' > "$(dirname "$(phux config path)")/desktop.toml"
 wait ended 0
 run keys
-wait Up and down
+wait change it
 type settings
 wait Ctrl+B S
 key escape

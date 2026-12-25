@@ -8,14 +8,14 @@ priv fn corners(a: App) -> str {
 
 test "the list and the first name make room for the window's buttons" {
     let a = app_with("")
-    std.test.assert_eq("without", corners(a), "list 0 head 228 30")
+    std.test.assert_eq("without", corners(a), "list 0 head 220 30")
     assert a.windows[0].set_corner(78.0, 32.0)
     assert !a.windows[0].set_corner(78.0, 32.0)
     let _ = a.settle()
-    std.test.assert_eq("with the list", corners(a), "list 0 head 228 32")
+    std.test.assert_eq("with the list", corners(a), "list 0 head 220 32")
     a.windows[0].list_w = 160.0
     let _ = a.settle()
-    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 168 32")
+    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 160 32")
     a.windows[0].list = false
     let _ = a.settle()
     std.test.assert_eq("without the list", corners(a), "head 130 32")
