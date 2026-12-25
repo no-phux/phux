@@ -21,7 +21,7 @@ test("only the store of a phux checkout that is gone is dropped", () => {
       store("another-project", of(join(base, "gone/tool"))),
       store("unread", "{"),
     ];
-    const gone = [join(base, "gone/blood/ghostty"), join(base, "gone/blood/.work/desk")];
+    const gone = [join(base, "gone/blood/engine"), join(base, "gone/blood/.work/desk")];
     const dead = gone.map((path, at) => store(`dead-${at}`, of(path)));
     expect(dropDeadStores(root).toSorted()).toEqual(gone.toSorted());
     expect(kept.map((path) => existsSync(path))).toEqual([true, true, true]);

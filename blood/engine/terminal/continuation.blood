@@ -1,0 +1,22 @@
+/// `ghostty_terminal_continuation_*`: the unfinished sequence, for the host to replay elsewhere.
+namespace engine
+
+/// The bytes, or `None` when the terminal does not keep them or they grew past its limit.
+priv fn kept_continuation(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return .None }
+    let (bytes, max) = (continuation(term), term.continuation_max)
+    give(t, move term)
+    if max == 0 || bytes.len() > max { .None } else { .Some(move bytes) }
+}
+
+@export("ghostty_terminal_continuation_alloc")
+pub fn terminal_continuation_alloc(t: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let (.Some(t), .Some(out_ptr), .Some(out_len)) = (t, out_ptr, out_len) else { return INVALID }
+        let _ = store<Slot>(out_ptr, null())
+        let _ = store<u64>(out_len, 0)
+        let .Some(bytes) = kept_continuation(t) else { return INVALID }
+        if bytes.len() == 0 { return OK }
+        alloc_copy(allocator, out_ptr, out_len, bytes.view_of())
+    } }
+}

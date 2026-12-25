@@ -1,0 +1,175 @@
+/// The styles and links of formatted text, as VT sequences or HTML.
+namespace engine
+
+/// Output so far, the style and link in force, and the blanks not written yet.
+pub struct Pen {
+    pub out: std.bytes.Bytes,
+    pub emit: i32,
+    pub style: CStyle,
+    /// The cell style `style` came from, so that a run of one style is recognised cheaply.
+    pub style_key: u64,
+    pub link: Option<vt.Hyperlink>,
+    pub link_key: u64,
+    pub rows: u64,
+    pub cells: u64,
+}
+
+/// One row of cells. `page` is the engine page they are in.
+pub struct TextRow { priv row: u64, pub page: u64, pub offset: u64, pub first: u64, pub cells: Vec<u64> }
+
+pub fn new_pen(emit: i32) -> Pen {
+    Pen { out: std.bytes.Bytes.new(), emit, style: plain_style(), style_key: 0, link: .None, link_key: 0, rows: 0, cells: 0 }
+}
+
+pub fn plain_style() -> CStyle { c_style(vt.Style.default()) }
+
+pub fn color_word(c: CColor) -> u32 {
+    (c.tag.to_u32() << 24) | (c.r.to_u32() << 16) | (c.g.to_u32() << 8) | c.b.to_u32()
+}
+pub fn same_style(a: CStyle, b: CStyle) -> bool {
+    a.flags == b.flags && color_word(a.fg) == color_word(b.fg) && color_word(a.bg) == color_word(b.bg)
+        && color_word(a.underline) == color_word(b.underline)
+}
+pub fn is_plain(s: CStyle) -> bool { same_style(s, plain_style()) }
+
+pub fn put_hex(mut out: std.bytes.Bytes, v: u8) {
+    let digits = "0123456789abcdef"
+    let b = std.bytes.of_str(digits)
+    out.push_byte(b[(v >> 4).to_u64()])
+    out.push_byte(b[(v & 15).to_u64()])
+}
+
+// Styles
+
+pub fn vt_color(mut out: std.bytes.Bytes, target: u64, c: CColor) {
+    if c.tag == 1 { out.push_str("\x1b[${target};5;${c.r}m") }
+    if c.tag == 2 { out.push_str("\x1b[${target};2;${c.r};${c.g};${c.b}m") }
+}
+
+/// The SGR sequences that turn any state into `s`, one per attribute.
+pub fn vt_style(mut out: std.bytes.Bytes, s: CStyle) {
+    out.push_str("\x1b[0m")
+    let attributes: [(u16, u64); 8] = [(1, 1), (4, 2), (2, 3), (8, 5), (16, 7), (32, 8), (64, 9), (128, 53)]
+    for (bit, code) in attributes { if (s.flags & bit) != 0 { out.push_str("\x1b[${code}m") } }
+    let underline = s.flags >> 8
+    if underline == 1 { out.push_str("\x1b[4m") }
+    if underline > 1 { out.push_str("\x1b[4:${underline}m") }
+    vt_color(mut out, 38, s.fg)
+    vt_color(mut out, 48, s.bg)
+    vt_color(mut out, 58, s.underline)
+}
+
+pub fn css_color(mut out: std.bytes.Bytes, property: str, c: CColor) {
+    if c.tag == 1 { out.push_str("${property}: var(--vt-palette-${c.r});") }
+    if c.tag == 2 { out.push_str("${property}: rgb(${c.r}, ${c.g}, ${c.b});") }
+}
+
+pub fn css_line_style(underline: u16) -> str {
+    match underline { 1 => "solid", 2 => "double", 3 => "wavy", 4 => "dotted", _ => "dashed" }
+}
+
+pub fn css_style(mut out: std.bytes.Bytes, s: CStyle) {
+    css_color(mut out, "color", s.fg)
+    css_color(mut out, "background-color", s.bg)
+    css_color(mut out, "text-decoration-color", s.underline)
+    let underline = s.flags >> 8
+    if underline != 0 || (s.flags & (8 | 64 | 128)) != 0 {
+        out.push_str("text-decoration-line:")
+        if underline != 0 { out.push_str(" underline") }
+        if (s.flags & 64) != 0 { out.push_str(" line-through") }
+        if (s.flags & 128) != 0 { out.push_str(" overline") }
+        if (s.flags & 8) != 0 { out.push_str(" blink") }
+        out.push_str(";")
+    }
+    if underline != 0 { out.push_str("text-decoration-style: ${css_line_style(underline)};") }
+    if (s.flags & 1) != 0 { out.push_str("font-weight: bold;") }
+    if (s.flags & 2) != 0 { out.push_str("font-style: italic;") }
+    if (s.flags & 4) != 0 { out.push_str("opacity: 0.5;") }
+    if (s.flags & 32) != 0 { out.push_str("visibility: hidden;") }
+    if (s.flags & 16) != 0 { out.push_str("filter: invert(100%);") }
+}
+
+pub fn close_style(mut pen: Pen) {
+    if is_plain(pen.style) { return }
+    pen.out.push_str(if pen.emit == EMIT_HTML { "</div>" } else { "\x1b[0m" })
+    pen.style = plain_style()
+    pen.style_key = 0
+}
+
+/// A VT style starts with a reset, so only a change to no style at all needs closing.
+pub fn change_style(mut pen: Pen, style: CStyle, key: u64) {
+    if same_style(style, pen.style) { pen.style_key = key; return }
+    if pen.emit == EMIT_HTML || is_plain(style) { close_style(mut pen) }
+    pen.style = style
+    pen.style_key = key
+    if is_plain(style) { return }
+    if pen.emit == EMIT_VT { vt_style(mut pen.out, style); return }
+    pen.out.push_str("<div style=\"display: inline;")
+    css_style(mut pen.out, style)
+    pen.out.push_str("\">")
+}
+
+// Links
+
+pub fn close_link(mut pen: Pen) {
+    if pen.link is .None { return }
+    pen.out.push_str(if pen.emit == EMIT_HTML { "</a>" } else { "\x1b]8;;\x1b\\" })
+    pen.link = .None
+    pen.link_key = 0
+}
+
+pub fn vt_link(mut out: std.bytes.Bytes, link: vt.Hyperlink) {
+    out.push_str("\x1b]8;")
+    if link.id.len() > 0 { out.push_str("id="); out.push_str(link.id) }
+    out.push_str(";")
+    out.push_str(link.uri)
+    out.push_str("\x1b\\")
+}
+
+pub fn starts_with(text: [u8], prefix: str) -> bool {
+    let want = std.bytes.of_str(prefix)
+    if text.len() < want.len() { return false }
+    for i in 0..want.len() { if lower(text[i]) != want[i] { return false } }
+    true
+}
+
+pub fn lower(b: u8) -> u8 { if b >= 0x41u8 && b <= 0x5Au8 { b + 32 } else { b } }
+
+/// Only links a browser should follow keep their target.
+pub fn is_safe_link(uri: [u8]) -> bool {
+    starts_with(uri, "http://") || starts_with(uri, "https://") || starts_with(uri, "mailto:") || starts_with(uri, "file://")
+}
+
+pub fn upper_hex(v: u8) -> u8 { if v < 10 { 0x30u8 + v } else { 0x37u8 + v } }
+
+pub fn html_link(mut out: std.bytes.Bytes, link: vt.Hyperlink) {
+    let uri = std.bytes.of_str(link.uri)
+    if !is_safe_link(uri) { out.push_str("<a href=\"#\">"); return }
+    out.push_str("<a href=\"")
+    for b in uri {
+        if b > 0x20u8 && b < 0x7Fu8 { put_scalar(mut out, EMIT_HTML, b.to_u32()); continue }
+        out.push_byte(0x25u8)
+        out.push_byte(upper_hex(b >> 4))
+        out.push_byte(upper_hex(b & 15))
+    }
+    out.push_str("\">")
+}
+
+pub fn same_link(a: Option<vt.Hyperlink>, b: vt.Hyperlink) -> bool {
+    if a is .Some(l) { l.id == b.id && l.uri == b.uri } else { false }
+}
+
+/// Puts the link of the cell at `offset` in force.
+pub fn change_link(mut pen: Pen, s: vt.Screen, line: TextRow, col: u64, raw: u64) {
+    if (raw & vt.CELL_HYPERLINK_BIT) == 0 { close_link(mut pen); return }
+    let at = (line.offset + col).to_u32()
+    let key = (line.page << 16) | s.pages.pages[line.page].links.get_id_for_cell(at).to_u64()
+    if key == pen.link_key && !(pen.link is .None) { return }
+    let .Some(link) = s.pages.pages[line.page].links.get_for_cell(at) else { close_link(mut pen); return }
+    pen.link_key = key
+    if same_link(pen.link, link) { return }
+    if pen.emit == EMIT_HTML { close_link(mut pen); pen.link_key = key; html_link(mut pen.out, link) } else { vt_link(mut pen.out, link) }
+    pen.link = .Some(move link)
+}
+
+// Text

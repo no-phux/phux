@@ -1,0 +1,429 @@
+/// Restoring a terminal from a `GHOSTSNP` snapshot. Everything up to READY makes a terminal that can
+/// be shown and written to at once; its history and pixels follow one record at a time.
+namespace engine
+
+/// Restored screens start at high row numbers, so history can still be put in front of them.
+priv const FIRST_ROW: u64 = 0x100_0000_0000
+priv const FIRST_ROW_ID: u64 = 0x200_0000_0000
+
+/// What the decoder remembers about a screen it restored, to know whether its history still fits.
+@derive(Copy)
+pub struct Restored {
+    pub history_rows: u64,
+    pub images: u32,
+    pub pending_bytes: u64,
+    /// History carries on from this row for as long as it is still the oldest.
+    priv oldest: u64,
+    priv lowest_id: u64,
+    priv clears: u64,
+    priv cols: u64,
+    /// Its HISTORY record has been read.
+    priv seen: bool,
+}
+
+/// The HISTORY sequence being read.
+@derive(Copy)
+priv struct Sequence { alternate: bool, remaining: u32, applies: bool }
+
+@derive(Copy)
+pub enum Progress {
+    Page { alternate: bool, rows: u64, remaining: u32 },
+    Image { alternate: bool, id: u32, frame: u32, bytes: u64 },
+}
+
+/// A terminal ready to be shown, with what is needed to complete it.
+pub struct Ready { pub term: Term, pub continuation: std.bytes.Bytes, pub screens: Vec<Option<Restored>>, pub pixels: PixelPlan }
+
+@derive(Copy)
+pub struct Checkpoint { pub continuation_max: u64, pub kitty_limit: u64 }
+
+// ---- Terminal ----
+
+@derive(Copy)
+priv struct Declared { cols: u64, rows: u64, active: u16, screens: u16, last_cp: u32 }
+
+/// Settings that belong to a screen in Blood and to the terminal in the format.
+priv struct Shared { top: u64, bottom: u64, left: u64, right: u64, tabs: Vec<u64> }
+
+priv fn read_rgb(mut r: Payload) -> CRgb fails { Error } { CRgb { r: r.r8()?, g: r.r8()?, b: r.r8()? } }
+
+/// A default color and a program's change to it.
+priv fn read_dynamic(mut r: Payload) -> (Option<CRgb>, Option<CRgb>) fails { Error } {
+    let has_default = r.r8()? != 0
+    let standard = read_rgb(mut r)?
+    let has_change = r.r8()? != 0
+    let change = read_rgb(mut r)?
+    (if has_default { .Some(standard) } else { .None }, if has_change { .Some(change) } else { .None })
+}
+
+priv fn read_terminal(mut r: Payload, limits: Checkpoint) -> (Term, Declared, Shared) fails { Error } {
+    let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
+    let (width, height) = (r.r32()?, r.r32()?)
+    if cols == 0 || rows == 0 || cols > vt.MAX_COLS || rows > vt.MAX_ROWS { fail Error.Corrupt }
+    let term = new_term(cols, rows)
+    limit_images(mut term, limits.kitty_limit)
+    term.cell_w = width / cols.to_u32()
+    term.cell_h = height / rows.to_u32()
+    if term.cell_w > 0 && term.cell_h > 0 {
+        term.vt.pixel_size = .Some(vt.PixelSize.new(cols.to_u32() * term.cell_w, rows.to_u32() * term.cell_h))
+    }
+    let edges: Vec<u64> = []
+    for _ in 0..4 { edges.push(r.r16()?.to_u64()) }
+    let _ = r.r8()?
+    let (active, screens, last_cp) = (r.r16()?, r.r16()?, r.r32()?)
+    if screens == 0 || screens > 2 { fail Error.Corrupt }
+    let _ = r.r8()?
+    term.default_shape = cursor_shape(r.r8()?.to_i32())
+    let blink = r.r8()?
+    term.default_blink = blink == 2
+    let redraw = r.r8()?
+    if redraw <= REDRAW_LAST { term.prompt_redraw = redraw }
+    if r.r8()? == 1 { term.vt.modes.modify_other_keys = .All }
+    // Blood follows the mouse modes, which come with the others.
+    let _ = r.r16()?
+    term.shift_capture = match r.r8()? { 1 => .Some(false), 2 => .Some(true), _ => .None }
+    let shape = r.r8()?.to_u32().cast_signed()
+    if shape <= 33 { term.mouse_shape = shape }
+    let _ = r.r8()?
+    let (now, _, first) = (r.r64()?, r.r64()?, r.r64()?)
+    apply_modes(mut term, now, first)
+    if blink == 2 { term.vt.modes.cursor_blink = true }
+    let (bg, bg_change) = read_dynamic(mut r)?
+    let (fg, fg_change) = read_dynamic(mut r)?
+    let (cursor, cursor_change) = read_dynamic(mut r)?
+    term.bg = bg
+    term.fg = fg
+    term.cursor = cursor
+    if bg is .Some(c) { term.vt.palette.base_bg = to_rgb(c) }
+    if fg is .Some(c) { term.vt.palette.base_fg = to_rgb(c) }
+    if cursor is .Some(c) { term.vt.palette.base_cursor = to_rgb(c) }
+    if bg_change is .Some(c) { term.vt.palette.set(.Background, to_rgb(c)) }
+    if fg_change is .Some(c) { term.vt.palette.set(.Foreground, to_rgb(c)) }
+    if cursor_change is .Some(c) { term.vt.palette.set(.Cursor, to_rgb(c)) }
+    term.max_bytes = r.r64()?
+    term.max_lines = r.r64()?
+    let tabs: Vec<u64> = []
+    for i in 0..(cols + 7) / 8 {
+        let stops = r.r8()?.to_u64()
+        for bit in 0..8 { if ((stops >> bit) & 1) != 0 && i * 8 + bit < cols { tabs.push(i * 8 + bit) } }
+    }
+    read_palette(mut r, mut term)?
+    let len = r.r32()?.to_u64()
+    let at = r.skip(len)?
+    term.pwd.push_bytes(r.b.view_of()[at..at + len])
+    term.alt_used = screens == 2
+    term.vt.sink.title_str = r.text()?
+    r.done()?
+    let whole = !(edges[0] <= edges[1] && edges[1] < rows && edges[2] <= edges[3] && edges[3] < cols)
+    let shared = if whole { Shared { top: 0, bottom: rows - 1, left: 0, right: cols - 1, tabs: move tabs } } else {
+        Shared { top: edges[0], bottom: edges[1], left: edges[2], right: edges[3], tabs: move tabs }
+    }
+    (move term, Declared { cols, rows, active, screens, last_cp }, move shared)
+}
+
+priv fn apply_modes(mut term: Term, now: u64, first: u64) {
+    let bit: u64 = 1
+    for word in wire_modes() {
+        let on = (first & bit) != 0
+        if on != is_on_at_first(word) { term.default_modes.push(CModeConfig { mode: word, value: on }) }
+        let _ = set_mode(mut term, word, (now & bit) != 0)
+        bit = bit << 1
+    }
+}
+
+priv fn read_palette(mut r: Payload, mut term: Term) fails { Error } {
+    let palette: Vec<CRgb> = []
+    for _ in 0..256 { palette.push(read_rgb(mut r)?) }
+    install_palette(mut term, move palette)
+    let mask: Vec<u8> = []
+    for _ in 0..32 { mask.push(r.r8()?) }
+    for i in 0..256 {
+        if ((mask[i / 8] >> (i % 8).to_u8()) & 1) == 0 { continue }
+        let c = read_rgb(mut r)?
+        term.vt.palette.set(.Palette(i.to_u8()), to_rgb(c))
+    }
+}
+
+// ---- Screens ----
+
+priv fn blank_screen(term: Term, d: Declared, alternate: bool) -> vt.Screen {
+    let s = if alternate { vt.Screen.new(d.rows, d.cols, 0, false, FIRST_ROW_ID) } else {
+        vt.Screen.new(d.rows, d.cols, term.vt.primary.max_bytes, term.vt.primary.has_scrollback, FIRST_ROW_ID + 1)
+    }
+    if !alternate { s.evicted_rows = FIRST_ROW }
+    s
+}
+
+/// Reads a SCREEN record into `s` and returns its page count and history size.
+priv fn read_screen(mut r: Payload, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64, u8) fails { Error } {
+    let pages = r.r16()?.to_u64()
+    let history = r.r64()?
+    if pages == 0 { fail Error.Corrupt }
+    s.cursor.col = std.num.min(r.r16()?.to_u64(), d.cols - 1)
+    s.cursor.row = std.num.min(r.r16()?.to_u64(), d.rows - 1)
+    s.cursor.shape = cursor_shape(r.r8()?.to_i32())
+    let flags = r.r8()?
+    s.cursor.pending_wrap = (flags & 1) != 0
+    s.protected = (flags & 2) != 0
+    s.semantic = match (flags >> 2) & 3 { 1 => .Input, 2 => .Prompt, _ => .None }
+    s.style = read_style(mut r)?
+    let _ = r.r32()?
+    let sets = read_charsets(r.r16()?)
+    s.g0 = sets.g0
+    s.g1 = sets.g1
+    s.g2 = sets.g2
+    s.g3 = sets.g3
+    s.active_charset = sets.active
+    s.single_shift = sets.single
+    let guard = r.r8()?
+    s.kitty = read_kitty_keyboard(mut r)?
+    let _ = r.r16()?
+    if r.r8()? != 0 {
+        let (col, row) = (r.r16()?.to_u64(), r.r16()?.to_u64())
+        let style = read_style(mut r)?
+        let bits = r.r8()?
+        let c = read_charsets(r.r16()?)
+        s.saved = .Some(vt.SavedCursor {
+            row: std.num.min(row, d.rows - 1), col: std.num.min(col, d.cols - 1), style,
+            protected: (bits & 1) != 0, origin: (bits & 4) != 0, pending_wrap: (bits & 2) != 0,
+            g0: c.g0, g1: c.g1, g2: c.g2, g3: c.g3, active_charset: c.active, single_shift: c.single,
+        })
+    }
+    s.active_link = pen_link(mut r)
+    s.scroll_top = shared.top
+    s.scroll_bottom = shared.bottom
+    s.scroll_left = shared.left
+    s.scroll_right = shared.right
+    s.clear_all_tabs()
+    for col in shared.tabs { s.set_tab(col) }
+    s.invalidate_style_cache()
+    (pages, history, if guard > GUARD_DEC { GUARD_OFF } else { guard })
+}
+
+/// The pen's link is the last thing in its record, so a damaged one costs only itself.
+priv fn pen_link(mut r: Payload) -> Option<vt.Hyperlink> {
+    if r.left() == 0 || r.b.view_of()[r.at] == 0 { return .None }
+    try { read_link(mut r)? } catch { Error.Corrupt => .None, Error.Io => .None, Error.TooLong => .None, Error.NoMemory => .None }
+}
+
+priv fn read_kitty_keyboard(mut r: Payload) -> vt.KittyStack fails { Error } {
+    let depth = (r.r8()? & 7).to_u64()
+    let stack = vt.KittyStack.new()
+    for i in 0..8 {
+        let bits = r.r8()?
+        if i <= depth && (i > 0 || bits != 0) { stack.push(vt.KittyFlags.from_bits(bits)) }
+    }
+    stack
+}
+
+/// Reads everything through READY.
+pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std.Unsafe, Heap, Call } fails { Error } {
+    read_envelope(mut src)?
+    let r = expect_record(mut src, REC_TERMINAL)?
+    let (term, d, shared) = read_terminal(mut r, limits)?
+    apply_scrollback(mut term)
+    term.vt.primary = blank_screen(term, d, false)
+    term.vt.alt = blank_screen(term, d, true)
+    term.vt.sink.kitty_last_pruned = FIRST_ROW
+    cap_rows(mut term)
+    let screens: Vec<Option<Restored>> = [.None, .None]
+    let plan = PixelPlan.new()
+    let head = next_head(mut src)?
+    for _ in 0..d.screens {
+        if head.tag != REC_SCREEN { fail Error.Corrupt }
+        let r = read_body(mut src, head)?
+        let key = r.r16()?.to_u64()
+        if key > 1 || !(screens[key] is .None) { fail Error.Corrupt }
+        let s = if key == 1 { std.mem.replace(mut term.vt.alt, vt.Screen.new(1, 1, 0, false, 2)) } else {
+            std.mem.replace(mut term.vt.primary, vt.Screen.new(1, 1, 0, false, 1))
+        }
+        let (count, history_rows, guard) = read_screen(mut r, mut s, d, shared)?
+        term.guards[key] = guard
+        let pages: Vec<WirePage> = []
+        let rows: u64 = 0
+        let heights: Vec<u64> = []
+        for _ in 0..count {
+            let body = expect_record(mut src, REC_PAGE)?
+            let p = read_page(mut body)?
+            rows += p.rows
+            heights.push(p.rows)
+            pages.push(move p)
+        }
+        if rows < d.rows { fail Error.Corrupt }
+        fill_screen(mut s, pages)
+        let state = Restored {
+            history_rows, images: 0, pending_bytes: 0, oldest: s.evicted_rows, lowest_id: FIRST_ROW_ID + 1 - key, clears: 0,
+            cols: d.cols, seen: false,
+        }
+        if key == 1 { term.vt.alt = move s } else { term.vt.primary = move s }
+        head = next_head(mut src)?
+        if head.tag == REC_IMAGES {
+            let body = read_body(mut src, head)?
+            let (images, bytes) = read_images(mut body, mut term, key == 1, heights, mut plan)?
+            state.images = images
+            state.pending_bytes = bytes
+            head = next_head(mut src)?
+        }
+        screens[key] = .Some(move state)
+    }
+    let active = d.active.to_u64()
+    if active > 1 || (screens[active] is .None) { fail Error.Corrupt }
+    if active == 1 { term.vt.modes.screen = .Alternate }
+    follow_screen(mut term)
+    let last_cp: u32 = if d.last_cp > 0x10FFFF { 0 } else { d.last_cp }
+    if active == 1 { term.vt.alt.last_cp = last_cp } else { term.vt.primary.last_cp = last_cp }
+    if head.tag != REC_CONTINUATION { fail Error.Corrupt }
+    if head.len > limits.continuation_max { fail Error.TooLong }
+    let open = read_body(mut src, head)?
+    if !is_unfinished(open.b.view_of()) { fail Error.Corrupt }
+    expect_record(mut src, REC_READY)?.done()?
+    for s in 0..2 { settle_cursor(mut term, s == 1) }
+    Ready { term: move term, continuation: move open.b, screens: move screens, pixels: move plan }
+}
+
+priv fn settle_cursor(mut term: Term, alternate: bool) {
+    let (visible, blink) = (term.vt.modes.cursor_visible, term.vt.modes.cursor_blink)
+    if alternate {
+        term.vt.alt.cursor.visible = visible
+        term.vt.alt.cursor.blink = blink
+        term.vt.alt.mark_all_dirty()
+    } else {
+        term.vt.primary.cursor.visible = visible
+        term.vt.primary.cursor.blink = blink
+        term.vt.primary.mark_all_dirty()
+    }
+}
+
+/// Whether `b` is nothing but the start of one sequence or codepoint. Anything else could change
+/// the restored screen when it is replayed.
+priv fn is_unfinished(b: [u8]) -> bool {
+    let n = b.len()
+    if n == 0 { return true }
+    if b[0] != 0x1Bu8 { return is_open_codepoint(b) }
+    if last_escape(b) != 0 { return false }
+    if n == 1 { return true }
+    match b[1] {
+        '[' => {
+            for x in b[2..n] { if x < 0x20u8 || x == 0x7Fu8 { return false } }
+            csi_end(b, 2) is .None
+        },
+        ']' => osc_end(b, 2) is .None,
+        'P' | 'X' | '^' | '_' => {
+            for x in b[2..n] { if x == 0x18u8 || x == 0x1Au8 || (b[1] != '_' && b[1] != 'P' && x == 0x9Cu8) { return false } }
+            true
+        },
+        _ => sequence_end(b, 0) is .None,
+    }
+}
+
+priv fn is_open_codepoint(b: [u8]) -> bool {
+    let need: u64 = if b[0] >= 0xF0u8 && b[0] <= 0xF4u8 { 4 } else if b[0] >= 0xE0u8 && b[0] < 0xF0u8 { 3 }
+        else if b[0] >= 0xC2u8 && b[0] < 0xE0u8 { 2 } else { return false }
+    if b.len() >= need { return false }
+    for x in b[1..b.len()] { if x < 0x80u8 || x > 0xBFu8 { return false } }
+    true
+}
+
+// ---- History ----
+
+/// The state of a decoder once its terminal is out.
+pub struct History {
+    pub screens: Vec<Option<Restored>>,
+    priv pixels: PixelPlan,
+    priv current: Option<Sequence>,
+    /// A header read past the last page to look for its placements, or the failure to.
+    priv ahead: Option<Result<Head, Error>>,
+}
+
+pub fn History.new(move screens: Vec<Option<Restored>>, move pixels: PixelPlan) -> History {
+    History { screens: move screens, pixels: move pixels, current: .None, ahead: .None }
+}
+
+/// Reads the next page or image into the live terminal `t`, or `None` at the end of the snapshot.
+pub fn next_progress(mut src: Source, mut h: History, t: Addr) -> Option<Progress> needs { std.Unsafe, Heap, Call } fails { Error } {
+    loop {
+        let head = match std.mem.take(mut h.ahead) {
+            .Some(.Ok(known)) => move known,
+            .Some(.Err(e)) => fail e,
+            .None => next_head(mut src)?,
+        }
+        if head.tag == REC_PIXELS {
+            let body = read_body(mut src, head)?
+            return .Some(read_pixels(move body, h.screens, mut h.pixels, t)?)
+        }
+        if h.current is .Some(q) { if q.remaining > 0 { return .Some(next_page(mut src, mut h, move head, t)?) } }
+        h.current = .None
+        if h.screens.len() == 2 && all_seen(h.screens) {
+            if head.tag != REC_FINISH { fail Error.Corrupt }
+            read_body(mut src, head)?.done()?
+            return .None
+        }
+        if head.tag != REC_HISTORY { fail Error.Corrupt }
+        let r = read_body(mut src, head)?
+        let key = r.r16()?.to_u64()
+        let remaining = r.r32()?
+        r.done()?
+        if key > 1 { fail Error.Corrupt }
+        let .Some(state) = std.mem.take(mut h.screens[key]) else { fail Error.Corrupt }
+        let repeated = state.seen
+        state.seen = true
+        h.screens[key] = .Some(move state)
+        if repeated { fail Error.Corrupt }
+        h.current = .Some(Sequence { alternate: key == 1, remaining, applies: true })
+    }
+}
+
+priv fn all_seen(screens: Vec<Option<Restored>>) -> bool {
+    for s in screens { if s is .Some(r) { if !r.seen { return false } } }
+    true
+}
+
+priv fn next_page(mut src: Source, mut h: History, move head: Head, t: Addr) -> Progress needs { std.Unsafe, Heap, Call } fails { Error } {
+    if head.tag != REC_PAGE { fail Error.Corrupt }
+    let .Some(q) = std.mem.take(mut h.current) else { fail Error.Corrupt }
+    let key: u64 = if q.alternate { 1 } else { 0 }
+    let .Some(state) = std.mem.take(mut h.screens[key]) else { fail Error.Corrupt }
+    q.remaining -= 1
+    let body = read_body(mut src, head)?
+    q.applies = q.applies && still_fits(state, q.alternate, t)
+    let rows: u64 = 0
+    let height: u64 = 0
+    if q.applies {
+        let p = read_page(mut body)?
+        height = p.rows
+        rows = apply_page(mut state, p, t)
+        q.applies = rows == p.rows
+    }
+    let (alternate, remaining) = (q.alternate, q.remaining)
+    h.screens[key] = .Some(move state)
+    h.current = .Some(move q)
+    // This page is in place whatever comes next, so trouble with that waits for the next call.
+    h.ahead = .Some(try next_head(mut src))
+    if h.ahead is .Some(.Ok(following)) {
+        if following.tag == REC_PLACEMENTS {
+            let .Some(.Ok(own)) = std.mem.take(mut h.ahead) else { fail Error.Corrupt }
+            let r = read_body(mut src, own)?
+            read_page_placements(mut r, h.pixels, alternate, rows, height, t)?
+        }
+    }
+    .Page { alternate, rows, remaining }
+}
+
+/// Live output may have changed the screen since READY in ways its older history does not survive.
+priv fn still_fits(state: Restored, alternate: bool, t: Addr) -> bool needs { std.Unsafe } {
+    if alternate { return false }
+    let .Some(term) = take(t) else { return false }
+    let s = term.vt.primary
+    let fits = s.has_scrollback && s.cols == state.cols && s.evicted_rows == state.oldest && term.history_clears == state.clears
+    give(t, move term)
+    fits
+}
+
+priv fn apply_page(mut state: Restored, p: WirePage, t: Addr) -> u64 needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return 0 }
+    let rows = prepend_page(mut term.vt.primary, p, mut state.lowest_id)
+    state.oldest = term.vt.primary.evicted_rows
+    term.vt.sink.kitty_last_pruned = state.oldest
+    give(t, move term)
+    rows
+}

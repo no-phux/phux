@@ -1,0 +1,359 @@
+/// Input handles: key and mouse events, their encoders, and the small stateless encoders.
+/// Every handle is plain C memory, so a read or a write is one load or store.
+namespace engine
+
+/// Ahead of every handle: the allocator it came from, by value, and the block's size.
+@repr(C) @derive(Copy)
+priv struct Owner { allocator: CAllocator, len: u64, reserved: u64 }
+
+pub fn handle_new<T: std.Copy>(allocator: Option<Addr>, out: Addr, move value: T) -> i32 needs { std.Unsafe, Heap, Call } {
+    let head = std.mem.size_of<Owner>()
+    let len = head + std.mem.size_of<T>()
+    let .Some(block) = c_alloc(allocator, len) else { return OUT_OF_MEMORY }
+    let owner = load_or<CAllocator>(allocator, CAllocator { ctx: null(), vtable: null() })
+    let _ = store<Owner>(block, Owner { allocator: owner, len, reserved: 0 })
+    let _ = store<T>(block.at(head), move value)
+    store<Slot>(out, block.at(head).slot())
+}
+
+pub fn handle_free(handle: Option<Addr>) needs { std.Unsafe, Heap, Call } {
+    let .Some(handle) = handle else { return }
+    let block = address(handle.raw() - std.mem.size_of<Owner>())
+    let owner = load<Owner>(block)
+    c_free(if owner.allocator.vtable.is_null() { .None } else { .Some(block) }, block, owner.len)
+}
+
+// ---- Key events ----
+
+@export("ghostty_key_event_new")
+pub fn key_event_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CKeyEvent>(allocator, out, blank_key()) } }
+}
+
+@export("ghostty_key_event_free")
+pub fn key_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(event) } } }
+
+priv fn blank_key() -> CKeyEvent {
+    CKeyEvent {
+        action: 1, key: 0, mods: 0, consumed: 0, composing: false, unshifted: 0, text: CStrView { ptr: null(), len: 0 },
+    }
+}
+
+@export("ghostty_key_event_set_action")
+pub fn key_event_set_action(event: Option<Addr>, action: i32) -> i32 {
+    let .Some(event) = event else { return INVALID }
+    if action < 0 || action > 2 { return INVALID }
+    provide { std.Unsafe } {
+        let e = load<CKeyEvent>(event)
+        e.action = action
+        store<CKeyEvent>(event, e)
+    }
+}
+
+@export("ghostty_key_event_set_key")
+pub fn key_event_set_key(event: Option<Addr>, key: i32) -> i32 {
+    let .Some(event) = event else { return INVALID }
+    if key < 0 || key > 175 { return INVALID }
+    provide { std.Unsafe } {
+        let e = load<CKeyEvent>(event)
+        e.key = key
+        store<CKeyEvent>(event, e)
+    }
+}
+
+@export("ghostty_key_event_set_mods")
+pub fn key_event_set_mods(event: Option<Addr>, mods: u16) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CKeyEvent>(event)
+        e.mods = mods
+        store<CKeyEvent>(event, e)
+    }
+}
+
+@export("ghostty_key_event_set_consumed_mods")
+pub fn key_event_set_consumed_mods(event: Option<Addr>, mods: u16) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CKeyEvent>(event)
+        e.consumed = mods
+        store<CKeyEvent>(event, e)
+    }
+}
+
+@export("ghostty_key_event_set_composing")
+pub fn key_event_set_composing(event: Option<Addr>, composing: bool) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CKeyEvent>(event)
+        e.composing = composing
+        store<CKeyEvent>(event, e)
+    }
+}
+
+/// The event borrows the text; the caller keeps it alive.
+@export("ghostty_key_event_set_utf8")
+pub fn key_event_set_utf8(event: Option<Addr>, text: Option<Addr>, len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CKeyEvent>(event)
+        e.text = CStrView { ptr: to_slot(text), len: len.to_u64() }
+        store<CKeyEvent>(event, e)
+    }
+}
+
+@export("ghostty_key_event_set_unshifted_codepoint")
+pub fn key_event_set_unshifted_codepoint(event: Option<Addr>, codepoint: u32) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CKeyEvent>(event)
+        e.unshifted = codepoint & 0x1FFFFF
+        store<CKeyEvent>(event, e)
+    }
+}
+
+// ---- Key encoder ----
+
+priv fn default_keys() -> CKeyOptions {
+    CKeyOptions {
+        cursor_app: false, keypad_app: false, ignore_keypad: false, alt_esc: false, other_keys: false,
+        kitty: 0, backarrow: false, win32: false, option_as_alt: 0,
+    }
+}
+
+@export("ghostty_key_encoder_new")
+pub fn key_encoder_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CKeyOptions>(allocator, out, default_keys()) } }
+}
+@export("ghostty_key_encoder_free")
+pub fn key_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(encoder) } } }
+
+@export("ghostty_key_encoder_set")
+pub fn key_encoder_set(encoder: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(encoder) = encoder else { return INVALID }
+        if option == 0 { return INVALID }
+        if option < 0 || option > 9 { return UNSUPPORTED }
+        let o = load<CKeyOptions>(encoder)
+        if option == 6 {
+            o.kitty = load_or<u8>(value, 0) & 31
+            return store<CKeyOptions>(encoder, o)
+        }
+        if option == 7 {
+            o.option_as_alt = load_or<i32>(value, 0)
+            if o.option_as_alt < 0 || o.option_as_alt > 3 { return INVALID }
+            return store<CKeyOptions>(encoder, o)
+        }
+        let on = load_or<bool>(value, false)
+        match option {
+            1 => { o.cursor_app = on },
+            2 => { o.keypad_app = on },
+            3 => { o.ignore_keypad = on },
+            4 => { o.alt_esc = on },
+            5 => { o.other_keys = on },
+            8 => { o.backarrow = on },
+            _ => { o.win32 = on },
+        }
+        store<CKeyOptions>(encoder, o)
+    }
+}
+
+@export("ghostty_key_encoder_get")
+pub fn key_encoder_get(encoder: Option<Addr>, option: i32, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(encoder), .Some(out)) = (encoder, out) else { return INVALID }
+        if option == 0 { return INVALID }
+        if option < 0 || option > 9 { return UNSUPPORTED }
+        let o = load<CKeyOptions>(encoder)
+        match option {
+            1 => store<bool>(out, o.cursor_app),
+            2 => store<bool>(out, o.keypad_app),
+            3 => store<bool>(out, o.ignore_keypad),
+            4 => store<bool>(out, o.alt_esc),
+            5 => store<bool>(out, o.other_keys),
+            6 => store<u8>(out, o.kitty),
+            7 => store<i32>(out, o.option_as_alt),
+            8 => store<bool>(out, o.backarrow),
+            _ => store<bool>(out, o.win32),
+        }
+    }
+}
+
+/// Option-as-Alt and win32 input are the host's to decide, so both return to off.
+@export("ghostty_key_encoder_set_from_terminal")
+pub fn key_encoder_set_from_terminal(encoder: Option<Addr>, t: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(encoder), .Some(t)) = (encoder, t) else { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        store<CKeyOptions>(encoder, CKeyOptions {
+            cursor_app: get_mode(term, 1) ?? false,
+            keypad_app: get_mode(term, 66) ?? false,
+            ignore_keypad: get_mode(term, 1035) ?? false,
+            alt_esc: get_mode(term, 1036) ?? false,
+            other_keys: term.vt.modes.modify_other_keys is .All,
+            kitty: term.vt.kitty_flags().bits(),
+            backarrow: get_mode(term, 67) ?? false,
+            win32: false,
+            option_as_alt: 0,
+        })
+    }
+}
+
+@export("ghostty_key_encoder_encode")
+pub fn key_encoder_encode(encoder: Option<Addr>, event: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(encoder), .Some(event), .Some(written)) = (encoder, event, written) else { return INVALID }
+        let opts = load<CKeyOptions>(encoder)
+        // phux never turns this on, so it is refused rather than answered in another encoding.
+        if opts.win32 && opts.kitty == 0 { return UNSUPPORTED }
+        let bytes = encode_key(load<CKeyEvent>(event), opts)
+        fill_buffer(buf, cap, written, bytes.view_of())
+    }
+}
+
+// ---- Mouse events ----
+
+@repr(C) @derive(Copy)
+pub struct CMouseEvent { pub action: i32, pub button: i32, pub mods: u16, pub at: CPosition }
+
+priv const NO_BUTTON: i32 = -1
+
+@export("ghostty_mouse_event_new")
+pub fn mouse_event_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    let blank = CMouseEvent { action: 0, button: NO_BUTTON, mods: 0, at: CPosition { x: 0.0, y: 0.0 } }
+    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CMouseEvent>(allocator, out, blank) } }
+}
+@export("ghostty_mouse_event_free")
+pub fn mouse_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(event) } } }
+
+@export("ghostty_mouse_event_set_action")
+pub fn mouse_event_set_action(event: Option<Addr>, action: i32) -> i32 {
+    let .Some(event) = event else { return INVALID }
+    if action < 0 || action > 2 { return INVALID }
+    provide { std.Unsafe } {
+        let e = load<CMouseEvent>(event)
+        e.action = action
+        store<CMouseEvent>(event, e)
+    }
+}
+@export("ghostty_mouse_event_get_action")
+pub fn mouse_event_get_action(event: Option<Addr>) -> i32 {
+    let .Some(event) = event else { return 0 }
+    provide { std.Unsafe } { load<CMouseEvent>(event).action }
+}
+@export("ghostty_mouse_event_set_button")
+pub fn mouse_event_set_button(event: Option<Addr>, button: i32) -> i32 {
+    let .Some(event) = event else { return INVALID }
+    if button < 0 || button > 11 { return INVALID }
+    provide { std.Unsafe } {
+        let e = load<CMouseEvent>(event)
+        e.button = button
+        store<CMouseEvent>(event, e)
+    }
+}
+@export("ghostty_mouse_event_clear_button")
+pub fn mouse_event_clear_button(event: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CMouseEvent>(event)
+        e.button = NO_BUTTON
+        store<CMouseEvent>(event, e)
+    }
+}
+@export("ghostty_mouse_event_get_button")
+pub fn mouse_event_get_button(event: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(event), .Some(out)) = (event, out) else { return INVALID }
+        let button = load<CMouseEvent>(event).button
+        if button == NO_BUTTON { NO_VALUE } else { store<i32>(out, button) }
+    }
+}
+@export("ghostty_mouse_event_set_mods")
+pub fn mouse_event_set_mods(event: Option<Addr>, mods: u16) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        let e = load<CMouseEvent>(event)
+        e.mods = mods
+        store<CMouseEvent>(event, e)
+    }
+}
+@export("ghostty_mouse_event_get_mods")
+pub fn mouse_event_get_mods(event: Option<Addr>) -> u16 {
+    let .Some(event) = event else { return 0 }
+    provide { std.Unsafe } { load<CMouseEvent>(event).mods }
+}
+@export("ghostty_mouse_event_set_position")
+pub fn mouse_event_set_position(event: Option<Addr>, move at: CPosition) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(event) = event else { return INVALID }
+        store<CMouseEvent>(event, CMouseEvent { at, ..load<CMouseEvent>(event) })
+    }
+}
+@export("ghostty_mouse_event_get_position")
+pub fn mouse_event_get_position(event: Option<Addr>) -> CPosition {
+    let .Some(event) = event else { return CPosition { x: 0.0, y: 0.0 } }
+    provide { std.Unsafe } { load<CMouseEvent>(event).at }
+}
+
+// ---- Stateless encoders ----
+
+@export("ghostty_focus_encode")
+pub fn focus_encode(event: i32, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(written) = written else { return INVALID }
+        if event < 0 || event > 1 { return INVALID }
+        fill_buffer(buf, cap, written, std.bytes.of_str(if event == 0 { "\x1b[I" } else { "\x1b[O" }))
+    }
+}
+
+/// Bytes a paste may never carry: xterm turns each into a space so pasted text cannot send commands.
+priv fn is_unsafe_byte(b: u8) -> bool {
+    match b {
+        0 | 3 | 4 | 5 | 8 | 0x0F | 0x11 | 0x12 | 0x13 | 0x15 | 0x16 | 0x17 | 0x1A | 0x1B | 0x1C | 0x7F => true,
+        _ => false,
+    }
+}
+
+priv const PASTE_END: str = "\x1b[201~"
+
+@export("ghostty_paste_encode")
+pub fn paste_encode(data: [u8], bracketed: bool, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(written) = written else { return INVALID }
+        let out = std.bytes.Bytes.new()
+        if bracketed { out.push_str("\x1b[200~") }
+        for b in data {
+            out.push_byte(if is_unsafe_byte(b) { ' ' } else if b == '\n' && !bracketed { '\r' } else { b })
+        }
+        if bracketed { out.push_str(PASTE_END) }
+        fill_buffer(buf, cap, written, out.view_of())
+    }
+}
+
+@export("ghostty_paste_is_safe")
+pub fn paste_is_safe(data: [u8]) -> bool {
+    let end = std.bytes.of_str(PASTE_END)
+    let matched: u64 = 0
+    for b in data {
+        if b == '\n' || b == '\r' { return false }
+        matched = if b == end[matched] { matched + 1 } else if b == end[0] { 1 } else { 0 }
+        if matched == end.len() { return false }
+    }
+    true
+}
+
+pub fn size_report(style: i32, s: CSizeReport) -> str {
+    let (high, wide) = (s.rows.to_u64() * s.cell_h.to_u64(), s.cols.to_u64() * s.cell_w.to_u64())
+    match style {
+        0 => "\x1b[48;${s.rows};${s.cols};${high};${wide}t",
+        1 => "\x1b[4;${high};${wide}t",
+        2 => "\x1b[6;${s.cell_h};${s.cell_w}t",
+        3 => "\x1b[8;${s.rows};${s.cols}t",
+        _ => "\x1b[9;${s.rows};${s.cols}t",
+    }
+}
+

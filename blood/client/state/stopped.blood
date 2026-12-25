@@ -24,6 +24,8 @@ pub struct Stopped {
     priv stays: bool = false,
     /// The server's own words of what it would run. They go back to it as they are.
     priv proposal: str = "",
+    /// A person said yes to it, and the server is asked once more whether that is still what would run.
+    priv agreed: bool = false,
 }
 
 /// Whether what would run has been read, so that a person can say yes to it.
@@ -42,21 +44,31 @@ pub fn Core.watch_stopped(mut c: Core) {
             c.stopped.push(Stopped { title: one.title.clone(), session: one.session.clone(), ..old.remove(k) ?? { continue } })
             continue
         }
-        let n = c.ask(.Proposal { key: one.key.clone() })
-        let op = c.operation(n)
-        bphux.ask_agents(mut c.out, n, "{\"type\":\"prepare_relaunch\",\"operation\":\"${hex_of(op)}\",\"resource\":\"${key_text(one.key)}\",\"expected\":${one.revision}}")
+        c.ask_proposal(one.key, one.revision)
         c.stopped.push(move one)
     }
 }
 
+priv fn Core.ask_proposal(mut c: Core, key: [u8], revision: u64) {
+    let n = c.ask(.Proposal { key: key.to_vec() })
+    let op = c.operation(n)
+    bphux.ask_agents(mut c.out, n, "{\"type\":\"prepare_relaunch\",\"operation\":\"${hex_of(op)}\",\"resource\":\"${key_text(key)}\",\"expected\":${revision}}")
+}
+
 pub fn Core.proposed(mut c: Core, key: [u8], text: str) {
     let .Some(i) = c.stopped.find_index({ s => s.key == key }) else { return }
-    let v = std.json.decode<std.json.Value>(text) ?? { c.stopped[i].fault = "the server did not say what it would run"; return }
+    let v = std.json.decode<std.json.Value>(text) ?? { c.not_proposed(key, "the server did not say what it would run"); return }
+    if c.stopped[i].agreed {
+        c.stopped[i].agreed = false
+        if same_run(v, c.stopped[i].proposal) { c.approve(text); return }
+        c.say(.Failure, "What would run has changed, so nothing was started. Look at it once more.")
+    }
     if part(v, "execution") is .Some(run) {
         c.stopped[i].argv = if run.get_view("argv") is .Some(all) { texts(all) } else { [] }
         c.stopped[i].cwd = word(run, "cwd")
     }
     if part(v, "recipe") is .Some(saved) {
+        c.stopped[i].env = []
         let all = saved.get_view("env")
         let n: u64 = 0
         while all is .Some(env) {
@@ -66,6 +78,12 @@ pub fn Core.proposed(mut c: Core, key: [u8], text: str) {
         }
     }
     c.stopped[i].proposal = text.clone()
+}
+
+/// Whether both proposals run the same: they differ in the number of the question alone.
+priv fn same_run(v: std.json.Value, before: str) -> bool {
+    let old = std.json.decode<std.json.Value>(before) ?? { return false }
+    ["execution", "recipe"].all { k => v.get_view(k) is .Some(_) && v.get_view(k) == old.get_view(k) }
 }
 
 priv fn texts(all: std.json.Value) -> Vec<str> {
@@ -80,13 +98,23 @@ priv fn part(v: std.json.Value, key: str) -> Option<std.json.Value> {
 }
 
 pub fn Core.not_proposed(mut c: Core, key: [u8], why: str) {
-    if c.stopped.find_index({ s => s.key == key }) is .Some(i) { c.stopped[i].fault = why.clone() }
+    let .Some(i) = c.stopped.find_index({ s => s.key == key }) else { return }
+    if !c.stopped[i].agreed { c.stopped[i].fault = why.clone(); return }
+    c.stopped[i].agreed = false
+    c.say(.Failure, "Could not start it again: ${why}")
 }
 
-/// Says yes to exactly what the server proposed. It refuses when anything about it has changed since.
+/// Says yes to what the server proposed. It is asked again first, since a server holds only the last proposal
+/// that it made to a client, and there may be several such panes.
 pub fn Core.start_stopped(mut c: Core, key: [u8]) {
-    let .Some(i) = c.stopped.find_index({ s => s.key == key && s.is_known() }) else { return }
-    let text = c.stopped[i].proposal.clone()
+    let .Some(i) = c.stopped.find_index({ s => s.key == key && s.is_known() && !s.agreed }) else { return }
+    c.stopped[i].agreed = true
+    let revision = c.stopped[i].revision
+    c.ask_proposal(key, revision)
+}
+
+/// The server refuses when anything about it has changed since it was proposed.
+priv fn Core.approve(mut c: Core, text: str) {
     let n = c.ask(.Plain { what: "Could not start it again" })
     bphux.ask_agents(mut c.out, n, "{\"type\":\"approve_relaunch\",\"approval\":${text}}")
 }

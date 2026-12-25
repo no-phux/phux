@@ -26,7 +26,7 @@ export function bloodClient(directory: string, file: string, root = ROOT): numbe
     try {
       const archive = join(stage, "client.a");
       step([...build, "--emit", "staticlib", "-o", archive], source, env);
-      step(["sh", join(root, "blood/ghostty/baseline.sh"), archive], root);
+      step(["sh", join(root, "packaging/check-engine-baseline.sh"), archive], root);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }

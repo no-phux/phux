@@ -82,7 +82,7 @@ function roll(tags: string): { code: number; out: string; err: string; files: st
     const files = [
       ".config/blood-toolchain.json",
       "blood/client/package.blood",
-      "blood/ghostty/package.blood",
+      "blood/engine/package.blood",
     ];
     for (const file of files) cpSync(join(ROOT, file), join(root, file));
     mkdirSync(join(root, "bin"));
@@ -283,7 +283,7 @@ test("of two jobs that build the same, the second takes what the first one put t
 test("the engine and its lock come from the compiler's commit", () => {
   const { commit } = readBloodPin();
   for (const file of ["package.blood", "package.lock"]) {
-    const text = readFileSync(join(ROOT, "blood/ghostty", file), "utf8");
+    const text = readFileSync(join(ROOT, "blood/engine", file), "utf8");
     expect(new Set(text.match(/\b[0-9a-f]{40}\b/g))).toEqual(new Set([commit]));
   }
 });
