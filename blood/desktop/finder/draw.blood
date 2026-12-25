@@ -37,10 +37,7 @@ priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first:
 }
 
 priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
-    v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        if at < end && all[at].why.is_empty() { desk.base.picked_ground(f, first, (at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
-        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(f, all[i], i, mut v) } }
-    }
+    desk.base.rows(f, first, end, if at < end && all[at].why.is_empty() { .Some(at) } else { .None }, mut v) { i, mut v => row(f, all[i], i, mut v) }
 }
 
 priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
@@ -61,7 +58,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
                 .End => .Send(.Step { by: all.len.to_i64() }),
                 .Enter => .Send(.Take { row: .None }),
                 .Space => .Send(.Typed { text: "${s.query} " }),
-                .Backspace => .Send(.Typed { text: drop_last(s.query) }),
+                .Backspace => .Send(.Typed { text: desk.base.rubbed(s.query) }),
                 _ => .Pass,
             }
         },
@@ -90,10 +87,6 @@ priv fn typed_key(text: str) -> desk.base.Chord {
     desk.base.Chord { key: .Space }
 }
 
-priv fn drop_last(text: str) -> str {
-    if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() }
-}
-
 /// What the keys do, and what is wrong with the last one.
 priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below: str, mut v: ui.View<Msg>) {
     if armed(s, o) {
@@ -114,7 +107,7 @@ priv fn spoken(r: Row) -> str {
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     if r.why == "heading" {
-        v.text_box("head${i}", r.title, .Fill, .Fixed { pt: desk.base.ROW }, v.style(ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 8.0, right: desk.base.PAD, bottom: 0.0 }, ..desk.base.words(desk.base.TINY, f.look.quiet) }))
+        desk.base.heading(f, i, r.title, mut v)
         return
     }
     let can = r.why.is_empty()

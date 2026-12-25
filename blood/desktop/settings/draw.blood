@@ -22,9 +22,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         let end = std.num.min(first + fit, n)
         // A heading goes with its first row. What stays free there is the room of one.
         let whole = if page is .None && end < n && is_group(rows[end - 1]) { end - 1 } else { end }
-        v.stack("rows", ui.Box { w: .Fill, h: .Fixed { pt: (end - first).to_f32() * desk.base.ROW } }) { mut v =>
-            if at >= first && at < end { desk.base.picked_ground(f, first, (at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
-            v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..whole { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, mut v) } }
+        v.col("fit", ui.Box { w: .Fill, h: .Fixed { pt: (end - first).to_f32() * desk.base.ROW } }) { mut v =>
+            desk.base.rows(f, first, whole, .Some(at), mut v) { i, mut v => line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, mut v) }
         }
         let below = desk.base.more_below([i for i in end..n if !(page is .None && is_group(rows[i]))].len())
         let keys: Vec<(str, str)> = if o.what == "old" { [] } else if page is .Some(_) { [(desk.base.sign(f, .Enter), "keep it")] } else { [row_key(f, rows[std.num.min(at, rows.len() - 1)])] }
@@ -93,17 +92,11 @@ priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, mut v: ui.View<Msg>
         .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s), f.mac) }),
     }
     if row is .Page { what: "old" } && value.is_empty() || row is .Setting { name } && is_group(name) {
-        v.text_box("head${i}", title, .Fill, .Fixed { pt: desk.base.ROW }, v.style(ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 8.0, right: desk.base.PAD, bottom: 0.0 }, ..desk.base.words(desk.base.TINY, f.look.quiet) }))
+        desk.base.heading(f, i, title, mut v)
         return
     }
-    let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
-    let quiet = desk.base.words(desk.base.SMALL, f.look.quiet)
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
-        v.button_box("take", title, .Fill, .Fill, v.style(desk.base.with_words(ground, desk.base.BODY, f.look.text)), .Pick { row: i })
-        v.row("value", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            let shown = if row is .Setting { name: "scrollback" } { "${value}, when the server starts" } else { value.clone() }
-            v.text("text", shown, v.style(quiet))
-            if row is .Setting { name: "size" } { v.text("keys", f.keys_of("bigger-text"), v.style(quiet)) }
-        }
-    }
+    let shown = if row is .Setting { name: "scrollback" } { "${value}, when the server starts" } else { value.clone() }
+    let tells: Vec<(str, ui.Color)> = [(shown, f.look.quiet)]
+    if row is .Setting { name: "size" } { tells.push((f.keys_of("bigger-text"), f.look.quiet)) }
+    desk.base.row(f, i, title, tells, Msg.Pick { row: i }, mut v)
 }

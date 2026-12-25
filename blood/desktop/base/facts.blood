@@ -369,13 +369,6 @@ priv fn aside(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
     if a < b { b - a } else if a > b + b_len { a - b - b_len } else { 0.0 }
 }
 
-/// The left edge of a box of that width in the middle of the panes.
-pub fn Facts.over_panes(f: Facts, wide: f32) -> f32 {
-    let side = if f.list is .Some(r) { r.x + r.w + 24.0 } else { 24.0 }
-    let room = std.num.max(f.window.w - side, wide + 24.0)
-    side + std.num.max((room - wide) / 2.0, 0.0)
-}
-
 /// The places of the font in the lists of the windows.
 @derive(Copy)
 pub struct Faces {
