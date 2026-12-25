@@ -1,4 +1,4 @@
-// Every shipped build links phux's Blood engine, or says why it cannot (blood/README.md).
+// Every shipped build links phux's Blood engine, or says why it cannot (blood/ghostty/README.md).
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
