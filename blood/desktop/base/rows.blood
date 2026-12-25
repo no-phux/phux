@@ -1,0 +1,29 @@
+/// The rows of a panel: a list of one height, with one of them picked.
+namespace desk.base
+
+/// Draws those from `first` to `end`. The picked one has its ground, when it is one of them.
+pub fn rows<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
+    v.stack("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        if at is .Some(i) && i >= first && i < end { picked_ground(f, first, (i - first).to_f32() * ROW, ROW, mut v) { _ => } }
+        v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(i, mut v) } }
+    }
+}
+
+/// What a row is called, and at its end what is told of it. A press takes it.
+pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+        let ground = ui.Style { pad: ui.Insets.xy(PAD, 0.0), ..row_ground(f, false) }
+        v.button_box("take", title, .Fill, .Fill, v.style(with_words(ground, BODY, f.look.text)), move press)
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+            for n in 0..tells.len() { v.text("tells${n}", tells[n].0, v.style(words(SMALL, tells[n].1))) }
+        }
+    }
+}
+
+/// The name of the rows below it.
+pub fn heading<Msg>(f: Facts, i: u64, text: str, mut v: ui.View<Msg>) {
+    v.text_box("head${i}", text, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 }, ..words(TINY, f.look.quiet) }))
+}
+
+/// Without its last letter.
+pub fn rubbed(text: str) -> str { if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() } }

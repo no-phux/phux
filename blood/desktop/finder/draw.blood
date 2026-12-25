@@ -13,34 +13,31 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let room = room(f)
     let first = s.scroll.first(all.len(), room, at)
     let end = std.num.min(first + room, all.len())
-    if o.what == "menu" { menu(f, o, all, first, end, at, mut v) }
+    if o.what == "menu" { menu(s, f, o, all, first, end, at, mut v) }
     else {
-        desk.base.dialog(f, .High, FINDER_W, desk.base.AROUND, 0.0, mut v) { mut v =>
+        desk.base.dialog(f, .High, FINDER_W, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
             desk.base.typed_line(f, s.query, if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }, mut v)
             list(f, all, first, end, at, mut v)
             foot(s, f, o, all, desk.base.more_below([i for i in end..all.len() if all[i].why != "heading"].len()), mut v)
-        }
+        }) { mut v => v.on_input { move e => pressed(s, f, o, all, e) } }
     }
-    v.on_input { move e => pressed(s, f, o, all, e) }
 }
 
 /// At the pointer, and all of it in the window.
-priv fn menu(f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
+priv fn menu(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
     let wide = std.num.min(menu_wide(all), std.num.max(f.window.w - 24.0, 160.0))
     let high = (end - first).to_f32() * desk.base.ROW + 2.0 * desk.base.AROUND
     let (x, y) = o.at ?? ((f.window.w - wide) / 2.0, desk.base.dialog_top(f, .High))
     let left = std.num.max(std.num.min(x, f.window.w - wide - desk.base.AROUND), 0.0)
     let top = std.num.max(std.num.min(y, f.window.h - high - desk.base.AROUND), 0.0)
-    v.col("keys", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v => list(f, all, first, end, at, mut v) }
+    v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v => list(f, all, first, end, at, mut v) }
+        v.on_input { move e => pressed(s, f, o, all, e) }
     }
 }
 
 priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
-    v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        if at < end && all[at].why.is_empty() { desk.base.picked_ground(f, first, (at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
-        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(f, all[i], i, mut v) } }
-    }
+    desk.base.rows(f, first, end, if at < end && all[at].why.is_empty() { .Some(at) } else { .None }, mut v) { i, mut v => row(f, all[i], i, mut v) }
 }
 
 priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
@@ -61,7 +58,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
                 .End => .Send(.Step { by: all.len.to_i64() }),
                 .Enter => .Send(.Take { row: .None }),
                 .Space => .Send(.Typed { text: "${s.query} " }),
-                .Backspace => .Send(.Typed { text: drop_last(s.query) }),
+                .Backspace => .Send(.Typed { text: desk.base.rubbed(s.query) }),
                 _ => .Pass,
             }
         },
@@ -90,10 +87,6 @@ priv fn typed_key(text: str) -> desk.base.Chord {
     desk.base.Chord { key: .Space }
 }
 
-priv fn drop_last(text: str) -> str {
-    if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() }
-}
-
 /// What the keys do, and what is wrong with the last one.
 priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below: str, mut v: ui.View<Msg>) {
     if armed(s, o) {
@@ -114,7 +107,7 @@ priv fn spoken(r: Row) -> str {
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     if r.why == "heading" {
-        v.text_box("head${i}", r.title, .Fill, .Fixed { pt: desk.base.ROW }, v.style(ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 8.0, right: desk.base.PAD, bottom: 0.0 }, ..desk.base.words(desk.base.TINY, f.look.quiet) }))
+        desk.base.heading(f, i, r.title, mut v)
         return
     }
     let can = r.why.is_empty()

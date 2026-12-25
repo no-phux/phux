@@ -41,17 +41,18 @@ priv fn lost_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let at_row = all.find_index({ g => s.lost == .Some(g.pane.key.clone()) }) ?? 0
     let shown = std.num.min(all.len(), std.num.min(MOST_LOST, std.num.max((f.window.h * 0.8 - 90.0) / 76.0, 1.0).to_u64()))
     let first = if at_row < shown { 0 } else { at_row + 1 - shown }
-    desk.base.dialog(f, .Middle, LOST_W, desk.base.ASKS, 8.0, mut v) { mut v =>
+    desk.base.dialog(f, .Middle, LOST_W, desk.base.ASKS, 8.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, if all.is_empty() { "Every pane came back" } else if all.len() > shown { "Did not come back: ${all.len()} panes" } else { "Did not come back" }, mut v)
         v.text_box("why", "The phux server was started anew. It starts shells again by itself, but a command only when you say so.", .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet)))
         for i in first..first + shown { lost_row(f, all[i], i, s.lost == .Some(all[i].pane.key.clone()), mut v) }
+    }) { mut v =>
+        if s.lost is .Some(key) {
+            v.key(.Enter, ui.Mods {}, .StartLost { key: key.clone() })
+            v.key(.Delete, ui.Mods {}, .DismissLost { key: key.clone() })
+        }
+        v.key(.Down, ui.Mods {}, .NextLost { way: .On })
+        v.key(.Up, ui.Mods {}, .NextLost { way: .Back })
     }
-    if s.lost is .Some(key) {
-        v.key(.Enter, ui.Mods {}, .StartLost { key: key.clone() })
-        v.key(.Delete, ui.Mods {}, .DismissLost { key: key.clone() })
-    }
-    v.key(.Down, ui.Mods {}, .NextLost { way: .On })
-    v.key(.Up, ui.Mods {}, .NextLost { way: .Back })
 }
 
 priv fn lost_row(f: desk.base.Facts, g: Gone, i: u64, picked: bool, mut v: ui.View<Msg>) {

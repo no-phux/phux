@@ -40,15 +40,16 @@ priv fn kept_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let shown = std.num.min(std.num.min(all.len(), MOST_KEPT), room)
     let picked = if all.is_empty() { 0 } else { std.num.min(s.kept, all.len() - 1) }
     let first = if picked < shown { 0 } else { picked + 1 - shown }
-    desk.base.dialog(f, .Middle, KEPT_W, desk.base.AROUND, 0.0, mut v) { mut v =>
+    desk.base.dialog(f, .Middle, KEPT_W, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         let title = if all.is_empty() { "Every pane that runs is on the screen" } else if all.len() > shown { "Out of sight, ${picked + 1} of ${all.len()}" } else { "Out of sight" }
         desk.base.list_title(f, title, mut v)
         for i in first..first + shown { kept_row(f, all[i], i, i == picked, mut v) }
         if !all.is_empty() { desk.base.hint(f, "", [(desk.base.sign(f, .Enter), "show it")], mut v) }
+    }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Back { row: .None })
+        v.key(.Down, ui.Mods {}, .Next { way: .On })
+        v.key(.Up, ui.Mods {}, .Next { way: .Back })
     }
-    v.key(.Enter, ui.Mods {}, .Back { row: .None })
-    v.key(.Down, ui.Mods {}, .Next { way: .On })
-    v.key(.Up, ui.Mods {}, .Next { way: .Back })
 }
 
 priv fn kept_row(f: desk.base.Facts, k: Kept, i: u64, picked: bool, mut v: ui.View<Msg>) {
