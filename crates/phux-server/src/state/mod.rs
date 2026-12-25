@@ -265,8 +265,7 @@ impl ServerState {
         &self.config
     }
 
-    /// Mutable configuration, for tests that vary it after construction.
-    #[cfg(test)]
+    /// Mutable configuration, for a reload and for tests.
     pub(crate) const fn config_mut(&mut self) -> &mut StateConfig {
         &mut self.config
     }

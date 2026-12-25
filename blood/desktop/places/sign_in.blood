@@ -117,7 +117,7 @@ pub fn sign_dialog(x: Signing, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg
         v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
             let calm = v.style(button_look(f.look.text, f.look.picked))
             let main = v.style(button_look(f.look.ground, f.look.accent))
-            if link_in(x.said) is .Some(url) { v.button_styled("link", "Open Link", calm, .Follow { url }) }
+            if link_in(x.said) is .Some(l) { v.button_styled("link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", calm, .Follow { url: l.0.clone() }) }
             if x.asks is .Some(q) && q.kind is .YesNo {
                 v.button_styled("no", "No", calm, .Answer { yes: false })
                 v.button_styled("yes", "Yes, Go On", calm, .Answer { yes: true })
@@ -162,8 +162,11 @@ priv fn sign_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
     } }
 }
 
-/// A link that ssh showed, as a sign-in in the browser needs.
-priv fn link_in(said: str) -> Option<str> {
-    for word in std.text.split(said.replace("\n", " "), " ") { if word.trim().starts_with("https://") && bphux.state.web_link(word.trim()) is .Some(l) { return .Some(l.0.clone()) } }
+/// So much of where a link leads is on its button. The end of a host says whose it is.
+priv const HOST: u64 = 32
+
+/// A link that ssh showed, as a sign-in in the browser needs, and the host of it.
+priv fn link_in(said: str) -> Option<(str, str)> {
+    for word in std.text.split(said.replace("\n", " "), " ") { if word.trim().starts_with("https://") && bphux.state.web_link(word.trim()) is .Some(l) { return .Some(l.clone()) } }
     .None
 }

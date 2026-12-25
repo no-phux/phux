@@ -26,6 +26,7 @@ const CLIENT = [
 ];
 /** The desktop app has the client's state, links and wire in it. */
 const DESKTOP = [
+  ".github/workflows/blood-desktop.yml",
   "blood/{desktop,client}/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",

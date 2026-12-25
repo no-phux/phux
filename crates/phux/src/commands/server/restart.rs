@@ -50,6 +50,7 @@ pub(crate) fn run(socket: Option<PathBuf>, json: bool) -> ExitCode {
 /// listeners), else the way any `phux` command would.
 fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
     let unit = restart_command(supervision(socket_path));
+    announce(socket_path);
     let stopped = crate::commands::kill::run_kill_server(Some(socket_path.to_path_buf()));
     if stopped != ExitCode::SUCCESS {
         return Err(stopped);
@@ -74,6 +75,40 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
         error!("server restart: {}: {err}", socket_path.display());
         ExitCode::FAILURE
     })
+}
+
+/// The Global key a restart rings before the stop. An attached client that
+/// hears it waits for the server; any other shutdown ends its attach.
+const RESTART_KEY: &str = "phux.server.restart/v1";
+
+/// How long the restart waits for the server to have passed the ring on.
+const ANNOUNCE_WAIT: Duration = Duration::from_secs(2);
+
+/// Tell attached clients that the server comes back. A server that cannot
+/// pass it on is restarted all the same.
+fn announce(socket_path: &Path) {
+    use phux_client::attach::connection::Connection;
+    use phux_protocol::wire::frame::{FrameKind, Scope};
+
+    let ring = async {
+        let mut conn = Connection::connect(socket_path).await.ok()?;
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        conn.send(&FrameKind::SetMetadata {
+            request_id: 1,
+            scope: Scope::Global,
+            key: RESTART_KEY.to_owned(),
+            value: at.map_or(0, |d| d.as_nanos()).to_string().into_bytes(),
+        })
+        .await
+        .ok()?;
+        // The set has no reply; a read after it says that it was taken.
+        conn.request_metadata(2, Scope::Global, RESTART_KEY.to_owned())
+            .await
+            .ok()
+    };
+    if let Ok(runtime) = crate::commands::cli_runtime() {
+        let _ = runtime.block_on(async { tokio::time::timeout(ANNOUNCE_WAIT, ring).await });
+    }
 }
 
 /// The line shown while `program` brings the unit back, or `None` when no

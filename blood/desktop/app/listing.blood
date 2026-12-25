@@ -162,10 +162,23 @@ priv fn like_prompt(p: view bphux.state.Pane) -> bool {
     desk.base.at_prompt(p.replica.screen.row_text(row))
 }
 
+priv fn ask_id(l: desk.line.Line, pane: bphux.state.PaneId, q: bphux.state.Question) -> str { "ask:${key_of(l.computer, pane)}\n${q.id}" }
+
+/// The questions that the server still has though their program is gone. One comes back for a moment when
+/// the next program starts there.
+pub fn App.left_questions(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in a.lines {
+        for p in l.core.client.panes { if p.ask is .Some(q) && p.asker_gone { out.push(ask_id(l, p.id, q)) } }
+        for f in l.core.client.far_agents { if l.core.pane_elsewhere(f.pane) is .Some(p) && p.ask is .Some(q) && p.asker_gone { out.push(ask_id(l, f.pane, q)) } }
+    }
+    out
+}
+
 /// Two connections to one computer tell of the same pane. The one that knows the question is kept.
 priv fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session: str, pane: bphux.state.PaneId, name: str, q: bphux.state.Question, doubtful: bool) {
     let place = desk.base.Place { line: l.id, session: session.clone(), pane: .Some(pane.clone()) }
-    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: desk.base.if_any(q.id), text: desk.base.if_any(q.text), answers: q.answers.clone(), doubtful }
+    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: if q.id.is_empty() { .None } else { .Some(ask_id(l, pane, q)) }, asked: q.id.clone(), text: desk.base.if_any(q.text), answers: q.answers.clone(), doubtful }
     match out.find_index({ x => x.computer == one.computer && x.place.pane == one.place.pane }) {
         .Some(i) => if out[i].text is .None { out[i] = move one },
         .None => out.push(move one),

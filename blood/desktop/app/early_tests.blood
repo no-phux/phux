@@ -224,6 +224,15 @@ test "a question stays however its pane looks, and goes when the server knows th
     assert !p.asks && !(p.mark is .Asks)
 }
 
+test "two programs that call their questions the same are two questions, and neither has the name of an approval" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Delete the data?" })
+    a.lines[0].core.client.panes[1].ask = .Some(bphux.state.Question { id: "q", text: "What do you drink?" })
+    let all = a.waiting()
+    assert all.len() == 2 && all[0].id != all[1].id && all[0].asked == "q" && all[1].asked == "q"
+    assert !all.any({ w => w.is("q") })
+}
+
 test "a question of another session is answered from here only when its program is known to be no shell" {
     let a = typing_app()
     let there = bphux.state.PaneId.local(9)

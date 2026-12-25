@@ -17,8 +17,9 @@ pub fn Core.follow(mut c: Core, id: PaneId) {
         // A note is news only as it comes, so an old one is not read.
         bphux.watch(mut c.out, id, NOTE_KEY)
     }
-    // Nothing else is passed on from a linked machine.
-    for key in [AGENT_KEY, if id.host.is_empty() { OCCUPANT_KEY } else { ASKED_KEY }] {
+    for key in [AGENT_KEY, ASKED_KEY, OCCUPANT_KEY] {
+        // That is not passed on from a linked machine.
+        if key == OCCUPANT_KEY && !id.host.is_empty() { continue }
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
         bphux.follow(mut c.out, n, id, key)
     }
