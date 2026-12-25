@@ -12,11 +12,11 @@ key enter
 wait b2
 run new-pane-in
 wait Open Pane
-type /usr/
-wait bin, button
-type sha
-gone bin, button
-key down enter tab
+type /usr/sha
+wait share, button
+key down enter
+wait /usr/share/
+key tab
 type echo in $PWD; cat
 key tab
 type fresh

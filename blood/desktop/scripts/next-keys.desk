@@ -11,13 +11,14 @@ wait Ctrl+B S
 key escape
 gone Ctrl+B S
 key ctrl-b
-wait Ctrl+B, then
+linux wait Ctrl+B, then
+mac wait B, then
 wait More keys
 shot next-keys.png
 type s
-wait Keep the computer awake
+wait Space around text
 key escape
-gone Keep the computer awake
+gone Space around text
 key ctrl-b
 type c
 type c

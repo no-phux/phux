@@ -1,0 +1,40 @@
+/// How a list of rows of one height scrolls. It stands still until the picked row would leave the view, so that
+/// no row moves away under the pointer that pressed it.
+namespace desk.base
+
+@derive(Copy)
+pub struct Scroll {
+    /// The first row that is shown.
+    pub top: u64 = 0,
+    /// What the wheel turned and was less than a row, in points.
+    pub rest: f32 = 0.0,
+}
+
+/// The first of `n` rows to draw when `fit` have room and the row `at` is to be in view.
+pub fn Scroll.first(s: Scroll, n: u64, fit: u64, at: u64) -> u64 {
+    let top = std.num.min(s.top, n.saturating_sub(fit))
+    if at < top { return at }
+    if at >= top + fit { at + 1 - fit } else { top }
+}
+
+/// Keeps the row `at` in view from now on, after the keyboard moved to it.
+pub fn Scroll.follow(mut s: Scroll, n: u64, fit: u64, at: u64) {
+    s.top = s.first(n, fit, at)
+    s.rest = 0.0
+}
+
+/// Turns the list by `dy` points. Answers the picked row, which goes along at the edge of the view.
+pub fn Scroll.turn(mut s: Scroll, dy: f32, row: f32, n: u64, fit: u64, at: u64) -> u64 {
+    let top = s.first(n, fit, at)
+    let far = s.rest + dy
+    let rows = (far / row).trunc()
+    s.rest = far - rows * row
+    let last = n.saturating_sub(fit)
+    s.top = std.num.min(std.num.max(top.to_i64() + rows.to_i64(), 0), last.to_i64()).to_u64()
+    // At an end nothing is kept, or the way back would begin late.
+    if s.top == 0 && dy < 0.0 || s.top == last && dy > 0.0 { s.rest = 0.0 }
+    std.num.max(std.num.min(at, std.num.max(s.top + fit, 1) - 1), s.top)
+}
+
+/// That so many rows are below those that are shown, or nothing.
+pub fn more_below(below: u64) -> str { if below == 0 { "" } else { "${below} more below" } }

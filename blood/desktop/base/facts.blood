@@ -277,9 +277,6 @@ pub struct Over {
 /// what is typed after one of them never goes to the panel that was left.
 pub fn Over.is_panel(o: Over) -> bool { o.area == "finder" || o.area == "waiting" || o.area == "settings" }
 
-/// The first of `n` rows that is shown when `fit` have room and the picked one is to be in view.
-pub fn first_shown(n: u64, fit: u64, at: u64) -> u64 { std.num.min(at.saturating_sub(fit / 2), n.saturating_sub(fit)) }
-
 pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
@@ -320,6 +317,13 @@ pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
 pub fn Facts.keys_of(f: Facts, name: str) -> str {
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
     for k in f.after { if k.1 == name { return std.text.join([c.shown(f.mac) for c in k.0], " ") } }
+    ""
+}
+
+/// The same in words, for a screen reader and for who types a key to find its command.
+pub fn Facts.key_words(f: Facts, name: str) -> str {
+    for k in f.keys { if k.1 == name { return k.0.worded(f.mac) } }
+    for k in f.after { if k.1 == name { return std.text.join([c.worded(f.mac) for c in k.0], " ") } }
     ""
 }
 

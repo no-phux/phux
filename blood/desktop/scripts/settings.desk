@@ -6,11 +6,16 @@ wait Settings
 wait Theme
 gone Could not find the settings file
 shot settings-dark.png
+# The last rows are out of view in a window this low. The first one goes back to them.
+key up
+wait Look for new versions
 click Keep the computer awake
 wait While an agent works
 # The server that runs has it at once.
 sh phux status --json | grep while-agents-work
 wait ended 0
+key down down
+wait Font
 click Font
 wait System
 shot font-dark.png

@@ -18,7 +18,8 @@ wait first-2
 run new-pane
 gone first-2
 wait $
-key alt-1
+linux key alt-1
+mac key cmd-1
 wait first-2
 linux key ctrl-shift-pagedown
 mac key cmd-shift-]

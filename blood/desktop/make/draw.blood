@@ -106,7 +106,8 @@ priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
             v.col("proposals", ui.Box { w: .Fill, h: .Fixed { pt: rows_in(f).to_f32() * PROPOSAL }, style: v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v => all_proposals(s, f, mut v) }
             v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 let why = wrong(s, f)
-                v.text_box("wrong", why, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
+                let said = if why.is_empty() && missing(s, f) && proposals(s, f).is_empty() { "There is no folder ${s.form.text(FOLDER)}." } else { why.clone() }
+                v.text_box("wrong", said, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
                 button(f, "open", "Open Pane", f.look.line, f.look.picked, if why.is_empty() { f.look.text } else { f.look.quiet }, .Open, mut v)
             }
         }
@@ -114,8 +115,6 @@ priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, .Enter)
     v.key(.Tab, ui.Mods {}, .Step { way: .On })
     v.key(.Tab, ui.Mods { shift: true }, .Step { way: .Back })
-    v.key(.Down, ui.Mods {}, .Look { way: .On })
-    v.key(.Up, ui.Mods {}, .Look { way: .Back })
 }
 
 priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
@@ -123,6 +122,9 @@ priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut 
         v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
         let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(if i == s.form.at { f.look.accent } else { f.look.line }), font: font(), color: .Some(if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }) })
         v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: ROW }, style: look }) { move change => .Filled { at: i, change: move change } }
+        // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
+        v.on_key(.Down, ui.Mods {}, .Look { way: .On })
+        v.on_key(.Up, ui.Mods {}, .Look { way: .Back })
         if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: font(), color: .Some(f.look.warn) })) }
     }
 }

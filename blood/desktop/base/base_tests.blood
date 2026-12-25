@@ -28,7 +28,9 @@ test "a command that is carried out by the shared client keeps its arguments" {
 
 test "a chord is shown as the person's keyboard has it" {
     assert chord_of("ctrl-shift-d", false).shown(false) == "Ctrl+Shift+D"
-    assert chord_of("cmd-alt-left", true).shown(true) == "Option+Cmd+Left"
+    assert chord_of("cmd-alt-left", true).shown(true) == "\u{2325}\u{2318}\u{2190}"
+    assert chord_of("ctrl-shift-d", true).shown(true) == "\u{2303}\u{21E7}D" && chord_of("cmd-f5", true).shown(true) == "\u{2318}F5"
+    assert chord_of("cmd-alt-left", true).worded(true) == "Option+Cmd+Left"
     assert chord_of("shift-pageup", false).shown(false) == "Shift+Page Up"
 }
 

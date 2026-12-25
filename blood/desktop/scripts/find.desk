@@ -20,6 +20,10 @@ key enter
 wait 2 of 14
 key shift-enter
 wait 1 of 14
+key up
+wait 2 of 14
+key down
+wait 1 of 14
 # Far up, and back to where it was when nothing is found.
 type 9x
 wait none
