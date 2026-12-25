@@ -164,7 +164,7 @@ jobs:
           if accepts "$rule" /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
           if [ "$SIGNED" = 1 ]; then accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"
           elif accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always()
         with:
           name: proof-aarch64-apple-darwin
@@ -224,7 +224,7 @@ jobs:
       - name: Press every key in its window
         if: ${{ !cancelled() }}
         run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always()
         with:
           name: proof-${{ matrix.target }}

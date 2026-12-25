@@ -80,11 +80,10 @@ jobs:
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
           bun tools/main.ts desk run --out "$RUNNER_TEMP/desktop" "${half[@]}" | tee "$RUNNER_TEMP/said"
           tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always() && matrix.part != 'tests'
         with:
           name: desktop-scripts-${{ strategy.job-index }}
           path: ${{ runner.temp }}/desktop
           if-no-files-found: ignore
           retention-days: 7
-          overwrite: true
