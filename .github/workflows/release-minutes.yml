@@ -1,0 +1,25 @@
+# What the release build's minutes buy: the same phux built in three ways, with its size and times.
+name: release-minutes
+on: { push: { branches: [bloodtui/release-minutes] } }
+permissions: { contents: read, actions: read }
+jobs:
+  build:
+    name: lto ${{ matrix.lto }}
+    strategy: { fail-fast: false, matrix: { lto: [thin, "false", "off"] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 600 }
+      - uses: ./.github/actions/blood-engine
+        with: { github-token: "${{ github.token }}" }
+      - run: sudo apt-get install -y --no-install-recommends build-essential mold pkg-config
+      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+      - env: { LTO: "${{ matrix.lto }}", PHUX_BUILD_CHANNEL: blood }
+        run: |
+          sed -i "s/CARGO_PROFILE_RELEASE_LTO=thin/CARGO_PROFILE_RELEASE_LTO=$LTO/; s/^cargo build --locked/cargo build --timings --locked/" packaging/build-release-binaries.sh
+          PHUX_BUILD_SHA=$(git rev-parse HEAD) bash packaging/build-release-binaries.sh aarch64-unknown-linux-gnu
+          ls -l target/release/phux target/release/phux-mcp
+          mkdir out; cp target/release/phux target/release/phux-mcp target/cargo-timings/cargo-timing.html out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "minutes-${{ matrix.lto }}", path: out, retention-days: 3 }
