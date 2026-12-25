@@ -2,7 +2,7 @@
 focus
 size 1000 700
 wait $
-sh d="$HOME/parts"; mkdir -p "$d"; printf 'id = "ex.parts"\nname = "Parts"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n\n[[sidebar]]\nid = "folders"\ntitle = "Folders"\nformat = "{index} in {cwd}"\nrows = 2\n\n[[widgets]]\nid = "count"\nkind = "exec"\ncommand = ["echo", "seven eggs"]\n\n[[widgets]]\nid = "hello"\nkind = "text"\nvalue = "good morning"\n\n[[links]]\nid = "ticket"\ntitle = "Show the Ticket"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo $PHUX_LINK_URL > ticket.txt"]\n\n[[links]]\nid = "sink"\ntitle = "Throw It Away"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo the sink is full >&2; exit 4"]\n' > "$d/phux-plugin.toml"; phux plugin link "$d"
+sh d="$HOME/parts"; mkdir -p "$d"; printf 'id = "ex.parts"\nname = "Parts"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n\n[[sidebar]]\nid = "folders"\ntitle = "Folders"\nformat = "{index} in {cwd}"\nrows = 2\n\n[[widgets]]\nid = "count"\nkind = "exec"\ncommand = ["echo", "seven eggs"]\n\n[[widgets]]\nid = "hello"\nkind = "text"\nvalue = "good morning"\n\n[[links]]\nid = "ticket"\ntitle = "Show the Ticket"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo $PHUX_LINK_URL > ticket.txt"]\n\n[[links]]\nid = "sink"\ntitle = "Throw It Away"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo the sink is full >&2; exit 4"]\n\n[[links]]\nid = "keep"\ntitle = "Keep the Address"\nschemes = ["https"]\ncommand = ["true"]\n' > "$d/phux-plugin.toml"; phux plugin link "$d"
 run plugins
 wait Parts
 key escape
@@ -29,6 +29,19 @@ right cell 1 3
 wait Throw It Away
 click Throw It Away
 wait the sink is full
+# A link that says it goes elsewhere is not handed on without a look at where it goes.
+type clear; printf '\033]8;;https://two.example/\033\\https://one.example\033]8;;\033\\\n\033]8;;https://two.example/\033\\a word\033]8;;\033\\\n'
+key enter
+gone clear
+wait a word
+right cell 1 3
+wait Open Link
+gone Keep the Address
+key escape
+right cell 2 3
+wait Keep the Address
+wait https://two.example/
+key escape
 run plugins
 wait Parts
 click Parts

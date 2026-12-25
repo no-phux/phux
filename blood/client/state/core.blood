@@ -35,6 +35,9 @@ pub struct Core {
     priv link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
     pub signing: Signing = Signing {},
+    /// What programs publish, and what was copied from it, for the app to take.
+    pub mirrors: Vec<Mirror> = [],
+    pub mirror_copy: Option<str> = .None,
     priv early: Vec<Early> = [],
     /// The server announced an approval, and the list has not been read since.
     pub approvals_due: bool = false,

@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { compare } from "./compare.ts";
 import { desk, patchCheck } from "./desk.ts";
+import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
@@ -30,10 +31,11 @@ import { PROBES, runProbes } from "./run.ts";
 export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
-    usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG]",
-    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
+    usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG] | page",
+    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md), `page` with a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
     run(args) {
       if (args[0] === "run") return deskRun(args.slice(1));
+      if (args[0] === "page") return deskPage();
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");

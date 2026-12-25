@@ -15,7 +15,7 @@ pub fn page_title(f: desk.base.Facts, what: str) -> str {
 pub fn page_words(s: State, f: desk.base.Facts, what: str) -> str {
     if !s.fault.is_empty() { return s.fault.clone() }
     if what == "plugins" { return if f.plugins.is_empty() { "None yet. phux plugin install adds one" } else { "Their actions are in Find" } }
-    for p in f.plugins { if "plugin ${p.id}" == what { return if p.failed.is_empty() { p.note.clone() } else { "Failed last: ${p.failed}" } } }
+    for p in f.plugins { if "plugin ${p.id}" == what { return p.note.clone() } }
     "It is no longer there"
 }
 
@@ -24,9 +24,10 @@ pub fn page_rows(f: desk.base.Facts, what: str) -> Vec<desk.base.PluginRow> {
     for p in f.plugins {
         if what == "plugins" { out.push(desk.base.PluginRow { id: "plugin id=${p.id}", label: p.name.clone(), detail: if !p.failed.is_empty() { "failed" } else if p.on is .Off { "off" } else { p.note.clone() } }); continue }
         if "plugin ${p.id}" != what { continue }
+        if !p.failed.is_empty() { out.push(desk.base.PluginRow { id: "plugin-failure id=${p.id}", label: "Failed last: ${p.failed}", detail: "" }) }
         match p.on {
             .Always => out.push(desk.base.PluginRow { id: "load-plugins", label: "Load Again", detail: "it is also loaded when it is saved" }),
-            .On => out.push(desk.base.PluginRow { id: "switch-plugin id=${p.id} to=off", label: "Turn Off", detail: "what it adds goes" }),
+            .On => out.push(desk.base.PluginRow { id: "switch-plugin id=${p.id} to=off", label: "Turn Off", detail: "removes its actions, links and rows" }),
             .Off => out.push(desk.base.PluginRow { id: "switch-plugin id=${p.id} to=on", label: "Turn On", detail: "" }),
         }
         for r in p.may { out.push(desk.base.PluginRow { id: "right ${r.right}", label: "It may ${r.words}", detail: if r.given { "allowed" } else { "asks first" }, ticked: r.given }) }
@@ -60,6 +61,7 @@ pub fn State.page_command(mut s: State, act: bphux.input.Named, mut out: desk.ba
             out.asks.push(.Open { over: desk.base.Over { area: "plugins", what: if act.name == "plugins" { "plugins" } else { "plugin ${id}" } } })
         },
         "switch-plugin" => s.switch(id, desk.base.argument(act, "to"), mut out),
+        "plugin-failure" => out.asks.push(.PluginFailure { id }),
         "load-plugins" => { s.fault = ""; out.asks.push(.ListPlugins) },
         _ => {},
     }

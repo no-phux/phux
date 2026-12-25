@@ -262,13 +262,20 @@ priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if f.under is .Some(u) && o.on == .Some(u.on.clone()) {
         for h in u.with { out.push(Row { title: h.title.clone(), detail: h.from.clone(), go: .Run { name: "open-with plugin=${h.plugin} id=${h.id}" } }) }
         if bphux.state.web_link(u.link) is .Some(_) { out.push(Row { title: "Open Link", go: .Run { name: "open-under" } }) }
-        out.push(Row { title: "Copy Link", go: .Run { name: "copy-under" } })
+        out.push(Row { title: "Copy Link", detail: middle(u.link, 40), go: .Run { name: "copy-under" } })
     }
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
         out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
     }
     out
+}
+
+/// A long text without its middle: what a link is shows at both ends.
+priv fn middle(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let half = most / 2
+    "${text[..text.floor_char_boundary(half)]}…${text[text.floor_char_boundary(text.len() - half)..]}"
 }
 
 priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {

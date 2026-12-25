@@ -193,6 +193,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         .Loaded { what, text, .. } => { s.hear_sign_in(what, text ?? ""); if what == "asked" || what == "unasked" { s.keys_go(f, mut out) } },
         .Shut { what: "pair" } => s.offer = .None,
         .Shut { what: "phone-code" } => s.phones.code = .None,
+        .Due { what } if what.starts_with("phone-late ") => s.code_late(what[11..].clone()),
         .Due { what: "phones-again" } => s.watch_phones(mut out),
         .Ran { what: "phones", out: said, .. } => s.heard_devices(f, said, mut out),
         .Shut { what } => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
@@ -207,12 +208,12 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
             if what == "check" && ok { s.update = checked(said); s.channel = channel_of(said) }
-            if what == "phone-code" { s.coded(ok, said, err, mut out) }
+            if what == "phone-code" { s.coded(f, ok, said, err, mut out) }
             if what == "phone-gone" && ok { list_devices(mut out) }
             if what == "paired" && ok { s.paired(f, mut out) }
             if what == "install" { s.installed(ok, said) }
         },
-        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .Published { .. } => {},
     }
 }
 

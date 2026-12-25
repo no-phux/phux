@@ -4,6 +4,8 @@ namespace desk.places
 
 /// How often the devices are asked for while a code is up, so that a phone that used it is seen.
 priv const WATCH_MS: u64 = 3000
+/// How long a code can be used. Then it goes from the screen, too.
+priv const LASTS_MS: u64 = 600000
 priv const TAILSCALE: str = "https://tailscale.com/download"
 
 /// A code that is up. `link` is a secret, and what the code says.
@@ -13,7 +15,7 @@ pub struct Device { pub id: str, pub seen: str }
 
 /// Why there is no code yet, as far as the person can do something about it.
 @derive(Copy, Eq, Show)
-pub enum Door { Open, Closed, NoNetwork }
+pub enum Door { Open, Closed, NoNetwork, Late }
 
 pub struct Phones {
     pub code: Option<Code> = .None,
@@ -50,7 +52,9 @@ pub fn State.copy_phone_link(mut s: State, mut out: desk.base.Out) {
 priv fn list_devices(mut out: desk.base.Out) { out.asks.push(.Exec { area: "places", what: "phones", args: ["phux", "pair", "ls", "--json"], cwd: "" }) }
 
 /// What `phux pair` said.
-pub fn State.coded(mut s: State, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+pub fn State.coded(mut s: State, f: desk.base.Facts, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    // The person closed it meanwhile, and nobody is to see the code.
+    if !f.over.any({ o => o.area == "places" && o.what == "phone-code" }) { return }
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     let link = text_at(v, "connect_link")
     if ok && !link.is_empty() {
@@ -59,6 +63,7 @@ pub fn State.coded(mut s: State, ok: bool, said: str, err: str, mut out: desk.ba
         s.said = ""
         s.phones.code = .Some(Code { credential: text_at(v, "credential_id"), way: way_of(link, v.get_view("relay") is .Some(.Object { .. })), link, lines })
         out.asks.push(.After { area: "places", what: "phones-again", ms: WATCH_MS })
+        out.asks.push(.After { area: "places", what: "phone-late ${text_at(v, "credential_id")}", ms: LASTS_MS })
         return
     }
     let why = "${said}${err}"
@@ -100,6 +105,13 @@ pub fn State.heard_devices(mut s: State, f: desk.base.Facts, said: str, mut out:
     if f.over.len() > 0 && f.over[f.over.len() - 1].what == "phone-code" { out.asks.push(.Close); s.phones_open(mut out); s.said = "The phone is paired" }
 }
 
+/// Its time is over. A newer one stays.
+pub fn State.code_late(mut s: State, credential: str) {
+    if !(s.phones.code is .Some(c) && c.credential == credential) { return }
+    s.phones.code = .None
+    s.phones.door = .Late
+}
+
 /// Looks again while the code is up.
 pub fn State.watch_phones(s: State, mut out: desk.base.Out) {
     if s.phones.code is .None { return }
@@ -129,6 +141,7 @@ pub fn phone_rows(s: State, what: str) -> Vec<Row> {
             out.push(Row { title: "Pair Without a Private Network", detail: "a public relay helps, and cannot read it", run: with("pair-phone", "way", "iroh") })
             out.push(Row { title: "Get Tailscale", detail: "a private network of your devices", run: .Some(desk.base.named("get-tailscale")) })
         },
+        .Late => out.push(Row { title: "Make Another", run: .Some(desk.base.named("pair-phone")) }),
         .Open => out.push(Row { title: "Try Again", run: .Some(desk.base.named("pair-phone")) }),
     }
     out
@@ -141,6 +154,7 @@ pub fn phone_words(s: State, what: str) -> str {
     match s.phones.door {
         .Closed => "This computer lets nobody in from outside yet",
         .NoNetwork => "This computer has no private network that the phone could come over",
+        .Late => "Ten minutes are over, and the code works no more",
         .Open => "",
     }
 }

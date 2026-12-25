@@ -28,6 +28,9 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core.reads = old.reads
     core.copies = old.copies
     core.gives_notes = old.gives_notes
+    core.kind = old.kind
+    core.state_dir = old.state_dir.clone()
+    core.client.plugins = std.mem.take(mut old.client.plugins)
     if old.looks_everywhere() { core.look_everywhere() }
     core.visited = old.seen_here()
     core.marks = std.mem.take(mut old.marks)
