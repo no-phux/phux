@@ -125,7 +125,7 @@ priv fn App.open_one(mut a: App, w: u64, what: Asked) {
     let place: Option<desk.base.Place> = .None
     let why = ""
     match what {
-        .Folder { path, apart } => { a.make(w, "", if apart { free_name(all[here].sessions, path) } else { a.session_here(w, all[here].sessions) }, path, []); return },
+        .Folder { path, apart } => { a.open_pane(w, "", if apart { free_name(all[here].sessions, path) } else { a.session_here(w, all[here].sessions) }, path, []); return },
         .Pane { pane } => {
             for s in all[here].sessions { for t in s.tabs { for p in t.panes { if p.pane.pane == pane { place = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }) } } } }
             why = "That pane is not on this computer, so nothing was opened."

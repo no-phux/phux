@@ -71,7 +71,7 @@ pub struct Row {
     pub text: str,
     pub depth: u64,
     pub here: bool = false,
-    pub mark: str = "",
+    pub mark: desk.base.Mark = .Quiet,
     pub to: Option<desk.base.Place> = .None,
     pub key: str = "",
     pub computer: str = "",
@@ -134,7 +134,7 @@ priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.ba
     let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }
     out.push(Row {
-        text: name, depth: 2, dim: true, names: true, mark: "hidden",
+        text: name, depth: 2, dim: true, names: true, mark: .Hidden,
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
         line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
     })
@@ -152,7 +152,7 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     if !several { return }
     for p in t.panes {
         out.push(Row {
-            text: p.name.clone(), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark.clone(),
+            text: p.name.clone(), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark,
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
             line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
@@ -165,16 +165,16 @@ priv fn pane_here(f: desk.base.Facts, panes: [desk.base.PaneRow]) -> bool {
     f.focus == .Some(panes[0].pane.clone())
 }
 
-priv fn mark_of(panes: [desk.base.PaneRow]) -> str { if panes.is_empty() { "" } else { panes[0].mark.clone() } }
+priv fn mark_of(panes: [desk.base.PaneRow]) -> desk.base.Mark { if panes.is_empty() { .Quiet } else { panes[0].mark } }
 
-priv fn loudest(panes: [desk.base.PaneRow]) -> str {
-    let best = ""
-    for p in panes { if rank(p.mark) > rank(best) { best = p.mark.clone() } }
+priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
+    let best: desk.base.Mark = .Quiet
+    for p in panes { if rank(p.mark) > rank(best) { best = p.mark } }
     best
 }
 
-priv fn rank(mark: str) -> u64 {
-    if mark == "asks" { 4 } else if mark == "failed" { 3 } else if mark == "finished" { 2 } else if mark == "working" { 1 } else { 0 }
+priv fn rank(mark: desk.base.Mark) -> u64 {
+    match mark { .Quiet | .Hidden => 0, .Working => 1, .Finished => 2, .Failed => 3, .Asks => 4 }
 }
 
 /// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.
@@ -212,9 +212,7 @@ priv fn metrics(s: State, f: desk.base.Facts, all: [Row]) -> (u64, u64, u64) {
 
 /// The tree row of the pane that has the keyboard, or 0.
 pub fn current(f: desk.base.Facts) -> u64 {
-    let all = rows(f)
-    for i in 0..all.len() { if all[i].here { return i } }
-    0
+    rows(f).find_index({ r => r.here }) ?? 0
 }
 
 /// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.

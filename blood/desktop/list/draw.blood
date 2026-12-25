@@ -2,8 +2,7 @@ namespace desk.list
 
 /// Draws the list. The heading and New pane stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let ground = v.style(ui.Style { pad: ui.Insets.all(6.0) })
-    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: ground }) { mut v =>
+    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: v.style(ui.Style { pad: ui.Insets.all(6.0) }) }) { mut v =>
         head(f, mut v)
         if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
         let all = rows(f)
@@ -56,15 +55,14 @@ priv fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, 
 }
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let style = v.style(row_style(f, r.here, r.depth, r.dim))
-    v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style }) { mut v =>
+    v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
         let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
         v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
         if !r.login.is_empty() { sign_button(f, r.login, mut v) }
-        if !r.mark.is_empty() { v.text("state", r.mark, v.style(quiet(f, mark_ink(f, r.mark)))) }
+        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(quiet(f, mark_ink(f, r.mark)))) }
     }
     if r.drag {
         v.on_drag { e =>
@@ -85,12 +83,12 @@ priv fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
     v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() })
 }
 
-priv fn row_style(f: desk.base.Facts, here: bool, depth: u64, dim: bool) -> ui.Style {
+priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
-        pad: ui.Insets { left: 4.0 + 12.0 * depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
-        radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if dim { f.look.quiet } else { f.look.text }),
-        opacity: if dim { 0.45 } else { 1.0 },
+        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
+        radius: 4.0, bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }),
+        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if r.dim { f.look.quiet } else { f.look.text }),
+        opacity: if r.dim { 0.45 } else { 1.0 },
     }
 }
 
@@ -98,6 +96,11 @@ priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: 
 
 priv fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
 
-priv fn mark_ink(f: desk.base.Facts, mark: str) -> ui.Color {
-    if mark == "asks" { f.look.warn } else if mark == "failed" { f.look.bad } else if mark == "finished" { f.look.good } else { f.look.quiet }
+priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
+    match mark {
+        .Asks => f.look.warn,
+        .Failed => f.look.bad,
+        .Finished => f.look.good,
+        .Quiet | .Hidden | .Working => f.look.quiet,
+    }
 }

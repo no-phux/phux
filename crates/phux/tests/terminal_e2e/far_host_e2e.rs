@@ -5,7 +5,7 @@ use crate::{common, listeners, paired};
 use std::io::{Read as _, Write as _};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ pub(crate) const DEADLINE: Duration = Duration::from_secs(20);
 pub(crate) const SIZE: (u16, u16) = (120, 30);
 const MISMATCH: &str = "fingerprint mismatch";
 const REFUSED: &str = "refused the reconnect";
+const REVOKED: &str = "detached: this connection's authorization was revoked";
 
 /// A private server that takes WebSocket clients over TLS, each with a
 /// token and a certificate, as on a routable address.
@@ -123,6 +124,17 @@ impl Far {
         client.await_painted(&[word], DEADLINE);
     }
 
+    /// Take the token back. The server also tells a client that it is
+    /// connected to.
+    fn revoke(&self) {
+        let revoked = common::phux_cmd(crate::runner::phux_bin())
+            .envs(self.inner.isolated_home().env())
+            .args(["pair", "revoke", &self.token_id])
+            .output()
+            .expect("run phux pair revoke");
+        assert!(revoked.status.success(), "{revoked:?}");
+    }
+
     fn screen(&self) -> String {
         self.inner
             .json(&["snapshot", "--json", SESSION])
@@ -177,11 +189,14 @@ fn types(server: &common::ServerGuard, client: &mut common::PtyAttach, word: &st
     client.await_painted(&[word], DEADLINE);
 }
 
-/// A TCP link to a server, which can be cut, go deaf and lead elsewhere.
+/// A TCP link to a server, which can be cut, go deaf and lead elsewhere or
+/// nowhere.
 struct Link {
     addr: SocketAddr,
-    to: Arc<Mutex<SocketAddr>>,
+    to: Arc<Mutex<Option<SocketAddr>>>,
     deaf: Arc<AtomicBool>,
+    /// How many bytes it took from the client while it was deaf.
+    swallowed: Arc<AtomicUsize>,
     open: Arc<Mutex<Vec<TcpStream>>>,
 }
 
@@ -190,31 +205,49 @@ impl Link {
         let listener = TcpListener::bind(listeners::LOOPBACK_ANY_PORT).expect("bind link");
         let link = Self {
             addr: listener.local_addr().expect("link address"),
-            to: Arc::new(Mutex::new(server)),
+            to: Arc::new(Mutex::new(Some(server))),
             deaf: Arc::default(),
+            swallowed: Arc::default(),
             open: Arc::default(),
         };
-        let (to, deaf, open) = (link.to.clone(), link.deaf.clone(), link.open.clone());
+        let (to, open) = (link.to.clone(), link.open.clone());
+        let (deaf, swallowed) = (link.deaf.clone(), link.swallowed.clone());
         std::thread::spawn(move || {
             while let Ok((near, _)) = listener.accept() {
                 let to = *to.lock().expect("link target");
-                let Ok(far) = TcpStream::connect(to) else {
+                let Some(Ok(far)) = to.map(TcpStream::connect) else {
                     continue;
                 };
                 let ends = [&near, &far].map(|end| end.try_clone().expect("clone link end"));
                 open.lock().expect("open links").extend(ends);
                 let back = [&far, &near].map(|end| end.try_clone().expect("clone link end"));
-                carry(near, far, deaf.clone());
+                carry(near, far, Some((deaf.clone(), swallowed.clone())));
                 let [far, near] = back;
-                carry(far, near, Arc::default());
+                carry(far, near, None);
             }
         });
         link
     }
 
-    /// From now on nothing the client sends arrives.
+    /// New connections go to `server`, and are closed at once without one.
+    fn lead_to(&self, server: Option<SocketAddr>) {
+        *self.to.lock().expect("link target") = server;
+    }
+
+    /// From now on nothing the client sends arrives. Returns once it has
+    /// nothing more to say by itself.
     fn go_deaf(&self) {
         self.deaf.store(true, Ordering::SeqCst);
+        let quiet = common::eventually(DEADLINE, || {
+            let before = self.swallowed();
+            std::thread::sleep(Duration::from_millis(200));
+            self.swallowed() == before
+        });
+        assert!(quiet, "the client never stops talking");
+    }
+
+    fn swallowed(&self) -> usize {
+        self.swallowed.load(Ordering::SeqCst)
     }
 
     /// Break every connection. The next one works again.
@@ -226,12 +259,17 @@ impl Link {
     }
 }
 
-fn carry(mut from: TcpStream, mut to: TcpStream, deaf: Arc<AtomicBool>) {
+/// `ear` is whether the link is deaf in this direction, and what it swallowed.
+fn carry(mut from: TcpStream, mut to: TcpStream, ear: Option<(Arc<AtomicBool>, Arc<AtomicUsize>)>) {
     std::thread::spawn(move || {
         let mut bytes = [0_u8; 16 * 1024];
         while let Ok(count @ 1..) = from.read(&mut bytes) {
-            if !deaf.load(Ordering::SeqCst) && to.write_all(&bytes[..count]).is_err() {
-                break;
+            match &ear {
+                Some((deaf, swallowed)) if deaf.load(Ordering::SeqCst) => {
+                    swallowed.fetch_add(count, Ordering::SeqCst);
+                }
+                _ if to.write_all(&bytes[..count]).is_err() => break,
+                _ => {}
             }
         }
         let _ = to.shutdown(Shutdown::Both);
@@ -309,9 +347,10 @@ fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
     let (link, tmp) = (Link::to(far.addr), tmp());
     let mut client = far.attached(&link, tmp.path());
     link.go_deaf();
+    let before = link.swallowed();
     client.send(b"echo l''ost\r");
-    // Nothing shows that a client sent a key into a deaf link.
-    std::thread::sleep(Duration::from_millis(500));
+    let sent = common::eventually(DEADLINE, || link.swallowed() > before);
+    assert!(sent, "never sent the keys:\n{}", client.painted());
     link.cut();
     // The built-in client does not say that they are lost.
     if with_blood() {
@@ -329,14 +368,26 @@ fn a_revoked_token_ends_the_reconnect_at_once() {
     let far = Far::start("far-revoked");
     let (link, tmp) = (Link::to(far.addr), tmp());
     let mut client = far.attached(&link, tmp.path());
-    let revoked = common::phux_cmd(crate::runner::phux_bin())
-        .envs(far.inner.isolated_home().env())
-        .args(["pair", "revoke", &far.token_id])
-        .output()
-        .expect("run phux pair revoke");
-    assert!(revoked.status.success(), "{revoked:?}");
+    // Off the server while the token goes: one that is connected is told.
+    link.lead_to(None);
     link.cut();
+    far.revoke();
+    link.lead_to(Some(far.addr));
     ends_saying(&mut client, REFUSED);
+    assert_eq!(left_in(tmp.path()), 0);
+}
+
+#[test]
+#[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
+fn a_token_revoked_while_attached_ends_the_attach_and_says_so() {
+    let far = Far::start("far-withdrawn");
+    let (link, tmp) = (Link::to(far.addr), tmp());
+    let mut client = far.attached(&link, tmp.path());
+    far.revoke();
+    let status = client.wait_exit(DEADLINE);
+    client.await_painted(&[REVOKED], DEADLINE);
+    // The server ended it in order, so it is a detach and no failure.
+    assert!(status.success(), "{}", client.painted());
     assert_eq!(left_in(tmp.path()), 0);
 }
 
@@ -347,7 +398,7 @@ fn another_certificate_ends_the_reconnect_at_once() {
     let other = Far::start("far-other");
     let (link, tmp) = (Link::to(far.addr), tmp());
     let mut client = far.attached(&link, tmp.path());
-    *link.to.lock().expect("link target") = other.addr;
+    link.lead_to(Some(other.addr));
     link.cut();
     ends_saying(&mut client, MISMATCH);
     assert_eq!(left_in(tmp.path()), 0);

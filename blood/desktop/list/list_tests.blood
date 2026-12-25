@@ -19,8 +19,8 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
     let other = desk.base.LineId { n: 2, gen: 0 }
     let focus = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }
     f.focus = .Some(focus.clone())
-    let split = desk.base.Tab { index: 1, name: "split", in_view: true, panes: [marked(line, 2, "asks"), marked(line, 3, "working")] }
-    let one = desk.base.Tab { index: 0, name: "single", in_view: true, panes: [marked(other, 1, "finished")] }
+    let split = desk.base.Tab { index: 1, name: "split", in_view: true, panes: [marked(line, 2, .Asks), marked(line, 3, .Working)] }
+    let one = desk.base.Tab { index: 0, name: "single", in_view: true, panes: [marked(other, 1, .Finished)] }
     f.computers = [
         desk.base.Computer { name: "", up: true, sessions: [
             desk.base.Session { name: "work", line, in_view: true, tabs: [split] },
@@ -79,7 +79,6 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
 
 test "a computer says how it stands, and login is a button that does not say offline" {
     let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [
         desk.base.Computer { name: "", up: true, stands: .Here },
         desk.base.Computer { name: "soon", up: false, stands: .Trying },
@@ -159,6 +158,6 @@ priv fn pane_row(line: desk.base.LineId, id: u32) -> desk.base.PaneRow {
     desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}" }
 }
 
-priv fn marked(line: desk.base.LineId, id: u32, mark: str) -> desk.base.PaneRow {
-    desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark: mark.clone() }
+priv fn marked(line: desk.base.LineId, id: u32, mark: desk.base.Mark) -> desk.base.PaneRow {
+    desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark }
 }

@@ -12,10 +12,10 @@ pub fn at_folder(path: str, apart: bool) -> desk.app.Asked needs { std.sys.Fs } 
     if path.starts_with("/") {
         if is_folder(path) { return .Folder { path: path.clone(), apart } }
         let up = path[..path.rfind("/") ?? 0]
-        if !missing(path) { return .Folder { path: if up.is_empty() { "/" } else { up.clone() }, apart } }
+        if std.sys.Fs.exists(path) ?? true { return .Folder { path: if up.is_empty() { "/" } else { up.clone() }, apart } }
     }
     .Not { why: "There is no such folder on this computer, so nothing was opened." }
 }
 
 /// Only a folder has a `.` in it. `stat` does not say which it is.
-priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { !missing("${path}/.") }
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${path}/.") ?? true }

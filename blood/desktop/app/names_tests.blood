@@ -44,3 +44,18 @@ test "a pane with no twin has a plain name" {
     assert said(all) == "zsh · src|vim · src"
     assert numbers.is_empty()
 }
+
+test "two hundred shells in one folder have two hundred names" {
+    let all: Vec<Called> = [shell("${i}", "sh · home", "/home/ann") for i in 0..200]
+    let numbers = apart(mut all, [])
+    assert numbers.len() == 200 && all[0].name == "sh · home" && all[199].name == "sh · home · 200"
+    let less: Vec<Called> = [shell("${i}", "sh · home", "/home/ann") for i in 0..201 if i != 5]
+    let _ = apart(mut less, numbers)
+    assert less[198].name == "sh · home · 200" && less[199].name == "sh · home · 6"
+}
+
+test "a pane of which nothing is known yet has a name and no number" {
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 4 } }, name: "" }
+    let all: Vec<Called> = [called_of("", row), called_of("", row)]
+    assert apart(mut all, []).is_empty() && said(all) == "Pane|Pane"
+}

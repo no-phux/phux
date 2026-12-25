@@ -22,8 +22,8 @@ pub struct State {
     /// The approval list has been asked for once.
     pub asked: bool = false,
     pub fault: str = "",
-    /// The approve key has just opened the list. A key that is still held down repeats, and must not decide
-    /// what nobody has read, so nothing is decided until it has been quiet for `QUIET_MS`.
+    /// The approve key has just opened the list, or what is held has just changed. Nothing that nobody has read
+    /// is decided, so a key or a click counts again once it has been quiet for `QUIET_MS`.
     pub fresh: bool = false,
     pub pressed: bool = false,
 }
@@ -167,7 +167,9 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if open(f) { s.fault = if err.is_empty() { "The approvals could not be read." } else { err.clone() } }
             return
         }
+        let before = held_ids(s)
         s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), credential: a.credential } for a in all]
+        if open(f) && !s.held.is_empty() && held_ids(s) != before { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
         for h in s.held {
             if s.told.any({ x => x == h.id }) { continue }
             s.told.push(h.id.clone())
@@ -210,10 +212,24 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: h.title.clone(), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
+        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
+}
+
+/// What an approval is about, with the name of each pane that this computer has: "Close pane build (@4)".
+priv fn with_names(f: desk.base.Facts, title: str) -> str {
+    std.text.join([if name_of(f, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
+}
+
+priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
+    if !word.starts_with("@") { return .None }
+    for c in f.computers {
+        if !c.name.is_empty() { continue }
+        for s in c.sessions { for t in s.tabs { for p in t.panes { if "@${p.pane.pane.id}" == word && p.pane.pane.host.is_empty() { return .Some(p.name.clone()) } } } }
+    }
+    .None
 }
 
 /// A question that left is a row only when the person had typed or chosen something for it.

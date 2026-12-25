@@ -213,7 +213,7 @@ function findingsIn(files: readonly string[], limit?: number): Finding[] {
   return [...lintAt(DESK, desk, limit), ...lintAt(ENGINE, engine, limit)];
 }
 
-/** All our Blood files, or those that differ from the branch that everyone pushes to. */
+/** Those of our Blood files that git names. */
 function listed(...args: string[]): string[] {
   const names = output(["git", ...args], { cwd: ROOT }).split("\n");
   return names.filter((file) => isOurs(file) && existsSync(join(ROOT, file)));
@@ -223,12 +223,26 @@ function allFiles(): string[] {
   return listed("ls-files", "-co", "--exclude-standard", "blood");
 }
 
-export function changedFiles(): string[] {
+/** Whether a diff changes what other files see of a type or a function, which can make findings in those. */
+export function seenByOthers(diff: string): boolean {
+  return /^[+-]\s*(@|pub )/m.test(diff);
+}
+
+/** What a push has to answer for: the changed files, and all of a package that others may see changed. */
+export function filesToJudge(): string[] {
   const bases = UPSTREAMS.map((name) => output(["git", "merge-base", name, "HEAD"], { cwd: ROOT }));
   const base = bases.find((commit) => commit !== "");
   if (base === undefined) return [];
   const untracked = listed("ls-files", "-o", "--exclude-standard", "blood");
-  return [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
+  const changed = [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
+  const isEngine = (file: string) => file.startsWith(`${ENGINE.from}/`);
+  return [changed.filter(isEngine), changed.filter((file) => !isEngine(file))].flatMap((files) => {
+    const [first] = files;
+    if (first === undefined) return [];
+    const diff = output(["git", "diff", "-U0", base, "--", ...files], { cwd: ROOT });
+    if (!seenByOthers(diff)) return files;
+    return allFiles().filter((file) => isEngine(file) === isEngine(first));
+  });
 }
 
 function shown(findings: readonly Finding[], known: Counts): string[] {

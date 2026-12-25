@@ -14,7 +14,7 @@ import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { talkCheck } from "./live-talk.ts";
-import { changedFiles, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
+import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
@@ -30,12 +30,12 @@ export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
     usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG]",
-    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` and `test` then lint the files that differ from origin/blooddesk/main.",
+    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` and `test` then lint the files that differ from origin/blooddesk/main, or all when the difference is one that other files see.",
     run(args) {
       if (args[0] === "run") return deskRun(args.slice(1));
       const code = desk(args);
       if (code !== 0 || (args[0] !== "check" && args[0] !== "test")) return code;
-      return lint(changedFiles());
+      return lint(filesToJudge());
     },
   },
   "blood-lint": {

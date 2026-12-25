@@ -51,6 +51,11 @@ Rules:
   connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
   asks `Give`.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
+- The app starts a server for this computer once, when it finds none at its own start (`app/start.blood`). One that stops later
+  is started only by the person, with `start-server`. A session that a returning server does not have yet is looked for
+  again for ten seconds.
+- What a pane is called is worked out in `app/names.blood` alone: program and folder, and for twins the folder above, or a
+  number that stays while the pane lives.
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
@@ -78,8 +83,8 @@ bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the 
 ```
 
 Every finding of the linter fails, advice too, and so does an item without `pub` or `priv`. Lint a file before you
-go on to the next one. `desk check` and `desk test` lint the files that differ from `origin/blooddesk/main`, and CI
-lints all. Fix the cause. `blood-lint.json` turns on the rules for names and allows nothing: `allow` is for a rule that
+go on to the next one. `desk check` and `desk test` lint the files that differ from `origin/blooddesk/main`, or all of them when
+the difference is one that other files see, such as a `pub` line. CI lints all. Fix the cause. `blood-lint.json` turns on the rules for names and allows nothing: `allow` is for a rule that
 is wrong for all of our code, with the reason here. The findings from before the gate are counts in
 `blood/lint-known.json`. The command lowers them; nobody raises them.
 

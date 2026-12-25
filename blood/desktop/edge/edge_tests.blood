@@ -16,7 +16,7 @@ test "a watched file is told of when it changes, and one that is missing when it
         a.effects.push(.Watch { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
         let missing = heard(e.turn(mut a, 0))
         let still = heard(e.turn(mut a, WATCH_NS))
-        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("start = \"home\"\n"))?; true } catch { _ => false }
+        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("start = \"home\"\n"))?; true } catch { std.sys.IoError { .. } => false }
         let early = heard(e.turn(mut a, WATCH_NS + 1))
         let there = heard(e.turn(mut a, WATCH_NS * 2))
         let same = heard(e.turn(mut a, WATCH_NS * 3))

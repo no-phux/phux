@@ -74,7 +74,11 @@ fn a_link_to_a_port_of_another_machine_opens_once_the_port_is_here() {
     std::thread::sleep(QUIET);
     client.send(b"o");
     client.await_painted(&["rc=0"], DEADLINE);
-    let opened = std::fs::read_to_string(&log).expect("what was opened");
+    // Nobody waits for the opener.
+    let opened = || std::fs::read_to_string(&log).unwrap_or_default();
+    let opened = common::await_value("an opened link", DEADLINE, opened, |url| {
+        url.ends_with('\n')
+    });
     assert_eq!(opened, format!("http://localhost:{port}/a\n"));
     assert!(listens(port), "{}", client.painted());
     client.send(b"\x01d");
@@ -127,6 +131,33 @@ impl Drop for Agent {
     }
 }
 
+/// What was painted once stays in what the client painted.
+fn times_painted(client: &common::PtyAttach, phrase: &str) -> usize {
+    client.painted().matches(phrase).count()
+}
+
+/// Have the pane list this machine's key. The Blood client has the agent
+/// served by a process that may still be starting: until it is there the pane
+/// is told no, and asks again. The Enter is for the notice that says so.
+fn lists_the_key(client: &mut common::PtyAttach) {
+    let refused = |client: &common::PtyAttach| {
+        times_painted(client, "listed=1") + times_painted(client, "listed=2")
+    };
+    let listed = common::eventually(DEADLINE, || {
+        let before = refused(client);
+        client.send(b"\rclear; ssh-add -l; echo listed=$?\r");
+        let answered = common::eventually(DEADLINE, || {
+            times_painted(client, "listed=0") > 0 || refused(client) > before
+        });
+        assert!(answered, "no answer:\n{}", client.painted());
+        let listed = times_painted(client, "listed=0") > 0;
+        assert!(listed || with_blood(), "{}", client.painted());
+        listed
+    });
+    assert!(listed, "no key:\n{}", client.painted());
+    client.await_painted(&["me@here"], DEADLINE);
+}
+
 #[test]
 #[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
 fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
@@ -136,8 +167,7 @@ fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
     let mut client = attached(&far, "forward-agent = true\n", |command| {
         command.env("SSH_AUTH_SOCK", dir.path().join("agent"));
     });
-    client.send(b"clear; ssh-add -l; echo listed=$?\r");
-    client.await_painted(&["me@here", "listed=0"], DEADLINE);
+    lists_the_key(&mut client);
     let public = dir.path().join("key.pub");
     let sign = format!("clear; ssh-add -T '{}'; echo signed=$?\r", public.display());
 
@@ -154,8 +184,12 @@ fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
     client.send(b"\r");
     client.await_painted(&["signed=1"], DEADLINE);
 
+    let before = times_painted(&client, "Use your ssh key?");
     client.send(sign.as_bytes());
-    client.await_painted(&["Use your ssh key?"], DEADLINE);
+    let asked = common::eventually(DEADLINE, || {
+        times_painted(&client, "Use your ssh key?") > before
+    });
+    assert!(asked, "asked once only:\n{}", client.painted());
     std::thread::sleep(QUIET);
     client.send(b"\x1b[D");
     std::thread::sleep(Duration::from_millis(200));
@@ -253,8 +287,7 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
         let mut client = attached(&far, "forward-agent = true\n", |command| {
             command.env("SSH_AUTH_SOCK", dir.path().join("agent"));
         });
-        client.send(b"clear; ssh-add -l; echo listed=$?\r");
-        client.await_painted(&["me@here", "listed=0"], DEADLINE);
+        lists_the_key(&mut client);
         let blood = child_of(client.pid(), " --agent").expect("the Blood client");
         let serving = child_of(blood, "agent-pipe").expect("what serves the agent");
         (client, blood, serving)

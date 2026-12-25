@@ -90,7 +90,7 @@ pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection i
 /// Nothing that waits for it has a chance. One that never got there is given up at the first no.
 pub fn Line.is_hopeless(l: Line) -> bool {
     if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }
-    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None && !l.server.is_open(), _ => false }
+    match l.core.client.connection { .Ended { .. } => true, .Lost { .. } => l.keyed() is .None && !l.server.is_open(), .Connecting | .Attached => false }
 }
 
 /// The pane that has the keyboard here, or had it when the connection was lost.
@@ -131,7 +131,7 @@ pub fn Line.wake(l: Line) -> Option<u64> {
 }
 
 /// Why there is no connection, or empty.
-pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), _ => "" } }
+pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), .Connecting | .Attached => "" } }
 
 /// What to say of a line that is not up, or empty.
 pub fn Line.notice(l: Line) -> str {

@@ -34,6 +34,8 @@ pub linear struct Edge {
     priv clip: str = "",
     /// What a dry run would have done, for the script to look at.
     pub said: str,
+    /// What the system refused, for whoever started the app.
+    pub refused: Vec<str> = [],
 }
 
 pub struct Watched { pub to: desk.app.Asker, pub path: str, priv stamp: Option<str> = .None }
@@ -95,7 +97,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     for d in e.jobs.look(now_ns) {
         if e.ways.find_index({ w => w.0 == d.tag }) is .Some(i) {
             let n = e.ways[i].1
-            let _ = try e.ways.remove(i)
+            e.ways.retain { w => w.0 != d.tag }
             // It did call, and what it said may still have to be read.
             if d.status == .Some(0) { continue }
             let said = first_line(d.err)
@@ -138,12 +140,12 @@ priv fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
 
 pub fn Edge.notice(mut e: Edge, id: str, title: str, body: str) needs { native.AppHost } {
     if e.dry { e.said.push("notice: ${id} ${title}\n"); return }
-    let _ = try native.AppHost.show_notice(native.Notice { id: id.clone(), title: title.clone(), body: body.clone() })
+    try { native.AppHost.show_notice(native.Notice { id: id.clone(), title: title.clone(), body: body.clone() })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
 }
 
 priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
     if e.dry { e.said.push("withdraw: ${id}\n"); return }
-    let _ = try native.AppHost.withdraw_notice(id)
+    try { native.AppHost.withdraw_notice(id)? } catch { why => e.refused.push("A notice could not be taken away: ${why}") }
 }
 
 priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
@@ -159,13 +161,17 @@ pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
 
-/// The same program with the same arguments, on its own from here on.
-pub fn start_again(args: [str]) needs { std.sys.Process } {
+/// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
+pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
     let rest: Vec<str> = []
     for i in 1..args.len() { rest.push(args[i].clone()) }
     let cmd = std.sys.Command { program: args[0].clone(), args: rest, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
     let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
-    let _ = try { let c = std.sys.spawn_io(cmd, opts)?; match move c.detach() { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() } } } catch { std.sys.IoError { .. } => {} }
+    let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
+    match move c.detach() {
+        .Ok(_) => true,
+        .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort(); false },
+    }
 }
 
 /// Writes `text` through a symbolic link, so the link stays and its target changes.
@@ -197,29 +203,34 @@ priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
-    let (text, fault) = read_known(path)
-    if !fault.is_empty() { return .Loaded { what: what.clone(), text: .None, fault } }
-    if text.is_empty() && missing(path) { return .Loaded { what: what.clone(), text: .None, fault: "" } }
-    .Loaded { what: what.clone(), text: .Some(text), fault: "" }
+    match look(path) {
+        .Text { text } => .Loaded { what: what.clone(), text: .Some(text), fault: "" },
+        .Missing => .Loaded { what: what.clone(), text: .None, fault: "" },
+        .Unread { why } => .Loaded { what: what.clone(), text: .None, fault: why },
+    }
 }
 
 /// An empty fault means the file may be written. A missing file is an empty text.
 priv fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
-    let (text, fault) = read_known(path)
-    if !fault.is_empty() { return ("", "Could not read ${path}. ${fault} The file was left as it was.") }
-    (text, "")
-}
-
-priv fn read_known(path: str) -> (str, str) needs { std.sys.Fs } {
-    try { (std.sys.Fs.read_text(path)?, "") } catch {
-        std.sys.IoError { kind, .. } => if kind is .NotFound { ("", "") } else { ("", why_of(kind)) },
-        _ => ("", "it is not text"),
+    match look(path) {
+        .Text { text } => (text, ""),
+        .Missing => ("", ""),
+        .Unread { why } => ("", "Could not read ${path}. ${why} The file was left as it was."),
     }
 }
 
-priv fn missing(path: str) -> bool needs { std.sys.Fs } {
-    let there = try { std.sys.Fs.exists(path)? } catch { _ => return false }
-    !there
+/// What a look at a file finds.
+priv enum Found {
+    Text { text: str },
+    Missing,
+    Unread { why: str },
+}
+
+priv fn look(path: str) -> Found needs { std.sys.Fs } {
+    try { .Text { text: std.sys.Fs.read_text(path)? } } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { .Missing } else { .Unread { why: why_of(kind) } },
+        std.Malformed { .. } => .Unread { why: "it is not text" },
+    }
 }
 
 priv fn why_of(kind: std.sys.IoKind) -> str {
@@ -270,7 +281,7 @@ priv fn parent_of(path: str) -> str {
 
 /// The permission bits to put back, or `0600` for a file that is not there yet.
 priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { _ => return 0o600 }
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return 0o600 }
     let bits = (st.mode & 0o777).to_u32()
     if bits == 0 { 0o600 } else { bits }
 }

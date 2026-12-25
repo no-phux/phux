@@ -12,6 +12,7 @@ priv const GAP: f32 = 8.0
 
 /// What the window's own buttons take in the top left corner: how wide, and how high the title bar is. Zero
 /// where there are none.
+@derive(Copy)
 pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 /// The list on the left, then the frames beside each other.
@@ -83,7 +84,7 @@ priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f
 /// The strip at the top that moves the window. What lies on it takes its own presses.
 priv fn bar(w: Window, mut v: ui.View<Msg>) {
     if w.corner.h == 0.0 { return }
-    v.stack("bar", ui.Box.fixed(w.facts.window.w, std.num.max(HEAD, w.corner.h))) { mut v => }
+    v.stack("bar", ui.Box.fixed(w.facts.window.w, std.num.max(HEAD, w.corner.h))) { _ => }
     v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } }
 }
 
@@ -107,15 +108,13 @@ pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
-    let ground = v.style(ui.Style { bg: .Some(f.look.ground) })
-    v.stack("window", ui.Box.fill().with_style(ground)) { mut v =>
+    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) }))) { mut v =>
         bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
         if f.list is .Some(at) {
-            let side = v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
-            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: side }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
                 // Over the rows, so that none of them moves.
                 if w.top() is .Some(o) && o.area == "waiting" {

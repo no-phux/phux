@@ -16,8 +16,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let (x, y) = if o.at is .Some(p) { p } else { (f.over_panes(wide), std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
     let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
     let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
-    let place = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
+    v.col("keys", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - PAD, style: box }) { mut v =>
             if !menu { field(s, f, o, mut v) }
@@ -76,12 +75,10 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
     }
     let can = r.why.is_empty()
     let ink = if can { f.look.text } else { f.look.quiet }
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        let style = ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() }) }
-        if can { v.button_box("take", "", .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Take { row: .Some(i) }) }
-        else { v.text_box("dim", "", .Fill, .Fill, v.style(style)) }
-        let title = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: title }) { mut v =>
+    let ground = ui.Style { radius: 4.0, bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() }), hover_bg: if can { .Some(f.look.picked) } else { .None } }
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW }, style: v.style(ground) }) { mut v =>
+        if can { v.on_click(.Take { row: .Some(i) }) }
+        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
             let parts = pieces(r.title, r.marks)
             for k in 0..parts.len() {
                 let face = if parts[k].1 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
@@ -92,11 +89,9 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
                 v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
             }
         }
-        let right = if can { r.keys.clone() } else if r.keys.is_empty() { "" } else { r.keys.clone() }
-        if !right.is_empty() {
-            let end = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-            v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: end }) { mut v =>
-                v.text("text", right, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+        if !r.keys.is_empty() {
+            v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+                v.text("text", r.keys, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
             }
         }
     }
