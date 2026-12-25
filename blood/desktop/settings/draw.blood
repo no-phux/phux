@@ -5,6 +5,7 @@ priv const WIDE: f32 = 520.0
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    if o.what == NEXT { guide(s, f, mut v); return }
     let wide = std.num.min(WIDE, std.num.max(f.window.w - 24.0, 280.0))
     let page = page(s, o.what)
     let rows = sheet(f.mac)

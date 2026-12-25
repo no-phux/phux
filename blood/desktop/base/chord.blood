@@ -28,6 +28,24 @@ pub fn parse_chord(text: str, mac: bool) -> Option<Chord> {
     .Some(Chord { key: key?, mods })
 }
 
+/// Reads `ctrl-b v`: keys one after the other. A capital is its letter with Shift, as it is typed.
+pub fn parse_chords(text: str, mac: bool) -> Option<Vec<Chord>> {
+    let out: Vec<Chord> = []
+    for part in text.split(" ") { if !part.is_empty() { out.push(typed_as(parse_chord(part, mac)?)) } }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+priv fn typed_as(c: Chord) -> Chord {
+    let .Char { ch } = c.key else { return c }
+    if ch >= 'A' && ch <= 'Z' { Chord { key: .Char { ch: ch + 32 }, mods: ui.Mods { shift: true, ..c.mods } } } else { c }
+}
+
+/// Whether that press is this key.
+pub fn Chord.is_press(c: Chord, key: bphux.state.Key, mac: bool) -> bool {
+    let .Some(own) = key_press(c.key, c.mods, .Down, mac) else { return false }
+    own.code == key.code && own.mods == key.mods && own.text == key.text
+}
+
 /// As a menu writes it: `Ctrl+Shift+D`.
 pub fn Chord.shown(c: Chord, mac: bool) -> str {
     let out = ""

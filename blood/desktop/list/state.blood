@@ -120,6 +120,8 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
+            // An empty session says why it is empty.
+            if s.tabs.is_empty() && s.hidden.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
     }
     out

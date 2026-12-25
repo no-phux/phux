@@ -46,7 +46,7 @@ test "a drag puts the session where it was dropped, and the order is what is wri
     let s = State {}
     let out = desk.base.Out {}
     let all = rows(f)
-    update(mut s, f, .Drop { from: 1, to: 3 }, mut out)
+    update(mut s, f, .Drop { from: 1, to: 5 }, mut out)
     assert out.asks.len() == 1
     let keys_out = if out.asks[0] is .Order { keys } { keys.clone() } else { [] }
     assert keys_out == ["b", "c", "a"]
@@ -157,7 +157,7 @@ test "a session is set apart from the panes above it, and a drag knows the row b
     let f = facts()
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line }, desk.base.Session { name: "b", line }] }]
     let tall = heights(rows(f), 13.0)
-    assert tall[1] > tall[0] && tall[1] == tall[2]
+    assert tall[1] > tall[0] && tall[1] == tall[3]
     assert row_h(13.0) >= 22.0 && row_h(13.0) <= 24.0
     assert row_at([20.0, 30.0, 20.0, 20.0], 1, 31.0) == 2
     assert row_at([20.0, 30.0, 20.0, 20.0], 2, -9.0) == 2
@@ -181,4 +181,11 @@ test "a computer that is lost can be tried at once, and one that is up needs no 
     assert help_for(lost) == .Some(.TryNow)
     lost.up = true
     assert help_for(lost) is .None
+}
+
+test "an empty session says whether it has no panes or is not loaded yet" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
+    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
 }

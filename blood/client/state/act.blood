@@ -1,6 +1,8 @@
 /// What each `Action` does: to this client's view, and in frames for the server.
 namespace bphux.state
 
+priv const AWAKE_KEY: str = "phux.keep-awake.mode/v1"
+
 pub fn Core.act(mut c: Core, a: Action) {
     if c.type_ahead(a) { return }
     if c.two is .Some(_) { if c.act_two(a) { return } }
@@ -61,6 +63,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),
         .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
+        .KeepAwake { mode } => bphux.set_metadata(mut c.out, .None, AWAKE_KEY, std.bytes.of_str("\"${mode}\"")),
         .TakeInput => {
             let .Some(p) = c.focused() else { return }
             let n = c.ask(.Plain { what: "Could not take the wheel" })

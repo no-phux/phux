@@ -34,6 +34,10 @@
   but Blood has no way to overwrite a string. Its field takes text at the end only, and a paste.
 - **A shell is called by its last command only when it marks its commands** (OSC 133) and its session is open here. The
   server does not tell the last command of a pane that nobody shows.
+- **Several keys one after the other** are written in `desktop.toml` by hand. The page of keys changes a single key only.
+- **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
+  choice made here when it stops, and reads the file at its next start.
+- **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
   published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
