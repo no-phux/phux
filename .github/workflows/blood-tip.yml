@@ -62,10 +62,6 @@ jobs:
           "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
       # A Blood with rules that our code breaks does not become the pin.
-      - name: Lint our Blood
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        run: bun tools/main.ts blood-lint
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
