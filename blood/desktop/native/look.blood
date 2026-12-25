@@ -1,4 +1,4 @@
-/// Whether the system is dark or light.
+/// Whether the system is dark or light, and whether it wants less motion.
 namespace native
 
 /// Has `poll_app_event` say it now and at each change. To be called after `AppHost.start`. On Linux the desktop
