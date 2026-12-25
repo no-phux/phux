@@ -27,6 +27,8 @@ pub struct App {
     pub quick: bool = false,
     /// Connections to whichever session was used last, until it is known which that is.
     pub any_line: Vec<u32> = [],
+    /// What to say in connections that are still to be made.
+    pub to_say: Vec<(u32, str)> = [],
     /// Where to go in the connections that are still to be made.
     priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.

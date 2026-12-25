@@ -25,6 +25,8 @@ pub struct Core {
     pub leave_for: Option<(str, str)> = .None,
     /// The connection ended as it should: whatever is said about it is not a failure.
     pub clean: bool = false,
+    /// The server has no session of the name that was asked for.
+    pub no_session: bool = false,
     /// What a program that copies may do.
     pub copies: Copies = .Allow,
     pub reads: Copies = .Deny,

@@ -138,7 +138,8 @@ async function drive(
       });
       if (!did.success) return `could not do before the script: ${before}`;
     }
-    const start = alone ? [] : ["--session", "work"];
+    // Windows from before say themselves what they show.
+    const start = alone || existsSync(state) ? [] : ["--session", "work"];
     const app = Bun.spawn([program, ...start, ...keeps, "--script", path], {
       env,
       cwd: place,

@@ -1,0 +1,9 @@
+# The session that the window was left on has ended in the meantime. The window opens another, and says so.
+# keeps windows
+# before mkdir -p "$(dirname "$DESK_STATE")"; printf '{"windows":[{"frames":[{"session":"old"}]}]}' > "$DESK_STATE"
+focus
+wait The session old is gone
+wait $
+type echo here-$((1+1))
+key enter
+wait here-2
