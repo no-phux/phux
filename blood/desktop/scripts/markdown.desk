@@ -6,7 +6,7 @@ sh printf '%s\n' '# The plan' '' 'Some **bold words**, *slanted ones*, ~~gone~~ 
 wait ended 0
 type clear; echo see $HOME/plan.md:1
 key enter
-wait plan.md:1
+wait home/plan.md:1
 move cell 1 8
 ctrl click cell 1 8
 wait Open this file?

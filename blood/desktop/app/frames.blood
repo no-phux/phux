@@ -14,6 +14,8 @@ pub struct Held {
     pub tall: f32 = 1.0,
     /// It has shown a pane. An empty session that the person chose stays, one that became empty goes.
     pub had: bool = false,
+    /// A pane is on its way back into it, so being empty is no end before then.
+    pub stays: u64 = 0,
 }
 
 /// A pane that had the keyboard. It is found again whichever connection shows it by then.
