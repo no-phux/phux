@@ -277,4 +277,29 @@ async fn default_colors_reach_a_terminal_that_was_captured() {
         pty_input.try_recv().expect("OSC 11 reply").bytes.as_ref(),
         b"\x1b]11;rgb:fbfb/fcfc/fdfd\x1b\\"
     );
+
+    // A program that follows the theme hears of the next one, and only once.
+    actor
+        .terminal
+        .borrow_mut()
+        .vt_write(b"\x1b[?2031h\x1b[?996n");
+    assert_eq!(
+        pty_input.try_recv().expect("scheme reply").bytes.as_ref(),
+        b"\x1b[?997;2n"
+    );
+    for _ in 0..2 {
+        let (reply, _done) = oneshot::channel();
+        actor.install_client_default_colors(phux_terminal_api::actor::SetDefaultColorsRequest {
+            colors: TerminalDefaultColors {
+                foreground: background,
+                background: foreground,
+            },
+            reply,
+        });
+    }
+    assert_eq!(
+        pty_input.try_recv().expect("scheme report").bytes.as_ref(),
+        b"\x1b[?997;1n"
+    );
+    assert!(pty_input.try_recv().is_err(), "the same colours again");
 }
