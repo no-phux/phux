@@ -23,6 +23,7 @@ pub fn App.settle(mut a: App) -> bool {
     a.hand_over()
     // What became of it may have to be said.
     let changed = looked || waited != a.asked.len() + a.early.len()
+    let called = a.names_shown()
     for w in 0..a.windows.len() {
         a.arrive(w)
         a.fill_as_kept(w)
@@ -45,6 +46,7 @@ pub fn App.settle(mut a: App) -> bool {
     let waiting = a.waiting()
     for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
     for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
+    if called != a.names_shown() { changed = true }
     let asked = a.asked_sign.clone()
     let sign = a.asks_to_sign(computers)
     if asked != a.asked_sign { changed = true }
@@ -257,14 +259,22 @@ priv fn beyond(at: u64, room: u64, all: u64) -> u64 {
     if all <= room || at < room { 0 } else { std.num.min(at + 1 - room, all - room) }
 }
 
-/// Whether more than the pictures differs: a name, or what a program wants of the mouse. How many rows are below
-/// is not said, only that there are some.
+priv fn App.names_shown(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.windows { for f in w.facts.frames { for t in f.tiles { out.push(t.name.clone()) } } }
+    out
+}
+
+/// Whether more than the pictures and the names differs, such as what a program wants of the mouse. How many
+/// rows are below is not said, only that there are some.
 priv fn looks_other(before: [desk.base.Frame], now: [desk.base.Frame]) -> bool {
     if before.len != now.len { return true }
     for i in 0..now.len {
         if before[i].tiles.len() != now[i].tiles.len() { return true }
         for k in 0..now[i].tiles.len() {
             let was = before[i].tiles[k].clone()
+            // The names are only final when all the computers have theirs.
+            was.name = now[i].tiles[k].name.clone()
             if (was.below > 0) == (now[i].tiles[k].below > 0) { was.below = now[i].tiles[k].below }
             if was != now[i].tiles[k] { return true }
         }
