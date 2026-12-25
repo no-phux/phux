@@ -91,23 +91,22 @@ mod tests {
     }
 
     #[test]
-    fn the_directory_must_be_the_users_and_closed_to_others() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn the_directory_must_be_the_users_and_closed_to_others() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
         let uid = nix::unistd::geteuid().as_raw();
         let dir = root.path().join("phux-ann");
         assert!(check(&dir, uid).is_ok(), "nothing there yet");
-        std::fs::create_dir(&dir).expect("made");
-        let mode = |mode| {
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).expect("chmod");
-        };
-        mode(0o755);
+        std::fs::create_dir(&dir)?;
+        let mode = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+        mode(0o755)?;
         assert!(check(&dir, uid).is_ok());
         assert!(check(&dir, uid.wrapping_add(1)).is_err(), "another owner");
-        mode(0o775);
+        mode(0o775)?;
         assert!(check(&dir, uid).is_err(), "the group may write");
-        mode(0o700);
+        mode(0o700)?;
         let link = root.path().join("link");
-        std::os::unix::fs::symlink(&dir, &link).expect("symlink");
+        std::os::unix::fs::symlink(&dir, &link)?;
         assert!(check(&link, uid).is_err(), "a symlink");
+        Ok(())
     }
 }
