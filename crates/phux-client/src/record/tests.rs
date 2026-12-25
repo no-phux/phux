@@ -88,10 +88,11 @@ fn run(spec: ScriptSpec, max_duration: Option<Duration>) -> Run {
             .await
             .expect("recorder HELLO");
         let mut progress = Vec::new();
-        let recorded = record_on_connection(&mut client, terminal(), max_duration, |at, n| {
-            progress.push((at, n));
-        })
-        .await;
+        let recorded =
+            record_on_connection(&mut client, terminal(), max_duration, None, |at, n| {
+                progress.push((at, n));
+            })
+            .await;
         drop(client);
         let seen = server_side.await.expect("server task");
         Run {
@@ -392,4 +393,17 @@ fn progress_is_reported_at_least_once_for_a_captured_session() {
     let session = run(attached(80, 24, b"grid").push(pane_closed(Some(0))), None);
     assert!(!session.progress.is_empty());
     assert!(session.progress.iter().all(|(_, count)| *count > 0));
+}
+
+#[test]
+fn a_mark_posted_as_the_pane_ends_comes_before_its_end() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut marks = Some(MarkInbox::register_in(dir.path())?);
+    let mut state = Capture::new(0);
+    state.push(Duration::from_millis(5), EventCode::Exit, "0".to_owned());
+    phux_record::post_mark_in(dir.path(), "last")?;
+    state.take_marks(&mut marks, Duration::from_millis(9));
+    let kept: Vec<_> = state.events.iter().map(|e| (e.time_ms, e.code)).collect();
+    assert_eq!(kept, [(5, EventCode::Marker), (5, EventCode::Exit)]);
+    Ok(())
 }

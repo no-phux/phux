@@ -185,6 +185,9 @@ pub(crate) struct ClientPlumbing {
     compression: Arc<AtomicU8>,
     /// The connection's revocation signal, handed to every writer it spawns.
     revocation: tokio::sync::watch::Receiver<Option<Goodbye>>,
+    /// Held while the reader has more requests already buffered, so the
+    /// control writer sends their replies as one batch.
+    cork: tokio::sync::watch::Sender<bool>,
 }
 
 impl ClientPlumbing {
@@ -198,6 +201,7 @@ impl ClientPlumbing {
         let (writer_close, writer_close_rx) = tokio::sync::watch::channel(false);
         let mut sibling_tasks: JoinSet<()> = JoinSet::new();
         let compression = Arc::new(AtomicU8::new(Compression::None.as_u8()));
+        let (cork, cork_rx) = tokio::sync::watch::channel(false);
         sibling_tasks.spawn_local(writer_task(
             writer,
             out_rx,
@@ -205,6 +209,7 @@ impl ClientPlumbing {
             Arc::clone(&compression),
             client_id,
             RevocationWatch::control(revocation.clone()),
+            Some(cork_rx),
         ));
         Self {
             out_tx,
@@ -215,7 +220,14 @@ impl ClientPlumbing {
             retired_streams: JoinSet::new(),
             compression,
             revocation,
+            cork,
         }
+    }
+
+    /// Hold (or release) the control writer while more requests wait.
+    pub(super) fn cork(&self, corked: bool) {
+        self.cork
+            .send_if_modified(|held| std::mem::replace(held, corked) != corked);
     }
 
     /// Publish the compression HELLO selected to the writer task. Called
@@ -262,6 +274,7 @@ impl ClientPlumbing {
             Arc::clone(&self.compression),
             client_id,
             RevocationWatch::stream(self.revocation.clone()),
+            None,
         ));
         let sender = tx.clone();
         let ingress_active = Arc::new(std::sync::atomic::AtomicBool::new(true));

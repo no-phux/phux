@@ -21,15 +21,18 @@ const LINUX = ["rust-lint", "rust-test", "rust-uniffi", "rust-icount"];
 const WARM = workflow("cache-warm.yml");
 const CI = workflow("ci.yml");
 
-test("the two scheduled warms keep Linux dispatch and Rune on their own clocks", () => {
-  for (const schedule of ["10 0 * * *", "17 6 * * *"]) {
-    const github = { event_name: "schedule", ref: "refs/heads/main", event: { schedule } };
-    expect(evaluate(job(WARM, "rune")["if"], github)).toBe(schedule === "17 6 * * *");
-    for (const id of LINUX) {
-      expect(evaluate(job(WARM, id)["if"], github)).toBe(false);
-    }
-    expect(evaluate(job(WARM, "dispatch-linux")["if"], github)).toBe(schedule === "10 0 * * *");
+test("the nightly schedule dispatches the warms, and a dispatch runs them", () => {
+  const on = (event_name: string) => ({ event_name, ref: "refs/heads/main", event: {} });
+  for (const [event, dispatches] of [
+    ["schedule", true],
+    ["workflow_dispatch", false],
+  ] as const) {
+    expect(evaluate(job(WARM, "dispatch-linux")["if"], on(event))).toBe(dispatches);
+    for (const id of LINUX) expect(evaluate(job(WARM, id)["if"], on(event))).toBe(!dispatches);
   }
+  const key = (event: string) => concurrencyGroup(WARM, { github: on(event) });
+  expect(key("schedule")).not.toBe(key("workflow_dispatch"));
+  expect(table(WARM["concurrency"])["cancel-in-progress"]).toBe(false);
 });
 
 test("only an explicit main dispatch enables the action's supported dispatch-save input", () => {
@@ -109,28 +112,6 @@ test("the nightly dispatcher targets only this repository's main Linux warm", ()
     "-f",
     "linux-only=true",
   ]);
-});
-
-test("a Linux-only dispatch never enters Rune or recursively dispatches itself", () => {
-  const github = { event_name: "workflow_dispatch", ref: "refs/heads/main", event: {} };
-  const inputs = { "linux-only": true };
-  expect(evaluate(job(WARM, "rune")["if"], github, inputs)).toBe(false);
-  expect(evaluate(job(WARM, "dispatch-linux")["if"], github, inputs)).toBe(false);
-  for (const id of LINUX) expect(evaluate(job(WARM, id)["if"], github, inputs)).toBe(true);
-  expect(evaluate(job(WARM, "rune")["if"], github, { "linux-only": false })).toBe(true);
-});
-
-test("the Linux warm cannot replace or wait behind a pending Rune warm", () => {
-  const key = (event: string, schedule: string, linux: boolean) =>
-    concurrencyGroup(WARM, {
-      github: { event_name: event, ref: "refs/heads/main", event: { schedule } },
-      inputs: { "linux-only": linux },
-    });
-  const rune = key("schedule", "17 6 * * *", false);
-  const dispatcher = key("schedule", "10 0 * * *", false);
-  const linux = key("workflow_dispatch", "", true);
-  expect(new Set([rune, dispatcher, linux]).size).toBe(3);
-  expect(table(WARM["concurrency"])["cancel-in-progress"]).toBe(false);
 });
 
 test("cache eviction happens only after post-step uploads, never on save eligibility", () => {

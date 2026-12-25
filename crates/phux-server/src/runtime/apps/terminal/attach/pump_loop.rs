@@ -262,7 +262,7 @@ async fn dispatch_wait(
         }
         pump::PumpWait::RetryResync => ctx.retry_gap_resync(generation).await,
         pump::PumpWait::GapUnrecoverable => ctx.abandon_unanswered_gap(generation).await,
-        pump::PumpWait::LeaveScreens => ctx.leave_screens(generation, output_rx).await,
+        pump::PumpWait::LeaveScreens => Box::pin(ctx.leave_screens(generation, output_rx)).await,
     }
 }
 
@@ -278,11 +278,11 @@ async fn dispatch_output(
             generation.note_output();
             if !generation.in_screens()
                 && generation.forwards(seq)
-                && generation.floods(bytes.len())
+                && generation.floods(bytes.len(), at)
                 && ctx.takes_screens(generation)
             {
                 // Show the flood as screens before the transport backs up.
-                match ctx.enter_screens(generation).await {
+                match Box::pin(ctx.enter_screens(generation)).await {
                     Ok(true) => return ControlFlow::Continue(()),
                     Ok(false) => {}
                     Err(fault) => return ControlFlow::Break(Some(fault)),
