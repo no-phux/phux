@@ -181,7 +181,7 @@ priv fn home(f: desk.base.Facts) -> Vec<Row> {
     if !f.waiting.is_empty() {
         out.push(head("Waiting"))
         for w in f.waiting {
-            let detail = if w.text.is_empty() { "needs you" } else { w.text.clone() }
+            let detail = w.text.clone() ?? "needs you"
             out.push(Row { title: w.name.clone(), detail, go: .Show { place: w.place.clone() } })
         }
     }
@@ -423,7 +423,7 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         .Sign => f.sign is .Some(_),
         .PluginAsks => f.plugin_card is .Some(.May { .. }),
         .PluginFailed => f.plugin_card is .Some(.Failed { .. }),
-        .Undo => !f.undo.is_empty(),
+        .Undo => f.undo is .Some(_),
         .Kept => f.kept(),
         .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },

@@ -4,11 +4,11 @@ test "ending a session names what goes with it, and Return by itself ends nothin
     let s = State {}
     let f = one_pane("vim")
     let pane = f.frames[0].tiles[0].pane.clone()
-    let row = desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: "vim" }
+    let row = desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: .Some("vim") }
     let quiet = desk.base.PaneRow { pane: pane.clone(), name: "sh" }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [
         desk.base.Session { name: "work", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "a", panes: [row.clone(), quiet] }], hidden: [row] },
-        desk.base.Session { name: "other", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "b", panes: [desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: "top" }] }] },
+        desk.base.Session { name: "other", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "b", panes: [desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: .Some("top") }] }] },
     ] }]
     let _ = run(mut s, mut f, "end-session")
     std.test.assert_eq("text", ending_text(s, f), "End work? Its 3 panes close, with vim. This cannot be undone.")
@@ -32,7 +32,7 @@ priv fn tabbed(runs: str, locked: bool) -> desk.base.Facts {
     let tabs: Vec<desk.base.Tab> = []
     for i in 0u64..3 {
         let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId.local(40 + i.to_u32()) }
-        tabs.push(desk.base.Tab { index: i, name: "t", in_view: i == 1, locked: locked && i == 0, panes: [desk.base.PaneRow { pane, name: "sh", runs: if i == 2 { runs.clone() } else { "" } }] })
+        tabs.push(desk.base.Tab { index: i, name: "t", in_view: i == 1, locked: locked && i == 0, panes: [desk.base.PaneRow { pane, name: "sh", runs: if i == 2 { desk.base.if_any(runs) } else { .None } }] })
     }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs }] }]
     f

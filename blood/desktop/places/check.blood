@@ -80,7 +80,7 @@ priv fn report(s: State, f: desk.base.Facts) -> str {
         out.push("${if x.good { "good" } else if x.bad { "BROKEN" } else { "look at" }}  ${x.name}: ${x.detail}\n")
         if !x.good && !x.hint.is_empty() { out.push("    ${x.hint}\n") }
     }
-    for c in f.computers { if c.name.is_empty() && c.home.len() > 1 { return out.replace(c.home, "~") } }
+    for c in f.computers { if c.name.is_empty() && c.home is .Some(home) { if home.len() > 1 { return out.replace(home, "~") } } }
     out
 }
 

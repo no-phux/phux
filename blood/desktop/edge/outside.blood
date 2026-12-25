@@ -47,7 +47,7 @@ pub fn only_front(command: str) -> bool { command == FRONT }
 /// What waits, the sessions, and what can be begun.
 pub fn Edge.entries(mut e: Edge, f: desk.base.Facts) -> Vec<native.MenuItem> {
     let out: Vec<native.MenuItem> = []
-    for w in f.waiting { out.push(e.entry(if w.text.is_empty() { w.name } else { "${w.name}: ${w.text}" }, w.place, false)) }
+    for w in f.waiting { out.push(e.entry(if w.text is .Some(text) { "${w.name}: ${text}" } else { w.name.clone() }, w.place, false)) }
     if f.held > 0 { out.push(plain(if f.held == 1 { "1 approval waits" } else { "${f.held} approvals wait" }, "waiting")) }
     if !out.is_empty() { out.push(.Separator) }
     let before = out.len()

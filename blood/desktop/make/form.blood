@@ -80,8 +80,8 @@ priv fn computer_of(f: desk.base.Facts, name: str) -> Option<view desk.base.Comp
 pub fn Form.folder(m: Form, f: desk.base.Facts) -> str {
     let text = m.text(FOLDER)
     if !(text == "~" || text.starts_with("~/")) { return text }
-    let home = if computer_of(f, m.computer()) is .Some(c) { c.home.clone() } else { "" }
-    if home.is_empty() { "" } else { "${home}${text[1..]}" }
+    let home: Option<str> = if computer_of(f, m.computer()) is .Some(c) { c.home.clone() } else { .None }
+    if home is .Some(path) { "${path}${text[1..]}" } else { "" }
 }
 
 /// What was typed, as the directory to look in and the first letters of a name in it.
@@ -131,7 +131,7 @@ priv fn agents_on(m: Form, f: desk.base.Facts) -> Vec<str> {
     if m.computer().is_empty() { return m.agents.clone() }
     let out: Vec<str> = []
     let .Some(c) = computer_of(f, m.computer()) else { return out }
-    for x in c.sessions { for t in x.tabs { for p in t.panes { if is_agent(p.agent) && !out.contains(p.agent) { out.push(p.agent.clone()) } } } }
+    for x in c.sessions { for t in x.tabs { for p in t.panes { if p.agent is .Some(x) { if is_agent(x) && !out.contains(x) { out.push(x.clone()) } } } } }
     out
 }
 

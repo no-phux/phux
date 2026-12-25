@@ -321,7 +321,7 @@ priv fn App.heard_notice(mut a: App, id: str, reply: desk.base.Reply) {
 priv fn App.open_notice(mut a: App, id: str) {
     let w = a.front() ?? { return }
     for item in a.windows[w].facts.waiting {
-        if item.id == id && item.place.pane is .Some(_) {
+        if item.is(id) && item.place.pane is .Some(_) {
             a.show(w, item.place.clone(), .Here)
             return
         }

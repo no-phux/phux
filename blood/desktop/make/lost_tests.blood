@@ -3,7 +3,7 @@ namespace desk.make
 priv fn with_two_lost() -> desk.base.Facts {
     let f = one_pane("")
     let line = desk.base.LineId { n: 1, gen: 0 }
-    let lost: Vec<desk.base.Lost> = [desk.base.Lost { key: "aa", name: "build.sh", command: "bash build.sh" }, desk.base.Lost { key: "bb", name: "a program", fault: "not allowed" }]
+    let lost: Vec<desk.base.Lost> = [desk.base.Lost { key: "aa", name: "build.sh", command: .Some("bash build.sh") }, desk.base.Lost { key: "bb", name: "a program", fault: .Some("not allowed") }]
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, lost }] }]
     f
 }
@@ -18,9 +18,9 @@ test "Return starts a lost pane only when a person picked it" {
     let s = State {}
     let f = with_two_lost()
     let _ = run(mut s, mut f, "not-back")
-    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() })) == ""
+    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() ?? "" })) == ""
     let _ = say(mut s, f, .NextLost { way: .On })
-    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() })) == "start-lost aa;"
+    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() ?? "" })) == "start-lost aa;"
 }
 
 test "the card stays while there are lost panes left to look at" {

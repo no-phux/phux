@@ -140,7 +140,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
-    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = "" } }
+    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = .None } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {
             let session = a.lines[n].core.client.session.name.clone()
