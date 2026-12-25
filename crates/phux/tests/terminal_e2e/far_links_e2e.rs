@@ -136,26 +136,10 @@ fn times_painted(client: &common::PtyAttach, phrase: &str) -> usize {
     client.painted().matches(phrase).count()
 }
 
-/// Have the pane list this machine's key. The Blood client has the agent
-/// served by a process that may still be starting: until it is there the pane
-/// is told no, and asks again. The Enter is for the notice that says so.
+/// Have the pane list this machine's key, at the first try.
 fn lists_the_key(client: &mut common::PtyAttach) {
-    let refused = |client: &common::PtyAttach| {
-        times_painted(client, "listed=1") + times_painted(client, "listed=2")
-    };
-    let listed = common::eventually(DEADLINE, || {
-        let before = refused(client);
-        client.send(b"\rclear; ssh-add -l; echo listed=$?\r");
-        let answered = common::eventually(DEADLINE, || {
-            times_painted(client, "listed=0") > 0 || refused(client) > before
-        });
-        assert!(answered, "no answer:\n{}", client.painted());
-        let listed = times_painted(client, "listed=0") > 0;
-        assert!(listed || with_blood(), "{}", client.painted());
-        listed
-    });
-    assert!(listed, "no key:\n{}", client.painted());
-    client.await_painted(&["me@here"], DEADLINE);
+    client.send(b"clear; ssh-add -l; echo listed=$?\r");
+    client.await_painted(&["me@here", "listed=0"], DEADLINE);
 }
 
 #[test]
@@ -311,4 +295,81 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
         "it outlived the client"
     );
     drop(client);
+}
+
+/// A Blood client whose phux starts to serve the agent once `gate` is there.
+fn blood_with_a_slow_agent(dir: &Path, gate: &Path) -> std::path::PathBuf {
+    let client = std::env::var("PHUX_TEST_BLOOD_TUI").expect("the Blood client");
+    let phux = crate::runner::phux_bin();
+    let (slow, wrapped) = (dir.join("slow-phux"), dir.join("bphux"));
+    common::write_executable(
+        &slow,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = agent-pipe ]; then\n  echo >>'{0}.asked'\n  \
+             while [ ! -e '{0}' ]; do sleep 0.05; done\nfi\nexec '{phux}' \"$@\"\n",
+            gate.display()
+        ),
+    );
+    common::write_executable(
+        &wrapped,
+        format!(
+            "#!/bin/sh\nPHUX_BIN='{}' exec '{client}' \"$@\"\n",
+            slow.display()
+        ),
+    );
+    wrapped
+}
+
+/// What a pane asks before the agent is served waits for it, and the attach
+/// does not. When it is never served, the pane is told no in the end.
+#[test]
+#[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
+fn a_request_waits_for_an_agent_that_starts_late_and_is_refused_when_it_never_does() {
+    if !with_blood() {
+        return;
+    }
+    let far = Far::start("far-agent-late");
+    let dir = tmp();
+    let _agent = Agent::start(dir.path());
+    let public = dir.path().join("key.pub");
+    for (gate, comes) in [("comes", true), ("never", false)] {
+        let gate = dir.path().join(gate);
+        let wrapped = blood_with_a_slow_agent(dir.path(), &gate);
+        // This types in the pane already.
+        let mut client = attached(&far, "forward-agent = true\n", |command| {
+            command.env("SSH_AUTH_SOCK", dir.path().join("agent"));
+            command.env("PHUX_BLOOD_TUI", wrapped);
+        });
+        let asked = gate.with_extension("asked");
+        assert!(
+            common::eventually(DEADLINE, || asked.exists()),
+            "it is not started"
+        );
+        let sign = format!("clear; ssh-add -T '{}'; echo signed=$?\r", public.display());
+        client.send(sign.as_bytes());
+        if comes {
+            std::thread::sleep(Duration::from_secs(1));
+            let painted = client.painted();
+            assert!(!painted.contains("signed=1"), "{painted}");
+            std::fs::write(&gate, "").expect("let the agent start");
+            client.await_painted(&["Use your ssh key?", "SHA256:"], DEADLINE);
+            std::thread::sleep(QUIET);
+            client.send(b"\x1b[D");
+            std::thread::sleep(Duration::from_millis(200));
+            client.send(b"\r");
+            client.await_painted(&["signed=0"], DEADLINE);
+        } else {
+            client.await_painted(&["signed=1", "ssh-agent not forwarded"], DEADLINE);
+            // Nor does a later one wait.
+            client.send(b"clear; ssh-add -l; echo again-$?-\r");
+            common::await_value(
+                "a pane that is told no at once",
+                Duration::from_secs(5),
+                || client.painted(),
+                |painted| painted.contains("again-1-") || painted.contains("again-2-"),
+            );
+        }
+        client.send(b"\x01d");
+        assert!(client.wait_exit(DEADLINE).success(), "{}", client.painted());
+    }
 }
