@@ -104,6 +104,9 @@ fn chip(
                 text(answer.to_owned())
                     .font(t.ty.caption)
                     .color(ink.paint())
+                    .wrap()
+                    .min_w(0.0)
+                    .shrink()
                     .a11y_hidden(),
             )
             .children(chord.as_ref().map(|key| shortcut_text(key, t)))

@@ -44,10 +44,7 @@ impl AskMarker {
         let (question, suggestions) = match body.split_once("?s=") {
             Some((q, sugg)) => (
                 q.to_owned(),
-                sugg.split('|')
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect(),
+                phux_protocol::text::plain_answers(sugg.split('|')),
             ),
             None => (body.to_owned(), Vec::new()),
         };
@@ -56,5 +53,36 @@ impl AskMarker {
             question,
             suggestions,
         })
+    }
+}
+
+/// `title` as clients get it: an ask's suggestions as they are offered,
+/// since some clients read them from the title. Any other title is as set.
+pub(crate) fn plain_title(title: &str) -> String {
+    let answers = AskMarker::parse(title).map(|ask| ask.suggestions);
+    match (title.split_once("?s="), answers) {
+        (Some((ask, _)), Some(answers)) if answers.is_empty() => ask.to_owned(),
+        (Some((ask, _)), Some(answers)) => format!("{ask}?s={}", answers.join("|")),
+        _ => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_title;
+
+    #[test]
+    fn a_titles_suggestions_are_the_ones_offered() {
+        for (set, sent) in [
+            (
+                "phux-ask[q]:Go??s=Yes   now|No",
+                "phux-ask[q]:Go??s=Yes now|No",
+            ),
+            ("phux-ask[q]:Go??s= ", "phux-ask[q]:Go?"),
+            ("phux-ask[q]:Go?", "phux-ask[q]:Go?"),
+            ("vim  a?s=b  c", "vim  a?s=b  c"),
+        ] {
+            assert_eq!(plain_title(set), sent);
+        }
     }
 }

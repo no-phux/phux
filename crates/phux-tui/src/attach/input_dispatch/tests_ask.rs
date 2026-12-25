@@ -38,6 +38,18 @@ fn next_attention_opens_the_question_and_answer_ask_answers_it() -> Result<(), S
         (tid(2), "q1".to_owned(), Some("No".to_owned()))
     );
     assert!(f.run_in(&answer("q0", Some("No")), &panes).bell, "stale id");
+    let mut elsewhere = answer("q1", Some("No"));
+    (elsewhere.args).insert("resource".to_owned(), toml::Value::from("@1"));
+    assert!(f.run_in(&elsewhere, &panes).bell, "that pane asks nothing");
+
+    // One that a row may cut is read whole before it is sent.
+    let depth = f.overlays.depth();
+    let mut long = answer("q1", Some(&"yes ".repeat(20)));
+    assert!(f.run_in(&long, &panes).answer_ask.is_none());
+    assert_eq!(f.overlays.depth(), depth + 1);
+    long.args
+        .insert("read".to_owned(), toml::Value::Boolean(true));
+    assert!(f.run_in(&long, &panes).answer_ask.is_some());
 
     panes.get_mut(&tid(2)).ok_or("pane 2")?.asker_gone = true;
     let reply = f.run_in(&answer("q1", Some("No")), &panes).answer_ask;
