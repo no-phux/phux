@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Failure } from "../lib/command.ts";
+import { Failure, UsageError } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
 import { APPROVALS } from "./probes-approvals.ts";
 import { CONFIG } from "./probes-config.ts";
@@ -20,8 +20,9 @@ import { SIDE } from "./probes-side.ts";
 import { TERMINAL } from "./probes-terminal.ts";
 import { WEEKLY } from "./probes-weekly.ts";
 import { Client, Missed, Server, until } from "./rig.ts";
+import { runSuites } from "./suites.ts";
 
-export const PROBES: Record<string, Probe> = {
+const PROBES: Record<string, Probe> = {
   ...TERMINAL,
   ...PANES,
   ...GO,
@@ -40,11 +41,11 @@ export const PROBES: Record<string, Probe> = {
 };
 
 /** Why each probe failed, or null for one that passed. */
-export type Results = Record<string, string | null>;
+type Results = Record<string, string | null>;
 
 interface Subject {
   readonly phux: string;
-  readonly blood: string | undefined;
+  readonly blood: string;
 }
 
 async function drive(
@@ -103,7 +104,7 @@ async function handsOver(phux: string, glass: Server, folder: string): Promise<v
   }
 }
 
-export async function runProbes(
+async function runProbes(
   subject: Subject,
   names: readonly string[],
   jobs: number,
@@ -122,11 +123,31 @@ export async function runProbes(
     }
   };
   try {
-    if (subject.blood !== undefined) await handsOver(subject.phux, glass, folder);
+    await handsOver(subject.phux, glass, folder);
     await Promise.all(Array.from({ length: jobs }, worker));
   } finally {
     await glass.stop();
     rmSync(folder, { recursive: true, force: true });
   }
   return results;
+}
+
+/** The probes in `only`, or all of them and then phux's own end-to-end tests. Each one has to pass. */
+export async function check(
+  subject: Subject,
+  only: readonly string[],
+  jobs: number,
+): Promise<number> {
+  const unknown = only.filter((name) => PROBES[name] === undefined);
+  if (unknown.length > 0) throw new UsageError(`no probe is called ${unknown.join(", ")}`);
+  const names = only.length > 0 ? only : Object.keys(PROBES);
+  const results = await runProbes(subject, names, jobs);
+  const failed = names.filter((name) => results[name] !== null);
+  for (const name of failed) console.log(`\n--- ${name}\n${results[name] ?? ""}`);
+  const tests = only.length > 0 ? new Map<string, boolean>() : await runSuites(subject.blood);
+  failed.push(...[...tests].flatMap(([test, passed]) => (passed ? [] : [test])));
+  const count = names.length + tests.size;
+  console.log(`\n${count - failed.length} of ${count} passed`);
+  if (failed.length > 0) console.log(`failed: ${failed.join(", ")}`);
+  return failed.length === 0 ? 0 : 1;
 }

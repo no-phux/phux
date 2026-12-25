@@ -10,7 +10,7 @@ test.each<[string[], boolean]>([
   [["packaging/make-server-app.sh"], true],
   [["blood/engine/grid/grid.blood"], true],
   [["blood/client/main.blood"], true],
-  [["blood/parity/results.json"], false],
+  [["blood/README.md"], false],
   [[".config/blood-toolchain.json"], true],
   // The desktop app has builds of its own.
   [["blood/desktop/main.blood", "packaging/blood-desktop/Info.plist"], false],

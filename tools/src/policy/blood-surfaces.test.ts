@@ -152,15 +152,16 @@ test("the desktop app never holds the client up, and follows it when it is switc
 test("only BLOOD signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
-  const secrets = Object.entries(table(job(blood, "cli")["secrets"]));
-  expect(secrets.length).toBe(5);
-  for (const [name, value] of secrets) {
-    expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
+  for (const id of ["cli", "desk"]) {
+    const secrets = Object.entries(table(job(blood, id)["secrets"]));
+    expect(secrets.length).toBe(5);
+    for (const [name, value] of secrets) {
+      expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
+    }
+    expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
   }
-  // The app's job runs nowhere else, and what tries the app has no secrets.
-  expect(str(job(blood, "desk")["if"])).toContain("&& github.ref == 'refs/heads/BLOOD'");
+  // What tries the app has no secrets.
   expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
-  expect(table(job(blood, "cli")["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
   // A release that somebody downloads is always signed.
   for (const [file, id] of [
     ["next.yml", "cli"],
