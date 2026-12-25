@@ -31,8 +31,8 @@ or use an explicit pane id.
 
 - A **name** (`work`, `work:1`) is for people and can be renamed.
 - A **pane id** (`@7`, `$PHUX_TERMINAL_ID` inside the pane) names a pane
-  that exists now. It survives a server restart, but can be reused after the
-  pane is gone. Use ids in scripts.
+  for good. It survives a server restart, and no later pane gets the number of
+  one that is gone. Use ids in scripts.
 - A pane's environment says it runs in phux: `TERM_PROGRAM=phux`,
   `TERM_PROGRAM_VERSION`, `PHUX_TERMINAL_ID` and `PHUX_SOCKET`. Variables
   naming the terminal the server was started from (`ITERM_SESSION_ID`,

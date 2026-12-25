@@ -206,3 +206,68 @@ fn restart_properties_saved_ids_survive_every_relaunch_order() {
         }
     }
 }
+
+/// Makes a pane that ends, and gives the numbers it and its session had.
+fn passing_pane(state: &SharedState, name: &str) -> Option<(u32, u32)> {
+    state.with_mut(|s| {
+        let (_, id) = s
+            .create_terminal(
+                TerminalTarget::NewSession {
+                    name,
+                    lifetime: phux_core::SessionLifetime::Persistent,
+                },
+                TerminalLaunch::default(),
+                phux_core::ExitPolicy::Remove,
+                &Actor::owner(),
+            )
+            .ok()?;
+        let session = s.registry().session_of(id)?;
+        let numbers = (
+            s.idspace.intern_resource(id).local_id()?,
+            s.idspace.intern_session(session).get(),
+        );
+        s.retire_record(id, ExitOutcome::exited(0));
+        Some(numbers)
+    })
+}
+
+// `@5` in a script, a link, a grant or an inbox named the next new pane once
+// its own had closed and the server had started again.
+#[test]
+fn a_number_is_never_given_twice_over_restarts_and_crashes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("org.sqlite3");
+    let location = OrgStoreLocation::Path(path.clone());
+    let mut last = (0, 0);
+    for run in 0..4 {
+        // Dropped without a stop, like a crash.
+        let state = open(&location);
+        state.with_mut(ServerState::reserve_pane_ids);
+        if run == 2 {
+            // Its start failed before anybody was told its number.
+            state.with_mut(|s| retained_terminal(s, "never shown"));
+        }
+        for pane in ["a", "b"] {
+            let given = passing_pane(&state, &format!("{pane}{run}")).ok_or("no pane")?;
+            assert!(given.0 > last.0, "run {run}: pane {given:?} after {last:?}");
+            assert!(
+                given.1 > last.1,
+                "run {run}: session {given:?} after {last:?}"
+            );
+            last = given;
+        }
+    }
+
+    // A phux that knows nothing of the record leaves the highest one stored.
+    let state = open(&location);
+    let kept = state.with_mut(|s| save_pane(s, last.0 + 40));
+    drop(state);
+    rusqlite::Connection::open(&path)?.execute("DELETE FROM meta WHERE k LIKE 'next_%'", [])?;
+    let state = open(&location);
+    state.with_mut(ServerState::reserve_pane_ids);
+    let after = passing_pane(&state, "after").map(|given| given.0);
+    assert_eq!(after, Some(last.0 + 41));
+    assert!(state.with(|s| s.registry().resource_id(&kept.resource).is_some()));
+    Ok(())
+}
