@@ -8,10 +8,10 @@ then has the row below the viewport too, and the pointer is on the row that is
 seen under it.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca3f56f6da 100644
+index 5517c12f43aff08a5d82f37eb37d8c0b93767739..117ab6eca508d9cf34ee18b7ca0fe59e10f0222c 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -2520,6 +2520,21 @@ priv fn emit_link_preview<Msg>(
+@@ -2899,6 +2899,21 @@ priv fn emit_safe_paste<Msg>(
      }
  }
  
@@ -33,7 +33,7 @@ index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca
  /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
  /// into the open `ui.View<Msg>`.
  pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-@@ -2562,7 +2577,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2941,7 +2956,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
  
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
@@ -44,7 +44,7 @@ index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca
          if has_kitty_draws {
              rn_emit_kitty_layer(mut v, state, "term_kitty_bg", false, false, pad_x, pad_y, grid_w, grid_h)
          }
-@@ -2605,7 +2623,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2984,7 +3002,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
          }
  
          emit_prompt_gutter_marks(mut v, state, rows, pad_x, pad_y, ch)
@@ -53,7 +53,7 @@ index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca
          let link_preview: Option<(str, ui.Justify)> = if state.overlay is .SafePaste(_) {
              .None
          } else if state.hover is .Some(hover) {
-@@ -2629,7 +2647,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -3008,7 +3026,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
              // Demote foreground Kitty images out of the overlay pass while Find, SafePaste, the
              // hovered-link preview, or the unfocused-pane dim veil is active so they stay beneath them.
              let allow_fg_overlay: bool = (state.overlay is .None) && (link_preview is .None) && dim_alpha == 0.0
@@ -64,12 +64,12 @@ index aa02d2a7936d808ac91d1eb62b268923bd3e0881..6dde62e18c4f42c46e3b2a12d622edca
  
          emit_scrollbar(mut v, state, pad_y, ch)
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 58a970d85db618d1b82e07a83b7af995af86da93..d3b787b03589b05f5b51a3d974bde9013268162a 100644
+index 9e5dd4b42a51116b81dcaa78c6026603a21afe32..3d5e9da654f5dd2894cc3a5fbd32a2b6b3d0710e 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1662,3 +1662,47 @@ test "OSC 133 prompt marks snapshot exit status, render gutter marks, and coales
-     assert same_row_pane.snap_prompts.len() == 1
-     assert same_row_pane.snap_prompts[0] == PromptEntry { abs_row: 0, status: .Pending }
+@@ -1935,3 +1935,47 @@ test "SafePaste keeps its card and title on screen in panes too small for the wh
+         assert layout.title.bottom() <= layout.card.bottom()
+     }
  }
 +
 +test "scroll_by stops between two rows, shows the row that comes in, and takes the pointer to the row under it" {

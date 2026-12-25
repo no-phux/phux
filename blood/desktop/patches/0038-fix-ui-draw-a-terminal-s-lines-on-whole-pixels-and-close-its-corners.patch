@@ -7,30 +7,30 @@ Subject: [PATCH] fix(ui): draw a terminal's lines on whole pixels, and close
 A box line lay between two pixels when a row has an even number of them: it was one or two thick by chance, and thicker in one cell than in the next. The two lines of a corner ended at the middle, so a pixel was missing, and double lines never met.
 
 diff --git a/pkg/ui/terminal/cell_art.blood b/pkg/ui/terminal/cell_art.blood
-index 1a3fdbc738f1963660e10639d793c77d1d976664..9485369eea575af3479143b9c05fda264bfbca99 100644
+index a33bed7f0a0e223a4f071ebe886ff0b13ceda2b5..417f55aa4c125ea6969a7b6963bb4d24dce9208a 100644
 --- a/pkg/ui/terminal/cell_art.blood
 +++ b/pkg/ui/terminal/cell_art.blood
-@@ -93,6 +93,19 @@ priv fn ca_clamp_ul_y(y: f32, cell_h: f32, top_pad: f32, bottom_pad: f32) -> f32
+@@ -94,6 +94,19 @@ priv fn ca_clamp_ul_y(y: f32, cell_h: f32, top_pad: f32, bottom_pad: f32) -> f32
      }
  }
  
 +/// The thickness of a light line in whole pixels of a screen with `px` of them to a point, so that every
 +/// edge of a glyph lies equally far from the next pixel.
 +priv fn ca_line_t(cell_h: f32, px: f32) -> f32 {
-+    if !ca_pos_finite(px) { return ca_light_t(cell_h) }
++    if !is_positive_finite(px) { return ca_light_t(cell_h) }
 +    std.num.max((ca_light_t(cell_h) * px + 0.5).floor(), 1.0) / px
 +}
 +
 +/// The pixel edge nearest to `v`. One in the middle always goes down, so two that meet there still meet.
 +pub fn on_pixel(v: f32, px: f32) -> f32 {
-+    if !ca_pos_finite(px) || !std.f32.is_finite(v) { return v }
++    if !is_positive_finite(px) || !std.f32.is_finite(v) { return v }
 +    (v * px + 0.49).floor() / px
 +}
 +
  fn ca_light_t(cell_h: f32) -> f32 {
-     if !ca_pos_finite(cell_h) { return 1.0 }
+     if !is_positive_finite(cell_h) { return 1.0 }
      let raw: f32 = cell_h / 16.0 + 0.5
-@@ -148,20 +161,68 @@ priv const ca_box_arms_table: [u8; 128] = [
+@@ -149,20 +162,68 @@ priv const ca_box_arms_table: [u8; 128] = [
      0x80, 0x02, 0x08, 0x20, 0x48, 0x21, 0x84, 0x12,
  ]
  
@@ -103,7 +103,7 @@ index 1a3fdbc738f1963660e10639d793c77d1d976664..9485369eea575af3479143b9c05fda26
      }
  }
  
-@@ -419,11 +480,16 @@ priv fn ca_powerline_art(cp: u32, cw: f32, ch: f32, t: f32, mut out: ArtList) {
+@@ -420,6 +481,11 @@ priv fn ca_powerline_art(cp: u32, cw: f32, ch: f32, t: f32, mut out: ArtList) {
  /// Primitives for one cell-art glyph, snapped to the cell dimensions (no allocation). Returns an
  /// empty list for non-art codepoints, U+2800 (blank Braille), and non-finite or non-positive sizes.
  pub fn cell_art_prims(cp: u32, cell_w: f32, cell_h: f32) -> ArtList {
@@ -113,7 +113,10 @@ index 1a3fdbc738f1963660e10639d793c77d1d976664..9485369eea575af3479143b9c05fda26
 +/// Like `cell_art_prims`, with lines of whole pixels on a screen that has `px` of them to a point.
 +pub fn cell_art_prims_at(cp: u32, cell_w: f32, cell_h: f32, px: f32) -> ArtList {
      let out: ArtList = ArtList.empty()
-     if !ca_pos_finite(cell_w) || !ca_pos_finite(cell_h) || cell_w > ca_MAX_CELL_DIM || cell_h > ca_MAX_CELL_DIM {
+     if !is_positive_finite(cell_w)
+         || !is_positive_finite(cell_h)
+@@ -428,7 +494,7 @@ pub fn cell_art_prims(cp: u32, cell_w: f32, cell_h: f32) -> ArtList {
+     {
          return out
      }
 -    let t: f32 = ca_light_t(cell_h)
@@ -122,7 +125,7 @@ index 1a3fdbc738f1963660e10639d793c77d1d976664..9485369eea575af3479143b9c05fda26
          ca_box_art(cp, cell_w, cell_h, t, mut out)
      } else if cp >= 0x2580u32 && cp <= 0x259fu32 {
 diff --git a/pkg/ui/terminal/cell_art_tests.blood b/pkg/ui/terminal/cell_art_tests.blood
-index 9f1f0b8d7a4713cf49c69def116ec1b73d30c492..da88c4a64ab933bea36800ce05ac7f0401b887bb 100644
+index cac807dcbfc290c4c57b551554fb89bb0a5914f2..9b8a517f27baadf5be2e1501884b1445a4a9d77a 100644
 --- a/pkg/ui/terminal/cell_art_tests.blood
 +++ b/pkg/ui/terminal/cell_art_tests.blood
 @@ -561,3 +561,28 @@ priv fn cell_art_zero_alloc_probe() -> bool {
@@ -155,7 +158,7 @@ index 9f1f0b8d7a4713cf49c69def116ec1b73d30c492..da88c4a64ab933bea36800ce05ac7f04
 +    assert ca_test_covers(0x255fu32, 5.75, 8.0) && !ca_test_covers(0x255fu32, 4.0, 8.0)
 +}
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 16efc523779848a568f0c753243278ed9f1f8581..aaca4157d371eddd2940880c986b48658b982c94 100644
+index ae11cc131579db6ce67d216929ef8f17ac0c2cba..a583a6a7648218ce2c28f2c9bf6cbd5190c0661b 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -491,14 +491,41 @@ priv fn rn_all_spaces(text: str) -> bool {
@@ -285,10 +288,10 @@ index 16efc523779848a568f0c753243278ed9f1f8581..aaca4157d371eddd2940880c986b4865
              }
  
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 9329782b293ca31298571ce19a15d28fc2936f07..d79e18b71e5762faf9bd1b60ba6b83c5fe83db15 100644
+index 5d4b29b10324647b555a4eb101a2bd1b98355288..7cfc31277b0cafa4941502877e826bbe59749418 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1748,3 +1748,26 @@ test "a word that wrapped is marked in each of its rows" {
+@@ -2021,3 +2021,26 @@ test "a word that wrapped is marked in each of its rows" {
      let next: vt.Selection = vt.Selection { anchor: vt.AbsPoint.new(4u64, 0u64), focus: vt.AbsPoint.new(4u64, 0u64), kind: .Word }
      assert rn_selection_span(s, next, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
  }

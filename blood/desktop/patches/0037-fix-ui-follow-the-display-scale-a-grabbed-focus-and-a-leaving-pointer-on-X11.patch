@@ -7,7 +7,7 @@ Subject: [PATCH] fix(ui): follow the display scale, a grabbed focus and a
 Taken from Blood's own #4670, which waits to be merged. The pointer's leaving also bears its time.
 
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 2f353c5ea03114f488eea9c6f0c150a955e9ee5c..d377935d199804e6e4c53983e89e29325d9ab687 100644
+index b289b0629282e9719850dbb51057251ef955f10e..4f5c44d701a53df54f425e623e3ee51b34e9e908 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1018,6 +1018,115 @@ static xkb_keysym_t x11_lookup_core_keysym(const LinuxShell *s, xcb_keycode_t de
@@ -199,10 +199,10 @@ index 2f353c5ea03114f488eea9c6f0c150a955e9ee5c..d377935d199804e6e4c53983e89e2932
              if (!s->ignores_mouse) {
                  const xcb_button_press_event_t *bp = (const xcb_button_press_event_t *)ev;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 5d7354f949ffba3f8aa1e3598fc9fd28d293f4b3..dc857f82a6329d28a5138feda86901b5874bae41 100644
+index 2dfafce6dd807185a844093013a63a0fb6f9a44f..861dc1d5f7905a666a21c295abf706d2db2a5787 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -5874,6 +5874,384 @@ int main(void) {
+@@ -6095,6 +6095,384 @@ int main(void) {
          assert ran.status is std.sys.Exit.Code { code: 0 }
      }
  }

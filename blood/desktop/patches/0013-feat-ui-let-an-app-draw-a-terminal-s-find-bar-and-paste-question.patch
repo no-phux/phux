@@ -7,22 +7,22 @@ Subject: [PATCH] feat(ui): let an app draw a terminal's find bar and paste
 `PaneState.own_overlays` leaves both out of `view_pane`.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 6dde62e18c4f42c46e3b2a12d622edca3f56f6da..6328a41262a6eec1b8edcbb574106699308e9367 100644
+index 117ab6eca508d9cf34ee18b7ca0fe59e10f0222c..51ff214ac310730b83aa6a2d865c8b7447fc35c9 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -2670,6 +2670,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-         }
+@@ -3052,6 +3052,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         let pane_height = rn_safe_pos(state.view_h_pt, grid_h + pad_y * 2.0)
          match state.overlay {
              .None => {}
 +            _ if state.own_overlays => {}
-             .Find(fb) => {
-                 v.col("term_find_wrap", ui.Box {
-                     style: v.style(ui.Style {
+             .Find(find_bar) => {
+                 emit_find_pill(mut v, state, find_bar, pane_width)
+             }
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index d3b787b03589b05f5b51a3d974bde9013268162a..58257f2f3f37478d1ce9617f861e8a5bf55b410e 100644
+index 3d5e9da654f5dd2894cc3a5fbd32a2b6b3d0710e..6c8186e50bc55387e5cee2225fdca47e7a83c6de 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1706,3 +1706,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
+@@ -1979,3 +1979,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
      assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
      view.close()
  }

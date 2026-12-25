@@ -22,7 +22,7 @@ index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecc
  // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
  WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 0537087c1f4432151201c031a59ac428b8a08a7d..e550a7ea8230fbdfa64e81c61a5e2ef71b95aeeb 100644
+index 4dba3a8f24d3d2a328d9f62a05efad0ac219bfbb..a991a4d8cfa2612bba5b8b11fca2067ef64ef87d 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -474,7 +474,17 @@ static void compute_wayland_gpu_dims(
@@ -901,10 +901,10 @@ index 0000000000000000000000000000000000000000..d6aaa71e7fb06aef784276ebf2155e49
 +};
 +
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60ae9ead04b 100644
+index 5098b0e374cbf90c39202f86b2dbad1c4912267f..1b833fa9c8bb82903907f9e87b2050673cc2e298 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -725,7 +725,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
+@@ -727,7 +727,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
  }
  // As sharp as the sharpest output the window is on; on none, it keeps the scale it has.
  static void follow_output_scale(LinuxShell *s) {
@@ -913,7 +913,7 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
      int32_t sc = 0;
      for (uint32_t i = 0; i < s->out_n; i++) if (s->out_shows[i] && s->out_scale[i] > sc) sc = s->out_scale[i];
      if (sc > 4) sc = 4;
-@@ -735,6 +735,19 @@ static void follow_output_scale(LinuxShell *s) {
+@@ -737,6 +737,19 @@ static void follow_output_scale(LinuxShell *s) {
      resize_gpu_for_shell(s);
      ui_linux_request_repaint(s);
  }
@@ -933,7 +933,7 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
  static void out_done(void *d, struct wl_output *o) { (void)o; follow_output_scale(d); }
  static void out_scale(void *d, struct wl_output *o, int32_t factor) {
      LinuxShell *s = d;
-@@ -1005,6 +1018,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
+@@ -1007,6 +1020,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
          s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
      } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0 && !s->cur_mgr) {
          s->cur_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
@@ -944,7 +944,7 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
  #if UI_LINUX_HAS_TEXT_INPUT
      } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
          s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
-@@ -1129,6 +1146,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+@@ -1131,6 +1148,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
      }
      destroy_toplevel(s);
      wayland_drop_frame(s);
@@ -955,7 +955,7 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
      if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
      release_wl_keyboard(s);
      release_wl_pointer(s);
-@@ -1185,6 +1206,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+@@ -1187,6 +1208,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
      s->wl_surf = wl_compositor_create_surface(s->wl_comp);
      if (!s->wl_surf) goto fail;
      wl_surface_add_listener(s->wl_surf, &wl_surf_l, s);
@@ -967,7 +967,7 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
      if (s->wl_comp_ver >= 3u) {
          wl_surface_set_buffer_scale(s->wl_surf, sc);
          s->wl_buffer_scale = sc;
-@@ -1403,7 +1429,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1405,7 +1431,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
          }
          if (!found) return 0u;
      }
@@ -977,10 +977,10 @@ index b1861fa8f92a8b717745271caa7c39e96c92c52b..d0e1cd5bf018352729bfbdceb47ca60a
      float h_pt = (float)s->out_h_px[idx] / sc;
      memset(out, 0, sizeof(*out));
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 320c6f218cb6cb3df0bccb225c003a9e5ce11065..5d7354f949ffba3f8aa1e3598fc9fd28d293f4b3 100644
+index b7394432add7e59412383b9760b69cd16a7b5c04..2dfafce6dd807185a844093013a63a0fb6f9a44f 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -6801,3 +6801,23 @@ test "an emoji is one picture with all that is joined to it, and a letter no fon
+@@ -7022,3 +7022,23 @@ test "an emoji is one picture with all that is joined to it, and a letter no fon
          assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
      }
  }

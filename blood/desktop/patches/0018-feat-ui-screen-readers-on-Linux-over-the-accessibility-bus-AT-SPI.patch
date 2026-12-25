@@ -2136,7 +2136,7 @@ index c55ffdac618333793882f561f89b30e1a0d104ba..c96590b214a66f3704d7a45c6e32e2a5
  // Text (text_linux.c, for wgpu_linux.c): an R8 2048x2048 glyph atlas in 4 subpixel bins, rasterized
  // by FreeType from the faces Fontconfig finds, shaped by HarfBuzz.
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 94fe4ba0ac7138cfa3d68900ea25ddc88a092f55..48283342e532328a61b4ee2be4ee5e5945eb667b 100644
+index 96289c88c516207540b9c97168cd09b693fdd20b..e6eeb6b05a0268093915320d41b3cde6219392b5 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -134,6 +134,14 @@ UI_LINUX_INTERNAL bool x11_panel_origin(LinuxShell *s, float *xy) {
@@ -2165,7 +2165,7 @@ index 94fe4ba0ac7138cfa3d68900ea25ddc88a092f55..48283342e532328a61b4ee2be4ee5e59
              xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
              bool is_rep = x11_repeat_consume_press(
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index cc2fed77cbb2fac44fa5ee8a602ced6538f20ac1..97c1d5016fb27b861dcade800c8b13a3f15d2180 100644
+index e9ec8073af7b40c9825bd3323579b7fce7081682..b0093709fe04888061b4eea87d3e20356adcc858 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -323,12 +323,13 @@ test "Slice 4 Linux a11y & IME: optional AT-SPI/text-input-v3 guards, 64B/32B _S
@@ -2206,7 +2206,7 @@ index cc2fed77cbb2fac44fa5ee8a602ced6538f20ac1..97c1d5016fb27b861dcade800c8b13a3
          ] {
              assert pkg.contains(opt)
          }
-@@ -6518,3 +6519,25 @@ int main(void) {
+@@ -6738,3 +6739,25 @@ int main(void) {
          assert run([exe])?.status is std.sys.Exit.Code { code: 0 }
      }
  }

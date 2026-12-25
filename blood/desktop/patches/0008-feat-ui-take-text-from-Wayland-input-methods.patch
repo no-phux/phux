@@ -980,10 +980,10 @@ index 0000000000000000000000000000000000000000..08cb29cd40d888216e25965f92d264a5
 +};
 +
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 8bbf64974782c492c3250e0aa1b8934fed0b92d6..6af7d62699e11d0a0b1c22968fe15d81dd5b52d0 100644
+index 03364892142ab3af3c79ef3bffe99204d80dfcb6..e218be6ef1781d6794a98c25b0a07a63ff9b63c8 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -821,12 +821,36 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
+@@ -823,12 +823,36 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
      *len_out = (uint32_t)n;
  }
  
@@ -1021,7 +1021,7 @@ index 8bbf64974782c492c3250e0aa1b8934fed0b92d6..6af7d62699e11d0a0b1c22968fe15d81
      s->ti_pending_preedit = false;
      s->ti_preedit_pend_len = 0u;
      s->ti_pending_commit = false;
-@@ -1378,23 +1402,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1380,23 +1404,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;

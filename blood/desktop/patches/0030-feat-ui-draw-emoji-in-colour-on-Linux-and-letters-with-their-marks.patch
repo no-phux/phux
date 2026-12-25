@@ -1049,10 +1049,10 @@ index b3e359ba542c4ac1d55275b5d4e913f1f2b31d25..0ff7dd0313d173b33f0f592121937780
      float out_pt = w_px > 0.0 ? (float)(w_px / (double)sc) : 0.0f;
      if (cacheable) {
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index b539f9cdbe42291f5a9a72367cf11a80e31a8435..2637017d4c2a3d3e14259703e21cf0eed4dd9ae0 100644
+index 36a38635886ebca37b324b7d9684fb92037a724f..7c757c2559ed51e82f29c3188d5dcc4ab1ca438e 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -6050,7 +6050,7 @@ static int test_basic_and_sizing(void) {
+@@ -6270,7 +6270,7 @@ static int test_basic_and_sizing(void) {
      if (er[1].size_milli != (uint16_t)(16u * 16u)) return 13;
      if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
      if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
@@ -1061,7 +1061,7 @@ index b539f9cdbe42291f5a9a72367cf11a80e31a8435..2637017d4c2a3d3e14259703e21cf0ee
      if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
      if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
      linux_oob_filter_free(&oob);
-@@ -6716,3 +6716,82 @@ test "a letter that the usual fonts lack comes from an installed font that has i
+@@ -6936,3 +6936,82 @@ test "a letter that the usual fonts lack comes from an installed font that has i
          assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
      }
  }
