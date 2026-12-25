@@ -18,6 +18,7 @@ use() { local proof="$here/linux-proof.sh" what="$installed/$program"; if [ "$ma
   bash "$proof" "$what" "$out/$1" --socket "$PHUX_SOCKET" >"$out/$1.log" 2>&1; sed -nE "s/^(ok    |FAIL  |      )/\1$1: /p" "$out/$1/results.txt" | tee -a "$results"; }
 serve() { phux server >"$out/server.log" 2>&1 & for _ in $(seq 100); do phux ls >/dev/null 2>&1 && break; sleep 0.1; done; }
 sessions() { phux ls 2>&1 | grep -q proof; }
+restored() { for _ in $(seq 100); do sessions && return; sleep 0.1; done; return 1; }
 builds() { say "      $1: $(phux --version | head -1); app $(cat "$installed/$build")"; }
 gate() { [ "$mac" = 1 ] || return 0; xattr -w com.apple.quarantine "0081;00000000;Safari;" "$installed"
   spctl --assess --type execute --verbose=4 "$installed" >"$out/gatekeeper.txt" 2>&1; sed 's/^/      Gatekeeper: /' "$out/gatekeeper.txt" | tee -a "$results"
@@ -39,7 +40,7 @@ case $step in
   after)
     tar -C / -xpf "$out/person.tar"; rm -f "$out/person.tar"; mkdir -p "$H/run"; chmod 700 "$H/run"
     had="$(cat "$installed/$build")"; builds before
-    serve; check "start a session" phux new --json -s proof -- /bin/sh
+    serve; check "the session of before is back" restored
     use installed
     phux update --check >"$out/check.txt" 2>&1; check "phux update --check names the newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"
     phux update >"$out/update.txt" 2>&1 || say "FAIL  phux update"; sed 's/^/      /' "$out/update.txt" | tee -a "$results"
