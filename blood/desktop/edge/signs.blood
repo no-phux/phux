@@ -19,13 +19,13 @@ pub fn Edge.show_signs(mut e: Edge, a: desk.app.App) needs { native.AppSys } {
 pub fn Edge.ring(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, native.AppSys } {
     if e.dry { e.said.push("rang\n"); return }
     if native.beep() { return }
-    e.start(nobody(), ["canberra-gtk-play", "--id=bell"], "", now_ns, mut out)
+    e.start(nobody(), ["canberra-gtk-play", "--id=bell"], "", .None, now_ns, mut out)
 }
 
 /// The families with letters of one width.
 pub fn Edge.fonts(mut e: Edge, to: desk.app.Asker, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env, native.AppSys } {
     if native.fixed_fonts() is .Some(names) { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .Some(0), out: names, err: "" } }); return }
-    e.start(to, ["fc-list", ":spacing=100", "--format=%{family[0]}\\n"], "", now_ns, mut out)
+    e.start(to, ["fc-list", ":spacing=100", "--format=%{family[0]}\\n"], "", .None, now_ns, mut out)
 }
 
 /// For a program whose end nobody waits for.

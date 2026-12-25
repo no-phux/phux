@@ -14,6 +14,10 @@ pub struct State {
     pub row_at: Option<(f32, f32)> = .None,
     /// The row that is picked of the panes out of sight.
     pub kept: u64 = 0,
+    /// The session that is asked about.
+    pub ending: Option<desk.base.LineId> = .None,
+    /// The panes that are asked about together.
+    pub several: Vec<desk.base.PaneRef> = [],
 }
 
 /// Through a row of things.
@@ -54,17 +58,35 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
         desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, mac: "cmd-o", linux: "ctrl-shift-o" },
+        desk.base.Command { name: "split-right-in", title: "Split Right in Another Place", group: .Pane, needs: .Pane },
+        desk.base.Command { name: "split-down-in", title: "Split Down in Another Place", group: .Pane, needs: .Pane },
+        desk.base.Command { name: "close-others", title: "Close the Other Tabs", group: .Session, needs: .Pane },
+        desk.base.Command { name: "close-after", title: "Close the Tabs after This One", group: .Session, needs: .Pane },
+        desk.base.Command { name: "lock-tab", title: "Lock Tab against Closing", group: .Session, needs: .Pane, does: "lock-tab" },
+        desk.base.Command { name: "unlock-tab", title: "Unlock Tab", group: .Session, needs: .Pane, does: "unlock-tab" },
+        desk.base.Command { name: "type-in-all", title: "Type in Every Pane of the Tab, or Stop", group: .Pane, needs: .Pane, does: "sync-panes" },
+        desk.base.Command { name: "take-size", title: "Keep the Panes at My Size", group: .Pane, needs: .Pane, does: "lock-size" },
+        desk.base.Command { name: "give-size", title: "Let Other Screens Size the Panes", group: .Pane, needs: .Pane, does: "unlock-size" },
         desk.base.Command { name: "edit-file", title: "Edit a File", group: .Pane, needs: .Pane, given: "file" },
         desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
         desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
         desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
+        desk.base.Command { name: "end-session", title: "End Session", group: .Session },
         desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, needs: .Kept, menu: true },
     ]
 }
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    if act.name == "new-pane-in" { open_form(mut s, f, on, mut out); return }
+    match act.name {
+        "new-pane-in" => { open_form(mut s, f, on, .Here, mut out); return },
+        "split-right-in" => { open_form(mut s, f, on, .Right, mut out); return },
+        "split-down-in" => { open_form(mut s, f, on, .Below, mut out); return },
+        "close-others" => { ask_tabs(mut s, f, .Others, mut out); return },
+        "close-after" => { ask_tabs(mut s, f, .After, mut out); return },
+        "end-session" => { ask_end(mut s, f, mut out); return },
+        _ => {},
+    }
     if act.name == "bring-back" { s.kept = 0; out.asks.push(.Open { over: desk.base.Over { area: "make", what: "bring-back" } }); return }
     let pane = on ?? { return }
     if act.name == "edit-file" { edit(act, pane, mut out); return }
@@ -115,7 +137,7 @@ priv fn close(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, mut out: 
 }
 
 /// The corner names what was done, and has Undo beside it.
-priv fn say_so(mut s: State, mut out: desk.base.Out) {
+pub fn say_so(mut s: State, mut out: desk.base.Out) {
     s.count += 1
     s.said = .Some(s.count)
     out.asks.push(.After { area: "make", what: "${s.count}", ms: SAID_MS })
@@ -133,6 +155,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Answer { ends } => {
             out.asks.push(.Close)
             let .Some(o) = over else { return }
+            if o.what == "close-tabs" { if ends ?? s.ends { close_several(mut s, .ForGood, mut out) }; return }
+            if o.what == "end-session" { if ends ?? s.ends { end_session(s, mut out) }; return }
             let .Some(on) = o.on else { return }
             if ends ?? s.ends { out.asks.push(.Shut { on: on.clone(), undo: false }); return }
             out.asks.push(.Hide { on: on.clone() })

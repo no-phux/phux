@@ -20,6 +20,8 @@ pub struct Read {
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
+    /// Also when an agent has finished or failed.
+    pub ended: bool = true,
     pub start: Start = .Last,
     pub theme_name: str = "",
     pub theme_file: str = "",
@@ -77,6 +79,7 @@ pub fn read_of(config: str, desk: str) -> Read {
             },
         }
         if doc.get_str("start") == .Some("home") { r.start = .Home }
+        r.ended = doc.get_bool("notify-ended") ?? true
         // What was chosen here counts, whatever config.toml has for the terminal client.
         if doc.get_table("lend-keys") is .Some(.Table { entries }) {
             for e in entries {

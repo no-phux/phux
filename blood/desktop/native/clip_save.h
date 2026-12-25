@@ -1,6 +1,6 @@
 /* Writes a picture to a new file that only this user can read. */
-#ifndef PHUX_CLIP_SAVE_H
-#define PHUX_CLIP_SAVE_H
+#ifndef CLIP_SAVE_H
+#define CLIP_SAVE_H
 
 #include "app_native.h"
 

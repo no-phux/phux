@@ -61,7 +61,7 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
     let out: Vec<desk.base.Tab> = []
     for i in 0..l.core.client.tabs.len() {
         let t: view bphux.state.Tab = l.core.client.tabs[i]
-        let tab = desk.base.Tab { index: i, name: t.name.clone(), in_view: i == l.core.client.active }
+        let tab = desk.base.Tab { index: i, name: t.name.clone(), in_view: i == l.core.client.active, locked: t.locked }
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }

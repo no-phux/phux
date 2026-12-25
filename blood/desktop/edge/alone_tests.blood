@@ -1,0 +1,30 @@
+namespace desk.edge
+
+priv fn said_to(mut a: Alone) -> Vec<str> needs { std.os.Libc } {
+    for t in 0u64..1000 { let said = a.turn(t); if !said.is_empty() { return said } }
+    []
+}
+
+test "a second start gives what it was started with to the first, and takes the file once that is gone" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        // The path of a socket is short, and that of a test's own folder is not.
+        let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
+        let state = "${dir}/desktop.json"
+        let .First { alone } = take_file(state, "/run/a.sock") else { assert false; return }
+        assert take_file(state, "/run/a.sock") is .Second { socket } && socket == "/run/a.sock"
+        assert hand_over(state, ["phux://session/a b", "/tmp/e"])
+        assert said_to(mut alone) == ["phux://session/a b", "/tmp/e"]
+        assert hand_over(state, [])
+        assert said_to(mut alone) == [""]
+        alone.leave()
+        let .First { alone: next } = take_file(state, "/run/b.sock") else { assert false; return }
+        next.leave()
+        std.sys.Fs.remove_tree(dir) ?? {}
+    } }
+}
+
+test "the value of an option is nothing to open" {
+    let args: Vec<str> = ["desk", "--state", "/a/b", "phux://session/x", "--size", "10x10", "/tmp"]
+    assert items_of(args) == ["phux://session/x", "/tmp"]
+    assert options_of(args) == ["desk", "--state", "/a/b", "--size", "10x10"]
+}

@@ -1,0 +1,129 @@
+/// One app for each file of windows. Two that write the same one would lose the windows of the other, so the
+/// first holds a lock beside it, and a second one says to the first what it was started with and ends.
+namespace desk.edge
+
+pub struct Alone {
+    priv lock: i32 = -1,
+    /// Where another start calls, and what is there.
+    priv door: i32 = -1,
+    priv path: str = "",
+    /// One that calls just now.
+    priv call: i32 = -1,
+    priv since: u64 = 0,
+    priv said: std.bytes.Bytes,
+}
+
+pub enum Start {
+    /// Nobody else has the file.
+    First { alone: Alone },
+    /// Another app has it, and shows the server at that socket.
+    Second { socket: str },
+}
+
+/// A start says all that it has at once. One that does not is not waited for longer.
+priv const CALL_NS: u64 = 1000000000
+priv const LONGEST_CALL: u64 = 65536
+/// The first may have the lock and not be there to call yet.
+priv const TRIES: u64 = 20
+priv const TRY_NS: u64 = 100000000
+
+/// One that keeps no file.
+pub fn Alone.free() -> Alone { Alone { said: std.bytes.Bytes.new() } }
+
+/// Takes the file of windows at `state` for an app that shows the server at `socket`.
+pub fn take_file(state: str, socket: str) -> Start needs { Io } {
+    let a = Alone.free()
+    let cut = state.rfind("/") ?? 0
+    if cut > 0 { bphux.net.create_dirs(state[..cut]) }
+    let lock = "${state}.lock"
+    let got = try std.os.open(lock, std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 384)
+    // Where no lock can be made, no file can be written either.
+    let Result.Ok(fd) = move got else { return .First { alone: move a } }
+    if (try std.os.flock(fd, .ExclusiveNonBlocking)) is .Err(e) && e.code == std.os.EAGAIN {
+        std.os.close_quiet(move fd)
+        return .Second { socket: (std.sys.Fs.read_text(lock) ?? "").trim() }
+    }
+    std.os.ftruncate(mut fd, 0) ?? {}
+    std.os.write_all(fd, std.bytes.of_str("${socket}\n")) ?? {}
+    a.lock = std.os.into_raw(move fd)
+    a.path = "${state}.sock"
+    // What an app left that was killed. Whoever has the lock may take it away.
+    std.os.unlink_quiet(a.path)
+    if (try std.os.unix_listen(a.path, 4)) is .Ok(door) {
+        std.os.set_nonblocking(door) ?? {}
+        a.door = std.os.into_raw(move door)
+    }
+    .First { alone: move a }
+}
+
+/// Says to the app that has the file what this one was started with. False when it does not answer.
+pub fn hand_over(state: str, items: [str]) -> bool needs { Io } {
+    let told = ""
+    for x in items { told.push("${x}\0") }
+    // Started with nothing is said too: it asks for a window.
+    if items.is_empty() { told.push("\0") }
+    for _ in 0..TRIES {
+        if (try std.os.unix_connect("${state}.sock")) is .Ok(fd) {
+            let done = (try std.os.write_all(fd, std.bytes.of_str(told))) is .Ok(_)
+            std.os.close_quiet(move fd)
+            return done
+        }
+        std.sys.Clock.sleep(std.time.nanos(TRY_NS))
+    }
+    false
+}
+
+/// What starts said since the last turn. An empty one was started with nothing.
+pub fn Alone.turn(mut a: Alone, now_ns: u64) -> Vec<str> needs { std.os.Libc } {
+    if a.call < 0 && !a.answer(now_ns) { return [] }
+    let fd = std.os.from_raw(a.call)
+    let got = try a.said.read_from_fd_upto(fd, LONGEST_CALL)
+    let _ = std.os.into_raw(move fd)
+    let more = match got { .Ok(n) => n > 0, .Err(e) => e.code == std.os.EAGAIN || e.code == std.os.EINTR }
+    if more && now_ns < a.since + CALL_NS && a.said.len() < LONGEST_CALL { return [] }
+    shut(mut a.call)
+    // All of it ends in a mark. Without one, some of it is missing.
+    let said = std.text.split(std.text.from_utf8_lossy(a.said.view_of()), "\0")
+    a.said.clear()
+    if said.is_empty() { return [] }
+    said[..said.len() - 1].to_vec()
+}
+
+priv fn Alone.answer(mut a: Alone, now_ns: u64) -> bool needs { std.os.Libc } {
+    if a.door < 0 { return false }
+    let door = std.os.from_raw(a.door)
+    let got = try std.os.unix_accept(door)
+    let _ = std.os.into_raw(move door)
+    let Result.Ok(fd) = move got else { return false }
+    std.os.set_nonblocking(fd) ?? {}
+    a.call = std.os.into_raw(move fd)
+    a.since = now_ns
+    true
+}
+
+/// What ends the wait of a window.
+pub fn Alone.watch(a: Alone) -> Option<i32> { if a.call >= 0 { .Some(a.call) } else if a.door >= 0 { .Some(a.door) } else { .None } }
+
+/// When to look at a call that has not ended.
+pub fn Alone.wake(a: Alone) -> Option<u64> { if a.call >= 0 { .Some(a.since + CALL_NS) } else { .None } }
+
+/// Lets the next app have the file.
+pub fn Alone.leave(mut a: Alone) needs { std.os.Libc } {
+    if a.door >= 0 { std.os.unlink_quiet(a.path) }
+    shut(mut a.call)
+    shut(mut a.door)
+    shut(mut a.lock)
+}
+
+priv fn shut(mut raw: i32) needs { std.os.Libc } {
+    if raw >= 0 { std.os.close_quiet(std.os.from_raw(raw)) }
+    raw = -1
+}
+
+/// The links and folders among the arguments. Every option but `--version` has a value after it.
+pub fn items_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 1..args.len() if is_item(args, i)] }
+
+/// The arguments without those.
+pub fn options_of(args: [str]) -> Vec<str> { [args[i].clone() for i in 0..args.len() if i == 0 || !is_item(args, i)] }
+
+priv fn is_item(args: [str], i: u64) -> bool { !args[i].starts_with("--") && !args[i - 1].starts_with("--") }

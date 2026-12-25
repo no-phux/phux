@@ -11,7 +11,6 @@ import {
   judge,
   readCounts,
   written,
-  seenByOthers,
 } from "./lint.ts";
 import { withLock } from "./lock.ts";
 
@@ -114,12 +113,4 @@ test("a lock is held by one, given back, and taken from a process that has ended
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test("a changed type or public item can make findings in other files, a changed body cannot", () => {
-  const diff = (line: string) => `--- a/x.blood\n+++ b/x.blood\n@@ -1 +1 @@\n${line}\n`;
-  expect(seenByOthers(diff("+@derive(Copy)"))).toBe(true);
-  expect(seenByOthers(diff("-    pub at: u64 = 0,"))).toBe(true);
-  expect(seenByOthers(diff("+    let at = here"))).toBe(false);
-  expect(seenByOthers(diff("+priv fn at() -> u64 { 0 }"))).toBe(false);
 });

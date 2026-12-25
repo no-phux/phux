@@ -42,6 +42,9 @@ pub struct App {
     pub again: bool = false,
     /// Copy a selection when the button comes up.
     priv copy_select: bool = false,
+    pub notices: desk.base.Notices = .All,
+    /// The panes whose agents do something, for the notice when they end.
+    priv marks: Vec<Marked> = [],
     /// The window where something was opened though the person did nothing just then.
     pub opened: Option<u32> = .None,
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
@@ -58,7 +61,7 @@ pub enum Effect {
     Copy { text: str },
     Paste { to: Asker },
     Link { url: str },
-    Exec { to: Asker, args: Vec<str>, cwd: str },
+    Exec { to: Asker, args: Vec<str>, cwd: str, tell: Option<str> = .None },
     /// Line `n` is of no more use.
     Leave { n: u32 },
     Load { to: Asker, path: str },
@@ -194,7 +197,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].say(text) },
             .Carry { on, drag } => a.windows[w].carry(on, drag, mut out),
-            .Make { computer, session, cwd, argv } => a.open_pane(w, computer, session, cwd, argv),
+            .Make { computer, session, cwd, argv, put } => a.open_pane(w, computer, session, cwd, argv, put),
             .Move { on, beside, side } => a.move_beside(w, on, beside, side),
             .Shut { on, undo } => a.shut(w, on, undo),
             .Hide { on } => a.keep_running(w, on),
@@ -217,12 +220,12 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Copy { text } => a.effects.push(.Copy { text }),
             .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),
-            .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
+            .Exec { area, what, args, cwd, tell } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd, tell }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
-            .Notice { id, title, body } => a.effects.push(.Notice { id, title, body }),
+            .Notice { id, title, body } => if !(a.notices is .None) { a.effects.push(.Notice { id, title, body }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
@@ -232,6 +235,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Lend { to } => a.lend(to),
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
+            .Notify { notices } => { a.notices = notices },
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
@@ -249,6 +253,7 @@ priv fn App.open_notice(mut a: App, id: str) {
             return
         }
     }
+    if a.ended_at(w, id) is .Some(place) { a.show(w, place, .Here); return }
     let out = desk.base.Out {}
     out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
     a.carry_out(w, mut out)
