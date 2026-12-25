@@ -1,5 +1,5 @@
-/// `desk [--socket PATH] [--session NAME] [--size WxH] [--state FILE] [--script FILE]`: the phux desktop
-/// app. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
+/// `desk [--socket PATH] [--session NAME] [--size WxH] [--state FILE] [--script FILE] [LINK | FOLDER]...`: the
+/// phux desktop app. Started again, it opens these in the one that is open. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
 namespace desk
 
 pub const VERSION: str = "0.1.0"
@@ -30,16 +30,34 @@ pub fn main() -> u8 needs { Io } {
     }
     let status: u8 = 0
     let state = option(args, "--state") ?? (if scripted { "" } else { "${bphux.net.state_dir()}/desktop.json" })
+    let served = option(args, "--socket") ?? socket()
+    let items = desk.edge.items_of(args)
+    let alone = desk.edge.Alone.free()
+    if !state.is_empty() {
+        match desk.edge.take_file(state, served) {
+            .First { alone: own } => alone = move own,
+            .Second { socket: other } => {
+                if !scripted && other == served && option(args, "--session") is .None {
+                    if desk.edge.hand_over(state, items) { return 0 }
+                    say("phux is open already and does not answer; quit it first")
+                    return 1
+                }
+                // Beside it, for something else. The file stays the other's.
+                state = ""
+            },
+        }
+    }
     provide { ui.WindowHost, ui.DropSys, native.AppSys, native.AppHost.Live } {
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
-        let edge = desk.edge.Edge.new(option(args, "--socket") ?? socket(), scripted)
+        let edge = desk.edge.Edge.new(served, scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         begin(mut a, args, kept.text)
+        for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
         let takes: Vec<u32> = []
         let measured: f32 = 0.0
@@ -50,6 +68,7 @@ pub fn main() -> u8 needs { Io } {
             let changed = false
             let now = std.sys.Clock.now()
             a.now = now
+            for x in alone.turn(now) { a.ask(desk.edge.asked(x)); changed = true }
             let waits: Vec<desk.app.Event> = []
             let front = shown(r, a)
             if front is .Some(win) {
@@ -72,6 +91,8 @@ pub fn main() -> u8 needs { Io } {
             kept.keep(mut r, mut a, now)
             if changed { r.invalidate_all() }
             let wake = wake_of(edge, a, now)
+            if alone.wake() is .Some(t) { wake = sooner(wake, t) }
+            let calls = alone.watch()
             if scripted {
                 match follow(mut script, front, mut r, mut a, edge, now) {
                     .Later { ns } => { wake = sooner(wake, ns) },
@@ -80,7 +101,7 @@ pub fn main() -> u8 needs { Io } {
             }
             let host = r.now_ns()
             let more = r.next(mut a,
-                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.wake_fd(system) } },
+                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.wake_fd(system) }; if calls is .Some(fd) { sh.wake_fd(fd) } },
                 |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
@@ -90,7 +111,8 @@ pub fn main() -> u8 needs { Io } {
         for l in mut a.lines { l.server.close() }
         edge.close()
         r.close()
-        if a.again && !scripted && !desk.edge.start_again(args) { say("phux could not start again; open it by hand") }
+        alone.leave()
+        if a.again && !scripted && !desk.edge.start_again(desk.edge.options_of(args)) { say("phux could not start again; open it by hand") }
     }
     status
 }

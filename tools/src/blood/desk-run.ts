@@ -82,6 +82,9 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     const text = await Bun.file(path).text();
     // A script that says `# no server` begins as the app does for a person who never ran phux.
     const alone = /^# no server$/m.test(text);
+    // One that says `# keeps windows` has a file of windows, and can start a second app on it.
+    const state = join(folder, "home", "windows", "desktop.json");
+    const keeps = /^# keeps windows$/m.test(text) ? ["--state", state] : [];
     if (alone) await server.stop();
     else await server.create("work");
     const bin = join(folder, "bin");
@@ -91,16 +94,21 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     const env: Record<string, string> = {
       ...server.env,
       PATH: `${bin}:${server.env["PATH"] ?? ""}`,
+      DESK: program,
+      DESK_STATE: state,
     };
     if (/^# ssh agent$/m.test(text)) {
       env["SSH_AUTH_SOCK"] = join(folder, "agent");
       agent = startAgent(server, env["SSH_AUTH_SOCK"]);
     }
-    const app = Bun.spawn([program, ...(alone ? [] : ["--session", "work"]), "--script", path], {
-      env,
-      stdio: ["ignore", "inherit", "inherit"],
-      timeout: LIMIT_MS,
-    });
+    const app = Bun.spawn(
+      [program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path],
+      {
+        env,
+        stdio: ["ignore", "inherit", "inherit"],
+        timeout: LIMIT_MS,
+      },
+    );
     const status = await app.exited;
     if (app.signalCode !== null) throw new Failure(`the script was ended by ${app.signalCode}`);
     return status;

@@ -1,0 +1,54 @@
+/// Going on to the next one without looking for it: panes, tabs and sessions, in the order of the list and
+/// round its ends.
+namespace desk.splits
+
+pub fn steps() -> Vec<desk.base.Command> {
+    let out: Vec<desk.base.Command> = [
+        desk.base.Command { name: "next-pane", title: "Next Pane", group: .Pane, needs: .Split },
+        desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, needs: .Split },
+        desk.base.Command { name: "next-tab", title: "Next Tab", group: .Session, mac: "cmd-shift-]", linux: "ctrl-shift-pagedown", does: "next-tab" },
+        desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
+        desk.base.Command { name: "next-session", title: "Next Session", group: .Session, mac: "cmd-down", linux: "ctrl-alt-pagedown" },
+        desk.base.Command { name: "previous-session", title: "Previous Session", group: .Session, mac: "cmd-up", linux: "ctrl-alt-pageup" },
+    ]
+    for n in 1..10 { out.push(desk.base.Command { name: "tab-${n}", title: "Tab ${n}", group: .Session, mac: "cmd-${n}", linux: "alt-${n}", does: "select-tab index=${n - 1}" }) }
+    out
+}
+
+/// Carries out one of them that the shared client does not. False when it is none of these.
+pub fn step(f: desk.base.Facts, name: str, mut out: desk.base.Out) -> bool {
+    match name {
+        "next-pane" => step_pane(f, .Next, mut out),
+        "previous-pane" => step_pane(f, .Previous, mut out),
+        "next-session" => step_session(f, .Next, mut out),
+        "previous-session" => step_session(f, .Previous, mut out),
+        _ => return false,
+    }
+    true
+}
+
+@derive(Copy)
+priv enum Step { Next, Previous }
+
+/// From `at` to its neighbour in a row of `n`.
+priv fn beside(at: u64, n: u64, step: Step) -> u64 { match step { .Next => (at + 1) % n, .Previous => (at + n - 1) % n } }
+
+priv fn step_pane(f: desk.base.Facts, step: Step, mut out: desk.base.Out) {
+    let all: Vec<desk.base.PaneRef> = []
+    for x in f.frames { for t in x.tiles { all.push(t.pane.clone()) } }
+    if all.len() < 2 { return }
+    let at = if f.focus is .Some(p) { all.find_index({ x => x == p }) ?? 0 } else { 0 }
+    out.asks.push(.Focus { on: all[beside(at, all.len(), step)].clone() })
+}
+
+/// The session of the frame with the keyboard gives way to the one after it in the list, on whatever
+/// computer that is.
+priv fn step_session(f: desk.base.Facts, step: Step, mut out: desk.base.Out) {
+    let all: Vec<(str, str, desk.base.LineId)> = []
+    for c in f.computers { for s in c.sessions { if c.up { all.push((c.name.clone(), s.name.clone(), s.line)) } } }
+    if all.is_empty() || f.at >= f.frames.len() { return }
+    let from: view desk.base.Frame = f.frames[f.at]
+    let next = if all.find_index({ x => x.0 == from.computer && x.1 == from.session }) is .Some(at) { beside(at, all.len(), step) } else { 0 }
+    if all[next].0 == from.computer && all[next].1 == from.session { return }
+    out.asks.push(.Show { place: desk.base.Place { line: all[next].2, session: all[next].1.clone() }, put: .Here })
+}

@@ -108,6 +108,13 @@ test "what else a gap hid comes from the state" {
     assert p.program_title == "vim" && p.cwd == "/x" && p.frozen && p.holder == .Some(true)
 }
 
+test "a pane that had ended before this client followed it says so" {
+    let c = a_core()
+    c.me = 5
+    read_back(mut c, [bphux.SnapPane { id: at(1), life: 2, status: .Some(3) }])
+    assert c.client.panes[0].ended is .Some(e) && e.status == .Some(3)
+}
+
 test "a pane that is shown before its box has a name still ends it" {
     let (c, n) = asking()
     c.adopt(at(9))

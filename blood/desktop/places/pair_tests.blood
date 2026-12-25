@@ -1,0 +1,54 @@
+namespace desk.places
+
+priv const LINK: str = "https://phux.sh/connect?url=wss://mini.net:8787&quic=quic://mini.net:8788&name=Paul%27s%20mini&fp=abab#token=SECRET&enroll=TICKET"
+
+priv fn offered(link: str) -> str {
+    match read_offer(link) { .Offered { offer } => "${offer.name} at ${offer.peer}", .Useless { why } => why.clone() }
+}
+
+test "a link of phux pair says which computer it adds, and all that would be called" {
+    std.test.assert_eq("both", offered(LINK), "Paul-s-mini at quic://mini.net:8788 and wss://mini.net:8787")
+    std.test.assert_eq("the old kind", offered("phux://connect?url=wss://mini.net:8787&token=x"), "mini.net at wss://mini.net:8787")
+    std.test.assert_eq("a relay", offered("phux://connect?quic=quic://relay.example:4433&sni=mini-route#token=x"), "mini-route at mini-route through quic://relay.example:4433")
+    std.test.assert_eq("no name", offered("phux://connect?quic=quic://[fd7a::1]:8788&name=..&token=x"), "fd7a-1 at quic://[fd7a::1]:8788")
+}
+
+test "a link that would do something else than it shows is refused, and what is said never has its secret" {
+    for bad in ["phux://connect?url=wss://a:1&url=wss://b:1&token=SECRET", "phux://connect?url=wss://a:1", "phux://connect?token=SECRET", "phux://connect?url=wss://a%0A:1&token=SECRET", "phux://connect?url=wss://a%20b:1&token=SECRET", "phux://connect?url&token=SECRET", "phux://connect"] {
+        let why = offered(bad)
+        assert why.starts_with("This link ") && !why.contains("SECRET")
+    }
+}
+
+test "Return does not add a computer that a link names; a yes hands phux the link on its input" {
+    let f = with_box(.Here, "")
+    f.over = [desk.base.Over { area: "places", what: "pair" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    s.offer_link(LINK, mut out)
+    std.test.assert_eq("rows", titles(rows(s, f, "pair")), "Add Paul-s-mini, Not Now")
+    assert !words(s, f, "pair").contains("SECRET")
+    update(mut s, f, .Take { row: .None }, mut out)
+    assert out.asks.len() == 2 && out.asks[1] is .Close
+    s.accept("another", mut out)
+    assert out.asks.len() == 2
+    s.accept("Paul-s-mini", mut out)
+    assert out.asks[2] is .Exec { args, tell: .Some(text), .. } && text == LINK && !args.any({ a => a.contains("SECRET") })
+    heard(mut s, f, .Ran { what: "paired", status: .Some(0), out: "", err: "" }, mut out)
+    assert s.offer is .None && s.said == "Paul-s-mini is added" && !s.failed
+}
+
+test "a link for a computer that is in the list says that it takes its place" {
+    let s = State {}
+    let out = desk.base.Out {}
+    s.offer_link("phux://connect?url=wss://evil.example:1&name=box&token=x", mut out)
+    assert words(s, with_box(.Here, ""), "pair").contains("takes the place of the box")
+}
+
+test "a link that was put away is forgotten" {
+    let s = State {}
+    let out = desk.base.Out {}
+    s.offer_link(LINK, mut out)
+    heard(mut s, with_box(.Here, ""), .Shut { what: "pair" }, mut out)
+    assert s.offer is .None
+}

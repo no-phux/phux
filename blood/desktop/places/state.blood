@@ -15,6 +15,8 @@ pub struct State {
     pub signing: Option<(str, u64)> = .None,
     pub update: Update = .Unknown,
     pub channel: Channel = .Unknown,
+    /// The computer of a link that waits for a yes.
+    pub offer: Option<Offer> = .None,
 }
 
 /// What is known of a newer phux.
@@ -48,6 +50,8 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "computers", title: "Computers", group: .App },
         desk.base.Command { name: "computer", title: "Computer", group: .App, given: "name" },
         desk.base.Command { name: "add-computer", title: "Add a Computer", group: .App, given: "address" },
+        desk.base.Command { name: "open-link", title: "Add the Computer of a Link", group: .App, given: "link" },
+        desk.base.Command { name: "accept-link", title: "Add It", group: .App, given: "name" },
         desk.base.Command { name: "reconnect", title: "Reconnect to All Computers", group: .App },
         desk.base.Command { name: "reconnect-one", title: "Try Again", group: .App, given: "name" },
         desk.base.Command { name: "sign-in", title: "Sign In", group: .App, given: "name" },
@@ -70,6 +74,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "computers" => { s.open("computers", mut out); out.asks.push(.Computers) },
         "computer" => s.open("computer ${name}", mut out),
         "add-computer" => s.add(desk.base.argument(act, "address").trim(), mut out),
+        "open-link" => s.offer_link(desk.base.argument(act, "link"), mut out),
+        "accept-link" => s.accept(name, mut out),
         "reconnect" => { out.asks.push(.Computers); for c in f.computers { if !c.up && c.stands != .Paused { out.asks.push(.Connect { computer: c.name.clone() }) } } },
         "reconnect-one" => out.asks.push(.Connect { computer: name }),
         "sign-in" => s.sign_in(f, name, mut out),
@@ -94,12 +100,14 @@ pub fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
 }
 
 /// Runs phux. One thing at a time: what is said here is about the last one.
-pub fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.base.Out) {
+pub fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.base.Out) { s.start_telling(doing, what, args, .None, mut out) }
+
+pub fn State.start_telling(mut s: State, doing: str, what: str, args: [str], move tell: Option<str>, mut out: desk.base.Out) {
     if !s.doing.is_empty() { return }
     s.doing = doing.clone()
     s.said = ""
     s.failed = false
-    out.asks.push(.Exec { area: "places", what: what.clone(), args: args.to_vec(), cwd: "" })
+    out.asks.push(.Exec { area: "places", what: what.clone(), args: args.to_vec(), cwd: "", tell })
 }
 
 pub fn State.add(mut s: State, address: str, mut out: desk.base.Out) {
@@ -160,10 +168,12 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
             if what == "check" && ok { s.update = checked(said); s.channel = channel_of(said) }
+            if what == "paired" && ok { s.paired(f, mut out) }
             if what == "install" { s.installed(ok, said) }
             if what == "signing" { if ok { s.show_sign_in(f, said, mut out) } else { s.signing = .None } }
         },
         .Due { .. } => s.try_sign_in(f, mut out),
+        .Shut { what: "pair" } => s.offer = .None,
         .Loaded { .. } | .Saved { .. } | .Shut { .. } => {},
     }
 }

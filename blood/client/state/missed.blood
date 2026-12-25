@@ -41,6 +41,8 @@ pub fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
         if c.pane_at(p.id) is .Some(i) {
             c.client.panes[i].frozen = p.life == 1
             c.client.panes[i].holder = match p.holder { .Some(who) => .Some(who == c.me), .None => .None }
+            // One that is kept after its end may have ended before this client followed it.
+            if p.life == 2 && !c.is_popup(p.id) && c.client.panes[i].ended is .None { c.client.panes[i].ended = .Some(Ended { status: p.status, signal: p.signal }) }
             if !p.program_title.is_empty() { c.client.panes[i].program_title = p.program_title.clone() }
             if !p.cwd.is_empty() { c.client.panes[i].cwd = p.cwd.clone() }
         }

@@ -69,8 +69,8 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Dial { n, computer, target } => a.lines.push(desk.line.Line.open(n, computer, e.socket, target.clone())),
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
             .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()), fault: "" } }) } else { e.pasting.push(to.clone()) },
-            .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
-            .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
+            .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", .None, now_ns, mut out) },
+            .Exec { to, args, cwd, tell } => e.start(to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
             .Save { to, path, edits } => {
@@ -176,14 +176,17 @@ priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
 
 priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
 
-pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
     let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy"
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
-    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns: LIMIT_NS, errors: true, most: MOST }
-    if e.jobs.start(task, now_ns) { e.asked.push(to.clone()) }
+    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns: LIMIT_NS, errors: true, most: MOST, listens: tell is .Some(_) }
+    if e.jobs.start(task, now_ns) {
+        if tell is .Some(text) { e.jobs.tell(e.asked.len(), text, true) }
+        e.asked.push(to.clone())
+    }
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
 

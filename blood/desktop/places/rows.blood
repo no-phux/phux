@@ -18,6 +18,7 @@ priv fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
 
 pub fn title(what: str) -> str {
     if what == "computers" { return "Computers" }
+    if what == "pair" { return "Add a Computer?" }
     if what == "update" { return "New Version" }
     what[what.find(" ") ?? 0..].trim()
 }
@@ -38,6 +39,7 @@ pub fn state_of(c: desk.base.Computer) -> str {
 pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     if what == "computers" { return all_computers(s, f) }
     if what == "update" { return update_rows(s) }
+    if what == "pair" { return pair_rows(s) }
     for c in f.computers { if "computer ${c.name}" == what { return one_computer(c) } }
     []
 }
@@ -85,6 +87,7 @@ priv fn update_rows(s: State) -> Vec<Row> {
 /// What stands under the title.
 pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
     if what == "computers" { return "Type an address, such as me@host, to add one" }
+    if what == "pair" { return pair_words(s, f) }
     if what == "update" { return match s.update {
         .Unknown => "",
         .Current { now } => "phux ${now} is the newest",

@@ -31,12 +31,12 @@ export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
     usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG]",
-    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` and `test` then lint the files that differ from origin/blooddesk/main, or all when the difference is one that other files see.",
+    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md). Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
     run(args) {
       if (args[0] === "run") return deskRun(args.slice(1));
       const code = desk(args);
-      if (code !== 0 || (args[0] !== "check" && args[0] !== "test")) return code;
-      return lint(filesToJudge());
+      if (code !== 0 || args[0] !== "check") return code;
+      return lint(filesToJudge(), "Quick");
     },
   },
   "blood-lint": {

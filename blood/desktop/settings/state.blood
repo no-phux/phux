@@ -152,6 +152,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
         "updates" => write_config(mut s, f, [set_value("update.check", if read.updates { "false" } else { "true" })], mut out),
+        "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
         _ => {},
@@ -280,6 +281,7 @@ priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     out.asks.push(.LookForUpdates { on: read.updates })
     out.asks.push(.Cursor { shape: read.cursor })
     out.asks.push(.Rebind { keys: read.keys.clone() })
+    out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })
 }
 
 priv fn got_theme(mut s: State, name: str, text: str) {
@@ -335,7 +337,7 @@ priv fn picked_theme(s: State, read: Read) -> u64 {
 }
 
 /// The settings a person can name, in the order they are drawn.
-pub fn sheet() -> [str; 9] { ["theme", "size", "cursor", "scrollback", "copy", "notes", "updates", "start", "keys"] }
+pub fn sheet() -> [str; 10] { ["theme", "size", "cursor", "scrollback", "copy", "notes", "ended", "updates", "start", "keys"] }
 
 pub fn label(name: str) -> str {
     if name == "theme" { "Theme" }
@@ -346,6 +348,7 @@ pub fn label(name: str) -> str {
     else if name == "copy" { "Copy on select" }
     else if name == "notes" { "Notifications" }
     else if name == "updates" { "Look for new versions" }
+    else if name == "ended" { "When an agent finishes" }
     else if name == "start" { "Window start" }
     else { "Keys" }
 }
@@ -362,6 +365,7 @@ pub fn value_of(name: str, read: Read) -> str {
     else if name == "copy" { if read.copy { "On" } else { "Off" } }
     else if name == "notes" { if read.notes { "On" } else { "Off" } }
     else if name == "updates" { if read.updates { "Once a day" } else { "Only when you ask" } }
+    else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
     else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }
     else { "All keys" }
 }
