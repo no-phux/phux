@@ -144,7 +144,12 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         // What docks on the keyboard rides its edge as it moves.
         .children(composer::view(desk, controls).map(ride))
         // Find docks over the key bar, out of the terminal it searches.
-        .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten().map(ride));
+        .children(
+            (!desk.settings_open)
+                .then(|| find::view(desk, controls))
+                .flatten()
+                .map(ride),
+        );
     let fill = edge_fill(desk, &p);
     let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(

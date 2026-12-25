@@ -121,16 +121,16 @@ impl EnrollHome {
     fn run(&self, args: &[&str], ssh: &Path) -> (i32, String, String) {
         crate::common::Out::of(
             crate::common::phux_cmd(crate::runner::phux_bin())
-            .env("HOME", self.dir.path())
-            .env("XDG_CONFIG_HOME", self.dir.path().join("config"))
-            .env("XDG_STATE_HOME", self.dir.path().join("state"))
-            .env("PHUX_PROFILE", "default")
-            .env("PHUX_SSH", ssh)
-            .env("PHUX_TEST_SSH_CALLS", self.dir.path().join("ssh-calls"))
-            // The probe dials TEST-NET addresses: fail them fast.
-            .env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "300")
-            .env("PATH", self.isolated_path())
-            .args(args),
+                .env("HOME", self.dir.path())
+                .env("XDG_CONFIG_HOME", self.dir.path().join("config"))
+                .env("XDG_STATE_HOME", self.dir.path().join("state"))
+                .env("PHUX_PROFILE", "default")
+                .env("PHUX_SSH", ssh)
+                .env("PHUX_TEST_SSH_CALLS", self.dir.path().join("ssh-calls"))
+                // The probe dials TEST-NET addresses: fail them fast.
+                .env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "300")
+                .env("PATH", self.isolated_path())
+                .args(args),
         )
         .into_parts()
     }
