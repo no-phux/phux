@@ -73,7 +73,11 @@ fi
 phux_info "release CPU baseline: target=$target rust=$rust_cpu engine=$(basename "$GHOSTTY_DIR")"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"
+# The mold of Ubuntu 22.04 takes --strip-debug for --strip-all, and a crash report would name no function.
+# So it strips nothing, and binutils takes the debug information out.
+[[ $target != *-linux-gnu ]] || export CARGO_PROFILE_RELEASE_STRIP=none
 # An empty array counts as unset in the bash of macOS.
 cargo build --locked --release --bin phux --bin phux-mcp ${features[@]+"${features[@]}"}
+[[ $target != *-linux-gnu ]] || strip --strip-debug target/release/phux target/release/phux-mcp
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"
