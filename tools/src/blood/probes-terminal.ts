@@ -16,7 +16,7 @@ import { eventually, expect, until, type Client } from "./rig.ts";
 /** Runs a program that prints each byte it gets, after sending `setup` to the terminal. */
 async function cat(c: Client, setup = ""): Promise<string> {
   const pane = await ready(c);
-  c.line(`stty raw -echo; printf '${setup}cat:'; cat -v`);
+  c.line(`stty raw -echo; printf '${setup}cat:'; LC_ALL=C cat -v`);
   await until(async () => `\n${await c.server.text(pane)}`.includes("\ncat:"), "cat to start", {
     show: c.screen,
   });
