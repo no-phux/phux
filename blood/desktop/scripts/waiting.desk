@@ -28,7 +28,7 @@ click Dismiss
 gone Waiting 1
 gone asks
 # One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
-sh phux new -s far --json -- sh -c 'phux ask --id far-q --suggest Blue . "Which colour?"; read answer; echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
+sh phux new -s far --json -- bash -c 'phux ask --id far-q --suggest Blue . "Which colour?"; read answer; echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
 wait Waiting 1
 run waiting
 wait Which colour?

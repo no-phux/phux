@@ -117,6 +117,8 @@ pub struct Core {
     priv edits: Vec<Edit> = [],
     priv sending: Vec<Sending> = [],
     priv expected: Vec<Expected> = [],
+    /// What `check_out` was asked for. The client takes them.
+    pub checked: Vec<CheckedOut> = [],
     /// The directory last asked for with `Browse`, and what is in it.
     pub browsed: Option<(str, Folder)> = .None,
     priv browsing: Option<(u32, str)> = .None,
@@ -155,6 +157,8 @@ pub struct Core {
     pub muted: Vec<PaneId> = [],
     /// Notes that are for the person wherever they look, for the event loop to take.
     pub notes: Vec<PaneNote> = [],
+    /// The client shows notes in its own way: all of them go to `notes`, and no box opens.
+    pub gives_notes: bool = false,
     priv in_view: Vec<PaneId> = [],
     /// What the server calls its machine; empty until it says.
     priv machine: str = "",

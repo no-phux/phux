@@ -23,6 +23,8 @@ pub fn Core.watch_unseen(mut c: Core) {
         bphux.follow(mut c.out, n, id, UNSEEN_KEY)
         let q = c.ask(.Record { pane: id.clone(), key: NOTIFY_KEY.clone() })
         bphux.follow(mut c.out, q, id, NOTIFY_KEY)
+        // The panes of this session are followed by `follow`.
+        if c.elsewhere.on && c.pane_at(id) is .None { bphux.watch(mut c.out, id, NOTE_KEY) }
         c.marked.push(id.clone())
     }
     c.list_unseen()

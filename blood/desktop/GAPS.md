@@ -23,6 +23,12 @@
 - **Opened folders and links.** The window is not brought to the front for a link, nor when the app is started a second time,
   since `ui.Window` has no call for it. On Linux a link is an argument, and the package has yet to register `phux://`. A link waits ten seconds for the server,
   also when the person has gone on to something else.
+- **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
+  so.
+- **Files are read as text**, the first megabyte of them: Markdown as it was written, and no pictures. A path that begins
+  with `~` cannot be read, as only the shell there knows whose home it is.
+- **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the
+  folder is another, it is opened, or the person asks.
 - **Old text after `phux server restart`** is gone: the server keeps it only with `[restore] scrollback`, which is off by
   default. The app shows what the server has.
 - **2.0: a session that is not there yet** is made anew by its name, also when the server is still bringing it back.
@@ -58,6 +64,7 @@
   counts as new. Not tried with Orca itself, only with the library that it uses.
 - Without a name for a reader, in our own code: the finder's field, which gets the focus (what is typed is not told
   either), the rows of the finder, and the buttons that are only a picture. `View.describe` gives them one.
+- Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
 - The window class comes from the program's file name.
 - 256 images in a window at most.

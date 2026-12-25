@@ -16,6 +16,10 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     if w.why is .Answered { pane, id } { c.withdraw(pane, id); return }
     if tag != 1 { return }
     let kind = bphux.read_uint(r, mut at, 1)?
+    if w.why is .Checkout {
+        if kind == 11 { c.checked_out(request, bphux.read_block(r, mut at)?) } else if kind == 10 { c.got_file(request, r, mut at)? } else { c.not_checked_out(request, "no answer") }
+        return
+    }
     let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
     if w.why is .FindPanes { run } {
         if kind == 2 && run == c.finding_run { c.find_panes(bphux.read_snapshot(r[at..r.len()])?) }
@@ -74,7 +78,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
     }
 }
 
@@ -86,6 +90,7 @@ priv fn Core.refused_with(mut c: Core, move w: Waiting, tag: u64, r: [u8]) fails
     if w.why is .Talk { c.talk_answered(request, text); return }
     if w.why is .Create { .. } { c.talk_opened(request, .None, text) }
     if w.why is .Open { pane, berth } { c.not_berthed(pane, berth, if tag == 2 && r.len() > 2 { r[1].to_u64() * 256 + r[2].to_u64() } else { 0 }, text); return }
+    if w.why is .Checkout { c.not_checked_out(request, text); return }
     if w.why is .Send { c.sent_pane(request, tag == 3 && r.len() > 1 && r[1] == 2, text); return }
     c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
 }
@@ -156,7 +161,7 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
-        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None
