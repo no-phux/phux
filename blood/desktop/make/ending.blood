@@ -1,0 +1,35 @@
+/// Ending a session with all that is in it. Nothing brings that back, so it always asks.
+namespace desk.make
+
+/// About the session of the frame with the keyboard.
+priv fn session_at(f: desk.base.Facts) -> Option<view desk.base.Frame> { if f.at < f.frames.len() && !f.frames[f.at].session.is_empty() { .Some(f.frames[f.at]) } else { .None } }
+
+pub fn ask_end(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let x = session_at(f) ?? { return }
+    // Return by itself never ends work.
+    s.ends = false
+    s.ending = .Some(x.line)
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: "end-session" } })
+}
+
+pub fn end_session(s: State, mut out: desk.base.Out) { if s.ending is .Some(line) { out.input(line, .KillSession) } }
+
+/// How many panes go with it, and what runs there. Those out of sight count too.
+pub fn ending_text(s: State, f: desk.base.Facts) -> str {
+    let line = s.ending ?? { return "" }
+    let i = f.frames.find_index({ x => x.line == line }) ?? { return "This session has ended." }
+    let x: view desk.base.Frame = f.frames[i]
+    let panes: u64 = 0
+    let runs: Vec<str> = []
+    for c in f.computers { for had in c.sessions {
+        if c.name != x.computer || had.name != x.session { continue }
+        for t in had.tabs { for p in t.panes { panes += 1; add_name(p.runs, mut runs) } }
+        for p in had.hidden { panes += 1; add_name(p.runs, mut runs) }
+    } }
+    if panes == 0 { return "End ${x.session}? It is empty." }
+    let count = if panes == 1 { "Its pane closes" } else { "Its ${panes} panes close" }
+    let busy = if runs.is_empty() { "" } else { ", with ${std.text.join(runs, ", ")}" }
+    "End ${x.session}? ${count}${busy}. This cannot be undone."
+}
+
+priv fn add_name(name: str, mut to: Vec<str>) { if !name.is_empty() && !to.contains(name) { to.push(name.clone()) } }

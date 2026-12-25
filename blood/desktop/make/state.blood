@@ -14,6 +14,8 @@ pub struct State {
     pub row_at: Option<(f32, f32)> = .None,
     /// The row that is picked of the panes out of sight.
     pub kept: u64 = 0,
+    /// The session that is asked about.
+    pub ending: Option<desk.base.LineId> = .None,
 }
 
 /// Through a row of things.
@@ -58,6 +60,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
         desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
         desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
+        desk.base.Command { name: "end-session", title: "End Session", group: .Session },
         desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, needs: .Kept, menu: true },
     ]
 }
@@ -66,6 +69,7 @@ pub fn commands() -> Vec<desk.base.Command> {
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "new-pane-in" { open_form(mut s, f, on, mut out); return }
     if act.name == "bring-back" { s.kept = 0; out.asks.push(.Open { over: desk.base.Over { area: "make", what: "bring-back" } }); return }
+    if act.name == "end-session" { ask_end(mut s, f, mut out); return }
     let pane = on ?? { return }
     if act.name == "edit-file" { edit(act, pane, mut out); return }
     if act.name == "close-pane" { close(mut s, f, pane, mut out); return }
@@ -133,6 +137,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Answer { ends } => {
             out.asks.push(.Close)
             let .Some(o) = over else { return }
+            if o.what == "end-session" { if ends ?? s.ends { end_session(s, mut out) }; return }
             let .Some(on) = o.on else { return }
             if ends ?? s.ends { out.asks.push(.Shut { on: on.clone(), undo: false }); return }
             out.asks.push(.Hide { on: on.clone() })

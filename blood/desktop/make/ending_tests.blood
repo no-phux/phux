@@ -1,0 +1,26 @@
+namespace desk.make
+
+test "ending a session names what goes with it, and Return by itself ends nothing" {
+    let s = State {}
+    let f = one_pane("vim")
+    let pane = f.frames[0].tiles[0].pane.clone()
+    let row = desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: "vim" }
+    let quiet = desk.base.PaneRow { pane: pane.clone(), name: "sh" }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [
+        desk.base.Session { name: "work", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "a", panes: [row.clone(), quiet] }], hidden: [row] },
+        desk.base.Session { name: "other", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "b", panes: [desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: "top" }] }] },
+    ] }]
+    let _ = run(mut s, mut f, "end-session")
+    std.test.assert_eq("text", ending_text(s, f), "End work? Its 3 panes close, with vim. This cannot be undone.")
+    let kept = say(mut s, f, .Answer { ends: .None })
+    assert kept.asks.len() == 1 && kept.asks[0] is .Close
+    let ended = say(mut s, f, .Answer { ends: .Some(true) })
+    assert ended.asks[1] is .Input { line, act: .KillSession } && line == pane.line
+}
+
+test "there is no session to end where none is shown" {
+    let s = State {}
+    let f = one_pane("")
+    f.frames.clear()
+    assert run(mut s, mut f, "end-session").asks.is_empty()
+}
