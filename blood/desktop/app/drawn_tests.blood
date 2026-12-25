@@ -108,7 +108,8 @@ priv fn Fake.turn(mut s: Fake, step: u64) -> bool fails { std.Malformed } {
     s.app.lines[0].core.settle()
     let changed = std.mem.take(mut s.app.lines[0].core.touched)
     if s.app.tick() { changed = true }
-    s.app.settle() || changed
+    changed = s.app.settle() || changed
+    s.app.news(changed) != .Nothing
 }
 
 /// All that a window of the app draws, from nothing.

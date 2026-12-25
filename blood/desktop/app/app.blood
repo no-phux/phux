@@ -17,6 +17,8 @@ pub struct App {
     pub manner: desk.base.Manner = desk.base.Manner {},
     /// When a bell was heard last.
     priv rang_ns: u64 = 0,
+    /// The text of a pane in view has changed, and may be drawn with the next picture.
+    pub flowed: bool = false,
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
     pub mac: bool,
