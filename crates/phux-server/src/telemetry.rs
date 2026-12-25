@@ -271,8 +271,8 @@ static SERVER_PANIC_HOOK_INSTALLED: std::sync::atomic::AtomicBool =
 /// Install a panic hook that logs the message and backtrace through `tracing`
 /// (and synchronously to `PHUX_LOG`), then chains the previous hook.
 ///
-/// Idempotent. For long-running daemons only, after [`init`]. The backtrace
-/// honors `RUST_BACKTRACE`.
+/// Idempotent. For long-running daemons only, after [`init`]. The backtrace is
+/// taken whatever `RUST_BACKTRACE` says: nobody sets it before a crash.
 pub fn install_server_panic_hook() {
     use std::sync::atomic::Ordering;
     if SERVER_PANIC_HOOK_INSTALLED.swap(true, Ordering::SeqCst) {
@@ -280,7 +280,7 @@ pub fn install_server_panic_hook() {
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let backtrace = std::backtrace::Backtrace::capture();
+        let backtrace = std::backtrace::Backtrace::force_capture();
         let location = info
             .location()
             .map_or_else(|| "<unknown>".to_owned(), ToString::to_string);
