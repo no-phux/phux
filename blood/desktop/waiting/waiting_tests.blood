@@ -280,6 +280,27 @@ test "opening the list gives the keyboard to that card's field" {
     assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/c0/answer" })
 }
 
+test "where an answer might run as a command nothing is typed, from the card or from the notice" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let w = wait(line, 1, "sh", "Ship it?")
+    w.doubtful = true
+    f.waiting = [w]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
+    update(mut s, f, .Send, mut out)
+    replied(mut s, f, "q1", .Typed { text: "Yes" }, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } }) && s.fault == DOUBT && cards(s, f).len() == 1
+    assert out.asks.any({ a => a is .Notice { note } && note.title == "Nothing was sent" })
+    update(mut s, f, .Visit { id: "q1" }, mut out)
+    assert out.asks[out.asks.len() - 1] is .Show { .. }
+    let gone = desk.base.Out {}
+    update(mut s, f, .Dismiss { id: "q1" }, mut gone)
+    assert gone.asks[0] is .Input { act: .Answer { text: .None, .. }, .. }
+}
+
 test "a card says which session and computer its pane is in" {
     let w = wait(desk.base.LineId { n: 1, gen: 0 }, 1, "sh", "Go on?")
     w.place.session = "work"

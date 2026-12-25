@@ -25,6 +25,8 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core.role = role
     core.locked = old.locked
     core.plain = old.plain
+    core.reads = old.reads
+    core.copies = old.copies
     if old.looks_everywhere() { core.look_everywhere() }
     core.visited = old.seen_here()
     core.marks = std.mem.take(mut old.marks)
