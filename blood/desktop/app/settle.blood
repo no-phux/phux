@@ -82,6 +82,7 @@ pub fn App.settle(mut a: App) -> bool {
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)
         a.tell_lost(front, computers)
+        a.greet(front)
     }
     if a.checked() { changed = true }
     if a.tend_shares() { changed = true }

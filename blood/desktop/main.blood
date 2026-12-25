@@ -56,6 +56,7 @@ pub fn main() -> u8 needs { Io } {
         let edge = desk.edge.Edge.new(served, scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
+        if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
         begin(mut a, args, kept.text)
         for x in items { a.ask(desk.edge.asked(x)) }
