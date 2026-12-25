@@ -178,7 +178,7 @@ channel publishes it, together with that channel's CLI. `phux update` then
 keeps both on one build, and `phux update --rollback` takes both back. It needs macOS 14.4 on Apple silicon, or Linux
 with Vulkan and glibc 2.39. To type with an input method on X11, also install
 `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu); Wayland needs nothing
-more.
+more. [Phux Blood](./blood-desktop.md) has the command.
 
 Links that begin with `phux://` go on opening the app that had them. Use
 "Open phux Links with Phux Blood" in the app to change that. To remove the app

@@ -13,9 +13,10 @@ and as the older desktop app, Phux, and you can have both.
 ## Install
 
 ```sh
-curl -fsSL https://phux.sh/install | sh -s -- --app --channel blood
+curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --app --channel blood
 ```
 
+This installer is the one of the `blood` channel; the one at phux.sh does not know this app yet.
 The same command does it when you have phux already. It then moves that phux to the
 `blood` channel. Open **Phux Blood** from your applications.
 
