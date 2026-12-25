@@ -5,6 +5,10 @@ name: desk-ui-proof
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "`quick` runs the quick terminal's part alone"
+        default: ""
 
 permissions:
   actions: read
@@ -67,15 +71,17 @@ jobs:
           { echo "phux=$phux"; echo "rust=$rust"; } >>"$GITHUB_OUTPUT"
       - name: Use the whole app
         shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
         if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
         run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/whole" | tee -a "$GITHUB_STEP_SUMMARY"
       # Ours against the released app, on the graphics of a Mac.
       - name: Measure how soon the app shows a session
         shell: bash
-        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        if: ${{ inputs.only == '' && !cancelled() && steps.apps.outcome == 'success' }}
         run: bash blood/desktop/patches/probe/start.sh "$RUNNER_TEMP/start" "${{ steps.apps.outputs.phux }}" "blood=$RUNNER_TEMP/desk" "rust=${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Endless output in a pane
-        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        if: ${{ inputs.only == '' && !cancelled() && steps.apps.outcome == 'success' }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/flood"
@@ -98,13 +104,13 @@ jobs:
           retention-days: 14
       # Its notices would lie over the pictures of the app.
       - name: Build the probe
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.only == '' && !cancelled() }}
         run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
       - name: Use it
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.only == '' && !cancelled() }}
         run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
       - name: Blood's smoke test, without and with the patches
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.only == '' && !cancelled() }}
         run: |
           set -euo pipefail
           git -C "$RUNNER_TEMP/blood" worktree add -q --detach "$RUNNER_TEMP/plain"
@@ -130,7 +136,7 @@ jobs:
               "$RUNNER_TEMP/parts-$tree" || true
           done
       - name: Blood's tests
-        if: ${{ !cancelled() }}
+        if: ${{ inputs.only == '' && !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
           "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood

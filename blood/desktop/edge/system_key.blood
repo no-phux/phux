@@ -31,6 +31,8 @@ pub fn SystemKey.hold(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event
     else { .Some("${name} cannot open the quick terminal on Wayland. Have your desktop run phux-blood --quick on a key.") }
 }
 
+pub fn SystemKey.is_held(k: SystemKey) -> bool { k.win is .Some(_) }
+
 /// The key as the system names it. Linux has the character, or the code that a press of it brings; a Mac has the
 /// place on the keyboard.
 priv fn key_code(key: ui.KeyIn, mac: bool) -> Option<u32> { if mac { place_of(key) } else { press_of(key) } }

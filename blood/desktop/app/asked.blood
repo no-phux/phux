@@ -87,7 +87,7 @@ pub fn App.ask(mut a: App, what: Asked) { a.asked.push(Opening { what: what.clon
 /// Opens what waits, in the window in front, once the sessions of this computer are known.
 pub fn App.open_asked(mut a: App) {
     if a.asked.is_empty() { return }
-    let w = a.front() ?? { return }
+    let w = a.main_window() ?? { return }
     let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
     for o in std.mem.take(mut a.asked) {
         if o.what is .Not { why } { a.say_here(w, why); continue }
@@ -98,7 +98,10 @@ pub fn App.open_asked(mut a: App) {
 }
 
 /// Goes there in the window in front, whatever is open over it.
-pub fn App.go_to(mut a: App, place: desk.base.Place) { if a.front() is .Some(w) { a.show(w, place, .Here) } }
+pub fn App.go_to(mut a: App, place: desk.base.Place) {
+    let _ = a.bring_back()
+    if a.main_window() is .Some(w) { a.show(w, place, .Here) }
+}
 
 /// Says it in the window in front.
 pub fn App.say(mut a: App, text: str) { if a.front() is .Some(w) { a.say_here(w, text) } }
@@ -106,6 +109,7 @@ pub fn App.say(mut a: App, text: str) { if a.front() is .Some(w) { a.say_here(w,
 priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) && a.numbered(line) is .Some(n) { a.lines[n].say(text) } }
 
 priv fn App.open_one(mut a: App, w: u64, what: Asked) {
+    let hidden = if what is .Quick { false } else { a.bring_back() }
     let all = a.computers()
     let here = all.find_index({ c => c.name.is_empty() }) ?? { return }
     let place: Option<desk.base.Place> = .None
@@ -129,7 +133,7 @@ priv fn App.open_one(mut a: App, w: u64, what: Asked) {
             for s in all[here].sessions { if s.name == session && index < s.tabs.len() { place = .Some(desk.base.Place { line: s.line, session: session.clone(), tab: .Some(s.tabs[index].index) }) } }
             why = "Session \"${session}\" has no tab ${index + 1} on this computer, so nothing was opened."
         },
-        .Window => { a.own(w, "new-window", .None); return },
+        .Window => { if !hidden { a.own(w, "new-window", .None) }; return },
         .Quick => { a.toggle_quick(); return },
         .Pair { link } => { a.offer_pair(w, link); return },
         .Not { why: said } => { why = said.clone() },

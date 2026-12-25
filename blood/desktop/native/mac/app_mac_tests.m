@@ -119,6 +119,7 @@ static void check_opened(void) {
     CHECK([take() isEqualToString:@"ophux://session/1|/tmp/a b|"]);
     open_urls(@[]);
     CHECK(take().length == 0);
+    CHECK([NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO] && [take() isEqualToString:@"mfront|"]);
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
     [board clearContents];
     NSString *error = nil;

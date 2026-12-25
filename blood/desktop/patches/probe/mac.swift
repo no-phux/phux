@@ -79,7 +79,7 @@ func type(_ text: String) {
 }
 let codes: [String: CGKeyCode] = [
   "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
-  "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126,
+  "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126, "`": 50,
 ]
 /// `cmd-shift-d`
 func chord(_ name: String) {
@@ -126,6 +126,15 @@ func red() {
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
   tap(CGPoint(x: frame.midX, y: frame.midY))
 }
+/// Every window that is on the screen in this space: whose it is, at which level, and where.
+func onScreen() -> [(pid: pid_t, name: String, level: Int, frame: CGRect)] {
+  (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]).map { one in
+    (one[kCGWindowOwnerPID as String] as! pid_t, one[kCGWindowOwnerName as String] as? String ?? "", one[kCGWindowLayer as String] as! Int,
+      CGRect(dictionaryRepresentation: one[kCGWindowBounds as String] as! CFDictionary)!)
+  }
+}
+/// The programs that ask a person for a right or a password.
+let askers = ["UserNotificationCenter", "universalAccessAuthWarn", "SecurityAgent", "CoreServicesUIAgent", "System Settings", "tccd"]
 /// How bright the middle of the window is, from 0 to 255, in a picture of the screen.
 func shade(_ path: String) {
   guard let image = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()) else { fail("no picture") }
@@ -296,6 +305,11 @@ case "tap": tap(spot())
 case "red": red()
 case "shade": shade(args[3])
 case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
+case "panels": print("panels \(onScreen().filter { $0.pid == pid && $0.level == Int(CGWindowLevelForKey(.floatingWindow)) }.count)")
+case "here": print("here \(onScreen().filter { $0.pid == pid && $0.level == 0 }.count)")
+// Whether a window of another program is as large as the screen.
+case "fills": print("fills \(onScreen().filter { $0.pid != pid && $0.level == 0 && $0.frame.size == NSScreen.main!.frame.size }.count)")
+case "prompts": for one in onScreen() where askers.contains(one.name) { print("prompt of \(one.name) \(one.frame)") }
 case "wheel": wheel(spot(), Int32(args[5])!)
 // Whether some app keeps the keyboard from the others.
 case "secure": print("secure \(IsSecureEventInputEnabled())")

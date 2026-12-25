@@ -155,3 +155,32 @@ test "the quick terminal is at the top of the screen, in the middle" {
     a.windows[1].lay_quick(ui.Rect.new(0.0, 0.0, 800.0, 500.0), false)
     assert a.windows[1].opens == .Some((800.0, 200.0)) && a.windows[1].opens_at == .Some((0.0, 300.0))
 }
+
+test "with the key the last window is only hidden, and comes back as it was" {
+    let a = with_quick()
+    a.key_held = true
+    a.close_window(0)
+    let _ = a.settle()
+    assert !a.quit && a.windows.len() == 2 && a.windows[0].stowed
+    assert !a.kept().is_empty()
+    // The quick terminal comes and goes without it.
+    a.close_window(1)
+    let _ = a.settle()
+    assert !a.quit && a.windows.len() == 1 && a.windows[0].stowed
+    a.toggle_quick()
+    let _ = a.settle()
+    assert a.windows.len() == 2 && a.windows[0].stowed
+    // The app is started once more: no second window, and nothing in the quick terminal.
+    a.ask(.Window)
+    let _ = a.settle()
+    assert a.windows.len() == 2 && !a.windows[0].stowed && a.opened == .Some(a.windows[0].id)
+}
+
+test "a hidden window is shown when the key is given up" {
+    let a = with_quick()
+    a.key_held = true
+    a.close_window(0)
+    a.key_held = false
+    let _ = a.settle()
+    assert !a.quit && !a.windows[0].stowed
+}

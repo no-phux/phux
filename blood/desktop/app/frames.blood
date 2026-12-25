@@ -53,6 +53,8 @@ pub struct Window {
     /// Since when another window has it.
     priv lost: Option<u64> = .None,
     pub quick: Quick = .No,
+    /// Closed for the person, and only hidden.
+    pub stowed: bool = false,
 }
 
 /// Where the window's own buttons are now. True when that is new.
@@ -124,6 +126,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
+        desk.base.Command { name: "full-screen", title: "Full Screen", group: .Window, mac: "ctrl-cmd-f", linux: "f11" },
         desk.base.Command { name: "restart-app", title: "Open the App Again", group: .App },
         desk.base.Command { name: "start-server", title: "Start phux on This Computer", group: .App },
         desk.base.Command { name: "quit", title: "Quit", group: .App, mac: "cmd-q", linux: "ctrl-shift-q" },
@@ -135,6 +138,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     if is_lua(name) { a.run_lua(w, name, on) }
     else if name == "quit" { a.quit = true }
     else if name == "restart-app" { a.quit = true; a.again = true }
+    else if name == "full-screen" { a.fills = true }
     else if name == "start-server" { a.start_server() }
     else if name == "quick-terminal" { a.toggle_quick() }
     else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
@@ -207,12 +211,6 @@ priv fn App.beside_last(a: App) -> Option<(f32, f32)> {
     if !a.mac || a.windows.is_empty() { return .None }
     let last = a.windows[a.windows.len() - 1].place ?? { return .None }
     .Some((last.0 + STEP, last.1 - STEP))
-}
-
-/// Closing a window ends nothing on the server.
-pub fn App.close_window(mut a: App, w: u64) {
-    a.windows[w].closed = true
-    if !a.windows.any({ x => !x.closed && !x.is_quick() }) { a.quit = true }
 }
 
 /// Whether some window shows this line or is about to.

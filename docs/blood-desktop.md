@@ -76,10 +76,19 @@ key in **Settings**, **Quick terminal**: Ctrl+` at first, or write another one i
 quick-key = "ctrl-alt-t"
 ```
 
-The key you had in the other app is taken over. Phux Blood has to be running.
+The key you had in the other app is taken over. Phux Blood has to be running, so
+with this key it goes on, unseen, when you close it. Start it again to see it, or
+use **Quit** to end it.
 
 On Wayland no program can take such a key. Have your desktop run
-`phux-blood --quick` on a key of your choice instead.
+`phux-blood --quick` on a key of your choice instead. The same key closes the
+terminal again. Phux Blood has to be open for it.
+
+- **GNOME:** Settings, **Keyboard**, **View and Customise Shortcuts**, **Custom
+  Shortcuts**, **Add Shortcut**. Write `phux-blood --quick` as the command. If
+  nothing opens, write the whole path, which `command -v phux-blood` shows.
+  GNOME decides where the terminal opens.
+- **Sway:** ``bindsym Ctrl+grave exec phux-blood --quick`` in its config.
 
 ## Your Lua file
 

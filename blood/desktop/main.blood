@@ -48,7 +48,7 @@ pub fn main() -> u8 needs { Io } {
             },
         }
     }
-    provide { ui.WindowHost, ui.DropSys, native.AppSys, native.AppHost.Live } {
+    provide { ui.WindowHost, ui.DropSys, ui.ChordSys, native.AppSys, native.AppHost.Live } {
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
@@ -65,7 +65,7 @@ pub fn main() -> u8 needs { Io } {
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
-        // The windows that take what other apps drop.
+        // The windows that take what other apps drop, and the keys that `ui` has a use for.
         let takes: Vec<u32> = []
         let system_key = desk.edge.SystemKey.new()
         let worn: Vec<Worn> = []
@@ -101,7 +101,7 @@ pub fn main() -> u8 needs { Io } {
                 if dress(mut r, mut a, mut worn) { changed = true }
                 place_quick(mut r, mut a, win)
                 measure_screens(mut r, mut a)
-                if !scripted && system_key.hold(mut r, a) is .Some(why) { a.say(why) }
+                if !scripted { if system_key.hold(mut r, a) is .Some(why) { a.say(why) }; a.key_held = system_key.is_held() }
                 clipped(mut r, win, now, mut edge, mut waits)
             }
             if titled(r, mut a) { changed = true }
@@ -113,7 +113,11 @@ pub fn main() -> u8 needs { Io } {
             a.hear_bells()
             if a.tick() { changed = true }
             if a.settle() { changed = true }
-            if front is .Some(win) && !takes.contains(win) { takes.push(win); let _ = r.with_window(win) { mut w => { let _ = w.accept_drops(true) } } }
+            for id in [w.id for w in a.windows if r.is_open(w.id) && !takes.contains(w.id)] {
+                takes.push(id)
+                // Else Ctrl+Q closes the window, and no program ever gets it.
+                let _ = r.with_window(id) { mut w => { let _ = w.accept_drops(true); let _ = w.app_chords(true) } }
+            }
             for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
             if paint(mut studio, jobs, done, mut r, mut a) { changed = true }
             // Sizes and what the person did leave at once.
@@ -260,7 +264,8 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
             .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
             .Menu { command } => {
-                if desk.edge.only_front(command) { continue }
+                let hidden = desk.edge.needs_window(command) && a.bring_back()
+                if desk.edge.only_front(command) || hidden && command == "new-window" { continue }
                 if edge.led_to(command) is .Some(place) { a.go_to(place); continue }
                 // What it opens has the keyboard once it is drawn.
                 a.opened = .Some(win)
@@ -277,6 +282,7 @@ priv const LOOK_NS: u64 = 1000000000
 
 priv fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
     for w in mut a.windows {
+        if w.stowed { continue }
         let at: Option<(f32, f32)> = .None
         let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
         if at is .Some(_) { w.place = at }
@@ -335,7 +341,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
         let room = ui.app.Size { w: size.0, h: size.1 }
-        let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: .Activating } } else { .Standard { initial_size: room, initial_origin: origin } }
+        let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: .Activating } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
         let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }
         sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }

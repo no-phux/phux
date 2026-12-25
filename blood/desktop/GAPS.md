@@ -65,7 +65,7 @@
   - On Wayland it opens in the middle of the screen, not at the top, and stays until it is asked for again, since it
     holds the keyboard. A desktop without layer shell (GNOME) shows an ordinary window.
   - A dialog of the system that is opened from it closes it, as anything does that takes the keyboard.
-  - The app must run. Nothing listens for the key after it has been quit.
+  - The app must run. With the key, closing the last window only hides it; nothing listens after Quit.
   - Its session `quick` is known by its name only, as in the old app. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
