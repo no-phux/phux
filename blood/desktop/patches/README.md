@@ -46,8 +46,9 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | monospace is measured | The cells of a pane on Linux are as wide as the letters when no font is chosen |
 | a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
 | start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
-| a screen between two whole scales (0035, from issue 175 there) | On Wayland a screen at 1.25 or 1.5 was drawn at 2 and shrunk by the compositor, so letters were soft. | `linux_shell_tests` |
-| the scale of X11 (0036, Blood's own #4670) | A window on X11 ignored the size the person chose for the screen, and lost the keyboard after a grab. Goes when they merge it. | `linux_shell_tests` |
+| fractional scale | Letters are sharp on a Wayland screen at 1.25 or 1.5, which was drawn at 2 and shrunk (from Blood's issue 175) |
+| the scale of X11 | A window on X11 has the size that the person chose for the screen (Blood's own #4670; goes when they merge it) |
+| lines on pixels, closed corners | The lines of boxes in a terminal are equally thick everywhere, at any scale of the screen |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
