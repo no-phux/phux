@@ -21,7 +21,7 @@
   a client that shows another session. The list has only the names there.
 
 - **Opened folders and links.** The window is not brought to the front for a link, nor when the app is started a second time,
-  since `ui.Window` has no call for it. On Linux a link is an argument, and the package has yet to register `phux://`. A link waits ten seconds for the server,
+  since `ui.Window` has no call for it. On Linux a link is an argument. A link waits ten seconds for the server,
   also when the person has gone on to something else.
 - **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
   so.
@@ -58,12 +58,10 @@
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
   published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
-- **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
-  licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
-  (wayland-protocols, MIT), `wlr-layer-shell-unstable-v1` (HPND, in Blood's own notices only since #4465), and
-  `text-input-unstable-v3` from our patch 0008, which has its licence only at the top of the files. phux's
-  `THIRD-PARTY-NOTICES.md` has none of them, and `tools/src/dev/blood-notice.ts` checks only the engine. Wanted: the
-  texts in the package, and a check like the engine's. What else the app carries, such as wgpu-native, was not looked at.
+- **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
+  15 was tried. A Linux without glibc 2.39 is refused by the installer.
+- **phux's settings are shared with the Rust app**, by plan: theme, notifications and the `[rune]` keys of
+  `config.toml`. A change in one app is one in both.
 
 ## Blood's `ui`
 
@@ -75,7 +73,7 @@
   either), the rows of the finder, and the buttons that are only a picture. `View.describe` gives them one.
 - Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
-- The window class comes from the program's file name.
+- The window class comes from the program's file name: `Phux-blood`, not the id that Wayland has.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
 - No primary selection on Linux, so a middle click pastes nothing (Blood #4739). A bell is heard only

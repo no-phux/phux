@@ -145,7 +145,7 @@ static void check_notices(DBusConnection *other) {
 
     /* The same id again takes the place of the first. */
     CHECK(POST("ask\0T\0b\0\0") == NATIVE_OK);
-    CHECK(strncmp(asked(), "Notify Phux 7 ", 14) == 0);
+    CHECK(strncmp(asked(), "Notify Phux Blood 7 ", 20) == 0);
     CHECK(strcmp(take(), "") == 0);
     CHECK(WITHDRAW("ask") == NATIVE_OK && strcmp(asked(), "CloseNotification 8 ") == 0);
     signal_from(g_daemon, "ActionInvoked", 8, DBUS_TYPE_STRING, &open);

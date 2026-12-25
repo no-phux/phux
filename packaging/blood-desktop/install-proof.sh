@@ -91,7 +91,9 @@ for name in $(env | sed -nE 's/^((PHUX|XDG|DBUS)_[A-Z0-9_]*)=.*/\1/p'); do
   case "$name" in PHUX_APP) ;; *) unset "$name" ;; esac
 done
 export HOME="$work/home"
-mkdir -p "$HOME/.config" "$work/run"
+mkdir -p "$HOME/.config/phux" "$work/run"
+# zsh asks a new person questions first, and would get what is typed here.
+printf '[defaults]\nshell = "/bin/sh"\n' >"$HOME/.config/phux/config.toml"
 chmod 700 "$work/run"
 bin="$HOME/.local/bin"
 tools="$(dirname "$(command -v minisign)")"
