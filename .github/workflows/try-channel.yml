@@ -7,8 +7,8 @@ permissions:
   actions: read
   contents: read
 env:
-  OLD: da5e59c5de563abd973b4b56d729b3451c40ff03
-  OLD_RUN: "51790943798"
+  OLD: f4b70b74eed2da7eee8d2445d14f16b171de4516
+  OLD_RUN: "51797623862"
 jobs:
   update:
     runs-on: macos-26
