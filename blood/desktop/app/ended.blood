@@ -1,8 +1,8 @@
 /// Says that an agent has finished or failed, when nobody looks at its pane just then.
 namespace desk.app
 
-/// How an agent's pane was marked at the last look, and whether the system was told since.
-pub struct Marked { priv on: desk.base.PaneRef, priv mark: desk.base.Mark, priv told: bool = false }
+/// How an agent's pane was marked at the last look, whether the system was told since, and when that began, if the app saw it.
+pub struct Marked { priv on: desk.base.PaneRef, priv mark: desk.base.Mark, priv told: bool = false, priv since: Option<u64> = .None }
 
 /// Each end of work is told once. `shown` are the panes that the person can see.
 pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.base.PaneRef]) {
@@ -14,6 +14,7 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
         let had = before.find_index({ m => m.on == p.pane })
         if had is .Some(i) {
             now.told = before[i].told && before[i].mark == p.mark
+            now.since = if before[i].mark == p.mark { before[i].since } else { .Some(a.now) }
             let is_end = before[i].mark is .Working && (p.mark is .Finished || p.mark is .Failed)
             if is_end && a.notices is .All && !shown.any({ x => x == p.pane }) {
                 now.told = true
@@ -28,6 +29,29 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
             for x in mut a.marks { if x.on == m.on { x.told = false } }
         }
     }
+}
+
+priv const MINUTE: u64 = 60000000000
+
+/// Writes how long each mark has lasted beside it.
+pub fn App.time_marks(a: App, mut computers: Vec<desk.base.Computer>) {
+    if !a.marks.any({ m => m.since is .Some(_) }) { return }
+    for c in mut computers { for s in mut c.sessions { for t in mut s.tabs { for p in mut t.panes {
+        if p.mark is .Quiet { continue }
+        if a.marks.find({ m => m.on == p.pane && m.mark == p.mark }) is .Some(m) && m.since is .Some(at) { p.lasts = lasting((a.now - at) / MINUTE) }
+    } } } }
+}
+
+/// `4m`, `3h` or `2d`.
+pub fn lasting(minutes: u64) -> str {
+    if minutes == 0 { "" } else if minutes < 60 { "${minutes}m" } else if minutes < 1440 { "${minutes / 60}h" } else { "${minutes / 1440}d" }
+}
+
+/// When the next of these times is another one.
+pub fn App.next_minute(a: App) -> Option<u64> {
+    let first: Option<u64> = .None
+    for m in a.marks { if m.since is .Some(at) { let t = at + ((a.now - at) / MINUTE + 1) * MINUTE; first = .Some(std.num.min(first ?? t, t)) } }
+    first
 }
 
 priv fn end_id(on: desk.base.PaneRef) -> str { "end:${on.line.n}.${on.line.gen}/${on.pane.host}@${on.pane.id}" }

@@ -61,6 +61,9 @@ priv fn App.settle_once(mut a: App) -> bool {
     let found = a.found()
     let computers = a.computers()
     a.name_panes(mut computers)
+    a.time_marks(mut computers)
+    if a.minute is .Some(t) && a.now >= t { changed = true }
+    a.minute = a.next_minute()
     let waiting = a.waiting()
     for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
     for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
@@ -333,8 +336,9 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
-    let cols = (body.w / m.cell_w).to_u64()
-    let rows = (body.h / m.cell_h).to_u64()
+    let grid = cells_in(body, m)
+    if a.lines[n].core.client.tab() is .Some(t) { grid.give_room(t, body) }
+    let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
     let content = bphux.state.Rect { w: cols, h: rows }
     a.lines[n].core.area = content
@@ -345,10 +349,10 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     if gives { a.lines[n].core.fit(spots) } else { a.lines[n].core.size_again() }
     // What is left of a cell goes to both sides, on whole pixels. Below the last row it cannot be seen, and
     // the first rows of all frames are level.
-    let x = ((body.x + (body.w - cols.to_f32() * m.cell_w) / 2.0) * scale).floor() / scale
-    let y = (body.y * scale).round() / scale
+    grid.x = ((body.x + (body.w - grid.x_of(cols)) / 2.0) * scale).floor() / scale
+    grid.y = (body.y * scale).round() / scale
     for t in tiling.tiles {
-        let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
+        let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: grid.text(t.rect), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = called(p)
             tile.state = desk.base.if_any(p.agent_state)
@@ -382,12 +386,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     for g in tiling.grabs {
         let len = g.to - g.from + 1
         let at = if g.upright { bphux.state.Rect { x: g.cross, y: g.from, w: 1, h: len } } else { bphux.state.Rect { x: g.from, y: g.cross, w: len, h: 1 } }
-        dividers.push(desk.base.Divider { of: .Split { line: id, path: g.path.clone() }, upright: g.upright, at: points(at, m, x, y), area: points(g.area, m, x, y) })
+        dividers.push(desk.base.Divider { of: .Split { line: id, path: g.path.clone() }, upright: g.upright, at: grid.whole(at), line: ROOM - 1.0, area: grid.whole(g.area) })
     }
     out
 }
-
-priv fn points(r: bphux.state.Rect, m: ui.terminal.CellMetrics, x: f32, y: f32) -> ui.Rect {
-    ui.Rect.new(x + r.x.to_f32() * m.cell_w, y + r.y.to_f32() * m.cell_h, r.w.to_f32() * m.cell_w, r.h.to_f32() * m.cell_h)
-}
-

@@ -21,6 +21,8 @@ pub enum Step {
     /// Files that another app drops there.
     Give { x: i32, y: i32, items: Vec<str> },
     Shot { path: str },
+    /// From here on things move, as they do for a person.
+    Motion,
     /// The accessibility tree, or what the panes show. On standard output for `-`.
     Tree { path: str },
     Screen { path: str },
@@ -93,6 +95,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "sh" { return [.Sh { text: rest }] }
     if verb == "wait" { return [.Wait { text: rest, gone: false }] }
     if verb == "gone" { return [.Wait { text: rest, gone: true }] }
+    if verb == "motion" { return [.Motion] }
     if verb == "shot" { return [.Shot { path: rest }] }
     if verb == "tree" { return [.Tree { path: rest }] }
     if verb == "screen" { return [.Screen { path: rest }] }

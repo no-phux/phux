@@ -52,6 +52,7 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
         .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Open { item } => a.ask(desk.edge.asked(item)),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
+        .Motion => a.motion = .Full,
         .Give { x, y, items } => r.post_drop(ui.app.WindowDrop { window: win, x: x.to_f32(), y: y.to_f32(), phase: .Done, what: .Some(.Items(items.clone())) }),
         .Tree { path } => put(path, r.access_text(win)),
         .Screen { path } => put(path, a.screens()),

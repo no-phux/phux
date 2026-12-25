@@ -8,7 +8,7 @@ shot rows-dark.png
 run settings
 wait Settings
 click Theme
-wait Return keeps it
+wait keep it
 click Light
 wait Settings
 key escape

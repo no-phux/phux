@@ -11,14 +11,14 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         tree(s, f, tree_h(f, at.h), mut v)
         for i in 0..sections_in(f, at.h) { section(f, f.sections[i], i, mut v) }
         if !f.widgets.is_empty() { v.text_box("plugins", std.text.join(f.widgets, " · "), .Fill, .Fixed { pt: row_h(f.look.size) }, v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..ink(f, f.look.quiet) })) }
-        if f.newer is .Some(newer) { v.button_styled("newer", "A new phux is out", chrome(f, f.look.accent, mut v), .Run { name: "check-update" }) }
+        if f.newer is .Some(newer) { desk.base.button(f, "newer", "A new phux is out", .Calm, mut v, .Run { name: "check-update" }) }
         // The cards lie there.
         if f.list_gives > 0.0 { v.spacer("cards", .Fill, .Fixed { pt: f.list_gives }) }
         v.row("foot", ui.Box { h: .Fixed { pt: STRIP }, gap: 8.0, align: .Center }) { mut v =>
-            v.button_styled("new", "+ New pane", chrome(f, f.look.text, mut v), .Run { name: "new-pane" })
+            desk.base.button(f, "new", "+ New pane", .Calm, mut v, .Run { name: "new-pane" })
             v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
             // The way to every command for somebody who has only a mouse.
-            v.button_styled("find", "Find", chrome(f, f.look.text, mut v), .Run { name: "find" })
+            desk.base.button(f, "find", "Find", .Calm, mut v, .Run { name: "find" })
         }
     }
 }
@@ -31,6 +31,7 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let used: f32 = 0.0
     for h in tall[start..end] { used += h }
     v.stack("tree", ui.Box.fill()) { mut v =>
+        here_ground(f, all, tall, start, end, mut v)
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
             for i in start..end { row(f, all[i], i, mut v) }
@@ -45,10 +46,10 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
 
 /// What a plugin says of the panes. A press shows the pane.
 priv fn section(f: desk.base.Facts, s: desk.base.Section, at: u64, mut v: ui.View<Msg>) {
-    let line = ui.Box { h: .Fixed { pt: row_h(f.look.size) }, gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 7.0, top: 0.0, right: 6.0, bottom: 0.0 }, radius: 4.0 }) }
+    let line = ui.Box { h: .Fixed { pt: row_h(f.look.size) }, gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 7.0, top: 0.0, right: 6.0, bottom: 0.0 }, radius: desk.base.ROUND }) }
     v.col_at("section", at, ui.Box { h: .Fixed { pt: section_h(f, s) } }) { mut v =>
         v.row("title", line) { mut v =>
-            v.text_box("name", s.title, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) }))
+            desk.base.one_line("name", s.title, .Fill, ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) }, mut v)
             if s.more > 0 { v.text("more", "${s.more} more", v.style(ink(f, f.look.quiet))) }
         }
         if s.lines.is_empty() { v.row("none", line) { mut v => v.text("name", "none", v.style(ink(f, f.look.quiet))) } }
@@ -56,7 +57,7 @@ priv fn section(f: desk.base.Facts, s: desk.base.Section, at: u64, mut v: ui.Vie
             let x: view desk.base.SectionLine = s.lines[i]
             v.row_at("line", i, line) { mut v =>
                 v.on_click(.Go { to: x.to.clone(), put: .Here })
-                v.text_box("name", x.text, .Fill, .Hug, v.style(ink(f, f.look.quiet)))
+                desk.base.one_line("name", x.text, .Fill, ink(f, f.look.quiet), mut v)
                 if !x.computer.is_empty() { v.text("on", x.computer, v.style(ink(f, f.look.quiet))) }
             }
         }
@@ -67,7 +68,7 @@ priv fn section(f: desk.base.Facts, s: desk.base.Section, at: u64, mut v: ui.Vie
 priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let top = std.num.max(room - SOFT, 0.0)
     v.col("more", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
-        let shade = ui.Gradient { from: f.look.ground.with_alpha(0.0), to: f.look.ground, vertical: true }
+        let shade = ui.Gradient { from: f.look.side.with_alpha(0.0), to: f.look.side, vertical: true }
         v.rect("shade", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: v.style(ui.Style { gradient: .Some(shade) }) })
     }
 }
@@ -87,7 +88,7 @@ priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
         if n > 0 {
             let on = v.is_hovered(v.scope_id().child("wait"))
-            v.button_styled("wait", "Waiting ${n}", chrome(f, f.look.warn, mut v), .Run { name: "waiting" })
+            desk.base.button(f, "wait", "Waiting ${n}", .Warns, mut v, .Run { name: "waiting" })
             if on && f.corner.w == 0.0 { v.text("wait-key", f.keys_of("waiting"), v.style(ink(f, f.look.quiet))) }
         }
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
@@ -95,8 +96,15 @@ priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn chrome(f: desk.base.Facts, color: ui.Color, mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), ..ink(f, color) })
+/// The ground of the row with the keyboard, and its mark.
+priv fn here_ground(f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end: u64, mut v: ui.View<Msg>) {
+    let i = all.find_index({ r => r.here }) ?? { return }
+    if i < start || i >= end { return }
+    let top = space_above(all[i])
+    for h in tall[start..i] { top += h }
+    desk.base.picked_ground(f, start, top, row_h(f.look.size), mut v) { mut v =>
+        v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: f.look.size }, style: v.style(ui.Style { bg: .Some(f.look.accent), radius: 1.5 }) })
+    }
 }
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
@@ -119,42 +127,47 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
 }
 
 priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
-        if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
-        else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        v.text_box("name", r.text, if r.also.is_empty() { .Fill } else { .Hug }, .Hug, v.style(name_style(f, r)))
-        if !r.also.is_empty() { v.text_box("pane", r.also, .Fill, .Hug, v.style(ui.Style { opacity: if r.idle && !r.here { 0.8 } else { 1.0 }, ..ink(f, f.look.quiet) })) }
+        // What runs stands out from the folder it runs in.
+        let at: Option<u64> = if r.depth < 2 { .None } else { try r.text.find(" · ") }
+        let (what, where) = if at is .Some(i) { (r.text[..i].clone(), r.text[i + 4..].clone()) } else { (r.text.clone(), r.also.clone()) }
+        desk.base.one_line("name", what, if where.is_empty() { .Fill } else { .Hug }, name_style(f, r), mut v)
+        if !where.is_empty() { desk.base.one_line("pane", where, .Fill, ink(f, f.look.quiet), mut v) }
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
-        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(ink(f, mark_ink(f, r.mark)))) }
+        if !state.is_empty() { v.text("state", state, v.style(ink(f, mark_ink(f, r.mark)))) }
     }
+    if r.depth >= 2 { v.describe(0, if state.is_empty() { r.text.clone() } else { "${r.text}, ${state}" }) }
 }
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), ..ink(f, f.look.text) })
     match help {
-        .SignIn => v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() }),
-        .TryNow => v.button_styled("again", "Try now", style, .Again { computer: computer.clone() }),
+        .SignIn => desk.base.small_button(f, "sign", "Sign in", .Calm, mut v, .Sign { computer: computer.clone() }),
+        .TryNow => desk.base.small_button(f, "again", "Try now", .Calm, mut v, .Again { computer: computer.clone() }),
     }
 }
 
+/// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
-        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: 0.0, right: 6.0, bottom: 0.0 },
-        radius: 4.0, bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }),
-        opacity: if r.dim { 0.6 } else if r.idle && !r.here && r.also.is_empty() { 0.8 } else { 1.0 },
+        pad: ui.Insets { left: 13.0 + 12.0 * std.num.max(r.depth, 1).to_f32() - 12.0, top: 0.0, right: 8.0, bottom: 0.0 },
+        radius: desk.base.ROUND, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
+        opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }
 
-/// A session stands out from its panes.
+/// A session stands out from its panes, a pane where something runs from one where nothing does, and a computer
+/// is only the heading of its sessions.
 priv fn name_style(f: desk.base.Facts, r: Row) -> ui.Style {
     if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) } }
-    ink(f, if r.here { f.look.text } else { f.look.quiet })
+    if r.depth == 0 { return ui.Style { font: ui.Font.sized(f.look.size - 1.0, ui.FACE_MEDIUM), ..ink(f, f.look.quiet) } }
+    ink(f, if r.here || !r.idle && !r.dim { f.look.text } else { f.look.quiet })
 }
 
 /// The letters stand in the middle of their row by the height that the font gives its capitals.
-priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color), text_trim: .Cap } }
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { desk.base.words(f.look.size, color) }
 
 priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
     match mark {

@@ -1,0 +1,62 @@
+/// The sizes that everything is drawn with. Nothing has a size of letters, a corner or a motion of its own.
+namespace desk.base
+
+/// Letters: what only helps, what stands beside, what is read, and the title of a dialog.
+pub const TINY: f32 = 11.0
+pub const SMALL: f32 = 12.0
+pub const BODY: f32 = 13.0
+pub const TITLE: f32 = 15.0
+
+/// Corners: of a row, a button or a field, and of what lies over the window.
+pub const ROUND: f32 = 6.0
+pub const ROUNDER: f32 = 12.0
+
+/// How high a row, a field and a button are.
+pub const ROW: f32 = 30.0
+pub const FIELD: f32 = 30.0
+pub const BUTTON: f32 = 26.0
+
+/// Beside the text of a row, around the rows of a dialog, and around the text of one that asks something.
+pub const PAD: f32 = 10.0
+pub const AROUND: f32 = 8.0
+pub const ASKS: f32 = 20.0
+
+/// What comes, goes or takes another place. It is over within 180 ms, and `ui` turns it round at any moment.
+/// The text of a pane never moves.
+pub const MOVES: ui.motion.Spring = ui.motion.Spring { duration: 0.12, bounce: 0.0 }
+
+/// Words of one line, in the middle of their row by the height of its capitals.
+pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, ..lines(size, ink) } }
+
+/// Words that may need several lines.
+pub fn lines(size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink) } }
+
+/// As much of a text as fits on one line, and "…". `ui` breaks one into lines only where there is room for two.
+pub fn one_line<Msg>(key: str, text: str, wide: ui.Sizing, look: ui.Style, mut v: ui.View<Msg>) {
+    v.text_box(key, text, wide, .Fixed { pt: (look.font.size_pt * 1.35).ceil() }, v.style(look))
+}
+
+/// The ground of a row, for the one that is picked and the one under the pointer.
+pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
+    ui.Style { radius: ROUND, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) }
+}
+
+/// The ground of the picked row, so far down in a stack below the rows. It slides to another row, but goes along at
+/// once when the rows are scrolled, which gives them another `first`.
+pub fn picked_ground<Msg>(f: Facts, first: u64, top: f32, high: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at("picked", first, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        let look = ui.Style { bg: .Some(f.look.picked), radius: ROUND, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: .Curve(MOVES) }
+        v.row("ground", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .Center, style: v.style(look) }) { mut v => body(mut v) }
+    }
+}
+
+/// The same ground with words of that size on it.
+pub fn with_words(ground: ui.Style, size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap, ..ground } }
+
+/// `ui` puts the text of a field in its middle with the room for its tails, and all other text by its capitals.
+priv const LOWER: f32 = 2.0
+
+/// A field to type in. The one that has the keyboard has the coloured frame.
+pub fn field_look(f: Facts, here: bool, ink: ui.Color) -> ui.Style {
+    ui.Style { bg: .Some(f.look.ground), radius: ROUND, pad: ui.Insets { left: PAD, top: LOWER, right: PAD, bottom: 0.0 }, border_w: 1.0, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(BODY, ink) }
+}

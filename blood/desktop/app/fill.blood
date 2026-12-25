@@ -39,7 +39,7 @@ pub fn App.even_out(mut a: App, w: u64) {
         let last = columns.len()
         if a.windows[w].frames[i].under && last > 0 { columns[last - 1].1 = std.num.max(columns[last - 1].1, wide) } else { columns.push((i, wide)) }
     }
-    let room = room_of(a.windows[w].room(), a.windows[w].list_wide(), columns.len())
+    let room = room_of(a.windows[w].room(), a.windows[w].list_wide())
     let panes: u64 = 0
     for c in columns { panes += c.1; room -= rest_of(c.1, cell) }
     if panes == 0 { return }
@@ -62,7 +62,7 @@ pub fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
             }
         },
         .List => { a.windows[w].list_w = std.num.max(ratio * a.windows[w].facts.window.w, LEAST_LIST) },
-        .Dock => { a.windows[w].dock_w = std.num.max((1.0 - ratio) * a.windows[w].facts.window.w - GAP / 2.0, LEAST_DOCK) },
+        .Dock => { a.windows[w].dock_w = std.num.max((1.0 - ratio) * a.windows[w].facts.window.w, LEAST_DOCK) },
     }
 }
 
