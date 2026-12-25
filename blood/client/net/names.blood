@@ -1,0 +1,14 @@
+/// Small answers for the loop: a session's name, and how far a pane has come.
+namespace bphux.net
+
+/// The name that a 2.0 session is asked for by. One is made when there is none.
+fn named(t: bphux.Target) -> str {
+    match t { .Name { name } => name.clone(), .Create { name } => name.clone(), .Last | .Id { .. } => "main" }
+}
+
+/// How far the output of the pane that has the keyboard has come.
+fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
+    let id = c.focus()?
+    let p = c.pane(id)?
+    .Some((p.id.clone(), p.replica.seq))
+}

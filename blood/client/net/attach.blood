@@ -250,18 +250,6 @@ fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals
     }
 }
 
-/// The name that a 2.0 session is asked for by. One is made when there is none.
-fn named(t: bphux.Target) -> str {
-    match t { .Name { name } => name.clone(), .Create { name } => name.clone(), .Last | .Id { .. } => "main" }
-}
-
-/// How far the output of the pane that has the keyboard has come.
-fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
-    let id = c.focus()?
-    let p = c.pane(id)?
-    .Some((p.id.clone(), p.replica.seq))
-}
-
 /// Sends what is waiting for the server. One on its way out may take no more and still have said
 /// why: the next read tells.
 fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
