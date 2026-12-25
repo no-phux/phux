@@ -18,8 +18,32 @@ pub fn App.follow(mut a: App, w: u64, on: desk.base.PaneRef, act: ui.terminal.Pa
     if act is .OpenLink(target) {
         let clear = false
         a.each_pane(on) { mut panes, mut pane, _ => clear = panes.tells(on, pane, target) }
+        let (link, file) = link_of(target, a.windows[w].facts.cwd_of(on))
+        a.under(w, on, link, file)
         a.windows[w].update(.Pane(.Follow { on: on.clone(), target: target.clone(), clear }), mut out)
     }
+}
+
+/// A link as the openers of the plugins see it.
+priv fn link_of(target: ui.terminal.LinkTarget, cwd: str) -> (str, bool) {
+    match target {
+        .Url(url) => (url.clone(), false),
+        .File { path, line, col } => {
+            let out = desk.pane.full(path, cwd)
+            if line is .Some(n) { out.push(":${n}") }
+            if col is .Some(n) { out.push(":${n}") }
+            (out, true)
+        },
+    }
+}
+
+/// What is in that cell: a link, or else a word that a plugin may know.
+pub fn App.look_under(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64) {
+    let found: Option<ui.terminal.LinkTarget> = .None
+    let word = ""
+    a.each_pane(on) { mut panes, mut pane, now => { found = panes.link_at(on, mut pane, col, row, now); word = desk.pane.word_at(pane.replica.screen, row, col) } }
+    let (link, file) = if found is .Some(t) { link_of(t, a.windows[w].facts.cwd_of(on)) } else { (word, false) }
+    a.under(w, on, link, file)
 }
 
 priv fn App.deselect_all_but(mut a: App, on: desk.base.PaneRef) {

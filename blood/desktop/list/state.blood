@@ -21,7 +21,30 @@ pub fn heights(all: [Row], size: f32) -> Vec<f32> { [row_h(size) + space_above(r
 priv fn space_above(r: Row) -> f32 { if r.depth == 1 || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
 
 /// The room for the rows in a list that is so high.
-pub fn tree_h(h: f32) -> f32 { std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD, 0.0) }
+pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
+    let room = list_h(f, h)
+    for s in f.sections[0..sections_in(f, h)] { room -= section_h(f, s) + PAD }
+    room
+}
+
+/// The same without what the plugins show.
+priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
+    let more = (if f.newer.is_empty() { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
+    std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD - more, 0.0)
+}
+
+/// How many rows of its own the list keeps, whatever the plugins show.
+priv const KEPT: f32 = 8.0
+
+/// How many of the plugins' sections there is room for. Their rows are always as many, so that nothing moves.
+pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
+    let left = list_h(f, h) - KEPT * row_h(f.look.size)
+    let n: u64 = 0
+    for s in f.sections { left -= section_h(f, s) + PAD; if left < 0.0 { break }; n += 1 }
+    n
+}
+
+priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f.look.size) }
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
@@ -76,7 +99,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Run { name } => out.run(name),
         .Scroll { by } => {
             let tall = heights(all, f.look.size)
-            let room = tree_h(if f.list is .Some(r) { r.h } else { 400.0 })
+            let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
             s.anchor = shift(shown_from(s.anchor, tall, room, current(f), s.seen != f.focus), by, tall, room)
             s.seen = f.focus.clone()
         },
@@ -257,7 +280,7 @@ pub fn current(f: desk.base.Facts) -> u64 {
 /// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
 pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
     let tall = heights(rows(f), f.look.size)
-    let start = shown_from(s.anchor, tall, tree_h(at.h), row, true)
+    let start = shown_from(s.anchor, tall, tree_h(f, at.h), row, true)
     let down: f32 = 0.0
     if row > start { for h in tall[start..row] { down += h } }
     let y = at.y + TOP + STRIP + PAD + down + (row_h(f.look.size) - 24.0) / 2.0

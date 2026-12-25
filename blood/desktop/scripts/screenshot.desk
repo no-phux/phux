@@ -1,0 +1,11 @@
+# A screenshot goes to the computer of the pane, and its path there is typed.
+focus
+size 900 560
+wait $
+sh p="$(dirname "$(command -v phux)")/gnome-screenshot"; printf '#!/bin/sh\ncp screenshot-pane.png "$3"\n' > "$p"; chmod +x "$p"
+shot screenshot-pane.png
+run paste-screenshot
+wait .png
+shot screenshot.png
+# With the dialog of the system there is only the question here.
+run insert-file

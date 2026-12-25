@@ -84,7 +84,7 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
-    /// Someone searches it, and so wants every older row.
+    /// Someone searches it or selects all of it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,
     /// Its program reads a password: the terminal does not show what is typed.
@@ -159,7 +159,8 @@ pub enum Connection {
 @derive(Copy, Eq, Show)
 pub enum Level { Info, Warning, Failure }
 
-pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
 
 /// Zero-based cells of the whole terminal.
 @derive(Copy, Eq, Show)

@@ -58,6 +58,21 @@ priv fn point(mut v: ui.terminal.PaneState, at: bphux.state.Pos) {
     v.snap.cursor = if at.row >= top && at.row < top + v.term.rows() { .Visible { row: at.row - top, col: at.col, shape: .Block, blink: false } } else { .Hidden }
 }
 
+/// What the strip above the pane says while everything in it is selected, or empty.
+pub fn Glass.has_all(g: Glass, r: bphux.Replica) -> str {
+    if !g.whole { return "" }
+    let .Some(s) = r.screen.selection() else { return "" }
+    let n = "${s.focus.abs_row + 1} lines selected"
+    if r.older is .Some(_) || r.left_out && r.asked_older { "${n}, older ones are coming" } else { n }
+}
+
+/// Takes in the older lines that came since everything was selected.
+pub fn Glass.reach_up(mut g: Glass, mut pane: bphux.state.Pane) {
+    if !g.whole { return }
+    let .Some(s) = pane.replica.screen.selection() else { g.whole = false; return }
+    if s.anchor != vt.AbsPoint.new(0, 0) { g.pick(mut pane, .Some(vt.Selection { anchor: vt.AbsPoint.new(0, 0), ..s })) }
+}
+
 /// Everything the pane has, older lines too.
 priv fn pick_all(mut v: ui.terminal.PaneState) {
     let s = vt.Selection { anchor: vt.AbsPoint.new(0, 0), focus: vt.AbsPoint.new(v.term.total_rows() - 1, v.term.cols() - 1), kind: .Char }

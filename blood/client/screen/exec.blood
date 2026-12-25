@@ -14,6 +14,27 @@ pub struct Command {
 /// The commands of the bar's `exec` widgets. `Client.outputs` holds their last lines in this order.
 pub fn Screen.commands(s: Screen) -> Vec<Command> { s.look.commands.clone() }
 
+/// What a widget of a plugin says: words, or the first line of what a program prints.
+pub enum Words { Fixed(str), Printed(Command) }
+
+/// `item` is one entry of a plugin's `bar`. `.None` for the kinds that are about the terminal client itself.
+pub fn widget_words(item: str) -> Option<Words> {
+    let all = parsed("w = ${item}")?
+    let e = all.get_table("w")?
+    match e.get_str("kind") ?? "" {
+        "text" => .Some(.Fixed(plain_line(e.get_str("value") ?? ""))),
+        "exec" => if command_of(e) is .Some(c) { .Some(.Printed(c)) } else { .None },
+        _ => .None,
+    }
+}
+
+/// The first line of a program's output, without its colors.
+pub fn plain_line(text: str) -> str {
+    let out = ""
+    for p in output_pieces(text, false, Theme.house(Outer {})) { out.push(p.text) }
+    out.trim()
+}
+
 /// `.None` when the config gives no usable command or interval.
 priv fn command_of(e: toml.Value) -> Option<Command> {
     let argv: Vec<str> = []

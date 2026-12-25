@@ -214,6 +214,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         // Above all panes, since these are about them.
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, f, mut v))
         v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
+        v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
         v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
         if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
         if w.top() is .Some(o) && o.area != "waiting" && o.area != "changes" {

@@ -105,7 +105,7 @@ priv fn Core.answer_sign(mut c: Core, id: u64, yes: bool) {
 pub fn Core.act_on_sign(mut c: Core, a: Action) {
     let .Some(.Sign { ask }) = c.client.overlay else { return }
     let s = ask.clone()
-    let armed = c.now_ns >= s.quiet_ns + ARMING_NS
+    let armed = c.now_ns >= s.armed_ns()
     match a {
         .SignRefuse => { c.answer_sign(s.id, false); return },
         .SignPress { yes } => { if armed || !yes { c.answer_sign(s.id, yes); return } },
@@ -116,6 +116,15 @@ pub fn Core.act_on_sign(mut c: Core, a: Action) {
     }
     c.client.overlay = .Some(.Sign { ask: s })
 }
+
+/// The pane that request `id` came from, as far as the server knows.
+pub fn Core.signs_for(c: Core, id: u64) -> Option<PaneId> {
+    for x in c.signing.open { if x.0 == id { return x.1.clone() } }
+    .None
+}
+
+/// From when on a yes is taken.
+pub fn SignAsk.armed_ns(s: SignAsk) -> u64 { s.quiet_ns + ARMING_NS }
 
 /// Puts the question up once nothing else is, and takes one that went away for a no.
 pub fn Core.settle_signing(mut c: Core) {

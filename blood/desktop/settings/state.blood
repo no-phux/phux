@@ -97,6 +97,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
         desk.base.Command { name: "bind-key", title: "Change a Key", group: .App, given: "chord" },
         desk.base.Command { name: "lend-keys", title: "Lend Your SSH Keys", group: .App, given: "name" },
+        desk.base.Command { name: "let-plugin", title: "Let a Plugin Do More", group: .Plugin, given: "id" },
     ]
 }
 
@@ -110,6 +111,7 @@ pub fn begin(mut s: State, mut out: desk.base.Out) {
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
+    if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
     if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
@@ -167,6 +169,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "meta" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
+        "updates" => write_config(mut s, f, [set_value("update.check", if read.updates { "false" } else { "true" })], mut out),
         "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
@@ -244,8 +247,22 @@ priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut o
     let name = desk.base.argument(act, "command")
     let spell = desk.base.argument(act, "chord")
     if name.is_empty() { return }
-    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key("keys.${name}")], mut out); return }
-    write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
+    let key = if name.contains(":") { "keys.\"${name}\"" } else { "keys.${name}" }
+    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key(key)], mut out); return }
+    write_desk(mut s, f, [set_string(key, spell)], mut out)
+}
+
+/// Writes down all that a plugin may do from now on, as words with blanks between them.
+priv fn let_plugin(mut s: State, f: desk.base.Facts, id: str, may: str, mut out: desk.base.Out) {
+    if id.is_empty() || id.contains("\"") { return }
+    let all = [std.json.encode(w) for w in may.split(" ") if !w.is_empty()]
+    write_desk(mut s, f, [if all.is_empty() { drop_key("plugins.\"${id}\"") } else { set_value("plugins.\"${id}\"", "[${std.text.join(all, ", ")}]") }], mut out)
+}
+
+/// The keys of all commands, after there are others.
+pub fn rebind(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let Bound { one, more } = keys_of(f, s.own.text)
+    out.asks.push(.Rebind { keys: one, after: more })
 }
 
 /// Lets the panes of that computer use the ssh-agent of this one, or no more.
@@ -281,6 +298,9 @@ priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     if read.ink is .Some(ink) { out.asks.push(.Paint { ink }) }
     out.asks.push(.CopySelect { on: read.copy })
     out.asks.push(.Lend { to: read.lent.clone() })
+    out.asks.push(.LookForUpdates { on: read.updates })
+    out.asks.push(.Grant { rights: read.rights.clone() })
+    out.asks.push(.ListPlugins)
     out.asks.push(.Cursor { shape: read.cursor })
     out.asks.push(.Rebind { keys: read.keys.clone(), after: read.after.clone() })
     out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })
@@ -341,7 +361,7 @@ priv fn picked_theme(s: State, read: Read) -> u64 {
 /// The settings a person can name, in the order they are drawn.
 /// The rows of the settings. Only a Mac has an Option key.
 pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "awake", "meta", "start", "keys"].to_vec()
+    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "awake", "meta", "start", "keys"].to_vec()
     if !mac { rows.retain { r => r != "meta" } }
     rows
 }
@@ -357,6 +377,7 @@ pub fn label(name: str) -> str {
     else if name == "bell" { "Sound at a bell" }
     else if name == "meta" { "Option key types Alt" }
     else if name == "notes" { "Notifications" }
+    else if name == "updates" { "Look for new versions" }
     else if name == "ended" { "When an agent finishes" }
     else if name == "awake" { "Keep the computer awake" }
     else if name == "start" { "Window start" }
@@ -377,6 +398,7 @@ pub fn value_of(name: str, read: Read) -> str {
     else if name == "bell" { if read.manner.bell { "On" } else { "Off" } }
     else if name == "meta" { meta_label(read.manner.meta) }
     else if name == "notes" { if read.notes { "On" } else { "Off" } }
+    else if name == "updates" { if read.updates { "Once a day" } else { "Only when you ask" } }
     else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
     else if name == "awake" { if read.awake == "always" { "Always" } else if read.awake == "while-agents-work" { "While an agent works" } else { "Off" } }
     else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }

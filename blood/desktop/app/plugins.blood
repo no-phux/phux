@@ -1,0 +1,233 @@
+/// The plugins of this computer. Their actions and panes are commands like all others. What one may do to
+/// the panes is asked once, by name; an action that fails says so, and can be run again.
+namespace desk.app
+
+/// Who asks for the list. No area has this name.
+pub const PLUGINS: str = "plugin-list"
+
+pub struct Plugins {
+    pub all: Vec<bphux.state.Plugin> = [],
+    /// Those that are off or not in order too, for the person to see.
+    every: Vec<desk.base.PluginInfo> = [],
+    /// What they open links with.
+    pub openers: Vec<Opener> = [],
+    /// How each failed last, by its id.
+    failed: Vec<(str, str)> = [],
+    /// Counts the lists, for the connections that were not told of the newest.
+    priv listed: u64 = 0,
+    /// Where phux keeps what plugins want to find again.
+    pub dir: str = "",
+    /// What each may do, by its id.
+    pub rights: Vec<(str, Vec<str>)> = [],
+    /// What the person is to be told or asked.
+    pub card: Option<Card> = .None,
+    /// Whose question is shown: that of an action on this line, or else the Lua's.
+    asking: Option<desk.base.LineId> = .None,
+}
+
+/// `run` waits until the person says that its plugin may, or it failed.
+pub enum Card {
+    Asks { line: desk.base.LineId, run: bphux.state.PluginRun, wants: Vec<str> },
+    Failed { line: desk.base.LineId, of: bphux.net.Failed },
+    /// The person's Lua, or without `run` the file itself.
+    Lua { name: str, how: str, said: Vec<str>, run: Option<LuaRun> },
+}
+
+/// Nobody has to be asked about these: the person sees what they do, and can turn them down.
+priv const HARMLESS: [str; 6] = ["client.pick", "client.input", "client.notify", "panes.focus", "panes.resize", "panes.close"]
+
+pub fn App.list_plugins(mut a: App) { a.effects.push(.Exec { to: Asker { win: 0, area: PLUGINS, what: "" }, args: ["phux", "plugin", "list", "--json"], cwd: "" }) }
+
+/// The list came. One that could not be had leaves the old one: `phux plugin list` says why.
+pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
+    let .Ran { status, out, .. } = news else { return }
+    if status != .Some(0) { return }
+    let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(out)) else { return }
+    a.plugins.all = move all
+    a.plugins.every = every_of(out)
+    a.plugins.openers = []
+    let v = std.json.decode<std.json.Value>(out) ?? { return }
+    for p in list_of(v, "plugins") { if text_of(p, "catalog_status") == "ready" { a.plugins.openers.append_move(openers_of(p)) } }
+    a.plugins.listed += 1
+    a.list_widgets()
+    a.relist()
+}
+
+/// Every action and every pane of them as a command. The keys of those in `had` are taken.
+pub fn Plugins.commands(p: Plugins, mac: bool, had: [desk.base.Command]) -> Vec<desk.base.Command> {
+    let out: Vec<desk.base.Command> = []
+    let taken = [desk.base.parse_chord(if mac { c.mac } else { c.linux }, mac) for c in had]
+    for x in p.all {
+        for a in x.actions {
+            let chord = chord_of(a.shortcut)
+            // One of ours, or of an earlier plugin, stays as it is.
+            let key = desk.base.parse_chord(chord, mac)
+            if key is .None || taken.contains(key) { chord = "" } else { taken.push(key) }
+            out.push(desk.base.Command { name: "plugin:${x.id}:${a.id}", title: a.title.clone(), group: .Plugin, mac: chord.clone(), linux: chord, does: "plugin-action plugin=${x.id} id=${a.id}", from: x.name.clone() })
+        }
+        for q in x.panes { out.push(desk.base.Command { name: "plugin-pane:${x.id}:${q.id}", title: q.title.clone(), group: .Plugin, does: "plugin-pane plugin=${x.id} pane=${q.id}", from: x.name.clone() }) }
+    }
+    out
+}
+
+/// Tells the connections which plugins there are, and starts what they were asked to run.
+pub fn App.settle_plugins(mut a: App) {
+    let runs: Vec<(desk.base.LineId, bphux.state.PluginRun)> = []
+    for l in mut a.lines {
+        if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.state_dir = a.plugins.dir.clone() }
+        for r in std.mem.take(mut l.core.running) { runs.push((l.id, r.clone())) }
+        for f in std.mem.take(mut l.acting.failed) { a.plugins.fails(f.run.plugin, "${a.plugins.title_of(f.run)}, ${f.how}"); a.plugins.card = .Some(.Failed { line: l.id, of: f.clone() }) }
+    }
+    for (line, run) in runs {
+        let wants = a.plugins.unasked(run)
+        if wants.is_empty() { a.effects.push(.Act { line, run: run.clone() }) } else { a.refuse_card(); a.plugins.card = .Some(.Asks { line, run: run.clone(), wants }) }
+    }
+}
+
+/// What the action may ask for and the person did not allow yet.
+priv fn Plugins.unasked(p: Plugins, run: bphux.state.PluginRun) -> Vec<str> {
+    let had: Vec<str> = []
+    for r in p.rights { if r.0 == run.plugin { had = r.1.clone() } }
+    [w.clone() for w in run.can if !HARMLESS[..].any({ h => h == w }) && !had.contains(w)]
+}
+
+priv fn in_words(right: str) -> str {
+    match right {
+        "panes.read" => "read what is on your panes",
+        "panes.paste" => "type into the pane that you run it from",
+        "panes.open" => "open panes of its own",
+        "paths.read" => "look for files where that pane is",
+        _ => right.clone(),
+    }
+}
+
+/// A question that is put away is a no.
+priv fn App.refuse_card(mut a: App) {
+    let .Some(.Asks { line, .. }) = std.mem.take(mut a.plugins.card) else { return }
+    if a.line(line) is .Some(n) { a.lines[n].core.end_talk() }
+}
+
+/// The person lets the plugin, or runs again what failed. No puts the card away.
+pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
+    if !yes { a.refuse_card(); a.plugins.card = .None; return }
+    match std.mem.take(mut a.plugins.card) ?? { return } {
+        .Asks { line, run, wants } => {
+            let all = move wants
+            for r in a.plugins.rights { if r.0 == run.plugin { all.append_move(r.1.clone()) } }
+            a.plugins.rights.retain { r => r.0 != run.plugin }
+            a.plugins.rights.push((run.plugin.clone(), all.clone()))
+            let act = bphux.input.Named { name: "let-plugin", args: [toml.Entry { key: "id", value: .Str(run.plugin.clone()) }, toml.Entry { key: "may", value: .Str(std.text.join(all, " ")) }] }
+            out.asks.push(.Run { act, on: .None })
+            a.effects.push(.Act { line, run })
+        },
+        .Lua { run: .Some(run), .. } => a.start_lua(run),
+        .Lua { run: .None, .. } => a.load_lua(),
+        .Failed { line, of } => if a.line(line) is .Some(n) { a.lines[n].core.act(.RunPlugin { plugin: of.run.plugin.clone(), action: of.run.action.clone(), from: .Palette }) },
+    }
+}
+
+/// Puts in front of the person what an action asks, and takes it away when it is over. True when that is so now.
+pub fn App.show_plugins(mut a: App, w: u64) -> bool {
+    let ask: Option<desk.base.PluginAsk> = .None
+    a.plugins.asking = .None
+    for l in a.lines { if ask is .None { ask = asked(l); if ask is .Some(_) { a.plugins.asking = .Some(l.id) } } }
+    if ask is .None && !a.lua.asks.is_empty() { ask = .Some(a.lua.asks[0].ask.clone()) }
+    let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
+    let shows = ask is .Some(_)
+    a.windows[w].facts.plugin_card = a.plugins.shown()
+    a.windows[w].facts.plugin_ask = move ask
+    // Only the page shows it.
+    a.windows[w].facts.plugins = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
+    if shows == open { return false }
+    if shows {
+        a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask" })
+        desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts)
+    } else { a.windows[w].facts.over.retain { o => o.area != "plugins" || o.what != "ask" } }
+    a.opened = .Some(a.windows[w].id)
+    true
+}
+
+pub fn Plugins.fails(mut p: Plugins, id: str, how: str) {
+    p.failed.retain { x => x.0 != id }
+    if !how.is_empty() { p.failed.push((id.clone(), how.clone())) }
+}
+
+/// The plugins that `phux plugin list` knows, whether they can be used or not.
+priv fn every_of(said: str) -> Vec<desk.base.PluginInfo> {
+    let out: Vec<desk.base.PluginInfo> = []
+    let v = std.json.decode<std.json.Value>(said) ?? { return out }
+    let all = v.get_view("plugins") ?? { return out }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(p) {
+        n += 1
+        let on = if p.get_view("enabled") is .Some(x) { x.as_bool() ?? false } else { false }
+        let status = text_of(p, "catalog_status")
+        let about = text_of(p, "description")
+        let info = desk.base.PluginInfo { id: text_of(p, "id"), name: text_of(p, "name"), on: if on { .On } else { .Off }, note: if on && status != "ready" { "not in order: ${status}" } else if about.is_empty() { brings(p) } else { about } }
+        for a in list_of(p, "actions") { for w in bphux.state.words(a, "capabilities") { if !HARMLESS[..].any({ h => h == w }) && !info.may.any({ r => r.right == w }) { info.may.push(desk.base.PluginRight { right: w.clone(), words: in_words(w), given: false }) } } }
+        out.push(info)
+    }
+    out
+}
+
+/// What is in one that does not describe itself.
+priv fn brings(p: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for x in [("actions", "action"), ("panes", "program"), ("links", "way to open links"), ("sidebar", "section in the list"), ("widgets", "line in the list")] {
+        let n = list_of(p, x.0).len()
+        if n == 1 { out.push("1 ${x.1}") } else if n > 1 { out.push("${n} ${x.1.replace("way ", "ways ").replace("section ", "sections ").replace("line ", "lines ")}${if x.1.contains(" ") { "" } else { "s" }}") }
+    }
+    if out.is_empty() { "It adds nothing here" } else { std.text.join(out, ", ") }
+}
+
+/// What the page shows: the person's Lua first, when there is a file.
+priv fn App.plugin_infos(a: App) -> Vec<desk.base.PluginInfo> {
+    let out: Vec<desk.base.PluginInfo> = []
+    if a.lua.info() is .Some(l) { out.push(l) }
+    for p in a.plugins.every { out.push(p.clone()) }
+    for p in mut out {
+        for x in a.plugins.failed { if x.0 == p.id { p.failed = x.1.clone() } }
+        for x in a.plugins.rights { if x.0 == p.id { for r in mut p.may { r.given = x.1.contains(r.right) } } }
+    }
+    out
+}
+
+/// Passes on what the person answered to whoever asks.
+pub fn App.answer_ask(mut a: App, picked: [str], text: Option<str>) {
+    let .Some(line) = a.plugins.asking else { a.answer_lua(picked, text); return }
+    let n = a.line(line) ?? { return }
+    let said: Option<str> = if text is .Some(_) { text.clone() } else if picked.is_empty() { .None } else { .Some(picked[0].clone()) }
+    if said is .Some(t) { a.lines[n].core.act(.TellPlugin { text: t }) }
+    a.lines[n].core.act(.Dismiss)
+}
+
+priv fn asked(l: desk.line.Line) -> Option<desk.base.PluginAsk> {
+    match l.core.client.overlay {
+        .Some(.Menu { title, rows, .. }) => {
+            let out: Vec<desk.base.PluginRow> = []
+            for r in rows { if r.action is .TellPlugin { text } { out.push(desk.base.PluginRow { id: text.clone(), label: r.label.clone(), detail: r.detail.clone() }) } }
+            if out.is_empty() { .None } else { .Some(desk.base.PluginAsk { title: title.clone(), rows: out }) }
+        },
+        .Some(.Prompt { ask: .Plugin, text, title, .. }) => .Some(desk.base.PluginAsk { title: title.clone(), text: .Some(text.clone()) }),
+        _ => .None,
+    }
+}
+
+priv fn Plugins.shown(p: Plugins) -> Option<desk.base.PluginCard> {
+    match p.card {
+        .None => .None,
+        .Some(.Asks { run, wants, .. }) => .Some(.May { name: p.name_of(run.plugin), wants: [in_words(w) for w in wants] }),
+        .Some(.Failed { of, .. }) => .Some(.Failed { name: "${p.name_of(of.run.plugin)}: ${p.title_of(of.run)}", how: of.how.clone(), said: of.said.clone(), again: "Run Again" }),
+        .Some(.Lua { name, how, said, run }) => .Some(.Failed { name: name.clone(), how: how.clone(), said: said.clone(), again: if run is .Some(_) { "Run Again" } else { "Load Again" } }),
+    }
+}
+
+priv fn Plugins.name_of(p: Plugins, id: str) -> str {
+    for x in p.all { if x.id == id { return x.name.clone() } }
+    id.clone()
+}
+
+priv fn Plugins.title_of(p: Plugins, run: bphux.state.PluginRun) -> str {
+    for x in p.all { if x.id == run.plugin { for a in x.actions { if a.id == run.action { return a.title.clone() } } } }
+    run.action.clone()
+}

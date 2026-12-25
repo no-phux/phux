@@ -1,0 +1,41 @@
+# What a plugin shows without being asked, what it opens, and the page where it is turned off.
+focus
+size 1000 700
+wait $
+sh d="$HOME/parts"; mkdir -p "$d"; printf 'id = "ex.parts"\nname = "Parts"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n\n[[sidebar]]\nid = "folders"\ntitle = "Folders"\nformat = "{index} in {cwd}"\nrows = 2\n\n[[widgets]]\nid = "count"\nkind = "exec"\ncommand = ["echo", "seven eggs"]\n\n[[widgets]]\nid = "hello"\nkind = "text"\nvalue = "good morning"\n\n[[links]]\nid = "ticket"\ntitle = "Show the Ticket"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo $PHUX_LINK_URL > ticket.txt"]\n\n[[links]]\nid = "sink"\ntitle = "Throw It Away"\npatterns = ["EGG-*"]\ncommand = ["sh", "-c", "echo the sink is full >&2; exit 4"]\n' > "$d/phux-plugin.toml"; phux plugin link "$d"
+run plugins
+wait Parts
+key escape
+wait seven eggs
+wait good morning
+wait Folders
+wait 0 in
+type clear; echo see EGG-12 now
+key enter
+gone clear
+wait see EGG-12
+right cell 1 7
+wait Show the Ticket
+wait Throw It Away
+shot plugin-links.png
+click Show the Ticket
+gone Throw It Away
+type clear; cat ~/ticket.txt ~/parts/ticket.txt; echo end
+key enter
+gone clear
+wait end
+wait EGG-12
+right cell 1 3
+wait Throw It Away
+click Throw It Away
+wait the sink is full
+run plugins
+wait Parts
+click Parts
+wait Turn Off
+shot plugin-page.png
+click Turn Off
+wait Turn On
+key escape
+gone seven eggs
+gone Folders

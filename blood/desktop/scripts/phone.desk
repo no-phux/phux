@@ -1,0 +1,23 @@
+# Pairs a phone. This phux answers for the credentials as one with a private network does.
+focus
+size 900 640
+wait $
+sh p="$(command -v phux)"; r="$(readlink -f "$p")"; rm "$p"; printf '#!/bin/sh\ncase "$*" in\n*"pair revoke"*) echo "{}"; touch "$HOME/gone" ;;\n*"pair ls"*) if [ -e "$HOME/gone" ]; then echo "{\\"credentials\\":[]}"; elif [ -e "$HOME/used" ]; then echo "{\\"credentials\\":[{\\"id\\":\\"84b11329e12c\\",\\"status\\":\\"active\\",\\"last_seen\\":\\"2026-12-25T03:11:44Z\\"}]}"; else echo "{\\"credentials\\":[]}"; fi ;;\n*"pair --json --enroll --enable"*) echo "{\\"credential_id\\":\\"84b11329e12c\\",\\"connect_link\\":\\"https://phux.sh/connect?url=wss://studio.tail01774c.ts.net:8787&quic=quic://studio.tail01774c.ts.net:8788&name=studio&fp=AA:AE:09:28:90:59:26:49:AA:AE:09:28:90:59:26:49:AA:AE:09:28:90:59:26:49:AA:AE:09:28:90:59:26:49#enroll=0123456789abcdef0123456789abcdef&token=fedcba9876543210fedcba9876543210\\"}" ;;\n*"pair --json"*) echo "phux: error: pair: [policy] mode is unset" >&2; exit 1 ;;\n*) exec "%s" "$@" ;;\nesac\n' "$r" > "$p"; chmod +x "$p"
+run phones
+wait With phux on a phone
+key enter
+wait Let Phones In
+shot phone-closed.png
+key enter
+wait Scan it with the camera
+shot phone-code.png
+# A phone uses it, and the app sees that by itself.
+sh touch "$HOME/used"
+wait The phone is paired
+wait Device 84b11329
+shot phone-list.png
+key down
+key enter
+wait Take It Back
+key enter
+gone Device 84b11329

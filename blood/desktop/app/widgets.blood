@@ -1,0 +1,82 @@
+/// What plugins show without being asked: words in the list, and rows of their own for the panes.
+namespace desk.app
+
+/// Who runs a widget's program. No area has this name.
+pub const WIDGET: str = "widget"
+
+pub struct Widgets {
+    priv all: Vec<Widget> = [],
+    /// Counts the lists of plugins: what a program of an older one says is for nobody.
+    priv listed: u64 = 0,
+}
+
+/// `run` is empty for one that always says the same.
+priv struct Widget { run: Option<bphux.screen.Command> = .None, root: str = "", says: str = "", due: u64 = 0, busy: bool = false }
+
+/// The plugins are other ones. A widget that stays keeps its words until it has new ones.
+pub fn App.list_widgets(mut a: App) {
+    let had = std.mem.take(mut a.widgets.all)
+    a.widgets.listed += 1
+    for p in a.plugins.all { for b in p.bar {
+        match bphux.screen.widget_words(b.1) {
+            .Some(.Fixed(says)) => a.widgets.all.push(Widget { says: says.clone() }),
+            .Some(.Printed(c)) => {
+                let w = Widget { run: .Some(c.clone()), root: p.root.clone() }
+                for x in had { if x.root == w.root && x.run is .Some(r) && r.argv == c.argv { w.says = x.says.clone() } }
+                a.widgets.all.push(move w)
+            },
+            .None => {},
+        }
+    } }
+}
+
+/// Runs those whose time has come. One that still runs is not started again.
+pub fn App.settle_widgets(mut a: App) {
+    for i in 0..a.widgets.all.len() {
+        let w: view Widget = a.widgets.all[i]
+        let .Some(c) = w.run else { continue }
+        if w.busy || a.now < w.due { continue }
+        a.effects.push(.Exec { to: Asker { win: 0, area: WIDGET, what: "${a.widgets.listed}:${i}" }, args: c.argv.clone(), cwd: w.root.clone(), within_ns: .Some(c.limit_ns) })
+        a.widgets.all[i].due = a.now + c.every_ns
+        a.widgets.all[i].busy = true
+    }
+}
+
+/// A program that did not start or took too long leaves the words as they were.
+pub fn App.heard_widget(mut a: App, what: str, news: desk.base.News) {
+    let .Ran { status, out, .. } = news else { return }
+    let said = what.split(":")
+    if said.len() != 2 || said[0] != "${a.widgets.listed}" { return }
+    let i = std.num.parse_u64(said[1]) ?? { return }
+    if i >= a.widgets.all.len() { return }
+    a.widgets.all[i].busy = false
+    if status is .Some(_) { a.widgets.all[i].says = bphux.screen.plain_line(out) }
+}
+
+pub fn Widgets.wake(w: Widgets) -> Option<u64> {
+    let at: Option<u64> = .None
+    for x in w.all { if x.run is .Some(_) && !x.busy { at = .Some(std.num.min(at ?? x.due, x.due)) } }
+    at
+}
+
+pub fn Widgets.says(w: Widgets) -> Vec<str> { [x.says.clone() for x in w.all if !x.says.is_empty()] }
+
+/// The sections as the panes are now, on every computer, in the order of the list.
+pub fn sections_of(plugins: [bphux.state.Plugin], computers: [desk.base.Computer]) -> Vec<desk.base.Section> {
+    let out: Vec<desk.base.Section> = []
+    for p in plugins { for s in p.sections {
+        if out.len() == bphux.state.MOST_SECTIONS { return out }
+        let x = desk.base.Section { title: s.title.clone(), rows: s.rows }
+        for c in computers { for n in c.sessions { for t in n.tabs { for q in t.panes {
+            let .Some(text) = bphux.state.section_row(s.format, tokens_of(c, t, q)) else { continue }
+            if x.lines.len() == x.rows { x.more += 1; continue }
+            x.lines.push(desk.base.SectionLine { text, computer: c.name.clone(), to: desk.base.Place { line: q.pane.line, session: n.name.clone(), pane: .Some(q.pane.pane.clone()) } })
+        } } } }
+        out.push(move x)
+    } }
+    out
+}
+
+priv fn tokens_of(c: desk.base.Computer, t: desk.base.Tab, p: desk.base.PaneRow) -> Vec<(str, str)> {
+    [("index", "${t.index}"), ("window", t.name.clone()), ("title", p.title.clone()), ("cwd", bphux.state.short_home(p.path, c.home)), ("exit", p.exit.clone()), ("agent", p.agent.clone()), ("state", p.state.clone())]
+}

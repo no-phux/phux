@@ -32,6 +32,8 @@ pub struct Glass {
     pub below: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
     pub cursor: Option<bphux.state.Pos> = .None,
+    /// Everything was selected, and what is older still comes.
+    pub whole: bool = false,
 }
 
 pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
@@ -208,6 +210,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)
+    p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
@@ -254,7 +257,12 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Leave => { v.hover = .None },
     } }
     p.all[i].moved(mut pane, now_ns)
-    pane.searched = p.all[i].view.overlay is .Find(_)
+    match touch {
+        .SelectAll => { p.all[i].whole = true },
+        .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
+        .Input { .. } | .Bottom | .By { .. } | .Leave => {},
+    }
+    pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole
     if p.all[i].view.drag is .None { p.all[i].hold(pane.replica.screen, pane.replica.gen) }
     out.retain { a => !(a is .SendBytes(_)) }
     out

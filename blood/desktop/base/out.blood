@@ -138,6 +138,20 @@ pub enum Ask {
     Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
+    /// What each plugin may do, by its id, as the settings say.
+    Grant { rights: Vec<(str, Vec<str>)> },
+    /// The settings changed, and with them maybe the plugins that are on.
+    ListPlugins,
+    /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
+    PluginCard { yes: bool },
+    /// Finds out what is under the pointer there, for `Facts.under`.
+    Under { on: PaneRef, col: u64, row: u64 },
+    /// Opens that with one of a plugin.
+    OpenWith { plugin: str, id: str },
+    /// The answer to what an action asks: the rows by their id, or a line of text. With neither there is none.
+    AnswerPlugin { picked: Vec<str>, text: Option<str> },
+    /// Whether the app may look for a new version by itself.
+    LookForUpdates { on: bool },
     /// The families for the text in the panes; the first that is there counts. None is the system's own.
     Font { names: Vec<str> },
     Manner { manner: Manner },
