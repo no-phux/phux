@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-25",
+    "title": "Bound and escape question suggestions",
+    "body": "In 0.1.106."
+  },
+  {
+    "date": "2026-12-25",
     "title": "Find Close by \"kill\" and Liquid Glass by \"transparent\"",
     "body": "In 0.1.105."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Send a phone pane's size at once while its screen is resent",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Install a build named Phux as Phux.app whatever its archive calls it",
     "body": "In 0.1.100."
   }
 ]
