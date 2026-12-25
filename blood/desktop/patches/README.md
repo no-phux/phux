@@ -19,7 +19,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 
 | Patch | What a program gets |
 | --- | --- |
-| mouse buttons (4) | Right, middle, back and forward, pressed, dragged and released; also for programs in a terminal |
+| side buttons | Back and forward, on Linux and macOS, also for programs in a terminal; Blood itself has the other three |
 | scroll sideways | Linux: both axes, and the phases of a touchpad |
 | drops | `Window.accept_drops`, `EV_DROP`, `Window.take_drop`: files, links and text from other apps |
 | chords | `Window.app_chords`: Ctrl+Q, F11 and Ctrl+Super+F reach the app on Linux |
@@ -34,31 +34,27 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
 | screen readers on Linux | A window's tree on the accessibility bus (AT-SPI), where D-Bus's headers are at build time |
 | `Cmds.unseen` | A message that changed nothing to be seen, such as a key for a program, causes no frame |
-| only one graphics driver | Linux starts Vulkan alone, which takes less memory and time; a Wayland window falls back to OpenGL |
+| only one graphics driver | Linux starts Vulkan alone, which takes less memory and time; a Wayland window falls back to OpenGL, and only a missing display is said to be one |
 | a picture on the clipboard | `blood_linux_clipboard_read_png`: a copied picture as a PNG on X11 and Wayland; text programs get text as before |
-| fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width |
+| fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width, measured as itself |
 | letters apart | Linux: a font with letters of one width joins no "fi", which would take one cell instead of two |
 | chords | Linux: Ctrl+Shift+comma is the key of the comma, as on a Mac, and not "<" |
 | Option as Alt | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on |
 | pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
-| input methods on Wayland | The place of the cursor is sent when it moved, not on each turn, which lost what was typed; Escape ends the composed text |
 | letters of any script | Linux: what neither the font nor DejaVu Sans has comes from an installed font that has it (Blood #2861) |
 | emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
-| monospace is measured | The cells of a pane on Linux are as wide as the letters when no font is chosen |
 | a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
 | start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
 | fractional scale | Letters are sharp on a Wayland screen at 1.25 or 1.5, which was drawn at 2 and shrunk (from Blood's issue 175) |
-| the scale of X11 | A window on X11 has the size that the person chose for the screen (Blood's own #4670; goes when they merge it) |
 | lines on pixels, closed corners | The lines of boxes in a terminal are equally thick everywhere, at any scale of the screen |
 | the primary selection | `blood_linux_primary_read` and `_write`: what was selected last, for a middle click, on X11 and Wayland. Goes when Blood #4739 brings its own |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
 | Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
-| the reason for no window | On Linux only a missing display is said to be one, not a missing driver or font |
 | waits on time | On a Mac a short wait ends on time, and not 60 ms late, while a window is in front |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
-The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
+The generated Wayland bindings in 0004 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
 Red Hat, Purism): not MIT, and a package must contain it.
 
 ## To change one

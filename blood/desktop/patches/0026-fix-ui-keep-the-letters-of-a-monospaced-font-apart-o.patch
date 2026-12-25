@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 05:07:44 +0000
+Subject: [PATCH] fix(ui): keep the letters of a monospaced font apart on Linux
+
+HarfBuzz joined f and i where the font has that, as Nimbus Mono PS does. The two then took one cell, and the rest of the row stood one cell too far left.
+
+diff --git a/pkg/ui/linux/shape_linux.h b/pkg/ui/linux/shape_linux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a831aa52b
+--- /dev/null
++++ b/pkg/ui/linux/shape_linux.h
+@@ -0,0 +1,19 @@
++// How letters are shaped, the same for drawing and for measuring.
++#pragma once
++
++#include <stdbool.h>
++#include <ft2build.h>
++#include FT_FREETYPE_H
++#include <hb.h>
++
++// Shapes `buf`. In a font with letters of one width a joined "fi" has the width of one letter, so
++// that all after it would stand one cell too far left: there each letter is drawn by itself. The arrows of
++// a font for code are `calt` and stay.
++static inline void ui_shape_apart(hb_font_t *font, FT_Face face, hb_buffer_t *buf) {
++    static const hb_feature_t apart[] = {
++        { HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++        { HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++    };
++    bool one_width = face && FT_IS_FIXED_WIDTH(face);
++    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
++}
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 3873affc1e15cd08ea58379317fb497740e4f661..285560bbe9b794b59eaa9abc2a41ea524eefc724 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -23,6 +23,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include <hb.h>
+ #include <hb-ft.h>
+ #include "letters_linux.h"
++#include "shape_linux.h"
+ 
+ #define FONT_CACHE   96u
+ // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
+@@ -578,7 +579,7 @@ static const hb_glyph_info_t *shaped_by(UiText *t, SizedFont *f, const uint8_t *
+     hb_buffer_clear_contents(t->buf);
+     hb_buffer_add_utf8(t->buf, (const char *)s, (int)(len > 0x7FFFFFFFu ? 0x7FFFFFFFu : len), from, (int)(to - from));
+     hb_buffer_guess_segment_properties(t->buf);
+-    hb_shape(f->hb, t->buf, NULL, 0);
++    ui_shape_apart(f->hb, f->ft, t->buf);
+     *pos = hb_buffer_get_glyph_positions(t->buf, count);
+     return hb_buffer_get_glyph_infos(t->buf, count);
+ }
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index c71519c35bed8819f888a1e33741ce63635cb672..e41bc445f2f0dc8e2ca32044adefc043f21ff04b 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -2316,6 +2316,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include <hb.h>
+ #include <hb-ft.h>
+ #include "letters_linux.h"
++#include "shape_linux.h"
+ 
+ #define MEASURE_PATH_CAP  1024u
+ #define MEASURE_FONT_CAP  64u
+@@ -2602,7 +2603,7 @@ static const hb_glyph_info_t *ui_measure_shape_locked(const MeasureSizedFont *f,
+     hb_buffer_clear_contents(g_measure.buf);
+     hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)len, from, (int)(to - from));
+     hb_buffer_guess_segment_properties(g_measure.buf);
+-    hb_shape(f->hb, g_measure.buf, NULL, 0);
++    ui_shape_apart(f->hb, f->ft, g_measure.buf);
+     *pos = hb_buffer_get_glyph_positions(g_measure.buf, count);
+     return hb_buffer_get_glyph_infos(g_measure.buf, count);
+ }

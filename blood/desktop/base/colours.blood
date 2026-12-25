@@ -1,0 +1,46 @@
+/// The colours of a terminal that wears no theme: ours, so that a new Blood does not paint one differently.
+namespace desk.base
+
+priv const DARK: [u32; 16] = [
+    0x181a21, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
+    0x4a5261, 0xff7f89, 0xbae29a, 0xf7d690, 0x82c6ff, 0xdc94f2, 0x74d2de, 0xeef2f8,
+]
+priv const LIGHT: [u32; 16] = [
+    0x1f2328, 0xcf222e, 0x1a7f37, 0x9a6700, 0x0969da, 0x8250df, 0x0e7490, 0xafb8c1,
+    0x57606a, 0xa40e26, 0x116329, 0x7d4e00, 0x0550ae, 0x6639ba, 0x0b5e75, 0xeaeef2,
+]
+
+pub fn colours(kind: ui.terminal.ThemeKind) -> ui.terminal.Theme {
+    match kind {
+        .Dark => ui.terminal.Theme {
+            fg: srgb(0xe0e4eb), bg: srgb(0x0f1116), cursor: srgb(0xe6ecf5), cursor_text: srgb(0x0f1116)
+            selection_bg: srgb(0x344e78), selection_alpha: 0.42
+            match_bg: srgb(0x584818), active_match_bg: srgb(0x9a7a24), link_color: srgb(0x63a9ff)
+            ansi: sixteen(DARK)
+        }
+        .Light => ui.terminal.Theme {
+            fg: srgb(0x1f2328), bg: srgb(0xfafbfd), cursor: srgb(0x1f2328), cursor_text: srgb(0xfafbfd)
+            selection_bg: srgb(0xa8c9f7), selection_alpha: 0.48
+            match_bg: srgb(0xffeb96), active_match_bg: srgb(0xffcc40), link_color: srgb(0x1260d6)
+            ansi: sixteen(LIGHT)
+        }
+    }
+}
+
+/// A terminal of one cell in these colours. It keeps no lines: a pane lends it the screen that has them.
+pub fn blank(kind: ui.terminal.ThemeKind) -> ui.terminal.PaneState {
+    let view = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
+    view.set_custom_theme(colours(kind), kind)
+    view
+}
+
+priv fn sixteen(bits: [u32; 16]) -> [ui.terminal.Srgb; 16] {
+    let out: [ui.terminal.Srgb; 16] = [srgb(0); 16]
+    for i in 0..16 { out[i] = srgb(bits[i]) }
+    out
+}
+
+priv fn srgb(bits: u32) -> ui.terminal.Srgb {
+    let c = rgb_of(bits)
+    ui.terminal.Srgb { r: c.r, g: c.g, b: c.b }
+}
