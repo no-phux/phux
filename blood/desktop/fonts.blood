@@ -21,7 +21,7 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         let got = ""
         let _ = r.with_window(win) { mut w => got = wear_first(mut w, a.fonts) }
         if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
-        a.panes.dress(if got.is_empty() { desk.pane.Faces {} } else { desk.pane.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH } })
+        a.panes.dress(if got.is_empty() { desk.base.Faces {} } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH } })
         changed = true
     }
     changed

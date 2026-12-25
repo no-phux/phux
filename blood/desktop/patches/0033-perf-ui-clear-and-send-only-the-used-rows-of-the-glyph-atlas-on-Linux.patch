@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 05:13:57 +0000
+Subject: [PATCH] perf(ui): clear and send only the used rows of the glyph
+ atlas on Linux
+
+A new window wrote four megabytes of zeros over memory that was zero and sent them to the graphics card
+before its first letter.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 90a6adddeb3ea7b67b9da748320d9a351b44e735..af75f223c43ca6fa81f6d74895aea998bfb9df7d 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -186,11 +186,13 @@ static bool fc_find(const char *object, const char *name, int weight, bool exact
+ 
+ static void forget_glyphs(UiText *t) {
+     memset(t->glyphs, 0, sizeof(t->glyphs));
+-    memset(t->atlas, 0, (size_t)UI_ATLAS_DIM * UI_ATLAS_DIM);
++    // Only what was drawn on: the rest is empty here and on the graphics card, and takes no memory yet.
++    uint32_t used = t->shelf_y + t->shelf_h + 1u;
++    memset(t->atlas, 0, (size_t)used * UI_ATLAS_DIM);
+     // emit_box draws with this one.
+     t->atlas[0] = 0xFFu;
+     t->shelf_x = 1; t->shelf_y = 1; t->shelf_h = 0;
+-    t->dirty_y0 = 0; t->dirty_y1 = UI_ATLAS_DIM;
++    t->dirty_y0 = 0; t->dirty_y1 = used;
+     // A place is written before it is used again, so the old emoji may stay.
+     t->colour_x = 1; t->colour_y = 1; t->colour_h = 0;
+     t->colour_y0 = UI_COLOUR_DIM; t->colour_y1 = 0;

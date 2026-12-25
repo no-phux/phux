@@ -1,0 +1,64 @@
+/// Looks for a new version of phux once a day, and says so in the list. It never installs one.
+namespace desk.app
+
+/// Who asks. No area has this name.
+pub const UPDATES: str = "updates"
+
+/// The first look waits until what was opened is on the screen.
+priv const FIRST_NS: u64 = 10000000000
+priv const DAY_NS: u64 = 86400000000000
+
+pub struct Updates {
+    /// When it looks next. None: never, as under a script.
+    priv due: Option<u64> = .None,
+    /// The settings allow it.
+    pub wanted: bool = true,
+    /// What came out and was not looked at yet.
+    pub newer: str = "",
+    /// The last version that the person was told of and looked at.
+    pub told: str = "",
+}
+
+pub fn Updates.start(mut u: Updates, now_ns: u64) { u.due = .Some(now_ns + FIRST_NS) }
+
+pub fn Updates.wake(u: Updates) -> Option<u64> { if u.wanted { u.due } else { .None } }
+
+/// The person looks at it now, so the list need not say it any more.
+pub fn Updates.seen(mut u: Updates) { if !u.newer.is_empty() { u.told = std.mem.take(mut u.newer) } }
+
+/// Asks when it is time. Whoever looks after this computer is asked first.
+pub fn App.look_for_updates(mut a: App) {
+    if !a.updates.wanted { a.updates.newer = ""; return }
+    let .Some(t) = a.updates.due else { return }
+    if a.now < t { return }
+    a.updates.due = .Some(a.now + DAY_NS)
+    a.effects.push(.Exec { to: Asker { win: 0, area: UPDATES, what: "policy" }, args: ["phux", "policy", "show", "--explain", "--json"], cwd: "" })
+}
+
+/// Nothing is said of what went wrong: nobody asked.
+pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
+    let .Ran { status, out, .. } = news else { return }
+    if what == "policy" {
+        // A phux without policies has none.
+        if status == .Some(0) && !may_look(out) { return }
+        a.effects.push(.Exec { to: Asker { win: 0, area: UPDATES, what: "check" }, args: ["phux", "update", "--check", "--json"], cwd: "" })
+        return
+    }
+    if status != .Some(0) { return }
+    if desk.places.checked(out) is .Newer { next, .. } && next != a.updates.told { a.updates.newer = next.clone() }
+}
+
+/// Whether the policy of this computer lets an app look by itself. One that cannot be trusted says no.
+priv fn may_look(said: str) -> bool {
+    let v = std.json.decode<std.json.Value>(said) ?? { return false }
+    let store = if v.get_view("store") is .Some(x) { x.as_str() ?? "" } else { "" }
+    if store != "absent" && store != "valid" { return false }
+    let explained = v.get_view("explain") ?? { return true }
+    let sources = explained.get_view("sources") ?? { return true }
+    let n: u64 = 0
+    while sources.at_view(n) is .Some(s) {
+        n += 1
+        if s.get_view("allow-update-check") is .Some(x) && x.as_bool() == .Some(false) { return false }
+    }
+    true
+}

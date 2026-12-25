@@ -6,6 +6,8 @@ Package {
     entry: "desk.main"
     deps: [
         Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "image" }
+        Dep { name: "md" }
         Dep { name: "native", allow_ffi: true }
         Dep { name: "toml" }
         Dep { name: "ui", allow_ffi: true }

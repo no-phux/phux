@@ -45,6 +45,8 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | letters of any script | Linux: what neither the font nor DejaVu Sans has comes from an installed font that has it (Blood #2861) |
 | emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
 | monospace is measured | The cells of a pane on Linux are as wide as the letters when no font is chosen |
+| a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
+| start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 

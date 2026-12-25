@@ -20,6 +20,7 @@ pub struct Read {
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
+    pub updates: bool = true,
     /// As phux writes it: `off`, `while-agents-work` or `always`.
     pub awake: str = "off",
     /// Also when an agent has finished or failed.
@@ -33,6 +34,8 @@ pub struct Read {
     pub after: Vec<(Vec<desk.base.Chord>, str)> = [],
     /// The computers that may use the ssh-agent.
     pub lent: Vec<str> = [],
+    /// What each plugin may do, by its id.
+    pub rights: Vec<(str, Vec<str>)> = [],
     pub fault: str = "",
 }
 
@@ -69,6 +72,7 @@ pub fn read_of(config: str, desk: str) -> Read {
         r.copy = rune.get_bool("copy-on-select") ?? false
         let mode = notes.get_str("mode") ?? "system"
         r.notes = mode != "off"
+        if doc.get_table("update") is .Some(t) { r.updates = t.get_bool("check") ?? true }
         r.theme_name = theme.get_str("name") ?? ""
         r.theme_file = theme.get_str("file") ?? ""
         if doc.get("remote") is .Some(.Array { items }) {
@@ -91,6 +95,9 @@ pub fn read_of(config: str, desk: str) -> Read {
                 r.lent.retain { name => name != e.key }
                 if e.value is .Bool(true) { r.lent.push(e.key.clone()) }
             }
+        }
+        if doc.get_table("plugins") is .Some(.Table { entries }) {
+            for e in entries { if e.value is .Array { items } { r.rights.push((e.key.clone(), [s.clone() for x in items if x is .Str(s)])) } }
         }
         let look = doc.get_str("appearance") ?? ""
         if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }

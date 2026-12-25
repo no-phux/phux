@@ -88,6 +88,7 @@ pub struct Core {
     priv talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
+    pub kind: Kind = .Terminal,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,
