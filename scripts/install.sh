@@ -1123,6 +1123,28 @@ install_rune() {
 # `phux update` brings newer ones (its phux-build file says which one it is).
 
 # The archive's app under the work directory, checked before anything moves.
+# PROGRAM SAID: what this Linux lacks to run it, with the command that installs it. SAID names one library at most.
+blood_lacks() {
+  case "$2" in
+    *GLIBC_*) printf 'it needs glibc 2.35 or newer, as Ubuntu 22.04 and Debian 12 have'; return ;;
+  esac
+  lacks="$(LC_ALL=C ldd "$1" 2>/dev/null | awk '/=> not found/ && !seen[$1]++ { printf "%s%s", sep, $1; sep = ", " }')" || lacks=""
+  if [ -z "$lacks" ]; then printf '%s' "$2"; return; fi
+  if command -v apt-get >/dev/null 2>&1; then
+    with="apt install libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6"
+  elif command -v dnf >/dev/null 2>&1; then
+    with="dnf install libwayland-client libxkbcommon libxcb harfbuzz fontconfig freetype"
+  elif command -v pacman >/dev/null 2>&1; then
+    with="pacman -S --needed wayland libxkbcommon libxcb harfbuzz fontconfig freetype2"
+  elif command -v zypper >/dev/null 2>&1; then
+    with="zypper install libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0 libfontconfig1 libfreetype6"
+  else
+    printf 'these libraries are missing: %s' "$lacks"
+    return
+  fi
+  printf 'these libraries are missing: %s. Run `sudo %s`, then install again' "$lacks" "$with"
+}
+
 unpack_blood_app() {
   tar -tzf "${work}/${asset_name}" > "${work}/app-members" || die "could not read ${asset_name}"
   while IFS= read -r member; do
@@ -1152,7 +1174,7 @@ unpack_blood_app() {
       || die "Phux Blood needs macOS ${minimum_macos} or newer; this Mac has ${this_macos}. Nothing was installed."
   else
     said="$("${app}/${blood_program}" --version 2>&1)" \
-      || die "Phux Blood does not run here (${said}); nothing was installed"
+      || die "Phux Blood does not run here: $(blood_lacks "${app}/${blood_program}" "$said"). Nothing was installed."
   fi
 }
 

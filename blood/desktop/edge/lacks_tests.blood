@@ -1,0 +1,9 @@
+namespace desk.edge
+
+test "a computer that cannot open a window is told the command that helps" {
+    let ubuntu = "PRETTY_NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n"
+    assert no_window(.Driver, ubuntu).contains("sudo apt install mesa-vulkan-drivers")
+    assert no_window(.Fonts, "ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n").contains("sudo zypper install dejavu-fonts")
+    assert no_window(.Fonts, "ID=arch\n").contains("sudo pacman -S ttf-dejavu")
+    assert no_window(.Driver, "ID=void\n").contains("Install Mesa's Vulkan drivers")
+}

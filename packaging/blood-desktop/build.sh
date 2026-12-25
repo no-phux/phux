@@ -29,6 +29,8 @@ exec ${CC:-${BLOOD_CC:-clang}} -DUI_LINUX_HAS_WGPU=1 -I"$wgpu/include" -L"$wgpu/
 CC
     chmod +x "$cc"
     export BLOOD_CC="$cc"
+    # Ubuntu 22.04 cannot load a program with packed relocations.
+    export BLOOD_NO_RELR=1
     ;;
 esac
 cd "$root"

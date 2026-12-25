@@ -32,3 +32,13 @@ pub fn fixed_fonts() -> Option<str> needs { AppSys } {
     let _ = AppSys.fixed_fonts(mut room)
     .Some(std.text.from_utf8(room) ?? "")
 }
+
+/// What a Linux lacks when no window opens.
+@derive(Copy, Eq, Show)
+pub enum Lack { Nothing, Display, Fonts, Driver }
+
+/// Asked once a window did not open.
+pub fn lacks() -> Lack needs { AppSys } {
+    if !(std.os.target() is .Linux) { return .Nothing }
+    match AppSys.lacks() { 1 => .Display, 2 => .Fonts, 3 => .Driver, _ => .Nothing }
+}
