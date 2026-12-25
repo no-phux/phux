@@ -59,6 +59,7 @@ pub struct Window {
     pub quick: Quick = .No,
     /// Closed for the person, and only hidden.
     pub stowed: bool = false,
+    priv between: Between = .No,
 }
 
 /// Where the window's own buttons are now. True when that is new.

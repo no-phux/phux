@@ -8,7 +8,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = o
     let all = cards(s, f)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
+        let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.55, gap: 8.0, style: box }) { mut v =>
             if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
             v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
@@ -33,10 +33,10 @@ priv fn answering(s: State, all: [Card]) -> bool {
 }
 
 priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let box = v.style(ui.Style { pad: ui.Insets.all(6.0), radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) })
-    v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
+    let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUND, bg: .Some(if here { f.look.under } else { ui.Color.clear() }) })
+    v.col("c${i}", ui.Box { h: .Hug, gap: 8.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.quiet)))
+            desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
             if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
         }
         if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
@@ -64,8 +64,7 @@ priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
 }
 
 priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
-    v.button_box(text, text, .Hug, .Hug, style, move msg)
+    desk.base.button(f, text, text, .Calm, mut v, move msg)
 }
 
 /// The keys act on the chosen card, the buttons on their own.
@@ -81,8 +80,7 @@ priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.V
 }
 
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
-    v.button_box(text, text, .Hug, .Hug, style, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
+    desk.base.button(f, text, text, if yes { .Main } else { .Calm }, mut v, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
 }
 
 /// Side by side when there is room to show all of each, else one below the other.
@@ -98,7 +96,7 @@ priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
 
 /// The text of a button is cut where the room ends. This one goes on in a next line.
 priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: desk.base.ROUND, bg: .Some(f.look.picked), hover_bg: .Some(f.look.line) })
     v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
         v.on_click(.Choice { id: id.clone(), text: text.clone() })
         v.text("text", text, v.style(ink(f, f.look.text)))
@@ -106,8 +104,7 @@ priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.Vi
 }
 
 priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
-    v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { id: id.clone(), text: text.clone() })
+    desk.base.button(f, "pick${k}", text, .Calm, mut v, .Choice { id: id.clone(), text: text.clone() })
 }
 
 priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
@@ -117,8 +114,8 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<
         return
     }
     let id = c.id.clone()
-    let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(f.look.accent), font: face(f), color: .Some(f.look.text) })
-    v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 14.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, f.look.text) })
+    v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)

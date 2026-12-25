@@ -26,10 +26,12 @@ wait copied: 4
 # Past the edge the pane scrolls.
 type clear; seq 1 300
 key enter
-wait 300
+wait 299
 hold cell 10 1 240 20
 wait 250
 drop 240 20
+run copy
+wait copied: 5
 # Looking further up, with more coming below.
 sh phux send-keys work 'echo more' Enter
 wait New output below

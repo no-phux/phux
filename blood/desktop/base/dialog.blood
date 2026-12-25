@@ -1,0 +1,75 @@
+/// What lies over the window: where it stands, how it comes and goes, and the parts that several have.
+namespace desk.base
+
+/// Where a dialog stands. One that grows and shrinks while a person types keeps its upper edge.
+@derive(Copy, Eq)
+pub enum Stand { Middle, High }
+
+/// How far a dialog stays from the edges of the window.
+priv const FREE: f32 = 12.0
+
+pub fn dialog_wide(f: Facts, wide: f32) -> f32 { std.num.max(std.num.min(wide, f.window.w - 2.0 * FREE), 160.0) }
+
+pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } else { std.num.max(std.num.min(f.window.h * 0.14, 110.0), FREE) } }
+
+/// Of the outermost node of what comes and goes: `ui` fades nothing in that is a part of something new.
+/// `rise` is how far below its place it begins.
+pub fn comes(rise: f32) -> ui.Style { ui.Style { fade_enter: true, fade_exit: true, enter_dy: rise, transition: .Curve(MOVES) } }
+
+/// The ground of what lies over the window.
+pub fn raised(f: Facts) -> ui.Style {
+    ui.Style {
+        bg: .Some(f.look.raised), radius: ROUNDER, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
+        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: if f.look.kind is .Dark { 0.55 } else { 0.22 },
+    }
+}
+
+/// A dialog, as high as what is in it. Its node `keys` takes the keys, and is the last one when this returns.
+pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let top = dialog_top(f, stand)
+    let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
+    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
+        let look = v.style(ui.Style { pad: ui.Insets.all(pad), ..raised(f) })
+        v.col("box", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
+    }
+}
+
+/// The title of a dialog with rows. One that asks something has the same words without the room around them.
+pub fn dialog_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
+    v.text_box("title", text, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(TITLE, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
+}
+
+/// The title over the rows of a dialog, level with their text.
+pub fn list_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v => dialog_title(f, text, mut v) }
+}
+
+/// How a key is written.
+pub fn sign(f: Facts, key: ui.KeyIn) -> str { if key is .Escape { "Esc" } else { Chord { key }.shown(f.mac) } }
+
+/// What is typed to look for something, with a line below it. `empty` says what can be typed.
+pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>) {
+    v.row("query", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+        if !text.is_empty() { v.text("text", text, v.style(words(TITLE, f.look.text))) }
+        v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 18.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) })
+        if text.is_empty() { v.text("empty", empty, v.style(ui.Style { pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..words(TITLE, f.look.quiet) })) }
+    }
+    v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+}
+
+/// The last row of a dialog: what else there is to say, and the keys that do something, each a sign and a word.
+/// Escape closes all of them.
+pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+        v.text_box("says", says, .Fill, .Hug, v.style(words(TINY, f.look.quiet)))
+        for k in keys { key_word(f, k.0, k.1, mut v) }
+        key_word(f, sign(f, .Escape), "close", mut v)
+    }
+}
+
+priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
+    v.row(does, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) }
+        v.text("does", does, v.style(words(TINY, f.look.quiet)))
+    }
+}

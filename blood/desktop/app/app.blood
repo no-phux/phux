@@ -71,6 +71,11 @@ pub struct App {
     pub notices: desk.base.Notices = .All,
     /// The panes whose agents do something, for the notice when they end.
     priv marks: Vec<Marked> = [],
+    priv going: Vec<Going> = [],
+    /// How much moves. The system may ask for less.
+    pub motion: ui.MotionPref = .Full,
+    /// When one of the times in the list is another one.
+    pub minute: Option<u64> = .None,
     /// The notices of programs that nobody has looked at yet, and those told last.
     priv notes: Vec<Noted> = [],
     /// Which window asked Git about a checkout, and as which turn.
