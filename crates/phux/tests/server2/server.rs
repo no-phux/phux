@@ -159,7 +159,20 @@ impl Drop for Server {
 }
 
 /// Whether a process is there and not only waited for.
+#[cfg(target_os = "linux")]
 pub fn runs(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
     stat.is_ok_and(|stat| !stat.contains(") Z "))
+}
+
+/// Whether a process is there and not only waited for.
+#[cfg(not(target_os = "linux"))]
+pub fn runs(pid: u32) -> bool {
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps runs");
+    let stat = String::from_utf8_lossy(&ps.stdout);
+    let stat = stat.trim();
+    !stat.is_empty() && !stat.starts_with('Z')
 }

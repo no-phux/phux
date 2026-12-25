@@ -217,7 +217,6 @@ impl Here {
         let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
         let thread = std::thread::spawn(move || run(dir, theirs, stops, within));
         let socket = home.path().join("two").join(SOCKET);
-        until("a socket", || socket.exists().then_some(()));
         let mut client = Client::new(&socket);
         let session = session(&mut client, "work");
         let flavor = FlavorRef {

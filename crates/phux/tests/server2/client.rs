@@ -24,7 +24,7 @@ use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::server::SOON;
+use crate::server::{SOON, until};
 
 /// A record of one side as the other's: they are the same JSON.
 #[track_caller]
@@ -81,7 +81,8 @@ pub struct Client {
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
-        let stream = UnixStream::connect(socket).unwrap();
+        // The file is there a moment before anyone listens.
+        let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
         let mut client = Self {
             stream,
