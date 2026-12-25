@@ -87,11 +87,13 @@ grep -q blood "$TMP/cli/phux" || fail "no CLI of the same build"
 grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
 entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
 grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
-grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\"" "$entry" || fail "menu entry: $(cat "$entry")"
+grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
 # Phux keeps its files, its entry and the phux:// links.
 [[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
   || fail "the installed Phux changed"
-[[ ! -e $SERVED/handler ]] || fail "took the links: $(cat "$SERVED/handler")"
+grep -Fxq 'MimeType=x-scheme-handler/phux;' "$entry" || fail "menu entry: $(cat "$entry")"
+if grep -q xdg-mime "$SERVED/handler"; then fail "took the links: $(cat "$SERVED/handler")"; fi
+[[ -e $SERVED/handler ]] || fail "took the links: $(cat "$SERVED/handler")"
 
 serve second
 installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"

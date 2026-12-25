@@ -35,6 +35,19 @@ test "what is no address is not handed to phux" {
     assert out.asks.is_empty() && s.failed
 }
 
+test "the person says which app opens phux links, and hears when that did not work" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    f.focus = .Some(desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { host: "", id: 1 } })
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("links-here"), .None, mut out)
+    assert out.asks[0] is .Exec { what, args, .. } && what == "links Phux Blood" && args == [desk.base.OWN, "--open-links"]
+    heard(mut s, f, .Ran { what: "links Phux Blood", status: .Some(0), out: "", err: "" }, mut out)
+    assert out.asks[1] is .Say { text, .. } && text == "phux links open Phux Blood from now on"
+    heard(mut s, f, .Ran { what: "links Phux", status: .Some(1), out: "", err: "error: sh.phux.rune is not installed" }, mut out)
+    assert out.asks[2] is .Say { text, .. } && text == "sh.phux.rune is not installed"
+}
+
 test "a new version is offered, and the app says when it is the old one" {
     let s = State {}
     let f = with_box(.Here, "")

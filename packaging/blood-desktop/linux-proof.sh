@@ -4,7 +4,8 @@
 #
 # usage: linux-proof.sh PROGRAM OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
 # `--socket` of phux-server.sh)
-# Needs xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
+# Then it asks the accessibility bus, as a screen reader does, what the app is called and what is in it.
+# Needs dbus-run-session, at-spi2-core, gdbus, xvfb xdotool imagemagick sway grim wtype and a Vulkan driver, such as Mesa's for the processor.
 set -uo pipefail
 [ "$#" -ge 2 ] || { sed -n '5p' "$0" >&2; exit 2; }
 program=$1 out=$2
@@ -55,6 +56,31 @@ Xvfb :77 -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
 helpers+=($!)
 sleep 2
 DISPLAY=:77 use x11 x_look x_type x_shown "$@"
+
+# PROGRAM ARGUMENT...: prints the names of the apps on the accessibility bus until Phux Blood is there.
+# shellcheck disable=SC2016
+reader='
+ask() { gdbus call "$@" 2>/dev/null; }
+bus="$(ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress | cut -d"'"'"'" -f2)"
+ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>" >/dev/null
+ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled "<true>" >/dev/null
+"$@" >/dev/null 2>&1 &
+app=$!
+for n in $(seq 100); do
+  for name in $(ask --address "$bus" --dest org.a11y.atspi.Registry --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren | grep -o ":[0-9.]*"); do
+    said="$(ask --address "$bus" --dest "$name" --object-path /org/a11y/atspi/accessible/root --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name)"
+    echo "$name $said"
+    case "$said" in *"Phux Blood"*) kill "$app"; exit 0 ;; esac
+  done
+  sleep 0.1
+done
+kill "$app"
+exit 1'
+if DISPLAY=:77 timeout 60 dbus-run-session -- sh -c "$reader" sh "$program" "$@" >"$out/reader.txt" 2>&1; then
+  say "ok    reader: it is called Phux Blood"
+else
+  say "FAIL  reader: not called Phux Blood: $(tail -2 "$out/reader.txt" | tr '\n' ' ')"
+fi
 
 w_look() { grim "$1"; }
 # In one call: the keyboard comes and goes with wtype, and there is no other.

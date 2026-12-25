@@ -3,7 +3,7 @@
 //
 //   mac-probe trusted | windows PID | tree PID | type PID TEXT | key PID KEY [cmd,shift,ctrl,alt] |
 //   press PID TITLE | resize PID WIDTH HEIGHT | drag PID X Y DX DY | double PID X Y |
-//   fullscreen PID on|off | clear PID | retina
+//   fullscreen PID on|off | clear PID | retina | handler SCHEME
 // X and Y count from the top left corner of the window.
 import AppKit
 import ApplicationServices
@@ -121,6 +121,12 @@ guard args.count > 1 else { fail("no command") }
 if args[1] == "trusted" {
   print(AXIsProcessTrusted())
   exit(AXIsProcessTrusted() ? 0 : 1)
+}
+if args[1] == "handler" {
+  guard args.count == 3, let link = URL(string: "\(args[2])://x") else { fail("no scheme") }
+  guard let app = NSWorkspace.shared.urlForApplication(toOpen: link) else { fail("no app opens \(args[2])") }
+  print(app.path)
+  exit(0)
 }
 if args[1] == "retina" {
   // A mode with two pixels to a point, as on every Mac that Apple sells.

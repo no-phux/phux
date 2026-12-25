@@ -77,6 +77,8 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "check-computer", title: "Check This Computer", group: .App, also: "doctor health problem broken diagnostics" },
         desk.base.Command { name: "copy-diagnostics", title: "Copy a Report of This Computer", group: .App, also: "diagnostics bug debug logs" },
         desk.base.Command { name: "whats-new", title: "What Is New", group: .App, also: "changelog release notes changes" },
+        desk.base.Command { name: "links-here", title: "Open phux Links with Phux Blood", group: .App, also: "phux:// url scheme default handler" },
+        desk.base.Command { name: "links-to-phux", title: "Open phux Links with Phux", group: .App, also: "phux:// url scheme default handler" },
         desk.base.Command { name: "check-update", title: "Check for a New Version", group: .App },
         desk.base.Command { name: "install-update", title: "Install the New Version", group: .App },
         desk.base.Command { name: "update-channel", title: "Choose the Versions", group: .App, given: "channel" },
@@ -113,6 +115,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         // It is shown before it is copied, so nobody sends what they have not seen.
         "copy-diagnostics" => if s.findings.is_empty() { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) } else { out.asks.push(.Copy { text: report(s, f) }); s.said = "Copied"; s.failed = false },
         "whats-new" => out.asks.push(.Link { url: NEWS.clone() }),
+        "links-here" => out.asks.push(.Exec { area: "places", what: "links Phux Blood", args: [desk.base.OWN, "--open-links"], cwd: "" }),
+        "links-to-phux" => out.asks.push(.Exec { area: "places", what: "links Phux", args: [desk.base.OWN, "--open-links", "sh.phux.rune"], cwd: "" }),
         "check-update" => { s.open("update", mut out); s.start("Looking for a new version", "check", ["phux", "update", "--check", "--json"], mut out) },
         "install-update" => { s.open("update", mut out); s.start("Installing the new version; everything goes on running", "install", ["phux", "update", "--json"], mut out) },
         "update-channel" => s.follow(desk.base.argument(act, "channel"), mut out),
@@ -200,6 +204,10 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         .Ran { what: "restored", status, out: said, err } => {
             let text = if status == .Some(0) { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
             if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text: "On this computer: ${if text.is_empty() { "there is nothing to restore" } else { text }}" }) }
+        },
+        .Ran { what, status, err, .. } if what.starts_with("links ") => {
+            let app = what[6..]
+            if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text: if status == .Some(0) { "phux links open ${app} from now on" } else { why_failed(err) } }) }
         },
         .Ran { what, status, out: said, err } => {
             s.doing = ""

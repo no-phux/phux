@@ -1,13 +1,15 @@
-# Builds the desktop packages as desk-build.yml does for a channel, and uses them on a Mac and on Linux.
-# The app shows a pane of a throwaway phux server from the blood channel. No secrets, and nothing is
-# published.
+# Builds the desktop packages as desk-build.yml does for a channel, and uses them as a person does
+# (desk-proof.yml). No secrets, and nothing is published.
 name: desk-mac-proof
 
 on:
   push:
     branches: [blooddesk/pack]
     paths:
-      - .github/workflows/desk-*.yml
+      - .github/actions/wgpu-native/**
+      - .github/workflows/desk-build.yml
+      - .github/workflows/desk-mac-proof.yml
+      - .github/workflows/desk-proof.yml
       - packaging/blood-desktop/**
       - blood/desktop/**
 
@@ -37,112 +39,16 @@ jobs:
       channel: blood
       only: mac
 
-  mac:
-    needs: build-mac
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        # GitHub no longer has a Mac with macOS 14, the oldest the app supports.
-        include:
-          - os: macos-15
-          - os: macos-26
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desk-aarch64-apple-darwin
-          path: ${{ runner.temp }}/dist
-      - run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/app"
-          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
-          bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
-          bash packaging/blood-desktop/mac-proof.sh "$RUNNER_TEMP/app/Phux Blood.app" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
-      - uses: ./.github/actions/setup-bun
-        if: ${{ !cancelled() }}
-      - name: Run the scripts of the app
-        if: ${{ !cancelled() }}
-        env:
-          PHUX: ${{ runner.temp }}/server/bin/phux
-        run: bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/proof/scripts"
-      - name: Try the installer
-        if: ${{ !cancelled() }}
-        run: |
-          bash install/test-install-app-macos.sh
-          bash install/test-install-blood-app-macos.sh
-      # The options are those of crates/phux/src/commands/update/desktop.rs. They must let a notarized app
-      # through, which only the published Phux is so far, and stop this one, which has no certificate.
-      - name: Try the signature check of phux update
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          accepts() { /usr/bin/codesign --verify --deep --strict "-R=identifier \"$1\" and anchor apple generic" --check-notarization "$2"; }
-          tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '[.[].tagName | select(startswith("rune-v"))][0]')"
-          mkdir "$RUNNER_TEMP/phux"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-macos-arm64.zip' --output "$RUNNER_TEMP/phux.zip"
-          ditto -x -k "$RUNNER_TEMP/phux.zip" "$RUNNER_TEMP/phux"
-          accepts sh.phux.rune "$RUNNER_TEMP"/phux/*.app
-          if accepts sh.phux.blood "$RUNNER_TEMP"/phux/*.app; then echo "accepted another app"; exit 1; fi
-          if accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: proof-${{ matrix.os }}
-          path: |
-            ${{ runner.temp }}/proof
-            !${{ runner.temp }}/proof/mac-probe
-          if-no-files-found: warn
-          retention-days: 14
-
   linux:
     needs: build-linux
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desk-${{ matrix.target }}
-          path: ${{ runner.temp }}/dist
-      - run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick sway grim wtype mesa-vulkan-drivers fonts-dejavu-core
-          mkdir "$RUNNER_TEMP/app"
-          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
-          ldd "$RUNNER_TEMP/app/phux-blood/phux-blood"
-          # The app must open without this one, which few machines have.
-          if ldconfig -p | grep xcb-imdkit; then exit 1; fi
-          bash packaging/blood-desktop/phux-server.sh "$RUNNER_TEMP/server"
-          bash packaging/blood-desktop/linux-proof.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof" --socket "$RUNNER_TEMP/server/socket"
-      - uses: ./.github/actions/setup-bun
-        if: ${{ !cancelled() }}
-      - name: Run the scripts of the app
-        if: ${{ !cancelled() }}
-        env:
-          PHUX: ${{ runner.temp }}/server/bin/phux
-        run: bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof/scripts"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: proof-${{ matrix.target }}
-          path: ${{ runner.temp }}/proof
-          if-no-files-found: warn
-          retention-days: 14
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
+      only: linux
+
+  mac:
+    needs: build-mac
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
+      only: mac

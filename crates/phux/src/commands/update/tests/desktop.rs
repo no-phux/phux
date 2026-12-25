@@ -78,9 +78,9 @@ fn update(
     execute(opts, &env)
 }
 
-fn to_next() -> UpdateOpts {
+fn to_blood() -> UpdateOpts {
     UpdateOpts {
-        channel: Some(ChannelArg::Next),
+        channel: Some(ChannelArg::Blood),
         ..opts()
     }
 }
@@ -94,10 +94,10 @@ fn an_installed_app_is_replaced_by_the_one_of_the_same_commit() -> Tested {
     let scratch = tempfile::tempdir()?;
     let bin = seed_bin(scratch.path());
     let place = scratch.path().join("apps");
-    let app = seed_app(&place, "old", "next.before")?;
+    let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
-    let cli = publish_next(&mut fake, scratch.path(), NEXT_SHA);
-    let tag = format!("next.{NEXT_SHA}");
+    let cli = publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    let tag = format!("blood.{NEXT_SHA}");
     publish_app(&mut fake, scratch.path(), &cli, &tag, RELEASE_SEED)?;
 
     let checked = update(
@@ -106,12 +106,12 @@ fn an_installed_app_is_replaced_by_the_one_of_the_same_commit() -> Tested {
         Some(app.clone()),
         &UpdateOpts {
             check: true,
-            ..to_next()
+            ..to_blood()
         },
     )?;
     assert_eq!((checked.desktop, program(&app)?.as_str()), (None, "old\n"));
 
-    let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
+    let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
     assert_eq!(outcome.desktop, Some(Desktop::Updated));
     assert_eq!(outcome.document()["desktop"]["result"], "updated");
     assert_eq!(program(&app)?, "new\n");
@@ -120,7 +120,7 @@ fn an_installed_app_is_replaced_by_the_one_of_the_same_commit() -> Tested {
 
     // The next run finds it current and downloads no app again.
     let before = fake.downloads.borrow().len();
-    let again = update(&fake, &bin, Some(app), &to_next())?;
+    let again = update(&fake, &bin, Some(app), &to_blood())?;
     assert_eq!(again.desktop, Some(Desktop::Current));
     let later = fake.downloads.borrow();
     assert!(
@@ -139,10 +139,10 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     let before = crate::commands::update::own_build()?.tag();
     let app = seed_app(&scratch.path().join("apps"), "old", &before)?;
     let mut fake = FakeReleases::new("v0.13.0");
-    let cli = publish_next(&mut fake, scratch.path(), NEXT_SHA);
-    let tag = format!("next.{NEXT_SHA}");
+    let cli = publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    let tag = format!("blood.{NEXT_SHA}");
     publish_app(&mut fake, scratch.path(), &cli, &tag, RELEASE_SEED)?;
-    update(&fake, &bin, Some(app.clone()), &to_next())?;
+    update(&fake, &bin, Some(app.clone()), &to_blood())?;
     assert_eq!(program(&app)?, "new\n");
 
     let offline = FakeReleases::new("v0.13.0");
@@ -171,10 +171,10 @@ fn nothing_is_installed_or_touched_without_phux_blood() -> Tested {
     }
     assert_eq!(desktop::find(&place), None);
     let mut fake = FakeReleases::new("v0.13.0");
-    let cli = publish_next(&mut fake, scratch.path(), NEXT_SHA);
-    let tag = format!("next.{NEXT_SHA}");
+    let cli = publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    let tag = format!("blood.{NEXT_SHA}");
     publish_app(&mut fake, scratch.path(), &cli, &tag, RELEASE_SEED)?;
-    let outcome = update(&fake, &bin, desktop::find(&place), &to_next())?;
+    let outcome = update(&fake, &bin, desktop::find(&place), &to_blood())?;
     assert_eq!((outcome.action, outcome.desktop), (Action::Installed, None));
     assert!(
         !fake
@@ -190,24 +190,59 @@ fn nothing_is_installed_or_touched_without_phux_blood() -> Tested {
     Ok(())
 }
 
+/// Even if a release there had such a file.
+#[test]
+fn stable_and_next_never_look_at_an_installed_app() -> Tested {
+    for channel in [Channel::Stable, Channel::Next] {
+        let scratch = tempfile::tempdir()?;
+        let bin = seed_bin(scratch.path());
+        let app = seed_app(&scratch.path().join("apps"), "old", "blood.before")?;
+        let mut fake = FakeReleases::new("v0.13.0");
+        let (cli, tag, opts) = if channel == Channel::Next {
+            let cli = publish_commit(&mut fake, scratch.path(), channel, NEXT_SHA);
+            let next = UpdateOpts {
+                channel: Some(ChannelArg::Next),
+                ..opts()
+            };
+            (cli, format!("next.{NEXT_SHA}"), next)
+        } else {
+            let cli = publish(&mut fake, scratch.path(), "v9.9.9");
+            (cli, "v9.9.9".to_owned(), opts())
+        };
+        publish_app(&mut fake, scratch.path(), &cli, &tag, RELEASE_SEED)?;
+        let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
+        assert_eq!((outcome.action, &outcome.desktop), (Action::Installed, &None));
+        assert!(!outcome.lines().iter().any(|line| line.contains("Blood")));
+        assert!(
+            !fake
+                .downloads
+                .borrow()
+                .iter()
+                .any(|url| url.contains("phux-desktop"))
+        );
+        assert_eq!(program(&app)?, "old\n");
+    }
+    Ok(())
+}
+
 #[test]
 fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> Tested {
-    let tag = format!("next.{NEXT_SHA}");
+    let tag = format!("blood.{NEXT_SHA}");
     let cases = [
         (None, "404"),
         (Some((tag.as_str(), 9)), "sign"),
-        (Some(("next.other", RELEASE_SEED)), "is not Phux Blood of"),
+        (Some(("blood.other", RELEASE_SEED)), "is not Phux Blood of"),
     ];
     for (published, why) in cases {
         let scratch = tempfile::tempdir()?;
         let bin = seed_bin(scratch.path());
-        let app = seed_app(&scratch.path().join("apps"), "old", "next.before")?;
+        let app = seed_app(&scratch.path().join("apps"), "old", "blood.before")?;
         let mut fake = FakeReleases::new("v0.13.0");
-        let cli = publish_next(&mut fake, scratch.path(), NEXT_SHA);
+        let cli = publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
         if let Some((build, seed)) = published {
             publish_app(&mut fake, scratch.path(), &cli, build, seed)?;
         }
-        let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
+        let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
         // The CLI is updated all the same, and the report says what was not.
         assert_eq!(outcome.action, Action::Installed);
         let Some(Desktop::Failed(said)) = &outcome.desktop else {

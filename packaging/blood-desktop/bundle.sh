@@ -2,10 +2,10 @@
 # Make what a person installs out of the built app.
 #
 #   bundle.sh mac PROGRAM VERSION BUILD OUT_DIR          OUT_DIR/Phux Blood.app, sealed ad hoc
-#   bundle.sh linux PROGRAM LIBRARY BUILD OUT_DIR        OUT_DIR/phux-blood
+#   bundle.sh linux PROGRAM WGPU BUILD OUT_DIR           OUT_DIR/phux-blood
 #   bundle.sh pack APP_OR_DIRECTORY ID TARGET OUT_DIR    phux-desktop-ID-TARGET.tar.gz and its .sha256
 #
-# VERSION is phux's (X.Y.Z). BUILD says which build this is, such as blood.<commit>; it is written into
+# VERSION is phux's (X.Y.Z). WGPU is the folder that .github/actions/wgpu-native filled. BUILD says which build this is, such as blood.<commit>; it is written into
 # the bundle, where `phux update` reads it. The installer and `phux update` take the archives, which
 # hold one directory named like the archive.
 set -euo pipefail
@@ -17,7 +17,11 @@ usage() { sed -n '4,6p' "$0" >&2; exit 2; }
 
 # PROGRAM INTO: what the licences of its parts ask for. build.sh wrote the program's own list.
 legal() {
-  local program=$1 into=$2
+  local program=$1 into=$2 name
+  # Blood's own list, and what our patches and the kit's Wayland files add to it.
+  for name in 'Blood is released under the MIT License' 'wayland-protocols' 'Kristian Høgsberg' 'Copyright © 2017 Drew DeVault' 'Copyright © 2018       Purism SPC' 'Ghostty'; do
+    grep -qF -- "$name" "$program-notices.md" || die "the notices do not name $name"
+  done
   cp "$program-notices.md" "$into/PHUX-BLOOD-NOTICES.md"
   cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-NOTICES.md" "$into/"
 }
@@ -52,8 +56,21 @@ whole_linux() {
   for name in wayland-client xkbcommon xcb xcb-randr harfbuzz fontconfig freetype wgpu_native; do
     readelf -d "$program" | grep -qE "NEEDED.*\[lib$name\.so" || die "built without lib$name"
   done
-  # Input methods: a library that is opened when it runs on X11, and a protocol on Wayland.
-  for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3; do
+  # Input methods: a library that is opened when it runs on X11, and a protocol on Wayland. Then what
+  # needs D-Bus: that library, screen readers, notices and file dialogs. And the name that readers say.
+  for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3 libdbus-1.so.3 org.a11y.atspi \
+    org.freedesktop.Notifications org.freedesktop.portal.FileChooser 'Phux Blood'; do
+    LC_ALL=C grep -aqF "$name" "$program" || die "built without $name"
+  done
+}
+
+# The same on a Mac, where all of it comes from the system.
+whole_mac() {
+  local program=$1 name
+  for name in AppKit Metal UserNotifications UniformTypeIdentifiers; do
+    otool -L "$program" | grep -qF "/$name.framework/" || die "built without $name"
+  done
+  for name in accessibilityChildren phuxService NSOpenPanel; do
     LC_ALL=C grep -aqF "$name" "$program" || die "built without $name"
   done
 }
@@ -62,6 +79,7 @@ mac() {
   local program=$1 version=$2 build=$3 app="$4/$APP" icons size
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a version: $version"
   fits_mac "$program"
+  whole_mac "$program"
   mkdir -p "$4"
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -86,7 +104,7 @@ mac() {
 }
 
 linux() {
-  local program=$1 library=$2 build=$3 dir="$4/phux-blood"
+  local program=$1 wgpu=$2 library="$2/lib/libwgpu_native.so" build=$3 dir="$4/phux-blood"
   fits_linux "$program"
   fits_linux "$library"
   whole_linux "$program"
@@ -99,6 +117,9 @@ linux() {
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
   legal "$program" "$dir"
+  grep -q '^## .*wgpu-core ' "$wgpu/share/wgpu-native/NOTICES.md" || die "no notices of wgpu-native in $wgpu"
+  cp "$wgpu/share/wgpu-native/NOTICES.md" "$dir/lib/WGPU-NATIVE-NOTICES.md"
+  cp "$wgpu/share/wgpu-native/RUST-LIBRARY-COPYRIGHT.html" "$dir/lib/"
   echo "$build" >"$dir/phux-build"
   bash "$root/packaging/check-engine-notice.sh" "$dir/THIRD-PARTY-NOTICES.md" "$dir/phux-blood"
   echo "$dir"

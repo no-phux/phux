@@ -1,6 +1,12 @@
 /* The session bus and what comes from it. Nothing waits for an answer: answers are read when the app polls.
  * See ../app_native.h. */
+#define _GNU_SOURCE /* program_invocation_short_name */
 #include "bus_linux.h"
+
+#include <errno.h>
+
+/* A screen reader says this for the app. Without it that is the program's file name. */
+static char g_app_name[] = "Phux Blood";
 
 #ifdef NATIVE_HAS_BUS
 #include <stdlib.h>
@@ -151,6 +157,7 @@ static DBusHandlerResult on_message(DBusConnection *bus, DBusMessage *msg, void 
 }
 
 int32_t phux_native_app_start(void) {
+    program_invocation_short_name = g_app_name;
     if (native_bus != NULL) return NATIVE_OK;
     if (!native_bus_load()) return NATIVE_ERR_UNSUPPORTED;
     DBusConnection *bus = dbus_bus_get_private(DBUS_BUS_SESSION, NULL);
@@ -201,7 +208,10 @@ uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap) {
 
 #else
 
-int32_t phux_native_app_start(void) { return NATIVE_ERR_UNSUPPORTED; }
+int32_t phux_native_app_start(void) {
+    program_invocation_short_name = g_app_name;
+    return NATIVE_ERR_UNSUPPORTED;
+}
 int32_t phux_native_app_wake_fd(void) { return -1; }
 int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) { (void)encoded; (void)len; return NATIVE_ERR_UNSUPPORTED; }
 int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len) { (void)id; (void)len; return NATIVE_ERR_UNSUPPORTED; }

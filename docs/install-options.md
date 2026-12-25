@@ -175,10 +175,17 @@ otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 
 With `--channel blood`, `--app` installs **Phux Blood** beside Phux, once the
 channel publishes it, together with that channel's CLI. `phux update` then
-keeps both on one build. It needs macOS 14.4 on Apple silicon, or Linux
+keeps both on one build, and `phux update --rollback` takes both back. It needs macOS 14.4 on Apple silicon, or Linux
 with Vulkan and glibc 2.39. To type with an input method on X11, also install
 `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu); Wayland needs nothing
 more.
+
+Links that begin with `phux://` go on opening the app that had them. Use
+"Open phux Links with Phux Blood" in the app to change that. To remove the app
+from a Mac, delete `Phux Blood.app` and `.phux-blood-previous` beside it. On
+Linux delete `phux-blood`, `.phux-blood-previous` and
+`applications/sh.phux.blood.desktop` from the data directory. phux and its
+sessions stay.
 
 ## Containers
 

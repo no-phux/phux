@@ -75,12 +75,13 @@ register_desktop_entry() {
 
 # phux://connect links open the app: the entry's MimeType names the scheme,
 # and the desktop's own tools make it the handler. Without them a desktop
-# still reads the entry when it next scans; nothing here is fatal.
+# still reads the entry when it next scans; nothing here is fatal. Phux Blood
+# only says that it can open them: which app does is the person's choice.
 register_scheme_handler() {
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$1" >/dev/null 2>&1 || true
   fi
-  if command -v xdg-mime >/dev/null 2>&1; then
+  if [ "$2" != sh.phux.blood.desktop ] && command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default "$2" x-scheme-handler/phux >/dev/null 2>&1 \
       || phux_message warn "could not make Phux open phux:// links; run: xdg-mime default $2 x-scheme-handler/phux"
   fi

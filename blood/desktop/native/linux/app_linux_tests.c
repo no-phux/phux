@@ -130,8 +130,8 @@ static void check_notices(DBusConnection *other) {
     const char *yes = "approve", *open = "default", *text = "ls -l";
     dbus_uint32_t why = 1;
     CHECK(POST("ask\0T <1>\0a & <b>\0default\0Send\0approve\0Approve") == NATIVE_OK);
-    CHECK(strcmp(asked(), "Notify Phux 0  T <1> a &amp; &lt;b&gt; [default Open inline-reply Send approve Approve ] "
-                          "[[desktop-entry [sh.phux.rune ] ] [sound-name [message-new-instant ] ] ] 30000 ") == 0);
+    CHECK(strcmp(asked(), "Notify Phux Blood 0  T <1> a &amp; &lt;b&gt; [default Open inline-reply Send approve Approve ] "
+                          "[[desktop-entry [sh.phux.blood ] ] [sound-name [message-new-instant ] ] ] 30000 ") == 0);
     CHECK(strcmp(take(), "") == 0);
     signal_from(other, "ActionInvoked", 7, DBUS_TYPE_STRING, &yes);
     signal_from(g_daemon, "ActionInvoked", 9, DBUS_TYPE_STRING, &yes);

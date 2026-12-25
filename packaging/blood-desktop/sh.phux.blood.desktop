@@ -2,8 +2,9 @@
 Type=Application
 Name=Phux Blood
 Comment=Your phux sessions and agents in one window
-Exec=phux-blood
+Exec=phux-blood %U
 Icon=sh.phux.blood
 Terminal=false
 StartupWMClass=Phux-blood
 Categories=Development;
+MimeType=x-scheme-handler/phux;

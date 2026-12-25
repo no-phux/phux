@@ -2,7 +2,7 @@
 
 # The desktop app of the blood channel, published beside the CLI from the same
 # commit. It goes beside Phux, which stays as it is and keeps opening phux://
-# links. `phux update` keeps it on the CLI's build (its phux-build file says
+# links until the person says otherwise in Phux Blood. `phux update` keeps it on the CLI's build (its phux-build file says
 # which one it is).
 
 # The archive's app under the work directory, checked before anything moves.

@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use phux_client_runtime::release::{Asset, Build};
+use phux_client_runtime::release::{Asset, Build, Channel};
 
 use super::apply::Staging;
 use super::{UpdateEnv, UpdateError, server_bundle};
@@ -100,9 +100,14 @@ pub(super) fn find(place: &Path) -> Option<PathBuf> {
     (own && app.join(layout().build).is_file()).then_some(app)
 }
 
-/// Put the installed app on `build`, whose CLI asset is `cli`. `None` without an app.
+/// Put the installed app on `build`, whose CLI asset is `cli`. `None` without an app, and on every
+/// channel but `blood`, which alone has it.
 pub(super) fn follow(env: &UpdateEnv<'_>, cli: &Asset, build: &Build) -> Option<Desktop> {
     let app = env.desktop.as_deref()?;
+    // A rollback may go to a build from before the channel, with the app of that time.
+    if build.channel() != Channel::Blood && !holds(&app.with_file_name(PREVIOUS), build) {
+        return None;
+    }
     if holds(app, build) {
         return Some(Desktop::Current);
     }

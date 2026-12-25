@@ -1,0 +1,29 @@
+/// Which app gets `phux://` links. Phux Blood declares them and never takes them by itself: the Rust app may
+/// have them, and only the person says who gets them.
+namespace desk.edge
+
+/// What the system knows this app by, and its menu entry on Linux.
+pub const APP_ID: str = "sh.phux.blood"
+
+/// An entry that is not there would be written down all the same. `$1` is the app.
+priv const LINUX: str = "for d in \"$${XDG_DATA_HOME:-$$HOME/.local/share}\" /usr/local/share /usr/share; do [ ! -e \"$$d/applications/$$1.desktop\" ] || exec xdg-mime default \"$$1.desktop\" x-scheme-handler/phux; done; exit 1"
+
+/// Carries out `--open-links [APP]`: from now on the app of that name gets them, this one without a name.
+/// None when that was not asked.
+pub fn asked_for_links(args: [str]) -> Option<u8> needs { std.sys.Process, std.sys.Stdio, native.AppSys } {
+    let at: u64 = 1
+    while at < args.len() && args[at] != "--open-links" { at += 1 }
+    if at >= args.len() { return .None }
+    let app = if at + 1 < args.len() { args[at + 1].clone() } else { APP_ID.clone() }
+    let done = if ui.terminal.HostPlatform.current() is .MacOs { native.give_links("phux", app) } else { ran_well(["/bin/sh", "-c", LINUX.clone(), "sh", app.clone()]) }
+    if done { return .Some(0) }
+    std.sys.Stdio.eprintln("error: phux:// links stay where they are: ${app} is not installed, or the system refused")
+    .Some(1)
+}
+
+priv fn ran_well(argv: [str]) -> bool needs { std.sys.Process } {
+    let c = std.sys.command(argv[0])
+    for a in argv[1..] { std.sys.arg(mut c, a) }
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
+    ran is .Some(o) && o.status is .Code { code: 0 }
+}

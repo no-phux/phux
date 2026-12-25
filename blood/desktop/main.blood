@@ -1,5 +1,5 @@
 /// `desk [--socket PATH] [--session NAME] [--size WxH] [--state FILE] [--script FILE] [LINK | FOLDER]...`: the
-/// phux desktop app. Started again, it opens these in the one that is open. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
+/// phux desktop app. `--open-links [APP]` says which app gets `phux://` links. Started again, it opens these in the one that is open. With a script it runs without a display, as `drive` says, and keeps nothing unless `--state` says where.
 namespace desk
 
 
@@ -19,6 +19,7 @@ pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
     if desk.edge.asked_by_ssh(args) is .Some(status) { return status }
     if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${desk.base.VERSION}\n") ?? {}; return 0 }
+    provide { native.AppSys } { if desk.edge.asked_for_links(args) is .Some(status) { return status } }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
     let script = desk.drive.Script.new([])

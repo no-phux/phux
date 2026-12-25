@@ -3,8 +3,9 @@
 #
 # usage: build.sh OUT
 #
-# Beside it go OUT-notices.md, for what is compiled in, and on Linux OUT-wgpu with the wgpu-native it
-# was built with, which it looks for in `lib` beside itself.
+# Beside it goes OUT-notices.md, for what is compiled in. On Linux WGPU is the folder that
+# .github/actions/wgpu-native filled, /usr/local if unset; the program looks for its library in `lib`
+# beside itself.
 set -euo pipefail
 [ "$#" -eq 1 ] || { sed -n '4p' "$0" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +19,16 @@ case "$(uname -s)" in
   Linux)
     # Without it notifications and file dialogs are left out, and nothing says so.
     pkg-config --exists dbus-1 || { echo "build.sh: install libdbus-1-dev" >&2; exit 1; }
-    BLOOD_CC="$(bash "$here/wgpu.sh" "$out-wgpu")" && export BLOOD_CC
+    wgpu="${WGPU:-/usr/local}"
+    [ -f "$wgpu/lib/libwgpu_native.so" ] || { echo "build.sh: no wgpu-native in $wgpu" >&2; exit 1; }
+    cc="$(mktemp)"
+    trap 'rm -f "$cc"' EXIT
+    cat >"$cc" <<CC
+#!/bin/sh
+exec ${CC:-${BLOOD_CC:-clang}} -DUI_LINUX_HAS_WGPU=1 -I"$wgpu/include" -L"$wgpu/lib" '-Wl,-rpath,\$ORIGIN/lib' "\$@"
+CC
+    chmod +x "$cc"
+    export BLOOD_CC="$cc"
     ;;
 esac
 cd "$root"
