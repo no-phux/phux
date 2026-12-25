@@ -4,9 +4,10 @@ use std::process::ExitCode;
 use phux_client::ask::AskedPayload;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
-use phux_client::selector::{Selector, format_terminal_id};
+use phux_client::selector::format_terminal_id;
 use phux_protocol::ResourceId;
 
+use crate::commands::targets::own_or_focused;
 use crate::commands::{ctx, parse_selector, resolve_terminal_target};
 
 pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -30,16 +31,8 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
     };
     ctx::run_local(socket, json, |ctx| {
         ctx.rt.block_on(async {
-            // An agent asks from its own pane: there `.` is that pane, not
-            // whichever pane a person last focused, maybe in another session.
-            let own = if selector == Selector::Current {
-                crate::environment::default_target_on(ctx.socket())?
-            } else {
-                None
-            };
-            let own = own.map(Selector::ResourceId);
-            let selector = own.as_ref().unwrap_or(&selector);
-            let pane = resolve_terminal_target(ctx.socket(), selector, Verb::Ask).await?;
+            let selector = own_or_focused(selector, ctx.socket())?;
+            let pane = resolve_terminal_target(ctx.socket(), &selector, Verb::Ask).await?;
             let payload = AskedPayload {
                 id: ask_id(args.id),
                 question: args.question,

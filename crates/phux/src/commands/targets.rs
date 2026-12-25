@@ -25,6 +25,21 @@ pub(crate) fn parse_selector(session: Option<&str>, json: bool) -> Result<Select
     parse_target(session).map_err(|refusal| refusal.emit(json))
 }
 
+/// `selector` for a verb about the caller itself: `.`, or no target, is the
+/// pane this process runs in, and only outside every pane the focused one,
+/// which is wherever a person looks.
+///
+/// # Errors
+///
+/// The refusal of [`crate::environment::default_target_on`].
+pub(crate) fn own_or_focused(selector: Selector, socket: &Path) -> Result<Selector, Refusal> {
+    if selector != Selector::Current {
+        return Ok(selector);
+    }
+    let own = crate::environment::default_target_on(socket)?;
+    Ok(own.map_or(selector, Selector::ResourceId))
+}
+
 /// [`parse_selector`] as a refusal: `invalid_selector`, exit 1.
 pub(crate) fn parse_target(session: Option<&str>) -> Result<Selector, Refusal> {
     let Some(target) = session else {
