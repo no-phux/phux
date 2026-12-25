@@ -72,11 +72,12 @@ fn text(rows: &[Vec<Drawn>]) -> Vec<String> {
     rows.iter().map(row).collect()
 }
 
-fn assert_same(source: &GhosttyTerminal<'_>, copy: &GhosttyTerminal<'_>, context: &str) {
-    let (want, got) = (
-        seen(source).expect("the source"),
-        seen(copy).expect("the copy"),
-    );
+fn assert_same(
+    source: &GhosttyTerminal<'_>,
+    copy: &GhosttyTerminal<'_>,
+    context: &str,
+) -> Result<(), SynthesisError> {
+    let (want, got) = (seen(source)?, seen(copy)?);
     assert_eq!(text(&got), text(&want), "{context}: text");
     for (y, (got, want)) in got.iter().zip(&want).enumerate() {
         assert_eq!(got, want, "{context}: style of row {y}");
@@ -88,6 +89,7 @@ fn assert_same(source: &GhosttyTerminal<'_>, copy: &GhosttyTerminal<'_>, context
         cursor(source),
         "{context}: cursor in {screen:#?}"
     );
+    Ok(())
 }
 
 const CASES: [(&str, &str); 14] = [
@@ -139,11 +141,11 @@ fn a_restored_grid_resizes_as_the_original() -> Result<(), SynthesisError> {
         let mut source = fresh(12, 6);
         source.vt_write(bytes.as_bytes());
         let mut copy = restored(&source)?;
-        assert_same(&source, &copy, name);
+        assert_same(&source, &copy, name)?;
         for (cols, rows) in SIZES {
             source.resize(cols, rows, 8, 16)?;
             copy.resize(cols, rows, 8, 16)?;
-            assert_same(&source, &copy, &format!("{name}, then {cols}x{rows}"));
+            assert_same(&source, &copy, &format!("{name}, then {cols}x{rows}"))?;
         }
     }
     Ok(())
@@ -217,7 +219,7 @@ fn a_restored_grid_resizes_as_the_original_after_any_output() -> Result<(), Synt
             }
             told += 1;
             let mut copy = restored(&source)?;
-            assert_same(&source, &copy, &format!("seed {seed} {cols}x{rows}"));
+            assert_same(&source, &copy, &format!("seed {seed} {cols}x{rows}"))?;
             for step in 0..4 {
                 let any = |rng: &mut Rng, n: u16| {
                     u16::try_from(rng.below(usize::from(n) * 2) + 2).unwrap_or(n)
