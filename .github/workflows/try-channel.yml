@@ -1,62 +1,73 @@
-# Throwaway: Phux Blood from the published channel, by the documented line, on machines that know nothing of us.
+# Throwaway: an installed Phux Blood, brought to the newest build by `phux update` from the published channel.
 name: try-channel
 on:
   push:
     branches: [bloodtui/try-switch]
 permissions:
+  actions: read
   contents: read
+env:
+  OLD: 3ca7af5cf9f614300dc2e08b06dd111db48dcfe0
+  OLD_RUN: "51772309530"
 jobs:
-  install:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15, ubuntu-24.04, ubuntu-22.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
+  update:
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - name: What a desktop Linux has
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy xvfb libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6 mesa-vulkan-drivers
-      # Not on 26.04's older sisters: there the line runs without it, as for most people.
-      - name: Get minisign, and want the release key's signature
-        if: matrix.os == 'macos-26' || matrix.os == 'ubuntu-24.04'
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install -q minisign; else sudo apt-get install -qy minisign; fi
-          echo PHUX_REQUIRE_SIGNATURE=1 >> "$GITHUB_ENV"
-      - name: The documented line
+      - name: Install the build before
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --app --channel blood
+          curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --channel blood --revision "$OLD"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: What is there
+          gh run download "$OLD_RUN" -R "$GITHUB_REPOSITORY" -n desk-aarch64-apple-darwin -D "$RUNNER_TEMP/old"
+          archive="$(find "$RUNNER_TEMP/old" -name "phux-desktop-blood.$OLD-aarch64-apple-darwin.tar.gz")"
+          mkdir "$RUNNER_TEMP/app"; tar -xzf "$archive" -C "$RUNNER_TEMP/app"
+          mv "$(find "$RUNNER_TEMP/app" -maxdepth 2 -name 'Phux Blood.app')" /Applications/
+          # What the installer writes, so that `phux update` finds the app.
+          echo /Applications > "$HOME/.local/bin/.phux-blood-app"
+          grep -Fx "blood.$OLD" "/Applications/Phux Blood.app/Contents/Resources/phux-build"
+          phux --version
+      - name: The old app is open, with a session
         run: |
           set -euo pipefail
-          phux --version
-          curl -fsSL https://github.com/no-phux/phux/releases/download/channels/blood.json | tee blood.json
-          if [ "$RUNNER_OS" = macOS ]; then
-            app="/Applications/Phux Blood.app"; [ -d "$app" ] || app="$HOME/Applications/Phux Blood.app"
-            spctl --assess --type execute --verbose=4 "$app"; xcrun stapler validate "$app"
-            program="$app/Contents/MacOS/phux-blood"
-          else program="$(find "$HOME/.local/share" -type f -name phux-blood | head -1)"; fi
-          echo "PROGRAM=$program" >> "$GITHUB_ENV"; "$program" --version
+          touch "$HOME/.zshrc"
+          open "/Applications/Phux Blood.app"; sleep 10
+          pgrep -f "MacOS/phux-blood" | tee old.pid; phux ls
+          name="$(phux ls --json | jq -r '[.. | objects | select(has("name") and has("id")) | .name][0]')"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          phux run --timeout 20 "$name" echo before-the-update
       - name: Update from the channel
         run: |
           set -euo pipefail
           phux update --check
           phux update | tee update.txt
-          if grep -i fail update.txt; then exit 1; fi
-      - name: It opens and stays
+          grep -F "Phux Blood updated" update.txt
+          curl -fsSL https://github.com/no-phux/phux/releases/download/channels/blood.json > blood.json
+          new="$(jq -r '.products["phux-blood"].sha' blood.json)"
+          [ "$new" != "$OLD" ]
+          grep -Fx "blood.$new" "/Applications/Phux Blood.app/Contents/Resources/phux-build"
+          phux --version | grep -F "${new:0:7}"
+          # The old one goes on, with its session.
+          kill -0 "$(cat old.pid)"
+          phux run --timeout 20 "$NAME" echo while-the-old-one-is-open
+          screencapture -x "$RUNNER_TEMP/old.png"
+      - name: Quit it and open the new one
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = macOS ]; then open "$(dirname "$(dirname "$(dirname "$PROGRAM")")")"
-          else xvfb-run -a -s "-screen 0 1280x800x24" "$PROGRAM" > app.log 2>&1 & fi
-          sleep 12
-          pgrep -fl phux-blood || { cat app.log; exit 1; }
-          phux ls
-          if [ "$RUNNER_OS" = macOS ]; then screencapture -x "$RUNNER_TEMP/app.png"; fi
+          osascript -e 'tell application id "sh.phux.blood" to quit' || true
+          for _ in $(seq 20); do pgrep -f phux-blood >/dev/null || break; sleep 1; done
+          if pgrep -fl "MacOS/phux-blood"; then exit 1; fi
+          open "/Applications/Phux Blood.app"; sleep 10
+          pgrep -fl "MacOS/phux-blood"; phux ls
+          phux snapshot "$NAME" | tee screen.txt
+          grep -q before-the-update screen.txt; grep -q while-the-old-one-is-open screen.txt
+          phux update | tee again.txt
+          screencapture -x "$RUNNER_TEMP/app.png"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && runner.os == 'macOS'
+        if: always()
         with:
-          name: channel-${{ matrix.os }}
-          path: ${{ runner.temp }}/app.png
+          name: channel-update
+          path: ${{ runner.temp }}/*.png
           if-no-files-found: ignore
