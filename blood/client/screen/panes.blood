@@ -48,46 +48,49 @@ fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Mar
     let t: view vt.Terminal = p.replica.screen
     let inner = letterbox(r, t.cols(), t.rows())
     let top = top_row(p)
-    for y in 0..inner.h {
-        let base = (inner.y + y) * f.cols + inner.x
-        // Asking for a style costs more than all the rest here, and a cell mostly has its neighbor's.
-        let held: Option<(u16, vt.Style)> = .None
-        for x in 0..inner.w {
-            let c = t.cell(y, x)
-            let tag = c.tag_bits()
-            let style = vt.Style.default()
-            if tag == vt.TAG_BG_PALETTE || tag == vt.TAG_BG_RGB {
-                style = inked_cell(t.palette, t.style_at(y, x))
-            } else if held is .Some((id, same)) && id == c.style_id() {
-                style = same
-            } else {
-                style = inked_cell(t.palette, t.style_at(y, x))
-                held = .Some((c.style_id(), style))
-            }
-            let glyph: u32 = ' '
-            let kind = c.width()
-            if kind is .WideTail {
-                glyph = if x > 0 { TAIL } else { ' ' }
-            } else if kind is .Wide && x + 1 >= inner.w {
-                // Half a character cannot be drawn: the pane ends in a blank of the same color.
-                glyph = ' '
-            } else {
-                let point = c.codepoint()
-                if point >= 32 { glyph = point }
-                if tag == vt.TAG_GRAPHEME {
-                    let cluster = t.grapheme_at(y, x)
-                    if !cluster.is_empty() { glyph = f.cluster(fitted(cluster, kind is .Wide, first_of(t, y, x + (if kind is .Wide { 2 } else { 1 }), inner.w))) }
-                }
-            }
-            if marks.selection is .Some(s) {
-                if s.holds(top + y, x) || (kind is .Wide && s.holds(top + y, x + 1)) {
-                    style.attrs = style.attrs ^ vt.ATTR_REVERSE
-                }
-            } else if marks.dim {
-                style.attrs = style.attrs | vt.ATTR_DIM
-            }
-            f.cells[base + x] = Cell { glyph, style }
+    for y in 0..inner.h { draw_line(mut f, t, inner, y, top + y, marks) }
+}
+
+/// Draws the terminal's row `y`, which is row `line` of its history, into `inner`.
+priv fn draw_line(mut f: Frame, t: vt.Terminal, inner: bphux.state.Rect, y: u64, line: u64, marks: Marks) {
+    let base = (inner.y + y) * f.cols + inner.x
+    // Asking for a style costs more than all the rest here, and a cell mostly has its neighbor's.
+    let held: Option<(u16, vt.Style)> = .None
+    for x in 0..inner.w {
+        let c = t.cell(y, x)
+        let tag = c.tag_bits()
+        let style = vt.Style.default()
+        if tag == vt.TAG_BG_PALETTE || tag == vt.TAG_BG_RGB {
+            style = inked_cell(t.palette, t.style_at(y, x))
+        } else if held is .Some((id, same)) && id == c.style_id() {
+            style = same
+        } else {
+            style = inked_cell(t.palette, t.style_at(y, x))
+            held = .Some((c.style_id(), style))
         }
+        let glyph: u32 = ' '
+        let kind = c.width()
+        if kind is .WideTail {
+            glyph = if x > 0 { TAIL } else { ' ' }
+        } else if kind is .Wide && x + 1 >= inner.w {
+            // Half a character cannot be drawn: the pane ends in a blank of the same color.
+            glyph = ' '
+        } else {
+            let point = c.codepoint()
+            if point >= 32 { glyph = point }
+            if tag == vt.TAG_GRAPHEME {
+                let cluster = t.grapheme_at(y, x)
+                if !cluster.is_empty() { glyph = f.cluster(fitted(cluster, kind is .Wide, first_of(t, y, x + (if kind is .Wide { 2 } else { 1 }), inner.w))) }
+            }
+        }
+        if marks.selection is .Some(s) {
+            if s.holds(line, x) || (kind is .Wide && s.holds(line, x + 1)) {
+                style.attrs = style.attrs ^ vt.ATTR_REVERSE
+            }
+        } else if marks.dim {
+            style.attrs = style.attrs | vt.ATTR_DIM
+        }
+        f.cells[base + x] = Cell { glyph, style }
     }
 }
 
@@ -251,8 +254,8 @@ fn slot_place(tab: bphux.state.Tab, id: bphux.state.PaneId) -> (u64, u64) {
     (1, 1)
 }
 
-/// Draws the active tab. The cursor is left where the focused pane has it.
-fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
+/// Draws the active tab, with what has not changed since `last`. The cursor is left where the focused pane has it.
+priv fn draw_tab(mut f: Frame, last: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Areas, dim: bool) {
     let .Some(tab) = c.tab() else { return }
     let lost = if c.pane(tab.focus) is .Some(p) { p.down } else { false }
     // Under a popup no pane has the keyboard, so none is ringed or titled as if it had.
@@ -274,7 +277,7 @@ fn draw_tab(mut f: Frame, t: Theme, c: bphux.state.Client, tiling: Tiling, a: Ar
             }
         }
         if p.replica.drawable() {
-            draw_cells(mut f, p, r, marks)
+            if copying { draw_cells(mut f, p, r, marks) } else { draw_again(mut f, last, p, r, marks.dim) }
             if focused && !copying { f.cursor = cursor_in(p, r) }
         }
         if r.y == 0 || r.w <= TITLE_CHROME { continue }
