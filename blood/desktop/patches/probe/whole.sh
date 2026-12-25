@@ -151,6 +151,7 @@ for mode in dark light; do
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
   closings
+  unseen
   shot closed
   osascript -e 'tell application "Finder" to activate'
   act dockmenu "Phux Blood" "New Window"

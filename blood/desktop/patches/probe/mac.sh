@@ -154,11 +154,9 @@ check "a notice is handed to the system" "asked ok=true"
 sleep 3
 screencapture -x "$out/notice-asks.png"
 act notice Allow
-sleep 3
-screencapture -x "$out/notice.png"
-act notices
-check "a notice is shown" "Approve <it>?"
-act notice Approve
+# It stays for five seconds, so its button is pressed as soon as it is there.
+act notice Approve "Approve <it>?"
+check "a notice is shown" "shown Approve <it>?"
 check "a button of it, pressed" "button: yes"
 screencapture -x "$out/screen.png"
 kill "$pid"

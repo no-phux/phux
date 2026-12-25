@@ -45,3 +45,12 @@ closings() {
   lands waiting "the question was put away"
   act chord ctrl-c
 }
+# What a pane printed while nobody saw it is there when it is shown.
+unseen() {
+  act type 'for i in $(seq 9); do sleep 1; seq -f "unseen-%.0f" 400; done; echo all-$((40+2))'
+  act chord return cmd-t
+  sleep 12
+  act chord "cmd-["
+  reads "a pane that printed unseen has its last line" "all-42"
+  shot unseen
+}

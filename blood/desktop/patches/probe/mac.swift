@@ -173,6 +173,18 @@ func notices(_ element: AXUIElement, _ visit: (AXUIElement, String, [String]) ->
   return false
 }
 /// Prints them, or does what is called `wanted`: a button, or an action of the notice.
+/// Presses that button of a notice, within ten seconds. `text` is said when the notice shows it.
+func answer(_ wanted: String, _ text: String?) {
+  for _ in 0..<50 {
+    if let text, notices(shower(), { _, said, _ in said.contains(text) }) { print("shown \(text)") }
+    if notice(wanted) { return }
+    pause(200)
+  }
+  fail("no notice with \(wanted)")
+}
+func shower() -> AXUIElement {
+  AXUIElementCreateApplication(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first?.processIdentifier ?? 0)
+}
 func notice(_ wanted: String?) -> Bool {
   guard let shower = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first else { return false }
   return notices(AXUIElementCreateApplication(shower.processIdentifier)) { element, text, actions in
@@ -306,7 +318,7 @@ case "away":
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "notices": _ = notice(nil)
-case "notice": if !notice(args[3]) { fail("no notice with \(args[3])") }
+case "notice": answer(args[3], args.count > 4 ? args[4] : nil)
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
 case "drag": drag(Array(args.dropFirst(3)))
 case "service":
@@ -314,6 +326,8 @@ case "service":
   board.clearContents()
   board.writeObjects([NSURL(fileURLWithPath: args[4])])
   NSUpdateDynamicServices()
-  if !NSPerformService(args[3], board) { fail("no service \(args[3])") }
+  // The system reads the list of services after the app is known, and says nothing when it has.
+  for _ in 0..<20 { if NSPerformService(args[3], board) { exit(0) }; pause(500) }
+  fail("no service \(args[3])")
 default: fail("no command \(args[1])")
 }
