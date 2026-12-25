@@ -36,7 +36,10 @@ pub fn App.tell_notes(mut a: App, front: u64, computers: [desk.base.Computer], s
     a.notes.retain { o => o.up || a.now < o.at_ns + ONCE_NS }
 }
 
-priv fn worded(title: str, body: str) -> str { if body.is_empty() { title.clone() } else { "${title}: ${body}" } }
+/// A program must not cover the pane with it.
+priv const LONGEST_NOTE: u64 = 160
+
+priv fn worded(title: str, body: str) -> str { cut(if body.is_empty() { title } else { "${title}: ${body}" }, LONGEST_NOTE) }
 
 /// The pane as the list has it, which may be by another connection.
 priv fn listed_as(computers: [desk.base.Computer], computer: str, pane: bphux.state.PaneId) -> Option<desk.base.PaneRef> {
