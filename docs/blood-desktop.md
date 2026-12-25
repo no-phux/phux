@@ -13,7 +13,7 @@ and as the older desktop app, Phux, and you can have both.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --app --channel blood
+curl -fsSL --retry 3 https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --app --channel blood
 ```
 
 This installer is the one of the `blood` channel; the one at phux.sh does not know this app yet.

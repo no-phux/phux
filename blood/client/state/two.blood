@@ -38,6 +38,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)
+    if kind == bphux.ERROR { c.lets_stay(bphux.uint(body, 1).to_u32()) }
     match news {
         .Nothing => {},
         .Changed => c.show_two(),

@@ -107,10 +107,12 @@ pub fn Core.act_on_place(mut c: Core, a: Action) {
             let n = c.ask(.Plain { what: "Could not close the pane" })
             if undo && c.can.reopen { bphux.hold_close(mut c.out, n, panes, KEPT_MS) } else { bphux.close_tab(mut c.out, n, panes) }
             for p in panes { c.closed.push(p.clone()) }
+            c.sends_away(panes, n)
         },
         .Reopen { panes } => {
             if panes.is_empty() { return }
             c.closed.retain { p => !panes.contains(p) }
+            for p in mut c.client.panes { if panes.contains(p.id) { p.going.clear() } }
             for p in panes { c.returning.push(p.clone()) }
             c.want = .Some(panes[0].clone())
             let n = c.ask(.Plain { what: "Could not bring the pane back" })
