@@ -112,6 +112,29 @@ fn snapshot_keeps_palette_indexes() {
     source.vt_write(b"\x1b[31;44mA\x1b[38;2;1;2;3mB\x1b[0m");
     let bytes = synthesize(&source)
         .map_or_default(|snap| String::from_utf8_lossy(&snap.bytes).into_owned());
-    assert!(bytes.contains("38;5;1;48;5;4m"), "{bytes:?}");
+    assert!(bytes.contains("38;5;1m\x1b[48;5;4mA"), "{bytes:?}");
     assert!(bytes.contains("38;2;1;2;3"), "{bytes:?}");
+}
+
+/// A link is still one after an attach, in the history as on the screen.
+#[test]
+fn a_replay_keeps_links() -> Result<(), SynthesisError> {
+    let link = "\x1b]8;id=a;https://example.invalid\x1b\\link\x1b]8;;\x1b\\ text\r\n";
+    let mut source = fresh(20, 2);
+    source.vt_write(link.repeat(2).as_bytes());
+    let snap = SnapshotSynthesizer::new()?.synthesize_with_scrollback(&source, Some(0))?;
+    let mut copy = fresh(20, 2);
+    copy.vt_write(&snap.scrollback);
+    copy.vt_write(&snap.bytes);
+    let uri = |t: &GhosttyTerminal<'_>, x, y| -> Result<String, SynthesisError> {
+        let mut uri = [0_u8; 64];
+        let cell = t.grid_ref(Point::Screen(PointCoordinate { x, y }))?;
+        let len = cell.hyperlink_uri(&mut uri)?;
+        Ok(String::from_utf8_lossy(&uri[..len]).into_owned())
+    };
+    for y in [0, 1] {
+        assert_eq!(uri(&copy, 3, y)?, "https://example.invalid", "row {y}");
+        assert_eq!(uri(&copy, 4, y)?, "", "row {y}");
+    }
+    Ok(())
 }

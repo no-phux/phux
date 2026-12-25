@@ -9,5 +9,5 @@ pub mod synthesizer;
 
 pub use reference::ConsumerReference;
 pub use synthesizer::{
-    GRAPHEME_INLINE, SCROLLBACK_ALL, SnapshotBytes, SnapshotSynthesizer, SynthesisError, synthesize,
+    SCROLLBACK_ALL, SnapshotBytes, SnapshotSynthesizer, SynthesisError, synthesize,
 };
