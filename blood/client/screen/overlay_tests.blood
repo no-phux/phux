@@ -1,4 +1,4 @@
-/// Overlays compared with the Rust client's, as `golden/overlays.rs` sets them up.
+/// Overlays, against the screens recorded in `golden_*_tests.blood`.
 namespace bphux.screen
 
 priv fn key_rows() -> Vec<KeyRow> {
@@ -46,7 +46,7 @@ priv fn asked(url: str, top: u64) -> bphux.state.Overlay {
     .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
 }
 
-test "overlays match the Rust client's" {
+test "overlays are drawn as recorded" {
     let bad = ""
     bad.push(differences("which-key", covered(.WhichKey, 130, 24), golden_which_key()))
     bad.push(differences("which-key small", covered(.WhichKey, 80, 12), golden_which_key_small()))

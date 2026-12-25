@@ -1,5 +1,4 @@
-/// Frames as the Rust client draws them, written by its test `attach::driver::golden`
-/// (`BLOOD_GOLDEN=write`). Do not edit.
+/// What the client has to draw, each row as its text and then its styles by column.
 namespace bphux.screen
 
 priv fn golden_light() -> Vec<str> {
