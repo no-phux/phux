@@ -79,7 +79,7 @@ pub fn App.settle(mut a: App) -> bool {
         for l in mut a.lines { if l.core.approvals_due { l.core.approvals_due = false; due = true } }
         let told = desk.base.Out {}
         desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
-        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, a.left_questions(), mut told)
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)
