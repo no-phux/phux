@@ -366,6 +366,48 @@ fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> 
     Ok(())
 }
 
+#[test]
+fn an_app_is_kept_when_the_new_one_is_cut_short_or_changed_on_the_way() -> Tested {
+    let hurt: [fn(&mut Vec<u8>); 3] = [
+        |body| body.truncate(body.len() / 2),
+        Vec::clear,
+        |body| body.push(0),
+    ];
+    for hurt in hurt {
+        let scratch = tempfile::tempdir()?;
+        let bin = seed_bin(scratch.path());
+        let place = scratch.path().join("apps");
+        let app = seed_app(&place, "old", "blood.before")?;
+        let mut fake = FakeReleases::new("v0.13.0");
+        publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+        let tag = format!("blood.{APP_SHA}");
+        publish_app(
+            &mut fake,
+            scratch.path(),
+            Channel::Blood,
+            &tag,
+            RELEASE_SEED,
+        )?;
+        let archive = format!("phux-desktop-{tag}-{}.tar.gz", target());
+        let mut body = fs::read(scratch.path().join(&archive))?;
+        hurt(&mut body);
+        let url = format!("https://github.com/no-phux/phux/releases/download/blood/{archive}");
+        fake.serve(&url, body);
+        let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+        let Some(Desktop::Failed(said)) = &outcome.desktop else {
+            return Err(format!("{:?}", outcome.desktop).into());
+        };
+        assert!(said.contains("checksum mismatch"), "{said}");
+        assert_eq!(program(&app)?, "old\n");
+        assert_eq!(
+            fs::read_dir(&place)?.count(),
+            1,
+            "nothing is left beside it"
+        );
+    }
+    Ok(())
+}
+
 /// The release key signed it once, but it is not what a person should get back to by `phux update`.
 #[test]
 fn an_app_is_kept_when_the_channel_names_an_older_one() -> Tested {
