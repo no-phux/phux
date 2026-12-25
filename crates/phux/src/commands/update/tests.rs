@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use phux_client_runtime::release::{self as shared, Asset, Build, Channel, Produc
 
 use super::apply::BACKUP_DIR;
 use super::channel::{self, ChannelArg};
-use super::release::{ReleaseSource, current_version, host_target};
+use super::release::{ReleaseSource, Reread, current_version, host_target};
 use super::signature::tests::TestKey;
 use super::source::{Install, InstallSource};
 use super::{
@@ -60,6 +60,8 @@ struct FakeReleases {
     manifests: HashMap<&'static str, String>,
     files: HashMap<String, Vec<u8>>,
     downloads: RefCell<Vec<String>>,
+    /// What reading a manifest anew gives, one after the other.
+    anew: RefCell<VecDeque<Reread>>,
 }
 
 impl FakeReleases {
@@ -69,6 +71,7 @@ impl FakeReleases {
             manifests: HashMap::new(),
             files: HashMap::new(),
             downloads: RefCell::new(Vec::new()),
+            anew: RefCell::default(),
         };
         let version = latest.trim_start_matches('v');
         fake.name(Channel::Stable, version, &"c".repeat(40), UNUSED_DIGEST);
@@ -99,6 +102,10 @@ impl ReleaseSource for FakeReleases {
             .get(&url)
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .ok_or_else(|| UpdateError::Fetch(format!("404 for {url}")))
+    }
+
+    fn manifest_anew(&self, _: Channel, _: usize) -> Option<Reread> {
+        self.anew.borrow_mut().pop_front()
     }
 
     fn download(&self, url: &str, dest: &Path) -> Result<(), UpdateError> {
@@ -492,6 +499,7 @@ fn a_full_update_installs_verifies_and_hands_off() {
 mod bundle;
 mod channels;
 mod desktop;
+mod manifest;
 mod progress;
 mod put_back;
 mod releases;

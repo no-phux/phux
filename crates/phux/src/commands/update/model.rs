@@ -22,6 +22,8 @@ pub(crate) enum UpdateError {
     /// The release manifest was unreachable or invalid, or an artifact could
     /// not be downloaded.
     Fetch(String),
+    /// The channel is in the middle of a publish: what it serves does not belong together yet.
+    Publishing(String),
     /// The `.sha256` sidecar was unusable, or the download could not be
     /// hashed. Distinct from a mismatch: nothing disagreed, something was
     /// unreadable.
@@ -61,6 +63,7 @@ impl std::fmt::Display for UpdateError {
             | Self::UnsupportedPlatform(message)
             | Self::OldSystem(message)
             | Self::Fetch(message)
+            | Self::Publishing(message)
             | Self::Checksum(message)
             | Self::Signature(message)
             | Self::Downgrade(message)
@@ -86,7 +89,7 @@ impl UpdateError {
         match self {
             Self::InvalidTag(_) => codes::UPDATE_INVALID_TAG,
             Self::UnsupportedPlatform(_) | Self::OldSystem(_) => codes::UPDATE_UNSUPPORTED_PLATFORM,
-            Self::Fetch(_) => codes::UPDATE_FETCH_FAILED,
+            Self::Fetch(_) | Self::Publishing(_) => codes::UPDATE_FETCH_FAILED,
             Self::Checksum(_) => codes::UPDATE_CHECKSUM_INVALID,
             Self::Signature(_) => codes::UPDATE_SIGNATURE_INVALID,
             Self::Downgrade(_) => codes::UPDATE_DOWNGRADE_REFUSED,
@@ -123,6 +126,7 @@ impl UpdateError {
                  `phux update --check` re-reads the release manifest, and \
                  `--version vX.Y.Z` installs a pinned release without it"
                 .to_owned(),
+            Self::Publishing(_) => "run `phux update` again in a minute".to_owned(),
             Self::Checksum(_) | Self::ChecksumMismatch { .. } => {
                 "nothing was installed. Re-run to download again; if it \
                  mismatches a second time, do not install this artifact by \

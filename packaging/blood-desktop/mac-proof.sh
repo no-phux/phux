@@ -76,7 +76,11 @@ check "a screen reader can read the terminal" grep -q TYPED_in_42 "$out/tree-typ
 check "Cmd-D" "$probe" key "$pid" d cmd
 check "picture of the split" picture 3-split
 check "accessibility tree of the split" tree tree-split
-rows() { grep -c 'value="TYPED_in_42"' "$out/$1.txt"; }
+# The rows of one pane follow each other in the tree. Put together, a word that a narrow pane wraps is whole.
+rows() {
+  awk '/AXStaticText/ { sub(/.* value="/, ""); sub(/" focused="[01]"$/, ""); printf "%s", $0; next } { print "" } END { print "" }' \
+    "$out/$1.txt" | grep -o TYPED_in_42 | wc -l | tr -d ' '
+}
 check "the split keeps the lines of both panes: $(rows tree-typed), then $(rows tree-split)" [ "$(rows tree-typed)" = "$(rows tree-split)" ]
 # Where the terminal says its cursor is, for comparison with the one in the pictures.
 size="$(mktemp -u /tmp/size.XXXXXX | tr '[:upper:]' '[:lower:]')"
