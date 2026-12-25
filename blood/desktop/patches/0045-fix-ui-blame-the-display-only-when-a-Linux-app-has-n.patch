@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 09:19:09 +0000
+Subject: [PATCH] fix(ui): blame the display only when a Linux app has none
+
+A missing driver or font was followed by a line that named the display.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 4b4477c2d82ab3504c06af98d3039fecdcc7c122..d1d0fef871db00bb0a879c6f0086472a6a8286d0 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -903,7 +903,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+         const char *wl = getenv("WAYLAND_DISPLAY");
+         const char *x = getenv("DISPLAY");
+         ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
+-        if (!ok) fprintf(stderr, "ui linux: no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) display to open a window on\n");
++        // With one of them set, what failed has said so itself.
++        if (!ok && !(wl && wl[0]) && !(x && x[0])) fprintf(stderr, "ui linux: no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) display to open a window on\n");
+         ui_gpu_warm_end();
+     }
+     if (!ok) {

@@ -34,7 +34,7 @@ fits_mac() {
   if otool -L "$1" | tail -n +2 | grep -vE '^[[:space:]]*(/usr/lib/|/System/)' >&2; then die "links a library that macOS lacks"; fi
 }
 
-# Ubuntu 24.04 is the oldest system the app supports. A desktop has these libraries.
+# Ubuntu 22.04 is the oldest system the app supports, as for the phux command. A desktop has these libraries.
 fits_linux() {
   local file=$1 name newest
   while read -r name; do
@@ -47,7 +47,7 @@ fits_linux() {
     esac
   done < <(readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
   newest="$(objdump -T "$file" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
-  [ "$(printf '%s\nGLIBC_2.39\n' "$newest" | sort -V | tail -1)" = GLIBC_2.39 ] || die "$(basename "$file") needs $newest"
+  [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" = GLIBC_2.35 ] || die "$(basename "$file") needs $newest"
 }
 
 # The window kit leaves out what it finds no headers for, and says nothing.

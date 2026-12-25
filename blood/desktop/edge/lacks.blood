@@ -1,0 +1,51 @@
+/// What a person reads when no window can be opened.
+namespace desk.edge
+
+/// The systems whose packages are known by name.
+@derive(Copy, Eq, Show)
+priv enum Family { Debian, Fedora, Arch, Suse, Other }
+
+/// From the text of `/etc/os-release`.
+priv fn family_of(release: str) -> Family {
+    for line in release.split("\n") {
+        if !line.starts_with("ID=") && !line.starts_with("ID_LIKE=") { continue }
+        for name in line.replace("ID_LIKE=", "").replace("ID=", "").replace("\"", "").split(" ") {
+            if name == "debian" || name == "ubuntu" { return .Debian }
+            if name == "fedora" || name == "rhel" { return .Fedora }
+            if name == "arch" { return .Arch }
+            if name == "suse" || name == "opensuse" { return .Suse }
+        }
+    }
+    .Other
+}
+
+/// Why there is no window, and what to do.
+pub fn no_window(lack: native.Lack, release: str) -> str {
+    let on = family_of(release)
+    match lack {
+        .Display => "Phux Blood needs a desktop to open its window on. Neither WAYLAND_DISPLAY nor DISPLAY is set.",
+        .Fonts => "Phux Blood cannot open its window: this computer has no fonts. ${fonts(on)}",
+        .Driver => "Phux Blood cannot open its window: there is no Vulkan driver for the graphics card. ${driver(on)}",
+        .Nothing => "Phux Blood could not open its window. Run phux-blood in a terminal to see why.",
+    }
+}
+
+priv fn fonts(on: Family) -> str {
+    match on {
+        .Debian => "Run: sudo apt install fonts-dejavu-core",
+        .Fedora => "Run: sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts",
+        .Arch => "Run: sudo pacman -S ttf-dejavu",
+        .Suse => "Run: sudo zypper install dejavu-fonts",
+        .Other => "Install a font package, such as DejaVu.",
+    }
+}
+
+priv fn driver(on: Family) -> str {
+    match on {
+        .Debian => "Run: sudo apt install mesa-vulkan-drivers. An NVIDIA card needs NVIDIA's driver.",
+        .Fedora => "Run: sudo dnf install mesa-vulkan-drivers. An NVIDIA card needs NVIDIA's driver.",
+        .Arch => "Install vulkan-radeon, vulkan-intel or nvidia-utils, as your card needs, or vulkan-swrast.",
+        .Suse => "Run: sudo zypper install libvulkan_radeon libvulkan_intel libvulkan_lvp. An NVIDIA card needs NVIDIA's driver.",
+        .Other => "Install Mesa's Vulkan drivers, or NVIDIA's driver for its cards.",
+    }
+}
