@@ -404,7 +404,7 @@ fn a_panic_logs_the_names_of_functions() {
     tracing::subscriber::with_default(subscriber, || {
         tracing_core::callsite::rebuild_interest_cache();
         super::install_panic_hook_once();
-        std::panic::catch_unwind(breaks_here).expect_err("it breaks");
+        assert!(std::panic::catch_unwind(breaks_here).is_err());
     });
     let log = buf.text();
     assert!(
