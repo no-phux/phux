@@ -1,0 +1,50 @@
+namespace desk.edge
+
+/// The entry of this command, as `Menu > Title`, with its key and whether it can be chosen.
+priv fn found(all: [native.Menu], name: str) -> str {
+    for m in all { for i in m.items {
+        if i is .Command(c) { if c.command == name { return "${m.title} > ${c.title} ${c.key} ${c.enabled}" } }
+    } }
+    "none"
+}
+
+priv fn mac_facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), true)
+    f.commands = desk.app.all_commands()
+    for c in f.commands { if desk.base.parse_chord(c.mac, true) is .Some(k) { f.keys.push((k, c.name.clone())) } }
+    f
+}
+
+test "every name in the menu bar is a command" {
+    let f = mac_facts()
+    for (_, names) in MENUS { for name in names.split(" ") { assert name == "-" || desk.base.find_command(f.commands, name) is .Some(_) } }
+}
+
+test "a menu shows the key that a command has now, and dims what cannot be done" {
+    let f = mac_facts()
+    assert found(menus(f), "new-window") == "File > New Window n true"
+    assert found(menus(f), "split-right") == "Pane > Split Right d false"
+    f.keys = [(desk.base.Chord { key: .Char { ch: 'u' }, mods: ui.Mods { cmd: true } }, "new-window")]
+    assert found(menus(f), "new-window") == "File > New Window u true"
+}
+
+test "a menu leaves the keys to what is open over the panes" {
+    let f = mac_facts()
+    f.over = [desk.base.Over { area: "finder", what: "all" }]
+    assert found(menus(f), "paste") == "Edit > Paste  false"
+}
+
+test "the menus are given to the system once, until something in them changes" {
+    provide { std.sys.Host } { provide { native.AppHost.Memory } {
+        let e = Edge.new("", false)
+        let a = desk.app.App.new(true)
+        a.open_window("", .Last)
+        e.show_menus(a)
+        let given = native.MemoryAppCtrl.menus().len()
+        native.AppHost.set_menus([]) ?? {}
+        e.show_menus(a)
+        let again = native.MemoryAppCtrl.menus().len()
+        Edge.close(move e)
+        assert given == MENUS.len && again == 0
+    } }
+}

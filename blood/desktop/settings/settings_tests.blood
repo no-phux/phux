@@ -36,7 +36,7 @@ test "a wrong line is named and does not throw away the rest" {
     let odd = read_of("[rune]\nfont-size = \"big\"\nfont-family = \"Menlo\"\n", "")
     assert odd.fault.contains("Line ")
     assert odd.fault.contains("text size")
-    assert odd.font == "Menlo"
+    assert odd.fonts == ["Menlo"]
     assert odd.size == 13
 }
 
@@ -282,7 +282,7 @@ priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     f.over = [desk.base.Over { area: "settings", what: "cursors" }]
     update(mut s, f, .Take, mut out)
     f.over = [desk.base.Over { area: "settings", what: "sheet" }]
-    s.at = 3
+    s.at = 4
     update(mut s, f, .Nudge { by: -1 }, mut out)
     press(mut s, f, "copy", mut out)
     press(mut s, f, "notes", mut out)
@@ -297,7 +297,7 @@ priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
 }
 
 priv fn press(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
-    let rows = sheet()
+    let rows = sheet(false)
     for i in 0..rows.len() { if rows[i] == name { s.at = i } }
     update(mut s, f, .Take, mut out)
 }
@@ -348,4 +348,22 @@ test "a change is refused only when the file cannot be read" {
     heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
     assert s.fault.contains("Could not read") && s.early.is_empty()
     assert !out.asks.any({ a => a is .Save { .. } })
+}
+
+test "how a pane looks is read as the Rust app reads it, and a wrong number is named" {
+    let r = read_of("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n", "")
+    assert r.fonts == ["No Such", "Menlo"] && r.fault.is_empty()
+    assert r.manner == desk.base.Manner { meta: .Left, contrast: 3.0, line: 1.5, blinks: false, bell: true, secure: true }
+    let odd = read_of("[rune]\nline-height = 9\n", "")
+    assert odd.manner.line == 0.0 && odd.fault.starts_with("Line 2: line-height")
+}
+
+test "the arrow keys move in every page that is picked from" {
+    let s = State { fonts: ["Menlo", "Monaco"] }
+    let f = facts()
+    let out = desk.base.Out {}
+    f.over = [desk.base.Over { area: "settings", what: "fonts" }]
+    update(mut s, f, .Step { by: 1 }, mut out)
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert s.pick == 2 && s.at == 0
 }

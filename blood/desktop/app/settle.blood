@@ -219,6 +219,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
             tile.whole = modes.bracketed_paste
             tile.cwd = p.cwd.clone()
             tile.bell = p.bell
+            tile.secret = p.password && a.mac && a.manner.secure
             tile.wants = wants(a.lines[n].core, t.pane)
             let end = ending(p.ended, p.down, p.id.host)
             tile.over = end.0

@@ -130,7 +130,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if what == "signing" { if ok { s.show_sign_in(f, said, mut out) } else { s.signing = .None } }
         },
         .Due { .. } => s.try_sign_in(f, mut out),
-        .Loaded { .. } | .Saved { .. } | .Shut { .. } => {},
+        .Loaded { .. } | .Copied { .. } | .Saved { .. } | .Shut { .. } => {},
     }
 }
 

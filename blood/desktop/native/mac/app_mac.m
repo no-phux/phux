@@ -144,6 +144,7 @@ int32_t phux_native_app_start(void) {
 
 /* What phux_native_app_set_menus added, to take away at the next one. */
 static NSMutableArray<NSMenuItem *> *g_added = nil;
+static NSMutableArray<NSMenuItem *> *g_hidden = nil;
 
 static NSString *app_key_equivalent(NSString *key) {
     static NSDictionary<NSString *, NSNumber *> *named = nil;
@@ -257,6 +258,33 @@ static void app_add_menu(NSMenu *bar, NSMenuItem *item) {
     app_insert(bar, item, window >= 0 ? window : bar.numberOfItems);
 }
 
+/* Hides what the bar had with the key of an item of ours: the first one with a key gets it, so the other is dead. */
+static void app_hide_same_key(NSMenu *menu, NSMenuItem *ours) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu != nil) app_hide_same_key(item.submenu, ours);
+        if (item.hidden || [g_added containsObject:item] || item.keyEquivalent.length == 0) continue;
+        if (![item.keyEquivalent isEqualToString:ours.keyEquivalent]) continue;
+        if (item.keyEquivalentModifierMask != ours.keyEquivalentModifierMask) continue;
+        item.hidden = YES;
+        [g_hidden addObject:item];
+    }
+}
+
+static void app_hide_replaced(NSMenu *bar, NSMenu *ours) {
+    for (NSMenuItem *item in ours.itemArray) {
+        if (item.submenu != nil) app_hide_replaced(bar, item.submenu);
+        else if (item.action == @selector(menuCommand:) && item.keyEquivalent.length > 0) app_hide_same_key(bar, item);
+    }
+}
+
+/* Takes away what the last call added, and shows again what it hid. */
+static void app_reset_menus(void) {
+    for (NSMenuItem *item in g_added) [item.menu removeItem:item];
+    for (NSMenuItem *item in g_hidden) item.hidden = NO;
+    g_added = [NSMutableArray array];
+    g_hidden = [NSMutableArray array];
+}
+
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
     if (![NSThread isMainThread] || g_app == nil) return NATIVE_ERR_FAILED;
     NSMenu *bar = NSApp.mainMenu;
@@ -267,9 +295,9 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
         NSMenu *services = nil;
         NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
         if (menus == nil) return NATIVE_ERR_INVALID_ARG;
-        for (NSMenuItem *item in g_added) [item.menu removeItem:item];
-        g_added = [NSMutableArray array];
+        app_reset_menus();
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
+        app_hide_replaced(bar, bar);
         NSApp.servicesMenu = services;
         return NATIVE_OK;
     }

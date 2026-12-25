@@ -1,0 +1,56 @@
+/// The menu bar of a Mac: the same commands as the finder has, with the keys that they have now.
+namespace desk.edge
+
+/// The menus, each with the commands it shows. A dash is a line.
+priv const MENUS: [(str, str); 5] = [
+    ("", "settings keys computers check-update"),
+    ("File", "new-window new-pane new-pane-in - close-pane close-window bring-back"),
+    ("Edit", "undo - copy paste - find-in-pane find"),
+    ("View", "toggle-list waiting go-back - fill-window - bigger-text smaller-text text-size"),
+    ("Pane", "split-right split-down even-out - focus-left focus-right focus-up focus-down - rename-pane move-to-window"),
+]
+
+/// The menu bar for the window with the focus.
+pub fn menus(f: desk.base.Facts) -> Vec<native.Menu> {
+    let out: Vec<native.Menu> = []
+    for (title, names) in MENUS {
+        let items: Vec<native.MenuItem> = if title.is_empty() { [.About, .Separator] } else { [] }
+        for name in names.split(" ") { if item(f, name) is .Some(i) { items.push(move i) } }
+        if title.is_empty() { items.push(.Separator); items.push(.Services) }
+        out.push(native.Menu { title: title.clone(), items: move items })
+    }
+    out
+}
+
+priv fn item(f: desk.base.Facts, name: str) -> Option<native.MenuItem> {
+    if name == "-" { return .Some(.Separator) }
+    let c = desk.base.find_command(f.commands, name)?
+    let out = native.MenuCommand { title: c.title.clone(), command: name.clone(), with_command: false }
+    // What is open over the panes has the keyboard, and a menu would take its keys before it.
+    out.enabled = f.over.is_empty() && desk.base.why_not(f, c.needs).is_empty()
+    if f.over.is_empty() { if f.keys.find({ k => k.1 == name }) is .Some(k) { out.show_keys(k.0) } }
+    .Some(.Command(move out))
+}
+
+/// A key that a menu can not show stays out of it. It works all the same.
+priv fn native.MenuCommand.show_keys(mut c: native.MenuCommand, keys: desk.base.Chord) {
+    c.key = match keys.key {
+        .Char { ch } => std.text.from_scalar(ch),
+        .Left => "left", .Right => "right", .Up => "up", .Down => "down",
+        .Enter => "enter", .Tab => "tab", .Escape => "escape", .Backspace => "backspace", .Space => "space",
+        .Delete | .Insert | .Home | .End | .PageUp | .PageDown | .F { .. } | .Hotkey { .. } => return,
+    }
+    c.with_command = keys.mods.cmd
+    c.with_shift = keys.mods.shift
+    c.with_option = keys.mods.opt
+    c.with_control = keys.mods.ctrl
+}
+
+/// Gives the system the menus when they are other than the last ones.
+pub fn Edge.show_menus(mut e: Edge, a: desk.app.App) needs { native.AppHost } {
+    let w = a.front() ?? { return }
+    let now = menus(a.windows[w].facts)
+    if e.menus == now { return }
+    try { native.AppHost.set_menus(now)? } catch { why => e.refused.push("The menus could not be shown: ${why}") }
+    e.menus = move now
+}

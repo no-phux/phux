@@ -26,6 +26,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             v.button_styled("shut", "Close", v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), hover_bg: .Some(f.look.picked), ..small(f.look.text) }), .Shut { on: t.pane.clone() })
         }
         if here {
+            if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
             if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
             v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))
         }

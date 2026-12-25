@@ -1,0 +1,40 @@
+/// What the system shows and sounds for the app outside of its windows.
+namespace desk.app
+
+/// Bells closer to each other than this are heard as one.
+priv const BELLS_NS: u64 = 300000000
+
+/// Lets a bell be heard, if the person wants that.
+pub fn App.hear_bells(mut a: App) {
+    let any = false
+    for l in mut a.lines { if std.mem.take(mut l.core.bells) > 0 { any = true } }
+    if !any || !a.manner.bell || a.rang_ns > 0 && a.now < a.rang_ns + BELLS_NS { return }
+    a.rang_ns = a.now
+    a.effects.push(.Ring)
+}
+
+/// How many questions and approvals wait, for the number on the Dock.
+pub fn App.waits_for_person(a: App) -> u64 {
+    let w = a.front() ?? { return 0 }
+    a.windows[w].facts.waiting_n()
+}
+
+/// Whether a password is typed into the window that has the keyboard, so that no other app may read along.
+pub fn App.types_secret(a: App) -> bool { a.windows.any({ w => w.facts.window.focused && a.keeps_secret(w.facts) }) }
+
+priv fn App.keeps_secret(a: App, f: desk.base.Facts) -> bool {
+    let .Some(on) = f.focus else { return false }
+    if !f.over.is_empty() || !a.mac || !a.manner.secure { return false }
+    let n = a.numbered(on.line.n) ?? { return false }
+    if a.lines[n].core.client.pane(on.pane) is .Some(p) { p.password } else { false }
+}
+
+/// Where the next letter comes in the pane that has the keyboard, for the system's input methods. None while
+/// something is open over the panes: that has a field of its own.
+pub fn App.types_at(a: App, win: u32) -> Option<ui.Rect> {
+    let w = a.window(win) ?? { return .None }
+    let f: view desk.base.Facts = a.windows[w].facts
+    if !f.over.is_empty() { return .None }
+    let on = f.focus.clone() ?? { return .None }
+    if f.tile(on) is .Some(t) { .Some(a.panes.cursor_at(t)) } else { .None }
+}

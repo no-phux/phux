@@ -61,6 +61,8 @@ pub struct Core {
     pub client: Client,
     /// Frames to send.
     pub out: std.bytes.Bytes,
+    /// How many bells rang in its panes.
+    pub bells: u64 = 0,
     /// Bytes for the person's terminal: bells and clipboard writes.
     pub tty: std.bytes.Bytes,
     /// Leave this session for another.
