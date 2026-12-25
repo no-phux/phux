@@ -229,16 +229,6 @@ impl Desk {
         }
     }
 
-    /// The confirm bar's keys. True when `event` answered it.
-    pub(super) fn confirm_key(&mut self, event: &rune::KeyEvent) -> bool {
-        match event.key {
-            rune::Key::Enter => self.confirm_pending(),
-            rune::Key::Escape => self.pending = None,
-            _ => return false,
-        }
-        true
-    }
-
     /// A key that is terminal input, or `false` when it isn't.
     fn type_key(&mut self, event: &rune::KeyEvent, tx: &Tx) -> bool {
         self.restart_blink();
