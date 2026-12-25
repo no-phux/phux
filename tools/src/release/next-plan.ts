@@ -18,7 +18,7 @@ const BUILDERS = [
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
-  "blood/{client,ghostty}/**",
+  "blood/{client,engine}/**",
   "tools/src/dev/blood-client.ts",
 ];
 

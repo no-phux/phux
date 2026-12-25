@@ -1,0 +1,198 @@
+/// C shapes and helpers shared by every exported function. Field order and enum values follow
+/// libghostty-vt 1.x (`include/ghostty/vt/*.h`); phux's Rust bindings assert the same layouts.
+namespace engine
+
+pub const OK: i32 = 0
+pub const OUT_OF_MEMORY: i32 = -1
+pub const INVALID: i32 = -2
+pub const OUT_OF_SPACE: i32 = -3
+pub const NO_VALUE: i32 = -4
+pub const IO_ERROR: i32 = -5
+pub const LIMIT_EXCEEDED: i32 = -6
+pub const UNSUPPORTED: i32 = -8
+
+/// A C pointer, never null: one that may be is an `Option<Addr>`, which C passes as a bare pointer.
+@repr(transparent) @derive(Copy)
+pub struct Addr { priv n: u64 }
+
+pub fn address(n: u64) -> Addr { Addr { n } }
+pub fn Addr.raw(a: Addr) -> u64 { a.n }
+pub fn Addr.at(a: Addr, n: u64) -> Addr { address(a.n + n) }
+pub fn Addr.slot(a: Addr) -> Slot { Slot { n: a.n } }
+pub fn Addr.ptr(a: Addr) -> std.ffi.MutPtr<u8> needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(a.n) }
+
+/// A pointer in a C record. It is 64 bits in a browser too, where Blood lays out an `Addr` in a
+/// record in more than one way.
+@repr(C) @derive(Copy)
+pub struct Slot { priv n: u64 }
+
+pub fn null() -> Slot { Slot { n: 0 } }
+pub fn to_slot(p: Option<Addr>) -> Slot { match p { .Some(a) => a.slot(), .None => null() } }
+pub fn Slot.raw(s: Slot) -> u64 { s.n }
+pub fn Slot.is_null(s: Slot) -> bool { s.n == 0 }
+pub fn Slot.get(s: Slot) -> Option<Addr> { if s.n == 0 { .None } else { .Some(address(s.n)) } }
+/// `n` bytes into the memory a slot that is not null points at.
+pub fn Slot.at(s: Slot, n: u64) -> Addr { address(s.n + n) }
+
+pub extern service Heap {
+    fn malloc(n: std.ffi.CSize) -> Option<Addr> = "malloc";
+    fn free(p: Option<Addr>) = "free";
+    fn copy(to: Addr, from: Addr, len: std.ffi.CSize) -> Option<Addr> = "memcpy";
+    /// Where `data` lies, which Blood has no other way to tell: `memset` returns its first
+    /// argument, and writes nothing when `none` is 0.
+    fn address(data: [u8], none: std.ffi.CSize) -> Option<Addr> = "memset";
+}
+pub fn c_malloc(n: u64) -> Option<Addr> needs { std.Unsafe, Heap } { Heap.malloc(size(n)) }
+/// Memory for what cannot do without. When none is left, the first write to it ends the process.
+pub fn c_memory(n: u64) -> Addr needs { std.Unsafe, Heap } { to_slot(c_malloc(n)).at(0) }
+pub fn c_release(p: Slot) needs { std.Unsafe, Heap } { Heap.free(p.get()) }
+pub fn address_of(data: [u8]) -> Option<Addr> needs { std.Unsafe, Heap } { Heap.address(data, size(0)) }
+
+/// Function pointers phux hands over. `fp` is the address; the rest is the C signature.
+pub extern service Call {
+    @indirect fn event(fp: u64, terminal: Addr, user: Option<Addr>);
+    @indirect fn bytes(fp: u64, terminal: Addr, user: Option<Addr>, data: [u8]);
+    @indirect fn record(fp: u64, terminal: Addr, user: Option<Addr>, value: Addr);
+    @indirect fn fill(fp: u64, terminal: Addr, user: Option<Addr>, out: Addr) -> bool;
+    @indirect fn hold(fp: u64, terminal: Addr, user: Option<Addr>, held: bool);
+    @indirect fn write(fp: u64, user: Option<Addr>, data: [u8]) -> bool;
+    @indirect fn read(fp: u64, user: Option<Addr>, data: Addr, cap: std.ffi.CSize, got: Addr) -> bool;
+    @indirect fn decode(fp: u64, user: Option<Addr>, allocator: Option<Addr>, data: [u8], out: Addr) -> bool;
+    @indirect fn alloc(fp: u64, ctx: Option<Addr>, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize) -> Option<Addr>;
+    @indirect fn release(fp: u64, ctx: Option<Addr>, memory: Addr, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize);
+}
+
+@repr(C) @derive(Copy)
+pub struct CStrView { pub ptr: Slot, pub len: u64 }
+
+@repr(C) @derive(Copy, Eq)
+pub struct CRgb { pub r: u8, pub g: u8, pub b: u8 }
+
+/// `GhosttyStyleColor`: the payload is a union of a palette index and an RGB triple, so `r` is
+/// also the palette index.
+@repr(C) @derive(Copy)
+pub struct CColor { pub tag: u8, pub r: u8, pub g: u8, pub b: u8 }
+
+@repr(C) @derive(Copy)
+pub struct CStyle { pub fg: CColor, pub bg: CColor, pub underline: CColor, pub flags: u16, pub reserved: u16 }
+
+@repr(C) @derive(Copy)
+pub struct CGridRef { pub node: Slot, pub x: u16, pub y: u16 }
+
+@repr(C) @derive(Copy)
+pub struct CCoordinate { pub x: u16, pub y: u32 }
+
+/// `GhosttyPoint`: a tag, then a 16-byte union whose only member is a coordinate.
+@repr(C) @derive(Copy)
+pub struct CPoint { pub tag: i32, pub pad0: i32, pub x: u16, pub y: u32, pub pad1: u64 }
+
+/// `GhosttyTerminalScrollViewport`: a tag, then a 16-byte union of signed distances.
+@repr(C) @derive(Copy)
+pub struct CScroll { pub tag: i32, pub pad0: i32, pub value: i64, pub pad1: u64 }
+
+@repr(C) @derive(Copy)
+pub struct CScrollbar { pub total: u64, pub offset: u64, pub len: u64 }
+
+@repr(C) @derive(Copy)
+pub struct CModeConfig { pub mode: u16, pub value: bool }
+
+@repr(C) @derive(Copy)
+pub struct CSelection { pub start: CGridRef, pub end: CGridRef, pub rectangle: bool }
+
+@repr(C) @derive(Copy)
+pub struct CAllocator { pub ctx: Slot, pub vtable: Slot }
+
+@repr(C) @derive(Copy)
+pub struct CAllocatorVtable { pub alloc: Slot, pub resize: Slot, pub remap: Slot, pub free: Slot }
+
+pub fn size(n: u64) -> std.ffi.CSize { std.ffi.CSize.from_u64(n) }
+
+/// Reads or writes a `T` through a `void *`.
+pub fn load<T: std.Copy>(p: Addr) -> T needs { std.Unsafe } { std.ffi.MutPtr.from_raw<T>(p.raw()).read() }
+pub fn store<T: std.Copy>(p: Addr, move v: T) -> i32 needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<T>(p.raw()).write(move v)
+    OK
+}
+
+pub fn optional<T: std.Copy>(p: Option<Addr>) -> Option<T> needs { std.Unsafe } {
+    match p { .Some(at) => .Some(load<T>(at)), .None => .None }
+}
+
+/// The option value a host passed, or `usual` when it passed null to reset it.
+pub fn load_or<T: std.Copy>(p: Option<Addr>, usual: T) -> T needs { std.Unsafe } {
+    match p { .Some(at) => load<T>(at), .None => usual }
+}
+
+/// A copy of a caller's string. One without a pointer has no length either.
+pub fn bytes_in(s: CStrView) -> std.bytes.Bytes needs { std.Unsafe } { copy_in(s.ptr.at(0), s.len) }
+
+pub fn string_view(s: CStrView) -> str needs { std.Unsafe } {
+    std.text.from_utf8_lossy(bytes_in(s))
+}
+
+/// A copy of `n` bytes of C memory.
+pub fn copy_in(p: Addr, n: u64) -> std.bytes.Bytes needs { std.Unsafe } {
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i + 8 <= n { out.push_u64_le(std.ffi.MutPtr.from_raw<u64>(p.raw() + i).read()); i += 8 }
+    while i < n { out.push_byte(p.ptr().read_at(i)); i += 1 }
+    out
+}
+
+/// Copies `src` to C memory at `at`.
+pub fn copy_out(at: Addr, src: [u8]) needs { std.Unsafe } {
+    let (n, i): (u64, u64) = (src.len(), 0)
+    while i + 8 <= n { std.ffi.MutPtr.from_raw<u64>(at.raw() + i).write(std.bytes.load_u64_le(src, i)); i += 8 }
+    while i < n { at.ptr().write_at(i, src[i]); i += 1 }
+}
+
+/// The caller's buffer protocol: writes the length always, the bytes only when they fit.
+pub fn fill_buffer(buf: Option<Addr>, cap: std.ffi.CSize, written: Addr, src: [u8]) -> i32 needs { std.Unsafe } {
+    let _ = store<u64>(written, src.len())
+    if src.len() == 0 { return OK }
+    let .Some(buf) = buf else { return OUT_OF_SPACE }
+    if cap.to_u64() < src.len() { return OUT_OF_SPACE }
+    copy_out(buf, src)
+    OK
+}
+
+/// Memory from the caller's allocator, or the C heap when it passed none.
+pub fn c_alloc(allocator: Option<Addr>, len: u64) -> Option<Addr> needs { std.Unsafe, Heap, Call } {
+    let .Some(allocator) = allocator else { return c_malloc(std.num.max(len, 1)) }
+    let a = load<CAllocator>(allocator)
+    let table = load<CAllocatorVtable>(a.vtable.at(0))
+    Call.alloc(table.alloc.raw(), a.ctx.get(), size(len), 0, size(0))
+}
+
+pub fn c_free(allocator: Option<Addr>, memory: Addr, len: u64) needs { std.Unsafe, Heap, Call } {
+    let .Some(allocator) = allocator else { c_release(memory.slot()); return }
+    let a = load<CAllocator>(allocator)
+    let table = load<CAllocatorVtable>(a.vtable.at(0))
+    Call.release(table.free.raw(), a.ctx.get(), memory, size(len), 0, size(0))
+}
+
+/// A copy of `src` in caller-owned memory, reported through `out_ptr` and `out_len`.
+pub fn alloc_copy(allocator: Option<Addr>, out_ptr: Addr, out_len: Addr, src: [u8]) -> i32 needs { std.Unsafe, Heap, Call } {
+    let .Some(p) = c_alloc(allocator, src.len()) else { return OUT_OF_MEMORY }
+    copy_out(p, src)
+    let _ = store<Slot>(out_ptr, p.slot())
+    store<u64>(out_len, src.len())
+}
+
+@export("ghostty_alloc")
+pub fn ghostty_alloc(allocator: Option<Addr>, len: std.ffi.CSize) -> Option<Addr> {
+    provide { std.Unsafe } { provide { Heap, Call } { c_alloc(allocator, len.to_u64()) } }
+}
+
+@export("ghostty_free")
+pub fn ghostty_free(allocator: Option<Addr>, ptr: Option<Addr>, len: std.ffi.CSize) {
+    let .Some(ptr) = ptr else { return }
+    provide { std.Unsafe } { provide { Heap, Call } { c_free(allocator, ptr, len.to_u64()) } }
+}
+
+/// `GhosttyReader` and `GhosttyWriter`: a function and the value it is called with.
+@repr(C) @derive(Copy)
+pub struct CReader { pub call: Slot, pub user: Slot }
+
+@repr(C) @derive(Copy)
+pub struct CPosition { pub x: f32, pub y: f32 }

@@ -20,13 +20,13 @@ Clients feed the same VT bytes to their own libghostty terminal to reproduce
 the screen; input returns as key/mouse/focus/paste events, encoded for the PTY
 by the server. Selection and text extraction belong to libghostty.
 
-The browser runs the [Blood engine](../blood/ghostty/README.md), which implements
+The browser runs the [Blood engine](../blood/engine/README.md), which implements
 libghostty-vt's C interface: [phux-web](../clients/phux-web/README.md) loads it
 as `ghostty-vt.wasm` and paints its grid on a canvas.
 
 Both engines follow one libghostty revision. `bun tools/main.ts ghostty-pin`
 checks that the Cargo lock's libghostty-rs rev resolves to the commit in
-`blood/ghostty/headers.sh` and `nix/package.nix`, verifies the prebuilt
+`nix/package.nix`, verifies the prebuilt
 archives, and checks Zig compatibility. Build options are in
 [development](./development.md#libghostty-vt).
 

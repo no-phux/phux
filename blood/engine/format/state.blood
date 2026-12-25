@@ -1,0 +1,99 @@
+/// The terminal state a formatted copy can restore: palette, modes, margins, tab stops, cursor.
+namespace engine
+
+pub fn put_palette(mut out: std.bytes.Bytes, term: Term, emit: i32) {
+    if emit == EMIT_HTML { out.push_str("<style>:root{") }
+    for i in 0..256 {
+        let c = palette_entry(term, i)
+        if emit == EMIT_HTML {
+            out.push_str("--vt-palette-${i}: #")
+            put_hex(mut out, c.r); put_hex(mut out, c.g); put_hex(mut out, c.b)
+            out.push_str(";")
+            continue
+        }
+        out.push_str("\x1b]4;${i};rgb:")
+        put_hex(mut out, c.r); out.push_str("/"); put_hex(mut out, c.g); out.push_str("/"); put_hex(mut out, c.b)
+        out.push_str("\x1b\\")
+    }
+    if emit == EMIT_HTML { out.push_str("}</style>") }
+}
+
+/// Every mode libghostty writes, in its order.
+pub fn mode_order() -> Vec<u16> {
+    [0x8002, 0x8004, 0x800C, 0x8014, 1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 40, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004, 1005,
+     1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2048, 5522, 9001]
+}
+
+pub fn mode_default(term: Term, word: u16) -> bool {
+    for m in term.default_modes { if m.mode == word { return m.value } }
+    match word { 0x800C | 7 | 25 | 1007 | 1035 | 1036 => true, _ => false }
+}
+
+pub fn put_modes(mut out: std.bytes.Bytes, term: Term) {
+    for word in mode_order() {
+        let on = get_mode(term, word) ?? false
+        if on == mode_default(term, word) { continue }
+        let prefix = if (word & ANSI_MODE) != 0 { "" } else { "?" }
+        let suffix = if on { "h" } else { "l" }
+        out.push_str("\x1b[${prefix}${word & 0x7FFF}${suffix}")
+    }
+}
+
+pub fn put_tabstops(mut out: std.bytes.Bytes, s: vt.Screen) {
+    out.push_str("\x1b[3g")
+    for col in 0..s.cols { if s.has_tab(col) { out.push_str("\x1b[${col + 1}G\x1bH") } }
+    out.push_str("\x1b[H")
+}
+
+pub fn put_region(mut out: std.bytes.Bytes, s: vt.Screen) {
+    if s.scroll_top != 0 || s.scroll_bottom != s.rows - 1 { out.push_str("\x1b[${s.scroll_top + 1};${s.scroll_bottom + 1}r") }
+    if s.scroll_left != 0 || s.scroll_right != s.cols - 1 { out.push_str("\x1b[${s.scroll_left + 1};${s.scroll_right + 1}s") }
+}
+
+pub fn less(a: u64, b: u64) -> u64 { a - std.num.min(a, b) }
+
+/// Moves to the cursor. A cursor waiting to wrap needs its cell written again to wait there.
+pub fn put_cursor(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
+    let c = s.cursor
+    let regional = (extras & (EXTRA_MODES | EXTRA_REGION)) == (EXTRA_MODES | EXTRA_REGION)
+    let (top, left): (u64, u64) = if regional && term.vt.modes.origin { (s.scroll_top, s.scroll_left) } else { (0, 0) }
+    let wrap = if regional && c.col <= s.scroll_right { s.scroll_right } else { s.cols - 1 }
+    let row = less(c.row, top) + 1
+    if !c.pending_wrap || c.col != wrap { pen.out.push_str("\x1b[${row};${less(c.col, left) + 1}H"); return }
+    let at = vt.AbsPoint.new(s.live_abs_row(c.row), c.col)
+    let raw = raw_cell(s, at.abs_row, at.col).raw()
+    let tail = vt.Cell.from_raw(raw).width_bits() == vt.WIDE_TAIL
+    let start = if tail && c.col > 0 { c.col - 1 } else { c.col }
+    pen.out.push_str("\x1b[${row};${less(start, left) + 1}H")
+    if !tail && !raw_text(s, s.pages.locate(at.abs_row).page_id.to_u64(), raw) { pen.out.push_str(" \x1b7\x1b[X\x1b8"); return }
+    pen.rows = 0
+    pen.cells = 0
+    put_span(mut pen, s, Span { from: at, to: at, rectangle: false }, Look { emit: EMIT_VT, unwrap: false, trim: true })
+}
+
+pub fn put_charsets(mut out: std.bytes.Bytes, s: vt.Screen) {
+    if s.g0 is .DecSpecial { out.push_str("\x1b(0") }
+    if s.g1 is .DecSpecial { out.push_str("\x1b)0") }
+    if s.g2 is .DecSpecial { out.push_str("\x1b*0") }
+    if s.g3 is .DecSpecial { out.push_str("\x1b+0") }
+    if s.active_charset is .G1 { out.push_str("\x0e") }
+}
+
+pub fn put_screen_state(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
+    if (extras & EXTRA_CURSOR) != 0 { put_cursor(mut pen, term, s, extras) }
+    if (extras & EXTRA_STYLE) != 0 { vt_style(mut pen.out, c_style(s.style)) }
+    if (extras & EXTRA_HYPERLINK) != 0 { if s.active_link is .Some(link) { vt_link(mut pen.out, link) } }
+    if (extras & EXTRA_PROTECTION) != 0 && s.protected { pen.out.push_str("\x1b[1\"q") }
+    let flags = s.kitty.current().bits()
+    if (extras & EXTRA_KITTY) != 0 && flags != 0 { pen.out.push_str("\x1b[=${flags};1u") }
+    if (extras & EXTRA_CHARSETS) != 0 { put_charsets(mut pen.out, s) }
+}
+
+pub fn put_terminal_state(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
+    if (extras & EXTRA_REGION) != 0 { put_region(mut pen.out, s) }
+    if (extras & EXTRA_KEYBOARD) != 0 && (term.vt.modes.modify_other_keys is .All) { pen.out.push_str("\x1b[>4;2m") }
+    // libghostty writes the terminator of its stored string too, and terminals ignore a NUL there.
+    let pwd = term.vt.cwd()
+    if (extras & EXTRA_PWD) != 0 && pwd.len() > 0 { pen.out.push_str("\x1b]7;${pwd}\x00\x1b\\") }
+    if (extras & EXTRAS_SCREEN) != 0 { put_screen_state(mut pen, term, s, extras) }
+}

@@ -13,6 +13,9 @@ priv fn after_restart() -> Core {
 
 priv const PROPOSAL: str = "{\"revision\":7,\"recipe\":{\"terminal\":{\"env\":[[\"KEY\",\"x\"]]}},\"execution\":{\"terminal\":{\"argv\":[\"bash\",\"/w/build.sh\"],\"cwd\":\"/w\"}}}"
 
+/// The same, in answer to another question.
+priv fn asked_as(n: u64) -> str { PROPOSAL.replace("{\"revision\"", "{\"operation\":\"${n}\",\"revision\"") }
+
 priv fn sent(c: Core) -> str { std.text.from_utf8_lossy(c.out.view_of()) }
 
 test "a pane that a restart ended says what ran there, and nothing runs until a person says so" {
@@ -28,8 +31,54 @@ test "a pane that a restart ended says what ran there, and nothing runs until a 
     // A new look at the same pane asks nothing again.
     c.watch_stopped()
     assert c.stopped[0].is_known() && c.out.is_empty()
-    c.act(.StartStopped { key })
-    assert sent(c).contains("\"approval\":${PROPOSAL}")
+    // It is asked for this one again, and once.
+    c.act(.StartStopped { key: key.clone() })
+    assert sent(c).contains("prepare_relaunch") && !sent(c).contains("approve_relaunch")
+    c.out.clear()
+    c.act(.StartStopped { key: key.clone() })
+    assert c.out.is_empty()
+    c.proposed(key, asked_as(2))
+    assert sent(c).contains("\"approval\":${asked_as(2)}")
+}
+
+/// Two lost panes and a shell that is still to return. A server holds the last proposal that it made to a client.
+test "each of several lost panes can be started, whichever was asked about last" {
+    for first in [30u8, 31u8, 32u8] { for lost in [30u8, 31u8] {
+        let c = after_restart()
+        c.members.retain { m => !m.stopped }
+        for i in 0..3 { c.members.push(Member { session: id16(201), stopped: true, revision: 7, live: .None, ..member(30 + (first - 30 + i.to_u8()) % 3) }) }
+        c.stopped = []
+        c.watch_stopped()
+        assert c.stopped.len() == 3
+        for i in 0..3 { let key = c.stopped[i].key.clone(); c.proposed(key, asked_as(i)) }
+        let key = member(lost).key.clone()
+        c.out.clear()
+        c.act(.StartStopped { key: key.clone() })
+        assert sent(c).contains("prepare_relaunch") && sent(c).contains(key_text(key))
+        c.proposed(key, asked_as(9))
+        assert sent(c).contains("\"approval\":${asked_as(9)}")
+    } }
+}
+
+test "nothing runs when the server would run something else than the person saw" {
+    let c = after_restart()
+    let key = c.stopped[0].key.clone()
+    c.proposed(key, PROPOSAL)
+    c.act(.StartStopped { key: key.clone() })
+    c.out.clear()
+    c.proposed(key, PROPOSAL.replace("/w/build.sh", "/w/other.sh"))
+    assert !sent(c).contains("approve_relaunch") && c.client.notices.len() == 1
+    // It is shown as it is now, and a person may say yes to that.
+    assert c.stopped[0].argv == ["bash", "/w/other.sh"] && c.stopped[0].env == ["KEY=x"] && !c.stopped[0].agreed
+}
+
+test "a server that refuses to look again says why, and the pane can be started later" {
+    let c = after_restart()
+    let key = c.stopped[0].key.clone()
+    c.proposed(key, PROPOSAL)
+    c.act(.StartStopped { key: key.clone() })
+    c.not_proposed(key, "busy")
+    assert c.client.notices.len() == 1 && c.stopped[0].fault.is_empty() && !c.stopped[0].agreed
 }
 
 test "a stopped pane that was put away does not come back with the next look" {
