@@ -53,3 +53,15 @@ test "a pane that is closed while its server runs is not missed" {
     l.look_for_new()
     assert l.note.is_empty() && l.runs.is_empty()
 }
+
+test "a text with a dot in it is taken back whole, and the others stay" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.say("first")
+    l.say("build.sh · home did not come back.")
+    l.say("last")
+    l.unsay("build.sh · home did not come back.")
+    assert l.note == "first · last"
+    l.unsay("last")
+    l.unsay("first")
+    assert l.note.is_empty()
+}
