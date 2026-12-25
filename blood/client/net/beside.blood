@@ -230,7 +230,7 @@ priv fn said_lines(text: str) -> Vec<str> {
 }
 
 /// Why phux failed. It says so on its standard error, as a JSON object when it was asked for JSON.
-priv fn failure(d: Done, json: bool) -> str {
+pub fn failure(d: Done, json: bool) -> str {
     let why = if json { json_words(d.err, "error", "message") } else { "" }
     if why.is_empty() { why = first_error(said_lines(if d.err.trim().is_empty() { d.out } else { d.err })) }
     if why.is_empty() { "phux failed" } else { why }

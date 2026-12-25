@@ -23,18 +23,18 @@ pub fn commands() -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = [
         desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, mac: "cmd-d", linux: "ctrl-shift-d", needs: .Pane, menu: true, does: "split-pane direction=vertical" },
         desk.base.Command { name: "split-down", title: "Split Down", group: .Pane, mac: "cmd-shift-d", linux: "ctrl-shift-e", needs: .Pane, menu: true, does: "split-pane direction=horizontal" },
-        desk.base.Command { name: "focus-left", title: "Pane on the Left", group: .Pane, mac: "cmd-alt-left", linux: "ctrl-alt-left", needs: .Split },
-        desk.base.Command { name: "focus-right", title: "Pane on the Right", group: .Pane, mac: "cmd-alt-right", linux: "ctrl-alt-right", needs: .Split },
-        desk.base.Command { name: "focus-up", title: "Pane Above", group: .Pane, mac: "cmd-alt-up", linux: "ctrl-alt-up", needs: .Split },
-        desk.base.Command { name: "focus-down", title: "Pane Below", group: .Pane, mac: "cmd-alt-down", linux: "ctrl-alt-down", needs: .Split },
+        desk.base.Command { name: "focus-left", title: "Pane on the Left", group: .Pane, also: "go to", mac: "cmd-alt-left", linux: "ctrl-alt-left", needs: .Split },
+        desk.base.Command { name: "focus-right", title: "Pane on the Right", group: .Pane, also: "go to", mac: "cmd-alt-right", linux: "ctrl-alt-right", needs: .Split },
+        desk.base.Command { name: "focus-up", title: "Pane Above", group: .Pane, also: "go to", mac: "cmd-alt-up", linux: "ctrl-alt-up", needs: .Split },
+        desk.base.Command { name: "focus-down", title: "Pane Below", group: .Pane, also: "go to", mac: "cmd-alt-down", linux: "ctrl-alt-down", needs: .Split },
         desk.base.Command { name: "move-left", title: "Move Pane Left", group: .Pane, needs: .Split },
         desk.base.Command { name: "move-right", title: "Move Pane Right", group: .Pane, needs: .Split },
         desk.base.Command { name: "move-up", title: "Move Pane Up", group: .Pane, needs: .Split },
         desk.base.Command { name: "move-down", title: "Move Pane Down", group: .Pane, needs: .Split },
-        desk.base.Command { name: "resize-left", title: "Move the Divider Left", group: .Pane, mac: "cmd-ctrl-left", linux: "ctrl-alt-shift-left", needs: .Split },
-        desk.base.Command { name: "resize-right", title: "Move the Divider Right", group: .Pane, mac: "cmd-ctrl-right", linux: "ctrl-alt-shift-right", needs: .Split },
-        desk.base.Command { name: "resize-up", title: "Move the Divider Up", group: .Pane, mac: "cmd-ctrl-up", linux: "ctrl-alt-shift-up", needs: .Split },
-        desk.base.Command { name: "resize-down", title: "Move the Divider Down", group: .Pane, mac: "cmd-ctrl-down", linux: "ctrl-alt-shift-down", needs: .Split },
+        desk.base.Command { name: "resize-left", title: "Move the Divider Left", group: .Pane, also: "resize size narrower wider", mac: "cmd-ctrl-left", linux: "ctrl-alt-shift-left", needs: .Split },
+        desk.base.Command { name: "resize-right", title: "Move the Divider Right", group: .Pane, also: "resize size narrower wider", mac: "cmd-ctrl-right", linux: "ctrl-alt-shift-right", needs: .Split },
+        desk.base.Command { name: "resize-up", title: "Move the Divider Up", group: .Pane, also: "resize size taller shorter", mac: "cmd-ctrl-up", linux: "ctrl-alt-shift-up", needs: .Split },
+        desk.base.Command { name: "resize-down", title: "Move the Divider Down", group: .Pane, also: "resize size taller shorter", mac: "cmd-ctrl-down", linux: "ctrl-alt-shift-down", needs: .Split },
     ]
     out.append_move(steps())
     out

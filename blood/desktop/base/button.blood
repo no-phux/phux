@@ -1,0 +1,21 @@
+/// The one button that is a picture.
+namespace desk.base
+
+/// How wide and how high it is.
+pub const PICTURE: f32 = 26.0
+
+/// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
+pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
+    v.stack("list-button", ui.Box.fixed(PICTURE, PICTURE)) { mut v =>
+        // The name lies under the picture and has no colour.
+        let look = v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
+        v.button_box("press", name, .Fill, .Fill, look, move msg)
+        let at = ui.Insets.xy((PICTURE - 16.0) / 2.0, (PICTURE - 12.0) / 2.0)
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>
+            v.row("frame", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 12.0 }, style: v.style(ui.Style { radius: 2.5, border_w: 1.0, border: .Some(f.look.quiet) }) }) { mut v =>
+                v.spacer("left", .Fixed { pt: 5.0 }, .Fill)
+                v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.quiet) }) })
+            }
+        }
+    }
+}

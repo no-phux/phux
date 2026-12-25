@@ -33,6 +33,8 @@ pub struct Facts {
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
+    /// Where the button that shows it again is, when it is not.
+    pub show: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
     pub over: Vec<Over> = [],
     /// What Undo would undo, as a sentence. Empty: nothing.
@@ -76,7 +78,13 @@ pub struct Frame {
 
 /// What a program may do only once the person says so.
 @derive(Eq)
-pub enum Wants { Read, Write { text: str } }
+pub enum Wants {
+    Read,
+    Write { text: str },
+    /// To open a link here. `note` says what else that takes. A yes counts only once it is `ready`: a press
+    /// just as it came up was meant for the pane.
+    Open { url: str, host: str, note: str, ready: bool },
+}
 
 pub struct Tile {
     pub pane: PaneRef,
@@ -109,7 +117,7 @@ pub struct Tile {
     pub secret: bool = false,
     /// It rang while nobody looked.
     pub bell: bool = false,
-    /// What its program wants of the clipboard, and waits for.
+    /// What its program wants of this computer, and waits for.
     pub wants: Option<Wants> = .None,
     /// How its program ended, or why it is out of reach. Empty while it runs.
     pub over: str = "",

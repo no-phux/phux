@@ -56,8 +56,8 @@ priv const SAID_MS: u64 = 8000
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
-        desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, mac: "cmd-o", linux: "ctrl-shift-o" },
+        desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, also: "tab terminal shell", mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
+        desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, also: "session agent folder computer run", mac: "cmd-o", linux: "ctrl-shift-o" },
         desk.base.Command { name: "split-right-in", title: "Split Right in Another Place", group: .Pane, needs: .Pane },
         desk.base.Command { name: "split-down-in", title: "Split Down in Another Place", group: .Pane, needs: .Pane },
         desk.base.Command { name: "close-others", title: "Close the Other Tabs", group: .Session, needs: .Pane },
@@ -68,11 +68,11 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "take-size", title: "Keep the Panes at My Size", group: .Pane, needs: .Pane, does: "lock-size" },
         desk.base.Command { name: "give-size", title: "Let Other Screens Size the Panes", group: .Pane, needs: .Pane, does: "unlock-size" },
         desk.base.Command { name: "edit-file", title: "Edit a File", group: .Pane, needs: .Pane, given: "file" },
-        desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
-        desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, needs: .Pane },
-        desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
+        desk.base.Command { name: "rename-pane", title: "Rename Pane", group: .Pane, also: "title name", mac: "cmd-shift-r", linux: "ctrl-shift-r", needs: .Pane, menu: true },
+        desk.base.Command { name: "rename-session", title: "Rename Session", group: .Session, also: "title name", needs: .Pane },
+        desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, also: "kill end exit quit", mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
         desk.base.Command { name: "end-session", title: "End Session", group: .Session },
-        desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, needs: .Kept, menu: true },
+        desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, also: "hidden restore show", needs: .Kept, menu: true },
     ]
 }
 

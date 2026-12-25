@@ -35,7 +35,7 @@ test "a menu leaves the keys to what is open over the panes" {
 }
 
 test "the menus are given to the system once, until something in them changes" {
-    provide { std.sys.Host } { provide { native.AppHost.Memory } {
+    provide { std.sys.Host } { provide { std.os.Libc, native.AppHost.Memory } {
         let e = Edge.new("", false)
         let a = desk.app.App.new(true)
         a.open_window("", .Last)

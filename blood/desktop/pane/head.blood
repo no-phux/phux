@@ -56,4 +56,4 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<M
     } }
 }
 
-priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
+priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }

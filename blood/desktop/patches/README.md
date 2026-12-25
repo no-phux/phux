@@ -38,6 +38,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | a picture on the clipboard | `blood_linux_clipboard_read_png`: a copied picture as a PNG on X11 and Wayland; text programs get text as before |
 | fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width |
 | Option as Alt | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on |
+| pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 

@@ -142,7 +142,7 @@ test "a question out of sight is a notice, and one that leaves is withdrawn" {
     let s = State {}
     let out = desk.base.Out {}
     saw(mut s, [w.clone()], [], mut out)
-    assert out.asks.any({ a => a is .Notice { id, title, .. } && id == "q1" && title == "ship" })
+    assert out.asks.any({ a => a is .Notice { note } && note.id == "q1" && note.title == "ship" })
     let gone = desk.base.Out {}
     saw(mut s, [], [], mut gone)
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "q1" })
@@ -153,7 +153,7 @@ test "an approval is told when its list arrives, and it counts" {
     let s = State {}
     let out = desk.base.Out {}
     heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut out)
-    assert out.asks.any({ a => a is .Notice { id, title, .. } && id == "aa" && title == "Approval" })
+    assert out.asks.any({ a => a is .Notice { note } && note.id == "aa" && note.title == "Approval" })
     assert held_ids(s).len() == 1
 }
 
@@ -331,6 +331,45 @@ priv fn approvals(list: str) -> desk.base.News {
 
 priv fn facts() -> desk.base.Facts {
     desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+}
+
+test "the list closes after the person's answer, and stays when a question goes away by itself" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f.waiting = [wait(line, 1, "agent", "Go on?")]
+    assert tend(mut s, f) == .Stays
+    let gone = facts()
+    // The person may be in the middle of a word.
+    assert tend(mut s, gone) == .Stays
+    assert field_keys(s, gone) == "keys"
+    s.chosen = f.waiting[0].id.clone()
+    put_draft(mut s, f, s.chosen.clone(), "Yes")
+    let out = desk.base.Out {}
+    send(mut s, f, mut out)
+    assert tend(mut s, f) == .Stays && tend(mut s, gone) == .Closes
+}
+
+test "a notice answers its own question, and approves only what it showed whole" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State {}
+    let f = facts()
+    f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, wait(line, 2, "two", "Stop?")]
+    s.held = [Held { id: "short", title: "Close pane", who: "", credential: false }, Held { id: "long", title: "x".repeat(200), who: "", credential: false }]
+    s.chosen = f.waiting[1].id.clone()
+    let out = desk.base.Out {}
+    replied(mut s, f, f.waiting[0].id, .Chose { at: 1 }, mut out)
+    assert out.asks[0] is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "No"
+    assert s.chosen == f.waiting[1].id
+    let decided = desk.base.Out {}
+    replied(mut s, f, "short", .Chose { at: 1 }, mut decided)
+    assert decided.asks[0] is .Exec { args, .. } && args[1] == "approve" && args[args.len() - 1] == "short"
+    // The long one has no such button.
+    let none = desk.base.Out {}
+    replied(mut s, f, "long", .Chose { at: 1 }, mut none)
+    replied(mut s, f, "gone", .Chose { at: 0 }, mut none)
+    assert none.asks.is_empty()
 }
 
 priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {

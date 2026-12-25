@@ -3,16 +3,16 @@ namespace desk.edge
 
 /// What the system was told last.
 @derive(Copy)
-priv struct Signs { waiting: u64 = 0, secret: bool = false, meta: desk.base.Meta = .Off }
+priv struct Shown { waiting: u64 = 0, secret: bool = false, meta: desk.base.Meta = .Off }
 
 /// Tells the system what is another now: the number on the Dock, whether other apps may read the keyboard,
 /// and which Option key is Alt.
 pub fn Edge.show_signs(mut e: Edge, a: desk.app.App) needs { native.AppSys } {
-    let now = Signs { waiting: a.waits_for_person(), secret: a.types_secret(), meta: a.manner.meta }
-    if now.waiting != e.signs.waiting { native.dock_number(now.waiting) }
-    if now.secret != e.signs.secret { native.keep_secret(now.secret) }
-    if now.meta != e.signs.meta { native.option_is_alt(match now.meta { .Off => 0, .Left => 1, .Right => 2, .Both => 3 }) }
-    e.signs = now
+    let now = Shown { waiting: a.waits_for_person(), secret: a.types_secret(), meta: a.manner.meta }
+    if now.waiting != e.shown.waiting { native.dock_number(now.waiting) }
+    if now.secret != e.shown.secret { native.keep_secret(now.secret) }
+    if now.meta != e.shown.meta { native.option_is_alt(match now.meta { .Off => 0, .Left => 1, .Right => 2, .Both => 3 }) }
+    e.shown = now
 }
 
 /// Linux has no sound of its own for this. The usual program for it may be missing, and then it is silent.

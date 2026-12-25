@@ -7,7 +7,7 @@ pub enum Group { Pane, Session, Window, App }
 
 /// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
 @derive(Copy, Eq, Show)
-pub enum Needs { Nothing, Pane, Split, Selection, Undo, Kept, Sign, Ended }
+pub enum Needs { Nothing, Pane, Split, Selection, Undo, Kept, Waiting, Sign, Ended }
 
 pub struct Command {
     /// As a config and a script write it: `split-right`.
@@ -15,6 +15,8 @@ pub struct Command {
     /// As a menu shows it.
     pub title: str,
     pub group: Group,
+    /// Other words that a person may look for it by. They are not shown.
+    pub also: str = "",
     /// Its shipped keys, as `parse_chord` reads them. Empty for none.
     pub mac: str = "",
     pub linux: str = "",
@@ -64,6 +66,7 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
         .Undo => if f.undo.is_empty() { "nothing was closed or moved" } else { "" },
         .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
+        .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },
         .Ended => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
         .Sign => if f.sign is .Some(_) { "" } else { "nothing asks for a key" },
         .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },

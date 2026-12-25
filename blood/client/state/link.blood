@@ -21,6 +21,9 @@ pub struct LinkAsk {
     pub until_ns: u64,
 }
 
+/// From when an answer is taken. One before that was meant for what stood there before.
+pub fn LinkAsk.ready_ns(l: LinkAsk) -> u64 { l.quiet_ns + QUIET_NS }
+
 /// A link the person agreed to, for the event loop to open once `port` is forwarded, if any.
 pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str, pub port: Option<u16> = .None }
 
@@ -115,18 +118,11 @@ priv fn legible(c: Client, l: LinkAsk) -> bool {
 pub fn Core.act_on_link(mut c: Core, a: Action) {
     let .Some(.Link { link }) = c.client.overlay else { return }
     let l = link.clone()
-    let armed = c.now_ns >= l.quiet_ns + QUIET_NS
+    let armed = c.now_ns >= l.ready_ns()
     l.quiet_ns = c.now_ns
     match a {
-        .LinkOpen => {
-            if armed && l.top == 0 && c.now_ns < l.until_ns && legible(c.client, l) {
-                c.link = .None
-                c.client.overlay = .None
-                let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
-                c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
-                return
-            }
-        },
+        .LinkOpen => { if armed && l.top == 0 && legible(c.client, l) && c.agree(l) { return } },
+        .LinkAgree => { if armed && c.agree(l) { return } },
         .LinkNo => { if armed { c.client.overlay = .None; return } },
         .LinkDecline => { c.client.overlay = .None; return },
         .LinkScroll { rows } => {
@@ -136,6 +132,16 @@ pub fn Core.act_on_link(mut c: Core, a: Action) {
         _ => {},
     }
     c.client.overlay = .Some(.Link { link: l })
+}
+
+/// The person said yes, in time.
+priv fn Core.agree(mut c: Core, l: LinkAsk) -> bool {
+    if c.now_ns >= l.until_ns { return false }
+    c.link = .None
+    c.client.overlay = .None
+    let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
+    c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
+    true
 }
 
 /// However the question went away without a yes, the answer is no.

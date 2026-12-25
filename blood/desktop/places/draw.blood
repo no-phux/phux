@@ -11,6 +11,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
+            if is_sign_in(o.what) { if s.signing is .Some(x) { sign_dialog(x, f, wide, mut v) }; return }
             head(s, f, o.what, mut v)
             v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
                 for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
@@ -19,6 +20,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         }
     }
     let typing = o.what == "computers"
+    if is_sign_in(o.what) { v.on_input { move _e => .Pass }; return }
     v.on_input { move e => match e.kind {
         .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
         .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
@@ -30,7 +32,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
-    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), text_trim: .Cap, font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
 }
 
 priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {

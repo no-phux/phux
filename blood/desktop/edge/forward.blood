@@ -1,0 +1,71 @@
+/// Links that need a port of another computer. It is brought here for as long as this app runs: by
+/// `phux forward`, or by ssh itself for a computer that phux reaches over ssh.
+namespace desk.edge
+
+/// The connection to that computer has left a login of ssh open, in a directory of phux's own, and the port
+/// goes through that. Once the port is here a line is printed; the port goes when the input ends.
+priv const OVER_SSH: str = "d=/tmp/phux-ssh-$(id -u); [ -O \"$$d\" ] && [ ! -L \"$$d\" ] || { echo 'ssh has no open login there' >&2; exit 1; }; way() { \"$${PHUX_SSH:-ssh}\" -o \"ControlPath=$$d/%C\" -O \"$1\" -L \"127.0.0.1:$2:localhost:$2\" -- \"$3\"; }; way forward \"$1\" \"$2\" >/dev/null || exit 1; echo here; cat >/dev/null; way cancel \"$1\" \"$2\""
+
+/// A port of `computer` that is here or on its way, and what is opened once it is.
+priv struct Carried { tag: u64, port: u16, computer: str, here: bool = false, opens: Vec<desk.app.Reach> = [] }
+
+/// Opens a link on this computer. One to a port of another computer waits for that.
+pub fn Edge.reach(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach, now_ns: u64) needs { std.sys.Process } {
+    let .Some(port) = to.port else { e.open_link(mut a, to); return }
+    if e.carried.find_index({ c => c.port == port }) is .Some(i) {
+        if e.carried[i].computer != to.computer { refuse(mut a, to, "it is taken by ${e.carried[i].computer}") }
+        else if e.carried[i].here { e.open_link(mut a, to) }
+        else { e.carried[i].opens.push(to.clone()) }
+        return
+    }
+    let tag = e.asked.len()
+    let over_ssh = to.endpoint.starts_with("ssh://") && !to.endpoint.starts_with("ssh://-")
+    let argv: Vec<str> = if over_ssh { ["/bin/sh", "-c", OVER_SSH.clone(), "sh", "${port}", to.endpoint.clone()] } else { bphux.net.forward_args(e.phux, port, to.computer) }
+    let task = bphux.net.Task { tag, argv, limit_ns: bphux.net.LISTEN_NS, errors: true, listens: true }
+    if !e.jobs.start(task, now_ns) { refuse(mut a, to, "phux could not be started"); return }
+    e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+    e.carried.push(Carried { tag, port, computer: to.computer.clone(), opens: [to.clone()] })
+}
+
+/// Opens what waited for a port that is here now.
+pub fn Edge.tend_ports(mut e: Edge, mut a: desk.app.App) needs { std.sys.Process } {
+    let ready: Vec<desk.app.Reach> = []
+    for c in mut e.carried {
+        // Its first line says that it listens.
+        if c.here || e.jobs.hear(c.tag).is_empty() { continue }
+        e.jobs.keep(c.tag)
+        c.here = true
+        ready.append_move(std.mem.take(mut c.opens))
+    }
+    for to in ready { e.open_link(mut a, to) }
+}
+
+/// Whether the program that ended was carrying a port. It is not there for the next link, and what waited
+/// for it is not opened.
+pub fn Edge.port_ended(mut e: Edge, mut a: desk.app.App, d: bphux.net.Done) -> bool {
+    let i = e.carried.find_index({ c => c.tag == d.tag }) ?? { return false }
+    let why = if d.late { "${e.carried[i].computer} did not answer in time" } else { bphux.net.failure(d, true) }
+    let waited = std.mem.take(mut e.carried[i].opens)
+    e.carried.retain { c => c.tag != d.tag }
+    for to in waited { refuse(mut a, to, why) }
+    true
+}
+
+priv fn Edge.open_link(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach) needs { std.sys.Process } {
+    let opened = true
+    if e.dry { e.said.push("link: ${to.url}\n") } else { opened = bphux.net.open_link(to.url) }
+    if !opened { refuse(mut a, to, "this computer has no program for links"); return }
+    tell(mut a, to, true)
+}
+
+priv fn refuse(mut a: desk.app.App, to: desk.app.Reach, why: str) {
+    let what = if to.port is .Some(port) { "Port ${port} of ${to.computer} could not be brought here: ${why}." } else { "The link was not opened: ${why}." }
+    for l in mut a.lines { if l.id.n == to.line { l.say(what) } }
+    tell(mut a, to, false)
+}
+
+/// The program that asked is told how it went.
+priv fn tell(mut a: desk.app.App, to: desk.app.Reach, opened: bool) {
+    let .Some((pane, id)) = to.asked else { return }
+    for l in mut a.lines { if l.id.n == to.line { l.core.answer_link(pane, id, opened) } }
+}

@@ -26,9 +26,15 @@
 - **Old text after `phux server restart`** is gone: the server keeps it only with `[restore] scrollback`, which is off by
   default. The app shows what the server has.
 - **2.0: a session that is not there yet** is made anew by its name, also when the server is still bringing it back.
-- **Not tried live:** the button "Sign in", which needs a computer that refuses a key.
-- **A computer far away that is lost** is tried again by itself; the list says "not reached" and has no button to try now.
-- **`computers.desk`, `typing-far.desk` and `typing-cut.desk` are left out with an older phux.** CI installs the
+- **"Sign in" is tried with a stand-in `ssh` only** (`scripts/sign-in.desk`): it refuses once and lets one in after the
+  dialog was answered. How a real computer asks for a password or a new key is not tried.
+- **The port of an ssh computer is brought here by its open login** (`ssh -O forward`). That is tried with the
+  stand-in only.
+- **A typed password is not wiped from memory.** It is in no file, argument or log, and is dropped with the answer,
+  but Blood has no way to overwrite a string. Its field takes text at the end only, and a paste.
+- **A shell is called by its last command only when it marks its commands** (OSC 133) and its session is open here. The
+  server does not tell the last command of a pane that nobody shows.
+- **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
   published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`

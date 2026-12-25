@@ -20,11 +20,18 @@ pub fn App.waits_for_person(a: App) -> u64 {
 }
 
 /// Whether a password is typed into the window that has the keyboard, so that no other app may read along.
-pub fn App.types_secret(a: App) -> bool { a.windows.any({ w => w.facts.window.focused && a.keeps_secret(w.facts) }) }
+pub fn App.types_secret(a: App) -> bool { a.windows.any({ w => w.facts.window.focused && a.keeps_secret(w) }) }
 
-priv fn App.keeps_secret(a: App, f: desk.base.Facts) -> bool {
+/// The dialog that asks for the password of a computer is open.
+pub fn App.signs_in(a: App, w: u64) -> bool { asks_password(a.windows[w]) }
+
+priv fn asks_password(w: Window) -> bool { if w.top() is .Some(o) { desk.places.is_sign_in(o.what) } else { false } }
+
+priv fn App.keeps_secret(a: App, w: Window) -> bool {
+    if !a.mac || !a.manner.secure { return false }
+    let f: view desk.base.Facts = w.facts
+    if !f.over.is_empty() { return asks_password(w) }
     let .Some(on) = f.focus else { return false }
-    if !f.over.is_empty() || !a.mac || !a.manner.secure { return false }
     let n = a.numbered(on.line.n) ?? { return false }
     if a.lines[n].core.client.pane(on.pane) is .Some(p) { p.password } else { false }
 }
