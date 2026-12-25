@@ -33,7 +33,7 @@ pub fn isolated_attach_command(
 
 /// With `$PHUX_TEST_BLOOD_TUI` set, attach with that Blood client in place of
 /// the built-in TUI. `phux` needs its `blood-tui` feature for this;
-/// `blood/parity/suites.toml` lists the tests it means something to.
+/// `tools/src/blood/suites.toml` lists the tests it means something to.
 fn attach_with_blood(command: &mut portable_pty::CommandBuilder) {
     if let Some(client) = std::env::var_os("PHUX_TEST_BLOOD_TUI") {
         command.env("PHUX_BLOOD_TUI", client);

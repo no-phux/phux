@@ -5,9 +5,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | Folder | What it is | How far it is |
 |---|---|---|
 | [`ghostty/`](./ghostty/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
-| [`client/`](./client) | The terminal client, `bphux` | [`parity/`](./parity/README.md), measured against the Rust one |
+| [`client/`](./client) | The terminal client, `bphux` | Does what the Rust one does; `just blood-tui-check` tries it |
 | [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
-| [`parity/`](./parity/README.md) | What the Rust client does, and which of it the Blood one does | |
 | [`bench/`](./bench) | Speed against libghostty, natively and in a browser | |
 | [`engine/`](./engine), [`model/`](./model) | A small C interface, and a model of output fencing, both from the evaluation | |
 
@@ -24,7 +23,7 @@ bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
-just blood-tui-check                          # the terminal client against the Rust one
+just blood-tui-check                          # the terminal client, by 135 probes and phux's own tests
 ```
 
 ## Measure it

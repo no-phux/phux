@@ -243,8 +243,8 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test
 
-  # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
-  # worked stops working, not because something is still missing. The second is on a server of 2.0.
+  # The terminal client in Blood: every probe and those end-to-end tests of phux that can judge it. The second
+  # is on a server of 2.0.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]

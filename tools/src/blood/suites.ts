@@ -12,7 +12,7 @@ export interface Suites {
 
 export function readSuites(): Suites {
   const document = table(
-    Bun.TOML.parse(readFileSync(repoPath("blood/parity/suites.toml"), "utf8")),
+    Bun.TOML.parse(readFileSync(repoPath("tools/src/blood/suites.toml"), "utf8")),
   );
   const reasons = Object.entries(table(document["not-applicable"]));
   return {
@@ -47,10 +47,8 @@ for (const test of ["terminal_e2e", "automation_e2e", "lifecycle_e2e"]) {
   BUILD.push("--test", test);
 }
 
-/** Runs the judging tests, against the Blood client or without one. Undefined: it did not run. */
-export async function runSuites(
-  blood: string | undefined,
-): Promise<ReadonlyMap<string, boolean | undefined>> {
+/** Whether each judging test passed with the Blood client. One that did not run has not. */
+export async function runSuites(blood: string): Promise<ReadonlyMap<string, boolean>> {
   const { judges } = readSuites();
   const archive = process.env["PHUX_TEST_ARCHIVE"];
   const from =
@@ -63,7 +61,7 @@ export async function runSuites(
   const env: Record<string, string | undefined> = { ...process.env };
   delete env["PHUX_BLOOD_TUI"];
   env["PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"] = "600";
-  if (blood !== undefined) env["PHUX_TEST_BLOOD_TUI"] = blood;
+  env["PHUX_TEST_BLOOD_TUI"] = blood;
   let ran;
   try {
     ran = Bun.spawn(argv, { cwd: ROOT, env, stdin: "ignore", stdout: "inherit", stderr: "pipe" });
@@ -76,5 +74,5 @@ export async function runSuites(
   if (found.size === 0) throw new Failure(`no test ran:\n${text.slice(-4000)}`);
   // Failing output, for whoever has to find out why.
   process.stderr.write(text);
-  return new Map(judges.map((test) => [test, found.get(test)]));
+  return new Map(judges.map((test) => [test, found.get(test) === true]));
 }

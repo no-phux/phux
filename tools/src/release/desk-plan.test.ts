@@ -11,7 +11,7 @@ test.each<[string, boolean]>([
   ["tools/src/blood/desk.ts", true],
   [".github/workflows/desk-build.yml", true],
   ["blood/desktop/GAPS.md", false],
-  ["blood/parity/results.json", false],
+  ["blood/README.md", false],
   ["crates/phux/src/main.rs", false],
 ])("%s makes a new app: %p", (path, isNew) => {
   expect(appChange(["docs/install.md", path])).toBe(isNew ? path : undefined);
