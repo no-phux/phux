@@ -178,12 +178,14 @@ for mode in dark light; do
   sleep 1
   shot settings
   act click Theme
-  reads "the themes open" "Return keeps it"
+  reads "the themes open" "Gruvbox Dark"
   shot themes
   act chord escape
   sleep 1
   act tree | grep -F "Copy on select" >/dev/null || act chord cmd-,
   sleep 1
+  # The row is further down than the page shows.
+  for _ in $(seq 20); do act tree | grep -F "Icon in the menu bar" >/dev/null && break; act chord down; done
   act click "Icon in the menu bar"
   sleep 1
   act iconmenu "Show the Window"
