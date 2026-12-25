@@ -13,7 +13,7 @@ run previous-tab
 wait withdraw: end:
 # The keys for one pane after another.
 run split-right
-wait 2 of 2
+wait 8 of 8
 wait $
 type echo here-$((1+1))
 key enter

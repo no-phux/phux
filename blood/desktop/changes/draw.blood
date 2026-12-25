@@ -37,7 +37,7 @@ priv fn whole_file(s: State, f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.
     v.row("head", row_box(HEAD, mut v)) { mut v =>
         let (name, folder) = parts(d.path)
         v.text("name", name, v.style(face(f, f.look.text)))
-        v.text_box("folder", folder, .Fill, .Hug, v.style(face(f, f.look.quiet)))
+        one_row("folder", folder, face(f, f.look.quiet), mut v)
         button(f, "copy", "Copy", "Copy this file", .Copy, mut v)
         button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
         if d.after == .Changes { button(f, "whole", "Changes", "Back to the changes", .Whole, mut v) } else { button(f, "close", "Close", "Close this file", .Close, mut v) }
@@ -95,6 +95,13 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
     v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, ink))) }
 }
 
+/// As much of it as fits on one line.
+priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
+    let high = (look.font.size_pt * 1.4).ceil()
+    let ink = v.style(look)
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
+}
+
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
     v.button_styled(key, label, style, move msg)
@@ -104,7 +111,7 @@ priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Ms
 priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
     v.row("head", row_box(HEAD, mut v)) { mut v =>
-        v.text_box("branch", summary(s), .Fill, .Hug, v.style(face(f, f.look.text)))
+        one_row("branch", summary(s), face(f, f.look.text), mut v)
         if s.all is .Some(_) || !s.why.is_empty() { button(f, "read", if s.is_reading() { "Reading…" } else { "Read again" }, "Read the changes again", .Read, mut v) }
         button(f, "close", "Close", "Close the changes", .Close, mut v)
     }
@@ -144,7 +151,7 @@ priv fn file(f: desk.base.Facts, x: bphux.state.ChangedFile, i: u64, picked: boo
         v.text("code", if x.code.is_empty() { "?" } else { x.code.clone() }, v.style(code(f, code_ink(f, x.code))))
         let (name, folder) = parts(x.path)
         v.text("name", name, v.style(face(f, f.look.text)))
-        v.text_box("folder", folder, .Fill, .Hug, v.style(face(f, f.look.quiet)))
+        one_row("folder", folder, face(f, f.look.quiet), mut v)
         if state_word(x.area) != "" { v.text("state", state_word(x.area), v.style(face(f, f.look.quiet))) }
         if x.added is .Some(n) { v.text("added", "+${n}", v.style(code(f, f.look.good))) }
         if x.deleted is .Some(n) { v.text("deleted", "-${n}", v.style(code(f, f.look.bad))) }
@@ -184,7 +191,7 @@ priv fn title(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.row("title", row_box(HEAD, mut v)) { mut v =>
         let x: view bphux.state.ChangedFile = all.files[s.picked]
         let name = bphux.state.one_line(x.path)
-        v.text_box("name", if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, .Fill, .Hug, v.style(face(f, f.look.text)))
+        one_row("name", if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, face(f, f.look.text), mut v)
         if x.code != "D" { button(f, "whole", "Whole File", "Read this whole file", .Whole, mut v) }
         button(f, "copy", "Copy", "Copy the diff of this file", .Copy, mut v)
         button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
@@ -234,5 +241,5 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
     let text = if !s.said.is_empty() { s.said.clone() } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if s.doc is .Some(_) { "Space page   r read again   c copy   Return edit   Esc close" } else if s.count() == 0 { "Esc closes, r reads again" } else { "↑↓ file   Space page   n p change   o whole file   r read again   c copy   Return edit   Esc close" }
-    v.row("foot", row_box(FOOT, mut v)) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, f.look.quiet))) }
+    v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
 }
