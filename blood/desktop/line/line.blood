@@ -15,6 +15,11 @@ pub struct Line {
     priv goal: Option<desk.base.Place> = .None,
     pub runs: Vec<Run> = [],
     pub last: Option<Keyed> = .None,
+    /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
+    pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
+    pub evicted: u64 = 0,
+    /// This computer's ssh-agent, when the panes there may use it over this connection.
+    pub agent: Option<bphux.net.Serving> = .None,
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
@@ -32,6 +37,7 @@ pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) ->
 pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
     // No terminal answers here: the pane itself asks the person.
     core.reads = .Ask
+    core.client.away = computer.clone()
     Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, computer, move target) }
 }
 

@@ -25,11 +25,14 @@ pub struct CopyKeys {
     priv taking: u64 = 0,
 }
 
+/// The keys as they are without a config.
+pub fn CopyKeys.new() -> CopyKeys { CopyKeys {} }
+
 /// The part of a pane's history on screen.
 @derive(Copy)
 pub struct Eye { priv history: u64, priv rows: u64, priv cols: u64, priv scroll: u64 }
 
-priv enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
+pub enum CopyDo { Stay, Leave, Take { text: str, stay: bool } }
 
 pub fn Eye.of(p: bphux.state.Pane, scroll: u64) -> Eye {
     let t = p.replica.screen
@@ -38,6 +41,9 @@ pub fn Eye.of(p: bphux.state.Pane, scroll: u64) -> Eye {
 }
 
 pub fn Eye.top(e: Eye) -> u64 { e.history - e.scroll }
+
+/// The rows it went back since `p` was scrolled last, negative towards the live screen.
+pub fn Eye.moved(e: Eye, p: bphux.state.Pane) -> i64 { e.scroll.to_i64() - p.scroll.to_i64() }
 
 /// The `keybindings.modes.copy-mode` table, and what of it was not understood.
 priv fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
@@ -58,15 +64,17 @@ priv fn read_copy_keys(rows: Vec<Row>, mut problems: Vec<str>) -> Vec<Remap> {
     out
 }
 
-/// Starts at the program's cursor.
 priv fn copy_start(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
-    let .Some(id) = focus else { return .None }
-    let .Some(p) = c.pane(id) else { return .None }
+    .Some(.SetCopy { copy: copy_from(c.pane(focus?)?)? })
+}
+
+/// Starts at the program's cursor.
+pub fn copy_from(p: bphux.state.Pane) -> Option<bphux.state.Copy> {
     if !p.replica.drawable() { return .None }
     let t = p.replica.screen
     let at = t.cursor()
     let row = Eye.of(p, p.scroll).top() + std.num.min(at.row, t.rows() - 1)
-    .Some(.SetCopy { copy: bphux.state.Copy { pane: id.clone(), cursor: bphux.state.Pos { row, col: std.num.min(at.col, t.cols() - 1) } } })
+    .Some(bphux.state.Copy { pane: p.id.clone(), cursor: bphux.state.Pos { row, col: std.num.min(at.col, t.cols() - 1) } })
 }
 
 /// Scrolls `back` rows, or towards the live screen when negative. The cursor keeps its place on

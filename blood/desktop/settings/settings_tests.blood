@@ -349,3 +349,10 @@ test "a change is refused only when the file cannot be read" {
     assert s.fault.contains("Could not read") && s.early.is_empty()
     assert !out.asks.any({ a => a is .Save { .. } })
 }
+
+test "the ssh-agent is lent as config.toml says, unless this app was told otherwise" {
+    let config = "[[remote]]\nname = \"mini\"\nforward-agent = true\n[[remote]]\nname = \"box.lan\"\n[[remote]]\nname = \"old\"\nforward-agent = true\n"
+    std.test.assert_eq("config", std.text.join(read_of(config, "").lent, ","), "mini,old")
+    let own = patch("", [set_value("lend-keys.\"box.lan\"", "true"), set_value("lend-keys.\"old\"", "false")])
+    std.test.assert_eq("both", std.text.join(read_of(config, own).lent, ","), "mini,box.lan")
+}

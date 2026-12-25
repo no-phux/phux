@@ -92,7 +92,7 @@ lowers them; nobody raises them.
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
 `desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
-program to use for it. CONFIG is more for that server's config. Never start the app by hand without
+program to use for it. CONFIG is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.
 
 A script has one step a line. `#` starts a comment.
@@ -113,6 +113,7 @@ A script has one step a line. `#` starts a comment.
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
 | `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
+| `# ssh agent` | The app runs with an ssh-agent that has one key, whose public half is `~/id.pub`. |
 | `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |
 | `sleep MS` | Only when there is nothing to wait for. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |

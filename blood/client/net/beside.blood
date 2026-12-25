@@ -50,10 +50,10 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
     let done = ui.jobs.look(now)
     ui.tend_talk(mut core)
     ui.tend_forwards(mut core)
-    ui.tend_agent(mut core)
+    if ui.agent.tend(mut ui.jobs, mut core) { ui.dirty = true }
     for d in done {
         if d.tag == NOTIFIER { continue }
-        if d.tag == AGENT { ui.dirty = true; ui.agent_done(d, mut core); continue }
+        if d.tag == AGENT { ui.dirty = true; ui.agent.ended(d, mut core); continue }
         ui.dirty = true
         if ui.talk is .Some(t) { if t.tag == d.tag { ui.talk_done(d, mut core); continue } }
         if d.tag == PLUGIN_LIST {

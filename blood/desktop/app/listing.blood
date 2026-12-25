@@ -53,7 +53,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         out[c].sessions[s].tabs = tabs_of(l)
         out[c].sessions[s].hidden = a.hidden_of(l)
     }
-    for c in mut out { place_sessions(mut c.sessions) }
+    for c in mut out { place_sessions(mut c.sessions); c.lent = a.lent.contains(c.name) }
     out
 }
 
