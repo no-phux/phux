@@ -166,6 +166,8 @@ priv fn clipped(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, now: u64, m
     for to in std.mem.take(mut e.pasting) {
         waits.push(e.read_clipboard(r.window_handle(win), to, now))
     }
+    for to in std.mem.take(mut e.pasting_selected) { waits.push(desk.edge.read_selected(r.window_handle(win), to)) }
+    if std.mem.take(mut e.selected) is .Some(text) { native.select(r.window_handle(win), text) }
     if std.mem.take(mut e.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
 }
 

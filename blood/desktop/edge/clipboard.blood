@@ -20,6 +20,11 @@ pub fn Edge.read_clipboard(mut e: Edge, window: u64, to: desk.app.Asker, now_ns:
     .Heard { to: to.clone(), news: .Loaded { what, text, fault: "" } }
 }
 
+/// Tells what was selected last. A system that does not keep that pastes nothing.
+pub fn read_selected(window: u64, to: desk.app.Asker) -> desk.app.Event needs { native.AppSys } {
+    .Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: native.selected(window), fault: "" } }
+}
+
 /// Takes away a picture of ours. A file of the person is never one of them.
 pub fn Edge.forget(mut e: Edge, path: str) needs { std.sys.Fs } {
     let i = e.pictures.find_index({ p => p == path }) ?? { return }

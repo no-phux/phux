@@ -62,8 +62,9 @@
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
   (wayland-protocols, MIT), `wlr-layer-shell-unstable-v1` (HPND, in Blood's own notices only since #4465), and
-  `text-input-unstable-v3` from our patch 0008, which has its licence only at the top of the files. phux's
-  `THIRD-PARTY-NOTICES.md` has none of them, and `tools/src/dev/blood-notice.ts` checks only the engine. Wanted: the
+  `text-input-unstable-v3`, `viewporter`, `fractional-scale-v1` and `primary-selection-unstable-v1` from our
+  patches, whose licences are only at the top of the files. phux's `THIRD-PARTY-NOTICES.md` has none of them, and
+  `tools/src/dev/blood-notice.ts` checks only the engine. Wanted: the
   texts in the package, and a check like the engine's. What else the app carries, such as wgpu-native, was not looked at.
 
 ## Blood's `ui`
@@ -77,7 +78,7 @@
 - The window class comes from the program's file name.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
-- No primary selection on Linux, so a middle click pastes nothing (Blood #4739). A bell is heard only
+- A middle click pastes into panes, not into a field of the app's own. A bell is heard only
   where `canberra-gtk-play` is installed.
 - A file copied on Linux is pasted as the text its file manager gives; only a Mac tells files apart.
 - Letters from fonts that the chosen one lacks come from the system's choice. `font-weight`, `font-features` and
