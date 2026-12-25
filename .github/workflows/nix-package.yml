@@ -29,7 +29,7 @@ on:
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .config/blood-toolchain.json
-      - blood/ghostty/**
+      - blood/engine/**
       - .github/workflows/nix-package.yml
   pull_request:
     paths: *inputs

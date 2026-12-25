@@ -1,4 +1,4 @@
-# phux's terminal engine, written in Blood (blood/ghostty/README.md), and the compiler
+# phux's terminal engine, written in Blood (blood/engine/README.md), and the compiler
 # that builds it. tools/src/dev/blood.ts does the same outside Nix.
 #
 # .config/blood-toolchain.json pins both, so moving the pin needs no hash here:
@@ -10,8 +10,6 @@
   fetchurl,
   autoPatchelfHook,
   llvmPackages_20,
-  # libghostty's headers, which the Rust bindings check for.
-  headers,
 }:
 let
   pin = builtins.fromJSON (builtins.readFile ../.config/blood-toolchain.json);
@@ -70,8 +68,6 @@ let
       '';
     }
   );
-  # Files named NAME.CPU replace NAME.blood, as in blood/ghostty/build.sh.
-  cpu = stdenv.hostPlatform.parsed.cpu.name;
   # The oldest systems phux supports, as in tools/src/dev/blood.ts.
   oldest =
     if stdenv.hostPlatform.isDarwin then
@@ -84,32 +80,32 @@ stdenv.mkDerivation (
   // oldest
   // {
     pname = "phux-blood-engine";
-    src = ../blood/ghostty;
+    src = ../blood/engine;
     # The sandbox has no network: the packages the engine names by Git commit
     # come from that same commit's source, beside it in one workspace.
     buildPhase = ''
       runHook preBuild
       export HOME="$TMPDIR" BLOOD_JOBS="$NIX_BUILD_CORES"
       workspace="$TMPDIR/workspace"
-      mkdir -p "$workspace/gvt" "$workspace/pkg/ui"
-      cp *.blood "$workspace/gvt/"
-      for file in *.${cpu}; do
-        [ ! -e "$file" ] || cp "$file" "$workspace/gvt/$(basename "$file" .${cpu}).blood"
-      done
+      mkdir -p "$workspace/pkg/ui"
+      cp -R . "$workspace/engine"
       cp -R ${source}/pkg/vt "$workspace/pkg/vt"
       cp -R ${source}/pkg/ui/tokens "$workspace/pkg/ui/tokens"
       chmod -R u+w "$workspace"
       cd "$workspace"
-      echo 'Workspace { members: ["gvt", "pkg/vt", "pkg/ui/tokens"] }' > workspace.blood
+      echo 'Workspace { members: ["engine", "pkg/vt", "pkg/ui/tokens"] }' > workspace.blood
+      # It names the sources to fetch.
+      rm engine/package.lock
       # What only their own tests use is not here.
       sed -i '/^ *test_deps:/d' pkg/vt/package.blood pkg/ui/tokens/package.blood
-      sed -i -E 's|source: \.Git \{.*path: "([^"]+)" \}|source: .Path { path: "../\1" }|' gvt/package.blood
-      ! grep -F .Git gvt/package.blood
-      cd gvt
-      mkdir -p "$out/lib"
-      ${compiler}/blood build gvt --rt-prefix gvt --emit staticlib -o "$out/lib/libghostty-vt.a" < /dev/null
-      cp -R ${headers} "$out/include"
-      sh ${../blood/ghostty/baseline.sh} "$out"
+      sed -i -E 's|source: \.Git \{.*path: "([^"]+)" \}|source: .Path { path: "../\1" }|' engine/package.blood
+      ! grep -F .Git engine/package.blood
+      cd engine
+      mkdir -p "$out/lib" "$out/include/ghostty"
+      # The Rust bindings check for the header.
+      ${compiler}/blood build engine --rt-prefix engine --emit staticlib \
+        --emit-header "$out/include/ghostty/vt.h" -o "$out/lib/libghostty-vt.a" < /dev/null
+      sh ${../packaging/check-engine-baseline.sh} "$out"
       runHook postBuild
     '';
     passthru = { inherit compiler; };

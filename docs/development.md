@@ -178,7 +178,7 @@ wasm-pack test --node
 
 Browser e2e needs Chrome, a matching chromedriver, and a server:
 `PHUX_DEMO_PANE=cat cargo run --locked -p phux-server --example ws_demo_server`.
-The engine is built from [blood/ghostty](../blood/ghostty/README.md). The `blood`
+The engine is built from [blood/engine](../blood/engine/README.md). The `blood`
 workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
 compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
 

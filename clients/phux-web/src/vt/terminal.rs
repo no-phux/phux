@@ -57,7 +57,7 @@ impl Terminal {
     }
 
     fn set_usize_option(&self, option: f64, value: usize) -> Result<(), NativeCodecError> {
-        self.vt.w_u32(self.scratch, to_wasm_usize(value.max(1))?);
+        self.vt.w_word(self.scratch, to_wasm_usize(value.max(1))?);
         let args = [f64::from(self.term), option, f64::from(self.scratch)];
         check_status(self.vt.call_i32(&self.vt.terminal_set, &args)?, 0)
     }
@@ -108,11 +108,11 @@ impl Terminal {
     #[must_use]
     pub fn title(&self) -> String {
         let vt = &*self.vt;
-        // GhosttyString: { ptr: u32, len: u32 }, which fits the 8-byte scratch.
-        vt.w_u32(self.scratch, 0);
-        vt.w_u32(self.scratch + 4, 0);
+        // GhosttyString: { ptr, len }, which the scratch has room for.
+        vt.w_word(self.scratch, 0);
+        vt.w_word(self.scratch + WORD, 0);
         let status = self.term_get(TERMINAL_DATA_TITLE, self.scratch);
-        let (ptr, len) = (vt.r_u32(self.scratch), vt.r_u32(self.scratch + 4));
+        let (ptr, len) = (vt.r_u32(self.scratch), vt.r_u32(self.scratch + WORD));
         if status != GHOSTTY_SUCCESS || ptr == 0 || len == 0 {
             return String::new();
         }
@@ -205,11 +205,11 @@ impl Terminal {
     /// Format plain, trimmed terminal text using the 1.0 option-based API.
     fn formatted_text(&self, selection: u32, unwrap: bool) -> Option<String> {
         let vt = &*self.vt;
-        let slot = vt.alloc_zeroed(4).ok()?;
+        let slot = vt.alloc_zeroed(WORD).ok()?;
         let args = [0.0, f64::from(slot), f64::from(self.term)];
         let status = vt.status(&vt.formatter_new, &args);
         let formatter = vt.r_u32(slot);
-        vt.wasm_free(slot, 4);
+        vt.wasm_free(slot, WORD);
         if status != GHOSTTY_SUCCESS || formatter == 0 {
             return None;
         }
@@ -322,7 +322,8 @@ impl Terminal {
         }
         vt.w_bytes(behavior, &[0; SCROLL_VIEWPORT_SIZE as usize]);
         vt.w_u32(behavior, tag);
-        vt.w_u32(behavior + SCROLL_VIEWPORT_VALUE_OFFSET, delta as u32);
+        let value = i64::from(delta).to_le_bytes();
+        vt.w_bytes(behavior + SCROLL_VIEWPORT_VALUE_OFFSET, &value);
         let args = [f64::from(self.term), f64::from(behavior)];
         let _ = vt.call(&vt.scroll_viewport, &args);
         vt.wasm_free(behavior, SCROLL_VIEWPORT_SIZE);
@@ -356,9 +357,9 @@ impl Drop for Terminal {
         let _ = vt.call(&vt.cells_free, &[f64::from(cells)]);
         let _ = vt.call(&vt.rs_free, &[f64::from(self.state)]);
         let _ = vt.call(&vt.terminal_free, &[f64::from(self.term)]);
-        vt.wasm_free(self.iter_slot, 4);
-        vt.wasm_free(self.cells_slot, 4);
-        vt.wasm_free(self.scratch, 8);
+        vt.wasm_free(self.iter_slot, WORD);
+        vt.wasm_free(self.cells_slot, WORD);
+        vt.wasm_free(self.scratch, SCRATCH_SIZE);
         vt.wasm_free(self.style_buf, CELL_STYLE_SIZE);
         vt.wasm_free(self.grapheme_buf, GRAPHEME_SCRATCH_SIZE);
     }

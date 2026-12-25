@@ -252,6 +252,7 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
             .Look { dark } => a.system_is(if dark { .Dark } else { .Light }),
+            .Still { on } => a.motion = if on { .Instant } else { .Full },
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
             .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
             .Menu { command } => {

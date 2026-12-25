@@ -43,13 +43,14 @@ interface Place {
 /** The client goes with the desktop: an export that only the desktop calls is used. */
 const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // Its `blood-lint.json` allows `large_copy_struct`: `std.ffi.MutPtr` reads only what copies, and the
-// records of the C interface are as large as libghostty's headers make them.
-const ENGINE_DIRECTORY = join(ROOT, "blood/ghostty");
-const ENGINE: Place = { cwd: ENGINE_DIRECTORY, root: ENGINE_DIRECTORY, from: "blood/ghostty" };
+// records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
+// an entry point takes pointers that may be null, and goes on under the same names with those that are not.
+const ENGINE_DIRECTORY = join(ROOT, "blood/engine");
+const ENGINE: Place = { cwd: ENGINE_DIRECTORY, root: ENGINE_DIRECTORY, from: "blood/engine" };
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|ghostty)\/.*\.blood$/.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|engine)\/.*\.blood$/.test(file)) return false;
   // These two are not in the workspace.
   if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");
