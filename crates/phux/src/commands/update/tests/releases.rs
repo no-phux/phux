@@ -309,6 +309,16 @@ fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), Up
     Ok(())
 }
 
+/// The app is often of an older commit than the CLI, so its own place counts.
+#[test]
+fn an_older_commit_is_known_by_its_place_on_the_branch() {
+    let older =
+        |present, target| outcome::known_older("cli", "app\nbefore\nfirst", present, target);
+    assert!(older("cli", "app") && older("app", "before") && older("app", "first"));
+    assert!(!older("before", "app") && !older("app", "cli") && !older("app", "app"));
+    assert!(!older("app", "unseen") && !older("unseen", "app"));
+}
+
 #[test]
 fn a_next_plan_is_up_to_date_only_on_the_same_sha() {
     let plan = |sha: &str| {

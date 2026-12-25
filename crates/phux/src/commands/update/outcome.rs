@@ -459,13 +459,30 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
 /// Keep accepting unfamiliar builds, but never promote a known ancestor.
 pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str) -> VersionChange {
     if installed.channel() == target.channel()
-        && let Some(sha) = target.commit()
-        && ancestors.lines().any(|ancestor| ancestor == sha)
+        && let (Some(own), Some(sha)) = (installed.commit(), target.commit())
+        && known_older(own, ancestors, own, sha)
     {
         return VersionChange::Other;
     }
     VersionChange::between(installed != target, shared::is_newer(installed, target))
 }
+
+/// Whether the commit `target` comes before `present` on the branch, by what the build `own` knows of it:
+/// its `ancestors`, newest first ([`ANCESTORS`]). The CLI and the desktop app are held to it alike.
+pub(super) fn known_older(own: &str, ancestors: &str, present: &str, target: &str) -> bool {
+    let place = |sha| {
+        std::iter::once(own)
+            .chain(ancestors.lines())
+            .position(|known| known == sha)
+    };
+    matches!((place(present), place(target)), (Some(present), Some(target)) if target > present)
+}
+
+/// The commits before this build's, newest first. Packaging puts in the last 512.
+pub(super) const ANCESTORS: &str = match option_env!("PHUX_BUILD_ANCESTORS") {
+    Some(ancestors) => ancestors,
+    None => "",
+};
 
 /// Decide what to install: the manifest's build, or a `--version` pin, set
 /// against what `installed` holds. Pure given the resolved inputs. A pin does
@@ -495,11 +512,7 @@ pub(super) fn plan(
         pinned: pin.is_some(),
         restored_version: None,
         latest,
-        change: classify_change(
-            installed,
-            &target,
-            option_env!("PHUX_BUILD_ANCESTORS").unwrap_or_default(),
-        ),
+        change: classify_change(installed, &target, ANCESTORS),
         app: None,
         target,
         host_target,

@@ -106,6 +106,15 @@ fn to_blood() -> UpdateOpts {
     }
 }
 
+/// Say that the app was built that many seconds after 1970.
+fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+    fs::File::options()
+        .append(true)
+        .open(app.join(BUILD))?
+        .set_modified(at)
+}
+
 fn program(app: &Path) -> std::io::Result<String> {
     fs::read_to_string(app.join(PROGRAM))
 }
@@ -177,6 +186,8 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
         &tag,
         RELEASE_SEED,
     )?;
+    // Older than the one that takes its place, now and after the rollback.
+    built_at(&app, 1)?;
     update(&fake, &bin, Some(app.clone()), &to_blood())?;
     assert_eq!(program(&app)?, "new\n");
     // The rollback is run by the CLI that was installed. Here it is this one, which never changes.
@@ -196,6 +207,10 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     assert_eq!(fs::read_to_string(bin.join("phux"))?, "old phux");
     assert_eq!(program(&app)?, "old\n");
     assert!(offline.downloads.borrow().is_empty());
+    // And on to the newer one again.
+    let onward = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    assert_eq!(onward.desktop, Some(Desktop::Updated));
+    assert_eq!(program(&app)?, "new\n");
     Ok(())
 }
 
@@ -226,6 +241,7 @@ fn a_rollback_goes_back_to_the_app_from_before_the_cli_or_leaves_it() -> Tested 
     assert_eq!(program(&kept.join("app"))?, "old\n");
     fs::write(app.join(BUILD), "blood.between\n")?;
     fs::write(app.join(PROGRAM), "between\n")?;
+    built_at(&app, 1)?;
     update(&fake, &bin, Some(app.clone()), &to_blood())?;
     assert_eq!(program(&app)?, "new\n");
     assert_eq!(program(&kept.join("app"))?, "old\n");
@@ -347,6 +363,52 @@ fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> 
         assert!(outcome.lines().iter().any(|line| line.contains(said)));
         assert_eq!(program(&app)?, "old\n");
     }
+    Ok(())
+}
+
+/// The release key signed it once, but it is not what a person should get back to by `phux update`.
+#[test]
+fn an_app_is_kept_when_the_channel_names_an_older_one() -> Tested {
+    let scratch = tempfile::tempdir()?;
+    let bin = seed_bin(scratch.path());
+    let app = seed_app(&scratch.path().join("apps"), "newest", "blood.newest")?;
+    built_at(&app, 4_000_000_000)?;
+    let mut fake = FakeReleases::new("v0.13.0");
+    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    let tag = format!("blood.{APP_SHA}");
+    publish_app(
+        &mut fake,
+        scratch.path(),
+        Channel::Blood,
+        &tag,
+        RELEASE_SEED,
+    )?;
+    let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    let Some(Desktop::Failed(said)) = &outcome.desktop else {
+        return Err(format!("{:?}", outcome.desktop).into());
+    };
+    assert!(said.contains("older"), "{said}");
+    assert_eq!(program(&app)?, "newest\n");
+    Ok(())
+}
+
+/// The CLI goes back to a version that the person names, and the app stays: it is not on that channel.
+#[test]
+fn an_older_version_that_is_asked_for_is_installed_and_the_app_stays() -> Tested {
+    let scratch = tempfile::tempdir()?;
+    let bin = seed_bin(scratch.path());
+    let app = seed_app(&scratch.path().join("apps"), "newest", "blood.newest")?;
+    let mut fake = FakeReleases::new("v0.13.0");
+    publish(&mut fake, scratch.path(), "v0.0.1");
+    let pinned = UpdateOpts {
+        tag: Some("v0.0.1".to_owned()),
+        channel: Some(ChannelArg::Stable),
+        ..opts()
+    };
+    let outcome = update(&fake, &bin, Some(app.clone()), &pinned)?;
+    assert_eq!((outcome.action, outcome.desktop), (Action::Installed, None));
+    assert_ne!(fs::read_to_string(bin.join("phux"))?, "old phux");
+    assert_eq!(program(&app)?, "newest\n");
     Ok(())
 }
 
