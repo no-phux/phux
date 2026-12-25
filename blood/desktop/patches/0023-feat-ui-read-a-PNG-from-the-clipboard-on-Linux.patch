@@ -76,7 +76,7 @@ index c96590b214a66f3704d7a45c6e32e2a5f04487da..f531864d683f660ce667bbc2e6dc1527
  uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h);
  uint64_t blood_linux_image_release(uint64_t host, uint64_t image);
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23207789f2 100644
+index bd1a4b0f4205a8016b201ae9623b5fad24f5b6b7..672d5402931ad4028e88b139d2124aabd4f54a67 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -67,6 +67,7 @@ typedef struct WlClipOffer {
@@ -129,7 +129,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
          (void)wl_clip_take_pending(cs, id, cs->sel_mime, &cs->sel_rank);
      }
      if (!cs->owns_sel) {
-@@ -1472,7 +1479,10 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_write(LinuxShell *s, const uint8_t
+@@ -1474,7 +1481,10 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_write(LinuxShell *s, const uint8_t
      return 1uLL;
  }
  
@@ -141,7 +141,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
      if (!s || !s->wl_dpy) return 0uLL;
      if (wl_display_get_error(s->wl_dpy) != 0) { shell_die(s); return 0uLL; }
      WlClipState *cs = wl_clip_find(s);
-@@ -1481,7 +1491,8 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1483,7 +1493,8 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
          shell_die(s);
          return 0uLL;
      }
@@ -151,7 +151,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
      if (out && cap > 0uLL && cs->pend && cs->pend_len > 0u) {
          bool fresh = (mono_ns() - cs->pend_ns) <= WL_CLIP_PEND_TTL_NS;
          uint64_t ret = fresh ? wl_clip_copy_out(cs->pend, cs->pend_len, out, cap) : 0uLL;
-@@ -1490,7 +1501,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1492,7 +1503,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
      } else if (cs->pend) {
          wl_clip_clear_pend(cs);
      }
@@ -160,7 +160,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
      int fds[2];
      if (pipe(fds) != 0) return 0uLL;
      int rfl = fcntl(fds[0], F_GETFL, 0);
-@@ -1499,7 +1510,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1501,7 +1512,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
          int fdfl = fcntl(fds[i], F_GETFD, 0);
          if (fdfl >= 0) (void)fcntl(fds[i], F_SETFD, fdfl | FD_CLOEXEC);
      }
@@ -169,7 +169,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
      close(fds[1]);
      if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) {
          close(fds[0]);
-@@ -1510,8 +1521,8 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1512,8 +1523,8 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
      size_t got_len = 0u, got_cap = 0u;
      bool eof = false, failed = false;
      uint64_t start_ns = mono_ns();
@@ -180,7 +180,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
      while (!eof && !failed) {
          uint64_t now = mono_ns();
          if (now >= deadline) break;
-@@ -1520,12 +1531,14 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1522,12 +1533,14 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
          struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
          int pr = poll(&pfd, 1, rem);
          if (pr < 0 && errno == EINTR) continue;
@@ -196,7 +196,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
                      uint8_t extra = 0u;
                      ssize_t er = read(fds[0], &extra, 1u);
                      if (er == 0) { eof = true; break; }
-@@ -1537,7 +1550,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1539,7 +1552,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
                  }
                  if (got_cap - got_len < 4096u) {
                      size_t ncap = got_cap > 0u ? got_cap * 2u : 4096u;
@@ -205,7 +205,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
                      uint8_t *nbuf = realloc(tmp, ncap);
                      if (!nbuf) { failed = true; break; }
                      tmp = nbuf;
-@@ -1556,7 +1569,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1558,7 +1571,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
                  break;
              }
              if (grew) {
@@ -214,7 +214,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
                  deadline = ext < hard_end ? ext : hard_end;
              }
          }
-@@ -1570,6 +1583,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1572,6 +1585,7 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
          cs->pend = tmp;
          cs->pend_len = got_len;
          cs->pend_ns = mono_ns();
@@ -222,7 +222,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
          return (uint64_t)got_len;
      }
      uint64_t ret = wl_clip_copy_out(tmp, got_len, out, cap);
-@@ -1577,6 +1591,14 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
+@@ -1579,6 +1593,14 @@ UI_LINUX_INTERNAL uint64_t wayland_clipboard_read(LinuxShell *s, uint8_t *out, u
      return ret;
  }
  
@@ -238,7 +238,7 @@ index 582bd1ae232a76cd17d603affb532c7f1cf7a78c..2194cea8a458e212bfd72eb349290e23
  typedef int ui_linux_wayland_stub_t;
  #endif
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a955e9ee5c 100644
+index b55e3f1300b157c4ac39792e92aca47941378a3f..b289b0629282e9719850dbb51057251ef955f10e 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -174,6 +174,7 @@ typedef struct X11ClipState {
@@ -308,7 +308,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
      }
      if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE) {
          xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, s->wm_protocols, XCB_ATOM_ATOM, 32, 1, &s->wm_delete);
-@@ -1418,14 +1424,81 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_write(LinuxShell *s, const uint8_t *tex
+@@ -1426,14 +1432,81 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_write(LinuxShell *s, const uint8_t *tex
      return 1uLL;
  }
  
@@ -392,7 +392,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
      if (out && cap > 0uLL && cs->pend && cs->pend_len > 0u) {
          bool fresh = (mono_ns() - cs->pend_ns) <= X11_CLIP_PEND_TTL_NS;
          uint64_t ret = fresh ? x11_clip_copy_out(cs->pend, cs->pend_len, out, cap) : 0uLL;
-@@ -1435,16 +1508,16 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1443,16 +1516,16 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
          x11_clip_clear_pend(cs);
      }
      if (cs->atom_clipboard == XCB_ATOM_NONE || cs->atom_prop == XCB_ATOM_NONE) {
@@ -412,7 +412,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
      }
      // Another client owns CLIPBOARD; discard any local fallback so stale text is never pasted.
      if (cs->has_local) {
-@@ -1453,52 +1526,15 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1461,52 +1534,15 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
          cs->buf = NULL;
          cs->len = 0u;
      }
@@ -472,7 +472,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
          if (!cs->read_done) break; // Timed out; avoid compounding waits across targets.
      }
      uint8_t *got = cs->read_buf;
-@@ -1514,6 +1550,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1522,6 +1558,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
          cs->pend = got;
          cs->pend_len = got_len;
          cs->pend_ns = mono_ns();
@@ -480,7 +480,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
          return (uint64_t)got_len;
      }
      uint64_t ret = x11_clip_copy_out(got, got_len, out, cap);
-@@ -1521,6 +1558,14 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1529,6 +1566,14 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
      return ret;
  }
  
@@ -496,7 +496,7 @@ index 30560d4b27853529fd1ec40dbb11a9201f4c6b24..2f353c5ea03114f488eea9c6f0c150a9
      xim_close(s);
      x11_clip_release(s);
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 9a8ea64435a5bf5caab6f81099fe47fa3ae3fafc..fae13539209c77ff8176aecb68dd2754bae98950 100644
+index 3fdd08e16cb28b926938715d5508ec8b97d7f9dc..33e3c99fea777b0a8aee2fec24e8df6e5567300e 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -1581,6 +1581,8 @@ test "Linux font metrics and clipboard ABI: FreeType metrics + Wayland/X11 selec

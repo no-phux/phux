@@ -89,11 +89,11 @@
 - On X11 the window is drawn at 100 %, whatever scale the desktop has (Blood #2268, with a patch there). Wayland
   follows the scale of the screen the window is on.
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
-- On Linux a click is timed when the app reads it, not when the hand made it: on a machine that is busy for
-  longer than 0.4 s two clicks may count as one each.
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
-- One cell size for all windows: on two screens of different scale, one of them is measured for the other.
+- X11 has one scale for all screens (`Xft.dpi`), read when a window opens: a later change needs a new window.
+- "Open With" and folders dropped on the icon of the app need `CFBundleDocumentTypes` in its Info.plist: `public.folder`
+  and `public.item`, role Viewer, rank Alternate, as the Rust app has. The app takes both; packaging has to add it.
 - `ui` needs wgpu-native, which a package cannot bring.
 - Not tried in the whole app on a Mac: the menu bar, the number on the Dock, secure input at a password, Option as
   Alt, and files and pictures from the clipboard. CI tests the native parts and `ui` alone.

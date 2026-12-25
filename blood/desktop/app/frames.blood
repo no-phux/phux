@@ -63,6 +63,8 @@ pub fn Window.take_press(mut w: Window) -> Option<u32> {
     if clicks == 0 { .None } else { .Some(clicks) }
 }
 
+/// A new window on a Mac is that much right of the last and below it.
+priv const STEP: f32 = 24.0
 priv const TRAIL: u64 = 50
 /// A frame is never narrower than this part of what two share.
 priv const LEAST: f32 = 0.1
@@ -183,12 +185,20 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
         if desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac) is .Some(k) { facts.keys.push((k, c.name.clone())) }
     }
     facts.at = at
-    a.windows.push(Window { id, frames, facts, list, list_w })
+    a.windows.push(Window { id, frames, facts, list, list_w, opens_at: a.beside_last() })
     let w = a.windows.len() - 1
     let out = desk.base.Out {}
     desk.settings.begin(mut a.windows[w].areas.settings, mut out)
     a.carry_out(w, mut out)
     w
+}
+
+/// Where a new window goes: a step right of the newest one and down, so that it hides none. macOS puts every
+/// window in the middle, and counts up from the bottom. Elsewhere the desktop finds the place.
+priv fn App.beside_last(a: App) -> Option<(f32, f32)> {
+    if !a.mac || a.windows.is_empty() { return .None }
+    let last = a.windows[a.windows.len() - 1].place ?? { return .None }
+    .Some((last.0 + STEP, last.1 - STEP))
 }
 
 /// Closing a window ends nothing on the server.
@@ -302,7 +312,7 @@ pub fn App.fill_as_kept(mut a: App, w: u64) {
 
 /// Every pane gets the same room, whoever made the splits.
 priv fn App.even_out(mut a: App, w: u64) {
-    let cell = a.panes.metrics.cell_w
+    let cell = a.panes.cell_on(a.windows[w].facts.window.scale).cell_w
     // For each column, how many panes are side by side in it.
     let columns: Vec<(u64, u64)> = []
     for i in 0..a.windows[w].frames.len() {

@@ -1,0 +1,109 @@
+/// What a Mac shows of the app beside its windows: a menu at its picture in the Dock, and an icon in the menu
+/// bar for someone who wants it. Both say what waits and lead to the sessions. Also whether it opens at login.
+namespace desk.edge
+
+/// What the system has now.
+priv struct Outside {
+    dock: Vec<native.MenuItem> = [],
+    icon: Option<native.BarIcon> = .None,
+    /// Where the entries lead. One that was shown keeps its number, since a menu can be open while its places change.
+    places: Vec<desk.base.Place> = [],
+    /// Who asked about opening at login.
+    login: Option<desk.app.Asker> = .None,
+}
+
+/// An entry that leads to a place is this and its number.
+priv const GO: str = "go/"
+
+/// Brings the app to the front, which picking any entry does, and nothing else.
+priv const FRONT: str = "front"
+
+/// Gives the system both menus when they are other than the last ones.
+pub fn Edge.show_outside(mut e: Edge, a: desk.app.App) needs { native.AppHost } {
+    let w = a.front() ?? { return }
+    let f: view desk.base.Facts = a.windows[w].facts
+    let dock = e.entries(f)
+    let icon: Option<native.BarIcon> = if a.manner.icon { .Some(bar_icon(f, dock)) } else { .None }
+    if e.outside.dock != dock {
+        try { native.AppHost.set_dock_menu(dock)? } catch { why => e.refused.push("The Dock's menu could not be shown: ${why}") }
+        e.outside.dock = move dock
+    }
+    if e.outside.icon != icon {
+        try { native.AppHost.set_bar_icon(icon)? } catch { why => e.refused.push("The menu bar icon could not be shown: ${why}") }
+        e.outside.icon = move icon
+    }
+}
+
+/// The place that an entry of these menus leads to. None for a command.
+pub fn Edge.led_to(e: Edge, command: str) -> Option<desk.base.Place> {
+    if !command.starts_with(GO) { return .None }
+    let n = std.num.parse_u64(command[GO.len..]) ?? { return .None }
+    if n < e.outside.places.len() { .Some(e.outside.places[n].clone()) } else { .None }
+}
+
+/// True for the entry that only brings the app to the front.
+pub fn only_front(command: str) -> bool { command == FRONT }
+
+/// What waits, the sessions, and what can be begun.
+pub fn Edge.entries(mut e: Edge, f: desk.base.Facts) -> Vec<native.MenuItem> {
+    let out: Vec<native.MenuItem> = []
+    for w in f.waiting { out.push(e.entry(if w.text.is_empty() { w.name } else { "${w.name}: ${w.text}" }, w.place, false)) }
+    if f.held > 0 { out.push(plain(if f.held == 1 { "1 approval waits" } else { "${f.held} approvals wait" }, "waiting")) }
+    if !out.is_empty() { out.push(.Separator) }
+    let before = out.len()
+    for c in f.computers {
+        if !c.up { continue }
+        for s in c.sessions { out.push(e.entry(if c.name.is_empty() { s.name } else { "${s.name} on ${c.name}" }, desk.base.Place { line: s.line, session: s.name.clone() }, s.in_view)) }
+    }
+    if out.len() > before { out.push(.Separator) }
+    for name in ["new-window", "new-pane"] { if item(f, name) is .Some(.Command(c)) { out.push(plain(c.title, c.command)) } }
+    out
+}
+
+priv fn Edge.entry(mut e: Edge, title: str, place: desk.base.Place, checked: bool) -> native.MenuItem {
+    let n = e.outside.places.find_index({ p => p == place }) ?? {
+        e.outside.places.push(place.clone())
+        e.outside.places.len() - 1
+    }
+    .Command(native.MenuCommand { title: on_one_line(title), command: "${GO}${n}", with_command: false, checked })
+}
+
+priv fn plain(title: str, command: str) -> native.MenuItem { .Command(native.MenuCommand { title: title.clone(), command: command.clone(), with_command: false }) }
+
+/// The same entries, under the number of what waits.
+priv fn bar_icon(f: desk.base.Facts, entries: [native.MenuItem]) -> native.BarIcon {
+    let n = f.waiting_n()
+    let items: Vec<native.MenuItem> = []
+    if n == 0 { items.push(.Command(native.MenuCommand { title: "Nothing waits", command: FRONT, with_command: false, enabled: false })); items.push(.Separator) }
+    for i in entries { items.push(i.clone()) }
+    items.push(plain("Show phux", FRONT))
+    native.BarIcon { title: if n == 0 { "" } else { "${n}" }, hint: if n == 0 { "phux: nothing waits" } else { "phux: ${n} waiting" }, items: move items }
+}
+
+/// As many letters as such a menu is wide.
+priv const LETTERS: u64 = 60
+
+/// What a program wrote, for a menu: it may have any letters and lines.
+priv fn on_one_line(text: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.trim().chars() {
+        if n == LETTERS { out.push("\u{2026}"); break }
+        out.push(if c < ' ' || c == '\u{7f}' { " " } else { std.text.from_scalar(c) })
+        n += 1
+    }
+    if out.is_empty() { "?" } else { out }
+}
+
+/// Changes whether the app opens at login, or asks.
+pub fn Edge.ask_login(mut e: Edge, to: desk.app.Asker, change: Option<bool>) needs { native.AppHost } {
+    if e.dry { e.said.push("asked about login\n"); return }
+    e.outside.login = .Some(to.clone())
+    try { native.AppHost.login_item(change)? } catch { why => e.refused.push("Opening at login: ${why}") }
+}
+
+/// What the system says to that, for whoever asked.
+pub fn Edge.told_login(mut e: Edge, state: native.AtLogin, why: str) -> Option<desk.app.Event> {
+    let to = std.mem.take(mut e.outside.login)?
+    .Some(.Heard { to, news: .AtLogin { state, why: why.clone() } })
+}

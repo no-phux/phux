@@ -1,0 +1,43 @@
+namespace desk.settings
+
+/// What Return on the row asks for, when the system has said `state`.
+priv fn pressed(state: Option<native.AtLogin>) -> str {
+    let out = desk.base.Out {}
+    change_login(State { login: state }, mut out)
+    if out.asks.is_empty() { return "nothing" }
+    match out.asks[0] {
+        .Login { change: .Some(on), .. } => if on { "on" } else { "off" },
+        .Link { url } => url[..url.find(":") ?? 0].clone(),
+        _ => "other",
+    }
+}
+
+test "the row changes opening at login, and leads to the system's settings where only the person can allow it" {
+    assert pressed(.Some(.Off)) == "on" && pressed(.Some(.Unknown)) == "on" && pressed(.Some(.On)) == "off"
+    assert pressed(.Some(.Asks)) == "x-apple.systempreferences"
+    assert pressed(.None) == "nothing"
+}
+
+test "the system is asked again until the person has allowed it, while the settings are open" {
+    let s = State {}
+    let f = facts()
+    f.over = [desk.base.Over { area: "settings", what: "sheet" }]
+    let out = desk.base.Out {}
+    got_login(mut s, f, .Asks, "", mut out)
+    assert out.asks.len() == 1 && login_label(s) == "Allow it in System Settings"
+    look_at_login(f, mut out)
+    assert out.asks.len() == 2 && out.asks[1] is .Login { change: .None, .. }
+    got_login(mut s, f, .On, "", mut out)
+    f.over = []
+    look_at_login(f, mut out)
+    assert out.asks.len() == 2 && login_label(s) == "On"
+}
+
+test "only a Mac has the rows about its menu bar and about opening at login" {
+    assert sheet(true).contains("login") && sheet(true).contains("icon")
+    assert !sheet(false).contains("login") && !sheet(false).contains("icon")
+}
+
+test "the icon in the menu bar goes by the key that the file has for it" {
+    assert read_of("[rune]\nmenu-bar-icon = true\n", "").manner.icon && !read_of("", "").manner.icon
+}
