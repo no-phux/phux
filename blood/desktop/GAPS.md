@@ -33,7 +33,6 @@
   another size. No right click, no pointer that only moves, no letters of an input method, and no address field. A page
   of which the program has ended says so at the next prompt, when it is opened again, or when it is used. The tree of a
   page is for agents and is not read out, so a screen reader hears only its name.
-- **Many changed files.** Three thousand are listed at once, but none can be looked for by name.
 - **Long files.** Of a text the first 1 MB is there, with a word about the rest. A picture is shown up to 8 MB, never
   larger than it is, and one with clear parts stands on the ground of the theme.
 - **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the

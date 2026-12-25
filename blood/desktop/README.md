@@ -88,7 +88,7 @@ From the root of the repo. The first build takes some minutes, later ones second
 ```sh
 bun tools/main.ts desk check                 # types, all of it
 bun tools/main.ts desk test .                # the tests of this package
-bun tools/main.ts desk run SCRIPT [CONFIG]   # builds, and drives the app
+bun tools/main.ts desk run SCRIPT...          # builds, and drives the app
 bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the client and the engine too
 ```
 
@@ -103,8 +103,14 @@ Tests are beside the code, in `*_tests.blood`: put facts and a message in, and l
 
 `desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
 
-`desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
-program to use for it. CONFIG is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
+`desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
+It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names, and
+never the one on `PATH`. `--jobs 8` runs eight scripts at a time. Several scripts write into
+`blood/.work/desk/scripts/NAME`, or into `--out DIR`: a `log`, and their pictures.
+In a `sh` step `$REPO` is this repo. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
+each script that was skipped or failed, with the reason, and count. In CI a skip fails, unless
+`--may-skip NAME=REASON` is in the workflow.
+`--config FILE` is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.
 
 A script has one step a line. `#` starts a comment.
