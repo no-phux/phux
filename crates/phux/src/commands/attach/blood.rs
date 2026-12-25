@@ -85,6 +85,7 @@ pub(super) async fn attach(
             reason,
             early: true,
         }) if matches!(client, Client::Own(_)) => {
+            client.forget();
             warn!("the Blood UI cannot attach ({reason}); using the Rust UI");
             None
         }
