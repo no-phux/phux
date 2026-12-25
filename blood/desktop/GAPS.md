@@ -25,8 +25,10 @@
   also when the person has gone on to something else.
 - **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
   so.
-- **Files are read as text**, the first megabyte of them: Markdown as it was written, and no pictures. A path that begins
+- **Files are read as text**, the first megabyte of them: Markdown is drawn, and its pictures are links. A path that begins
   with `~` cannot be read, as only the shell there knows whose home it is.
+- **A path without a line number is no link.** `ui` finds `plan.md:1` in a pane and not `plan.md`. `view-file` and
+  a program's own link open both.
 - **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the
   folder is another, it is opened, or the person asks.
 - **Old text after `phux server restart`** is gone: the server keeps it only with `[restore] scrollback`, which is off by

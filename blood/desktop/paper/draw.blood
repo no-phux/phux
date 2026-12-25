@@ -1,0 +1,63 @@
+namespace desk.paper
+
+@derive(Copy)
+pub enum Msg {
+    /// Link number `n`, counted from 1.
+    Follow { n: u64 },
+}
+
+priv const EDGE: f32 = 8.0
+
+/// The row `i`, as high as a cell and `wide` points across.
+pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, mut v: ui.View<Msg>) {
+    let r = p.rows[i]
+    let fill = if r.kind is .Code { f.look.picked.with_alpha(0.5) } else { ui.Color.clear() }
+    v.stack_at("line", i, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: f.cell.h }, style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
+        // All of these before the first letter: later ones are not drawn.
+        marks(f, r, wide, mut v)
+        for k in r.from..r.to { ground(f, r, p.parts[k], mut v) }
+        for k in r.from..r.to { part(p, f, p.parts[k], k - r.from, mut v) }
+    }
+    if r.kind is .Rule | .Space { v.decorative() }
+}
+
+/// The bars of a quote, and the lines below a title and a table's head.
+priv fn marks(f: desk.base.Facts, r: Row, wide: f32, mut v: ui.View<Msg>) {
+    for q in 0..r.quotes { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(EDGE + 2.0 * q.to_f32() * f.cell.w, 0.0, 2.0, f.cell.h), fill: f.look.line }) }
+    let left = EDGE + 2.0 * r.quotes.to_f32() * f.cell.w
+    let across = std.num.max(wide - left - EDGE, 0.0)
+    let low: Option<f32> = match r.kind {
+        .Rule => .Some((f.cell.h / 2.0).floor()),
+        .Head { level } => if level <= 2 && r.last { .Some(f.cell.h - 1.0) } else { .None },
+        .Text | .Code | .Space | .Cells { .. } => .None,
+    }
+    if low is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, y, across, 1.0), fill: f.look.line }) }
+}
+
+priv fn place(f: desk.base.Facts, x: Part) -> ui.Rect { ui.Rect.new(EDGE + x.at.to_f32() * f.cell.w, 0.0, x.wide.to_f32() * f.cell.w, f.cell.h) }
+
+priv fn colour(f: desk.base.Facts, x: Part) -> ui.Color {
+    if x.link > 0 { return f.look.accent }
+    match x.ink { .Quiet => f.look.quiet, .Plain | .Strong | .Slant | .Struck | .Code | .Head => f.look.text }
+}
+
+/// What is below the letters, and the lines under and through them.
+priv fn ground(f: desk.base.Facts, r: Row, x: Part, mut v: ui.View<Msg>) {
+    let at = place(f, x)
+    if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at, fill: f.look.picked, radius: 3.0 }) }
+    let line: Option<f32> = if x.link > 0 { .Some(at.h - 1.5) } else if x.ink is .Struck { .Some((at.h * 0.55).floor()) } else { .None }
+    if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at.x, y, at.w, 1.0), fill: colour(f, x).with_alpha(0.6) }) }
+}
+
+priv fn part(p: Paper, f: desk.base.Facts, x: Part, k: u64, mut v: ui.View<Msg>) {
+    let text = p.text_of(x)
+    let at = place(f, x)
+    let face = match x.ink { .Strong | .Head => f.faces.bold, .Slant => f.faces.slanted, .Plain | .Quiet | .Struck | .Code => f.faces.plain }
+    let (font, color) = (ui.Font.sized(f.look.size, face), Option.Some(colour(f, x)))
+    let inset = v.style(ui.Style { pad: ui.Insets { left: at.x, top: 0.0, right: 0.0, bottom: 0.0 } })
+    v.row_at("part", k, ui.Box { w: .Hug, h: .Fixed { pt: at.h }, style: inset }) { mut v =>
+        let hover_bg: Option<ui.Color> = if x.link > 0 { .Some(f.look.picked) } else { .None }
+        v.text_box("text", text, .Fixed { pt: at.w + 1.0 }, .Fixed { pt: at.h }, v.style(ui.Style { font, color, hover_bg, skip_text_measure: true }))
+        if x.link > 0 { v.on_click(.Follow { n: x.link }) } else if x.ink is .Head { v.describe_heading() }
+    }
+}

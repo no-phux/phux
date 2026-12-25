@@ -37,6 +37,7 @@ pub struct Facts {
     pub dock: Option<ui.Rect> = .None,
     /// How wide and how high a character is in the panes.
     pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
+    pub faces: Faces = Faces {},
     /// Where the button that shows it again is, when it is not.
     pub show: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
@@ -402,4 +403,13 @@ pub fn Mark.word(m: Mark) -> str {
         .Failed => "failed",
         .Asks => "asks",
     }
+}
+
+/// The places of the font in the lists of the windows.
+@derive(Copy)
+pub struct Faces {
+    pub plain: u8 = ui.FACE_MONO,
+    pub bold: u8 = ui.FACE_MONO,
+    pub slanted: u8 = ui.FACE_MONO,
+    pub both: u8 = ui.FACE_MONO,
 }

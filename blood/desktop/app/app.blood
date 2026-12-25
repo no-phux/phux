@@ -305,7 +305,7 @@ pub fn App.front(a: App) -> Option<u64> {
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
-    if act.name != "changes" && act.name != "view-file" { a.windows[w].to_panes() }
+    if act.name != "changes" && act.name != "view-file" && act.name != "ask-link" { a.windows[w].to_panes() }
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }

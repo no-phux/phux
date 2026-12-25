@@ -72,6 +72,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
         desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, needs: .Pane },
         desk.base.Command { name: "next-prompt", title: "Next Prompt", group: .Pane, needs: .Pane },
+        desk.base.Command { name: "ask-link", title: "Open a Link", group: .Pane, needs: .Pane, given: "url" },
     ]
 }
 
@@ -83,6 +84,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "find-in-pane" { find(mut s, p, mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
     if act.name == "select-all" { out.asks.push(.Touch { on: p.clone(), touch: .SelectAll }); return }
+    if act.name == "ask-link" { follow(mut s, f, p, .Url(desk.base.argument(act, "url")), false, mut out); return }
     if act.name == "copy-mode" { out.asks.push(.Touch { on: p.clone(), touch: .CopyMode }); return }
     let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
     match act.name {

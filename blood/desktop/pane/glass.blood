@@ -44,7 +44,7 @@ pub struct Panes {
     pub size: f32,
     /// The height of a row in text sizes, as it was asked for.
     pub line: f32 = 0.0,
-    pub faces: Faces = Faces {},
+    pub faces: desk.base.Faces = desk.base.Faces {},
     priv manner: desk.base.Manner = desk.base.Manner {},
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// The theme's own colours, under those that programs set.
@@ -144,25 +144,16 @@ pub fn Panes.colors(p: Panes) -> Vec<u8> {
     [f.r, f.g, f.b, b.r, b.g, b.b]
 }
 
-/// The places of the font in the lists of the windows.
-@derive(Copy)
-pub struct Faces {
-    pub plain: u8 = ui.FACE_MONO,
-    pub bold: u8 = ui.FACE_MONO,
-    pub slanted: u8 = ui.FACE_MONO,
-    pub both: u8 = ui.FACE_MONO,
-}
-
-priv fn Faces.put_on(f: Faces, mut view: ui.terminal.PaneState) {
+priv fn put_on(f: desk.base.Faces, mut view: ui.terminal.PaneState) {
     view.mono_face = f.plain
     view.bold_face = f.bold
     view.italic_face = f.slanted
     view.bold_italic_face = f.both
 }
 
-pub fn Panes.dress(mut p: Panes, faces: Faces) {
+pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
     p.faces = faces
-    for g in mut p.all { faces.put_on(mut g.view); g.fitted = false }
+    for g in mut p.all { put_on(faces, mut g.view); g.fitted = false }
 }
 
 pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
@@ -182,7 +173,7 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
     view.own_overlays = true
     view.cursor_blink_enabled = false
-    p.faces.put_on(mut view)
+    put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
 }

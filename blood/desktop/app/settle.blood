@@ -216,6 +216,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.dock = p.dock
     if fresh && desk.changes.has_keys(a.windows[w].facts) { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
+    a.windows[w].facts.faces = a.panes.faces
     a.windows[w].facts.show = p.show
     changed
 }
