@@ -85,9 +85,10 @@ pub enum DialError {
     #[error("transport connect error: {0}")]
     Connect(String),
 
-    /// The peer refused the pairing token (QUIC close `AUTH_FAILED`), so a
-    /// revoked credential is not reported as a lost path.
-    #[error("pairing token refused: {0}")]
+    /// The peer refused the pairing token or the client certificate (QUIC
+    /// close `AUTH_FAILED`, which does not say which), so a revoked
+    /// credential is not reported as a lost path.
+    #[error("pairing token refused, or this device's certificate: {0}")]
     AuthRefused(String),
 
     /// The remote host did not answer or its name did not resolve (refused,

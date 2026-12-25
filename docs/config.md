@@ -93,9 +93,10 @@ confirms only that the request was sent.
 | `[notifications] from-programs` | When the server starts |
 | `[builtin-plugins]` | On `phux plugin enable` or `disable`; [reload after manual edits](./builtin-plugins.md) |
 | `[[hooks.<event>]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On server reload |
+| `[defaults]`: `shell`, `term`, `history-*`, `cwd-inheritance`, `fixed-cwd`, `agent-log-bytes`, `window-size`, `keep-awake` | On server reload, for what opens after it |
 | `[sidebar]` layout and hosts, `mouse` | On the next attach |
 | [`update.check`](./privacy.md#on-by-default) | The terminal UI checks on attach; reloading with `check = false` also suppresses pending notices |
-| The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
+| The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[forward]`, `[[restore.program]]` | When the server starts; the reload names each one that waits |
 
 Replacing [hooks](./reference/hooks.md) cancels running hooks and discards
 queued events even if unchanged; events during replacement are dropped.

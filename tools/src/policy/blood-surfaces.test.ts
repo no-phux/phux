@@ -54,20 +54,23 @@ test("Android links libghostty by name, never an engine meant for the host", () 
 
 test("Blood's newest commit holds nothing back, and moves the pin only when all of it passed", () => {
   const blood = workflow("blood.yml");
-  const tip = job(blood, "tip");
-  expect(tip["continue-on-error"]).toBe(true);
-  // Every other job counts, and none but these two waits for the tip.
-  expect(job(blood, "compilers")["continue-on-error"]).toBe(true);
+  const bloods = workflow("blood-tip.yml");
+  const tip = job(bloods, "tip");
+  // All that tries the tip leaves the run green.
+  for (const [id, lane] of Object.entries(jobs(bloods))) {
+    expect([id, lane["continue-on-error"]]).toEqual([id, true]);
+  }
+  // Every other job counts, and none but one waits for the tip.
   for (const [id, lane] of Object.entries(jobs(blood))) {
-    const isBloods = id === "tip" || id === "compilers";
-    expect([id, lane["continue-on-error"]]).toEqual([id, isBloods ? true : undefined]);
-    const waits = needsOf(lane).includes("tip");
-    expect([id, waits]).toEqual([id, id === "compilers" || id === "roll"]);
+    expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
+    expect([id, needsOf(lane).includes("tip")]).toEqual([id, id === "roll"]);
   }
   const rolls = needsOf(job(blood, "roll"));
-  expect([...JUDGES, "compilers"].filter((id) => !rolls.includes(id))).toEqual([]);
+  expect(JUDGES.filter((id) => !rolls.includes(id))).toEqual([]);
+  expect(str(job(blood, "roll")["if"])).toContain("needs.tip.outputs.compilers == 'true'");
+  const both = readFileSync(repoPath(".github/workflows/blood-tip.yml"), "utf8");
   for (const system of ["linux", "macos"]) {
-    expect(str(job(blood, "roll")["if"])).toContain(`needs.compilers.outputs.${system} == 'true'`);
+    expect(both).toContain(`jobs.compilers.outputs.${system} == 'true'`);
   }
   // A failure is hidden from `needs`, so the commit has to come from the last step.
   expect(table(tip["outputs"])["tip"]).toBe("${{ steps.passed.outputs.commit }}");
