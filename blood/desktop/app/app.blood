@@ -162,7 +162,8 @@ priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.
     if a.windows[w].closed { return }
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
-    if now is .Some(o) && now != top { cmds.focus(over_keys(o)) }
+    // A button of the changes that was pressed may be gone, and the keyboard with it.
+    if now is .Some(o) && (now != top || o.area == "changes") { cmds.focus(over_keys(o)) }
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }

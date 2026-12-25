@@ -242,6 +242,6 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 /// What the keys do, while they do it, or what the last one did.
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
-    let text = if !s.said.is_empty() { s.said.clone() } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if s.doc is .Some(_) { "Space page   r read again   c copy   Return edit   Esc close" } else if s.count() == 0 { "Esc closes, r reads again" } else { "↑↓ file   Space page   n p change   o whole file   r read again   c copy   Return edit   Esc close" }
+    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else if s.doc is .Some(_) { "Space page   r read again   c copy   Return edit   Esc close" } else if s.count() == 0 { "Esc closes, r reads again" } else { "↑↓ file   Space page   n p change   o whole file   r read again   c copy   Return edit   Esc close" }
     v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
 }

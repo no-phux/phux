@@ -136,3 +136,10 @@ test "a file that was opened from the panes leaves nothing behind" {
     update(mut s, f, .Close, mut out)
     assert !s.open && s.doc is .None
 }
+
+test "each key that the foot names does something, as a letter or as a key" {
+    for x in ["n", "p", "o", "r", "c", "j", "k", " "] { assert typed(x) is .Some(_) }
+    for k in [ui.KeyIn.Up, .Down, .PageUp, .PageDown, .Space, .Home, .End, .Enter, .Escape] { assert press(k, ui.Mods {}) is .Some(_) }
+    // With a modifier it is a command's.
+    assert typed("x") is .None && press(.Down, ui.Mods { ctrl: true }) is .None
+}
