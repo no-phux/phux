@@ -1,5 +1,8 @@
 namespace desk.waiting
 
+/// So many letters of answers go side by side.
+priv const IN_ROW: u64 = 44
+
 /// What this area has open over the window: the waiting list, over the panes beside the list.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
@@ -34,9 +37,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
         if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
         if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
         if !c.choices.is_empty() && c.note.is_empty() {
-            v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-                for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) }
-            }
+            choices(f, c, mut v)
         }
         if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
         if c.about is .Question { aside(s, f, c, mut v) }
@@ -75,6 +76,26 @@ priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.V
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
     v.button_box(text, text, .Hug, .Hug, style, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
+}
+
+/// Side by side when there is room to show all of each, else one below the other.
+priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    let letters: u64 = 0
+    for x in c.choices { letters += x.len() + 3 }
+    if letters <= IN_ROW {
+        v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
+    } else {
+        v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }
+    }
+}
+
+/// The text of a button is cut where the room ends. This one goes on in a next line.
+priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground) })
+    v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
+        v.on_click(.Choice { id: id.clone(), text: text.clone() })
+        v.text("text", text, v.style(ink(f, f.look.text)))
+    }
 }
 
 priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {

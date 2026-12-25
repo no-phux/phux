@@ -43,3 +43,16 @@ wait ended 0
 type ls ~ | grep heard
 key enter
 wait heard-Blue
+# Two programs may call their questions the same. The answer to one is never for the other.
+key escape
+sh phux new -s one --json -- bash -c 'phux ask --id same --suggest Yes . "Delete it all?"; read answer; echo "$answer" > "$HOME/one"; exec cat' > /dev/null
+wait Waiting 1
+sh phux new -s two --json -- bash -c 'phux ask --id same --suggest Tea . "What do you drink?"; read answer; echo "$answer" > "$HOME/two"; exec cat' > /dev/null
+wait Waiting 2
+run waiting
+wait What do you drink?
+click Tea
+wait Waiting 1
+wait Delete it all?
+sh until [ -s "$HOME/two" ]; do sleep 0.1; done; [ ! -e "$HOME/one" ] && echo "two had $(cat "$HOME/two")"
+wait two had Tea

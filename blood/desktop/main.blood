@@ -10,9 +10,9 @@ priv fn option(args: [str], name: str) -> Option<str> {
     .None
 }
 
-priv fn socket() -> str needs { std.sys.Env } {
+priv fn socket() -> str needs { std.sys.Env, std.sys.Fs } {
     let given = std.sys.Env.var("PHUX_SOCKET") ?? ""
-    if given.is_empty() { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/phux/phux.sock" } else { given }
+    if given.is_empty() { bphux.net.default_socket() } else { given }
 }
 
 pub fn main() -> u8 needs { Io } {

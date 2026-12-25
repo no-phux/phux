@@ -73,6 +73,12 @@ test "an answer goes to the program that asked, never to a shell at its prompt" 
     assert c.out.len() > only_withdrawn && c.client.panes[i].ask is .None
 }
 
+test "an answer that a program suggests is sent as it is shown" {
+    assert plain_answer("Yes${" ".repeat(400)}; rm x\u{A0}\u{3000}y") == "Yes ; rm x y"
+    assert plain_answer(" \u{202E}No\n") == "No"
+    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
+}
+
 test "a session's last program is named although its pane left the layout first" {
     let c = a_core()
     c.ephemeral = true
