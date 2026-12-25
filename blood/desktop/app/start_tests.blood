@@ -44,6 +44,14 @@ test "a start that failed says why, and can be tried again" {
     assert a.windows[0].facts.frames[0].help == "Try Again"
 }
 
+test "a computer without the program phux is told so" {
+    let a = app_with("")
+    stopped(mut a)
+    a.heard_start(.Ran { what: "start", status: .None, out: "", err: "phux cannot be started" })
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].notice.contains("phux.sh") && a.windows[0].facts.frames[0].help == "Try Again"
+}
+
 test "nothing is started on another computer" {
     let a = app_with("")
     a.local = .New
