@@ -526,6 +526,13 @@ fn an_app_is_found_where_the_installer_noted_that_it_put_it() -> Tested {
 }
 
 #[test]
+fn the_installer_asks_apple_what_the_update_asks() {
+    let installer = include_str!("../../../../../../scripts/install.sh");
+    let rule = format!("'-R={}' --check-notarization", desktop::REQUIREMENT);
+    assert_eq!(installer.matches(&rule).count(), 1);
+}
+
+#[test]
 fn an_app_for_a_newer_macos_is_refused() {
     use crate::commands::update::desktop::new_enough;
     for (has, needs) in [

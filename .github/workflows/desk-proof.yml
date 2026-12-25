@@ -146,19 +146,24 @@ jobs:
         run: |
           bash install/test-install-app-macos.sh
           bash install/test-install-blood-app-macos.sh
-      # The options are those of crates/phux/src/commands/update/desktop.rs, which the proof's own phux may
-      # lack. They must let a notarized app through, and stop one of another name or without a certificate.
+      # The rule is the installer's, which is that of phux update too; the proof's own phux may lack it. It must
+      # let a notarized app of ours through, and stop one of another name, team or without a certificate.
       - name: Try the signature check of phux update
         if: ${{ !cancelled() }}
         env:
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: |
           set -euo pipefail
-          accepts() { /usr/bin/codesign --verify --deep --strict "-R=identifier \"$1\" and anchor apple generic" --check-notarization "$2"; }
-          accepts sh.phux.rune /Applications/Phux.app
-          if accepts sh.phux.blood /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
-          if [ "$SIGNED" = 1 ]; then accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"
-          elif accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
+          rule="$(sed -n "s/.*'-R=\(.*\)' --check-notarization.*/\1/p" scripts/install.sh)"
+          team="$(sed -n 's/.*OU\] = "\(.*\)"$/\1/p' <<<"$rule")"
+          accepts() { /usr/bin/codesign --verify --deep --strict "-R=$1" --check-notarization "$2"; }
+          of() { sed "s/sh.phux.blood/$1/" <<<"$rule"; }
+          codesign -dv /Applications/Phux.app 2>&1 | grep -Fx "TeamIdentifier=$team"
+          accepts "$(of sh.phux.rune)" /Applications/Phux.app
+          if accepts "$(of sh.phux.rune | sed "s/$team/AAAAAAAAAA/")" /Applications/Phux.app; then echo "accepted another team"; exit 1; fi
+          if accepts "$rule" /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
+          if [ "$SIGNED" = 1 ]; then accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"
+          elif accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
