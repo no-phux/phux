@@ -11,6 +11,8 @@ pub enum CheckoutAsk {
     /// The branch and every changed file.
     Status,
     Diff { path: str, area: CheckoutArea },
+    /// The start of any file on the pane's computer, by its whole path.
+    File { path: str },
 }
 
 pub struct ChangedFile {
@@ -40,9 +42,13 @@ pub struct Checkout {
 /// `text` is as Git writes it. `cut`: this is the start of it.
 pub struct FileDiff { pub text: str, pub cut: bool = false, pub binary: bool = false }
 
+/// `cut`: this is the start of it. `text` is empty for a file that is not text.
+pub struct FileText { pub text: str, pub cut: bool = false, pub binary: bool = false }
+
 pub enum CheckoutAnswer {
     Status(Checkout),
     Diff(FileDiff),
+    File(FileText),
     /// In words for the person.
     Refused { why: str },
 }
@@ -50,21 +56,31 @@ pub enum CheckoutAnswer {
 /// `request` is what `check_out` gave.
 pub struct CheckedOut { pub request: u32, pub answer: CheckoutAnswer }
 
-/// Asks about the checkout that `pane` is in. The answer comes to `checked`, also when the server cannot say.
+/// The most of a file that is asked for.
+priv const FILE_BYTES: u32 = 1048576
+
+/// Asks about the checkout that `pane` is in, or for a file. The answer comes to `checked`, also when the server cannot
+/// say.
 pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let n = c.ask(.Checkout)
-    let why = if c.two is .Some(_) { "A phux 2.0 server cannot show changes yet." } else if !c.can.checkout { "The phux server there is too old to show changes. Update it." } else { "" }
-    if why.is_empty() { bphux.checkout(mut c.out, n, pane, json_of(ask)); return n }
-    c.waiting.retain { w => w.request != n }
-    c.checked.push(CheckedOut { request: n, answer: .Refused { why } })
+    let why = c.cannot(ask)
+    if !why.is_empty() {
+        c.waiting.retain { w => w.request != n }
+        c.checked.push(CheckedOut { request: n, answer: .Refused { why } })
+        return n
+    }
+    match ask {
+        .Status => bphux.checkout(mut c.out, n, pane, "{\"op\":\"status\"}"),
+        .Diff { path, area } => bphux.checkout(mut c.out, n, pane, "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}"),
+        .File { path } => bphux.get_file(mut c.out, n, pane.host, path, FILE_BYTES),
+    }
     n
 }
 
-priv fn json_of(ask: CheckoutAsk) -> str {
-    match ask {
-        .Status => "{\"op\":\"status\"}",
-        .Diff { path, area } => "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}",
-    }
+/// Why the server would not know the question, or empty.
+priv fn Core.cannot(c: Core, ask: CheckoutAsk) -> str {
+    let (what, can) = if ask is .File { .. } { ("files", c.can.files) } else { ("changes", c.can.checkout) }
+    if c.two is .Some(_) { "A phux 2.0 server cannot show ${what} yet." } else if !can { "The phux server there is too old to show ${what}. Update it." } else { "" }
 }
 
 priv fn area_word(a: CheckoutArea) -> str {
@@ -81,9 +97,40 @@ pub fn Core.checked_out(mut c: Core, request: u32, json: [u8]) {
     c.checked.push(CheckedOut { request, answer: read_checkout(v) })
 }
 
+/// The file that one of them asked for: its size, the bytes, and the digest of the whole when they reach its end.
+pub fn Core.got_file(mut c: Core, request: u32, r: [u8], mut at: u64) fails { std.Malformed } {
+    let size = bphux.read_uint(r, mut at, 8)?
+    let data = bphux.read_block(r, mut at)?
+    let whole = !bphux.read_some(r, mut at)? || same(std.crypto.sha256(data), bphux.read_raw(r, mut at, 32)?)
+    c.checked.push(CheckedOut { request, answer: if whole { .File(read_file(data, size)) } else { .Refused { why: "The file changed while it was read. Read it again." } } })
+}
+
+priv fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+/// `size` is that of the whole file. Of a file that is cut the last line is left out, as its end is missing.
+priv fn read_file(data: [u8], size: u64) -> FileText {
+    let cut = data.len() < size
+    let end = data.len()
+    if cut { while end > 0 && data[end - 1] != '\n' { end -= 1 } }
+    if end == 0 { end = data.len() }
+    let binary = data[..end].contains(0) || end < data.len() && !std.bytes.is_valid_utf8(data[..end]) || !cut && !std.bytes.is_valid_utf8(data)
+    FileText { text: if binary { "" } else { std.text.from_utf8_lossy(data[..end]) }, cut, binary }
+}
+
 /// The command itself came to nothing.
 pub fn Core.not_checked_out(mut c: Core, request: u32, text: str) {
-    c.checked.push(CheckedOut { request, answer: .Refused { why: "The server refused: ${one_line(text)}" } })
+    c.checked.push(CheckedOut { request, answer: .Refused { why: refused_words(text) } })
+}
+
+priv fn refused_words(text: str) -> str {
+    if text.contains("does not exist") { "That file is not there." }
+    else if text.contains("not a regular file") { "That is a folder, or something else that has no text." }
+    else if text.contains("not readable") { "The phux server there may not read that file." }
+    else { "The server refused: ${one_line(text)}" }
 }
 
 priv fn read_checkout(v: std.json.Value) -> CheckoutAnswer {

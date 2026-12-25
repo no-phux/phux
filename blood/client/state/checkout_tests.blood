@@ -21,3 +21,30 @@ test "a server that cannot say gets no question, and the person an answer" {
     c.answer(m, b"\x02\x00\x04\x00\x00\x00\x02no") ?? {}
     assert c.checked.len() == 1 && c.checked[0].request == m
 }
+
+test "a file comes as text, and what is cut or is no text says so" {
+    let c = able()
+    c.can.files = true
+    let n = c.check_out(PaneId { host: "far", id: 3 }, .File { path: "/tmp/a" })
+    let r = std.bytes.Bytes.new()
+    r.push_bytes(b"\x01\x0a\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x03a\nb\x01")
+    r.push_bytes(std.crypto.sha256(b"a\nb"))
+    c.answer(n, r) ?? {}
+    let .File(got) = c.checked[0].answer else { assert false; return }
+    assert got.text == "a\nb" && !got.cut && !got.binary
+    // Half a character at the end is not shown as a broken one.
+    let part = read_file(b"one\ntw\xc3", 90)
+    assert part.cut && !part.binary && part.text == "one\n"
+    assert read_file(b"\x89PNG\x00", 5).binary && read_file(b"\xff\xfe", 2).binary && !read_file(b"", 0).binary
+}
+
+test "a file that changed while it was read is not shown" {
+    let c = able()
+    c.can.files = true
+    let n = c.check_out(at(1), .File { path: "/tmp/a" })
+    let r = std.bytes.Bytes.new()
+    r.push_bytes(b"\x01\x0a\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x03a\nb\x01")
+    r.push_bytes(std.crypto.sha256(b"a\nc"))
+    c.answer(n, r) ?? {}
+    assert c.checked.len() == 1 && c.checked[0].answer is .Refused { .. }
+}

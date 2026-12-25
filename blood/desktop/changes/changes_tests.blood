@@ -50,7 +50,7 @@ priv fn status(paths: [str]) -> bphux.state.CheckoutAnswer { .Status(bphux.state
 /// What is asked of the server, in a word each.
 priv fn asked(mut out: desk.base.Out) -> str {
     let all = ""
-    for x in std.mem.take(mut out.asks) { if x is .Checkout { of, turn, .. } { all.push(match of { .Status => "status#${turn} ", .Diff { path, .. } => "${path}#${turn} " }) } }
+    for x in std.mem.take(mut out.asks) { if x is .Checkout { of, turn, .. } { all.push(match of { .Status => "status#${turn} ", .Diff { path, .. } => "${path}#${turn} ", .File { path } => "file ${path}#${turn} " }) } }
     all
 }
 
@@ -66,7 +66,7 @@ test "it reads the pane that has the keyboard, and again when that changes or it
     assert asked(mut out) == "status#3 "
     // It was about the other pane.
     heard(mut s, f, .Checkout { turn: 2, answer: .Diff(bphux.state.FileDiff { text: DIFF }) }, mut out)
-    assert s.sheet.rows.is_empty()
+    assert s.page.sheet.rows.is_empty()
 }
 
 test "running through the files asks for one diff at a time, and shows the one that is picked" {
@@ -77,9 +77,9 @@ test "running through the files asks for one diff at a time, and shows the one t
     update(mut s, f, .Step { by: 1 }, mut out)
     assert asked(mut out) == "status#1 a#2 "
     heard(mut s, f, .Checkout { turn: 2, answer: .Diff(bphux.state.FileDiff { text: DIFF }) }, mut out)
-    assert asked(mut out) == "c#3 " && s.sheet.rows.is_empty()
+    assert asked(mut out) == "c#3 " && s.page.sheet.rows.is_empty()
     heard(mut s, f, .Checkout { turn: 3, answer: .Diff(bphux.state.FileDiff { text: DIFF }) }, mut out)
-    assert s.is_fresh() && !s.sheet.rows.is_empty()
+    assert s.is_fresh() && !s.page.sheet.rows.is_empty()
 }
 
 test "reading again keeps the file and the place in it" {
@@ -90,16 +90,49 @@ test "reading again keeps the file and the place in it" {
     heard(mut s, f, .Checkout { turn: 1, answer: status(["a", "b"]) }, mut out)
     update(mut s, f, .Step { by: 1 }, mut out)
     heard(mut s, f, .Checkout { turn: 2, answer: .Refused { why: "no" } }, mut out)
-    heard(mut s, f, .Checkout { turn: 3, answer: .Diff(bphux.state.FileDiff { text: long }) }, mut out)
+    heard(mut s, f, .Checkout { turn: 3, answer: .Diff(bphux.state.FileDiff { text: long.clone() }) }, mut out)
     update(mut s, f, .Page { way: .On }, mut out)
-    let at = s.top
+    let at = s.page.top
     assert at > 10
     update(mut s, f, .Read, mut out)
     heard(mut s, f, .Checkout { turn: 4, answer: status(["0", "a", "b"]) }, mut out)
-    heard(mut s, f, .Checkout { turn: 5, answer: .Diff(bphux.state.FileDiff { text: long }) }, mut out)
-    assert s.picked == 2 && s.top == at
+    heard(mut s, f, .Checkout { turn: 5, answer: .Diff(bphux.state.FileDiff { text: long.clone() }) }, mut out)
+    assert s.picked == 2 && s.page.top == at
     // Where it says that there is none, nothing old is left to read.
     update(mut s, f, .Read, mut out)
     heard(mut s, f, .Checkout { turn: 6, answer: .Refused { why: "no" } }, mut out)
-    assert s.why == "no" && s.sheet.rows.is_empty() && s.count() == 0
+    assert s.why == "no" && s.page.sheet.rows.is_empty() && s.count() == 0
+}
+
+priv fn view_file(line: i64) -> bphux.input.Named { bphux.input.Named { name: "view-file", args: [toml.Entry { key: "file", value: .Str("/tmp/x") }, toml.Entry { key: "line", value: .Int(line) }] } }
+
+test "a whole file stays beside the panes, at its line, and the changes come back as they were" {
+    let (s, f, out) = (State { open: true }, facts(), desk.base.Out {})
+    look(mut s, f, mut out)
+    heard(mut s, f, .Checkout { turn: 1, answer: status(["a", "b"]) }, mut out)
+    heard(mut s, f, .Checkout { turn: 2, answer: .Diff(bphux.state.FileDiff { text: DIFF }) }, mut out)
+    command(mut s, f, view_file(200), .Some(pane(1)), mut out)
+    assert asked(mut out) == "status#1 a#2 file /tmp/x#3 "
+    let text = ""
+    for i in 1..301 { text.push("line ${i}\n") }
+    heard(mut s, f, .Checkout { turn: 3, answer: .File(bphux.state.FileText { text }) }, mut out)
+    assert s.page.sheet.rows.len() == 300 && s.page.sheet.text_of(s.page.sheet.rows[s.page.top + 3]) == "line 200"
+    // Another pane has other changes, and the file stays.
+    f.focus = .Some(pane(2))
+    look(mut s, f, mut out)
+    assert asked(mut out).is_empty() && s.page.sheet.rows.len() == 300
+    f.focus = .Some(pane(1))
+    update(mut s, f, .Close, mut out)
+    assert s.open && s.doc is .None && s.page.sheet.rows.len() == 9
+    look(mut s, f, mut out)
+    assert asked(mut out) == "status#4 "
+}
+
+test "a file that was opened from the panes leaves nothing behind" {
+    let (s, f, out) = (State {}, facts(), desk.base.Out {})
+    command(mut s, f, view_file(1), .Some(pane(1)), mut out)
+    heard(mut s, f, .Checkout { turn: 1, answer: .Refused { why: "That file is not there." } }, mut out)
+    assert s.open && s.page.note == "That file is not there."
+    update(mut s, f, .Close, mut out)
+    assert !s.open && s.doc is .None
 }

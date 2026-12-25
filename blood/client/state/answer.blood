@@ -16,7 +16,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     if tag != 1 { return }
     let kind = bphux.read_uint(r, mut at, 1)?
     if w.why is .Checkout {
-        if kind == 11 { c.checked_out(request, bphux.read_block(r, mut at)?) } else { c.not_checked_out(request, "no answer") }
+        if kind == 11 { c.checked_out(request, bphux.read_block(r, mut at)?) } else if kind == 10 { c.got_file(request, r, mut at)? } else { c.not_checked_out(request, "no answer") }
         return
     }
     let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }

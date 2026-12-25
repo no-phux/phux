@@ -32,6 +32,7 @@ pub const DO_ASK: u8 = 18
 pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
+pub const DO_GET_FILE: u8 = 59
 pub const DO_CHECKOUT: u8 = 60
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_HOLD_CLOSE: u8 = 94
@@ -251,6 +252,17 @@ priv fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
     put_field(mut body, 1, be(request.to_u64(), 4))
     put_field(mut body, 2, what)
     put_frame(mut out, COMMAND, body)
+}
+
+/// The start of a file on `host`, or on the server's own computer when that is empty.
+pub fn get_file(mut out: std.bytes.Bytes, request: u32, host: str, path: str, most: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_GET_FILE)
+    if host.is_empty() { c.push_byte(0) } else { c.push_byte(1); put_text(mut c, host) }
+    put_text(mut c, path)
+    c.push_bytes(be(0, 8))
+    c.push_u32_be(most)
+    command(mut out, request, c)
 }
 
 /// `ask` is JSON. The last byte is the version of the answers that this client reads.

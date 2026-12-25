@@ -42,6 +42,7 @@ pub enum Msg {
     Yes,
     CopyIt,
     OpenIt,
+    ReadIt,
     Edit,
     No,
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
@@ -115,6 +116,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Again { on } => out.run_on("start-again", .Some(on)),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
+        .ReadIt => { out.asks.push(.Close); read(s, mut out) },
         .OpenIt => { out.asks.push(.Close); open(s, mut out) },
         .Edit => { out.asks.push(.Close); edit(s, mut out) },
         .No => out.asks.push(.Close),

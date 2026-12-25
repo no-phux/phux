@@ -2,7 +2,7 @@
 namespace desk.changes
 
 @derive(Copy, Eq, Show)
-pub enum Kind { Added, Removed, Same, Hunk, Note }
+pub enum Kind { Added, Removed, Same, Hunk, Note, Text }
 
 /// `text` of `Sheet` from `from` to `to`. `at` is its number in the file, the old one for a line that is gone.
 @derive(Copy)
@@ -46,6 +46,17 @@ pub fn Sheet.of(diff: str) -> Sheet {
     out.digits = "${std.num.max(old, new)}".len()
     out
 }
+
+/// A whole file, with its numbers.
+pub fn Sheet.of_text(text: str) -> Sheet {
+    let out = Sheet {}
+    for line in text.lines() { out.push(.Text, out.lines.len() + 1, line) }
+    out.digits = "${out.lines.len()}".len()
+    out
+}
+
+/// The first row of the line with that number, or the last row there is. Only for a whole file.
+pub fn Sheet.row_of(s: Sheet, line: u64) -> u64 { s.rows.find_index({ r => r.line + 1 >= line }) ?? if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
 
 /// `sign` names one of the two in `@@ -10,7 +12,8 @@`.
 priv fn number_after(raw: str, sign: str) -> u64 {
@@ -141,7 +152,7 @@ pub fn Sheet.kind_of(s: Sheet, r: Row) -> Kind { s.lines[r.line].kind }
 /// The number at the left, or empty.
 pub fn Sheet.number_of(s: Sheet, r: Row) -> str {
     let l = s.lines[r.line]
-    if r.first && l.kind is .Added | .Removed | .Same { "${l.at}" } else { "" }
+    if r.first && l.kind is .Added | .Removed | .Same | .Text { "${l.at}" } else { "" }
 }
 
 /// The row where the next change begins after `row`, or the one before it.
@@ -162,7 +173,7 @@ pub fn Sheet.line_at(s: Sheet, row: u64) -> u64 {
     let near: u64 = 1
     for i in row..s.rows.len() {
         let l = s.lines[s.rows[i].line]
-        if l.kind is .Added { return l.at }
+        if l.kind is .Added | .Text { return l.at }
         if l.kind is .Same { near = l.at }
         // What is gone was before the line that comes now.
         if l.kind is .Removed { return std.num.max(near, 1) }
