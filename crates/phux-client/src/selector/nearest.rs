@@ -68,13 +68,9 @@ fn jaro(a: &str, b: &str) -> f64 {
         .filter(|(_, hit)| **hit)
         .map(|(c, _)| c);
     let transpositions = mine.zip(theirs).filter(|(x, y)| x != y).count();
-    #[allow(clippy::cast_precision_loss)]
-    let (m, t, la, lb) = (
-        matches as f64,
-        transpositions as f64 / 2.0,
-        a.len() as f64,
-        b.len() as f64,
-    );
+    let real = |count: usize| f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+    let (m, t) = (real(matches), real(transpositions) / 2.0);
+    let (la, lb) = (real(a.len()), real(b.len()));
     (m / la + m / lb + (m - t) / m) / 3.0
 }
 

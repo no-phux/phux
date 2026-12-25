@@ -35,7 +35,7 @@
     "expect": 352
   },
   "phux-client": {
-    "allow": 19,
+    "allow": 18,
     "unwrap": 365,
     "expect": 401
   },
