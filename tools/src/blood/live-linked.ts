@@ -107,7 +107,7 @@ export async function linkedCheck(
     const second = all();
     keys("F7");
     await step("a split of its pane is there too", () => all() > second);
-    await Bun.sleep(700);
+    await until("the split to be drawn", () => /home=.*│/.test(text()));
     keys("echo split$((40+2))", "Enter");
     await step("beside it", () => /home=.*│[^]*split42/.test(text()));
 

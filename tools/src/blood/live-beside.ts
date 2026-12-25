@@ -204,7 +204,7 @@ export async function besideCheck(
     );
 
     keys(`cd ${repo}; clear`, "Enter");
-    await Bun.sleep(1000);
+    await step("the client knows the repository", () => /sh · repo(?!-)/.test(text()));
     keys("C-a", "T");
     await step("a branch is asked for", () => /branch|worktree/i.test(text()));
     keys("side");
