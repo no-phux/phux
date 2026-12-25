@@ -27,10 +27,13 @@ pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
     room
 }
 
+/// The upper strip. Beside the window's own buttons it is as high as they need it, so that all are level.
+pub fn head_h(f: desk.base.Facts) -> f32 { if f.corner.h > 0.0 { std.num.max(f.corner.h - 2.0 * TOP, STRIP) } else { STRIP } }
+
 /// The same without what the plugins show.
 priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
     let more = (if f.newer.is_empty() { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
-    std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD - more, 0.0)
+    std.num.max(h - TOP - head_h(f) - STRIP - 3.0 * PAD - more, 0.0)
 }
 
 /// How many rows of its own the list keeps, whatever the plugins show.
@@ -296,7 +299,7 @@ pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64)
     let start = shown_from(s.anchor, tall, tree_h(f, at.h), row, true)
     let down: f32 = 0.0
     if row > start { for h in tall[start..row] { down += h } }
-    let y = at.y + TOP + STRIP + PAD + down + (row_h(f.look.size) - 24.0) / 2.0
+    let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f.look.size) - 24.0) / 2.0
     let x = at.x + 19.0 + 12.0 * depth.to_f32()
     (x, y)
 }

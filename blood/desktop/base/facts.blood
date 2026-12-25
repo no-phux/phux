@@ -33,6 +33,8 @@ pub struct Facts {
     pub recent: Vec<PaneRef> = [],
     /// Where the list is, when it is shown.
     pub list: Option<ui.Rect> = .None,
+    /// What the window's own buttons take of the list's first strip: how wide, and how high the strip is.
+    pub corner: ui.Size = ui.Size { w: 0.0, h: 0.0 },
     /// Where the changes or a page are, beside the panes or in their place.
     pub dock: Option<ui.Rect> = .None,
     /// How wide and how high a character is in the panes.

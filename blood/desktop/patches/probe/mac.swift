@@ -78,7 +78,7 @@ func type(_ text: String) {
   }
 }
 let codes: [String: CGKeyCode] = [
-  "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
+  "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
   "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126,
 ]
 /// `cmd-shift-d`
@@ -94,6 +94,19 @@ func chord(_ name: String) {
     pause(40)
   }
 }
+/// Turns the wheel over a point of the screen, up for more than 0 lines.
+func wheel(_ at: CGPoint, _ lines: Int32) {
+  post(.mouseMoved, at)
+  let turn = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!
+  turn.location = at
+  turn.post(tap: .cghidEventTap)
+}
+func tap(_ at: CGPoint) {
+  post(.mouseMoved, at)
+  post(.leftMouseDown, at)
+  post(.leftMouseUp, at)
+}
+func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
 /// A click on the middle of what a screen reader calls so.
 func click(_ name: String) {
   let named: (AXUIElement) -> Bool = { element in
@@ -102,9 +115,7 @@ func click(_ name: String) {
   guard let found = find(AXUIElementCreateApplication(pid), 40, named), let place = attribute(found, "AXFrame") else { fail("nothing called \(name)") }
   var frame = CGRect.zero
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
-  post(.mouseMoved, CGPoint(x: frame.midX, y: frame.midY))
-  post(.leftMouseDown, CGPoint(x: frame.midX, y: frame.midY))
-  post(.leftMouseUp, CGPoint(x: frame.midX, y: frame.midY))
+  tap(CGPoint(x: frame.midX, y: frame.midY))
 }
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -250,6 +261,8 @@ case "mouse": mouse()
 case "type": type(args[3])
 case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
 case "click": click(args[3])
+case "tap": tap(spot())
+case "wheel": wheel(spot(), Int32(args[5])!)
 // Whether some app keeps the keyboard from the others.
 case "secure": print("secure \(IsSecureEventInputEnabled())")
 case "picture":

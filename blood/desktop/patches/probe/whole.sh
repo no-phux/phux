@@ -5,7 +5,7 @@ set -uo pipefail
 desk=$1 phux=$2 out=$3
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
-app="$out/phux.app"
+app="$out/Phux Blood.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$desk" "$app/Contents/MacOS/phux-desk"
 cat >"$app/Contents/Info.plist" <<'PLIST'
@@ -13,7 +13,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>sh.phux.desk-proof</string>
-<key>CFBundleName</key><string>phux</string>
+<key>CFBundleName</key><string>Phux Blood</string>
 <key>CFBundleExecutable</key><string>phux-desk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.0.1</string>
@@ -88,27 +88,27 @@ for mode in dark light; do
   sleep 1
   act iconmenu "Show phux"
   shot menu-bar-icon
-  act chord cmd-,
-  sleep 1
   act click Theme
   sleep 1
   shot themes
   act chord escape escape
-  "$phux" ask --id "q-$mode" --suggest Yes --suggest No work:0.0 "Ship it to the $mode side?" >"$out/ask-$mode.log" 2>&1 &
+  # From inside the pane: a question from outside, of a shell at its prompt, is none.
+  act type "clear; '$phux' ask --id q-$mode --suggest Yes --suggest No . 'Ship it to the $mode side?' && read answer && echo heard-\$answer"
+  act chord return
   reads "a question is counted" "Waiting 1"
   shot question
   act chord cmd-j
   reads "and opens" "Ship it to the $mode side?"
   sleep 1
   shot waiting
-  act chord escape
-  sleep 1
+  act click Yes
+  prints "the answer arrives" "heard-Yes" work:0.1
   act tree >"$out/tree-$mode.txt"
   act menus >"$out/menus-$mode.txt"
   act picture "$out/$mode-01-start.png"
   act chord cmd-v
   sleep 2
-  prints "a picture is pasted as a file" "phux-paste-" "work:0.1"
+  prints "a picture is pasted as a file" "phux-upload-" "work:0.1"
   shot picture
   act chord ctrl-c 2>/dev/null
   act type 'read -s -p "Password: " x; echo; echo got-${#x}'
@@ -134,7 +134,7 @@ for mode in dark light; do
   if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
   shot closed
   osascript -e 'tell application "Finder" to activate'
-  act dockmenu phux "New Window"
+  act dockmenu "Phux Blood" "New Window"
   sleep 2
   shot dock-menu
   act chord cmd-q

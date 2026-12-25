@@ -81,11 +81,12 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 /// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    v.row("head", ui.Box { h: .Fixed { pt: STRIP }, gap: 8.0, align: .Center }) { mut v =>
+    v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, gap: 8.0, align: .Center }) { mut v =>
+        if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
         if n > 0 {
             let on = v.is_hovered(v.scope_id().child("wait"))
             v.button_styled("wait", "Waiting ${n}", chrome(f, f.look.warn, mut v), .Run { name: "waiting" })
-            if on { v.text("wait-key", f.keys_of("waiting"), v.style(ink(f, f.look.quiet))) }
+            if on && f.corner.w == 0.0 { v.text("wait-key", f.keys_of("waiting"), v.style(ink(f, f.look.quiet))) }
         }
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
         desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
