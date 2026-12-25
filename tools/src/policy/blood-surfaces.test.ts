@@ -130,18 +130,30 @@ test("the blood channel is built beside the tests and published only after all o
   );
 });
 
-test("the desktop app never holds the client up, and follows it when it is switched on", () => {
+test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
+  const passed = job(workflow("blood.yml"), "passed");
+  expect(needsOf(passed).toSorted()).toEqual(["plan", ...JUDGES].toSorted());
+  expect(str(passed["if"])).toContain("!failure() && !cancelled()");
+  for (const [id, lane] of Object.entries(jobs(workflow("blood.yml")))) {
+    expect([id, needsOf(lane).includes("passed")]).toEqual([id, id === "report"]);
+  }
+});
+
+test("the desktop app never holds the client up, and does not wait for it either", () => {
   const blood = workflow("blood.yml");
   const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
-    const may = ["desk-proof", "publish-desk", "roll", "report"].includes(id);
+    // `passed` writes down what there was, and nothing waits for it.
+    const may = ["desk-proof", "publish-desk", "roll", "report", "passed"].includes(id);
     expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
-  expect(needsOf(publish)).toEqual(["publish", "desktop", "windows", "desk", "desk-proof"]);
+  expect(needsOf(publish)).toEqual(
+    "plan engine test-build client desktop windows desk desk-proof".split(" "),
+  );
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);

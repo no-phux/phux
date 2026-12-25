@@ -7,6 +7,7 @@ import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
+import { busy, sum, write } from "./proof.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -122,21 +123,40 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--released] [--only NAMES]",
-    help: "--released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser and rune, with spaces.",
+    usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser and rune, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
         options: {
           everything: { type: "boolean", default: false },
+          x86: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
           only: { type: "string", default: "" },
         },
       });
       const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
-      const { everything, released } = values;
-      return chooseLanes(required(positionals[0], "BRANCH"), { everything, released, names });
+      const { everything, x86, released } = values;
+      const options = { everything, x86, released, names };
+      return chooseLanes(required(positionals[0], "BRANCH"), options);
+    },
+  },
+  "blood-proof": {
+    summary: "Write down or look up what blood.yml has proven of a commit's files (CI).",
+    usage: "busy SHA | write SHA ENGINES FILE | sum DIRECTORY",
+    help: "write takes GitHub's `needs` from NEEDS. ENGINES has a folder for each engine that the run built.",
+    run(args) {
+      const [verb, first, engines, file] = args;
+      const what = required(first, verb === "sum" ? "DIRECTORY" : "SHA");
+      if (verb === "busy") return busy(what);
+      if (verb === "write") {
+        const needs = required(process.env["NEEDS"], "NEEDS");
+        return write(what, needs, required(engines, "ENGINES"), required(file, "FILE"));
+      }
+      if (verb !== "sum") throw new UsageError(`unknown verb ${verb ?? ""}`);
+      console.log(sum(what));
+      return 0;
     },
   },
   "blood-packed": {
