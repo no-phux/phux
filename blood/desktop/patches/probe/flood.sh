@@ -49,15 +49,19 @@ costs() { says "$1, app and server" "$(eye use 5 "$pid" "$server")"; }
 for one in "ours $ours" "other $other"; do
   begin "${one%% *}" "${one#* }"
   costs "a pane that does nothing"
+  # A cursor that blinks is a change too.
+  act type "printf '\\e[2 q'; clear"
+  act chord return
+  sleep 1
+  says "keys while nothing prints" "$(eye keys 20 260 70 600 400)"
+  act chord ctrl-c
   "$phux" send-keys work:0.0 "$loop" Enter
   sleep 2
   before=$(drawn)
   costs "one pane that prints"
   [ "$app" = other ] || says "pictures the app drew in those 5 s, about" "$((($(drawn) - before) * 60))"
-  says "seen" "$(eye frames 3 700 300 300 300)"
+  says "seen" "$(eye frames 3 260 300 300 300)"
   screencapture -x "$out/$app-flood.png"
-  [ "$app" = other ] && leave
-  [ "$app" = ours ] || continue
   act chord cmd-d
   sleep 1
   # The new pane is the right one and has the keyboard. Its cursor must not blink, as that is a change too.
@@ -66,6 +70,7 @@ for one in "ours $ours" "other $other"; do
   sleep 1
   says "keys in the pane beside it" "$(eye keys 20 900 80 600 400)"
   screencapture -x "$out/$app-beside.png"
+  if [ "$app" = other ]; then leave; continue; fi
   act chord cmd-n
   sleep 3
   costs "two windows on it"

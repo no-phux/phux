@@ -118,6 +118,23 @@ func click(_ name: String) {
   tap(CGPoint(x: frame.midX, y: frame.midY))
 }
 
+/// The close button of the window in front, by the mouse.
+func red() {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute), let button = attribute(front as! AXUIElement, kAXCloseButtonAttribute),
+    let place = attribute(button as! AXUIElement, "AXFrame") else { fail("no close button") }
+  var frame = CGRect.zero
+  AXValueGetValue(place as! AXValue, .cgRect, &frame)
+  tap(CGPoint(x: frame.midX, y: frame.midY))
+}
+/// How bright the middle of the window is, from 0 to 255, in a picture of the screen.
+func shade(_ path: String) {
+  guard let image = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()) else { fail("no picture") }
+  let frame = window(), scale = Double(image.pixelsWide) / Double(CGDisplayBounds(CGMainDisplayID()).width)
+  let lights = (0..<100).compactMap { image.colorAt(x: Int((frame.minX + 260 + Double($0) * 3) * scale), y: Int((frame.maxY - 30) * scale))?.usingColorSpace(.sRGB)?.greenComponent }
+  let middle = lights.sorted()[lights.count / 2] * 255
+  print("shade \(middle > 128 ? "light" : "dark") \(Int(middle))")
+}
+
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
   return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
@@ -184,6 +201,8 @@ func pick(_ title: String, from owner: AXUIElement, by action: String) {
     pause(200)
     guard let item = find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, kAXTitleAttribute) as? String == title }) else { continue }
     print("picked \(title): \(AXUIElementPerformAction(item, kAXPressAction as CFString).rawValue)")
+    // Until the menu is gone it takes the clicks.
+    for _ in 0..<20 where find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, "AXFrame") != nil && attribute($0, kAXTitleAttribute) as? String == title }) != nil { pause(100) }
     return
   }
   fail("no \(title) in the menu")
@@ -262,6 +281,9 @@ case "type": type(args[3])
 case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
 case "click": click(args[3])
 case "tap": tap(spot())
+case "red": red()
+case "shade": shade(args[3])
+case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
 case "wheel": wheel(spot(), Int32(args[5])!)
 // Whether some app keeps the keyboard from the others.
 case "secure": print("secure \(IsSecureEventInputEnabled())")
