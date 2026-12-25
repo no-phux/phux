@@ -152,6 +152,7 @@ fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
         .KillSession | .KillSessionId { .. } => ("Kill session", "Kill session", "Cancel"),
         .DeleteSession { .. } => ("Delete empty session?", "Delete session", "Cancel"),
         .Paste { .. } => ("Paste?", "Paste", "Cancel"),
+        .Answer { .. } => ("Send this answer?", "Send", "Cancel"),
         .CopyText { .. } => ("Clipboard?", "Allow", "Deny"),
         _ => ("Confirm", "OK", "Cancel"),
     }

@@ -123,6 +123,7 @@ fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
         if q.get_view("suggestions") is .Some(a) {
             let k: u64 = 0
             while a.at_view(k) is .Some(x) { ask.answers.push(x.as_str() ?? ""); k += 1 }
+            ask.answers = plain_answers(ask.answers)
         }
         c.client.panes[i].ask = .Some(ask)
         return
@@ -130,7 +131,7 @@ fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
 }
 
 fn Core.asked(mut c: Core, i: u64, v: [u8]) {
-    let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: bphux.each_text(v, 3) }
+    let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: plain_answers(bphux.each_text(v, 3)) }
     c.client.panes[i].ask = if q.text.trim().is_empty() { .None } else { .Some(q) }
 }
 

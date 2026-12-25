@@ -30,6 +30,7 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == UNSEEN_KEY { c.set_mark(id, json); return }
     if key == NOTIFY_KEY { c.set_quiet(id, json); return }
     if key == NOTE_KEY { c.noted(id, json); return }
+    if key == ASKED_KEY && id.host.is_empty() { c.asks_here(id, json == b"1"); return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
         if key == AGENT_KEY { c.peer_record(id, v) }
@@ -49,6 +50,15 @@ fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
         if state != c.client.panes[i].agent_state { c.client.panes[i].seen = false }
         c.client.panes[i].agent_state = move state
     }
+}
+
+/// A question that was answered or withdrawn, here or by another client, is gone. No event says so.
+fn Core.asks_here(mut c: Core, id: PaneId, asks: bool) {
+    if asks { if !c.asking.contains(id) { c.asking.push(id.clone()) }; return }
+    if !c.asking.contains(id) { return }
+    c.asking.retain { p => p != id }
+    // A 2.0 session says itself what its blocks ask.
+    if c.pane_at(id) is .Some(i) { if c.two is .None { c.client.panes[i].ask = .None } } else { c.peer_asked(id, "") }
 }
 
 fn yes(v: std.json.Value, key: str) -> bool {

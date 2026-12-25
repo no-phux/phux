@@ -36,7 +36,6 @@ fn Core.watch_peers(mut c: Core) {
     for id in new {
         let n = c.ask(.Record { pane: id.clone(), key: AGENT_KEY.clone() })
         bphux.follow(mut c.out, n, id, AGENT_KEY)
-        if id.host.is_empty() { continue }
         let asked = c.ask(.Record { pane: id.clone(), key: ASKED_KEY.clone() })
         bphux.follow(mut c.out, asked, id, ASKED_KEY)
     }

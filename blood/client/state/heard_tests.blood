@@ -112,6 +112,24 @@ test "a program reads the clipboard only when it may, and always gets an answer"
     assert c.reading is .None && c.out.len() > 0
 }
 
+test "an answer is shown as it is sent" {
+    assert plain_answer("Yes${" ".repeat(400)}and\u{A0}\u{3000}more") == "Yes and more"
+    assert plain_answer(" \u{202E}No\n") == "No"
+    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
+}
+
+test "a question that someone else answered is gone, while its program goes on" {
+    let c = a_core()
+    let i = c.pane_at(at(2)) ?? { assert false; return }
+    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?" })
+    // A server that never said that it asks takes nothing back.
+    c.record(at(2), ASKED_KEY, b"")
+    assert c.client.panes[i].ask is .Some(_)
+    c.record(at(2), ASKED_KEY, b"1")
+    c.record(at(2), ASKED_KEY, b"")
+    assert c.client.panes[i].ask is .None
+}
+
 test "a question older than the attach is known" {
     let c = a_core()
     c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")
