@@ -1,0 +1,21 @@
+/// The files of the repo that tests read. `blood test` runs in the package, and `desk test` in a copy of it.
+namespace bphux
+
+priv const MOST_UP: u64 = 6
+
+/// The way to `path`, which is named from the root of the repo.
+pub fn in_repo(path: str) -> str needs { std.sys.Fs } {
+    let up = ""
+    for _ in 0..MOST_UP {
+        if std.sys.Fs.exists("${up}${path}") ?? false { return "${up}${path}" }
+        up.push("../")
+    }
+    path.clone()
+}
+
+test "a file of the repo is found, and one that is not there keeps its name" {
+    provide { std.sys.Host } {
+        assert std.sys.Fs.exists(in_repo("blood/client/repo_tests.blood")) ?? false
+        assert in_repo("blood/client/none.blood") == "blood/client/none.blood"
+    }
+}
