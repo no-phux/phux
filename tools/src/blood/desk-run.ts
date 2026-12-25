@@ -56,15 +56,19 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   const server = await Server.start(phux, folder, extra);
   try {
     // A script that says `# no server` begins as the app does for a person who never ran phux.
-    const alone = /^# no server$/m.test(await Bun.file(path).text());
+    const script = await Bun.file(path).text();
+    const alone = /^# no server$/m.test(script);
+    // One that says `# keeps windows` has a file of windows, and can start a second app on it.
+    const state = join(folder, "home", "windows", "desktop.json");
+    const keeps = /^# keeps windows$/m.test(script) ? ["--state", state] : [];
     if (alone) await server.stop();
     else await server.create("work");
     const bin = join(folder, "bin");
     mkdirSync(bin);
     symlinkSync(phux, join(bin, "phux"));
     // Only this server's environment: one of the person's own is never reached.
-    const env = { ...server.env, PATH: `${bin}:${server.env["PATH"] ?? ""}` };
-    const app = Bun.spawn([program, ...(alone ? [] : ["--session", "work"]), "--script", path], {
+    const env = { ...server.env, PATH: `${bin}:${server.env["PATH"] ?? ""}`, DESK: program, DESK_STATE: state };
+    const app = Bun.spawn([program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path], {
       env,
       stdio: ["ignore", "inherit", "inherit"],
       timeout: LIMIT_MS,
