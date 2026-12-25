@@ -7,17 +7,7 @@ import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
-const JUDGES = [
-  "engine",
-  "tests",
-  "tests-x86",
-  "client",
-  "terminal",
-  "desktop",
-  "desktop-scripts",
-  "browser",
-  "rune",
-];
+const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "desktop", "browser", "rune"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");

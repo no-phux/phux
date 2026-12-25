@@ -254,12 +254,17 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
 
-  # The desktop app in Blood: its tests, those of the client's state that it shares, and the linter for
-  # all of our Blood.
+  # The desktop app in Blood. `tests` are its own, those of the client's state that it shares, and the
+  # linter for all of our Blood. `scripts` drive the app itself, without a window, each against a server of
+  # its own.
   desktop:
-    name: desktop app
-    needs: [plan, engine]
+    name: desktop app, ${{ matrix.part }}
+    needs: [plan, test-build]
     if: needs.plan.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, scripts]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -270,8 +275,7 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - &desktop-packages
-        name: Install what the app links and draws with
+      - name: Install what the app links and draws with
         run: |
           sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev libxkbcommon-dev \
             libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
@@ -280,34 +284,6 @@ jobs:
           echo "015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
           sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
           sudo ldconfig
-      - name: Lint our Blood
-        run: bun tools/main.ts blood-lint
-      - name: The app's tests
-        if: "!cancelled()"
-        run: bun tools/main.ts desk test .
-      - name: The client's state
-        if: "!cancelled()"
-        working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test state
-
-  # The app itself without a window, driven by each script against a server of its own.
-  desktop-scripts:
-    name: desktop app, driven
-    needs: [plan, test-build]
-    if: needs.plan.outputs.desktop == 'true'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - *desktop-packages
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -316,16 +292,29 @@ jobs:
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
-      - name: Build the app
+      - name: Put phux on the PATH
         run: |
-          bun tools/main.ts desk build desk.main -o "$GITHUB_WORKSPACE/blood/.work/desk/desk"
-          # phux was linked in the shell that this fetches.
+          # It was linked in the shell that this fetches.
           nix develop -c true
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
-          target/debug/phux --version
-      - name: Run the scripts
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - name: Lint our Blood
+        if: matrix.part == 'tests'
+        run: bun tools/main.ts blood-lint
+      - name: The app's tests
+        if: "!cancelled() && matrix.part == 'tests'"
+        run: bun tools/main.ts desk test .
+      - name: The client's state
+        if: "!cancelled() && matrix.part == 'tests'"
+        working-directory: blood/client
         run: |
-          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk PHUX=$GITHUB_WORKSPACE/target/debug/phux
+          "$BLOOD" pkg fetch
+          "$BLOOD" test state
+      - name: Run the scripts
+        if: matrix.part == 'scripts'
+        run: |
+          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
+          bun tools/main.ts desk build desk.main -o "$DESK"
           failed=()
           for script in blood/desktop/scripts/*.desk; do
             name=$(basename "$script" .desk)
@@ -340,7 +329,7 @@ jobs:
           echo "failed: ${failed[*]:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${#failed[@]}" = 0 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.part == 'scripts'
         with:
           name: desktop-scripts
           path: ${{ runner.temp }}/desktop
@@ -419,7 +408,7 @@ jobs:
 
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, desktop-scripts, browser, rune, cli]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, browser, rune, cli]
     if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -608,7 +597,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [engine, tests, tests-x86, client, terminal, desktop, desktop-scripts, browser, rune, tip, compilers]
+    needs: [engine, tests, tests-x86, client, terminal, desktop, browser, rune, tip, compilers]
     if: >-
       ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
       (needs.tip.outputs.moved != 'true' ||
