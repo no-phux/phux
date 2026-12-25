@@ -2,11 +2,18 @@
 namespace bphux.state
 
 /// Sends one request about the session on screen.
-pub fn Core.ask_two(mut c: Core, r: bphux.two.Request) {
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    let _ = l.ask(mut c.out, c.seed, r)
+pub fn Core.ask_two(mut c: Core, r: bphux.two.Request) { let _ = c.asks_two(r) ?? { return } }
+
+/// The same, with the number that its answer names.
+priv fn Core.asks_two(mut c: Core, r: bphux.two.Request) -> Option<u32> {
+    let .Some(l) = std.mem.take(mut c.two) else { return .None }
+    let n = l.ask(mut c.out, c.seed, r)
     c.two = .Some(move l)
+    .Some(n)
 }
+
+/// Asks for what takes `panes` out of this session's tabs.
+pub fn Core.send_away_two(mut c: Core, panes: [PaneId], r: bphux.two.Request) { if c.asks_two(r) is .Some(n) { c.sends_away(panes, n) } }
 
 /// Asks for a pane. It gets the keyboard, and what is typed until it is here.
 pub fn Core.open_two(mut c: Core, r: bphux.two.Request) {
@@ -98,7 +105,7 @@ pub fn Core.change_two(mut c: Core, a: Action) -> bool {
     let focus = c.client.tabs[i].focus.clone()
     match a {
         .Split { dir } => c.split_two(focus, dir),
-        .ClosePane { pane } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.close(.Block { key })) } },
+        .ClosePane { pane } => { if c.block_of(pane) is .Some(key) { c.send_away_two([pane.clone()], bphux.two.close(.Block { key })) } },
         .Popup { command, cwd, host } => c.open_box_two(command, cwd, host),
         .ClosePopup => c.close_box_two(),
         .ResizePane { to, cells } => {
@@ -114,7 +121,7 @@ pub fn Core.change_two(mut c: Core, a: Action) -> bool {
         },
         .HidePane { pane } => {
             let .Some(s) = c.session_two() else { return true }
-            if c.spot_two(pane) is .Some(k) { c.ask_two(bphux.two.hide(k, s)) }
+            if c.spot_two(pane) is .Some(k) { c.send_away_two([pane.clone()], bphux.two.hide(k, s)) }
         },
         .EvenOut => c.even_two(),
         // The session that takes it asks for all of the move.
@@ -159,8 +166,8 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let i = c.client.active
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
     match a {
-        .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.ask_two(bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
-        .Reopen { panes } => { for p in panes { c.want = .Some(p.clone()); c.ask_two(bphux.two.undo_close()) } },
+        .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
+        .Reopen { panes } => { for p in panes { c.want = .Some(p.clone()); if c.pane_at(p) is .Some(i) { c.client.panes[i].going.clear() }; c.ask_two(bphux.two.undo_close()) } },
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
         .PaneToTab { pane } | .ShowPane { pane } => { if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) } },
         .NewTab => {
@@ -188,7 +195,10 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             for k in hidden { c.ask_two(bphux.two.place_in_tab(k, s)) }
         },
         .CloseTab { index } => {
-            if index < c.client.tabs.len() { if key_two(c.client.tabs[index].id) is .Some(key) { c.ask_two(bphux.two.close(.Tab { key })) } }
+            if index >= c.client.tabs.len() { return true }
+            let panes: Vec<PaneId> = []
+            for s in c.client.tabs[index].root.slots() { for e in s.entries { panes.push(e.pane.clone()) } }
+            if key_two(c.client.tabs[index].id) is .Some(key) { c.send_away_two(panes, bphux.two.close(.Tab { key })) }
         },
         .MoveTab { to } => {
             let index = std.num.min(to, std.num.max(c.client.tabs.len(), 1) - 1)

@@ -123,6 +123,14 @@ impl CanonicalTerminal {
         }
     }
 
+    /// Like `try_terminal`, to change it in place.
+    pub(super) const fn try_terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static>> {
+        match self {
+            Self::Plain(terminal) => terminal.as_mut(),
+            Self::Native(manager) => manager.try_terminal_mut(),
+        }
+    }
+
     /// Degrades rather than aborts if the terminal is on loan.
     pub(super) fn vt_write(&mut self, bytes: &[u8]) {
         match self {

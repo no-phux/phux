@@ -344,22 +344,40 @@ impl TerminalActor {
         })
     }
 
+    /// Set the colours that OSC 10 and 11 answer. A program that asked to
+    /// hear of a new theme (mode 2031) is told when they change.
     pub(super) fn install_default_colors(
         terminal: &mut GhosttyTerminal<'static>,
         colors: phux_protocol::caps::TerminalDefaultColors,
     ) -> Result<(), TerminalActorError> {
-        use libghostty_vt::color::Rgb as RgbColor;
-
-        terminal.set_default_fg_color(Some(RgbColor {
-            r: colors.foreground.r,
-            g: colors.foreground.g,
-            b: colors.foreground.b,
-        }))?;
-        terminal.set_default_bg_color(Some(RgbColor {
-            r: colors.background.r,
-            g: colors.background.g,
-            b: colors.background.b,
-        }))?;
+        let rgb = |c: phux_protocol::caps::TerminalColor| {
+            Some(libghostty_vt::color::Rgb {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+            })
+        };
+        let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
+        if terminal.default_fg_color()? == foreground && terminal.default_bg_color()? == background
+        {
+            return Ok(());
+        }
+        terminal.set_default_fg_color(foreground)?;
+        terminal.set_default_bg_color(background)?;
+        if terminal.mode(libghostty_vt::mode::Mode::COLOR_SCHEME_REPORT)?
+            && let Some(scheme) = color_scheme(terminal)
+        {
+            // Spelled out here: Blood's engine has no encoder for it.
+            let report: &[u8] = match scheme {
+                libghostty_vt::report::ColorScheme::Dark => b"\x1b[?997;1n",
+                libghostty_vt::report::ColorScheme::Light => b"\x1b[?997;2n",
+            };
+            if let Ok(handlers) = terminal.effect_handler_mut::<phux_vt::effects::EffectHandlers>()
+                && let Some(write) = &mut handlers.pty_write
+            {
+                write(report);
+            }
+        }
         Ok(())
     }
 
@@ -375,6 +393,7 @@ impl TerminalActor {
         phux_vt::effects::update(terminal, |h| {
             let size_report = Rc::clone(size_report);
             h.size = Some(Box::new(move || Some(size_report.get())));
+            h.color_scheme = Some(Box::new(color_scheme));
         })?;
         effects::install(terminal, pending)?;
         Ok(())
@@ -432,6 +451,21 @@ impl TerminalActor {
         self.refresh_title();
         self.publish_input_snapshot();
     }
+}
+
+/// Whether the default background is light or dark; `None` before a client
+/// has told its colours.
+fn color_scheme(terminal: &GhosttyTerminal<'_>) -> Option<libghostty_vt::report::ColorScheme> {
+    use libghostty_vt::report::ColorScheme;
+
+    let c = terminal.default_bg_color().ok()??;
+    // The weights of ITU-R BT.601, out of 1000.
+    let bright = 299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b);
+    Some(if bright > 127_500 {
+        ColorScheme::Light
+    } else {
+        ColorScheme::Dark
+    })
 }
 
 type OptionalPty = (

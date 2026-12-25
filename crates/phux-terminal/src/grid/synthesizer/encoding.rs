@@ -48,7 +48,7 @@ fn apply_pen_bounded(
 /// The cell's style, with the background that erasure stores directly on a
 /// blank cell (as the history walk reads it): a line cleared or scrolled in
 /// under a colored pen keeps that color.
-fn cell_style(cell: &CellIteration<'_, '_>) -> Result<Style, SynthesisError> {
+pub(super) fn cell_style(cell: &CellIteration<'_, '_>) -> Result<Style, SynthesisError> {
     let mut style = cell.style()?;
     let raw = cell.raw_cell()?;
     match raw.content_tag()? {
@@ -217,9 +217,19 @@ pub(super) fn emit_screen_mode(
     out: &mut Vec<u8>,
     terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
-    emit_mode(out, terminal, Mode::ALT_SCREEN_LEGACY, b"47")?;
-    emit_mode(out, terminal, Mode::ALT_SCREEN, b"1047")?;
-    emit_mode(out, terminal, Mode::ALT_SCREEN_SAVE, b"1049")?;
+    let modes: [(Mode, &[u8]); 3] = [
+        (Mode::ALT_SCREEN_LEGACY, b"47"),
+        (Mode::ALT_SCREEN, b"1047"),
+        (Mode::ALT_SCREEN_SAVE, b"1049"),
+    ];
+    // Any of them switched off leaves the alternate screen, so those go first.
+    for on in [false, true] {
+        for (mode, code) in modes {
+            if terminal.mode(mode)? == on {
+                emit_mode(out, terminal, mode, code)?;
+            }
+        }
+    }
     Ok(())
 }
 

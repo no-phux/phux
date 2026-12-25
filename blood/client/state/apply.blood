@@ -13,7 +13,6 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {
         c.can = bphux.server_can(body)
-        c.tell_colors()
         // It would take a viewer for someone who may type.
         if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
     }
@@ -87,6 +86,8 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     let s = bphux.read_snapshot(bphux.field(body, 1) ?? b"")?
     c.me = bphux.uint(body, 2)
     c.client.connection = .Attached
+    // Before this the server has nothing to keep them with, and drops them.
+    c.tell_colors()
     c.client.machines = s.machines.clone()
     c.ask_machines_ns = c.now_ns + if c.client.machines.is_empty() { 0 } else { MACHINES_NS }
     for row in s.sessions {
