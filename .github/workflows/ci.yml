@@ -183,16 +183,17 @@ jobs:
           overwrite: true
       - *mbx-export-headroom
 
-  # The archive runs in count partitions: one 4-vCPU runner took 263 s for
-  # 7185 tests (run 41886342790), most of the critical path after the build.
+  # The archive runs in count partitions, because everybody waits for these
+  # after the build. In three, the slowest took 224 s for 3303 tests (run
+  # 51703078489) and 75 s to get ready.
   tests:
-    name: rust tests (${{ matrix.shard }}/3)
+    name: rust tests (${{ matrix.shard }}/4)
     needs: [plan, test-build]
     if: needs.plan.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
@@ -214,18 +215,18 @@ jobs:
           PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
           PHUX_UNIT_TARGETS: *unit-targets
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/4
         run: nix develop .#test-archive -c just test
 
-  # Serial e2e took 185 s on one runner (41886342790); split across two.
+  # In two, the slowest took 242 s for 133 tests (run 51703078489).
   e2e:
-    name: rust e2e (${{ matrix.shard }}/2)
+    name: rust e2e (${{ matrix.shard }}/3)
     needs: [plan, test-build]
     if: needs.plan.outputs.e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -245,7 +246,7 @@ jobs:
           NEXTEST_PROFILE: ci
           PHUX_UNIT_TARGETS: *unit-targets
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
         run: nix develop .#test-archive -c just e2e
 
   # phux-client-ffi with the mobile artifact's features shares no artifacts
