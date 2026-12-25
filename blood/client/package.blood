@@ -5,8 +5,8 @@ Package {
     version: "0.1.0"
     entry: "bphux.main"
     deps: [
-        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "097638ca2b7bae74df086b2f4a3d6c720ba89b73", path: "pkg/toml" }, caps: [] }
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "097638ca2b7bae74df086b2f4a3d6c720ba89b73", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "6a50c3c8c8efdcb2fd9b9515f12b33aeb5ba0798", path: "pkg/toml" }, caps: [] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "6a50c3c8c8efdcb2fd9b9515f12b33aeb5ba0798", path: "pkg/vt" }, caps: [.Env] }
     ]
     ffi: Ffi { symbols: ["bphux_*"] }
 }
