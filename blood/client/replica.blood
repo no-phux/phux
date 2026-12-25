@@ -248,5 +248,6 @@ pub fn Replica.drop_picture(mut r: Replica) {
 /// Whether the pixels of a picture are still to come.
 pub fn Replica.awaits(r: Replica, image: u32) -> bool { r.pictures.awaits(r.screen.sink.kitty, image) }
 
-/// Whether `screen` holds something to draw.
-pub fn Replica.drawable(r: Replica) -> bool { r.gen.bootstrap != 0 && !(r.phase is .Waiting) }
+/// Whether `screen` holds something to draw. After a resize the last whole screen stands until the
+/// next one is there, so that the pane does not go blank in between.
+pub fn Replica.drawable(r: Replica) -> bool { r.shown || r.gen.bootstrap != 0 && !(r.phase is .Waiting) }

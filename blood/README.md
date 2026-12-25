@@ -29,16 +29,16 @@ just blood-tui-check                          # the terminal client, by 135 prob
 ## Measure it
 
 ```sh
-(cd blood/client && $BLOOD bench .)                       # drawing, finding, the palette
+bun tools/main.ts blood-bench blood/client                # drawing, finding, the palette
 bun tools/main.ts desk bench app/desk_bench_tests.blood   # a window and a key
 GHOSTTY=/path/to/libghostty blood/bench/run.sh OUT        # the engine against libghostty, about 20 s
 ```
 
-`GHOSTTY` holds the `include/` and `lib/` of the libghostty that phux pins. `bench --save` and
-`--compare` say whether a change made something slower. Keep the machine quiet meanwhile.
+`GHOSTTY` holds the `include/` and `lib/` of the libghostty that phux pins. CI runs
+the first against `blood/client/bench.json`, and fails when a benchmark allocates over a tenth more than
+recorded or takes over five times as long. `--save` records anew.
 
-`blood/bench/live.py` attaches the client to a throwaway server and compares its screen with
-`phux snapshot`; it types into the session and resizes it. `bench/wasm/` holds the browser module and its
+`bench/wasm/` holds the browser module and its
 Node race; building it needs `wasm-ld`. `engine/host.rs` is the Rust side of `engine/`: build that with
 `--emit staticlib` and link it with `rustc`.
 

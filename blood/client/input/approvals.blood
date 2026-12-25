@@ -215,12 +215,12 @@ pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
         let keys: Vec<(u32, bphux.state.Action)> = [(K_D, decide(id, false))]
         // phux refuses to approve a credential for a program, so this client asks the server itself.
         if can { keys.push((K_A, if all[at].credential is .Some(_) { .ReleaseCredential { id: id.clone() } } else { decide(id, true) })) }
-        return .Sheet { title: "Review approval · attached server", lines: all[at].lines(), scroll: 0, keys, foot: if can { "↑↓ scroll · a approve · d deny · esc" } else { "↑↓ scroll · d deny · esc" } }
+        return .Sheet { title: "Review approval", lines: all[at].lines(), scroll: 0, keys, foot: if can { "↑↓ scroll · a approve · d deny · esc" } else { "↑↓ scroll · d deny · esc" } }
     }
     let rows: Vec<bphux.state.Choice> = []
     for a in all { rows.push(bphux.state.Choice { label: "${a.title()} · requester ${a.who.client} · ${safe(a.id)}", action: approvals_errand(.Review { id: a.id.clone() }) }) }
-    rows.push(bphux.state.Choice { label: "Refresh pending approvals", action: list_approvals() })
-    .Menu { title: "Approvals · attached server (snapshot)", filter: "", chosen: 0, rows, foot: if all.is_empty() { "No pending approvals on the attached server" } else { "" } }
+    rows.push(bphux.state.Choice { label: "Look again", action: list_approvals() })
+    .Menu { title: "Approvals", filter: "", chosen: 0, rows, foot: if all.is_empty() { "Nothing to approve" } else { "" } }
 }
 
 /// What to show once phux has said what came of a decision.
