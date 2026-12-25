@@ -6,8 +6,8 @@ use std::path::PathBuf;
 /// `phux agent explain` options, including offline manifest inputs.
 #[derive(Debug, usage::Args)]
 pub(crate) struct ExplainFlags {
-    /// Target selector (resolves to one pane). Omit for the focused
-    /// pane. Not used in offline (`--file`) mode.
+    /// Target selector (resolves to one pane). `.` or none: the
+    /// pane this runs in, else the focused pane. Not used in offline (`--file`) mode.
     #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
     /// Print JSON instead of text (`phux help json`).

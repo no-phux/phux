@@ -70,8 +70,8 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     changed
 }
 
-/// What came with the last turn was not drawn. Output that nobody sees is read once in a while.
-pub fn Line.not_drawn(mut l: Line) { if std.mem.take(mut l.core.printed) { l.server.rest(l.core) } }
+/// Output is read once for each picture, also when nobody sees it.
+pub fn Line.rest(mut l: Line, until_ns: u64) { if std.mem.take(mut l.core.printed) { l.server.rest(until_ns) } }
 
 /// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
 pub fn Line.back_to_last(mut l: Line) {

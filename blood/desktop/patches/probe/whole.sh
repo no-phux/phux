@@ -32,6 +32,7 @@ settle_in() {
   home="$(mktemp -d /tmp/whole.XXXX)"
   mkdir -p "$home/.config/phux" "$home/a folder"
   printf '[defaults]\nshell = "/bin/bash"\n' >"$home/.config/phux/config.toml"
+  printf 'quick-key = "ctrl-`"\n' >"$home/.config/phux/desktop.toml"
   export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
   unset XDG_CONFIG_HOME XDG_STATE_HOME
   "$phux" server --session work --socket "$PHUX_SOCKET" >"$out/server-$mode.log" 2>&1 &
@@ -58,6 +59,7 @@ looks() {
   result 1 "$2: $(act shade "$out/now.png")"
 }
 . "$here/closing.sh"
+. "$here/quick.sh"
 . "$here/keys-mac.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
@@ -88,6 +90,22 @@ if [ "${ONLY:-}" = closing ]; then
   for round in $(seq 10); do mode="closing-$round"; closings; done
   act chord cmd-q
   tail -n 20 "$out/closing.log"
+  exit "$failed"
+fi
+
+if [ "${ONLY:-}" = quick ]; then
+  mode=quick
+  settle_in
+  begin
+  reads "the window shows the session" work
+  quick
+  quick_space
+  quick_alone
+  no_prompt after
+  act chord cmd-q
+  for _ in $(seq 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$pid" 2>/dev/null; then result 1 "it quits"; else result 0 "it quits"; fi
+  tail -n 20 "$out/$mode.log"
   exit "$failed"
 fi
 
@@ -181,6 +199,7 @@ for mode in dark light; do
   [ "$mode" = dark ] && keys
   closings
   unseen
+  [ "$mode" = dark ] && { quick; quick_alone; quick_icon; no_prompt after; }
   shot closed
   osascript -e 'tell application "Finder" to activate'
   act dockmenu "Phux Blood" "New Window"

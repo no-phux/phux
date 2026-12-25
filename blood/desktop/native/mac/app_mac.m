@@ -97,6 +97,14 @@ static NSMenu *app_dock_menu(id self, SEL _cmd, NSApplication *app) {
     return g_dock;
 }
 
+/* -[NSApplicationDelegate applicationShouldHandleReopen:hasVisibleWindows:], a click on the picture in the Dock. The
+ * quick terminal does not count as a window here, so the app looks itself whether one is hidden. */
+static BOOL (*g_reopen)(id, SEL, NSApplication *, BOOL) = NULL;
+static BOOL app_reopen(id self, SEL _cmd, NSApplication *app, BOOL visible) {
+    native_push_event('m', @[ @"front" ]);
+    return g_reopen == NULL ? YES : g_reopen(self, _cmd, app, visible);
+}
+
 @interface PhuxNativeApp : NSObject
 @end
 
@@ -116,6 +124,10 @@ static NSMenu *app_dock_menu(id self, SEL _cmd, NSApplication *app) {
     id<NSApplicationDelegate> delegate = NSApp.delegate;
     if (delegate == nil || !class_addMethod([delegate class], @selector(application:openURLs:), (IMP)app_opened, "v@:@@")) return;
     class_addMethod([delegate class], @selector(applicationDockMenu:), (IMP)app_dock_menu, "@@:@");
+    SEL reopen = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
+    g_reopen = (BOOL (*)(id, SEL, NSApplication *, BOOL))class_getMethodImplementation([delegate class], reopen);
+    if (![delegate respondsToSelector:reopen]) g_reopen = NULL;
+    class_replaceMethod([delegate class], reopen, (IMP)app_reopen, "c@:@c");
     NSApp.delegate = nil;
     NSApp.delegate = delegate;
 }

@@ -25,7 +25,7 @@ pub struct Look {
 
 /// `text` and `ground` are those of the terminal's theme.
 pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.Rgb) -> Look {
-    let spec = if kind is .Dark { ui.tokens.ThemeSpec.dark() } else { ui.tokens.ThemeSpec.light() }
+    let inks = if kind is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let ink = ui.Color.srgb(text.r, text.g, text.b, 1.0)
     Look {
         kind, size, text: ink
@@ -34,13 +34,13 @@ pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.
         raised: if kind is .Dark { between(ground, text, 0.06) } else { between(ground, vt.Rgb { r: 255, g: 255, b: 255 }, 0.6) }
         picked: between(ground, text, if kind is .Light { 0.14 } else { 0.12 })
         line: between(ground, text, 0.20)
-        quiet: from_bits(spec.ink_rgb(.Quiet))
-        accent: from_bits(spec.ink_rgb(.Link))
-        good: from_bits(spec.ink_rgb(.Ok))
-        warn: from_bits(spec.ink_rgb(.Warn))
-        bad: from_bits(spec.ink_rgb(.Danger))
-        added: between(ground, rgb_of(spec.ink_rgb(.Ok)), 0.20)
-        removed: between(ground, rgb_of(spec.ink_rgb(.Danger)), 0.20)
+        quiet: from_bits(inks.ink(.Quiet).rgb)
+        accent: from_bits(inks.ink(.Link).rgb)
+        good: from_bits(inks.ink(.Ok).rgb)
+        warn: from_bits(inks.ink(.Warn).rgb)
+        bad: from_bits(inks.ink(.Danger).rgb)
+        added: between(ground, rgb_of(inks.ink(.Ok).rgb), 0.20)
+        removed: between(ground, rgb_of(inks.ink(.Danger).rgb), 0.20)
     }
 }
 
@@ -56,4 +56,4 @@ priv fn from_bits(bits: u32) -> ui.Color {
     ui.Color.srgb(c.r, c.g, c.b, 1.0)
 }
 
-priv fn rgb_of(bits: u32) -> vt.Rgb { vt.Rgb { r: ((bits >> 16) & 255).to_u8(), g: ((bits >> 8) & 255).to_u8(), b: (bits & 255).to_u8() } }
+pub fn rgb_of(bits: u32) -> vt.Rgb { vt.Rgb { r: ((bits >> 16) & 255).to_u8(), g: ((bits >> 8) & 255).to_u8(), b: (bits & 255).to_u8() } }

@@ -3,6 +3,7 @@
 namespace desk.app
 
 priv const MOST_UNDO: u64 = 50
+priv const UNDONE_NS: u64 = 3000000000
 
 /// One thing done to a pane, and how it was before.
 /// `frames` and `at` are what the window showed.
@@ -156,7 +157,10 @@ pub fn App.undo_last(mut a: App, w: u64) {
     let any = a.lines.find_index({ l => l.computer == u.computer && !l.server.left })
     let n = own ?? any ?? { return }
     a.take_back(n, u)
-    if !a.windows[w].frames.any({ h => h.line == a.lines[n].id.n }) { a.show_again(u) }
+    let line = a.lines[n].id.n
+    if !a.windows[w].frames.any({ h => h.line == line }) { a.show_again(u) }
+    // Quicker than the server, which may only now say that the pane had left.
+    for h in mut a.windows[w].frames { if h.line == line { h.stays = a.now + UNDONE_NS } }
     let place = desk.base.Place { line: a.lines[n].id, session: u.session.clone(), pane: .Some(u.pane.clone()) }
     a.visit(w, u.computer, u.session, .Some(place), .Here)
 }

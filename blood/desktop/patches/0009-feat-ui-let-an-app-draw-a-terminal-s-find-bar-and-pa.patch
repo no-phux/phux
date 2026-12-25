@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 19:00:24 +0000
+Subject: [PATCH] feat(ui): let an app draw a terminal's find bar and paste
+ question
+
+`PaneState.own_overlays` leaves both out of `view_pane`.
+
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index 0e7a3d6e0c2e25e08168d8ba297ae86874a6cad1..a9522bdf271992ccaa03f1c9b065c6486804bc3c 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -3039,6 +3039,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         let pane_height = rn_safe_pos(state.view_h_pt, grid_h + pad_y * 2.0)
+         match state.overlay {
+             .None => {}
++            _ if state.own_overlays => {}
+             .Find(find_bar) => {
+                 emit_find_pill(mut v, state, find_bar, pane_width)
+             }
+diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
+index 78b719debc440f4ebfe3c31b1db53c650455906d..d3161cb2f1138dfd293c5cc8992adc2fdeca254c 100644
+--- a/pkg/ui/terminal/render_tests.blood
++++ b/pkg/ui/terminal/render_tests.blood
+@@ -2083,3 +2083,31 @@ test "scroll_by stops between two rows, shows the row that comes in, and takes t
+     assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
+     view.close()
+ }
++
++priv fn rnt_shows(move pane: PaneState, id: ui.Id) -> bool {
++    let w: ui.Scene<u8> = ui.Scene.open<u8>(256u64, 500.0, 240.0)
++    w.prefer(.Instant)
++    let win: ui.Window = ui.Window.headless(.Dark)
++    let _ = w.step_with(RntApp { pane: move pane }, mut win, ui.OutlineText { advance: 8.4 }, rnt_app_draw)
++    let shown = w.rect_of(id) is .Some(_)
++    w.close()
++    shown
++}
++
++test "own_overlays leaves the find bar and the paste card to the app" {
++    let root: ui.Id = ui.key("term_root")
++    let actions: Vec<PaneAction> = Vec.new<PaneAction>()
++    for own in [false, true] {
++        let find: PaneState = PaneState.new(6u64, 40u64, .Dark)
++        find.own_overlays = own
++        rnt_feed(mut find, "m a m")
++        find.set_find_query("m")
++        assert find.overlay is .Find(_)
++        assert rnt_shows(move find, root.child("term_find_wrap").child("term_find_pill")) != own
++        let paste: PaneState = PaneState.new(6u64, 40u64, .Dark)
++        paste.own_overlays = own
++        paste.handle_input(PaneInput.Paste("a\nb"), 10u64, mut actions)
++        assert paste.overlay is .SafePaste(_)
++        assert rnt_shows(move paste, root.child("term_paste_backdrop").child("term_paste_card")) != own
++    }
++}
+diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
+index d2b4ec95b07d7f4d082faec9782891cf5c58dbac..8dbf524e5645ab4bee5dae0ee0102317d21c736c 100644
+--- a/pkg/ui/terminal/session.blood
++++ b/pkg/ui/terminal/session.blood
+@@ -173,6 +173,9 @@ pub struct PaneState {
+     priv published_selection_text: Option<str>,
+     priv published_selection_html: Option<str>,
+     focused: bool,
++    /// The app draws the find bar and the paste question itself: `view_pane` leaves out its own, and still
++    /// marks the matches.
++    own_overlays: bool = false,
+     overlay: Overlay,
+     priv safepaste_entry_focused: bool = false,
+     priv safepaste_focus_pending: bool = false,

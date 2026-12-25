@@ -1,0 +1,38 @@
+/// The app without an open window. While the key for the quick terminal or the icon in the menu bar needs it, the last
+/// window is only hidden when it closes, and comes back as it was.
+namespace desk.app
+
+priv fn App.stays(a: App) -> bool { a.key_held || a.mac && a.manner.icon }
+
+/// Closing a window ends nothing on the server.
+pub fn App.close_window(mut a: App, w: u64) {
+    a.windows[w].closed = true
+    if a.windows.any({ x => !x.closed && !x.is_quick() }) { return }
+    if a.windows[w].is_quick() || !a.stays() { a.quit = true; return }
+    a.windows[w].closed = false
+    a.windows[w].stowed = true
+    a.windows[w].facts.window.focused = false
+}
+
+/// Shows the hidden window again. False when there is none.
+pub fn App.bring_back(mut a: App) -> bool {
+    let w = a.windows.find_index({ x => x.stowed }) ?? { return false }
+    a.windows[w].stowed = false
+    a.opened = .Some(a.windows[w].id)
+    true
+}
+
+/// Nobody could reach a hidden window once nothing is left that the app stays for.
+pub fn App.tend_stowed(mut a: App) { if !a.stays() { let _ = a.bring_back() } }
+
+/// Where something opens that did not come from a window: the one with the keyboard, else the newest, and never the
+/// quick terminal.
+pub fn App.main_window(a: App) -> Option<u64> {
+    let last: Option<u64> = .None
+    for w in 0..a.windows.len() {
+        if a.windows[w].is_quick() { continue }
+        last = .Some(w)
+        if a.windows[w].facts.window.focused { return last }
+    }
+    last
+}

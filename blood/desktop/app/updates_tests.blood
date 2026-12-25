@@ -40,3 +40,11 @@ test "neither the settings nor the policy of the computer are passed over" {
     std.test.assert_eq("off", looks_up(mut a), "")
     assert a.updates.wake() is .None
 }
+
+test "a new version that was installed in the meantime is not offered any more" {
+    let a = app_with("")
+    hears(mut a, "check", NEWER)
+    assert a.updates.newer == .Some("v1.1")
+    hears(mut a, "check", "{\"update_available\":false,\"current_label\":\"1.1\",\"target_label\":\"v1.1\"}")
+    assert a.updates.newer is .None
+}

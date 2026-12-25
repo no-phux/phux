@@ -31,8 +31,7 @@ on:
       tip:
         description: On BLOOD, also try Blood's newest green commit.
         type: boolean
-        # Held until our patches fit a newer Blood. Then true again, for the clock.
-        default: false
+        default: true
 
 permissions:
   contents: read

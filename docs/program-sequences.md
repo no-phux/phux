@@ -170,12 +170,13 @@ The first available source wins:
 
 ### Commands a program can run
 
-Target your own pane, `@$PHUX_TERMINAL_ID`; no target means the focused pane,
-often someone else's.
+No target, or `.`, is your own pane; outside every pane it is the focused one.
+Up to 0.191 it was always the focused pane, so a key binding that relied on
+that now has to name the pane.
 
 ```sh
-phux agent set --name deploy --kind terraform --state working "@$PHUX_TERMINAL_ID"
-phux agent clear "@$PHUX_TERMINAL_ID"
+phux agent set --name deploy --kind terraform --state working
+phux agent clear
 ```
 
 - `set` replaces the whole record (last writer wins) but keeps `kind` when

@@ -28,7 +28,7 @@ priv fn house() -> Vec<Theme> {
 
 /// One of our own, in the colours that a pane has with it.
 priv fn ours(title: str, from: Origin, kind: ui.terminal.ThemeKind) -> Theme {
-    let p = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current()).term.palette.clone()
+    let p = desk.base.blank(kind).term.palette.clone()
     Theme { title: title.clone(), from, dark: kind is .Dark, bg: p.base_bg, fg: p.base_fg, accent: p.base_cursor, cursor: p.base_cursor, ansi: p.base_ansi }
 }
 

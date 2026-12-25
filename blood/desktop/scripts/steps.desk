@@ -6,6 +6,7 @@ key enter
 wait first-2
 sh phux new -s other --json
 wait ended 0
+wait other, text
 run next-session
 gone first-2
 type echo other-$((1+2)); cat

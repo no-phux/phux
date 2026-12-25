@@ -7,6 +7,7 @@ key enter
 wait a2
 sh phux new -s other --json
 wait ended 0
+wait other, text
 run show-beside session=other
 wait other, text @ 9
 type echo d$((1+1))

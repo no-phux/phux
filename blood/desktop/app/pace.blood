@@ -1,0 +1,45 @@
+/// How often the windows are drawn for the text that programs print.
+namespace desk.app
+
+/// A little longer than a picture stays on a screen of 60 Hz. Drawn as fast as the screen shows them, pictures
+/// queue up, and the answer to a key waits behind all of them.
+priv const PICTURE_NS: u64 = 17000000
+
+/// What is new since the last turn of the loop.
+@derive(Copy, Eq)
+pub enum News {
+    Nothing,
+    /// Only the text of panes, which may wait for the next picture.
+    Text,
+    More,
+}
+
+pub fn App.news(mut a: App, changed: bool) -> News {
+    let text = std.mem.take(mut a.flowed)
+    if changed { .More } else if text { .Text } else { .Nothing }
+}
+
+@derive(Copy)
+pub struct Pace {
+    /// Text has come that no picture shows yet.
+    priv owed: bool = false,
+    priv next_ns: u64 = 0,
+}
+
+pub fn Pace.new() -> Pace { Pace {} }
+
+/// True when it is time to draw. Text after a quiet moment is drawn at once. All else never waits, for
+/// what a person opened has the keyboard only once it is drawn.
+pub fn Pace.draws(mut p: Pace, news: News, now_ns: u64) -> bool {
+    if news is .Text { p.owed = true }
+    if !(news is .More) && (!p.owed || now_ns < p.next_ns) { return false }
+    p.owed = false
+    p.next_ns = now_ns + PICTURE_NS
+    true
+}
+
+/// When to draw what is owed.
+pub fn Pace.wake(p: Pace) -> Option<u64> { if p.owed { .Some(p.next_ns) } else { .None } }
+
+/// Until when output may wait: what is read before the next picture is seen no sooner.
+pub fn Pace.reads_at(p: Pace, now_ns: u64) -> u64 { if now_ns < p.next_ns { p.next_ns } else { now_ns + PICTURE_NS } }

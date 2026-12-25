@@ -76,3 +76,11 @@ test "a short note stands beside the last name, and a long one has no room there
 priv fn named_tile(line: LineId, id: u32, x: f32) -> Tile {
     Tile { pane: PaneRef { line, pane: bphux.state.PaneId { host: "", id } }, at: ui.Rect.new(x, 26.0, 400.0, 500.0), head: ui.Rect.new(x, 0.0, 400.0, 26.0), name: "zsh" }
 }
+
+test "a terminal without a theme keeps our colours, whatever Blood's own become" {
+    let dark = desk.base.blank(.Dark).term.palette.clone()
+    assert dark.base_bg == desk.base.rgb_of(0x0f1116) && dark.base_cursor == desk.base.rgb_of(0xe6ecf5)
+    assert dark.base_ansi[1] == desk.base.rgb_of(0xe06c75) && dark.base_ansi[15] == desk.base.rgb_of(0xeef2f8)
+    let light = desk.base.blank(.Light).term.palette.clone()
+    assert light.base_fg == desk.base.rgb_of(0x1f2328) && light.base_ansi[4] == desk.base.rgb_of(0x0969da)
+}

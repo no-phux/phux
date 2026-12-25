@@ -24,6 +24,10 @@ priv fn State.stands(mut s: State, w: Which, how: Standing) {
     match w { .Config => { s.config.how = how.clone() }, .Own => { s.own.how = how.clone() } }
 }
 
+priv fn State.keeps_unsaved(mut s: State, w: Which, why: str) {
+    match w { .Config => { s.config.unsaved = why.clone() }, .Own => { s.own.unsaved = why.clone() } }
+}
+
 priv fn State.holds(mut s: State, w: Which, text: str) {
     s.stands(w, .Held)
     match w { .Config => { s.config.text = text.clone() }, .Own => { s.own.text = text.clone() } }
@@ -91,9 +95,11 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
     let had = s.file(w)
     let .Some(body) = text else {
         if fault.is_empty() {
+            let gone = !had.text.is_empty() || had.how is .Broken { .. }
             s.holds(w, "")
             s.stands(w, .Missing)
             flush_moved(mut s, f, mut out)
+            if gone { show(mut s, f, mut out) }
             return
         }
         let why = "Could not read ${had.path}. ${fault} The file was left as it was."
@@ -113,12 +119,15 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
 
 priv fn got_save(mut s: State, f: desk.base.Facts, what: str, text: str, fault: str, mut out: desk.base.Out) {
     if !fault.is_empty() {
+        if which(what) is .Some(w) { s.keeps_unsaved(w, fault) }
         s.fault = fault.clone()
         tell(f, fault, mut out)
         return
     }
-    if which(what) is .Some(w) { s.holds(w, text) }
-    s.fault = ""
+    if which(what) is .Some(w) {
+        s.keeps_unsaved(w, "")
+        s.holds(w, text)
+    }
     show(mut s, f, mut out)
 }
 
