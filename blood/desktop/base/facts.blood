@@ -419,6 +419,8 @@ pub enum Mark {
     /// It ended with the server.
     Lost,
     Working,
+    /// Its bell rang and nobody has looked.
+    Rang,
     Finished,
     Failed,
     Asks,
@@ -430,6 +432,7 @@ pub fn Mark.word(m: Mark) -> str {
         .Hidden => "hidden",
         .Lost => "did not come back",
         .Working => "working",
+        .Rang => "bell",
         .Finished => "finished",
         .Failed => "failed",
         .Asks => "asks",

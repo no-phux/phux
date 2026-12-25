@@ -1,0 +1,12 @@
+namespace desk.app
+
+test "a bell nobody looked at marks the row, louder than work and quieter than a question" {
+    let p = bphux.state.Pane { id: bphux.state.PaneId.local(1), replica: bphux.Replica.new(20, 4) }
+    p.agent = "claude"
+    p.agent_state = "working"
+    assert mark_of(p) == .Working
+    p.bell = true
+    assert mark_of(p) == .Rang
+    p.agent_state = "blocked"
+    assert mark_of(p) == .Asks
+}

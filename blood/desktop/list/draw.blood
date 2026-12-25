@@ -158,7 +158,7 @@ priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: 
 
 priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
     match mark {
-        .Asks => f.look.warn,
+        .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
         .Quiet | .Hidden | .Lost | .Working => f.look.quiet,
