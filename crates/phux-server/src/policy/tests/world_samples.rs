@@ -160,6 +160,18 @@ fn get_screen(terminal_id: WireResourceId) -> Command {
     }
 }
 
+fn search(panes: Vec<WireResourceId>) -> Command {
+    let query = phux_protocol::search::SearchQuery {
+        panes,
+        text: "x".to_owned(),
+        exact: false,
+        each: 1,
+        limit: 1,
+        after: None,
+    };
+    Command::Search { query }
+}
+
 fn attach(target: AttachTarget) -> FrameKind {
     FrameKind::Attach {
         attach_id: 1,
@@ -255,6 +267,7 @@ fn samples(world: &mut World) -> Vec<FrameKind> {
                 y: 1.0,
             },
         },
+        command(search(vec![t.clone()])),
         command(Command::KillResources {
             ids: vec![t.clone()],
             operation_id: None,

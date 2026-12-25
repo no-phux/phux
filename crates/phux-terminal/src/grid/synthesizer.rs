@@ -40,6 +40,9 @@ mod incremental;
 mod projection;
 mod rendered;
 mod snapshot;
+mod text_block;
+
+pub use text_block::text_block;
 
 use blanks::{Blanks, RowEnd};
 use encoding::{
