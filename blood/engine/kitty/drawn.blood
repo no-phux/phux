@@ -1,0 +1,274 @@
+/// The render state's image list: what to draw where in the viewport and the overscan rows.
+///
+/// Runs of placeholder cells come first, row by row, then the placements a program positioned, in
+/// the order they were made. The list is built anew on each update of a screen that has
+/// placements, and `Frame.image_changes` moves only when it came out different.
+namespace engine
+
+@repr(C) @derive(Copy, Eq)
+priv struct Drawn {
+    generation: u64, image_id: u32, layer: i32, z: i32, col: i32, row: i32, cols: u32, rows: u32,
+    off_x: u32, off_y: u32, w: u32, h: u32, src_x: u32, src_y: u32, src_w: u32, src_h: u32,
+    placement_id: u32, kind: i32,
+}
+
+@repr(C) @derive(Copy)
+priv struct DrawnWalk { frame: Slot, at: i64 }
+
+/// The top-left viewport cell of a virtual placement's placeholder cells.
+@derive(Copy)
+priv struct Anchored { index: u64, row: i64, col: i64 }
+
+pub fn update_images(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
+    if f.image_count == 0 && term.vt.sink.kitty.placements.len() == 0 { return }
+    let list = draw_list(f, mut term)
+    if same_list(f, list) { return }
+    let bytes = std.mem.size_of<Drawn>()
+    let .Some(items) = c_malloc(list.len() * bytes + 8) else { return }
+    for i in 0..list.len() { let _ = store<Drawn>(items.at(i * bytes), list[i]) }
+    c_release(f.images)
+    f.images = items.slot()
+    f.image_count = list.len()
+    f.image_changes += 1
+}
+
+priv fn same_list(f: Frame, list: Vec<Drawn>) -> bool needs { std.Unsafe } {
+    if f.image_count != list.len() { return false }
+    for i in 0..list.len() { if load<Drawn>(f.images.at(i * std.mem.size_of<Drawn>())) != list[i] { return false } }
+    true
+}
+
+priv fn draw_list(f: Frame, mut term: Term) -> Vec<Drawn> {
+    let out: Vec<Drawn> = []
+    let anchors: Vec<Anchored> = []
+    let alternate = term.vt.is_alt_screen()
+    let any_virtual = false
+    for p in term.vt.sink.kitty.placements { if p.alt_screen == alternate && (p.anchor is .Virtual) { any_virtual = true } }
+    if any_virtual {
+        for run in placeholder_runs(f, mut term) { draw_run(term, alternate, run.0, run.1, mut out, mut anchors) }
+    }
+    for i in 0..term.vt.sink.kitty.placements.len() {
+        let p = term.vt.sink.kitty.placements[i]
+        if p.alt_screen != alternate || (p.anchor is .Virtual) { continue }
+        if draw_placed(f, term, i, anchors) is .Some(d) { out.push(d) }
+    }
+    out
+}
+
+/// Runs of placeholder cells in the rows held, each with its viewport row. Blood scans one viewport
+/// at a time, so the overscan rows are read by scrolling there and back.
+priv fn placeholder_runs(f: Frame, mut term: Term) -> Vec<(i64, vt.KittyVirtualRun)> {
+    let out: Vec<(i64, vt.KittyVirtualRun)> = []
+    if f.above == 0 && f.below == 0 {
+        for run in term.vt.kitty_viewport_placeholders() { out.push((run.row.to_i64(), run)) }
+        return out
+    }
+    // Only the primary screen has rows beyond the viewport.
+    let kept = term.vt.primary.scroll_offset
+    let history = term.vt.primary.scrollback_len()
+    let top = term.vt.primary.viewport_abs_row(0)
+    let next = top - f.above.to_u64()
+    let end = top + f.view_rows + f.below.to_u64()
+    while next < end {
+        let base = std.num.min(next, history)
+        term.vt.primary.scroll_offset = history - base
+        for run in term.vt.kitty_viewport_placeholders() {
+            let row = base + run.row
+            if row >= next && row < end { out.push((row.to_i64() - top.to_i64(), run)) }
+        }
+        next = base + f.view_rows
+    }
+    term.vt.primary.scroll_offset = kept
+    out
+}
+
+/// One row of placeholder cells, showing its part of a virtual placement.
+priv fn draw_run(term: Term, alternate: bool, row: i64, run: vt.KittyVirtualRun, mut out: Vec<Drawn>, mut anchors: Vec<Anchored>) {
+    let st = term.vt.sink.kitty
+    let .Some(index) = find_virtual(st, alternate, run.image_id, run.placement_id) else { return }
+    note_anchor(mut anchors, index, row, run.col.to_i64())
+    let .Some(at) = st.get_image(run.image_id) else { return }
+    let cell = cell_pixels(term)
+    if cell.w == 0 || cell.h == 0 { return }
+    let image = st.images[at]
+    let part = fit_run(run, st.placements[index], image.width, image.height, cell)
+    if part.dest.w == 0 || part.dest.h == 0 { return }
+    out.push(Drawn {
+        generation: image_generation(term, image), image_id: run.image_id, layer: 1, z: -1,
+        col: run.col.to_i32(), row: row.to_i32(), cols: run.width_cols, rows: 1,
+        off_x: part.dest.x, off_y: part.dest.y, w: part.dest.w, h: part.dest.h,
+        src_x: part.source.x, src_y: part.source.y, src_w: part.source.w, src_h: part.source.h,
+        placement_id: run.placement_id, kind: VIRTUAL,
+    })
+}
+
+priv fn note_anchor(mut anchors: Vec<Anchored>, index: u64, row: i64, col: i64) {
+    for i in 0..anchors.len() {
+        if anchors[i].index == index {
+            anchors[i] = Anchored { index, row: std.num.min(anchors[i].row, row), col: std.num.min(anchors[i].col, col) }
+            return
+        }
+    }
+    anchors.push(Anchored { index, row, col })
+}
+
+/// A fixed or relative placement, unless it lies outside the rows held or has no size.
+priv fn draw_placed(f: Frame, term: Term, index: u64, anchors: Vec<Anchored>) -> Option<Drawn> {
+    let p = placed(term, index)
+    let .Some(at) = term.vt.sink.kitty.get_image(p.image_id) else { return .None }
+    let image = term.vt.sink.kitty.images[at]
+    let cell = cell_pixels(term)
+    let (cols, rows) = grid_size(p, image.width, image.height, cell)
+    let (w, h) = pixel_size(p, image.width, image.height, cell)
+    if cols == 0 || rows == 0 || w == 0 || h == 0 { return .None }
+    let .Some((col, row)) = start_cell(term, p, index, anchors) else { return .None }
+    if !overlaps(row + f.above.to_i64(), rows, f.rows) || !overlaps(col, cols, term.vt.cols()) { return .None }
+    let (off_x, off_y) = offset_in_cell(p, cell)
+    let source = source_box(p, image.width, image.height)
+    .Some(Drawn {
+        generation: image_generation(term, image), image_id: p.image_id, layer: layer_of(p.z), z: p.z,
+        col: col.to_i32(), row: row.to_i32(), cols, rows, off_x, off_y, w, h,
+        src_x: source.x, src_y: source.y, src_w: source.w, src_h: source.h,
+        placement_id: if p.external { p.placement_id } else { 0 }, kind: p.kind,
+    })
+}
+
+/// A chain that ends at a virtual placement starts from that placement's cells in view.
+priv fn start_cell(term: Term, p: Placed, index: u64, anchors: Vec<Anchored>) -> Option<(i64, i64)> {
+    if p.rooted { return viewport_cell(term, p) }
+    let .Some(root) = root_of(term.vt.sink.kitty, index) else { return .None }
+    for a in anchors {
+        if a.index == root.index { return .Some((clamp_i32(a.col + root.cols), clamp_i32(a.row + root.rows))) }
+    }
+    .None
+}
+
+// ---- Placeholder geometry ----
+
+@derive(Copy)
+priv struct RunPart { dest: Box, source: Box }
+
+/// One axis of a run: the image's side in pixels, the run's place among the placement's cells, and
+/// how the image is centred in them. `pad` is the empty border on each side, in image pixels.
+@derive(Copy)
+priv struct Axis { image: f64, pad: f64, scale: f64, start: f64, len: f64, cells: f64 }
+
+@derive(Copy)
+priv struct Stretch { dest_at: f64, dest_len: f64, source_at: f64, source_len: f64 }
+
+/// The part of the image one run shows, with the image fitted into the placement's cells and
+/// centred, and its place inside the run.
+priv fn fit_run(run: vt.KittyVirtualRun, p: vt.KittyPlacement, w: u32, h: u32, cell: CellPixels) -> RunPart {
+    let none = Box { x: 0, y: 0, w: 0, h: 0 }
+    let rows = if p.req_rows > 0 { p.req_rows } else { ceil_cells(h, cell.h) }
+    let cols = if p.req_cols > 0 { p.req_cols } else { ceil_cells(w, cell.w) }
+    if rows == 0 || cols == 0 || rows > 65535 || cols > 65535 { return RunPart { dest: none, source: none } }
+    let (image_w, image_h) = (w.to_f64(), h.to_f64())
+    let (box_w, box_h) = (cols.to_f64() * cell.w.to_f64(), rows.to_f64() * cell.h.to_f64())
+    let wide = image_w * box_h > image_h * box_w
+    let scale = if wide { box_w / image_w } else { box_h / image_h }
+    let pad_x = if wide { 0.0 } else { (box_w - image_w * scale) / 2.0 / scale }
+    let pad_y = if wide { (box_h - image_h * scale) / 2.0 / scale } else { 0.0 }
+    let x = run_span(Axis { image: image_w, pad: pad_x, scale, start: run.src_col.to_f64(), len: run.width_cols.to_f64(), cells: cols.to_f64() }, cell.w)
+    let y = run_span(Axis { image: image_h, pad: pad_y, scale, start: run.src_row.to_f64(), len: 1.0, cells: rows.to_f64() }, cell.h)
+    if x.source_len <= 0.0 || y.source_len <= 0.0 { return RunPart { dest: none, source: none } }
+    RunPart {
+        dest: Box { x: to_pixels(x.dest_at), y: to_pixels(y.dest_at), w: to_pixels(x.dest_len), h: to_pixels(y.dest_len) },
+        source: Box { x: to_pixels(x.source_at), y: to_pixels(y.source_at), w: to_pixels(x.source_len), h: to_pixels(y.source_len) },
+    }
+}
+
+priv fn ceil_cells(pixels: u32, cell: u32) -> u32 { ((pixels.to_u64() + cell.to_u64() - 1) / cell.to_u64()).to_u32() }
+priv fn to_pixels(v: f64) -> u32 { std.f64.max(v.round(), 0.0).to_u32() }
+
+priv fn run_span(a: Axis, cell: u32) -> Stretch {
+    let padded = a.image + a.pad * 2.0
+    let at = padded * (a.start / a.cells)
+    let len = padded * (a.len / a.cells)
+    let dest = a.len * cell.to_f64()
+    if at < a.pad {
+        // The run starts in the border before the image.
+        let gap = a.pad - at
+        let left = len - gap
+        if left > a.image { return Stretch { dest_at: gap * a.scale, dest_len: a.image * a.scale, source_at: 0.0, source_len: a.image } }
+        return Stretch { dest_at: gap * a.scale, dest_len: dest - gap * a.scale, source_at: 0.0, source_len: left }
+    }
+    let from = at - a.pad
+    if at + len > padded - a.pad {
+        // It ends in the border after the image.
+        let left = padded - a.pad - from - a.pad
+        return Stretch { dest_at: 0.0, dest_len: left * a.scale, source_at: from, source_len: left }
+    }
+    Stretch { dest_at: 0.0, dest_len: dest, source_at: from, source_len: len }
+}
+
+// ---- Iterator ----
+
+pub fn start_render_images(state: Addr, out: Addr) -> i32 needs { std.Unsafe } {
+    let .Some(walk) = load<Slot>(out).get() else { return INVALID }
+    store<DrawnWalk>(walk, DrawnWalk { frame: state.slot(), at: -1 })
+}
+
+@export("ghostty_render_state_image_iterator_new")
+pub fn render_image_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    provide { std.Unsafe } { provide { Heap, Call } { handle_new<DrawnWalk>(allocator, out, DrawnWalk { frame: null(), at: -1 }) } }
+}
+
+@export("ghostty_render_state_image_iterator_free")
+pub fn render_image_iterator_free(walk: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(walk) } } }
+
+@export("ghostty_render_state_image_iterator_next")
+pub fn render_image_iterator_next(walk: Option<Addr>) -> bool {
+    provide { std.Unsafe } {
+        let .Some(walk) = walk else { return false }
+        let w = load<DrawnWalk>(walk)
+        let .Some(frame) = w.frame.get() else { return false }
+        let count = load<Frame>(frame).image_count.to_i64()
+        let _ = store<DrawnWalk>(walk, DrawnWalk { at: std.num.min(w.at + 1, count), ..w })
+        w.at + 1 < count
+    }
+}
+
+priv fn current_drawn(walk: Addr) -> Option<Drawn> needs { std.Unsafe } {
+    let w = load<DrawnWalk>(walk)
+    let .Some(frame) = w.frame.get() else { return .None }
+    let f = load<Frame>(frame)
+    if w.at < 0 || w.at >= f.image_count.to_i64() { return .None }
+    .Some(load<Drawn>(f.images.at(w.at.to_u64() * std.mem.size_of<Drawn>())))
+}
+
+@export("ghostty_render_state_image_get")
+pub fn render_image_get(walk: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
+    let (.Some(walk), .Some(out)) = (walk, out) else { return INVALID }
+    provide { std.Unsafe } {
+        let .Some(d) = current_drawn(walk) else { return INVALID }
+        drawn_data(d, data, out)
+    }
+}
+
+priv fn drawn_data(d: Drawn, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    if data < 0 || data > 19 { return UNSUPPORTED }
+    if data == 0 { return INVALID }
+    match data {
+        1 => store<i32>(out, 0),
+        2 => store<u32>(out, d.image_id),
+        3 => store<u64>(out, d.generation),
+        4 => store<i32>(out, d.layer),
+        5 => store<i32>(out, d.z),
+        6 => store<i32>(out, d.col),
+        7 => store<i32>(out, d.row),
+        8 => store<u32>(out, d.cols),
+        9 => store<u32>(out, d.rows),
+        10 => store<u32>(out, d.off_x),
+        11 => store<u32>(out, d.off_y),
+        12 => store<u32>(out, d.w),
+        13 => store<u32>(out, d.h),
+        14 => store<u32>(out, d.src_x),
+        15 => store<u32>(out, d.src_y),
+        16 => store<u32>(out, d.src_w),
+        17 => store<u32>(out, d.src_h),
+        18 => store<u32>(out, d.placement_id),
+        _ => store<i32>(out, d.kind),
+    }
+}

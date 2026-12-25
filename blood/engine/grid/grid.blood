@@ -1,0 +1,324 @@
+/// Cells, rows, styles and references into the grid.
+///
+/// A C cell is Blood's own cell word, except that a grapheme cluster's word carries its first
+/// codepoint instead of an index into a page's pool, so it means the same outside the terminal.
+namespace engine
+
+/// A C row word: one bit per `GhosttyRowData` flag, then two bits of semantic prompt.
+pub const ROW_WRAP: u64 = 1
+pub const ROW_WRAP_CONTINUATION: u64 = 2
+pub const ROW_GRAPHEME: u64 = 4
+pub const ROW_STYLED: u64 = 8
+pub const ROW_HYPERLINK: u64 = 16
+pub const ROW_PLACEHOLDER: u64 = 32
+pub const ROW_DIRTY: u64 = 64
+pub const ROW_PROMPT_SHIFT: u64 = 8
+
+/// The codepoint Kitty's virtual image placements are drawn with.
+priv const PLACEHOLDER: u32 = 0x10EEEE
+
+/// One cell with everything C can ask about it.
+pub struct CellInfo {
+    pub raw: u64,
+    pub style: vt.Style,
+    /// The codepoints after the first, for a grapheme cluster.
+    pub extra: Vec<u32>,
+}
+
+pub fn active_screen(t: vt.Terminal) -> view vt.Screen {
+    if t.modes.screen is .Alternate { t.alt } else { t.primary }
+}
+
+pub fn raw_cell(s: vt.Screen, row: u64, col: u64) -> vt.Cell {
+    let loc = s.pages.locate(row)
+    vt.Cell.from_raw(std.buf.get<u64>(s.pages.pages[loc.page_id.to_u64()].cells, loc.cell_off + col))
+}
+
+/// Whether the row below starts with the wide character that did not fit on `row`. libghostty gives
+/// its style, link and kind of text to the blank left at the end of `row`, which Blood leaves without.
+priv fn wide_below(s: vt.Screen, row: u64) -> bool {
+    row + 1 < s.pages.total_rows && raw_cell(s, row + 1, 0).width_bits() == vt.WIDE_PRIMARY
+}
+
+pub fn cell_info(s: vt.Screen, row: u64, col: u64) -> CellInfo {
+    let loc = s.pages.locate(row)
+    cell_in(s, s.pages.pages[loc.page_id.to_u64()], row, loc.cell_off + col)
+}
+
+/// The cell at `at` in `page`, which holds row `row`, for a caller that reads the whole row.
+pub fn cell_in(s: vt.Screen, page: vt.Page, row: u64, at: u64) -> CellInfo {
+    let c = vt.Cell.from_raw(std.buf.get<u64>(page.cells, at))
+    if c.width_bits() == vt.WIDE_HEAD && c.style_id() == 0 && wide_below(s, row) {
+        let own = cell_info(s, row + 1, 0)
+        let kind = vt.CELL_SEMANTIC_MASK << vt.CELL_SEMANTIC_SHIFT
+        let word = own.raw & ((vt.CELL_STYLE_MASK << vt.CELL_STYLE_SHIFT) | vt.CELL_HYPERLINK_BIT | kind)
+        return CellInfo { raw: c.raw() | word, style: own.style, extra: [] }
+    }
+    let style = if c.style_id() == 0 { vt.Style.default() } else { page.styles.get(c.style_id()) }
+    if c.tag_bits() != vt.TAG_GRAPHEME { return CellInfo { raw: c.raw(), style, extra: [] } }
+    let points = page.graphemes.get(c.grapheme_index())
+    let extra: Vec<u32> = []
+    for i in 1..points.len() { extra.push(points[i]) }
+    let first = if points.len() > 0 { points[0].to_u64() } else { 0 }
+    CellInfo { raw: (c.raw() & ~vt.CELL_PAYLOAD_MASK) | first, style, extra: move extra }
+}
+
+/// The first codepoint of a cell, or 0 for one without text.
+pub fn codepoint_of(s: vt.Screen, row: u64, col: u64) -> u32 {
+    let c = raw_cell(s, row, col)
+    match c.tag_bits() {
+        0 => c.codepoint(),
+        1 => (cell_info(s, row, col).raw & vt.CELL_SCALAR_MASK).to_u32(),
+        _ => 0,
+    }
+}
+
+pub fn has_text(raw: u64) -> bool {
+    let tag = (raw >> vt.CELL_TAG_SHIFT) & vt.CELL_TAG_MASK
+    tag <= 1 && (raw & vt.CELL_SCALAR_MASK) != 0
+}
+
+pub fn semantic_of(raw: u64) -> i32 {
+    match vt.Cell.from_raw(raw).semantic() { .Prompt => 2, .Input => 1, _ => 0 }
+}
+
+/// The kind of text at a cell, where the blank before a wrapped wide character counts as part of it.
+pub fn semantic_at(s: vt.Screen, row: u64, col: u64) -> i32 {
+    let c = raw_cell(s, row, col)
+    semantic_of((if c.width_bits() == vt.WIDE_HEAD && wide_below(s, row) { raw_cell(s, row + 1, 0) } else { c }).raw())
+}
+
+pub fn row_word(s: vt.Screen, row: u64) -> u64 {
+    let meta = s.row_meta(row)
+    let word: u64 = 0
+    if meta.is_wrapped() { word |= ROW_WRAP }
+    if row > 0 && s.row_meta(row - 1).is_wrapped() { word |= ROW_WRAP_CONTINUATION }
+    if (meta.flags & vt.ROW_HAS_GRAPHEME) != 0 { word |= ROW_GRAPHEME }
+    if (meta.flags & vt.ROW_STYLED) != 0 { word |= ROW_STYLED }
+    if meta.is_wrapped() && vt.Cell.from_raw(cell_info(s, row, s.cols - 1).raw).style_id() != 0 { word |= ROW_STYLED }
+    if (meta.flags & vt.ROW_HAS_HYPERLINK) != 0 { word |= ROW_HYPERLINK }
+    if meta.is_wrapped() && (cell_info(s, row, s.cols - 1).raw & vt.CELL_HYPERLINK_BIT) != 0 { word |= ROW_HYPERLINK }
+    if (word & ROW_GRAPHEME) != 0 && has_placeholder(s, row) { word |= ROW_PLACEHOLDER }
+    word | (row_prompt(s, row).to_u64() << ROW_PROMPT_SHIFT)
+}
+
+priv fn has_placeholder(s: vt.Screen, row: u64) -> bool {
+    for col in 0..s.cols { if codepoint_of(s, row, col) == PLACEHOLDER { return true } }
+    false
+}
+
+/// 1 when a prompt starts on the row, 2 when the row continues the prompt or input above it.
+pub fn row_prompt(s: vt.Screen, row: u64) -> u32 {
+    let below = first_mark_from(s.marks, row)
+    let i = below
+    let (starts, is_output) = (false, false)
+    while i < s.marks.len() {
+        let .Some(m) = s.marks.get(i) else { break }
+        if m.abs_row != row { break }
+        // Marks in one place are in the order they came, as when a command ends and a prompt starts.
+        if m.phase is .Prompt { starts = true; is_output = false }
+        // Output from the start of a row takes back what the row was; the end of a command does not.
+        if m.col == 0 && is_output_start(m.phase) { starts = false; is_output = true }
+        i += 1
+    }
+    if starts { return 1 }
+    if raw_cell(s, row, 0).semantic() is .Prompt {
+        // With a full list the oldest prompts have lost their marks.
+        return if below == 0 && s.marks.len() == vt.MAX_PROMPT_MARKS { 1 } else { 2 }
+    }
+    if is_output || below == 0 { return 0 }
+    let .Some(above) = s.marks.get(below - 1) else { return 0 }
+    if above.phase is .Output { .. } { return 0 }
+    if row <= s.live_abs_row(s.cursor.row) || below < s.marks.len() { 2 } else { 0 }
+}
+
+priv fn is_output_start(phase: vt.PromptPhase) -> bool {
+    phase is .Output { exit_code: .None }
+}
+
+/// The index of the first mark on `row` or below it. Marks are kept in the order of their rows.
+priv fn first_mark_from(marks: vt.PromptMarks, row: u64) -> u64 {
+    let (low, high): (u64, u64) = (0, marks.len())
+    while low < high {
+        let middle = (low + high) / 2
+        let above = match marks.get(middle) { .Some(m) => m.abs_row < row, .None => false }
+        if above { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+priv fn c_color(c: vt.Color) -> CColor {
+    match c {
+        .Default => CColor { tag: 0, r: 0, g: 0, b: 0 },
+        .Indexed(i) => CColor { tag: 1, r: i, g: 0, b: 0 },
+        .Rgb { r, g, b } => CColor { tag: 2, r, g, b },
+    }
+}
+
+/// Attribute bits in `GhosttyStyleFlags` order.
+pub fn c_style(s: vt.Style) -> CStyle {
+    let flags: u16 = 0
+    if s.has_attr(vt.ATTR_BOLD) { flags |= 1 }
+    if s.has_attr(vt.ATTR_ITALIC) { flags |= 2 }
+    if s.has_attr(vt.ATTR_DIM) { flags |= 4 }
+    if s.has_attr(vt.ATTR_BLINK) { flags |= 8 }
+    if s.has_attr(vt.ATTR_REVERSE) { flags |= 16 }
+    if s.has_attr(vt.ATTR_HIDDEN) { flags |= 32 }
+    if s.has_attr(vt.ATTR_STRIKE) { flags |= 64 }
+    if s.has_attr(vt.ATTR_OVERLINE) { flags |= 128 }
+    flags |= s.underline().to_u64().to_u16() << 8
+    CStyle { fg: c_color(s.fg()), bg: c_color(s.bg()), underline: c_color(s.underline_color()), flags, reserved: 0 }
+}
+
+@export("ghostty_style_default")
+pub fn style_default(out: Option<Addr>) {
+    let .Some(out) = out else { return }
+    provide { std.Unsafe } { let _ = store<CStyle>(out, c_style(vt.Style.default())) }
+}
+
+@export("ghostty_cell_get")
+pub fn cell_get(raw: u64, data: i32, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    provide { std.Unsafe } { cell_data(raw, data, out) }
+}
+
+priv fn cell_data(raw: u64, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    let c = vt.Cell.from_raw(raw)
+    let tag = c.tag_bits()
+    match data {
+        1 => store<u32>(out, if tag <= 1 { (raw & vt.CELL_SCALAR_MASK).to_u32() } else { 0 }),
+        2 => store<i32>(out, tag.to_i32()),
+        3 => store<i32>(out, c.width_bits().to_i32()),
+        4 => store<bool>(out, has_text(raw)),
+        5 => store<bool>(out, c.style_id() != 0),
+        6 => store<u16>(out, c.style_id()),
+        7 => store<bool>(out, c.has_hyperlink()),
+        8 => store<bool>(out, c.is_protected()),
+        9 => store<i32>(out, semantic_of(raw)),
+        10 => if c.content() is .BgPalette(i) { store<u8>(out, i) } else { INVALID },
+        11 => if c.content() is .BgRgb { r, g, b } { store<CRgb>(out, CRgb { r, g, b }) } else { INVALID },
+        _ => INVALID,
+    }
+}
+
+/// Runs `one` for each key until it fails; writes how many succeeded.
+@inline
+priv fn each_key(count: std.ffi.CSize, keys: Addr, values: Addr, written: Addr, one: |i32, Addr| -> i32) -> i32 needs { std.Unsafe } {
+    let done: u64 = 0
+    let result = OK
+    while done < count.to_u64() && result == OK {
+        result = match load<Slot>(values.at(done * std.mem.size_of<Slot>())).get() {
+            .Some(value) => one(load<i32>(keys.at(done * 4)), value),
+            .None => INVALID,
+        }
+        if result == OK { done += 1 }
+    }
+    let _ = store<u64>(written, done)
+    result
+}
+
+@export("ghostty_cell_get_multi")
+pub fn cell_get_multi(raw: u64, count: std.ffi.CSize, keys: Option<Addr>, values: Option<Addr>, written: Option<Addr>) -> i32 {
+    let (.Some(keys), .Some(values), .Some(written)) = (keys, values, written) else { return INVALID }
+    provide { std.Unsafe } { each_key(count, keys, values, written, { k, out => cell_data(raw, k, out) }) }
+}
+
+@export("ghostty_row_get")
+pub fn row_get(word: u64, data: i32, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    let bit = match data {
+        1 => ROW_WRAP,
+        2 => ROW_WRAP_CONTINUATION,
+        3 => ROW_GRAPHEME,
+        4 => ROW_STYLED,
+        5 => ROW_HYPERLINK,
+        6 => return provide { std.Unsafe } { store<i32>(out, ((word >> ROW_PROMPT_SHIFT) & 3).to_i32()) },
+        7 => ROW_PLACEHOLDER,
+        8 => ROW_DIRTY,
+        _ => return INVALID,
+    }
+    provide { std.Unsafe } { store<bool>(out, (word & bit) != 0) }
+}
+
+/// Runs `f` on the screen and row a reference names, when it still names one.
+priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsafe } {
+    let at = load<CGridRef>(r)
+    let .Some((t, row)) = ref_target(at) else { return INVALID }
+    look<i32>(t, INVALID) { term =>
+        let s = screen_of(term.vt, ref_alternate(at))
+        if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
+        f(s, row, at.x.to_u64())
+    }
+}
+
+@export("ghostty_grid_ref_cell")
+pub fn grid_ref_cell(r: Option<Addr>, out: Option<Addr>) -> i32 {
+    let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
+    provide { std.Unsafe } { at_ref(r) { s, row, col => store<u64>(out, cell_info(s, row, col).raw) } }
+}
+
+@export("ghostty_grid_ref_row")
+pub fn grid_ref_row(r: Option<Addr>, out: Option<Addr>) -> i32 {
+    let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
+    provide { std.Unsafe } { at_ref(r) { s, row, _ => store<u64>(out, row_word(s, row)) } }
+}
+
+@export("ghostty_grid_ref_style")
+pub fn grid_ref_style(r: Option<Addr>, out: Option<Addr>) -> i32 {
+    let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
+    provide { std.Unsafe } { at_ref(r) { s, row, col => store<CStyle>(out, c_style(cell_info(s, row, col).style)) } }
+}
+
+@export("ghostty_grid_ref_graphemes")
+pub fn grid_ref_graphemes(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    let (.Some(r), .Some(written)) = (r, written) else { return INVALID }
+    provide { std.Unsafe } { at_ref(r) { s, row, col => {
+        let info = cell_info(s, row, col)
+        if !has_text(info.raw) { return store<u64>(written, 0) }
+        let n = info.extra.len() + 1
+        let _ = store<u64>(written, n)
+        let .Some(buf) = buf else { return OUT_OF_SPACE }
+        if cap.to_u64() < n { return OUT_OF_SPACE }
+        let _ = store<u32>(buf, (info.raw & vt.CELL_SCALAR_MASK).to_u32())
+        for i in 1..n { let _ = store<u32>(buf.at(i * 4), info.extra[i - 1]) }
+        OK
+    } } }
+}
+
+@export("ghostty_grid_ref_hyperlink_uri")
+pub fn grid_ref_hyperlink_uri(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    let (.Some(r), .Some(written)) = (r, written) else { return INVALID }
+    provide { std.Unsafe } { at_ref(r) { s, given, at => {
+        let borrows = raw_cell(s, given, at).width_bits() == vt.WIDE_HEAD && wide_below(s, given)
+        let (row, col): (u64, u64) = if borrows { (given + 1, 0) } else { (given, at) }
+        let loc = s.pages.locate(row)
+        let page = s.pages.pages[loc.page_id.to_u64()]
+        let link: Option<vt.Hyperlink> = if raw_cell(s, row, col).has_hyperlink() { page.links.get_for_cell((loc.cell_off + col).to_u32()) } else { .None }
+        let .Some(l) = link else { return store<u64>(written, 0) }
+        fill_buffer(buf, cap, written, std.bytes.of_str(l.uri).view_of())
+    } } }
+}
+
+@export("ghostty_terminal_grid_ref")
+pub fn terminal_grid_ref(t: Option<Addr>, move point: CPoint, out: Option<Addr>) -> i32 {
+    let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
+    provide { std.Unsafe } { look<i32>(t, INVALID) { term =>
+        if point.x.to_u64() >= term.vt.cols() { return INVALID }
+        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        store<CGridRef>(out, new_ref(t, term.vt, row, point.x))
+    } }
+}
+
+@export("ghostty_terminal_point_from_grid_ref")
+pub fn terminal_point_from_grid_ref(t: Option<Addr>, r: Option<Addr>, tag: i32, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(r), .Some(out)) = (t, r, out) else { return INVALID }
+        let at = load<CGridRef>(r)
+        let .Some((_, row)) = ref_target(at) else { return INVALID }
+        look<i32>(t, INVALID) { term =>
+            if ref_alternate(at) != term.vt.is_alt_screen() { return NO_VALUE }
+            let .Some(y) = point_of_row(term.vt, tag, row) else { return NO_VALUE }
+            store<CCoordinate>(out, CCoordinate { x: at.x, y })
+        }
+    }
+}

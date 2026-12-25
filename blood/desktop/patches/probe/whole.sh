@@ -59,6 +59,7 @@ looks() {
   result 1 "$2: $(act shade "$out/now.png")"
 }
 . "$here/closing.sh"
+. "$here/mouse.sh"
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
 begin() {
@@ -105,6 +106,20 @@ if [ "${ONLY:-}" = keys ]; then
   exit "$failed"
 fi
 
+if [ "${ONLY:-}" = mouse ]; then
+  mode=mouse
+  settle_in
+  begin
+  reads "the window shows the session" work
+  first="$(panes)"
+  act chord cmd-d
+  sleep 1
+  mouse "$first"
+  act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
 # What is typed right after something closes, ten times over.
 if [ "${ONLY:-}" = closing ]; then
   mode=closing
@@ -144,12 +159,15 @@ for mode in dark light; do
   act type "echo hello-$mode"
   act chord return
   prints "what is typed runs" "hello-$mode"
+  first="$(panes)"
   act chord cmd-d
   sleep 1
   act type "ls -la / | head -20"
   act chord return
   sleep 1
   shot split
+  mouse "$first"
+  act press 0.9 0.9
   act chord cmd-k
   sleep 1
   act type set
@@ -211,9 +229,9 @@ for mode in dark light; do
   result $? "the password arrives"
   finds "secure false" act secure
   result $? "and the keyboard is free again"
-  act drag "$home/a folder"
+  act drag 0.32 0.31 "$home/a folder"
   prints "a dropped folder is its path, quoted" "a folder'" work:0.0
-  act drag "dropped-$mode"
+  act drag 0.32 0.31 "dropped-$mode"
   prints "dropped text is typed" "dropped-$mode" work:0.0
   open -a "$app" "$home/a folder"
   sleep 2
@@ -239,7 +257,7 @@ for mode in dark light; do
   begin
   sleep 1
   shot opened-again
-  prints "the panes went on" "hello-$mode" work:0.0
+  prints "the panes went on" "dropped-$mode" work:0.0
   asked_to_quit "asked to quit"
   leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"

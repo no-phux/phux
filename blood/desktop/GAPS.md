@@ -98,7 +98,8 @@
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
-- The theme "System" is always the dark one: `ui` does not say whether the system is light.
+- Without a graphics card every change draws the whole window on the processor, about 30 ms of it for 1000 by 640 points.
+  `ui` does not say which kind it has, so motion does not rest there.
 - X11 has one scale for all screens (`Xft.dpi`), read when a window opens: a later change needs a new window.
 - "Open With" and folders dropped on the icon of the app need `CFBundleDocumentTypes` in its Info.plist: `public.folder`
   and `public.item`, role Viewer, rank Alternate, as the Rust app has. The app takes both; packaging has to add it.

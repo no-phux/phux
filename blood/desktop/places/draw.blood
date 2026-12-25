@@ -22,6 +22,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             }
         }
         foot(s, f, mut v)
+        let keys: Vec<(str, str)> = if s.at < all.len() && all[s.at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
+        desk.base.hint(f, "", keys, mut v)
     }
     let typing = o.what == "computers"
     v.on_input { move e => match e.kind {

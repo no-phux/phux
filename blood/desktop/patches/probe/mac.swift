@@ -20,10 +20,11 @@ func window() -> CGRect {
   }
   fail("no window")
 }
-func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = []) {
+func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = [], clicks: Int = 1) {
   let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(button))!)!
   event.flags = flags
   event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button))
+  if clicks > 1 { event.setIntegerValueField(.mouseEventClickState, value: Int64(clicks)) }
   event.post(tap: .cghidEventTap)
   pause(60)
 }
@@ -63,6 +64,24 @@ func tap(_ at: CGPoint) {
   post(.mouseMoved, at)
   post(.leftMouseDown, at)
   post(.leftMouseUp, at)
+}
+/// A place in the window: 0 0 is its top left, 1 1 its bottom right.
+func part(_ x: String, _ y: String) -> CGPoint {
+  let frame = window()
+  return CGPoint(x: frame.minX + frame.width * Double(x)!, y: frame.minY + frame.height * Double(y)!)
+}
+func press(_ at: CGPoint, _ times: Int) {
+  post(.mouseMoved, at)
+  for n in 1...times {
+    post(.leftMouseDown, at, clicks: n)
+    post(.leftMouseUp, at, clicks: n)
+  }
+}
+func resize(_ width: Double, _ height: Double) {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) else { fail("no window in front") }
+  var size = CGSize(width: width, height: height)
+  let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+  if said != .success { fail("the window took no size: \(said.rawValue)") }
 }
 func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
 /// A click on the middle of what a screen reader calls so.
@@ -183,11 +202,12 @@ final class Source: NSView, NSDraggingSource {
     }, event: event, source: self)
   }
 }
-func drag(_ what: [String]) {
+func drag(_ what: [String], to: CGPoint) {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let target = window(), screen = NSScreen.main!.frame
-  let own = NSWindow(contentRect: NSRect(x: target.maxX + 20, y: screen.height - target.minY - 220, width: 200, height: 200),
+  let left = min(target.maxX + 20, screen.width - 220)
+  let own = NSWindow(contentRect: NSRect(x: left, y: screen.height - target.minY - 220, width: 200, height: 200),
                      styleMask: [.borderless], backing: .buffered, defer: false)
   own.level = .floating
   own.backgroundColor = .systemBlue
@@ -195,7 +215,7 @@ func drag(_ what: [String]) {
   own.orderFrontRegardless()
   DispatchQueue.global().async {
     pause(800)
-    let from = CGPoint(x: target.maxX + 120, y: target.minY + 120), to = CGPoint(x: target.minX + 320, y: target.minY + 200)
+    let from = CGPoint(x: left + 100, y: target.minY + 120)
     post(.mouseMoved, from)
     post(.leftMouseDown, from)
     for step in 1...20 {
@@ -215,6 +235,9 @@ case "type": type(args[3])
 case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
 case "click": click(args[3])
 case "tap": tap(spot())
+case "press": press(part(args[3], args[4]), args.count > 5 ? Int(args[5])! : 1)
+case "size": resize(Double(args[3])!, Double(args[4])!)
+case "frame": print("\(Int(window().width)) x \(Int(window().height))")
 case "red": red()
 case "shade": shade(args[3])
 case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
@@ -232,6 +255,6 @@ case "dockmenu": dockMenu(args[3], args[4])
 case "iconmenu": iconMenu(args.count > 3 ? args[3] : nil)
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
-case "drag": drag(Array(args.dropFirst(3)))
+case "drag": drag(Array(args.dropFirst(5)), to: part(args[3], args[4]))
 default: fail("no command \(args[1])")
 }

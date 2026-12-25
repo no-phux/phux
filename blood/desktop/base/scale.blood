@@ -23,7 +23,7 @@ pub const ASKS: f32 = 20.0
 
 /// What comes, goes or takes another place. It is over within 180 ms, and `ui` turns it round at any moment.
 /// The text of a pane never moves.
-pub const MOVES: motion.Spring = motion.Spring { duration: 0.12, bounce: 0.0 }
+pub const MOVES: motion.Spring = motion.Spring { duration: 0.1, bounce: 0.0 }
 
 /// Words of one line, in the middle of their row by the height of its capitals.
 pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, ..lines(size, ink) } }

@@ -24,7 +24,7 @@ export function bloodClient(directory: string, file: string, root = ROOT): numbe
   step(["strip", "-S", dest], root);
   chmodSync(dest, 0o755);
   if (process.platform === "linux")
-    step(["sh", join(root, "blood/ghostty/baseline.sh"), dest], root);
+    step(["sh", join(root, "packaging/check-engine-baseline.sh"), dest], root);
   step([dest, "--version"], root);
   return 0;
 }

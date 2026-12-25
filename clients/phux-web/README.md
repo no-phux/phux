@@ -37,7 +37,7 @@ explicitly.
 
 ## The VT engine
 
-`src/vt` is a safe Rust driver for the [Blood engine](../../blood/ghostty/README.md),
+`src/vt` is a safe Rust driver for the [Blood engine](../../blood/engine/README.md),
 which implements `libghostty-vt`'s C interface, compiled to WebAssembly: truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
 clustering behave as native. The engine imports nothing and bundles its own
 allocator. `phux_web_bg.wasm` embeds committed `vendor/ghostty-vt.wasm` with

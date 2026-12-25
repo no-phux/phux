@@ -19,7 +19,7 @@ const finding = (rule: string, line = 1, file = FILE) => ({ file, line, rule, te
 
 test("our Blood is that of the three packages, without manifests, stores and patches", () => {
   expect(isOurs(FILE)).toBe(true);
-  expect(isOurs("blood/ghostty/abi.blood")).toBe(true);
+  expect(isOurs("blood/engine/abi.blood")).toBe(true);
   expect(isOurs("blood/client/package.blood")).toBe(false);
   expect(isOurs("blood/client/.blood/x.blood")).toBe(false);
   expect(isOurs("blood/desktop/workspace/workspace.blood")).toBe(false);

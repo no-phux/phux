@@ -2,11 +2,11 @@
 namespace desk.pane
 
 /// Besides space, what ends one.
-priv const ENDS: str = "'\"\u{2502}`|:;,()[]{}<>$"
+priv const WORD_ENDS: str = "'\"\u{2502}`|:;,()[]{}<>$"
 
 priv fn in_word(t: vt.Terminal, at: vt.AbsPoint) -> bool {
     let c = text_of(t, vt.Selection { anchor: at, focus: at, kind: .Char })
-    !c.trim().is_empty() && !ENDS.contains(c)
+    !c.trim().is_empty() && !WORD_ENDS.contains(c)
 }
 
 priv fn wraps(t: vt.Terminal, row: u64) -> bool { (if t.is_alt_screen() { t.alt.row_meta(row) } else { t.primary.row_meta(row) }).is_wrapped() }
