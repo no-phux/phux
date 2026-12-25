@@ -191,6 +191,7 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     if matches!(
         command,
         Command::Checkout { .. }
+            | Command::Search { .. }
             | Command::AgentSessionEndpoint { .. }
             | Command::OpenUrl { .. }
             | Command::Clipboard { .. }

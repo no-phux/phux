@@ -243,31 +243,41 @@ fn history_text(
 ) -> Result<Vec<String>, SynthesisError> {
     const BATCH: usize = 128;
     let at = |x, y| {
-        terminal.grid_ref(Point::History(PointCoordinate {
+        Point::History(PointCoordinate {
             x,
             y: u32::try_from(y).unwrap_or(u32::MAX),
-        }))
+        })
     };
     let mut lines = Vec::with_capacity(total - start);
     for first in (start..total).step_by(BATCH) {
         let end = first.saturating_add(BATCH).min(total);
-        let selection = Selection::new(
-            terminal,
-            at(0, first)?,
-            at(cols.saturating_sub(1), end - 1)?,
-            false,
-        );
-        let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
-        // Default plain, unjoined rows. Trim in Rust: the formatter can
-        // discard clusters based on a space.
-        formatter.set_trim(false)?.set_extras(Extras::NONE)?;
-        let bytes = formatter.format_alloc(None)?;
-        let text = std::str::from_utf8(&bytes).map_err(|_| SynthesisError::Buffer)?;
+        let text = plain_rows(terminal, at(0, first), at(cols.saturating_sub(1), end - 1))?;
         lines.extend(text.split('\n').map(|line| line.trim_end().to_owned()));
         // Plain output omits trailing blank rows even with trimming disabled.
         lines.resize_with(end - start, String::new);
     }
     Ok(lines)
+}
+
+/// The rows from `first` to `last` as plain text, one line each: untrimmed,
+/// since the formatter can discard clusters based on a space, and without
+/// the blank rows at the end.
+pub(super) fn plain_rows(
+    terminal: &GhosttyTerminal<'_>,
+    first: Point,
+    last: Point,
+) -> Result<String, SynthesisError> {
+    let selection = Selection::new(
+        terminal,
+        terminal.grid_ref(first)?,
+        terminal.grid_ref(last)?,
+        false,
+    );
+    let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
+    formatter.set_trim(false)?.set_extras(Extras::NONE)?;
+    let bytes = formatter.format_alloc(None)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| SynthesisError::Buffer)?;
+    Ok(text.to_owned())
 }
 
 /// Project a viewport cell into a [`CellInfo`], or `None` for a plain cell

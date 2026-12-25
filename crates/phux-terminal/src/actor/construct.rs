@@ -183,6 +183,7 @@ impl TerminalActor {
         };
         let (set_default_colors_tx, set_default_colors_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (screen_tx, screen_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
+        let (text_tx, text_rx) = mpsc::channel(1);
         let (upgrade_tx, upgrade_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (control_tx, control_rx) = mpsc::channel(super::CONTROL_MAILBOX);
         let (agent_parent_tx, agent_parent_rx) =
@@ -257,6 +258,7 @@ impl TerminalActor {
             publication: super::publication::PublicationOwner::default(),
             set_default_colors_rx,
             screen_rx,
+            text_rx,
             upgrade_rx,
             control_rx,
             agent_parent_rx,
@@ -324,6 +326,7 @@ impl TerminalActor {
             snapshot: snapshot_tx,
             set_default_colors: set_default_colors_tx,
             screen: screen_tx,
+            text: text_tx,
             pwd: pwd_tx,
             process: process_tx,
             resize: resize_tx,

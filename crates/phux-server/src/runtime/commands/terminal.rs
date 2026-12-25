@@ -4,6 +4,7 @@ pub(crate) mod input_lease;
 pub(crate) mod input_route;
 pub(crate) mod resize;
 pub(crate) mod screen;
+mod search;
 pub(crate) mod seed;
 pub(crate) mod signal;
 pub(crate) mod spawn;
@@ -58,6 +59,7 @@ pub(super) async fn serve(
             cells,
             format,
         } => handle_get_screen(state, &terminal_id, request_scrollback, cells, format).await,
+        Command::Search { query } => search::handle_search(state, client_id, query).await,
         Command::RouteInput { terminal_id, event } => match input_lane {
             // A held `ROUTE_INPUT` waits for a pane input credit exactly as a
             // direct one does (ADR-0144).

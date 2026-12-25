@@ -1,6 +1,6 @@
 use super::{
     ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
-    SnapshotRequest, SynthesisError, TerminalActor, UpgradeHandleRequest, warn,
+    SnapshotRequest, SynthesisError, TerminalActor, TextRequest, UpgradeHandleRequest, warn,
 };
 
 impl TerminalActor {
@@ -70,6 +70,20 @@ impl TerminalActor {
             }
         };
         let _ = req.reply.send(reply);
+    }
+
+    /// Read one block of rows for a search.
+    pub(super) fn reply_text_block(&self, req: TextRequest) {
+        let canonical = self.terminal.borrow();
+        let block = canonical
+            .try_terminal()
+            .map(|terminal| crate::grid::text_block(terminal, req.up, req.rows));
+        let block = block.and_then(|block| {
+            block
+                .inspect_err(|err| warn!(error = %err, "reading rows for a search failed"))
+                .ok()
+        });
+        let _ = req.reply.send(block);
     }
 
     /// Hand the upgrade producer this pane's PTY descriptors and

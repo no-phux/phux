@@ -44,6 +44,7 @@ pub mod note;
 pub mod open_url;
 pub mod policy;
 pub mod scope;
+pub mod search;
 pub mod share;
 pub mod snapshot_framing;
 pub mod text;

@@ -53,6 +53,7 @@ mod path_query;
 mod retain_on_exit;
 mod reverse_enrollment;
 mod satellite_spawn;
+mod search;
 mod second_viewer;
 
 /// Per-step hang guard (the hub link dials with backoff).

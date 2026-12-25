@@ -168,6 +168,7 @@ The kind's facet.
 | `FRAME_ACK` | frame `0x21` | OBSERVE | no | none | shipped |
 | `MOVE_RESOURCE` | frame `0x2a` | ORGANIZE | yes | `move_resource` | shipped |
 | `GET_SCREEN` | command `0x07` | OBSERVE | no | none | shipped |
+| `SEARCH` | command `0x61` | OBSERVE | no | `search` (features_ext2) | shipped |
 | `ROUTE_INPUT` | command `0x08` | INPUT | yes | none | shipped |
 | `APPLY_INPUT` | command `0x14` | INPUT | yes | `acknowledged_input` | shipped |
 | `PUT_FILE` | command `0x15` | INPUT | yes | `file_upload` | shipped |
@@ -380,6 +381,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `KILL_RESOURCE` | SIGNAL | `NamedTerminal` |
 | `KILL_RESOURCE_IF` | SIGNAL | `NamedTerminal` |
 | `GET_SCREEN` | OBSERVE | `NamedTerminal` |
+| `SEARCH` | OBSERVE | `ObservableTerminals` |
 | `ROUTE_INPUT`, `APPLY_INPUT` | INPUT | `NamedTerminal` |
 | `KILL_RESOURCES` | SIGNAL | `EveryNamedTerminal` |
 | `CLOSE_TAB_RESOURCES` | SIGNAL | `EveryNamedTerminal` |
