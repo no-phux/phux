@@ -1,6 +1,7 @@
 // Acts on the probe's window as a person at a Mac does. usage: mac COMMAND PID [ARGUMENT...]
 import AppKit
 import ApplicationServices
+import Carbon
 
 let args = CommandLine.arguments
 let pid = pid_t(args[2])!
@@ -54,13 +55,56 @@ func mouse() {
 }
 
 func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14]
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14, "l": 37, "k": 40]
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
     event.flags = flags
     event.post(tap: .cghidEventTap)
     pause(40)
   }
+}
+
+/// Letters as a person types them, whatever the keyboard's layout.
+func type(_ text: String) {
+  for letter in text {
+    let units = Array(String(letter).utf16)
+    for down in [true, false] {
+      let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
+      event.flags = []
+      event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+      event.post(tap: .cghidEventTap)
+      pause(8)
+    }
+  }
+}
+let codes: [String: CGKeyCode] = [
+  "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
+  "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126,
+]
+/// `cmd-shift-d`
+func chord(_ name: String) {
+  let words = name.split(separator: "-").map(String.init)
+  let held: [String: CGEventFlags] = ["cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "ctrl": .maskControl]
+  var flags: CGEventFlags = []
+  for word in words.dropLast() { flags.insert(held[word]!) }
+  for down in [true, false] {
+    let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[words.last!]!, keyDown: down)!
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+    pause(40)
+  }
+}
+/// A click on the middle of what a screen reader calls so.
+func click(_ name: String) {
+  let named: (AXUIElement) -> Bool = { element in
+    [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains { attribute(element, $0) as? String == name }
+  }
+  guard let found = find(AXUIElementCreateApplication(pid), 40, named), let place = attribute(found, "AXFrame") else { fail("nothing called \(name)") }
+  var frame = CGRect.zero
+  AXValueGetValue(place as! AXValue, .cgRect, &frame)
+  post(.mouseMoved, CGPoint(x: frame.midX, y: frame.midY))
+  post(.leftMouseDown, CGPoint(x: frame.midX, y: frame.midY))
+  post(.leftMouseUp, CGPoint(x: frame.midX, y: frame.midY))
 }
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -113,6 +157,36 @@ func notice(_ wanted: String?) -> Bool {
     print("\(wanted) said \(AXUIElementPerformAction(element, action as CFString).rawValue)")
     return true
   }
+}
+func role(_ element: AXUIElement) -> String { attribute(element, kAXRoleAttribute) as? String ?? "" }
+func find(_ element: AXUIElement, _ depth: Int = 6, _ right: (AXUIElement) -> Bool) -> AXUIElement? {
+  if right(element) { return element }
+  if depth == 0 { return nil }
+  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] { if let found = find(child, depth - 1, right) { return found } }
+  return nil
+}
+/// Opens the menu of `owner` as a person does, and picks `title` in it.
+func pick(_ title: String, from owner: AXUIElement, by action: String) {
+  // Opening a menu keeps the app busy until it closes, so this call does not come back in time.
+  DispatchQueue.global().async { AXUIElementPerformAction(owner, action as CFString) }
+  for _ in 0..<30 {
+    pause(200)
+    guard let item = find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, kAXTitleAttribute) as? String == title }) else { continue }
+    print("picked \(title): \(AXUIElementPerformAction(item, kAXPressAction as CFString).rawValue)")
+    return
+  }
+  fail("no \(title) in the menu")
+}
+func dockMenu(_ app: String, _ title: String) {
+  guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { fail("no Dock") }
+  guard let picture = find(AXUIElementCreateApplication(dock.processIdentifier), 4, { role($0) == "AXDockItem" && attribute($0, kAXTitleAttribute) as? String == app }) else { fail("no \(app) in the Dock") }
+  pick(title, from: picture, by: kAXShowMenuAction)
+}
+func iconMenu(_ title: String) {
+  guard let bar = attribute(AXUIElementCreateApplication(pid), "AXExtrasMenuBar") else { fail("no icon in the menu bar") }
+  guard let icon = (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first else { fail("nothing in it") }
+  print("icon \(attribute(icon, kAXTitleAttribute) as? String ?? "") \(attribute(icon, kAXDescriptionAttribute) as? String ?? "")")
+  pick(title, from: icon, by: kAXPressAction)
 }
 func menus(_ element: AXUIElement, _ depth: Int) {
   for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -173,6 +247,14 @@ func drag(_ what: [String]) {
 
 switch args[1] {
 case "mouse": mouse()
+case "type": type(args[3])
+case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
+case "click": click(args[3])
+// Whether some app keeps the keyboard from the others.
+case "secure": print("secure \(IsSecureEventInputEnabled())")
+case "picture":
+  NSPasteboard.general.clearContents()
+  NSPasteboard.general.setData(try! Data(contentsOf: URL(fileURLWithPath: args[3])), forType: .png)
 case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : args.contains("option") ? .maskAlternate : .maskCommand)
 // `dock` puts the window into the Dock or takes it out, `full` does the same with full screen.
 case "dock", "full":
@@ -180,6 +262,12 @@ case "dock", "full":
   let name = args[1] == "dock" ? kAXMinimizedAttribute : "AXFullScreen"
   let set = windows.map { AXUIElementSetAttributeValue($0, name as CFString, args[3] == "in" ? kCFBooleanTrue : kCFBooleanFalse) }
   if set.isEmpty || set.contains(where: { $0 != .success }) { fail("\(name): \(set.map(\.rawValue))") }
+case "dockmenu": dockMenu(args[3], args[4])
+case "iconmenu": iconMenu(args[3])
+case "front": print("front \(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)")
+case "away":
+  let windows = attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+  print("away \(windows.filter { attribute($0, kAXMinimizedAttribute) as? Bool == true }.count)")
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "notices": _ = notice(nil)

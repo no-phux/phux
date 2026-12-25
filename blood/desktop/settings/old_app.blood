@@ -22,14 +22,14 @@ priv struct Moved {
 }
 
 /// What means the same in both: its name in `[rune]`, and the row of the settings or else what it is called.
-priv const ALIKE: [(str, str); 10] = [
+priv const ALIKE: [(str, str); 11] = [
     ("font-family", "font"), ("font-size", "size"), ("cursor-style", "cursor"), ("copy-on-select", "copy"), ("option-as-meta", "meta"),
     ("notifications", "notes"), ("cursor-blink", "Cursor blinks"), ("minimum-contrast", "Least contrast"), ("line-height", "Line height"),
-    ("secure-input", "Secure keyboard entry"),
+    ("secure-input", "Secure keyboard entry"), ("menu-bar-icon", "icon"),
 ]
 
 /// What this app does not have: its name, what it is called, and the value it has when nobody chose one.
-priv const LEFT_OUT: [(str, str, str); 42] = [
+priv const LEFT_OUT: [(str, str, str); 41] = [
     ("glass", "Glass", "0"), ("ground", "Background", "flat"), ("ground-image", "Background picture", ""), ("density", "Density", "comfortable"),
     ("motion", "Motion", "natural"), ("font-features", "Font features", ""), ("font-weight", "Font weight", "400"), ("cell-width", "Cell width", "0"),
     ("cursor-thickness", "Cursor thickness", ""), ("cursor-rounded", "Rounded cursor", "false"), ("cursor-smooth", "Gliding cursor", "false"),
@@ -39,14 +39,14 @@ priv const LEFT_OUT: [(str, str, str); 42] = [
     ("interface-size", "Interface size", "100"), ("system-accent", "The system's accent colour", "false"), ("undo-close-secs", "Time to undo a close", ""),
     ("quick-terminal", "Quick terminal", "false"), ("quick-terminal-chord", "Key of the quick terminal", ""), ("sidebar-view", "Sidebar view", "sessions"),
     ("sidebar-width", "Width of the list", ""), ("title-bar", "Title bar", "shown"), ("tab-bar", "Tab bar", "auto"), ("notice-corner", "Corner of the messages", "bottom-right"),
-    ("notifications-corner", "Corner of the messages", "bottom-right"), ("menu-bar-icon", "Menu bar icon", "false"), ("tab-previews", "Tab previews", "true"),
+    ("notifications-corner", "Corner of the messages", "bottom-right"), ("tab-previews", "Tab previews", "true"),
     ("read-output", "Reading output aloud", "false"), ("markdown-viewer", "Markdown viewer", ""), ("chief", "Chief of staff", ""), ("ssh-agent", "SSH agent of the app", ""),
     ("new-window-screen", "Screen of a new window", "current"), ("which-key-delay-ms", "Time before the keys show", ""), ("key-defaults", "No usual keys", "true"),
     ("answer-hold-ms", "Time before an answer goes", ""), ("recent-first", "Newest first", "false"),
 ]
 
 /// What this app writes to `[rune]` itself. Alone it does not tell of the other app.
-priv const OURS: [str; 6] = ["font-family", "font-size", "cursor-style", "copy-on-select", "option-as-meta", "activity"]
+priv const OURS: [str; 7] = ["menu-bar-icon", "font-family", "font-size", "cursor-style", "copy-on-select", "option-as-meta", "activity"]
 
 /// Takes it over when all that says something has been read and it was not done before.
 priv fn take_over(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
@@ -135,7 +135,7 @@ priv fn Moved.alike(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: tom
     }
     let read = read_of(config, patch(own, m.edits))
     for (key, row) in there {
-        if row == "meta" && !f.mac { continue }
+        if (row == "meta" || row == "icon") && !f.mac { continue }
         let word = value_of(row, read)
         m.took.push((called(row), if sheet(true).contains(row) { word } else { if either(rune, old, key) is .Some(v) { plain(v) } else { "" } }))
     }

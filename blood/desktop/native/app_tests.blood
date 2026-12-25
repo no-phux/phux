@@ -107,3 +107,17 @@ test "AppHost.Memory keeps notices by id, and the dialogs" {
         assert MemoryAppCtrl.choices().len() == 1u64
     }
 }
+
+test "how it stands with opening at login is read back" {
+    assert decode_app_event(app_texts("l", ["ask", ""]).view_of())? == AppEvent.Login { state: .Asks, message: "" }
+    assert decode_app_event(app_texts("l", ["off", "no"]).view_of())? == AppEvent.Login { state: .Off, message: "no" }
+    assert (try decode_app_event(app_texts("l", ["on"]).view_of())) is .Err(.Failed { .. })
+}
+
+test "an icon in the menu bar needs a hint, and its menu has its title" {
+    let quit = MenuCommand { title: "Show", command: "front", with_command: false }
+    let icon = BarIcon { title: "2", hint: "two wait", items: [.Command(quit)] }
+    assert std.text.replace(encode_icon(.Some(icon))?.to_str() ?? "", "\x1f", "|") == "0|menu|2\n1|command|Show|front||\n"
+    assert encode_icon(.None)?.len() == 0
+    assert (try encode_icon(.Some(BarIcon { hint: "", items: [] }))) is .Err(.InvalidInput { .. })
+}

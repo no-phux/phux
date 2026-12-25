@@ -120,7 +120,7 @@ index 4a2c6d374e0fa2ddbe8cb39326b1bba6cd28c243..e80a179baad083906ff459b86c0fb6c2
      (void)surf; (void)width_pt; (void)height_pt; (void)scale;
      errno = ENOSYS;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 2637017d4c2a3d3e14259703e21cf0eed4dd9ae0..320c6f218cb6cb3df0bccb225c003a9e5ce11065 100644
+index 7c757c2559ed51e82f29c3188d5dcc4ab1ca438e..79fecc98f6d00ce9c21f8e093c627289cda4522c 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -1494,6 +1494,8 @@ uint64_t ui_gpu_render_scene(
@@ -132,7 +132,7 @@ index 2637017d4c2a3d3e14259703e21cf0eed4dd9ae0..320c6f218cb6cb3df0bccb225c003a9e
  float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
  
  static uint64_t present_flags(uint64_t host, uint64_t flags) {
-@@ -3570,6 +3572,8 @@ static int retired = 0;
+@@ -3790,6 +3792,8 @@ static int retired = 0;
  void ui_gpu_retire_swapchain(UiGpu *) { retired++; }
  void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
  UiText *ui_gpu_text(UiGpu *) { return NULL; }
@@ -141,7 +141,7 @@ index 2637017d4c2a3d3e14259703e21cf0eed4dd9ae0..320c6f218cb6cb3df0bccb225c003a9e
  float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
  
  static void present(uint64_t host) {
-@@ -3755,6 +3759,8 @@ void ui_gpu_resize(UiGpu *, uint32_t, uint32_t, float) {}
+@@ -3975,6 +3979,8 @@ void ui_gpu_resize(UiGpu *, uint32_t, uint32_t, float) {}
  void ui_gpu_retire_swapchain(UiGpu *) {}
  void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
  UiText *ui_gpu_text(UiGpu *) { return NULL; }

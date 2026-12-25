@@ -338,7 +338,7 @@ index 1710bd975f6fd71c97588715073d4815b63eb91f..3f964c3dc379322daa81a165c415aae9
  }
  
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 5e07dfb27b87524b4b36070251786debc84bc3b7..aa02d2a7936d808ac91d1eb62b268923bd3e0881 100644
+index 76e117617e9de1d9558ff5804f2d458b5733bec1..5517c12f43aff08a5d82f37eb37d8c0b93767739 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -5,6 +5,8 @@
@@ -431,7 +431,7 @@ index 5e07dfb27b87524b4b36070251786debc84bc3b7..aa02d2a7936d808ac91d1eb62b268923
  
              // 1. Background RLE spans.
              for span in row.bg_spans {
-@@ -2553,7 +2558,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2932,7 +2937,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
          clip_children: true,
      })
      v.stack("term_root", ui.Box.fill().with_style(root_st)) { mut v =>
@@ -441,7 +441,7 @@ index 5e07dfb27b87524b4b36070251786debc84bc3b7..aa02d2a7936d808ac91d1eb62b268923
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index dbd11d67c30afc7619adbe9865f8a36423b339a5..58a970d85db618d1b82e07a83b7af995af86da93 100644
+index 362fb126fa53eb15df2d9b7c43fdb757610a61b5..9e5dd4b42a51116b81dcaa78c6026603a21afe32 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
 @@ -274,8 +274,27 @@ test "view_pane attaches accessibility descriptions for root, find bar, and Safe
@@ -494,10 +494,10 @@ index d397fcce22efb4641be3fa82036e6d09703054ee..0192ab52b039e923d5566189051aca98
  // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
  #ifndef UI_IME_BUF_CAP
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index c788f60b79f422f3cd1e980a08c114e5d2f262e8..c98cbaba3a4c223f85c8a3604a2821b76569e431 100644
+index 9543cbbade0664555a504624733742f1283c1b41..1f147b2a2cec92c88dab12846de9f2847d7d74af 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3028,7 +3028,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3052,7 +3052,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

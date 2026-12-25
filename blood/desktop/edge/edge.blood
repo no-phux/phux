@@ -52,6 +52,8 @@ pub linear struct Edge {
     priv shots: Vec<(u64, str)> = [],
     /// What the system was told of the app.
     priv shown: Shown = Shown {},
+    /// What the system has of the app beside its windows.
+    priv outside: Outside = Outside {},
     /// The menu bar that the system has.
     priv menus: Vec<native.Menu> = [],
 }
@@ -113,6 +115,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Choose => e.choose(mut out),
             .Ring => e.ring(now_ns, mut out),
             .Fonts { to } => e.fonts(to, now_ns, mut out),
+            .Login { to, change } => e.ask_login(to, change),
         }
     }
     e.front = e.dry || a.windows.any({ w => w.facts.window.focused })

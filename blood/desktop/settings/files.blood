@@ -78,7 +78,9 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Copied { .. } | .Shut { .. } => {},
         .Checkout { .. } | .Published { .. } => {},
+        .AtLogin { state, why } => got_login(mut s, f, state, why, mut out),
         .Due { what } => {
+            if what == "login" { look_at_login(f, mut out) }
             if what == NEXT && !s.typed.is_empty() { s.guides = true }
             if what == UNSAID && !s.unsaid.is_empty() { tell_soon(mut s, f, s.unsaid.clone(), mut out) }
         },

@@ -38,7 +38,7 @@ index 376e4c86226efbf9dc815340f0c526fb5e027afd..2c4f4e21c2159c3236032c340a419fb1
      uint8_t           x11_last_rel_detail;
      bool              x11_has_rel;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 48283342e532328a61b4ee2be4ee5e5945eb667b..30560d4b27853529fd1ec40dbb11a9201f4c6b24 100644
+index e6eeb6b05a0268093915320d41b3cde6219392b5..b55e3f1300b157c4ac39792e92aca47941378a3f 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1104,6 +1104,7 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
@@ -71,7 +71,7 @@ index 48283342e532328a61b4ee2be4ee5e5945eb667b..30560d4b27853529fd1ec40dbb11a920
  UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      X11ClipState *cs = x11_clip_find(s);
      xcb_generic_event_t *ev;
-@@ -1288,6 +1304,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1296,6 +1312,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              const xcb_property_notify_event_t *pn = (const xcb_property_notify_event_t *)ev;
              if (cs && cs->reading && cs->read_incr && pn->window == s->xwin && pn->atom == cs->atom_prop && pn->state == XCB_PROPERTY_NEW_VALUE) {
                  x11_clip_read_prop(s, cs, cs->atom_prop);
@@ -82,7 +82,7 @@ index 48283342e532328a61b4ee2be4ee5e5945eb667b..30560d4b27853529fd1ec40dbb11a920
              } else if (!s->no_key && s->xkb_ctx && s->xkb_rules_names != XCB_ATOM_NONE
                         && pn->window == s->xroot && pn->atom == s->xkb_rules_names
                         && pn->state == XCB_PROPERTY_NEW_VALUE) {
-@@ -1298,7 +1318,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1306,7 +1326,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              if (ex->window == s->xwin && ex->count == 0u) exposed = true;
          } else if (type == XCB_MAP_NOTIFY) {
              const xcb_map_notify_event_t *mn = (const xcb_map_notify_event_t *)ev;
@@ -97,10 +97,10 @@ index 48283342e532328a61b4ee2be4ee5e5945eb667b..30560d4b27853529fd1ec40dbb11a920
              // XKB MapNotify/NewKeyboardNotify carry only the changed range, not the keysym payload
              // at send time: refresh immediately so persistent remaps, layout switches, and delayed
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 97c1d5016fb27b861dcade800c8b13a3f15d2180..9a8ea64435a5bf5caab6f81099fe47fa3ae3fafc 100644
+index b0093709fe04888061b4eea87d3e20356adcc858..3fdd08e16cb28b926938715d5508ec8b97d7f9dc 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -3707,6 +3707,122 @@ int main(void) {
+@@ -3927,6 +3927,122 @@ int main(void) {
      }
  }
  

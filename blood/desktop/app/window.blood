@@ -201,7 +201,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
         if f.list is .Some(at) {
-            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.y + at.h }, style: v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
             }
         }
@@ -221,6 +221,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         if w.top() is .Some(o) && o.area != "waiting" && !desk.base.is_beside(o.area) {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())
+                v.describe(0, "Close")
                 v.on_click(.Away)
                 draw_over(w.areas, f, o, mut v)
             }

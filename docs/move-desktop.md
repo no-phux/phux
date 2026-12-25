@@ -31,8 +31,8 @@ These go to `desktop.toml`, beside `config.toml`. After that the two apps no
 longer change each other.
 
 - what you chose in the old app's own settings: theme, font, text size,
-  cursor, copy on select, Option as Alt, notifications, contrast, line height
-  and secure keyboard entry
+  cursor, copy on select, Option as Alt, notifications, contrast, line height,
+  secure keyboard entry and the menu bar icon
 - shortcuts from `[rune.keys]`, with sequences such as `ctrl+b>v`, keys for
   plugins and keys you switched off
 - `notify = false` for both `done` and `failed` in `[rune.activity]`
@@ -47,8 +47,8 @@ The new app doesn't have these yet:
 - **Look:** glass, background pictures, density, motion, interface size, the
   system's accent colour, font features and weight, cell width, cursor
   thickness and glide, padding colour, Display P3
-- **Around the panes:** tab bar, title bar, sidebar views and width, quick terminal, menu
-  bar icon, tab previews, corner of the messages
+- **Around the panes:** tab bar, title bar, sidebar views and width, quick terminal,
+  tab previews, corner of the messages
 - **Behaviour:** smooth scrolling, trackpad gestures, asking before closing,
   alerts for the pane in front, the time to undo a close, reading output aloud
 - **Keys:** key modes, `key-defaults = false`, F13 and above, and shortcuts for

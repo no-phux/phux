@@ -1,0 +1,36 @@
+/// What an app has outside of its windows on a Mac: a menu at its picture in the Dock, an icon in the menu bar,
+/// and opening at login.
+namespace native
+
+/// An icon in the menu bar.
+@derive(Eq, Show)
+pub struct BarIcon {
+    /// Stands beside the picture, such as a number. It may be empty.
+    pub title: str = "",
+    /// What the icon is, for someone who points at it or hears the screen.
+    pub hint: str,
+    pub items: Vec<MenuItem>,
+}
+
+/// How it stands with opening at login. The system keeps it, and the person can change it there as well.
+@derive(Copy, Eq, Show)
+pub enum AtLogin {
+    On,
+    Off,
+    /// The person has yet to allow it, in the system's settings.
+    Asks,
+    /// The system does not know this app.
+    Unknown,
+}
+
+/// The menu of the icon, under its title. Nothing at all takes the icon away.
+pub fn encode_icon(icon: Option<BarIcon>) -> std.bytes.Bytes fails { Error } {
+    let .Some(i) = icon else { return std.bytes.Bytes.new() }
+    if i.hint.is_empty() { fail .InvalidInput { message: "an icon needs a hint" } }
+    encode_menus([Menu { title: i.title.clone(), items: i.items.clone() }])?
+}
+
+/// How the C side names it.
+pub fn login_state(name: str) -> AtLogin {
+    match name { "on" => .On, "off" => .Off, "ask" => .Asks, _ => .Unknown }
+}

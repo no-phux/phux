@@ -12,6 +12,7 @@ priv fn fonts_of(rune: toml.Value) -> Vec<str> {
 
 pub fn Read.look(mut r: Read, config: str, rune: toml.Value) {
     r.manner.blinks = rune.get_str("cursor-blink") != .Some("off")
+    r.manner.icon = rune.get_bool("menu-bar-icon") ?? false
     r.manner.secure = rune.get_bool("secure-input") ?? true
     r.manner.contrast = r.number(config, rune, "minimum-contrast", (1.0, 21.0), 1.0)
     r.manner.line = r.number(config, rune, "line-height", (1.0, 2.0), 0.0)

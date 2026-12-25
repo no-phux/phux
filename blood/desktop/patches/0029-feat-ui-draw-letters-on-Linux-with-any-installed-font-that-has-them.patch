@@ -375,10 +375,10 @@ index 6ca706e0a90f1fc0e20623578e7de0df879eb0fd..b3e359ba542c4ac1d55275b5d4e913f1
              }
          }
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index fae13539209c77ff8176aecb68dd2754bae98950..b539f9cdbe42291f5a9a72367cf11a80e31a8435 100644
+index 33e3c99fea777b0a8aee2fec24e8df6e5567300e..36a38635886ebca37b324b7d9684fb92037a724f 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -6659,3 +6659,60 @@ test "a screen reader on the real accessibility bus reads, hears and presses wha
+@@ -6879,3 +6879,60 @@ test "a screen reader on the real accessibility bus reads, hears and presses wha
          assert ran.stdout.contains("atspi: ok")
      }
  }
