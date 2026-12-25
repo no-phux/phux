@@ -74,6 +74,7 @@ pub fn main() -> u8 needs { Io } {
         a.now = std.sys.Clock.now()
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
+        let pace = desk.app.Pace.new()
         let studio = Studio {}
         let jobs = std.sync.Channel<Work>.new(1)
         let done = std.sync.Channel<desk.app.Painted>.new(1)
@@ -115,9 +116,10 @@ pub fn main() -> u8 needs { Io } {
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
-            for l in mut a.lines { if changed { l.core.printed = false } else { l.not_drawn() } }
-            if changed { r.invalidate_all() }
+            if pace.draws(changed, now) { r.invalidate_all() }
+            for l in mut a.lines { l.rest(pace.reads_at(now)) }
             let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
+            if pace.wake() is .Some(t) { wake = sooner(wake, t) }
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
             let calls = alone.watch()
