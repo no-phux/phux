@@ -139,7 +139,7 @@ pub fn Ui.announce(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, 
     let s = ui.settings
     for x in std.mem.take(mut core.notes) {
         let shown = core.client.focused && (match core.client.tab() { .Some(t) => t.root.holds(x.pane), .None => false })
-        if ui.notifier.takes_note(x.pane, shown, s, now) { ui.deliver(Alert { title: x.title.clone(), body: x.body.clone() }, mut core) }
+        if ui.notifier.takes_note(x.pane, shown, s, now) { ui.deliver(Alert { title: if x.from.is_empty() { x.title.clone() } else { "${x.from}: ${x.title}" }, body: x.body.clone() }, mut core) }
     }
     if !(core.client.connection is .Attached) { ui.notifier.pending.clear(); return }
     ui.notifier.look(watched(core.client), core.client.focused, core.muted, s, now)

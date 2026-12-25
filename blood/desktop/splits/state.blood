@@ -76,7 +76,7 @@ priv fn divider_by(f: desk.base.Facts, t: ui.Rect, upright: bool, side: Side) ->
     let least: f32 = 0.0
     for i in 0..f.dividers.len() {
         let d: view desk.base.Divider = f.dividers[i]
-        if d.upright != upright || d.of is .List { continue }
+        if d.upright != upright || d.of is .List | .Dock { continue }
         let (at, edge, across) = if upright { (d.at.x + d.at.w / 2.0, if after { t.x + t.w } else { t.x }, d.at.y < t.y + t.h && t.y < d.at.y + d.at.h) }
             else { (d.at.y + d.at.h / 2.0, if after { t.y + t.h } else { t.y }, d.at.x < t.x + t.w && t.x < d.at.x + d.at.w) }
         let far = if after { at - edge } else { edge - at }

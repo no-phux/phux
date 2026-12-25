@@ -21,7 +21,7 @@ test "a note is shown with its pane, and the loud ones go on to the person" {
     assert c.notes.is_empty()
     c.record(at(1), NOTE_KEY, b"{\"title\":\"a\\u001b[2Jb\\u202e\",\"notify\":true}")
     std.test.assert_eq("clean", last(c), "a [2Jb · from @1")
-    assert c.notes.len() == 1 && c.notes[0].title == "@1: a [2Jb"
+    assert c.notes.len() == 1 && c.notes[0].from == "@1" && c.notes[0].title == "a [2Jb"
     c.record(at(1), NOTE_KEY, b"{\"title\":\"bad\",\"level\":\"error\"}")
     assert c.notes.len() == 2
     let many = c.client.notices.len()

@@ -40,6 +40,10 @@ pub struct App {
     pub notices: desk.base.Notices = .All,
     /// The panes whose agents do something, for the notice when they end.
     priv marks: Vec<Marked> = [],
+    /// The notices of programs that nobody has looked at yet, and those told last.
+    priv notes: Vec<Noted> = [],
+    /// Which window asked Git about a checkout, and as which turn.
+    priv checking: Vec<Checking> = [],
     /// The window where something was opened though the person did nothing just then.
     pub opened: Option<u32> = .None,
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
@@ -217,6 +221,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { id, title, body } => if !(a.notices is .None) { a.effects.push(.Notice { id, title, body }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
+            .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
@@ -262,6 +267,7 @@ pub fn App.front(a: App) -> Option<u64> {
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
+    if act.name != "changes" { a.windows[w].to_panes() }
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }

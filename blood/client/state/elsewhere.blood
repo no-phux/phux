@@ -30,6 +30,8 @@ pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }
 pub fn Core.look_everywhere(mut c: Core) {
     if c.elsewhere.on { return }
     c.elsewhere.on = true
+    // The notes of the other sessions were not followed so far.
+    c.marked.clear()
     if c.placed && c.two is .None { c.refresh() }
 }
 

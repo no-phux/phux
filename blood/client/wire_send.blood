@@ -32,6 +32,7 @@ pub const DO_ASK: u8 = 18
 pub const DO_NATIVE_AGENT: u8 = 56
 pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
+pub const DO_CHECKOUT: u8 = 60
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_HOLD_CLOSE: u8 = 94
 pub const DO_REOPEN_CLOSED: u8 = 95
@@ -250,6 +251,16 @@ priv fn command(mut out: std.bytes.Bytes, request: u32, what: [u8]) {
     put_field(mut body, 1, be(request.to_u64(), 4))
     put_field(mut body, 2, what)
     put_frame(mut out, COMMAND, body)
+}
+
+/// `ask` is JSON. The last byte is the version of the answers that this client reads.
+pub fn checkout(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, ask: str) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_CHECKOUT)
+    put_pane(mut c, p)
+    put_text(mut c, ask)
+    c.push_byte(2)
+    command(mut out, request, c)
 }
 
 pub fn kill_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {

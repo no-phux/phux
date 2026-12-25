@@ -1,0 +1,208 @@
+namespace desk.changes
+
+/// The panel: how it stands, the files, and the diff of the one that is picked.
+pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style { bg: .Some(f.look.ground), blocks_input: true })
+    v.col("keys", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: look }) { mut v =>
+        head(s, f, at, mut v)
+        if !s.why.is_empty() { said(f, "why", s.why, f.look.warn, mut v) }
+        else if s.all is .None { said(f, "wait", "Reading…", f.look.quiet, mut v) }
+        else if s.count() == 0 { said(f, "none", "Nothing is changed.", f.look.quiet, mut v) }
+        else {
+            files(s, f, at, mut v)
+            title(s, f, at, mut v)
+            body(s, f, at, mut v)
+        }
+        v.spacer("rest", .Fill, .Fill)
+        foot(s, f, at, mut v)
+    }
+    v.describe(0, "Changes")
+    v.on_input { move e => match e.kind {
+        .Key { key, .. } => if press(key, e.mods) is .Some(m) { .Send(m) } else if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(_) { .Pass } else { .Take },
+        .Text { .. } | .KeyUp { .. } | .Composing { .. } => .Take,
+        .Down { .. } => .Send(.Take),
+        _ => .Pass,
+    } }
+}
+
+/// This area has nothing over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    let _ = f
+    let _ = o
+    let _ = v
+}
+
+/// What a key does while the panel has the keyboard.
+pub fn press(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
+    if mods.cmd || mods.ctrl || mods.opt { return .None }
+    .Some(match key {
+        .Up => .Step { by: -1 },
+        .Down => .Step { by: 1 },
+        .PageUp => .Page { way: .Back },
+        .PageDown => .Page { way: .On },
+        .Space => .Page { way: if mods.shift { .Back } else { .On } },
+        .Home => .End { way: .Back },
+        .End => .End { way: .On },
+        .Enter => .Edit,
+        .Escape => .Close,
+        .Char { ch } => return letter(ch, mods),
+        _ => return .None,
+    })
+}
+
+priv fn letter(ch: u32, mods: ui.Mods) -> Option<Msg> {
+    .Some(match ch {
+        'n' => .Hunk { way: if mods.shift { .Back } else { .On } },
+        'p' => .Hunk { way: .Back },
+        'j' => .Step { by: 1 },
+        'k' => .Step { by: -1 },
+        'r' => .Read,
+        'c' => .Copy,
+        _ => return .None,
+    })
+}
+
+priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) } }
+
+priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_MONO), color: .Some(ink) } }
+
+priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
+
+priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, ink))) }
+}
+
+priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
+    v.button_styled(key, label, style, move msg)
+    v.describe(0, says)
+}
+
+priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let _ = at
+    v.row("head", row_box(HEAD, mut v)) { mut v =>
+        v.text_box("branch", summary(s), .Fill, .Hug, v.style(face(f, f.look.text)))
+        if s.all is .Some(_) || !s.why.is_empty() { button(f, "read", if s.is_reading() { "Reading…" } else { "Read again" }, "Read the changes again", .Read, mut v) }
+        button(f, "close", "Close", "Close the changes", .Close, mut v)
+    }
+}
+
+/// `main, 2 ahead: 3 files +12 -4`
+pub fn summary(s: State) -> str {
+    let .Some(all) = s.all else { return "Changes" }
+    let out = if all.branch is .Some(b) { bphux.state.one_line(b) } else if all.head.len() >= 7 { "at ${all.head[..7]}" } else { "No commit yet" }
+    if all.ahead > 0 { out.push(", ${all.ahead} ahead") }
+    if all.behind > 0 { out.push(", ${all.behind} behind") }
+    if all.files.is_empty() { return out }
+    let (added, deleted): (u64, u64) = (0, 0)
+    for x in all.files { added += x.added ?? 0; deleted += x.deleted ?? 0 }
+    out.push(": ${all.files.len()}${if all.cut { " or more" } else { "" }} ${if all.files.len() == 1 { "file" } else { "files" }} +${added} -${deleted}")
+    out
+}
+
+/// A wheel that turns in steps goes three rows at each.
+priv fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } else if dy > 0.0 { 3.0 * high } else if dy < 0.0 { -3.0 * high } else { 0.0 } }
+
+priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let .Some(all) = s.all else { return }
+    let shown = files_shown(s, f)
+    let end = std.num.min(s.files_top + shown, all.files.len())
+    v.list("files", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: shown.to_f32() * FILE } }, ui.ListAt { first: s.files_top, end, anchor: s.files_top, top: 0.0, sticky: .None, count: all.files.len() }) { mut v =>
+        for i in s.files_top..end { file(f, all.files[i], i, i == s.picked, mut v) }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Files { dy: points(dy, precise, FILE) }) } else { .Pass } }
+}
+
+/// The name before its folder, since a narrow panel cuts the end.
+priv fn file(f: desk.base.Facts, x: bphux.state.ChangedFile, i: u64, picked: bool, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
+    v.row_at("file", i, ui.Box { h: .Fixed { pt: FILE }, gap: 8.0, align: .Center, style }) { mut v =>
+        v.on_click(.Pick { at: i })
+        v.text("code", if x.code.is_empty() { "?" } else { x.code.clone() }, v.style(code(f, code_ink(f, x.code))))
+        let (name, folder) = parts(x.path)
+        v.text("name", name, v.style(face(f, f.look.text)))
+        v.text_box("folder", folder, .Fill, .Hug, v.style(face(f, f.look.quiet)))
+        if state_word(x.area) != "" { v.text("state", state_word(x.area), v.style(face(f, f.look.quiet))) }
+        if x.added is .Some(n) { v.text("added", "+${n}", v.style(code(f, f.look.good))) }
+        if x.deleted is .Some(n) { v.text("deleted", "-${n}", v.style(code(f, f.look.bad))) }
+    }
+    v.describe(if picked { ui.SELECTED } else { 0 }, file_words(x))
+}
+
+priv fn code_ink(f: desk.base.Facts, code: str) -> ui.Color { match code { "A" | "?" => f.look.good, "D" => f.look.bad, "U" => f.look.warn, _ => f.look.quiet } }
+
+/// The name, and the folder it is in.
+pub fn parts(path: str) -> (str, str) {
+    let clean = bphux.state.one_line(path)
+    let at = clean.rfind("/") ?? { return (clean, "") }
+    (clean[at + 1..].clone(), clean[..at].clone())
+}
+
+/// A change that is neither staged nor new needs no word.
+priv fn state_word(area: bphux.state.CheckoutArea) -> str {
+    match area { .Conflicted => "conflict", .Staged => "staged", .Unstaged | .Unknown => "", .Untracked => "new" }
+}
+
+/// What a screen reader says of the row.
+priv fn file_words(x: bphux.state.ChangedFile) -> str {
+    let out = bphux.state.one_line(x.path)
+    let word = state_word(x.area)
+    if !word.is_empty() { out.push(", ${word}") }
+    if x.code == "D" { out.push(", deleted") }
+    if x.added is .Some(n) { out.push(", ${n} added") }
+    if x.deleted is .Some(n) { out.push(", ${n} removed") }
+    out
+}
+
+/// The whole path of the file in view, above its diff.
+priv fn title(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let .Some(all) = s.all else { return }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEAD + files_shown(s, f).to_f32() * FILE, at.w, 1.0), fill: f.look.line })
+    v.row("title", row_box(HEAD, mut v)) { mut v =>
+        let x: view bphux.state.ChangedFile = all.files[s.picked]
+        let name = bphux.state.one_line(x.path)
+        v.text_box("name", if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, .Fill, .Hug, v.style(face(f, f.look.text)))
+        button(f, "copy", "Copy", "Copy the diff of this file", .Copy, mut v)
+        button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
+    }
+}
+
+/// Only the rows in view are drawn, however long the diff is. The one before stays, quiet, until its own is there.
+priv fn body(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    if !s.note.is_empty() { said(f, "note", s.note, f.look.warn, mut v) }
+    if s.sheet.rows.is_empty() { return }
+    let shown = rows_shown(s, f)
+    let end = std.num.min(s.top + shown, s.sheet.rows.len())
+    let look = v.style(ui.Style { opacity: if s.is_fresh() { 1.0 } else { 0.5 } })
+    v.list("diff", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: shown.to_f32() * f.cell.h }, style: look }, ui.ListAt { first: s.top, end, anchor: s.top, top: 0.0, sticky: .None, count: s.sheet.rows.len() }) { mut v =>
+        for i in s.top..end { line(s, f, i, mut v) }
+    }
+    v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Scroll { dy: points(dy, precise, f.cell.h) }) } else { .Pass } }
+}
+
+priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
+    let r = s.sheet.rows[i]
+    let kind = s.sheet.kind_of(r)
+    let (sign, ink, fill) = match kind {
+        .Added => ("+", f.look.text, f.look.good.with_alpha(0.14)),
+        .Removed => ("-", f.look.text, f.look.bad.with_alpha(0.14)),
+        .Same => (" ", f.look.quiet, ui.Color.clear()),
+        .Hunk => (" ", f.look.accent, ui.Color.clear()),
+        .Note => (" ", f.look.quiet, ui.Color.clear()),
+    }
+    v.row_at("line", i, ui.Box { h: .Fixed { pt: f.cell.h }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(fill) }) }) { mut v =>
+        let wide = (s.sheet.digits + 1).to_f32() * f.cell.w
+        v.text_box("at", s.sheet.number_of(r), .Fixed { pt: wide }, .Hug, v.style(code(f, f.look.quiet)))
+        let edge = match kind { .Added => f.look.good, .Removed => f.look.bad, .Same | .Hunk | .Note => f.look.quiet }
+        v.text_box("sign", if r.first { sign } else { " " }, .Fixed { pt: 2.0 * f.cell.w }, .Hug, v.style(code(f, edge)))
+        v.text_box("text", s.sheet.text_of(r), .Fill, .Fixed { pt: f.cell.h }, v.style(code(f, ink)))
+    }
+}
+
+/// What the keys do, while they do it, or what the last one did.
+priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let _ = at
+    let text = if !s.said.is_empty() { s.said.clone() } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if s.count() == 0 { "Esc closes, r reads again" } else { "↑↓ file   Space page   n p change   r read again   c copy   Return edit   Esc close" }
+    v.row("foot", row_box(FOOT, mut v)) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, f.look.quiet))) }
+}

@@ -41,6 +41,8 @@ priv enum Why {
     Open { pane: PaneId, berth: Berth },
     /// A pane goes to another session.
     Send,
+    /// About the checkout that a pane is in.
+    Checkout,
 }
 
 priv struct Waiting { request: u32, why: Why }

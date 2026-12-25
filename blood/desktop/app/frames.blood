@@ -25,6 +25,8 @@ pub struct Window {
     pub frames: Vec<Held> = [],
     pub list: bool = true,
     pub list_w: f32 = 220.0,
+    /// Of the changes, once the person has dragged them. 0: a part of the window.
+    pub dock_w: f32 = 0.0,
     pub facts: desk.base.Facts,
     pub areas: Areas = Areas {},
     /// The panes that had the keyboard, each once, the last one last.
@@ -67,6 +69,9 @@ pub fn Held.with(h: Held, line: u32) -> Held { Held { line, under: h.under, shar
 pub fn Window.top(w: Window) -> Option<desk.base.Over> {
     if w.facts.over.is_empty() { .None } else { .Some(w.facts.over[w.facts.over.len() - 1].clone()) }
 }
+
+/// The keyboard goes from the changes back to the panes. The panel stays where it is.
+priv fn Window.to_panes(mut w: Window) { w.facts.over.retain { o => o.area != "changes" } }
 
 pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) { w.areas.update(w.facts, move msg, mut out) }
 
@@ -166,6 +171,7 @@ pub fn App.used(a: App, n: u32) -> bool {
 
 /// Shows a place on a computer that there is a connection to.
 pub fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) {
+    a.windows[w].to_panes()
     let from = a.line(place.line) ?? { return }
     let computer = a.lines[from].computer.clone()
     let known: Option<str> = if place.session.is_empty() { if place.pane is .Some(p) { a.lines[from].core.session_of(p) } else { .None } } else { .Some(place.session.clone()) }
@@ -225,6 +231,7 @@ pub fn App.drop_frame(mut a: App, w: u64, at: u64) {
 }
 
 pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
+    a.windows[w].to_panes()
     let n = a.line(on.line) ?? { return }
     // Who picks a pane out of several wants to go on seeing the others.
     if a.windows[w].facts.focus != .Some(on.clone()) { a.windows[w].unfill(a.lines[n].core.lasting(on.pane)) }
@@ -273,7 +280,7 @@ priv fn App.even_out(mut a: App, w: u64) {
         let last = columns.len()
         if a.windows[w].frames[i].under && last > 0 { columns[last - 1].1 = std.num.max(columns[last - 1].1, wide) } else { columns.push((i, wide)) }
     }
-    let room = room_of(a.windows[w].facts.window, if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }, columns.len())
+    let room = room_of(a.windows[w].room(), a.windows[w].list_wide(), columns.len())
     let panes: u64 = 0
     for c in columns { panes += c.1; room -= rest_of(c.1, cell) }
     if panes == 0 { return }
@@ -324,6 +331,7 @@ pub fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
             }
         },
         .List => { a.windows[w].list_w = std.num.max(ratio * a.windows[w].facts.window.w, LEAST_LIST) },
+        .Dock => { a.windows[w].dock_w = std.num.max((1.0 - ratio) * a.windows[w].facts.window.w - GAP / 2.0, LEAST_DOCK) },
     }
 }
 

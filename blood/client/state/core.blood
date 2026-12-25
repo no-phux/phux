@@ -115,6 +115,8 @@ pub struct Core {
     priv edits: Vec<Edit> = [],
     priv sending: Vec<Sending> = [],
     priv expected: Vec<Expected> = [],
+    /// What `check_out` was asked for. The client takes them.
+    pub checked: Vec<CheckedOut> = [],
     /// The directory last asked for with `Browse`, and what is in it.
     pub browsed: Option<(str, Folder)> = .None,
     priv browsing: Option<(u32, str)> = .None,

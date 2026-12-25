@@ -1,0 +1,28 @@
+# A program's own notice comes when nobody looks at its pane, and names the pane. A click on the pane's row takes it back.
+focus
+wait $
+type printf '\033]9;seen here\007'; echo said-$((1+1))
+key enter
+wait said-2
+gone notice:
+type clear; sleep 1; printf '\033]777;notify;Build;all well\007'
+key enter
+run new-pane
+wait : Build
+run previous-tab
+wait withdraw: end:
+# The keys for one pane after another.
+run split-right
+wait 2 of 2
+wait $
+type echo here-$((1+1))
+key enter
+wait here-2
+key ctrl-shift-;
+type echo other-$((1+1))
+key enter
+wait other-2
+key ctrl-shift-]
+type echo here-$((2+2))
+key enter
+wait here-4

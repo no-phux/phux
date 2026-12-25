@@ -150,7 +150,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Due { .. } => s.try_sign_in(f, mut out),
         .Shut { what: "pair" } => s.offer = .None,
-        .Loaded { .. } | .Saved { .. } | .Shut { .. } => {},
+        .Loaded { .. } | .Saved { .. } | .Shut { .. } | .Checkout { .. } => {},
     }
 }
 

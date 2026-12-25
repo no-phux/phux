@@ -1,0 +1,28 @@
+/// Passes on what the changes ask Git, over the connection that has the pane, and brings the answers back.
+namespace desk.app
+
+priv struct Checking { win: u32, line: desk.base.LineId, request: u32, turn: u64 }
+
+pub fn App.check_out(mut a: App, w: u64, on: desk.base.PaneRef, of: bphux.state.CheckoutAsk, turn: u64) {
+    // One whose connection is gone gets its answer when the pane is there again, as another one.
+    let n = a.line(on.line) ?? { return }
+    let request = a.lines[n].core.check_out(on.pane, of)
+    a.checking.push(Checking { win: a.windows[w].id, line: on.line, request, turn })
+}
+
+/// Tells the windows what came. True when something did.
+priv fn App.checked(mut a: App) -> bool {
+    a.checking.retain { x => a.lines.any({ l => l.id == x.line }) }
+    let any = false
+    for n in 0..a.lines.len() {
+        let line = a.lines[n].id
+        for c in std.mem.take(mut a.lines[n].core.checked) {
+            let i = a.checking.find_index({ x => x.line == line && x.request == c.request }) ?? { continue }
+            let to = a.checking.remove(i) ?? { continue }
+            let w = a.window(to.win) ?? { continue }
+            any = true
+            a.heard(w, Asker { win: to.win, area: "changes", what: "" }, .Checkout { turn: to.turn, answer: c.answer.clone() })
+        }
+    }
+    any
+}

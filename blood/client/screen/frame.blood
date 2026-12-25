@@ -90,6 +90,9 @@ pub fn width(s: str) -> u64 {
 @derive(Copy)
 pub struct Joining { priv begun: bool = false, priv joined: bool = false }
 
+/// At the start of a text.
+pub fn Joining.new() -> Joining { Joining {} }
+
 /// The columns `c` adds: 0 when it belongs to the character before, `.None` when it is not drawn.
 pub fn Joining.take(mut j: Joining, c: u32) -> Option<u64> {
     let .Some(w) = columns(c) else { return .None }

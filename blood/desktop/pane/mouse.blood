@@ -46,7 +46,7 @@ priv fn mouse(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEv
     let theirs = t.mouse && !e.mods.shift
     if s.held is .Some(h) && h.pane == t.pane { theirs = h.theirs }
     if e.kind is .Down { button, .. } {
-        if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
+        if f.focus != .Some(t.pane.clone()) || desk.changes.has_keys(f) { out.asks.push(.Focus { on: t.pane.clone() }) }
         s.held = .Some(Held { pane: t.pane.clone(), button: button_of(button).0, theirs })
     }
     if theirs { for_program(mut s, f, t, e, mut out) } else { for_person(mut s, f, t, e, mut out) }
