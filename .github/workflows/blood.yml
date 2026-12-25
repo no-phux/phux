@@ -28,8 +28,9 @@ permissions:
   actions: read
 
 concurrency:
-  # The run with Blood's tip takes longer, and a push does not wait for it.
-  group: blood-${{ github.ref }}-${{ github.event_name }}
+  # Each push to BLOOD is tested and built at once. Only `publish` waits for another. The clock's runs
+  # try Blood's tip, one after the other.
+  group: blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
   # On BLOOD a run may be publishing.
   cancel-in-progress: ${{ github.ref != 'refs/heads/BLOOD' }}
 
