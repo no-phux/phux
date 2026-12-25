@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { repoPath } from "../lib/repo.ts";
-import { list, str, table, type Table } from "../lib/value.ts";
+import { list, str, strings, table, type Table } from "../lib/value.ts";
 
 /** Every workflow file name, e.g. `ci.yml`. */
 export function workflowNames(): string[] {
@@ -88,4 +88,15 @@ export function concurrencyGroup(owner: Table, context: Table): string {
   return group.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) =>
     String(evaluate(body, context)),
   );
+}
+
+export function events(document: Table): Table {
+  const on = document["on"];
+  if (typeof on === "string") return { [on]: {} };
+  if (Array.isArray(on)) return Object.fromEntries(on.map((event) => [String(event), {}]));
+  return table(on);
+}
+
+export function asStrings(value: unknown): string[] {
+  return typeof value === "string" ? [value] : strings(value);
 }

@@ -68,6 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
+          # shellcheck disable=SC2086 # A list of names.
           sudo apt-get install -y --no-install-recommends $PACKAGES
           # The tests call it by this name.
           sudo ln -s "$(command -v clang-20)" /usr/local/bin/clang-23
@@ -149,6 +150,7 @@ jobs:
       - run: |
           set -euo pipefail
           sudo apt-get update
+          # shellcheck disable=SC2086 # A list of names.
           sudo apt-get install -y --no-install-recommends $PACKAGES
           mkdir "$RUNNER_TEMP/toolchains"
           tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
