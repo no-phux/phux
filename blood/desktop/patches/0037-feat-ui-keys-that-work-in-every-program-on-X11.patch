@@ -108,7 +108,7 @@ index 9b12ca460a65c7f74b52104ff7cb4a895354b944..22ec8bfa5496349f03589bdadf27c1bf
          };
          uint32_t index = reg->request.output;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..70a29d9d6d2249328b8f6722e2304bdb0da5ab09 100644
+index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833146e8afd 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1255,6 +1255,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
@@ -124,7 +124,7 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..70a29d9d6d2249328b8f6722e2304bdb
      if (override_redirect || s->is_panel) {
          const char *type_name = override_redirect ? "_NET_WM_WINDOW_TYPE_NOTIFICATION"
                                : (!s->activating ? "_NET_WM_WINDOW_TYPE_UTILITY" : NULL);
-@@ -1341,6 +1347,138 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+@@ -1330,6 +1336,138 @@ UI_LINUX_INTERNAL void x11_key_down(LinuxShell *s, const xcb_key_press_event_t *
      }
  }
  
@@ -260,9 +260,9 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..70a29d9d6d2249328b8f6722e2304bdb
 +    return true;
 +}
 +
- UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
-     xcb_generic_event_t *ev;
-     bool exposed = false;
+ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+     switch (detail) {
+         case 1u: *out = UI_BUTTON_LEFT; return true;
 @@ -1349,6 +1487,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
          bool synthetic = (ev->response_type & 0x80u) != 0u;
          if (xim_filter(s, ev)) {
