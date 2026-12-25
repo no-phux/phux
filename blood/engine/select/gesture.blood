@@ -287,7 +287,8 @@ pub fn selection_gesture_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 
 @export("ghostty_selection_gesture_free")
 pub fn selection_gesture_free(gesture: Option<Addr>, t: Option<Addr>) {
     provide { std.Unsafe } { provide { Heap, Call } {
-        let (.Some(gesture), .Some(t)) = (gesture, t) else { return }
+        // The Rust bindings free it without its terminal.
+        let .Some(gesture) = gesture else { return }
         release_anchor(gesture)
         handle_free(.Some(gesture))
     } }

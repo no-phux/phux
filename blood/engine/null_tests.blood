@@ -75,3 +75,28 @@ test "null puts every setting of a terminal back" {
         terminal_free(.Some(t))
     }
 }
+
+priv fn anchors(t: Addr) -> Option<u64> needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return .None }
+    defer { give(t, move term) }
+    .Some(term.tracked.len())
+}
+
+test "a gesture is freed without its terminal, and leaves no anchor there" {
+    provide { std.Unsafe, Heap } {
+        let t = made { out => terminal_new(.None, out, 80, 24) }
+        let gesture = made { out => selection_gesture_new(.None, out) }
+        let press = made { out => selection_gesture_event_new(.None, out, 0) }
+        // Room for a cell, and then for a selection.
+        let room = c_memory(std.mem.size_of<CSelection>())
+        defer c_release(room.slot())
+        assert terminal_grid_ref(.Some(t), CPoint { tag: 0, pad0: 0, x: 0, y: 0, pad1: 0 }, .Some(room)) == OK
+        assert selection_gesture_event_set(.Some(press), 1, .Some(room)) == OK
+        let _ = selection_gesture_event(.Some(gesture), .Some(t), .Some(press), .Some(room))
+        assert anchors(t) == .Some(1)
+        selection_gesture_free(.Some(gesture), .None)
+        assert anchors(t) == .Some(0)
+        selection_gesture_event_free(.Some(press))
+        terminal_free(.Some(t))
+    }
+}
