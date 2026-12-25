@@ -17,7 +17,8 @@ test "a diff has the numbers of the file as it is now, and of what is gone the o
     std.test.assert_eq("rows", shown(s), "@|Line 8  fn main\n 8|same\n-9|old\n+9|new\n+10|    more\n 11|last\n@|Line 21\n-20|gone\n!|No newline at end of file\n")
     assert s.digits == 2
     assert s.hunk(0, .On) == .Some(6) && s.hunk(6, .Back) == .Some(0) && s.hunk(6, .On) is .None
-    assert s.line_at(0) == 8 && s.line_at(3) == 9
+    // The first line that is changed, though the old one is above it.
+    assert s.line_at(0) == 9 && s.line_at(3) == 9 && s.line_at(5) == 20
 }
 
 test "a line that is too long goes on in the next row, and no part of it is lost" {

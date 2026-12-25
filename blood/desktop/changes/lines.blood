@@ -148,13 +148,18 @@ pub fn Sheet.hunk(s: Sheet, row: u64, way: Way) -> Option<u64> {
 
 /// The line of the file to open an editor at, for someone who looks at `row`: the first change from there.
 pub fn Sheet.line_at(s: Sheet, row: u64) -> u64 {
-    let near: u64 = 1
+    let near: Option<u64> = .None
+    let gone = false
     for i in row..s.rows.len() {
         let l = s.lines[s.rows[i].line]
-        if l.kind is .Added | .Text { return l.at }
-        if l.kind is .Same { near = l.at }
-        // What is gone was before the line that comes now.
-        if l.kind is .Removed { return std.num.max(near, 1) }
+        match l.kind {
+            .Added | .Text => return l.at,
+            // Where lines are gone and none came for them, the one after them is as near as it gets.
+            .Same => { if gone { return l.at }; near = .Some(l.at) },
+            .Removed => { gone = true; near = .Some(near ?? l.at) },
+            .Hunk => { if gone { return near ?? 1 }; near = .None },
+            .Note => {},
+        }
     }
-    near
+    near ?? 1
 }
