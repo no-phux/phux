@@ -32,7 +32,29 @@ priv fn left_out(w: Ahead) -> str { if w.typed.is_empty() { "" } else { " What w
 /// The pane is here and has the keyboard.
 pub fn Core.landed(mut c: Core) {
     let .Some(w) = std.mem.take(mut c.ahead) else { return }
-    for a in w.typed { c.act(a) }
+    c.hand_over(w.typed)
+}
+
+/// Gives what was kept to the pane that has the keyboard now. That one may need to ask before a paste where
+/// the last did not, and a key typed before the question was there must not answer it.
+pub fn Core.hand_over(mut c: Core, typed: [Action]) {
+    for i in 0..typed.len() {
+        let asks: Option<str> = if typed[i] is .Paste { text } { bphux.input.asks_about(c.client, text) } else { .None }
+        let question = asks ?? { c.act(typed[i]); continue }
+        if !c.client.may_be_asked() { c.say(.Warning, "A paste may run commands in this pane. It is left out, with what was typed after it."); return }
+        c.act(.Show { overlay: .Confirm { text: question, yes: typed[i].clone() } })
+        if typed[i + 1..].any({ a => !is_release(a) }) { c.say(.Warning, "A paste waits for your answer. What was typed after it is left out.") }
+        return
+    }
+}
+
+pub fn is_release(a: Action) -> bool { if a is .SendKey { key } { key.press is .Release } else { false } }
+
+/// Where to go on another computer, once what was typed has gone to its pane or can wait no longer. This
+/// client ends with that.
+pub fn Core.takes_leave(mut c: Core) -> Option<(str, str)> {
+    if c.left_behind() > 0 { if c.awaits() is .Some(t) { if c.now_ns < t { return .None } } }
+    std.mem.take(mut c.leave_for)
 }
 
 /// It will not get the keyboard.

@@ -312,9 +312,15 @@ pub fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
     let .Some(t) = c.tab() else { return }
     // One of a 2.0 server may be starting again, and then keeps it.
     if c.pane(t.focus) is .Some(p) { if p.ended is .Some(_) && p.stopped.is_empty() { return } }
-    let whole = takes_whole_pastes(c, t.focus)
-    // Every pane in step gets it, so the most careful one decides.
-    if c.sync_panes && !t.zoomed { for s in t.root.slots() { whole = whole && takes_whole_pastes(c, s.pane()) } }
     let act = bphux.state.Action.Paste { text: data.clone() }
-    i.out.push(if is_unsafe(data, whole) { confirm(paste_question(data, whole), act) } else { act })
+    i.out.push(if asks_about(c, data) is .Some(question) { confirm(question, act) } else { act })
+}
+
+/// What to ask before a paste goes where typing goes now, or none when nothing there would run it.
+pub fn asks_about(c: bphux.state.Client, text: [u8]) -> Option<str> {
+    let t = c.tab()?
+    let whole = takes_whole_pastes(c, if c.popup is .Some(p) { p.pane } else { t.focus })
+    // Every pane in step gets it, so the most careful one decides.
+    if c.popup is .None && c.sync_panes && !t.zoomed { for s in t.root.slots() { whole = whole && takes_whole_pastes(c, s.pane()) } }
+    if is_unsafe(text, whole) { .Some(paste_question(text, whole)) } else { .None }
 }

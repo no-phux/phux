@@ -293,7 +293,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         send(server, mut core, mut ui.typing)
         if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
-        if std.mem.take(mut core.leave_for) is .Some(to) {
+        if core.takes_leave() is .Some(to) {
             if ui.hand_off(to.0, to.1) { return .Over { why: "" } }
             core.say(.Warning, "cannot go to ${to.0}: ${if ui.far.handoff.is_empty() { "only `phux attach` can" } else { "its name could not be passed on" }}")
             continue
