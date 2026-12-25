@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "`quick` runs the quick terminal's part alone"
+        description: "The one part to run: `keys` or `quick`"
         default: ""
 
 permissions:

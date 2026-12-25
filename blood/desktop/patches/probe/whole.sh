@@ -60,6 +60,7 @@ looks() {
 }
 . "$here/closing.sh"
 . "$here/quick.sh"
+. "$here/keys-mac.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -80,6 +81,18 @@ if [ "${ONLY:-}" = quick ]; then
   act chord cmd-q
   for _ in $(seq 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
   if kill -0 "$pid" 2>/dev/null; then result 1 "it quits"; else result 0 "it quits"; fi
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
+if [ "${ONLY:-}" = keys ]; then
+  mode=keys
+  settle_in
+  begin
+  reads "the window shows the session" work
+  keys
+  shot keys
+  act chord cmd-q
   tail -n 20 "$out/$mode.log"
   exit "$failed"
 fi
@@ -171,6 +184,7 @@ for mode in dark light; do
   act chord cmd-shift-w
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
+  [ "$mode" = dark ] && keys
   closings
   unseen
   [ "$mode" = dark ] && { quick; quick_alone; no_prompt after; }

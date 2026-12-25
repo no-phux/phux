@@ -54,6 +54,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | keys of every program | `Window.register_hotkey` works on X11 too, so a key opens the quick terminal whatever is in front; its window has no title bar there, and keeps the keyboard on Wayland |
 | the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
+| Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
 | the end of the app | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 

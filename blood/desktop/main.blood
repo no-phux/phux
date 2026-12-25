@@ -341,7 +341,8 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
         let room = ui.app.Size { w: size.0, h: size.1 }
-        let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: .Activating } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
+        // On a Mac only a panel that does not bring its app to the front is seen over a program that fills the screen.
+        let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: if a.mac { .NonActivating } else { .Activating } } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
         let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }
         sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }

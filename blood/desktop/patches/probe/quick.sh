@@ -24,8 +24,15 @@ quick() {
   quick_key
   opens "it opens again"
   sleep 1
-  osascript -e 'tell application "Finder" to activate'
-  goes "it goes when another program is in front"
+  open -a TextEdit
+  goes "it goes when another program comes to the front"
+  sleep 1
+  quick_key
+  opens "it opens over that one"
+  sleep 1
+  act tap 500 700
+  goes "it goes with a click beside it"
+  osascript -e 'tell application "TextEdit" to quit saving no'
   osascript -e 'tell application "System Events" to set visible of (first process whose unix id is '"$pid"') to false'
   sleep 1
   quick_key
@@ -64,7 +71,7 @@ quick_space() {
   sleep 1
   act chord escape
   sleep 1
-  act chord ctrl-right
+  osascript -e 'tell application "System Events" to key code 124 using control down'
   sleep 2
   if ! finds "here 0" act here; then echo "skip  $mode: no second desktop could be made here"; shot no-space; return; fi
   quick_key
@@ -76,7 +83,7 @@ quick_space() {
   shot quick-second-desktop
   quick_key
   goes "and closes there"
-  act chord ctrl-left
+  osascript -e 'tell application "System Events" to key code 123 using control down'
   sleep 2
 }
 # With no window open the app goes on for the key, and a click on its picture in the Dock brings the window back.
