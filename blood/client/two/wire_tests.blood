@@ -146,7 +146,7 @@ priv fn assert_fields(got: std.json.Value, had: std.json.Value) {
 
 test "a new session is asked for as on the Rust side" {
     provide { std.sys.Host } {
-        let r = ensure_session("work", Shell { cwd: "/work" })
+        let r = ensure_session("work", bphux.Launch { cwd: "/work" })
         let out = std.bytes.Bytes.new()
         apply(mut out, 1, Key { hi: 0x0F0F0F0F0F0F0F0F, lo: 0x0F0F0F0F0F0F0F0F }, r)
         assert_like("APPLY", out, APPLY, [5, 6])

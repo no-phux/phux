@@ -138,7 +138,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
-    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, Shell {})) }
+    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, bphux.Launch {})) }
 }
 
 /// Listens first and reads then, so that nothing falls in between.
@@ -205,7 +205,7 @@ pub fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) 
     // A session is made with a shell. One that was there may have nothing left in it.
     if empty && !l.filled {
         l.filled = true
-        if l.session is .Some(s) { let n = l.ask(mut out, seed, open_tab(s, .None, Shell {})); l.own.asked_focus(n) }
+        if l.session is .Some(s) { let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, "")); l.own.asked_focus(n) }
     }
     l.filled = true
     news

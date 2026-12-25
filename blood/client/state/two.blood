@@ -33,6 +33,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
+    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.checked_two(kind, body)? { return } }
     // The older version was refused before; this server knows neither.
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -73,6 +74,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     if kind == bphux.two.OUTPUT {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
+        c.program_reads(i)
         if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
     }
 }
@@ -312,7 +314,7 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
-        .Welcome | .ReportBug { .. } => return false,
+        .Welcome | .ReportBug { .. } | .ReadClipboard { .. } => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
         .LockSize { locked } => c.lock_size_two(locked),

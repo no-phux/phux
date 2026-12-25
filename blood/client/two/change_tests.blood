@@ -15,7 +15,7 @@ test "changes are written as the server reads them" {
     assert rename(.Tab { key: a }, "").op == "{\"tab_rename\":{\"tab\":\"${x}\"}}"
     assert lock_tab(a, true).op == "{\"tab_lock\":{\"tab\":\"${x}\",\"locked\":true}}"
     assert move_tab(a, b, 2).op == "{\"tab_move\":{\"tab\":\"${x}\",\"to\":\"${y}\",\"index\":2}}"
-    let open = open_beside(a, BELOW, Shell { cwd: "/x" })
+    let open = open_beside(a, BELOW, bphux.Launch { cwd: "/x" }, "")
     assert open.op.starts_with("{\"open\":{\"block\":{\"made_by\"") && open.op.ends_with(",\"at\":{\"beside\":{\"block\":\"${x}\",\"side\":\"below\"}}}}")
     assert open.options.len() == 1
 }
@@ -23,18 +23,18 @@ test "changes are written as the server reads them" {
 test "a digest is text like a key" {
     let sum: [u8; 32] = [7; 32]
     assert base32(sum) == "a4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dq"
-    assert open_beside(Key { lo: 1 }, RIGHT, Shell {}).op.contains("\"options_digest\":\"4oymiquy7qobjgx36tejs35zeqt24qpemsnzgtfeswmrw6csxbkq\"")
+    assert open_beside(Key { lo: 1 }, RIGHT, bphux.Launch {}, "").op.contains("\"options_digest\":\"4oymiquy7qobjgx36tejs35zeqt24qpemsnzgtfeswmrw6csxbkq\"")
 }
 
 test "a program is asked for with what it runs, where and in which environment" {
     let what = bphux.Launch { argv: ["sh", "-c", "a \"b\""], cwd: "/x", env: [("A", "1"), ("B", "two")] }
     let s = Key { lo: 2 }
-    let tab = run_in_tab(s, what, "Live View")
+    let tab = open_tab(s, .None, what, "Live View")
     assert tab.op.starts_with("{\"tab_open\":{\"session\":\"${s.text()}\",\"tab\":{\"name\":\"Live View\",\"locked\":false,\"layout\":{\"leaf\":{\"blocks\":[{\"made_by\"")
     assert tab.op.contains("\"flavor\":\"command\"") && tab.op.contains("\"on_end\":\"remove\"")
     assert std.text.from_utf8_lossy(tab.options[0]) == "{\"terminal\":{\"argv\":[\"sh\",\"-c\",\"a \\\"b\\\"\"],\"cwd\":\"/x\",\"env\":[[\"A\",\"1\"],[\"B\",\"two\"]]}}"
     let one = Key { lo: 1 }
-    assert run_beside(one, RIGHT, what, "").op.ends_with(",\"at\":{\"beside\":{\"block\":\"${one.text()}\",\"side\":\"right\"}}}}")
+    assert open_beside(one, RIGHT, what, "").op.ends_with(",\"at\":{\"beside\":{\"block\":\"${one.text()}\",\"side\":\"right\"}}}}")
     let held = run_in_box(s, 4, what, "t", true).op
     assert held.contains("\"on_end\":\"keep\"") && held.ends_with("\"why\":{\"popup\":{\"client\":\"4\"}}}}}}")
 }

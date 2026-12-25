@@ -58,6 +58,8 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     let input = std.bytes.Bytes.new()
     input.push_u16_be(16)
     input.push_str("terminal.event/1")
+    input.push_u16_be(16)
+    input.push_str("terminal.bytes/1")
     c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (7, input.view_of().to_vec())]))?
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
@@ -127,7 +129,7 @@ test "nothing of 1.x is ever sent to a 2.0 server" {
         c.act(a)
         c.settle()
     }
-    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.SHOWING }
+    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.BLOCK_READ }
     c.apply(bphux.DETACHED, frame([(1, [0])]))?
     assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
 }
@@ -151,4 +153,19 @@ test "a server that refuses the version is greeted with the other" {
     new.meet(bphux.two.Link.new("work"))
     new.apply(bphux.ERROR, refusal)?
     assert new.other_version
+}
+
+test "a program reads the clipboard once the person says yes, in the bytes of a terminal" {
+    let c = met()?
+    open_first(mut c)?
+    c.reads = .Ask
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (6, b"\x1b]52;c;?\x07".to_vec())]))?
+    let .Some(.Confirm { yes, .. }) = c.client.overlay.clone() else { assert false; return }
+    assert gone_out(mut c).is_empty()
+    c.client.overlay = .None
+    c.act(yes)
+    c.clipboard(b"aGk=")
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 5) == 5
+    assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
 }

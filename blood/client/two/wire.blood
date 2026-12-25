@@ -12,6 +12,7 @@ pub const RESIZE: u8 = 0x62
 pub const VIEW_UP: u8 = 0x63
 pub const SIZE_CLAIM: u8 = 0x65
 pub const SHOWING: u8 = 0x67
+pub const BLOCK_READ: u8 = 0x69
 
 pub const DONE: u8 = 0xD5
 pub const APPLIED: u8 = 0xD6
@@ -24,6 +25,7 @@ pub const CUT_CHUNK: u8 = 0xDF
 pub const CUT_READY: u8 = 0xE0
 pub const OUTPUT: u8 = 0xE1
 pub const VIEW_END: u8 = 0xE6
+pub const BLOCK_RESULT: u8 = 0xE7
 
 /// What the terminal creator calls things.
 pub const TERMINAL: str = "phux.terminal"
@@ -33,6 +35,9 @@ priv const LAUNCH: str = "v1.launch/1"
 priv const SCREEN: str = "screen"
 priv const VT: str = "terminal.vt/1"
 priv const TERMINAL_EVENT: str = "terminal.event/1"
+priv const TERMINAL_BYTES: str = "terminal.bytes/1"
+/// A method of a terminal is asked in the JSON of the 1.x command of its name.
+priv const COMMAND_JSON: str = "terminal.command/1"
 
 /// The capabilities of a 1.x client. 2.0 asks for the field and reads nothing in it, and a 1.x server
 /// can tell from it that this is a hello.
@@ -132,6 +137,7 @@ pub const TYPED: u8 = 1
 pub const PASTED: u8 = 2
 pub const POINTER: u8 = 3
 pub const FOCUS: u8 = 4
+priv const PROGRAM: u8 = 5
 
 /// `seq` counts every input of this connection, from 1. `format` is where VIEW_OPENED names the form
 /// of `event`.
@@ -164,6 +170,36 @@ pub fn showing(mut out: std.bytes.Bytes, s: Showing) {
     bphux.put_frame(mut out, SHOWING, body)
 }
 
+/// Asks a method that only reads of a block.
+pub fn ask_block(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, method: str, args: str) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, request.to_u64(), 4)
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("block")
+    w.begin_object()
+    w.field_str("host", host.text())
+    w.field_str("block", block.text())
+    w.end_object()
+    w.end_object()
+    bphux.put_field(mut body, 4, w.view_of())
+    bphux.put_field(mut body, 5, std.bytes.of_str(method))
+    let asked = std.bytes.Bytes.new()
+    put_word(mut asked, COMMAND_JSON)
+    asked.push_str(args)
+    bphux.put_field(mut body, 6, asked)
+    bphux.put_frame(mut out, BLOCK_READ, body)
+}
+
+/// What a method answered: the form it is in, and the bytes.
+pub fn block_result(body: [u8]) -> (str, Vec<u8>) fails { std.Malformed } {
+    let all = bphux.field(body, 4) ?? b""
+    let at: u64 = 0
+    let n = bphux.read_uint(all, mut at, 2)?
+    let form = std.text.from_utf8_lossy(bphux.read_raw(all, mut at, n)?)
+    (form, all[at..all.len()].to_vec())
+}
+
 /// A change: its JSON, and the options of each new block in it, in order.
 pub struct Request { pub op: str, pub options: Vec<Vec<u8>> = [] }
 
@@ -192,10 +228,10 @@ pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
     Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, server: Key.of(bphux.field(body, 5) ?? b"")?, client: bphux.uint(body, 13) }
 }
 
-/// The key, stream and number of the event form in VIEW_OPENED. A view that takes none is only
+/// The key, stream and numbers of the event form and of plain bytes in VIEW_OPENED. A view that takes none is only
 /// looked at.
 @derive(Copy, Eq, Show)
-pub struct Opened { pub request: u32, pub stream: u64, pub events: Option<u64> = .None }
+pub struct Opened { pub request: u32, pub stream: u64, pub events: Option<u64> = .None, pub plain: Option<u64> = .None }
 
 pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
     let got = Opened { request: bphux.uint(body, 1).to_u32(), stream: bphux.uint(body, 2) }
@@ -204,7 +240,8 @@ pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
     let i: u64 = 0
     while at < list.len() {
         let n = bphux.read_uint(list, mut at, 2)?
-        if bphux.read_raw(list, mut at, n)? == std.bytes.of_str(TERMINAL_EVENT) { got.events = .Some(i) }
+        let form = bphux.read_raw(list, mut at, n)?
+        if form == std.bytes.of_str(TERMINAL_EVENT) { got.events = .Some(i) } else if form == std.bytes.of_str(TERMINAL_BYTES) { got.plain = .Some(i) }
         i += 1
     }
     got

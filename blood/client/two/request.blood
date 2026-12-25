@@ -1,46 +1,55 @@
 /// The changes this client asks for, as 2.0's JSON has them.
 namespace bphux.two
 
-/// A new terminal: the person's shell, in `cwd` or, with none, where the server runs.
-@derive(Eq, Show)
-pub struct Shell { pub cwd: str = "" }
-
-pub fn Shell.options(s: Shell) -> Vec<u8> {
-    if s.cwd.is_empty() { return [] }
+/// The options of a terminal that runs `what`: nothing at all for the person's shell where the server runs.
+priv fn launch_options(what: bphux.Launch) -> Vec<u8> {
+    if what.argv.is_empty() && what.cwd.is_empty() && what.env.is_empty() { return [] }
     let w = std.json.Writer.new()
     w.begin_object()
     w.key("terminal")
     w.begin_object()
-    w.field_str("cwd", s.cwd)
+    if !what.argv.is_empty() {
+        w.key("argv")
+        w.begin_array()
+        for a in what.argv { w.str(a) }
+        w.end_array()
+    }
+    if !what.cwd.is_empty() { w.field_str("cwd", what.cwd) }
+    if !what.env.is_empty() {
+        w.key("env")
+        w.begin_array()
+        for e in what.env { w.begin_array(); w.str(e.0); w.str(e.1); w.end_array() }
+        w.end_array()
+    }
     w.end_object()
     w.end_object()
     w.view_of().to_vec()
 }
 
-/// What a new terminal runs, its name, and whether it stays once that ended.
-priv struct Made { flavor: str = SHELL, name: str = "", keep: bool = false }
-
-priv fn put_new_block(mut w: std.json.Writer, options: [u8]) { put_new(mut w, Made {}, options) }
-
-priv fn put_new(mut w: std.json.Writer, m: Made, options: [u8]) {
+/// A new terminal that runs `what`, or the person's shell when that names no program. Its options go beside the
+/// request. With `keep` it stays once its program ended.
+priv fn put_new(mut w: std.json.Writer, what: bphux.Launch, title: str, keep: bool) -> Vec<u8> {
+    let options = launch_options(what)
     w.begin_object()
     w.key("made_by")
     w.begin_object()
     w.field_str("creator", TERMINAL)
-    w.field_str("flavor", m.flavor)
+    w.field_str("flavor", if what.argv.is_empty() { SHELL } else { COMMAND })
     w.end_object()
-    if !m.name.is_empty() { w.field_str("name", m.name) }
+    if !title.is_empty() { w.field_str("name", name_of(title)) }
     let sum = std.crypto.sha256(options)
     w.field_str("options_digest", base32(sum))
-    w.field_str("on_end", if m.keep { "keep" } else { "remove" })
+    w.field_str("on_end", if keep { "keep" } else { "remove" })
     w.field_str("reach", "granted")
     w.field_bool("borrow", false)
     w.field_str("start", "yes")
     w.end_object()
+    options
 }
 
-priv fn put_new_tab(mut w: std.json.Writer, options: [u8]) {
+priv fn put_new_tab(mut w: std.json.Writer, what: bphux.Launch, title: str) -> Vec<u8> {
     w.begin_object()
+    if !title.is_empty() { w.field_str("name", name_of(title)) }
     w.field_bool("locked", false)
     w.key("layout")
     w.begin_object()
@@ -48,17 +57,17 @@ priv fn put_new_tab(mut w: std.json.Writer, options: [u8]) {
     w.begin_object()
     w.key("blocks")
     w.begin_array()
-    put_new_block(mut w, options)
+    let options = put_new(mut w, what, title, false)
     w.end_array()
     w.field_u64("front", 0)
     w.end_object()
     w.end_object()
     w.end_object()
+    options
 }
 
 /// The session of that name, made with a shell when there is none.
-pub fn ensure_session(name: str, shell: Shell) -> Request {
-    let options = shell.options()
+pub fn ensure_session(name: str, what: bphux.Launch) -> Request {
     let w = std.json.Writer.new()
     w.begin_object()
     w.key("session_ensure")
@@ -70,25 +79,57 @@ pub fn ensure_session(name: str, shell: Shell) -> Request {
     w.end_object()
     w.key("tabs")
     w.begin_array()
-    put_new_tab(mut w, options)
+    let options = put_new_tab(mut w, what, "")
     w.end_array()
     w.end_object()
     w.end_object()
     Request { op: w.finish(), options: [options] }
 }
 
-/// A tab with a shell, last in the session or at `index`.
-pub fn open_tab(session: Key, index: Option<u64>, shell: Shell) -> Request {
-    let options = shell.options()
-    let w = std.json.Writer.new()
-    w.begin_object()
-    w.key("tab_open")
-    w.begin_object()
+/// A tab that runs `what`, last in the session or at `index`.
+pub fn open_tab(session: Key, index: Option<u64>, what: bphux.Launch, title: str) -> Request {
+    let w = begun("tab_open")
     w.field_str("session", session.text())
     if index is .Some(i) { w.field_u64("index", i) }
     w.key("tab")
-    put_new_tab(mut w, options)
+    let options = put_new_tab(mut w, what, title)
+    with_options(move w, move options)
+}
+
+/// `what` beside a block's whole spot, its stack included.
+pub fn open_beside(block: Key, side: str, what: bphux.Launch, title: str) -> Request {
+    let w = begun("open")
+    w.key("block")
+    let options = put_new(mut w, what, title, false)
+    put_beside(mut w, block, side)
+    with_options(move w, move options)
+}
+
+/// Runs `what` in a box of `client`'s. With `keep` it stays when the program ends, so that the person
+/// can read why.
+pub fn run_in_box(session: Key, client: u64, what: bphux.Launch, title: str, keep: bool) -> Request {
+    let w = begun("open")
+    w.key("block")
+    let options = put_new(mut w, what, title, keep)
+    w.key("at")
+    w.begin_object()
+    w.key("detached")
+    w.begin_object()
+    w.field_str("session", session.text())
+    w.key("why")
+    w.begin_object()
+    w.key("popup")
+    w.begin_object()
+    w.field_str("client", "${client}")
     w.end_object()
     w.end_object()
-    Request { op: w.finish(), options: [options] }
+    w.end_object()
+    w.end_object()
+    with_options(move w, move options)
+}
+
+priv fn with_options(move w: std.json.Writer, move options: Vec<u8>) -> Request {
+    let r = done(move w)
+    r.options = [options]
+    r
 }
