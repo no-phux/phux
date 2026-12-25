@@ -136,7 +136,7 @@ test "every command has its own name and its own keys" {
 test "another theme and text size are for every window" {
     let a = app_with("")
     let out = desk.base.Out {}
-    out.asks.push(.Restyle { kind: .Light, size: 20.0 })
+    out.asks.push(.Restyle { kind: .Some(.Light), size: 20.0 })
     a.carry_out(0, mut out)
     let _ = a.settle()
     assert a.windows[0].facts.look.size == 20.0
@@ -353,4 +353,19 @@ test "a new window on a Mac is beside the last one, and not over it" {
         a.open_window("", .Last)
         assert a.windows[1].opens_at == (if mac { .Some((64.0, 26.0)) } else { .None })
     }
+}
+
+test "the look follows the system until the person chooses one" {
+    let a = app_with("")
+    let out = desk.base.Out {}
+    out.asks.push(.Restyle { kind: .None, size: 13.0 })
+    a.carry_out(0, mut out)
+    a.system_is(.Light)
+    let _ = a.settle()
+    assert a.look.kind is .Light && a.windows[0].facts.system is .Light
+    out.asks.push(.Restyle { kind: .Some(.Dark), size: 13.0 })
+    a.carry_out(0, mut out)
+    a.system_is(.Dark)
+    a.system_is(.Light)
+    assert a.look.kind is .Dark
 }

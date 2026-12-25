@@ -206,7 +206,7 @@ priv fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         .Name | .File => drop_key("appearance"),
     }
     write_desk(mut s, f, [appearance], mut out)
-    let kind: ui.terminal.ThemeKind = if t.dark { .Dark } else { .Light }
+    let kind: Option<ui.terminal.ThemeKind> = if t.from is .System { .None } else { .Some(if t.dark { .Dark } else { .Light }) }
     out.asks.push(.Restyle { kind, size: f.look.size })
     if t.from is .Name || t.from is .File {
         out.asks.push(.Paint { ink: desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.accent, ansi: t.ansi, dark: t.dark } })
@@ -296,7 +296,9 @@ priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
 }
 
 priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
-    let kind = if read.theme_dark is .Some(dark) { if dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { f.look.kind }
+    // One of the person's own keeps what is shown until its file is read.
+    let own = !read.theme_name.is_empty() || !read.theme_file.is_empty()
+    let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else if own { .Some(f.look.kind) } else { .None }
     out.asks.push(.Restyle { kind, size: read.size.to_f32() })
     out.asks.push(.Font { names: read.fonts.clone() })
     out.asks.push(.Manner { manner: read.manner })
@@ -345,12 +347,19 @@ priv fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
 pub fn wants_home(text: str) -> bool { read_of("", text).start is .Home }
 
 priv fn house() -> Vec<Theme> {
-    let dark = vt.Palette.default_dark()
-    let out: Vec<Theme> = []
-    out.push(Theme { title: "System", from: .System })
-    out.push(Theme { title: "Dark", from: .Dark, bg: dark.base_bg, fg: dark.base_fg, accent: dark.base_cursor, ansi: dark.base_ansi })
-    out.push(Theme { title: "Light", from: .Light, dark: false, bg: vt.Rgb { r: 239, g: 244, b: 247 }, fg: vt.Rgb { r: 20, g: 28, b: 39 }, accent: vt.Rgb { r: 0, g: 83, b: 86 } })
-    out
+    [Theme { title: "System", from: .System }, ours("Dark", .Dark, .Dark), ours("Light", .Light, .Light)]
+}
+
+/// One of our own, in the colours that a pane has with it.
+priv fn ours(title: str, from: Origin, kind: ui.terminal.ThemeKind) -> Theme {
+    let p = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current()).term.palette.clone()
+    Theme { title: title.clone(), from, dark: kind is .Dark, bg: p.base_bg, fg: p.base_fg, accent: p.base_cursor, ansi: p.base_ansi }
+}
+
+/// The theme of that row, as it looks now: `System` is one of the two after it.
+pub fn theme_at(s: State, i: u64, system: ui.terminal.ThemeKind) -> Theme {
+    let real: u64 = if s.themes[i].from is .System && s.themes.len() > 2 { if system is .Dark { 1 } else { 2 } } else { i }
+    s.themes[real].clone()
 }
 
 priv fn picked_theme(s: State, read: Read) -> u64 {

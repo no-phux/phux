@@ -58,6 +58,8 @@ pub fn main() -> u8 needs { Io } {
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         a.plugins.dir = bphux.net.state_dir()
         begin(mut a, args, kept.text)
+        // A Mac says at once whether it is dark, so that the first picture is right.
+        if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
         let takes: Vec<u32> = []
@@ -87,7 +89,9 @@ pub fn main() -> u8 needs { Io } {
             if front is .Some(win) {
                 waits = std.mem.take(mut early)
                 for e in edge.turn(mut a, now) { waits.push(e.clone()) }
+                let was = a.look.kind
                 if hosted { waits.append_move(hear_system(mut a, mut edge, win)) }
+                if a.look.kind != was { changed = true }
                 for l in mut a.lines { if l.turn() { changed = true } }
                 if dress(mut r, mut a, mut worn) { changed = true }
                 measure_screens(mut r, mut a)
@@ -266,6 +270,7 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
+            .Look { dark } => a.system_is(if dark { .Dark } else { .Light }),
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
             .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
             .Menu { command } => {

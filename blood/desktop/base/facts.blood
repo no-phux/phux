@@ -54,6 +54,8 @@ pub struct Facts {
     /// Commands with several keys, one after the other.
     pub after: Vec<(Vec<Chord>, str)> = [],
     pub look: Look,
+    /// Whether the system is dark, which the look follows unless the person chose one.
+    pub system: ui.terminal.ThemeKind = .Dark,
     pub mac: bool = false,
     pub window: ui.WindowInfo = ui.WindowInfo {},
     /// None until `Search` was asked for.

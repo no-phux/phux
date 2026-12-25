@@ -86,6 +86,8 @@ pub enum AppEvent {
     Failed { id: str, message: str },
     /// Whether the app opens at login. `message` says why it could not be changed, or is empty.
     Login { state: AtLogin, message: str },
+    /// Whether the system is dark. It comes only after `watch_look`.
+    Look { dark: bool },
 }
 
 /// Capability-gated host service for the app's menu bar and what the system asks of it.
@@ -211,6 +213,7 @@ priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
         'c' => AppEvent.Chosen { request: texts[0].clone(), items: app_after_first(texts) }
         'n' if texts.len() == 3u64 => AppEvent.Notice { id: texts[0].clone(), button: texts[1].clone(), text: texts[2].clone() }
         'f' if texts.len() == 2u64 => AppEvent.Failed { id: texts[0].clone(), message: texts[1].clone() }
+        'd' if texts[0] == "dark" || texts[0] == "light" => AppEvent.Look { dark: texts[0] == "dark" }
         'l' if texts.len() == 2u64 => AppEvent.Login { state: login_state(texts[0]), message: texts[1].clone() }
         _ => fail .Failed { message: "unknown app event" }
     }
@@ -244,6 +247,8 @@ pub extern service AppSys {
     priv fn app_event_len() -> u64 = "phux_native_app_event_len"
     @target(os = "macos", os = "linux")
     priv fn app_event_take(mut out: [u8]) -> u64 = "phux_native_app_event_take"
+    @target(os = "macos", os = "linux")
+    priv fn watch_look() -> i32 = "phux_native_watch_look"
     @target(os = "macos")
     priv fn title_room(window: u64, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
     @target(os = "macos")

@@ -18,7 +18,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             v.text("title", title, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
             let fault = fault_of(s)
             if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.bad), pad: ui.Insets.all(8.0) })) }
-            if o.what == "themes" { preview(s, mut v) }
+            if o.what == "themes" { preview(s, f, mut v) }
             let at = if page is .Some(_) { picked(s) } else { at_of(s) }
             v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max(f.window.h - top - 140.0, ROW * 3.0) }) { mut v =>
                 for i in 0..n { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, i == at, mut v) }
@@ -39,10 +39,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     } }
 }
 
-priv fn preview(s: State, mut v: ui.View<Msg>) {
+priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let all = themes_of(s)
     if all.is_empty() || picked(s) >= all.len() { return }
-    let t = all[picked(s)].clone()
+    let t = theme_at(s, picked(s), f.system)
     let bg = ui.Color.srgb(t.bg.r, t.bg.g, t.bg.b, 1.0)
     let fg = ui.Color.srgb(t.fg.r, t.fg.g, t.fg.b, 1.0)
     let accent = ui.Color.srgb(t.accent.r, t.accent.g, t.accent.b, 1.0)
@@ -66,7 +66,7 @@ priv enum Row { Setting { name: str }, Page { what: str } }
 
 priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
     let (title, value) = match row {
-        .Page { what } => choice(s, what, i),
+        .Page { what } => choice(s, f, what, i),
         .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s)) }),
     }
     let ink = f.look.text

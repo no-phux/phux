@@ -133,8 +133,8 @@ pub enum Ask {
     Connect { computer: str },
     /// The registry of computers was changed.
     Computers,
-    /// Another theme or text size, and other keys, for every window at once.
-    Restyle { kind: ui.terminal.ThemeKind, size: f32 },
+    /// Another theme or text size, and other keys, for every window at once. No kind is the system's.
+    Restyle { kind: Option<ui.terminal.ThemeKind>, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.
     Paint { ink: Ink },
     /// Copy a selection when the button comes up.

@@ -76,7 +76,7 @@ priv fn bar_icon(f: desk.base.Facts, entries: [native.MenuItem]) -> native.BarIc
     let items: Vec<native.MenuItem> = []
     if n == 0 { items.push(.Command(native.MenuCommand { title: "Nothing waits", command: FRONT, with_command: false, enabled: false })); items.push(.Separator) }
     for i in entries { items.push(i.clone()) }
-    items.push(plain("Show phux", FRONT))
+    items.push(plain("Show the Window", FRONT))
     native.BarIcon { title: if n == 0 { "" } else { "${n}" }, hint: if n == 0 { "phux: nothing waits" } else { "phux: ${n} waiting" }, items: move items }
 }
 

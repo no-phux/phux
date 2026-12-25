@@ -62,6 +62,7 @@ void native_capabilities_answered(DBusPendingCall *pending, void *data);
 void native_notice_acted(DBusMessage *msg, bool reply);
 void native_notice_closed(DBusMessage *msg);
 void native_dialog_closed(DBusMessage *msg);
+void native_look_changed(DBusMessage *msg);
 #endif
 
 #endif
