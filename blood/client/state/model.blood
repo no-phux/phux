@@ -84,6 +84,10 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
+    /// The same in the terminal that the last one replaced.
+    pub scroll_before: Option<u64> = .None,
+    /// The person went to the live screen, by a key or a command.
+    pub to_end: bool = false,
     /// Someone searches it or selects all of it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,

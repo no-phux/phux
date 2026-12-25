@@ -175,7 +175,8 @@ pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
 }
 
 pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
-    if !c.client.panes[i].replica.drawable() { return }
+    // Also while another terminal is on its way: what is on screen until then moves, and it says where they were.
+    c.client.panes[i].to_end = to is .Bottom
     c.client.panes[i].replica.screen.scroll(to)
     c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
 }
@@ -380,3 +381,6 @@ pub fn Core.fresh_id(mut c: Core) -> Vec<u8> {
     c.request += 1
     c.operation(c.request)
 }
+
+/// Another terminal is about to take the place of this one. Of several in a row, the person saw only the first.
+pub fn Pane.replaced(mut p: Pane) { if p.scroll_before is .None { p.scroll_before = .Some(p.replica.screen.viewport_offset()) } }
