@@ -9,6 +9,8 @@ priv struct Branch {
     name: str = "",
     /// What went on there when Git was asked.
     then: str,
+    /// How often it was asked. An answer to an earlier question can come after a later one.
+    times: u64 = 0,
 }
 
 /// Asks for the folders that need it, and forgets those that are out of sight.
@@ -16,7 +18,8 @@ pub fn App.ask_branches(mut a: App) {
     let shown: Vec<(str, str)> = []
     for w in a.windows { for x in w.facts.frames { if x.computer.is_empty() { for t in x.tiles {
         if !t.folder.starts_with("/") { continue }
-        let does = "${t.runs ?? ""}\n${t.state ?? ""}\n${a.prompt_line(t)}\n"
+        let (line, empty) = a.prompt_line(t)
+        let does = "${t.runs ?? ""}\n${t.state ?? ""}\n${line} ${empty}\n"
         if shown.find_index({ s => s.0 == t.folder }) is .Some(i) { shown[i].1.push(does) } else { shown.push((t.folder.clone(), does)) }
     } } } }
     a.branches.retain { b => shown.any({ s => s.0 == b.folder }) }
@@ -24,23 +27,25 @@ pub fn App.ask_branches(mut a: App) {
         let i = a.branches.find_index({ b => b.folder == s.0 }) ?? { a.branches.push(Branch { folder: s.0.clone(), then: "" }); a.branches.len() - 1 }
         if a.branches[i].then == s.1 { continue }
         a.branches[i].then = s.1.clone()
-        a.effects.push(.Exec { to: Asker { win: 0, area: BRANCH, what: s.0.clone() }, args: ["git", "-C", s.0.clone(), "symbolic-ref", "--short", "-q", "HEAD"], cwd: "" })
+        a.branches[i].times += 1
+        a.effects.push(.Exec { to: Asker { win: 0, area: BRANCH, what: "${a.branches[i].times} ${s.0}" }, args: ["git", "-C", s.0.clone(), "symbolic-ref", "--short", "-q", "HEAD"], cwd: "" })
     }
 }
 
-/// The line that a shell waits on, counted from the first. It is another one once a command has ended, however short
-/// that was, and stays while the person types.
-priv fn App.prompt_line(a: App, t: desk.base.Tile) -> u64 {
-    if t.runs is .Some(_) { return 0 }
-    let n = a.line(t.pane.line) ?? { return 0 }
-    let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { return 0 }
-    p.replica.screen.scrollback_len() + p.replica.screen.cursor().row
+/// The line that a shell waits on, counted from the first, and whether it is still empty, as it is from Return until the
+/// next prompt. So it changes once a command has ended, however short that was, and stays while the person types.
+priv fn App.prompt_line(a: App, t: desk.base.Tile) -> (u64, bool) {
+    if t.runs is .Some(_) { return (0, false) }
+    let n = a.line(t.pane.line) ?? { return (0, false) }
+    let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { return (0, false) }
+    let at = p.replica.screen.cursor()
+    (p.replica.screen.scrollback_len() + at.row, at.col == 0)
 }
 
 /// Outside a repository, and where no branch is checked out, there is none to name.
-pub fn App.heard_branch(mut a: App, folder: str, news: desk.base.News) {
+pub fn App.heard_branch(mut a: App, asked: str, news: desk.base.News) {
     let .Ran { status, out, .. } = news else { return }
-    for b in mut a.branches { if b.folder == folder { b.name = if status == .Some(0) { bphux.state.one_line(out.trim()) } else { "" } } }
+    for b in mut a.branches { if "${b.times} ${b.folder}" == asked { b.name = if status == .Some(0) { bphux.state.one_line(out.trim()) } else { "" } } }
 }
 
 pub fn App.branch_of(a: App, folder: str) -> str {
