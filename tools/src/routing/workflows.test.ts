@@ -7,12 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
 import { capture } from "../lib/process.ts";
-import { list, str, table, type Table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import {
   action,
   evaluate,
   job,
   jobs,
+  matrixParts,
   needs,
   run,
   steps,
@@ -82,17 +83,6 @@ test("plan declares every output the planner writes, and jobs read only those", 
   expect(read.filter((key) => !declared.includes(key ?? ""))).toEqual([]);
 });
 
-/** The lint job once for each half that its matrix names. */
-function lintHalves(lane: Table): Table[] {
-  const rows = list(table(table(lane["strategy"])["matrix"])["include"]).map(table);
-  const parts = rows.map((row) => str(row["part"])).filter((part) => part !== undefined);
-  if (parts.length === 0) return [lane];
-  return parts.map((part) => {
-    const text = JSON.stringify(lane).replaceAll("${{ matrix.part }}", part);
-    return table(JSON.parse(text) as unknown);
-  });
-}
-
 test("each lane's jobs are gated on its plan output and together run its recipes", () => {
   for (const lane of LANES) {
     const gated = Object.entries(jobs(CI)).filter(([, lane_job]) =>
@@ -103,7 +93,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
       const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
-      return laneJobs.flatMap(lintHalves).flatMap((laneJob) => executed(laneJob));
+      return laneJobs.flatMap(matrixParts).flatMap((laneJob) => executed(laneJob));
     });
     for (const argv of LANE_RECIPES[lane]) {
       const [recipe] = argv;
