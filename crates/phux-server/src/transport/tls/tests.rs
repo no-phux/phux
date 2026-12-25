@@ -123,3 +123,30 @@ fn every_listener_refuses_tls_1_2() {
         );
     }
 }
+
+/// A browser trusts no self-signed leaf; a CA-issued one may chain to a root.
+#[test]
+fn is_self_issued_tells_a_self_signed_leaf_from_a_ca_issued_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let key = rcgen::KeyPair::generate()?;
+    let own = rcgen::CertificateParams::new(vec!["box.example".to_owned()])?.self_signed(&key)?;
+    let own_path = dir.path().join("own.pem");
+    std::fs::write(&own_path, own.pem())?;
+    assert!(super::is_self_issued(&own_path)?);
+
+    let ca_key = rcgen::KeyPair::generate()?;
+    let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new())?;
+    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "test root");
+    let ca = ca_params.self_signed(&ca_key)?;
+    let issuer = rcgen::Issuer::new(ca_params, ca_key);
+    let leaf =
+        rcgen::CertificateParams::new(vec!["box.example".to_owned()])?.signed_by(&key, &issuer)?;
+    let leaf_path = dir.path().join("leaf.pem");
+    std::fs::write(&leaf_path, format!("{}{}", leaf.pem(), ca.pem()))?;
+    assert!(!super::is_self_issued(&leaf_path)?);
+    Ok(())
+}

@@ -14,12 +14,14 @@ use phux_protocol::wire::framing::LENGTH_PREFIX_LEN as LENGTH_PREFIX;
 #[cfg(doc)]
 use super::WsListener;
 use super::{
-    Admitted, AllowedOrigins, HANDSHAKE_DEADLINE, ServerStream, Ws, WsAccepted, WsReader, WsWriter,
+    Admitted, AllowedOrigins, HANDSHAKE_DEADLINE, Replayed, ServerStream, Ws, WsAccepted, WsReader,
+    WsWriter,
     admit_upgrade, anonymous_ws_upgrade, select_ws_protocol, tls_handshake, unauthorized_response,
 };
 
-/// TLS, then the upgrade and its token gate, each under
-/// [`HANDSHAKE_DEADLINE`]; owned inputs so it runs beside other admissions.
+/// TLS, then the request head, then the upgrade and its token gate, each
+/// under [`HANDSHAKE_DEADLINE`]; owned inputs so it runs beside other
+/// admissions. A plain `GET` is answered with the web client and gives `None`.
 pub(super) async fn ws_admit(
     tcp: TcpStream,
     peer: SocketAddr,
@@ -27,7 +29,7 @@ pub(super) async fn ws_admit(
     tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
     workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
     origins: std::sync::Arc<AllowedOrigins>,
-) -> io::Result<WsAccepted> {
+) -> io::Result<Option<WsAccepted>> {
     // Only the source IP is retained; the ephemeral port identifies nothing.
     let source_ip = peer.ip();
 
@@ -41,6 +43,9 @@ pub(super) async fn ws_admit(
     let (stream, peer_leaf) = match &tls {
         Some(acceptor) => tls_handshake(acceptor, tcp, source_ip).await?,
         None => (ServerStream::Left(tcp), None),
+    };
+    let Some(stream) = super::web_page::route(stream, source_ip).await? else {
+        return Ok(None);
     };
 
     // With a token store, authenticate during the handshake and refuse
@@ -114,7 +119,7 @@ pub(super) async fn ws_admit(
     };
 
     let (tx, rx) = ws.split();
-    Ok((
+    Ok(Some((
         WsReader { rx },
         WsWriter { tx },
         crate::auth::ConnectionIdentity {
@@ -123,7 +128,7 @@ pub(super) async fn ws_admit(
             credential,
             bearer,
         },
-    ))
+    )))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,7 +176,7 @@ pub(super) fn ws_accept_error(stage: WsAcceptStage, source_ip: IpAddr) -> io::Er
 
 /// Run the RFC 6455 upgrade under [`HANDSHAKE_DEADLINE`], mapping every
 /// failure to a typed stage+IP rejection.
-async fn ws_upgrade<C>(stream: ServerStream, source_ip: IpAddr, callback: C) -> io::Result<Ws>
+async fn ws_upgrade<C>(stream: Replayed, source_ip: IpAddr, callback: C) -> io::Result<Ws>
 where
     C: tokio_tungstenite::tungstenite::handshake::server::Callback + Unpin,
 {

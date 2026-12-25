@@ -16,6 +16,7 @@ use crate::commands::cli_runtime;
 
 mod agents;
 mod audit;
+mod browser_cert;
 mod checklist;
 mod credentials;
 pub(crate) mod other_host;
@@ -32,6 +33,7 @@ mod supervision;
 use agents::shim_check;
 use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
+use browser_cert::check_browser_cert;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
 use permissions::check_permissions;
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
@@ -143,6 +145,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ]);
     checks.extend(check_remote_replies(&socket_path));
     checks.extend(check_remote_cert_chain());
+    checks.extend(check_browser_cert());
     let policy = phux_config::machine_policy::MachinePolicy::read();
     checks.extend(check_machine_policy(&policy));
     respect_policy(&mut checks, &policy);

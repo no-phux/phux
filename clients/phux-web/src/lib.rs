@@ -14,6 +14,8 @@ mod panes;
 pub mod search;
 pub mod selection;
 pub mod session;
+mod standalone;
+pub use standalone::start_page;
 pub mod touch;
 pub mod vt;
 

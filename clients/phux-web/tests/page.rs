@@ -2,7 +2,7 @@
 //! schedule, under node.
 
 use phux_web::client::backoff_ms;
-use phux_web::page::{connect_params, fit_grid};
+use phux_web::page::{connect_params, fit_grid, own_origin_url};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 fn some(url: &str, token: &str) -> (Option<String>, Option<String>) {
@@ -30,6 +30,18 @@ fn a_pair_link_and_the_old_parameters_both_connect() {
         some("wss://c", "ab")
     );
     assert_eq!(connect_params("", ""), (None, None));
+}
+
+#[wasm_bindgen_test]
+fn with_no_url_the_page_dials_the_server_that_served_it() {
+    assert_eq!(
+        own_origin_url("https:", "10.0.0.2:8787"),
+        "wss://10.0.0.2:8787/session"
+    );
+    assert_eq!(
+        own_origin_url("http:", "127.0.0.1:7681"),
+        "ws://127.0.0.1:7681/session"
+    );
 }
 
 #[wasm_bindgen_test]

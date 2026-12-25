@@ -45,7 +45,8 @@ pub(super) fn run(
     let expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(ttl.secs_i64());
     let minted = phux_server::auth::mint_share_link(&tokens, &key, expires_at)
         .map_err(|error| refused(format!("could not mint a share link: {error}"), ""))?;
-    let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", minted.secret());
+    let cert_problem = browser_cert_problem();
+    let link = browser_link(&url, minted.secret(), cert_problem.is_none());
     Ok(Report {
         document: serde_json::json!({
             "link": link,
@@ -54,12 +55,55 @@ pub(super) fn run(
             "session_key": key.to_string(),
             "expires_at": expires_at.to_string(),
         }),
-        prose: vec![
+        prose: [
             format!("Anyone with this link can watch {session} until {expires_at}, but not type."),
             format!("Revoke it with `phux pair revoke {}`.", minted.id),
-        ],
+        ]
+        .into_iter()
+        .chain(cert_problem.map(|problem| format!("Warning: {problem}.")))
+        .collect(),
         payload: Some(format!("{link}\n")),
     })
+}
+
+/// Why a browser opening a share link would stop at a certificate warning,
+/// or `None` when the WebSocket listener presents an operator-supplied,
+/// CA-issued certificate (`docs/remote-reference.md#a-certificate-browsers-trust`).
+///
+/// ponytail: issuer-is-subject stands in for a public-root chain check; an
+/// operator cert from a private CA passes. Verify against webpki roots if
+/// that ever misleads.
+pub(crate) fn browser_cert_problem() -> Option<String> {
+    let (cert, key) = phux_server::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
+    let Some(cert) = cert.filter(|_| key.is_some()) else {
+        return Some(
+            "browsers do not trust the server's own certificate and will warn before the page \
+             opens (docs/remote-reference.md#a-certificate-browsers-trust)"
+                .to_owned(),
+        );
+    };
+    match phux_server::transport::tls::is_self_issued(&cert) {
+        Ok(false) => None,
+        Ok(true) => Some(format!(
+            "{} is self-signed, so browsers will warn before the page opens; use a \
+             CA-issued certificate (`tailscale cert`)",
+            cert.display()
+        )),
+        Err(error) => Some(format!("cannot read {}: {error}", cert.display())),
+    }
+}
+
+/// The page that watches `url` with `secret`: the listener's own page when
+/// this build embeds the web client and browsers trust the listener's
+/// certificate (so no one learns to click through a warning on a URL that
+/// carries the token), else phux.sh's.
+fn browser_link(url: &str, secret: &str, trusted: bool) -> String {
+    match url.strip_prefix("wss://") {
+        Some(authority) if trusted && phux_server::transport::web_page::BUNDLED => {
+            format!("https://{}/#token={secret}", authority.trim_end_matches('/'))
+        }
+        _ => format!("{CONNECT_URI_PREFIX}?url={url}#token={secret}"),
+    }
 }
 
 /// The persistent key of the session named `session`.

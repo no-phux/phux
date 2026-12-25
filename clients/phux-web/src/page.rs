@@ -9,6 +9,14 @@ pub fn connect_params(search: &str, hash: &str) -> (Option<String>, Option<Strin
     (url, token)
 }
 
+/// The WebSocket on the page's own origin (`location.protocol` and
+/// `location.host`): `wss://` under https, the server that served the page.
+#[must_use]
+pub fn own_origin_url(protocol: &str, host: &str) -> String {
+    let scheme = if protocol == "https:" { "wss" } else { "ws" };
+    format!("{scheme}://{host}/session")
+}
+
 fn param(pairs: &str, key: &str) -> Option<String> {
     pairs
         .trim_start_matches(['?', '#'])

@@ -93,6 +93,26 @@ defaults, and the split is saved in your workspace.
 The server's WebSocket listener is off by default. A paired server requires
 an enrolled client certificate.
 
+### Served by the server
+
+A release build serves the browser client itself: a plain `GET /` on the
+WebSocket listener returns the page, which dials the listener it came from,
+so nothing else hosts it or needs an origin list. Only the bundle's own files
+exist, everything else is 404, and no credential is needed: the page holds no
+secret, and a link's token stays in the `#` fragment, which a browser never
+sends. Each response carries a CSP that limits scripts, styles and
+connections to that origin (plus WebAssembly compilation),
+`Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`. At
+most 32 responses are in flight at once, each within 20 seconds.
+
+`phux share link` prints this page's `https://HOST:PORT/#token=…` only when
+the listener has
+[a certificate browsers trust](./remote-reference.md#a-certificate-browsers-trust),
+so no one learns to click through a warning on a link that carries the
+token. Otherwise, and in builds without the embedded client (`PHUX_WEB_PKG`
+unset at build time, where every path is 404), it prints a
+`https://phux.sh/connect?url=…` link.
+
 ## Host colours
 
 Every client derives a host's colour from its name. To override it,

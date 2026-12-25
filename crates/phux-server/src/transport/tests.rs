@@ -135,5 +135,6 @@ mod admission;
 mod anonymous;
 mod auth;
 mod mtls;
+mod page;
 mod revocation;
 mod uds;

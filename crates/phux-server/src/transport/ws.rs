@@ -25,7 +25,7 @@ use super::{
 pub(super) type ServerStream =
     tokio_util::either::Either<TcpStream, Box<tokio_rustls::server::TlsStream<TcpStream>>>;
 
-pub(super) type Ws = WebSocketStream<ServerStream>;
+pub(super) type Ws = WebSocketStream<super::web_page::Replayed>;
 
 enum Listener {
     Direct(TcpListener),
@@ -259,7 +259,7 @@ impl Incoming for WsListener {
                     self.workload.clone(),
                     std::sync::Arc::clone(&self.origins),
                 );
-                Ok(Box::pin(async move { Some(admission.await) }) as Admission<WsAccepted>)
+                Ok(Box::pin(async move { admission.await.transpose() }) as Admission<WsAccepted>)
             })
             .await
     }

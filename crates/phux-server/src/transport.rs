@@ -11,6 +11,7 @@ pub mod inner_tls;
 pub mod iroh;
 pub mod quic;
 pub mod tls;
+pub mod web_page;
 
 mod uds;
 mod ws;
@@ -20,6 +21,7 @@ mod ws_upgrade;
 pub(crate) use self::uds::*;
 pub(crate) use self::ws::*;
 pub(crate) use self::ws_auth::*;
+use self::web_page::Replayed;
 use self::ws_upgrade::{WsAcceptStage, WsPeerRejection, ws_accept_error, ws_admit};
 #[cfg(test)]
 use self::ws_upgrade::{classify_ws_upgrade_error, classify_ws_upgrade_stage};

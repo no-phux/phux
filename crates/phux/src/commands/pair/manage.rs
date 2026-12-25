@@ -293,6 +293,7 @@ mod tests {
         let now = Timestamp::now();
         let row = CredentialSummary {
             id: "a".to_owned(),
+            principal: "remote-consumer:a".to_owned(),
             issued_at: now,
             last_seen: None,
             revoked: false,
