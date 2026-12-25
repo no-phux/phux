@@ -147,8 +147,8 @@ fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Op
     for text in q.answers {
         let send: bphux.state.Action = .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) }
         // A row cuts a long one, which is then read whole before it goes.
-        let long = bphux.screen.width(text) > 40
-        rows.push(bphux.state.Choice { label: text.clone(), action: if long { confirm(text.clone(), send.clone()) } else { send.clone() } })
+        let act = if bphux.screen.width(text) > 40 { bphux.state.Action.Show { overlay: .Confirm { text: text.clone(), yes: send } } } else { send }
+        rows.push(bphux.state.Choice { label: text.clone(), action: act })
     }
     rows.append_cloned(q.choices)
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })
