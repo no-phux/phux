@@ -1,102 +1,105 @@
-/// Reads what every pane on the server shows, for a search across all sessions. One pane is asked at a
-/// time, so at most one is busy answering.
+/// Looks for text in everything that panes still hold. The server looks and says some at a time.
 namespace bphux.state
 
-/// One pane's lines, oldest first, those that wrapped joined again.
-pub struct PaneText { pub pane: PaneId, pub session: str = "", pub lines: Vec<str> = [] }
+/// A text to look for, and what was found so far.
+pub struct Hunt {
+    pub text: str,
+    /// Tells capitals from small letters.
+    pub exact: bool = false,
+    /// The most lines from one pane, and from all.
+    pub each: u16,
+    pub most: u64,
+    pub lines: Vec<FoundLine> = [],
+    /// What a server said that would not look.
+    pub refused: str = "",
+    /// The panes to look through, those of one machine together, as one question takes no others.
+    pub todo: Vec<Vec<PaneId>> = [],
+    /// Where the server goes on in the first of these.
+    pub after: Option<FindFrom> = .None,
+}
 
-/// A search whose panes have all been read.
-pub struct Found { pub text: str, pub panes: Vec<PaneText> = [] }
+/// A line that has the text `count` times, first at its byte `at`, `up` rows from the end of the pane.
+pub struct FoundLine { pub pane: PaneId, pub up: u64, pub text: str, pub at: u64, pub count: u64 }
 
-priv struct Finding { found: Found, next: u64 = 0 }
+/// Only the server knows what it means.
+@derive(Copy, std.Json)
+pub struct FindFrom { pub pane: u16, pub up: u32, pub rows: u32, pub hits: u16 }
+@derive(std.Json)
+priv struct FindHit { pane: u64, up: u64, text: str, at: u64, count: u64 }
+@derive(std.Json)
+priv struct FindPage { hits: Vec<FindHit> = [], next: Option<FindFrom> = .None }
 
+/// The most panes that the server takes at once.
+priv const MOST_PANES: u64 = 1024
+priv const NO_SEARCH: str = "The phux server is older and cannot search. Restart it."
+
+/// Nothing more will be found.
+pub fn Hunt.done(h: Hunt) -> bool { h.todo.is_empty() }
+
+/// Begins to look in `panes`, the first one first. The search before it ends.
+pub fn Core.hunt_in(mut c: Core, move h: Hunt, panes: [PaneId]) {
+    for p in panes {
+        let i = h.todo.find_index({ g => g[0].host == p.host && g.len() < MOST_PANES })
+        if i is .Some(i) { h.todo[i].push(p.clone()) } else { h.todo.push([p.clone()]) }
+    }
+    if !c.can.search { h.refused = NO_SEARCH; h.todo.clear() }
+    c.hunting += 1
+    c.hunt = .Some(move h)
+    c.hunt_on()
+}
+
+/// What was found since the last call, or that this is all.
+pub fn Core.newly_found(mut c: Core) -> Option<Hunt> {
+    let h = std.mem.take(mut c.hunt)?
+    if h.done() { return .Some(move h) }
+    if h.lines.is_empty() { c.hunt = .Some(move h); return .None }
+    c.hunt = .Some(Hunt { lines: [], most: h.most - std.num.min(h.most, h.lines.len()), ..h.clone() })
+    .Some(move h)
+}
+
+pub fn Core.end_hunt(mut c: Core) { c.hunting += 1; c.hunt = .None }
+
+priv fn Core.hunt_on(mut c: Core) {
+    let .Some(h) = std.mem.take(mut c.hunt) else { return }
+    if h.lines.len() >= h.most { h.todo.clear() }
+    if !h.todo.is_empty() {
+        let n = c.ask(.Hunt { run: c.hunting })
+        bphux.search(mut c.out, n, h, h.todo[0], h.after)
+    }
+    c.hunt = .Some(move h)
+}
+
+/// The server's answer, or why there is none.
+pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
+    if run != c.hunting { return }
+    let .Some(h) = std.mem.take(mut c.hunt) else { return }
+    let page = std.json.decode<FindPage>(json) ?? FindPage {}
+    for x in page.hits {
+        if x.pane >= h.todo[0].len() || x.at > x.text.len() { continue }
+        h.lines.push(FoundLine { pane: h.todo[0][x.pane].clone(), up: x.up, text: x.text.clone(), at: x.at, count: x.count })
+    }
+    h.after = page.next
+    if page.next is .None { h.todo.drop_front(1) }
+    if !refused.is_empty() { h.refused = refused.clone() }
+    c.hunt = .Some(move h)
+    c.hunt_on()
+}
+
+/// Looks in every pane of the server for the person, who is shown a menu of them.
 pub fn Core.find(mut c: Core, text: str) {
-    c.finding_run += 1
-    c.finding = .Some(Finding { found: Found { text: text.clone() } })
-    let n = c.ask(.FindPanes { run: c.finding_run })
+    c.end_hunt()
+    let n = c.ask(.FindPanes { run: c.hunting, text: text.clone() })
     bphux.get_state(mut c.out, n)
 }
 
-pub fn Core.find_panes(mut c: Core, s: bphux.Snapshot) {
-    let panes: Vec<PaneText> = []
+pub fn Core.find_panes(mut c: Core, text: str, s: bphux.Snapshot) {
+    let panes: Vec<PaneId> = []
+    c.find_in.clear()
     for p in s.panes {
         if p.kind != 0 { continue }
-        let session = ""
-        if p.session is .Some(id) { if s.sessions.find_index({ x => x.id == id }) is .Some(i) { session = s.sessions[i].name.clone() } }
-        panes.push(PaneText { pane: p.id.clone(), session })
+        let i = if p.session is .Some(id) { s.sessions.find_index({ x => x.id == id }) } else { Option<u64>.None }
+        c.find_in.push((p.id.clone(), if i is .Some(i) { s.sessions[i].name.clone() } else { "" }))
+        panes.push(p.id.clone())
     }
-    c.finding = match std.mem.take(mut c.finding) {
-        .Some(f) => .Some(Finding { found: Found { text: f.found.text.clone(), panes }, next: 0 }),
-        .None => .None,
-    }
-    c.find_next()
-}
-
-/// Asks the next pane, or hands over what they all said.
-pub fn Core.find_next(mut c: Core) {
-    let ask: Option<PaneId> = .None
-    if c.finding is .Some(f) { if f.next < f.found.panes.len() { ask = .Some(f.found.panes[f.next].pane.clone()) } } else { return }
-    if ask is .Some(pane) {
-        let n = c.ask(.FindText { run: c.finding_run })
-        bphux.get_screen(mut c.out, n, pane, FIND_ROWS)
-        return
-    }
-    c.found = match std.mem.take(mut c.finding) { .Some(f) => .Some(f.found.clone()), .None => .None }
-}
-
-/// `json` is empty for a pane this client may not read, which then has no lines.
-pub fn Core.find_text(mut c: Core, json: str) {
-    let lines = screen_lines(json)
-    c.finding = match std.mem.take(mut c.finding) {
-        .Some(f) => {
-            let g = f.clone()
-            if g.next < g.found.panes.len() { g.found.panes[g.next].lines = move lines }
-            g.next += 1
-            .Some(g)
-        },
-        .None => .None,
-    }
-    c.find_next()
-}
-
-/// Reads what a pane of any session shows and its newest `rows` of history. The answer comes to
-/// `reads_done`, without lines when it may not be read. False when this server cannot be asked.
-pub fn Core.read_pane(mut c: Core, pane: PaneId, rows: u32) -> bool {
-    if !(c.two is .None) || !(c.client.connection is .Attached) { return false }
-    let n = c.ask(.ReadPane { pane: pane.clone() })
-    bphux.get_screen(mut c.out, n, pane, rows)
-    true
-}
-
-/// The history rows read from each pane, the most the server gives.
-priv const FIND_ROWS: u32 = 10000
-
-/// The rows of a `GET_SCREEN` answer. `soft_wrap` lists those that go on in the next one.
-priv fn screen_lines(json: str) -> Vec<str> {
-    let v = std.json.decode<std.json.Value>(json) ?? { return [] }
-    let rows: Vec<str> = []
-    let goes_on: Vec<u64> = []
-    for part in ["scrollback", "lines"] {
-        let from = rows.len()
-        if v.get_view(part) is .Some(a) {
-            let i: u64 = 0
-            while a.at_view(i) is .Some(x) { rows.push(x.as_str() ?? ""); i += 1 }
-        }
-        if v.get_view("soft_wrap") is .Some(w) {
-            if w.get_view(part) is .Some(a) {
-                let i: u64 = 0
-                while a.at_view(i) is .Some(x) { if x.as_u64() is .Some(n) { goes_on.push(from + n) }; i += 1 }
-            }
-        }
-    }
-    let out: Vec<str> = []
-    let line = ""
-    let next: u64 = 0
-    for i in 0..rows.len() {
-        line.push(rows[i])
-        while next < goes_on.len() && goes_on[next] < i { next += 1 }
-        if next < goes_on.len() && goes_on[next] == i && i + 1 < rows.len() { continue }
-        out.push(std.mem.take(mut line))
-    }
-    out
+    c.hunt_in(Hunt { text: text.clone(), exact: true, each: 20, most: 500 }, panes)
 }

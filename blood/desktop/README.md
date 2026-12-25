@@ -43,8 +43,8 @@ Rules:
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
   `Login`, `Refused`) and `why` in words; ask `Connect` to try again now, and `Computers` after changing the registry.
-- To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and how
-  far it looked; it goes on for some turns. An empty text or closing the finder ends it.
+- To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and
+  grows as the servers answer. An empty text or closing the finder ends it.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
   the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
 - A key goes to the pane that has the keyboard on screen: ask `Type`. When that pane is still coming, or away with its
