@@ -80,49 +80,9 @@ pub struct Facts {
     pub plugin_card: Option<PluginCard> = .None,
 }
 
-/// What a plugin opens links with.
-@derive(Eq)
-pub struct Handler { pub plugin: str, pub id: str, pub title: str, pub from: str }
-
 /// What was under the pointer when a button went down: an address, or a file with `:line:column`.
 @derive(Eq)
 pub struct Under { pub on: PaneRef, pub link: str, pub with: Vec<Handler> = [] }
-
-/// One plugin, or the person's Lua, which is always on.
-@derive(Eq)
-pub struct PluginInfo { pub id: str, pub name: str, pub on: PluginOn, pub note: str, pub may: Vec<PluginRight> = [], pub failed: str = "" }
-
-@derive(Copy, Eq)
-pub enum PluginOn { On, Off, Always }
-
-@derive(Eq)
-pub struct PluginRight { pub right: str, pub words: str, pub given: bool }
-
-/// What an action asks the person: one or `several` of `rows`, or a line of text that begins with `text`.
-@derive(Eq)
-pub struct PluginAsk {
-    pub title: str,
-    pub rows: Vec<PluginRow> = [],
-    pub text: Option<str> = .None,
-    /// Words to look for that are there from the start.
-    pub typed: str = "",
-    /// Shown while nothing is typed. Empty for the usual.
-    pub hint: str = "",
-    pub several: bool = false,
-    /// What is typed is an answer too when no row has it.
-    pub other: bool = false,
-}
-
-@derive(Eq)
-pub struct PluginRow { pub id: str, pub label: str, pub detail: str, pub ticked: bool = false }
-
-@derive(Eq)
-pub enum PluginCard {
-    /// It wants to do these things for the first time.
-    May { name: str, wants: Vec<str> },
-    /// Something failed: how, the end of what it printed, and what the button for once more says, if there is one.
-    Failed { name: str, how: str, said: Vec<str>, again: str },
-}
 
 /// A pane of another computer asks the ssh-agent of this one.
 @derive(Eq)
