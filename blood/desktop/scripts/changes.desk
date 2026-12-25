@@ -16,7 +16,7 @@ run changes
 wait trunk: 3 files +4002 -4001
 wait made
 key down
-wait new 1
+wait 1 of 8001
 key end
 wait new 4000
 key home

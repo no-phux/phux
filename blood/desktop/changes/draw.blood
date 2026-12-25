@@ -14,7 +14,8 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             let chord = desk.base.Chord.of(key, e.mods)
             if press(key, e.mods) is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
         },
-        .Text { .. } | .KeyUp { .. } | .Composing { .. } => .Take,
+        .Text { text } => if typed(text) is .Some(m) { .Send(m) } else { .Take },
+        .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,
     } }
@@ -67,20 +68,21 @@ pub fn press(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
         .End => .End { way: .On },
         .Enter => .Edit,
         .Escape => .Close,
-        .Char { ch } => return letter(ch, mods),
         _ => return .None,
     })
 }
 
-priv fn letter(ch: u32, mods: ui.Mods) -> Option<Msg> {
-    .Some(match ch {
-        'n' => .Hunk { way: if mods.shift { .Back } else { .On } },
-        'p' => .Hunk { way: .Back },
-        'j' => .Step { by: 1 },
-        'k' => .Step { by: -1 },
-        'r' => .Read,
-        'c' => .Copy,
-        'o' => .Whole,
+/// What a letter does. The system sends one as text, not as a key.
+pub fn typed(text: str) -> Option<Msg> {
+    .Some(match text {
+        " " => .Page { way: .On },
+        "n" => .Hunk { way: .On },
+        "p" | "N" => .Hunk { way: .Back },
+        "j" => .Step { by: 1 },
+        "k" => .Step { by: -1 },
+        "r" => .Read,
+        "c" => .Copy,
+        "o" => .Whole,
         _ => return .None,
     })
 }
