@@ -15,17 +15,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-            if answering(s, all) { v.text("how", how(s, all), v.style(ink(f, f.look.quiet))) }
+            if answering(s, all) { how(s, f, all, mut v) }
         }
     }
     bind(s, f, mut v)
 }
 
 /// What the keys do, for the chosen card.
-priv fn how(s: State, all: [Card]) -> str {
-    let tab = if all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { "Tab writes a suggested answer. " } else { "" }
-    let own = if s.held.is_empty() { "" } else { " An approval has its own key." }
-    "${tab}Return sends an answer.${own}"
+priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
+    let keys: Vec<(str, str)> = if all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { [(desk.base.sign(f, .Tab), "write a suggested one")] } else { [] }
+    keys.push((desk.base.sign(f, .Enter), "send the answer"))
+    desk.base.hint(f, if s.held.is_empty() { "" } else { "An approval has its own key." }, keys, mut v)
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
@@ -33,7 +33,7 @@ priv fn answering(s: State, all: [Card]) -> bool {
 }
 
 priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUND, bg: .Some(if here { f.look.under } else { ui.Color.clear() }) })
+    let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUND, border_w: 1.0, border: .Some(if here { f.look.line } else { ui.Color.clear() }) })
     v.col("c${i}", ui.Box { h: .Hug, gap: 8.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
@@ -96,7 +96,7 @@ priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
 
 /// The text of a button is cut where the room ends. This one goes on in a next line.
 priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: desk.base.ROUND, bg: .Some(f.look.picked), hover_bg: .Some(f.look.line) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: desk.base.ROUND, bg: .Some(f.look.under), hover_bg: .Some(f.look.picked) })
     v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
         v.on_click(.Choice { id: id.clone(), text: text.clone() })
         v.text("text", text, v.style(ink(f, f.look.text)))
