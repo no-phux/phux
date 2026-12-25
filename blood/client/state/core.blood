@@ -105,6 +105,10 @@ pub struct Core {
     priv loose: bool = false,
     priv peers: Vec<Peer> = [],
     priv elsewhere: Elsewhere = Elsewhere {},
+    /// What a restart of the server ended. Only read by a client that looks everywhere.
+    pub stopped: Vec<Stopped> = [],
+    /// Those a person put away. The server still has them for a moment.
+    priv dismissed: Vec<Vec<u8>> = [],
     /// Panes that were read, for the loop to take: `Core.read_pane`.
     pub reads_done: Vec<PaneText> = [],
     /// The durable key of each session, by its live number.

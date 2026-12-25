@@ -33,7 +33,7 @@ priv fn runs_in(id: bphux.state.PaneId, run: u8) -> bphux.state.Member {
     bphux.state.Member { key: [id.id.to_u8()], session: [1], live: .Some(id.clone()), instance: [run], activation: 1 }
 }
 
-test "a server that was started anew is said to have, with the panes that did not come back" {
+test "a server that was started anew is said to have" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     let (a, b) = (bphux.state.PaneId.local(1), bphux.state.PaneId.local(2))
     for id in [a.clone(), b.clone()] { l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "build", replica: bphux.Replica.new(80, 24) }) }
@@ -43,13 +43,13 @@ test "a server that was started anew is said to have, with the panes that did no
     l.core.client.panes.retain { p => p.id == a }
     l.core.members = [runs_in(a, 2)]
     l.look_for_new()
-    assert l.note.contains("started again") && l.note.ends_with("build did not come back.")
+    assert l.note.contains("started again")
 }
 
 test "a pane that is closed while its server runs is not missed" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     let id = bphux.state.PaneId.local(1)
-    l.runs = [Run { pane: id, instance: [1], activation: 1, name: "build" }]
+    l.runs = [Run { pane: id, instance: [1], activation: 1 }]
     l.look_for_new()
     assert l.note.is_empty() && l.runs.is_empty()
 }

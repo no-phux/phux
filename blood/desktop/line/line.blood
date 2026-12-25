@@ -11,6 +11,8 @@ pub struct Line {
     pub deaf_ns: u64 = 0,
     /// A message that stays until the person puts it away.
     pub note: str = "",
+    /// The command that shows more of it, or empty.
+    pub offer: str = "",
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
     pub runs: Vec<Run> = [],
@@ -84,32 +86,23 @@ priv fn Line.keep_failures(mut l: Line) {
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
 pub fn Line.look_for_new(mut l: Line) {
     let n: u64 = 0
-    let name = ""
     for p in l.core.client.panes {
         let .Some((instance, activation)) = l.core.run_of(p.id) else { continue }
-        let run = Run { pane: p.id.clone(), instance, activation, name: bphux.screen.pane_name(p) }
+        let run = Run { pane: p.id.clone(), instance, activation }
         match l.runs.find_index({ r => r.pane == p.id }) {
             .Some(i) => if l.runs[i].instance != run.instance || l.runs[i].activation != run.activation {
                 n += 1
-                name = run.name.clone()
                 l.runs[i] = move run
-            } else { l.runs[i].name = run.name.clone() },
+            },
             .None => l.runs.push(move run),
         }
     }
-    // One that is closed while the server runs is no surprise.
-    let lost = [r.name.clone() for r in l.runs if l.core.client.pane(r.pane) is .None]
-    if !lost.is_empty() { l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) } }
-    if n > 0 { l.say(started_again(n, name)); l.say(not_back(lost)) }
+    l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) }
+    if n > 0 { l.say(started_again(n)) }
 }
 
-priv fn started_again(n: u64, name: str) -> str {
-    if n == 1 { "${name} was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
-}
-
-/// The server starts shells again, and no other program.
-priv fn not_back(names: [str]) -> str {
-    if names.is_empty() { "" } else if names.len == 1 { "${names[0]} did not come back." } else { "${names.len} other panes did not come back." }
+priv fn started_again(n: u64) -> str {
+    if n == 1 { "A pane was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
 }
 
 /// Whether it shows that session.
@@ -137,6 +130,11 @@ pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() {
 pub fn Line.say(mut l: Line, text: str) {
     if text.is_empty() || l.note.contains(text) { return }
     l.note = if l.note.is_empty() { text.clone() } else { "${l.note} · ${text}" }
+}
+
+/// Takes that back, as far as it is still there.
+pub fn Line.unsay(mut l: Line, text: str) {
+    l.note = std.text.join([p.clone() for p in l.note.split(" · ") if p != text], " · ")
 }
 
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".

@@ -120,12 +120,19 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
-    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = "" } }
+    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = "" } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {
             let session = a.lines[n].core.client.session.name.clone()
             let computer = a.lines[n].computer.clone()
-            a.open_window(computer, if session.is_empty() { .Last } else { .Name { name: session } })
+            if session.is_empty() { a.open_window(computer, .Last); return }
+            let cwd = ""
+            if a.lines[n].core.client.focus() is .Some(p) { if a.lines[n].core.client.pane(p) is .Some(x) { cwd = x.cwd.clone() } }
+            a.open_window(computer, .Name { name: session })
+            // A shell of its own: two windows on one pane are of use to nobody.
+            let new = a.windows.len() - 1
+            let line = a.windows[new].frames[0].line
+            let _ = a.keep(new, line, .First, .Make { cwd, argv: [] })
         }
     }
 }

@@ -7,6 +7,8 @@ pub struct App {
     /// The number of the next connection, and of the next window.
     pub next: u32 = 1,
     pub windows: Vec<Window> = [],
+    /// The one that had the keyboard last. It gives the size to what other windows show too.
+    pub keyed_win: u32 = 0,
     pub panes: desk.pane.Panes,
     pub look: desk.base.Look,
     /// The families for the text in the panes, or none for the system's own.
@@ -33,6 +35,13 @@ pub struct App {
     priv seek: Vec<(u32, str)> = [],
     /// What was closed and moved, the newest last.
     pub undo: Vec<Undo> = [],
+    /// The lasting names of the panes that were closed. The server still has them for a while.
+    priv gone: Vec<str> = [],
+    /// Those of the panes that did not come back, once the person has been told.
+    priv told: Vec<str> = [],
+    priv awaited: Vec<Awaited> = [],
+    /// What was said of them.
+    priv missing: Vec<str> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
     /// Something was told since the last `settle`, which works out what is drawn of it.
@@ -198,6 +207,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     match move msg {
         .Window { info } => {
             a.windows[w].facts.window = info
+            if info.focused { a.keyed_win = a.windows[w].id }
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
@@ -267,6 +277,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
+            .StartLost { computer, key } => a.start_lost(w, computer, key),
+            .DismissLost { computer, key } => a.dismiss_lost(computer, key),
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },

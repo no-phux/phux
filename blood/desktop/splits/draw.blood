@@ -62,7 +62,10 @@ priv fn aside(f: desk.base.Facts, x: desk.base.Frame, end: ui.Rect, mut v: ui.Vi
 
 /// The button that ends it.
 priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
-    if x.notice.is_empty() { button(f, "away", "OK", "put-away", mut v) }
+    if x.notice.is_empty() {
+        if !x.offer.is_empty() { button(f, "offer", "Show", x.offer, mut v) }
+        button(f, "away", "OK", "put-away", mut v)
+    }
     else if !x.help.is_empty() { button(f, "help", x.help, if x.computer.is_empty() { "start-server" } else { "reconnect" }, mut v) }
 }
 

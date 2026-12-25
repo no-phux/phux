@@ -40,6 +40,7 @@ pub fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     if key == OCCUPANT_KEY {
         c.client.panes[i].foreground = word(v, "foreground")
         c.client.panes[i].icon = word(v, "icon")
+        c.client.panes[i].script = word(v, "script")
         c.client.panes[i].own_shell = yes(v, "is_pane_shell")
         c.client.panes[i].asker_gone = shell_waits(v)
         c.client.panes[i].password = yes(v, "password")

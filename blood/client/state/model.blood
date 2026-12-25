@@ -95,6 +95,8 @@ pub struct Pane {
     pub asker_gone: bool = false,
     /// Nothing but its own shell is in front, at a prompt or reading a line.
     pub own_shell: bool = false,
+    /// The file that an interpreter runs, as "build.sh" for a `bash`.
+    pub script: str = "",
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
     /// Its programs are stopped.
@@ -336,6 +338,10 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
+    /// For a pane that a restart ended, by its lasting name: runs its command again, which the person has
+    /// seen, or drops the record of it.
+    StartStopped { key: Vec<u8> },
+    DismissStopped { key: Vec<u8> },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.

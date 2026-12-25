@@ -123,6 +123,9 @@ pub enum Ask {
     Answer { text: str },
     /// Ends the sign-in that is going on.
     EndSignIn,
+    /// Runs the command of a pane that did not come back, or drops it. `key` is its lasting name.
+    StartLost { computer: str, key: str },
+    DismissLost { computer: str, key: str },
     /// Tries to reach a computer again, now.
     Connect { computer: str },
     /// The registry of computers was changed.

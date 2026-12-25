@@ -36,7 +36,7 @@ priv fn cell_at(t: desk.base.Tile, x: f32, y: f32) -> (u64, u64) {
     if t.cols == 0 || t.rows == 0 { return (0, 0) }
     let col = std.num.max(x, 0.0) * t.cols.to_f32() / t.at.w
     let row = std.num.max(y, 0.0) * t.rows.to_f32() / t.at.h
-    (std.num.min(col.to_u64(), t.cols - 1), std.num.min(row.to_u64(), t.rows - 1))
+    (t.left + std.num.min(col.to_u64(), t.cols - 1), t.top + std.num.min(row.to_u64(), t.rows - 1))
 }
 
 priv fn clicked(clicks: u32) -> ui.terminal.ClickKind { if clicks % 3 == 2 { .Double } else if clicks % 3 == 0 { .Triple } else { .Single } }
