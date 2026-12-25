@@ -31,8 +31,8 @@ trap 'kill $server $pid; rm -rf "$home"' EXIT
 settle_in() {
   home="$(mktemp -d /tmp/whole.XXXX)"
   mkdir -p "$home/.config/phux" "$home/a folder"
-  printf '[defaults]\nshell = "/bin/bash"\n' >"$home/.config/phux/config.toml"
-  export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
+  printf '[defaults]\nshell = "%s"\n' "${shell:-/bin/bash}" >"$home/.config/phux/config.toml"
+  export HOME="$home" PHUX_SOCKET="$home/s" SHELL="${shell:-/bin/bash}" PS1="${prompt:-$ }" BASH_SILENCE_DEPRECATION_WARNING=1
   unset XDG_CONFIG_HOME XDG_STATE_HOME
   "$phux" server --session work --socket "$PHUX_SOCKET" >"$out/server-$mode.log" 2>&1 &
   server=$!
@@ -59,6 +59,7 @@ looks() {
 }
 . "$here/closing.sh"
 . "$here/keys-mac.sh"
+. "$here/resize-mac.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -66,6 +67,15 @@ begin() {
   sleep 2
   osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
 }
+
+if [ "${ONLY:-}" = resize ]; then
+  mode=resize shell=/bin/sh prompt="sh-3.2\$ "
+  settle_in
+  begin
+  resizes
+  act chord cmd-q
+  exit "$failed"
+fi
 
 if [ "${ONLY:-}" = keys ]; then
   mode=keys

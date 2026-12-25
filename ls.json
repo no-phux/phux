@@ -1,0 +1,123 @@
+{
+  "schema_version": 4,
+  "sessions": [
+    {
+      "name": "default",
+      "windows": 1,
+      "attached": false,
+      "attached_clients": 0,
+      "keep_empty": true,
+      "empty": false,
+      "lifetime": "persistent",
+      "members": 1,
+      "exec": {
+        "dormant": 0,
+        "starting": 0,
+        "running": 1,
+        "stopping": 0,
+        "completed": 0,
+        "failed": 0,
+        "lost": 0,
+        "abandoned": 0
+      },
+      "project": null,
+      "project_link": null,
+      "key": "x65cqex2ncqh7z7ul7npfvf5qy"
+    },
+    {
+      "name": "work",
+      "windows": 1,
+      "attached": true,
+      "attached_clients": 1,
+      "keep_empty": true,
+      "empty": false,
+      "lifetime": "persistent",
+      "members": 3,
+      "exec": {
+        "dormant": 0,
+        "starting": 0,
+        "running": 3,
+        "stopping": 0,
+        "completed": 0,
+        "failed": 0,
+        "lost": 0,
+        "abandoned": 0
+      },
+      "project": null,
+      "project_link": null,
+      "key": "4d72cqk7m7ekv3qj4q6yj4t7ya",
+      "touched": 144
+    }
+  ],
+  "terminals": [
+    "@1",
+    "@2",
+    "@3",
+    "@4"
+  ],
+  "unreachable": [],
+  "resources": [
+    {
+      "id": "@1",
+      "kind": "terminal",
+      "parent": null,
+      "lifecycle": "running",
+      "exit": null,
+      "key": "ccpzfx347dwiovvfmdnnd2zsmi",
+      "unseen": "output"
+    },
+    {
+      "id": "@2",
+      "kind": "terminal",
+      "parent": null,
+      "lifecycle": "running",
+      "exit": null,
+      "key": "vga3rsrbebq2vm2i2chvlpinzm"
+    },
+    {
+      "id": "@3",
+      "kind": "terminal",
+      "parent": null,
+      "lifecycle": "running",
+      "exit": null,
+      "key": "2xgjnnyscc7khkz2y2w7jcdm44"
+    },
+    {
+      "id": "@4",
+      "kind": "terminal",
+      "parent": null,
+      "lifecycle": "running",
+      "exit": null,
+      "key": "43xcfdhnt554sh3tzrwpytv6nq"
+    }
+  ],
+  "hosts": [
+    {
+      "host": null,
+      "local": true,
+      "reachable": true,
+      "unreachable": null,
+      "sessions": [
+        {
+          "name": "default",
+          "id": 2,
+          "windows": 1,
+          "panes": 1,
+          "attached": false,
+          "attached_clients": 0,
+          "active_terminal": "@1"
+        },
+        {
+          "name": "work",
+          "id": 3,
+          "windows": 1,
+          "panes": 3,
+          "attached": true,
+          "attached_clients": 1,
+          "active_terminal": "@4"
+        }
+      ]
+    }
+  ],
+  "hosts_complete": true
+}
