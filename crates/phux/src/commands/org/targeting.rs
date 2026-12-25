@@ -68,7 +68,7 @@ pub(crate) async fn resolve(
         }
         _ => {}
     }
-    let (snapshot, _) = phux_client::state::get_state_on(conn)
+    let (snapshot, degradation) = phux_client::state::get_state_on(conn)
         .await
         .map_err(|err| {
             Refusal::new(
@@ -95,11 +95,10 @@ pub(crate) async fn resolve(
         })?;
     let [id] = ids.as_slice() else {
         if ids.is_empty() {
-            return Err(Refusal::new(
-                codes::NO_SUCH_TARGET,
-                format!("no such target: {text}"),
-                "run `phux ls` to see sessions and panes",
-                1,
+            let miss = phux_client::selector::Miss::new(&parsed, &snapshot, degradation);
+            return Err(crate::commands::partial::target_miss_keeping_status(
+                Some(text),
+                &miss,
             ));
         }
         return Err(Refusal::new(

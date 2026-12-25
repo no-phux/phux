@@ -23,7 +23,7 @@ use phux_client::agent_session::{
 };
 use phux_client::attach::connection::Connection;
 use phux_client::resource;
-use phux_client::selector::{AgentResolveError, Selector};
+use phux_client::selector::{AgentResolveError, Miss, Selector};
 use phux_client::state::Degradation;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
@@ -380,7 +380,8 @@ impl Scope {
                 } else {
                     partial::EXIT_PARTIAL_VIEW
                 };
-                partial::target_miss(Some(target), &self.degradation, degraded_status).emit(json)
+                let miss = Miss::new(selector, &self.snapshot, self.degradation.clone());
+                partial::target_miss(Some(target), &miss, degraded_status).emit(json)
             })?;
             match bind {
                 Bind::Parent => self.parent(picked),

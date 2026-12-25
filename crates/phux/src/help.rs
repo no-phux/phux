@@ -36,6 +36,7 @@ TARGETS
   %agent            The pane an agent runs in     phux wait %reviewer
   ^key              A session or pane by key      phux kill ^3f9a2c
   .                 The focused pane              phux signal . kill
+  phux://...        A link to one of these        phux snapshot phux://pane/@7
 
   A #tag reaches every pane carrying it in kill, tag, send-keys and
   paste. A verb that reads or drives one pane (snapshot, run, wait, ...)
@@ -43,6 +44,7 @@ TARGETS
   `=` is reserved: it means the attached view's focus history, which a
   headless caller does not have, so the verbs refuse it and say so.
   Tab and pane numbers count from zero; a tab name works in place of T.
+  A link is phux://pane/ before @N, or phux://session/ before a name.
   A unique pane label set with rename also works as label or session:label.
   Session and tab names take precedence. If several panes match a label,
   qualify it by session or address one by @N.

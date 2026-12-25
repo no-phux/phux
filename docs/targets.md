@@ -21,6 +21,17 @@ grammar (tabs, tags, agents, keys, linked machines); for example:
 | `@N` | a pane by id | `phux run @7 'cargo test'` |
 | `%name` | the pane a named agent runs in | `phux snapshot %reviewer` |
 | `#tag` | every pane carrying a tag | `phux kill #build` |
+| `phux://…` | a link to a pane, session or tab | `phux snapshot phux://pane/@7` |
+
+A link is an address with a word before it: `phux://pane/` goes before
+`@N` or `HOST/@N`, and `phux://session/` before `work`, `work:1` or
+`work:1.0`. `phux pane link` prints one, and the desktop app opens it. Tabs
+count from 0 everywhere; only the older link `phux://tab/NAME/N`, still
+read, counts them from 1.
+
+`phux attach` takes the same forms, and opens the session that holds the
+pane or tab. A target that names nothing says which part of it is not there,
+and the nearest name.
 
 Use `phux rename @N LABEL` to label a pane. A unique label works on its
 own, or with a session prefix. Existing session and tab names take

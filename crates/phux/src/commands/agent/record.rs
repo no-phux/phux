@@ -271,7 +271,8 @@ where
         };
         if panes.is_empty() {
             // A miss under a partial fleet view is unresolved, not absent.
-            return partial::report_target_miss_for(json, target, &degradation);
+            let miss = phux_client::selector::Miss::new(&selector, &snapshot, degradation);
+            return partial::report_target_miss(json, target, &miss);
         }
         for pane in panes.iter().filter(|_| terminal_only.is_some()) {
             let resolved = phux_client::read::Resolved::in_snapshot(&snapshot, pane.clone());

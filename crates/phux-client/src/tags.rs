@@ -50,6 +50,10 @@ async fn prepare(
         }
         (None, _) => selector::resolve_with_tags(selector, &snapshot, &index),
     };
+    if targets.is_empty() {
+        let miss = selector::Miss::new(selector, &snapshot, degradation);
+        return Err(TagError::Miss(miss));
+    }
     Ok(TagSession {
         conn,
         degradation,
@@ -146,10 +150,7 @@ pub enum TagError {
     Agent(#[from] crate::selector::AgentResolveError),
     /// The selector matched no Terminal.
     #[error("no such target")]
-    Miss {
-        /// What the snapshot could not see.
-        degradation: Degradation,
-    },
+    Miss(selector::Miss),
     /// A write's confirming read was refused.
     #[error("{message}")]
     WriteRefused {
@@ -184,11 +185,6 @@ pub async fn apply(
     op: TagOp<'_>,
 ) -> Result<TagOutcome, TagError> {
     let mut session = prepare(socket_path, selector).await?;
-    if session.targets.is_empty() {
-        return Err(TagError::Miss {
-            degradation: session.degradation,
-        });
-    }
     let view = session.degradation.clone();
     let (rows, interleaved) = match op {
         TagOp::List => (listed_rows(&session), Vec::new()),
@@ -410,7 +406,7 @@ mod tests {
 
         let miss = apply_on(ScriptSpec::new().state(two_pane_state()), "@9", TagOp::List).await;
         assert!(
-            matches!(miss, Err(TagError::Miss { ref degradation }) if degradation.is_complete()),
+            matches!(miss, Err(TagError::Miss(ref miss)) if miss.degradation.is_complete()),
             "{miss:?}"
         );
 
@@ -425,7 +421,7 @@ mod tests {
         assert!(
             matches!(
                 unresolved,
-                Err(TagError::Miss { ref degradation }) if degradation.notices() == [NOTICE]
+                Err(TagError::Miss(ref miss)) if miss.degradation.notices() == [NOTICE]
             ),
             "{unresolved:?}"
         );
