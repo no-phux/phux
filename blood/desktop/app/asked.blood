@@ -1,5 +1,5 @@
 /// Folders and `phux://` links that the system opens this app with. Any program can open a link. It only
-/// shows what is there, or opens a shell in a folder; it never runs anything and names no program.
+/// shows what is there, opens a shell in a folder, or asks whether to add a computer; it names no program.
 namespace desk.app
 
 /// What the person opened, once it has been looked at.
@@ -11,6 +11,8 @@ pub enum Asked {
     Session { name: str },
     /// Tabs count from 0 here, and from 1 in the link.
     Tab { session: str, index: u64 },
+    /// Asks whether to add the computer that this link of `phux pair` is of.
+    Pair { link: str },
     /// Why nothing is opened.
     Not { why: str },
 }
@@ -26,6 +28,7 @@ priv const SCHEME: str = "phux://"
 /// What a link means. A folder has yet to be looked for. None when it is no link of phux.
 pub fn read_asked(url: str) -> Option<Asked> {
     let link = url.trim()
+    if desk.base.pair_fields(link) is .Some(_) { return .Some(.Pair { link: link.clone() }) }
     if !link.starts_with(SCHEME) { return .None }
     let rest = link[SCHEME.len..]
     let cut = rest.find("/") ?? rest.len
@@ -35,7 +38,7 @@ pub fn read_asked(url: str) -> Option<Asked> {
         "pane" => if pane_named(to) is .Some(pane) { .Pane { pane } } else { .Not { why: "This link does not name a pane." } },
         "session" => if name_of(to) is .Some(name) { .Session { name } } else { .Not { why: "This link does not name a session." } },
         "tab" => tab_named(to) ?? .Not { why: "This link does not name a tab." },
-        "folder" => if decoded(rest[cut..]) is .Some(path) { .Folder { path: if path.is_empty() { "/" } else { path } } } else { .Not { why: "This link does not name a folder." } },
+        "folder" => if desk.base.unescaped(rest[cut..]) is .Some(path) { .Folder { path: if path.is_empty() { "/" } else { path } } } else { .Not { why: "This link does not name a folder." } },
         _ => .Not { why: "This version cannot open that phux link." },
     })
 }
@@ -70,36 +73,8 @@ priv fn tab_named(text: str) -> Option<Asked> {
 }
 
 priv fn name_of(text: str) -> Option<str> {
-    let name = decoded(text)?
+    let name = desk.base.unescaped(text)?
     if name.is_empty() { .None } else { .Some(name) }
-}
-
-/// With `%41` read as `A`. None when it is not text, or has a control character.
-priv fn decoded(text: str) -> Option<str> {
-    let raw = std.bytes.of_str(text)
-    let from = raw.view_of()
-    let out: Vec<u8> = []
-    let i: u64 = 0
-    while i < from.len {
-        let b = from[i]
-        if b == '%' {
-            if i + 2 >= from.len { return .None }
-            b = digit(from[i + 1])? * 16 + digit(from[i + 2])?
-            i += 2
-        }
-        if b < 32 || b == 127 { return .None }
-        out.push(b)
-        i += 1
-    }
-    let said = std.text.from_utf8(out) ?? { return .None }
-    .Some(said)
-}
-
-priv fn digit(b: u8) -> Option<u8> {
-    if b >= '0' && b <= '9' { return .Some(b - '0') }
-    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
-    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
-    .None
 }
 
 pub fn App.ask(mut a: App, what: Asked) { a.asked.push(Opening { what: what.clone(), since: a.now }) }
@@ -111,7 +86,7 @@ pub fn App.open_asked(mut a: App) {
     let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
     for o in std.mem.take(mut a.asked) {
         if o.what is .Not { why } { a.say_here(w, why); continue }
-        if up { a.open_one(w, o.what); continue }
+        if up || o.what is .Pair { .. } { a.open_one(w, o.what); continue }
         if a.now >= o.since + ASKED_NS { a.say_here(w, "The phux server on this computer is not reached, so nothing was opened."); continue }
         a.asked.push(o.clone())
     }
@@ -138,9 +113,18 @@ priv fn App.open_one(mut a: App, w: u64, what: Asked) {
             for s in all[here].sessions { if s.name == session && index < s.tabs.len() { place = .Some(desk.base.Place { line: s.line, session: session.clone(), tab: .Some(s.tabs[index].index) }) } }
             why = "Session \"${session}\" has no tab ${index + 1} on this computer, so nothing was opened."
         },
+        .Pair { link } => { a.offer_pair(w, link); return },
         .Not { why: said } => { why = said.clone() },
     }
     if place is .Some(p) { a.show(w, p, .Here) } else { a.say_here(w, why) }
+}
+
+priv fn App.offer_pair(mut a: App, w: u64, link: str) {
+    let act = desk.base.named("open-link")
+    act.args.push(toml.Entry { key: "link", value: .Str(link.clone()) })
+    let out = desk.base.Out {}
+    a.run(w, act, .None, mut out)
+    a.carry_out(w, mut out)
 }
 
 /// The session of this computer that the window shows, or else its first.

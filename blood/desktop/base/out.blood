@@ -83,8 +83,8 @@ pub enum Ask {
     Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
-    /// Runs a program. The area hears of it in `heard`, under the name `what`.
-    Exec { area: str, what: str, args: Vec<str>, cwd: str },
+    /// Runs a program. The area hears of it in `heard`, under the name `what`. `tell` is written to its input.
+    Exec { area: str, what: str, args: Vec<str>, cwd: str, tell: Option<str> = .None },
     /// A system notice. `id` comes back when it is clicked. A second one with the same id replaces the first.
     Notice { id: str, title: str, body: str },
     /// Takes that notice away. A gone id does no harm.
