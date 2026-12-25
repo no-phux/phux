@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 23:22:01 +0000
+Subject: [PATCH] fix(ui): skip the frames of a macOS window that nobody sees
+
+A window in the Dock, behind others or on another desktop went on drawing on
+every change. It now skips those frames, as Linux does, and repaints once
+macOS says that it can be seen again.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index e15f1e118e69e8e3906cc2d61c2784bb332644a6..d505f552136570d326d52ef7590caae8282f2402 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -159,6 +159,8 @@ typedef struct MacShell {
+     uint32_t           h_pt;
+     // The leading width the vibrancy view covers, as the last present asked.
+     float              side_w;
++    // Nobody can see the window, and a frame was skipped for it since.
++    _Atomic bool       unseen, frame_skipped;
+ 
+     pthread_mutex_t    mu;
+     // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> s->mu.
+@@ -918,6 +920,11 @@ static void on_icon_ready(void *ctx) {
+     if (wake && !tl_live_poll.in_appkit_send) post_wakeup_event();
+ }
+ 
++// Whether a frame would be for nobody. A window that is not shown yet draws the frame it opens with.
++static bool shell_frame_unseen(MacShell *s) {
++    return !s->headless && ui_shell_core_is_visible(&s->core) && atomic_load_explicit(&s->unseen, memory_order_acquire);
++}
++
+ static void on_shader_ready(void *ctx) {
+     MacShell *s = (MacShell *)ctx;
+     if (!s) return;
+@@ -2013,6 +2020,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+         self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
+     );
+ }
++// Tells whether any of the window can be seen: it may be in the Dock, behind others or on another desktop.
++- (void)windowDidChangeOcclusionState:(NSNotification *)n {
++    NSWindow *win = n.object;
++    bool seen = (win.occlusionState & NSWindowOcclusionStateVisible) != 0;
++    BORROW_SHELL(s, self.shellHandle);
++    if (!s) return;
++    atomic_store_explicit(&s->unseen, !seen, memory_order_release);
++    if (seen && atomic_exchange_explicit(&s->frame_skipped, false, memory_order_acq_rel)) on_icon_ready(s);
++}
+ - (void)windowDidResignKey:(NSNotification *)n {
+     (void)n;
+     NSWindow *win = nil;
+@@ -3448,6 +3464,12 @@ uint64_t blood_ui_present_frame(
+     bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
+ 
+     if (!offscreen_only) set_display_link_active(s, any_active);
++    if (!offscreen_only && shell_frame_unseen(s)) {
++        atomic_store_explicit(&s->frame_skipped, true, memory_order_release);
++        // It may have come into sight just now, and then nobody else asks for this frame.
++        if (shell_frame_unseen(s)) return 0;
++        atomic_store_explicit(&s->frame_skipped, false, memory_order_release);
++    }
+ 
+     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
+     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
+diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
+index 724f20145b74a1cbe72e35a219e2c87d3f56d3fa..466a4d7caab37c2e275241962bc8a78b304f79c9 100644
+--- a/pkg/ui/mac_shell_tests.blood
++++ b/pkg/ui/mac_shell_tests.blood
+@@ -535,7 +535,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
+             "NSWindowCollectionBehaviorStationary;",
+             "[s->window orderFrontRegardless];", "s->is_panel) return 0;",
+             "RemoveEventHandler(s->hotkey_handler);",
+-            "windowDidResignKey:", "windowDidBecomeKey:", "applicationShouldTerminate:",
++            "windowDidResignKey:", "windowDidChangeOcclusionState:", "windowDidBecomeKey:", "applicationShouldTerminate:",
+             "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
+             "if (!start_hidden) blood_ui_set_visible(",
+             "static bool            g_app_inited = false;",

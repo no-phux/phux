@@ -34,7 +34,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
 | screen readers on Linux | A window's tree on the accessibility bus (AT-SPI), where D-Bus's headers are at build time |
 | `Cmds.unseen` | A message that changed nothing to be seen, such as a key for a program, causes no frame |
-| no frames for nobody | A window that is minimised on X11 draws nothing until it can be seen again |
+| no frames for nobody | A window that is minimised, or on a Mac covered, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
