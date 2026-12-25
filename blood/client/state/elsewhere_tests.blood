@@ -72,7 +72,27 @@ test "a question of another session is answered there, and only while it stands"
     c.act(.Answer { pane: at(9), id: "older", text: .Some("no") })
     assert c.out.len() == 0
     c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    assert c.out.len() == 0 && c.question_of(at(9)) is .Some(_)
+    c.can.receipts = true
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
     assert c.out.len() > 0 && c.client.waiting.is_empty() && c.question_of(at(9)) is .None
+    assert !c.waiting.any({ w => w.why is .Plain { .. } })
+    let arrived: Option<bool> = try { c.answer(c.request, b"\x00")?; true }
+    assert arrived is .Some(_) && c.waiting.any({ w => w.why is .Plain { .. } })
+}
+
+test "an answer that did not arrive in another session leaves its question" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    c.can.receipts = true
+    let asked = "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}"
+    c.asked_before(at(9), asked)
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    c.refused(.Answered { pane: at(9), id: "q" }, false, "someone else is typing")
+    assert last(c) == "Answer not typed: someone else is typing"
+    assert c.waiting.any({ w => w.why is .Asked { .. } }) && !c.waiting.any({ w => w.why is .Plain { .. } })
 }
 
 test "what runs in a pane that was taken off the screen here is still known" {
