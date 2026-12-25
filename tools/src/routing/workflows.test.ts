@@ -11,6 +11,7 @@ import {
   evaluate,
   job,
   jobs,
+  matrixParts,
   needs,
   run,
   steps,
@@ -77,7 +78,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
       const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
-      return laneJobs.flatMap((laneJob) => executed(laneJob));
+      return laneJobs.flatMap(matrixParts).flatMap((laneJob) => executed(laneJob));
     });
     for (const argv of LANE_RECIPES[lane]) {
       const [recipe] = argv;
@@ -98,7 +99,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
   expect(script).toBe("bun tools/main.ts ci-aggregate");
   const baseline: Record<string, { result: string; outputs?: Record<string, string> }> =
     Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }]));
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   baseline["plan"] = {
     result: "success",
     outputs: Object.fromEntries(flags.map((flag) => [flag, "false"])),
@@ -151,7 +152,7 @@ test("every selected lane, archive build and web half must succeed, not skip", (
   const script = run(
     steps(job(CI, "ci")).find((step) => run(step).includes("tools/main.ts ci-aggregate")) ?? {},
   );
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   const selected: Record<string, string[]> = {
     guards: ["guards"],
     lint: ["lint"],
@@ -224,12 +225,17 @@ test("pull requests and merge groups write receipts; content publishes after a g
 });
 
 test("strict plan checks retain mandatory native, queue Apple and release packaging", () => {
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   for (const event of ["push", "merge_group", "pull_request"]) {
     const release = event === "pull_request";
     const outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
     if (release)
-      Object.assign(outputs, { release_qualify: "true", rune: "true", rune_qualify: "true" });
+      Object.assign(outputs, {
+        release_qualify: "true",
+        rune: "true",
+        rune_qualify: "true",
+        rune_release: "true",
+      });
     const baseline = {
       ...Object.fromEntries(needs(job(CI, "ci")).map((id) => [id, { result: "success" }])),
       plan: { result: "success", outputs },
@@ -243,7 +249,7 @@ test("strict plan checks retain mandatory native, queue Apple and release packag
       }).exitCode;
     expect([event, execute(baseline)]).toEqual([event, 0]);
     const mandatory = ["native", "icount"];
-    if (event !== "push") mandatory.push("queue-apple");
+    if (event === "merge_group") mandatory.push("queue-apple");
     if (release) mandatory.push("rune");
     for (const id of mandatory) {
       expect([event, id, execute({ ...baseline, [id]: { result: "skipped" } })]).toEqual([
@@ -322,8 +328,12 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   expect(workflowText("ci.yml")).not.toContain("rune_ios");
   const mac = workflow("rune-macos.yml");
   const build = job(mac, "build");
-  expect(withInput(build, "hosts")).toBe("macos");
-  expect(withInput(build, "ios")).toBe("${{ needs.plan.outputs.ios == 'true' }}");
+  expect(withInput(build, "hosts")).toBe(
+    "${{ github.event_name == 'schedule' && 'motion' || 'macos' }}",
+  );
+  expect(withInput(build, "ios")).toBe(
+    "${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}",
+  );
   expect(str(build["if"])).toContain("github.event_name != 'pull_request' || inputs.qualify");
   expect(str(job(mac, "rune-macos")["name"])).toBe("rune-macos");
   expect(steps(job(mac, "plan")).map(run).join("\n")).toContain("rune-macos-plan");
@@ -335,10 +345,9 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   expect(input).toMatchObject({ type: "boolean", default: true });
   // All required Apple iOS legs share the same selection, and none is advisory.
   for (const id of ["ios-native", "ios-qualify", "ios-device"] as const) {
-    expect([id, str(job(reusable, id)["if"])]).toEqual([
-      id,
+    expect(str(job(reusable, id)["if"])).toContain(
       "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    ]);
+    );
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
   expect(str(job(reusable, "ios-device")["name"])).toBe("ios-device");

@@ -12,9 +12,9 @@ fn render_screen_some_n_boundary_includes_exactly_n_history_rows() {
 
     let synth = SnapshotSynthesizer::new().expect("synth");
     let rendered = synth
-            .render_screen(&t, Some(2), 2) // format 2 = vt
-            .expect("render_screen")
-            .expect("format 2 must render");
+        .render_screen(&t, Some(2), 2) // format 2 = vt
+        .expect("render_screen")
+        .expect("format 2 must render");
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&rendered.data)
         .expect("valid base64");

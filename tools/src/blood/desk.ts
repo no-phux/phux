@@ -172,6 +172,7 @@ export function desk(args: string[]): number {
       env: { BLOOD_JOBS: "4", ...process.env },
       stdio: ["inherit", "inherit", "inherit"],
     });
-    return run.exitCode;
+    // None: a signal ended it.
+    return run.exitCode ?? 1;
   });
 }

@@ -31,6 +31,7 @@ impl Connection {
         }
         self.whoami_pending = None;
         self.view_only = value.as_deref().is_some_and(grants_no_input);
+        self.learn_principal(value.as_deref());
         Some(Outcome {
             panes: true,
             ..Outcome::default()

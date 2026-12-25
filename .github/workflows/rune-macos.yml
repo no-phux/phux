@@ -2,12 +2,11 @@ name: rune-macos
 
 # Rune's macOS legs, off the pull-request and main-push `ci` gate.
 #
-# A standalone pull request reports a cheap check named `rune-macos`. For a
-# release bot's PR, ci calls the required qualifying PR child.
+# A pull request reports a cheap check named `rune-macos` and builds nothing.
 # On the queue, ci.yml calls this workflow and requires its
-# result in the existing `ci` aggregate. A main push, a nightly run, and a dispatch
+# result in the existing `ci` aggregate. A main push and a dispatch
 # run macos-arm64, the iOS simulator and the unsigned device bundle through
-# rune-build.yml. A direct push
+# rune-build.yml; the nightly run measures Rune's frame times. A direct push
 # to main can land a red result: it blocks stable/Rune publication, not main.
 # Metadata release commits qualify BOTH legs on their own tree. A parent or
 # an intervening docs commit never stands in for the code that will ship.
@@ -22,11 +21,10 @@ on:
   workflow_call:
     inputs:
       qualify:
-        description: Required ci child; qualify a merge group or a release bot's PR.
+        description: Required ci child; qualify a merge group.
         type: boolean
         default: false
   schedule:
-    # After cache-warm's 06:17 UTC, so the two macOS passes do not start together.
     - cron: "47 11 * * *"
   workflow_dispatch:
 
@@ -87,8 +85,9 @@ jobs:
     if: (github.event_name != 'pull_request' || inputs.qualify) && needs.plan.outputs.macos == 'true'
     uses: ./.github/workflows/rune-build.yml
     with:
-      hosts: macos
-      ios: ${{ needs.plan.outputs.ios == 'true' }}
+      # At night only the frame timing: main's pushes have built and run the rest.
+      hosts: ${{ github.event_name == 'schedule' && 'motion' || 'macos' }}
+      ios: ${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}
 
   rune-macos:
     name: rune-macos

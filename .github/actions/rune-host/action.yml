@@ -8,10 +8,18 @@ inputs:
     description: Package this host and launch the archive. False keeps the rune-check steps and, on linux-x86_64, cargo-deny.
     required: false
     default: "true"
+  release:
+    description: Build the package as it ships. False packages and launches an unoptimized build, for a commit that ships nothing.
+    required: false
+    default: "true"
   phase:
     description: all runs every check. lint runs fmt, clippy, check, doc and x86 cargo-deny; test runs Rust and notice tests; package only packages and qualifies.
     required: false
     default: all
+  shard:
+    description: 1/2 or 2/2 runs that part of the test phase. Empty runs all of it.
+    required: false
+    default: ""
   apple_developer_id_p12:
     description: Developer ID certificate, set on a rune-v tag.
     required: false
@@ -37,15 +45,17 @@ runs:
   steps:
     # Bun first: Toolchains runs through tools/main.ts.
     - uses: ./.github/actions/setup-bun
-    # Before the apt step: it builds the xtask that rewrites the apt sources.
     - name: Toolchains
       shell: bash
       run: |
         bun tools/main.ts setup-rust core
         bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
-    # Lint uses check metadata, not the release and test dependency builds.
+    # A release waits for the x86_64 package, the longest job of its run: 12
+    # minutes with this cache, 18 to 25 without. The aarch64 package keeps
+    # none, and neither does an unoptimized one, because all caches together
+    # have to fit in GitHub's 10 GB.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.phase != 'lint'
+      if: (inputs.phase != 'package' || (inputs.name == 'linux-x86_64' && inputs.release == 'true')) && (runner.os == 'Linux' || inputs.phase != 'lint')
       with:
         workspaces: |
           clients/rune -> target
@@ -54,28 +64,28 @@ runs:
         # Git history per architecture/profile in the shared 10 GB quota.
         cache-directories: "!~/.cargo/git"
         cache-bin: "false"
-        shared-key: rune-${{ inputs.name }}${{ runner.os == 'Linux' && inputs.phase == 'test' && '-test' || '' }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        shared-key: rune-${{ inputs.name }}${{ runner.os == 'Linux' && inputs.phase != 'all' && format('-{0}', inputs.phase) || '' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.shard != '2/2' }}
         cache-on-failure: "true"
     - name: Linux build and qualification dependencies
       if: runner.os == 'Linux'
       shell: bash
       env:
         QUALIFY: ${{ inputs.qualify }}
-        # mold, the root .cargo/config.toml's Linux linker, is installed
-        # below: this one build of the xtask links with the default.
-        RUSTFLAGS: ""
+        PHASE: ${{ inputs.phase }}
       run: |
         # Regional EC2 mirrors have exhausted the entire job in apt downloads.
         # Keep Ubuntu's signing keys and package selection; change only the URI.
-        cargo build --locked --quiet --manifest-path clients/rune/Cargo.toml --package xtask
-        sudo clients/rune/target/debug/xtask configure-ubuntu-archive
+        regional='https?://[a-z]{2}(-[a-z]+)+-[0-9]+\.ec2\.archive\.ubuntu\.com/ubuntu'
+        sudo find /etc/apt -maxdepth 2 \( -name 'apt-mirrors.txt' -o -name '*.list' -o -name '*.sources' \) \
+          -exec sed -Ei "s#$regional#https://archive.ubuntu.com/ubuntu#g" {} +
         # All dependencies come from Ubuntu. Unrelated runner feeds can return
         # 403 and abort provisioning before the tests start.
         grep -qi '^URIs:[[:space:]]*[^[:space:]]' /etc/apt/sources.list.d/ubuntu.sources
         apt=(apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
         packages=(build-essential pkg-config mold libxkbcommon-dev libwayland-dev
-          libxkbcommon-x11-0 mesa-vulkan-drivers)
+          libxkbcommon-x11-0)
+        [[ "$PHASE" == lint ]] || packages+=(mesa-vulkan-drivers)
         # The Rust tests render headlessly and the xtask's tests fake the
         # compositor and IME. Only packaged qualification launches real ones.
         if [[ "$QUALIFY" == true ]]; then
@@ -87,6 +97,7 @@ runs:
           sudo "${apt[@]}" update --error-on=any && sudo "${apt[@]}" install -y "${packages[@]}"
         }
         install || { sleep 30; install; } || { sleep 90; install; }
+        [[ "$PHASE" != lint ]] || exit 0
         icd="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
         test -n "$icd"
         echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
@@ -129,13 +140,40 @@ runs:
         RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
         cargo clippy --locked --all-targets --package xtask -- -D warnings
     - name: Check the Rune client (test half)
-      if: inputs.phase == 'test'
+      if: inputs.phase == 'test' && inputs.shard == ''
       env:
         RUST_MIN_STACK: "8388608"
       shell: bash
       working-directory: clients/rune
       run: |
         cargo test --locked --all-features
+        bash scripts/ui-test.sh
+        cargo test --locked --package xtask
+        bun test scripts/notice-texts.test.ts
+    # The same tests on two runners. The library's 3000 paint frames for five
+    # to eight minutes; each shard takes every other one, and the second also
+    # all other tests.
+    - name: Check the Rune client (test shard)
+      if: inputs.phase == 'test' && inputs.shard != ''
+      env:
+        RUST_MIN_STACK: "8388608"
+        SHARD: ${{ inputs.shard }}
+      shell: bash
+      working-directory: clients/rune
+      run: |
+        case "$SHARD" in
+          1/2) share='NR % 2' ;;
+          2/2) share='NR % 2 == 0' ;;
+          *) echo "::error::unknown shard $SHARD"; exit 2 ;;
+        esac
+        cargo test --locked --all-features --lib -- --list --format terse > "$RUNNER_TEMP/tests"
+        mapfile -t names < <(sed -n 's/: test$//p' "$RUNNER_TEMP/tests" | awk "$share")
+        # Without a name the runner would take all, and with none it proves nothing.
+        [[ "${#names[@]}" -gt 100 ]]
+        cargo test --locked --all-features --lib -- --exact "${names[@]}"
+        [[ "$SHARD" == 2/2 ]] || exit 0
+        cargo test --locked --all-features --bins --test '*'
+        cargo test --locked --all-features --doc
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
@@ -169,7 +207,12 @@ runs:
     - name: Package
       if: inputs.qualify == 'true'
       shell: bash
+      env:
+        RELEASE: ${{ inputs.release }}
       run: |
+        # The same steps and paths, without the ten minutes of optimizing.
+        [[ "$RELEASE" == true ]] ||
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off
         version="$(sed -n 's/^version = "\(.*\)"/\1/p' clients/rune/Cargo.toml | head -1)"
         cd clients/rune
         cargo xtask package "$version" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/app"
@@ -286,7 +329,7 @@ runs:
         retention-days: 14
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       id: archive
-      if: inputs.qualify == 'true'
+      if: inputs.qualify == 'true' && inputs.release == 'true'
       continue-on-error: true
       with:
         name: rune-${{ inputs.name }}
@@ -294,7 +337,7 @@ runs:
         if-no-files-found: error
         retention-days: 14
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: inputs.qualify == 'true' && steps.archive.outcome == 'failure'
+      if: inputs.qualify == 'true' && inputs.release == 'true' && steps.archive.outcome == 'failure'
       with:
         name: rune-${{ inputs.name }}
         path: ${{ runner.temp }}/dist/*

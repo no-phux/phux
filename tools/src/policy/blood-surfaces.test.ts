@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
 import { str, strings, table, type Table } from "../lib/value.ts";
-import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
+import { action, job, jobs, run, steps, uses, workflow, workflowNames } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
@@ -43,14 +43,13 @@ test("the desktop and iOS jobs have the engine before they compile the app", () 
 test("every caller of the desktop build may find an earlier run's compiler", () => {
   const granted = { actions: "read", contents: "read" };
   expect(workflow("rune-build.yml")["permissions"]).toEqual(granted);
-  for (const [file, id] of [
-    ["ci.yml", "rune"],
-    ["rune-macos.yml", "build"],
-    ["rune-client.yml", "build"],
-    ["cache-warm.yml", "rune"],
-  ] as const) {
-    const caller = workflow(file);
-    const permissions = job(caller, id)["permissions"] ?? caller["permissions"];
+  const callers = workflowNames().flatMap((file) =>
+    Object.values(jobs(workflow(file)))
+      .filter((lane) => lane["uses"] === "./.github/workflows/rune-build.yml")
+      .map((lane) => [file, lane["permissions"] ?? workflow(file)["permissions"]] as const),
+  );
+  expect(callers.length).toBeGreaterThan(2);
+  for (const [file, permissions] of callers) {
     expect([file, str(table(permissions)["actions"])]).toEqual([file, "read"]);
   }
 });

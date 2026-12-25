@@ -31,10 +31,11 @@ export type Trigger = "pull_request" | "push";
  * Bun leaves a shared stdout non-blocking, and a Cargo build that follows it
  * in one process panics on EAGAIN (os error 35). The web lane runs its two
  * recipes as parallel jobs; `just web-check` still runs both, in this order.
+ * The lint lane does the same with the two halves of `just rust-lint`.
  */
 export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]])[]> = {
   guards: [["guards"]],
-  lint: [["rust-lint"]],
+  lint: [["rust-lint-clippy"], ["rust-lint-builds"]],
   tests: [["test"]],
   e2e: [["e2e"]],
   ffi: [["binding-uniffi-test"]],
@@ -63,8 +64,8 @@ export const RELEASE_HEAD_PREFIXES = ["release-please--", "rune-release/"] as co
 
 /**
  * A same-repository release-bot pull request. Its merge commit is what gets
- * tagged, so it keeps full qualification, Apple included: a red bump commit
- * would wedge the release train. Bots merge these, so nobody waits on them.
+ * tagged, so it keeps full Linux qualification: a red bump commit would wedge
+ * the release train. Apple qualifies that commit once, on main.
  */
 export function releasePullRequest(event: unknown, repository: string): boolean {
   const head = table(table(table(event)["pull_request"])["head"]);
@@ -144,6 +145,25 @@ export const ICOUNT_PR_PATHS = [
   ".github/workflows/ci.yml",
 ] as const;
 
+/**
+ * What decides how a Linux package of Rune is built, a version bump included.
+ * A main commit that touches none of it packages and launches an unoptimized
+ * build; the release PR and the tag always build what ships.
+ */
+export const RUNE_PACKAGE_PATHS = [
+  ".github/actions/rune-host/**",
+  ".github/workflows/ci.yml",
+  ".github/workflows/rune-build.yml",
+  "clients/rune/.cargo/**",
+  "clients/rune/Cargo.lock",
+  "clients/rune/Cargo.toml",
+  "clients/rune/packaging/**",
+  "clients/rune/scripts/notice*",
+  "clients/rune/xtask/**",
+  "rust-toolchain.toml",
+  "tools/src/routing/plan.ts",
+] as const;
+
 /** What the diff is, for the two lanes a pull request may deliberately skip. */
 export type PathScope =
   | { readonly kind: "diff"; readonly paths: readonly string[] }
@@ -172,6 +192,8 @@ export interface PlanOptions {
 export interface Plan {
   readonly lanes: ReadonlySet<Lane>;
   readonly runeQualify: boolean;
+  /** Package Rune as it ships, not unoptimized. */
+  readonly runeRelease: boolean;
   /**
    * PR lanes plus linux-aarch64 and packaging when Linux qualified.
    * Apple coverage belongs to its own workflow receipt.
@@ -256,6 +278,9 @@ export function plan(
   return {
     lanes: chosen(needed(c, trigger, options)),
     runeQualify,
+    runeRelease:
+      runeQualify &&
+      ((!push && options.pullRequestFast !== true) || touches(options.scope, RUNE_PACKAGE_PATHS)),
     coverage: [...chosen(covered), ...(runeQualify ? LINUX_QUALIFY : [])].join(","),
     unitMode: push ? "workspace" : c.unitMode,
     unitTargets: push ? "" : c.unitTargets,
@@ -283,6 +308,7 @@ export function planOutputs(p: Plan, c: Classification): Record<string, string |
   return {
     ...Object.fromEntries(LANES.map((lane) => [lane, p.lanes.has(lane)])),
     rune_qualify: p.lanes.has("rune") && p.runeQualify,
+    rune_release: p.lanes.has("rune") && p.runeRelease,
     docs_only: c.docsOnly,
     content: c.contentNeeded,
     unit_mode: p.unitMode,
