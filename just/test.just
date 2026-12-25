@@ -166,6 +166,8 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
       esac
     fi
     scheduling=(--test-threads=1)
+    # A hosted runner has four cores, and most of these tests wait.
+    if [[ "${NEXTEST_PROFILE:-}" == ci ]]; then scheduling=(--test-threads=2); fi
     if [[ "$1" == local ]]; then
       scheduling=(--profile=local-e2e --test-threads=4)
     fi

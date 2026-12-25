@@ -221,15 +221,16 @@ jobs:
           PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/4
         run: nix develop .#test-archive -c just test
 
-  # In two, the slowest took 242 s for 133 tests (run 51703078489).
+  # One at a time, the slower shard took 242 s for 133 tests (run
+  # 51703078489). Each now runs two at a time.
   e2e:
-    name: rust e2e (${{ matrix.shard }}/3)
+    name: rust e2e (${{ matrix.shard }}/2)
     needs: [plan, test-build]
     if: needs.plan.outputs.e2e == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -249,7 +250,7 @@ jobs:
           NEXTEST_PROFILE: ci
           PHUX_UNIT_TARGETS: *unit-targets
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
         run: nix develop .#test-archive -c just e2e
 
   # phux-client-ffi with the mobile artifact's features shares no artifacts
