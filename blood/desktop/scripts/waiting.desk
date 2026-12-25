@@ -19,7 +19,6 @@ wait ended 0
 wait asks
 key ctrl-shift-j
 wait Still there?
-wait Return sends an answer
 type No
 key enter
 wait moved on

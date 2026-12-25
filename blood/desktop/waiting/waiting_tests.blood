@@ -62,6 +62,7 @@ test "return does not decide an approval, and its own key does" {
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
     let s = State {}
     heard(mut s, f, .Ran { what: "approvals", status: .Some(0), out: "{\"approvals\":[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]}", err: "" }, mut desk.base.Out {})
+    read_it(mut s, f)
     let out = desk.base.Out {}
     update(mut s, f, .Send, mut out)
     assert out.asks.is_empty()
@@ -108,6 +109,7 @@ test "an approval says what and who, and a credential is not approved here" {
     heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requester\":{\"client\":7,\"client_name\":\"bot\"}},{\"id\":\"cc\",\"method\":\"CREDENTIAL_REQUEST\"}]"), mut desk.base.Out {})
     let all = cards(s, f)
     assert all[0].text == "Close pane @4"
+    read_it(mut s, f)
     assert all[0].who == "Asked by client 7, which calls itself 'bot'"
     let out = desk.base.Out {}
     update(mut s, f, .Decide { id: "cc", yes: true, shown: ["aa", "cc"] }, mut out)
@@ -206,6 +208,9 @@ test "approve acts on the approval that was shown, and says so if the list chang
     let s = State {}
     heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
     heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    // The second change came while the first was being read.
+    read_it(mut s, f)
+    read_it(mut s, f)
     let out = desk.base.Out {}
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
     assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
@@ -311,6 +316,9 @@ test "a shell prompt with nothing after it is not a place to type an answer" {
     assert !desk.base.at_prompt("") && !desk.base.at_prompt("Ship it?") && !desk.base.at_prompt("heard:Yes")
 }
 
+/// The person has had time to read what is held.
+priv fn read_it(mut s: State, f: desk.base.Facts) { heard(mut s, f, .Due { what: "quiet" }, mut desk.base.Out {}) }
+
 priv fn open_facts() -> desk.base.Facts {
     let f = facts()
     f.over = [desk.base.Over { area: "waiting", what: "list" }]
@@ -327,4 +335,29 @@ priv fn facts() -> desk.base.Facts {
 
 priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
     desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: "q${id}", text: text.clone() }
+}
+
+test "an approval that comes into the open list is chosen, and not decided before it can be read" {
+    let f = open_facts()
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    assert chosen(s) == "aa"
+    let out = desk.base.Out {}
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+    read_it(mut s, f)
+    read_it(mut s, f)
+    update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
+    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
+}
+
+test "an approval says the name of its pane" {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }, name: "build" }
+    let tab = desk.base.Tab { index: 0, name: "", panes: [row] }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
+    let s = State {}
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"]}]"), mut desk.base.Out {})
+    assert cards(s, f)[0].text == "Close pane build (@4)"
 }
