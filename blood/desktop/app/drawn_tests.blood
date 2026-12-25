@@ -176,3 +176,22 @@ test "a window that is not drawn again looks as if it had been" {
     // Much was printed, and some of it not drawn, or this would show nothing.
     assert s.printed > 500 && drawn < 1400
 }
+
+/// How many pictures a hundred turns of the loop have, from that step on.
+priv fn Fake.pictures(mut s: Fake, from: u64) -> u64 fails { std.Malformed } {
+    let n: u64 = 0
+    for step in from..from + 100 { if s.turn(step)? { n += 1 } }
+    n
+}
+
+test "a line of output is one picture, a switch of tabs one and one for its text, and a window at rest draws none" {
+    let s = met()?
+    let _ = s.pictures(1)?
+    std.test.assert_eq("at rest", s.pictures(101)?, 0)
+    s.prints(0, "a line\r\n")?
+    std.test.assert_eq("a line of output", s.pictures(201)?, 1)
+    s.app.lines[0].core.act(.NextTab)
+    std.test.assert_eq("a tab not seen yet", s.pictures(301)?, 2)
+    s.app.lines[0].core.act(.NextTab)
+    std.test.assert_eq("the tab from before", s.pictures(401)?, 2)
+}
