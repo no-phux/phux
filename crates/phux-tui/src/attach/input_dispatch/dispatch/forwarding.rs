@@ -78,19 +78,17 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             Some(Due::HandOver) => {}
         }
         let mut changed = false;
-        let mut is_asking = false;
-        for event in self.ctx.kept_typing.take() {
-            // This pane may need to ask before a paste where the last did not;
-            // what follows the paste then goes to the question, as it does live.
-            if is_asking {
-                changed |= self.capture_into_overlay(&event).await?.layout_changed;
-            } else if matches!(&event, InputEvent::Paste(paste) if self.hold_unsafe_paste(paste)) {
-                is_asking = true;
-                changed = true;
-            } else {
-                changed |= self.snap_focused_viewport();
-                changed |= self.forward_to_focused_pane(event).await?;
+        let mut events = self.ctx.kept_typing.take().into_iter();
+        while let Some(event) = events.next() {
+            // This pane may need to ask before a paste where the last did not.
+            // A key typed before the question was there must not answer it.
+            if matches!(&event, InputEvent::Paste(paste) if self.hold_unsafe_paste(paste)) {
+                let kept = &mut *self.ctx.kept_typing;
+                kept.leave_out_all(events.as_slice(), "a paste waits for your answer");
+                return Ok(true);
             }
+            changed |= self.snap_focused_viewport();
+            changed |= self.forward_to_focused_pane(event).await?;
         }
         Ok(changed)
     }

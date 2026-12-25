@@ -1,7 +1,7 @@
 //! Stdin parsing, dispatch batches, and post-input side effects.
 
 use super::super::{
-    AttachError, CarriedSidebar, Connection, FrameKind, LoopExit, RepaintAccumulator,
+    AttachError, CarriedSidebar, Connection, FrameKind, LoopExit, Notice, RepaintAccumulator,
     SidebarReservation, Step, input_expects_a_reply, view_rects,
 };
 use super::PriorView;
@@ -175,6 +175,9 @@ impl super::super::SessionLoop {
     /// A committed `switch-session` ends this loop before any repaint.
     fn take_session_switch(&mut self) -> Option<Step> {
         let target = self.switch_request.take()?;
+        let kept = &mut self.mirror.kept_typing;
+        kept.leave_out("you went to another session");
+        let notice = kept.notice.take().map(Notice::warn);
         Some(Step::Exit(LoopExit::SwitchTo {
             target,
             sidebar: CarriedSidebar {
@@ -185,6 +188,7 @@ impl super::super::SessionLoop {
             orphan_kills: self.orphans_for_switch(),
             review: std::mem::take(&mut self.review),
             peers: self.peers_for_switch(),
+            notice,
         }))
     }
     /// Watches, chrome, overlay, inventory, config reload, and a host handoff.

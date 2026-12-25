@@ -158,7 +158,8 @@ async fn typing_is_left_out_and_said_when_the_user_goes_to_another_pane() {
 }
 
 /// A paste that the closing pane would have taken whole may run commands in
-/// the next one, which then asks first, as it does for any paste.
+/// the next one, which then asks first, as it does for any paste. The `y`
+/// typed after it was not meant for that question.
 #[tokio::test]
 async fn a_kept_paste_is_asked_about_when_the_next_pane_would_run_it() {
     use phux_protocol::input::paste::{PasteEvent, PasteTrust};
@@ -168,21 +169,43 @@ async fn a_kept_paste_is_asked_about_when_the_next_pane_would_run_it() {
         &mut t.state,
         &[(&left, 30, 20, b"\x1b[?2004h"), (&right, 30, 20, b"")],
     );
-    t.batch(vec![InputEvent::Paste(PasteEvent {
+    let paste = InputEvent::Paste(PasteEvent {
         trust: PasteTrust::Trusted,
         data: b"one\ntwo\n".to_vec(),
-    })])
-    .await;
-    assert!(
-        !t.state.overlays.is_active(),
-        "the closing pane needs no question"
-    );
+    });
+    t.batch(vec![paste, chord_press("y")]).await;
+    assert!(!t.state.overlays.is_active(), "not asked for the first");
     t.close().await;
-    assert!(t.state.overlays.is_active(), "the next pane does");
+    assert!(t.state.overlays.is_active(), "asked for the next");
+    assert!(t.painted().contains("typing left out"), "the y");
     let sent = frames_sent(&mut t.client, &mut t.server).await;
-    assert!(
-        !sent
-            .iter()
-            .any(|f| matches!(f, FrameKind::InputPaste { .. }))
-    );
+    let is_typing = |frame: &FrameKind| {
+        matches!(
+            frame,
+            FrameKind::InputPaste { .. } | FrameKind::InputKey { .. }
+        )
+    };
+    assert!(!sent.iter().any(is_typing), "{sent:?}");
+}
+
+/// The next session says what the last one could not hand over.
+#[tokio::test]
+async fn typing_is_left_out_and_said_when_the_user_goes_to_another_session() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    t.state.switch_request = Some(crate::attach::input_dispatch::ReattachTarget::Create {
+        name: "next".to_owned(),
+        directory: None,
+        host: None,
+    });
+    let sidebar = t.state.sidebar();
+    let left = t
+        .state
+        .dispatch_batch(&mut t.client, &mut t.out, sidebar, vec![chord_press("b")])
+        .await;
+    let Ok(Step::Exit(LoopExit::SwitchTo { notice, .. })) = left else {
+        panic!("the switch leaves the loop");
+    };
+    assert!(notice.is_some_and(|said| said.text.contains("typing left out")));
+    assert_eq!(t.typed().await, Vec::new());
 }

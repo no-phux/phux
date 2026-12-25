@@ -57,7 +57,14 @@ impl KeptTyping {
 
     /// Leave out what waits, and say `why`.
     pub(in crate::attach) fn leave_out(&mut self, why: &str) {
-        if !self.take().is_empty() {
+        let events = self.take();
+        self.leave_out_all(&events, why);
+    }
+
+    /// The same for `events` that were taken before.
+    pub(in crate::attach) fn leave_out_all(&mut self, events: &[InputEvent], why: &str) {
+        let is_typing = |event: &InputEvent| !matches!(event, InputEvent::Key(key) if key.action == KeyAction::Release);
+        if events.iter().any(is_typing) {
             self.notice = Some(format!("typing left out: {why}"));
         }
     }

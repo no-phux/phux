@@ -67,7 +67,7 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     // First-use moment consumed by this loop entry. Session switches receive
     // `None`, so they never repeat attach guidance.
     onboarding_claim: Option<crate::attach::onboarding::AttachClaim>,
-    // Attach-time notice (reconnects only; not on session switches).
+    // Attach-time notice: after a reconnect, or what a session switch says.
     initial_notice: Option<Notice>,
     // A one-step cross-session pick, resolved on the first layout reconcile.
     initial_pick: EntryPick,

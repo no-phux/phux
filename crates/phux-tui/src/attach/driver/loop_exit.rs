@@ -7,7 +7,7 @@ use phux_protocol::ids::ResourceId;
 use crate::attach::input_dispatch::ReattachTarget;
 use crate::attach::outcome::AttachEnd;
 use crate::attach::paint::StatusBarPaint;
-use crate::render::chrome::status_bar::StatusBarPainter;
+use crate::render::chrome::status_bar::{Notice, StatusBarPainter};
 
 /// How a `main_loop` entry ended: `Detached` (the process then exits via
 /// `exit_after_detach`) or `SwitchTo` (the outer loop re-handshakes and
@@ -41,6 +41,8 @@ pub(super) enum LoopExit {
         /// Server-wide peer caches, so the next entry's sidebar paints them
         /// on its first frame.
         peers: super::loop_state::CarriedPeers,
+        /// What the next entry says first.
+        notice: Option<Notice>,
     },
 }
 
