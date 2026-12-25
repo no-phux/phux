@@ -5,7 +5,7 @@ use phux_client_core::blocks::{
     Activity, Change, Down, DownWhy, Heard, Live, Request, SessionView, rows,
 };
 use phux_core::block::{
-    BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Share, Side, TabKey, Why,
+    BlockKey, CloseTarget, Model, NewBlock, Op, Open, Outcome, PlaceAt, Share, Side, TabKey, Why,
 };
 use phux_core::{OperationId, SessionKey};
 use proptest::prelude::*;
@@ -243,14 +243,13 @@ fn agrees(host: &Host, view: &SessionView) {
     }
     for block in model.blocks_of(session) {
         assert_eq!(view.place(block.key), model.place(block.key));
-        // It may be seen in another session, which only the server can look
-        // into.
+        // The way to where it is seen may lead through another session, which
+        // only the server can look into.
         let position = model.position(block.key);
-        let here = |tab| model.tab(tab).is_some_and(|tab| tab.session == session);
-        if position.is_some_and(|(tab, _)| !here(tab)) {
+        if view.position(block.key) != position {
+            assert!(leads_out(model, block.key), "it is seen at {position:?}");
             continue;
         }
-        assert_eq!(view.position(block.key), position);
         for side in SIDES {
             let ours = view.beside(block.key, side).map(|beside| match beside {
                 phux_client_core::blocks::Beside::Nothing => Vec::new(),
@@ -262,6 +261,28 @@ fn agrees(host: &Host, view: &SessionView) {
             assert_eq!(ours, theirs);
         }
     }
+}
+
+/// Whether what a block runs in or is shown with, or what that does in turn,
+/// is in another session.
+fn leads_out(model: &Model, key: BlockKey) -> bool {
+    let session = model.block(key).map(|block| block.session);
+    let (mut seen, mut next) = (Vec::new(), vec![key]);
+    while let Some(key) = next.pop() {
+        let Some(block) = model.block(key).filter(|_| !seen.contains(&key)) else {
+            continue;
+        };
+        if Some(block.session) != session {
+            return true;
+        }
+        seen.push(key);
+        next.extend(block.runs_in.map(|other| other.block));
+        let why = block.detached.as_ref().map(|detached| &detached.why);
+        if let Some(Open::Known(Why::ShownWith { block })) = why {
+            next.push(*block);
+        }
+    }
+    false
 }
 
 fn is_fresh(host: &Host, client: &Client) {
@@ -418,4 +439,29 @@ fn random_histories_do_most_things() {
         carried_out.iter().all(|times| *times > 2),
         "{carried_out:?}"
     );
+}
+
+/// What it runs in is in the other session, and runs in a block of this one.
+#[test]
+fn a_way_through_another_session_is_the_servers_to_know() {
+    let (mut host, [work, play]) = small_host();
+    let front = host.open(SHELL, new_tab(work));
+    let mut helper = |name: &str, runs_in, session| {
+        let runs_in = Some(here(runs_in));
+        let why = Why::Hidden;
+        host.open_block(
+            NewBlock {
+                runs_in,
+                ..agent(name)
+            },
+            PlaceAt::Detached { session, why },
+        )
+    };
+    let there = helper("there", front, play);
+    let back = helper("back", there, work);
+    let client = Client::new(&host, work);
+    let tab = host.model.tab_of(front).unwrap().key;
+    assert_eq!(host.model.position(back), Some((tab, front)));
+    assert_eq!(client.view().position(back), None);
+    agrees(&host, client.view());
 }

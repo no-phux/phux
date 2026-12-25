@@ -91,6 +91,8 @@ pub enum Ask {
     Copy { text: str },
     /// Reads the clipboard. `heard` gets it as `Loaded`.
     Paste { area: str, what: str },
+    /// The same with what was selected last, in whichever program, where the system keeps that.
+    PasteSelected { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// The same for one that a pane shows. It may be to a port of that pane's computer.

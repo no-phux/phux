@@ -2,7 +2,15 @@
 focus
 key ctrl-shift-/
 wait Keys
-wait Split
+wait Go Back
 shot keys.png
+# The picked row is in view however far down it is.
+key end
+gone Go Back
+shot keys-end.png
+key home
+wait Go Back
+type split
+wait Split Right
 key escape
 gone Keys
