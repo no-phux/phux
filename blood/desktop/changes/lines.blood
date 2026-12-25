@@ -54,7 +54,10 @@ pub fn Sheet.from_text(text: str) -> Sheet {
 }
 
 /// The first row of the line with that number, or the last row there is. Only for a whole file.
-pub fn Sheet.row_of(s: Sheet, line: u64) -> u64 { s.rows.find_index({ r => r.line + 1 >= line }) ?? if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
+pub fn Sheet.row_of(s: Sheet, line: u64) -> u64 { s.rows.find_index({ r => r.line + 1 >= line }) ?? s.last_line() }
+
+/// The first row of the last line, however long that is.
+priv fn Sheet.last_line(s: Sheet) -> u64 { if s.rows.is_empty() { 0 } else { let last = s.rows[s.rows.len() - 1].line; s.rows.find_index({ r => r.line == last }) ?? 0 } }
 
 /// `sign` names one of the two in `@@ -10,7 +12,8 @@`.
 priv fn number_after(raw: str, sign: str) -> u64 {

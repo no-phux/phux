@@ -101,6 +101,8 @@ lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
+`desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
+
 `desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
 program to use for it. CONFIG is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.

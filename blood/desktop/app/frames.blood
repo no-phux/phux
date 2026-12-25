@@ -31,7 +31,7 @@ pub struct Window {
     pub areas: Areas = Areas {},
     /// The picture that this window has of a page, and of which one.
     pub hung: Option<Hung> = .None,
-    pub hung_of: Option<desk.base.PaneRef> = .None,
+    pub hung_of: Option<Shown> = .None,
     /// A large document is not read again before this, and one waits for it.
     pub rests_ns: u64 = 0,
     pub rests: bool = false,

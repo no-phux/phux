@@ -29,7 +29,7 @@ move cell 1 8
 ctrl click cell 1 8
 wait Open this file?
 key enter
-wait This is only the start
+wait This is the start, of 1.9 MB
 wait 901
 key end
 key home

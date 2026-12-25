@@ -1,0 +1,62 @@
+# Another computer goes away while a file, the changes and a document of it are read. They stay, say so, and are
+# read again when it is back. Its ssh is not one, and `down` cuts it.
+# needs host-pipe
+focus
+size 1300 760
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\n[ -e "$HOME/down" ] && exit 255\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\necho $$ >> "$HOME/ways"\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box" "$HOME/repo"; cd "$HOME/repo"; git init -qb trunk; printf '# Notes\n\nSome words.\n' > n.md; git add .; git -c user.name=a -c user.email=a@a commit -qm x; echo >> n.md; echo more >> n.md; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; phux new -s farwork --json; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run reconnect
+wait farwork, text
+run show session=farwork
+wait farwork on box
+type cd ~/repo; clear; echo $PWD/n.md:1
+key enter
+wait repo/n.md:1
+move cell 1 8
+ctrl click cell 1 8
+wait Open this file?
+key enter
+wait Some words
+sh touch "$HOME/down"; for p in $(cat "$HOME/ways"); do kill $p 2>/dev/null; done; echo cut
+wait not reached
+wait out of reach
+wait Some words
+key r
+shot away-file.png
+sh cd "$HOME/repo"; echo new-words >> n.md; rm "$HOME/down"
+run reconnect
+wait new-words
+gone out of reach
+# The changes.
+key ctrl-shift-g
+key escape
+run changes
+wait trunk: 1 file
+sh touch "$HOME/down"; for p in $(cat "$HOME/ways"); do kill $p 2>/dev/null; done
+wait out of reach
+wait trunk: 1 file
+gone Reading
+sh echo x > "$HOME/repo/fresh"; rm "$HOME/down"
+run reconnect
+wait trunk: 2 files
+gone out of reach
+run changes
+key escape
+gone trunk
+# A document.
+type clear; mkfifo ~/feed; phux agent doc serve --type text/markdown --name plan < ~/feed
+key enter
+sh until [ -p "$HOME/feed" ]; do sleep 0.1; done; (printf '%s\n' '{"text":"# The plan"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
+wait Document
+click Document
+wait The plan
+sh touch "$HOME/down"; for p in $(cat "$HOME/ways"); do kill $p 2>/dev/null; done
+wait computer is out of reach
+wait The plan
+shot away-document.png
+sh rm "$HOME/down"
+run reconnect
+gone out of reach
+wait The plan
+sh touch "$HOME/stop"
