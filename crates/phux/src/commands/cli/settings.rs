@@ -22,9 +22,9 @@ pub(crate) struct ConfigArgs {
 
 /// Manage plugin manifests in the config
 ///
-/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable`
-/// and `disable` also signal a running server to start or stop that
-/// plugin's `[[startup]]` sidecars.
+/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. A
+/// running server and its attached clients take up each change at once,
+/// with the plugins' `[[startup]]` sidecars.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux plugin list",

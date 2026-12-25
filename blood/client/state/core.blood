@@ -80,7 +80,10 @@ pub struct Core {
     missed_ns: u64 = 0,
     /// When the panes of machines that are away are next asked for.
     ask_far_ns: u64 = 0,
+    reach: Option<Reach> = .None,
     ask_machines_ns: u64 = 0,
+    /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
+    machines_known: bool = false,
     looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -407,6 +410,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_signing()
     c.settle_looking()
     c.settle_far()
+    c.settle_reach()
     c.settle_machines()
     c.settle_missed()
     c.settle_history()
@@ -456,6 +460,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
     if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }

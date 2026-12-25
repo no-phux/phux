@@ -76,6 +76,8 @@ fn Core.failed(mut c: Core, text: str) {
 }
 
 fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    let host = c.client.panes[i].id.host.clone()
+    c.heard_far(host)
     if kind == bphux.BELL {
         c.ring(i)
         return
@@ -135,7 +137,7 @@ fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     c.me = bphux.uint(body, 2)
     c.client.connection = .Attached
     c.client.machines = s.machines.clone()
-    c.ask_machines_ns = c.now_ns + MACHINES_NS
+    c.ask_machines_ns = c.now_ns + if c.client.machines.is_empty() { 0 } else { MACHINES_NS }
     for row in s.sessions {
         let r = SessionRow { id: row.id, name: row.name.clone(), tabs: row.tabs, clients: row.clients, used: row.used }
         if row.id == s.session {
@@ -257,6 +259,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         c.refused(move w.why, tag == 3 && r.len() > 1 && r[1] == 2, text)
         return
     }
+    if c.reach is .Some(r) { if r.asked == .Some(request) { c.reach = .None } }
     if w.why is .Talk { c.talk_answered(request, ""); return }
     if w.why is .Open { pane, berth } { c.berthed(pane, berth); return }
     if tag != 1 { return }
@@ -270,6 +273,7 @@ fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 2 {
             let s = bphux.read_snapshot(r[at..r.len()])?
             c.client.machines = s.machines.clone()
+            c.machines_known = true
             c.used_lately(s)
             c.watch_peers()
         }

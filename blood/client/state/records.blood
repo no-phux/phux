@@ -15,7 +15,7 @@ fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     let scope = bphux.field(body, 1) ?? b""
     let key = text_of(body, 2)
     // Someone ran `phux config reload`. A key taken away asks for nothing.
-    if key == RELOAD_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.reload = true }; return }
+    if key == RELOAD_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.reload = true; c.machines_known = false }; return }
     if key == ORDER_KEY { if scope == b"\x02" { c.session_order(bphux.field(body, 3) ?? b"") }; return }
     if key == PROJECT_KEY { if scope == b"\x02" { c.project_tag(bphux.field(body, 3) ?? b"") }; return }
     if (key != AGENT_KEY && key != ASKED_KEY && key != OCCUPANT_KEY && key != UNSEEN_KEY && key != NOTE_KEY && key != NOTIFY_KEY) || scope.len() < 1 || scope[0] != 0 { return }
