@@ -3,8 +3,23 @@
 name: blood-tip
 
 on:
-  push:
-    branches: [bloodtui/pin-6a50c3c]
+  workflow_call:
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+    outputs:
+      tip:
+        description: The commit that passed, or empty.
+        value: ${{ jobs.tip.outputs.tip }}
+      source:
+        description: The commit of ours it was tried with.
+        value: ${{ jobs.tip.outputs.source }}
+      moved:
+        description: Whether it is another one than the pin.
+        value: ${{ jobs.tip.outputs.moved }}
+      compilers:
+        description: Whether both systems have its compiler.
+        value: ${{ jobs.compilers.outputs.linux == 'true' && jobs.compilers.outputs.macos == 'true' }}
 
 permissions:
   contents: read
@@ -39,7 +54,7 @@ jobs:
         run: |
           echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # Inside `echo` a failure would be lost, and would look like nothing to do.
-          commit=$(bun tools/main.ts roll-blood 6a50c3c8c8efdcb2fd9b9515f12b33aeb5ba0798)
+          commit=$(bun tools/main.ts roll-blood)
           if [ -z "$commit" ]; then
             echo "waiting=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
@@ -61,6 +76,11 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
+      # A Blood with rules that our code breaks does not become the pin.
+      - name: Lint our Blood
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
+        run: bun tools/main.ts blood-lint
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
@@ -118,12 +138,16 @@ jobs:
   # The next push and the next publish find these in place of building the compiler in each job.
   compilers:
     name: compiler (tip, ${{ matrix.system }})
+    needs: tip
+    if: needs.tip.outputs.tip != '' && needs.tip.outputs.moved == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             system: linux
+          - os: xcode-27
+            system: macos
     runs-on: ${{ matrix.os }}
     # Like `tip`, its failure is one of Blood's. The pin then stays, as neither output is there.
     continue-on-error: true
@@ -139,7 +163,7 @@ jobs:
       - name: Move the pin here too
         env:
           GH_TOKEN: ${{ github.token }}
-          TIP: 6a50c3c8c8efdcb2fd9b9515f12b33aeb5ba0798
+          TIP: ${{ needs.tip.outputs.tip }}
         run: test "$(bun tools/main.ts roll-blood "$TIP")" = "$TIP"
       - uses: ./.github/actions/blood-engine
         with:
