@@ -71,7 +71,8 @@ check "the archive says which build it is" grep -qx "blood.$new" "$work/app/$app
 if [ -n "$earlier" ]; then
   say "      updates from the earlier build $old_app"
   cp "$earlier" "$earlier.sha256" "$SERVED/"
-else
+fi
+if [ -z "$earlier" ] || [ "$mac" -eq 1 ]; then
   cp -Rp "$work/app/$app" "$work/first/"
   echo "blood.$old" >"$work/first/$app/$build"
   touch -t 202601010000 "$work/first/$app/$build"
@@ -150,10 +151,23 @@ use() { # NAME: a window, typing, pictures
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
 
+installer="$kit/install.sh"
+if [ "$mac" -eq 1 ]; then
+  publish "$old" "$old"
+  if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood >"$out/ad-hoc.txt" 2>&1; then
+    say "FAIL  the installer takes an app that is only sealed ad hoc"
+  fi
+  check "an app that is only sealed ad hoc is refused, and that is said" grep -q 'Apple has not notarized this Phux Blood as ours; nothing was installed' "$out/ad-hoc.txt"
+  check "and nothing of it is there" bash -c '! [ -e "$1" ] && ! [ -e "$2" ]' _ "$installed" "$bin/phux"
+  if [ "${SIGNED:-0}" != 1 ] || [ -z "$earlier" ]; then
+    installer="$kit/install-unsigned.sh"
+    say "      the first app is sealed ad hoc: a copy of the installer goes on without its question to Apple"
+  fi
+fi
 publish "$old" "$old_app"
 # The line of the page, as a person copies it. The installer that it gets is the kit's.
 line="$(grep -E '^curl .*--app --channel blood$' "$root/docs/blood-desktop.md")"
-cp "$kit/install.sh" "$SERVED/"
+cp "$installer" "$SERVED/install.sh"
 say "      $line"
 check "install it with the line of docs/blood-desktop.md" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" bash -o pipefail -c "${line:?}"
 check "the app and phux are of one build" is "$old" "$old_app"
