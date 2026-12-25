@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { compare } from "./compare.ts";
+import { bench } from "./bench.ts";
 import { desk, patchCheck } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
@@ -22,11 +22,9 @@ import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
-import { ACTIONS, each, repeat } from "./repeat.ts";
 import { packedCheck } from "./packed.ts";
-import { report, soak } from "./soak.ts";
 import { realCheck } from "./outer-real.ts";
-import { PROBES, runProbes } from "./run.ts";
+import { check } from "./run.ts";
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -40,6 +38,19 @@ export const commands: Record<string, Command> = {
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");
+    },
+  },
+  "blood-bench": {
+    summary: "Run a Blood package's benchmarks against what its bench.json records",
+    usage: "PACKAGE [--save]",
+    help: "It fails when one allocates over a tenth more than recorded, or takes over five times as long. --save records what it finds. BLOOD names the compiler.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { save: { type: "boolean", default: false } },
+      });
+      return bench(required(positionals[0], "PACKAGE"), values.save);
     },
   },
   "blood-lint": {
@@ -71,7 +82,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const check of [
+      for (const one of [
         besideCheck,
         talkCheck,
         linkedCheck,
@@ -82,7 +93,7 @@ export const commands: Record<string, Command> = {
         pointerCheck,
         liveCheck,
       ]) {
-        await check(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
+        await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
       }
@@ -101,8 +112,8 @@ export const commands: Record<string, Command> = {
         server: required(server, "PHUX2-SERVER"),
         rust: required(rust, "PHUX2-ATTACH"),
       };
-      for (const check of [twoCheck, twoFarCheck]) {
-        await check(two, required(phux, "PHUX"), (line) => {
+      for (const one of [twoCheck, twoFarCheck]) {
+        await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });
       }
@@ -203,49 +214,6 @@ export const commands: Record<string, Command> = {
       return wrong === 0 ? 0 : 1;
     },
   },
-  "blood-soak": {
-    summary: "Keep both clients attached for hours and write down what they hold and cost",
-    usage: "CLIENT PHUX FILE [MINUTES] [RESTART]",
-    help: "FILE gets a line of JSON for each client every minute. The server is killed every RESTART minutes.",
-    async run(args) {
-      const [client, phux, file, minutes = "150", restart = "20"] = args;
-      const rust = required(phux, "PHUX");
-      const clients = { rust, blood: required(client, "CLIENT") };
-      const plan = {
-        file: required(file, "FILE"),
-        minutes: Number(minutes),
-        restart: Number(restart),
-      };
-      const rows = await soak(clients, rust, plan, (line) => {
-        console.log(line);
-      });
-      for (const line of report(rows)) console.log(line);
-      return 0;
-    },
-  },
-  "blood-repeat": {
-    summary: "Let the Blood client do one thing thousands of times and see what it keeps",
-    usage: "CLIENT PHUX FILE [SECONDS=60] [ACTION...]",
-    help: "FILE gets a line of JSON for each measurement. ACTION is one of those in repeat.ts, or all.",
-    async run(args) {
-      const [client, phux, file, seconds = "60", ...only] = args;
-      for (const action of only.length > 0 ? only : Object.keys(ACTIONS)) {
-        const counts = await repeat(
-          required(client, "CLIENT"),
-          required(phux, "PHUX"),
-          action,
-          Number(seconds),
-          required(file, "FILE"),
-        );
-        const some = counts.filter((_, i) => i % 3 === 0 || i === counts.length - 1);
-        const line = some
-          .map(({ turns, own }) => `${turns}: ${(own / 1024).toFixed(2)}`)
-          .join("  ");
-        console.log(`${action} · ${each(counts).toFixed(0)} bytes each time · MiB after ${line}`);
-      }
-      return 0;
-    },
-  },
   "blood-exits": {
     summary: "Leave both clients in every way and look at the terminal they were in",
     usage: "CLIENT PHUX",
@@ -259,13 +227,11 @@ export const commands: Record<string, Command> = {
       return traces === 0 ? 0 : 1;
     },
   },
-  "blood-tui-probe": {
-    summary: "Drive phux's terminal UI, or the Blood client, on throwaway servers.",
-    usage: "--phux PATH [--blood PATH] [--jobs N] [PROBE...]",
-    help:
-      "Without --blood it drives the Rust UI, which must pass every probe: one it fails\n" +
-      "says nothing about the Blood client. --blood needs a phux built with `blood-tui`.",
-    async run(args) {
+  "blood-tui-check": {
+    summary: "Drive the Blood client through every probe, then phux's end-to-end tests with it",
+    usage: "--phux PATH --blood PATH [--jobs N] [PROBE...]",
+    help: "PHUX is built with `blood-tui`. All must pass. With PROBE it runs those and no end-to-end tests.",
+    run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
@@ -275,46 +241,9 @@ export const commands: Record<string, Command> = {
           jobs: { type: "string", default: "4" },
         },
       });
-      const unknown = positionals.filter((name) => PROBES[name] === undefined);
-      if (unknown.length > 0) throw new UsageError(`no probe is called ${unknown.join(", ")}`);
-      const names = positionals.length > 0 ? positionals : Object.keys(PROBES);
       const phux = resolve(required(values.phux, "--phux"));
-      const blood = values.blood === undefined ? undefined : resolve(values.blood);
-      const results = await runProbes({ phux, blood }, names, Number(values.jobs));
-      const failed = names.filter((name) => results[name] !== null);
-      for (const name of failed) console.log(`\n--- ${name}\n${results[name] ?? ""}`);
-      console.log(`\n${names.length - failed.length} of ${names.length} probes passed`);
-      return failed.length === 0 ? 0 : 1;
-    },
-  },
-  "blood-tui-compare": {
-    summary: "Measure the Blood client against the Rust terminal UI; fails on a regression.",
-    usage: "--phux PATH --blood PATH [--jobs N] [--no-suites] [--engine] [--record]",
-    help:
-      "Runs the probes on both, then phux's end-to-end suites with the Blood client.\n" +
-      "--record writes the results to blood/parity instead of comparing with them. --engine keeps\n" +
-      "those of a phux built with the Blood engine, whose end-to-end tests need the same GHOSTTY_DIR.",
-    run(args) {
-      const { values } = parseArgs({
-        args,
-        allowNegative: true,
-        options: {
-          phux: { type: "string" },
-          blood: { type: "string" },
-          jobs: { type: "string", default: "4" },
-          suites: { type: "boolean", default: true },
-          record: { type: "boolean", default: false },
-          engine: { type: "boolean", default: false },
-        },
-      });
-      return compare({
-        phux: resolve(required(values.phux, "--phux")),
-        blood: resolve(required(values.blood, "--blood")),
-        jobs: Number(values.jobs),
-        suites: values.suites,
-        record: values.record,
-        engine: values.engine,
-      });
+      const blood = resolve(required(values.blood, "--blood"));
+      return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
 };

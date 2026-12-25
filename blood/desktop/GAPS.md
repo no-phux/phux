@@ -92,6 +92,9 @@
 - What was copied on X11 is gone when phux closes, as X11 works, unless the desktop has a clipboard manager.
 - On X11 a computer without a Vulkan driver opens no window, and says so (wgpu's OpenGL can not draw there). Wayland
   falls back to OpenGL.
+- Without a graphics card every change draws the whole window (Blood #4946): a pane that scrolls takes 62 % of one
+  processor, an idle one nothing.
+- A minimised window on X11 goes on drawing what changes (Blood #4738).
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.

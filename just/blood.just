@@ -1,4 +1,4 @@
-# The terminal client in Blood (blood/client, blood/parity). Set BLOOD to a
+# The terminal client in Blood (blood/client). Set BLOOD to a
 # compiler; otherwise an installed one is used, or our CI's build of the pinned one.
 
 [private]
@@ -37,12 +37,10 @@ blood-tui *ARGS: blood-tui-build
 # CI hands on what other jobs built: BPHUX names a client, PHUX_TEST_ARCHIVE a
 # `just test-archive` archive. Then the checks below compile nothing.
 #
-# Drives both terminal clients on throwaway servers, then runs the end-to-end
-# tests that can judge another client. The Rust UI must pass every probe, and
-# the Blood client everything recorded in blood/parity/results.json; --record
-# writes that file and its page. --no-suites leaves the end-to-end tests out.
+# Drives the Blood client on throwaway servers through every probe, then runs the end-to-end tests of
+# phux that can judge another client. With PROBE it runs those alone.
 [group('test')]
-[doc('Measure the Blood terminal client against the Rust one.')]
+[doc('Check the Blood terminal client: just blood-tui-check [PROBE...].')]
 [positional-arguments]
 blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     #!/usr/bin/env bash
@@ -52,7 +50,7 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
       cargo nextest run --locked -p phux --features phux/blood-tui \
         --test terminal_e2e --test automation_e2e --test lifecycle_e2e --no-run
     fi
-    bun tools/main.ts blood-tui-compare --phux target/debug/phux --blood target/blood/bphux "$@"
+    bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"
 
 # Drives the Blood client step by step against today's server, then against the unfinished 2.0
 # server, next to that server's own client.

@@ -166,6 +166,15 @@ comments, refuses an invalid result, then reloads. <kbd>Delete</kbd> removes
 your override; <kbd>C-z</kbd> undoes. A value from an extended file names
 that file.
 
+`phux config settings` prints the same list. `phux config set KEY VALUE` and
+`phux config unset KEY` make the same edits from a shell or a script:
+
+```sh
+phux config set sidebar.width 32
+phux config unset sidebar.width
+phux config reload
+```
+
 <a id="rune"></a>
 
 ## Desktop app

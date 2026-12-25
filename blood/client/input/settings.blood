@@ -1,0 +1,257 @@
+/// The settings page: what its keys do, and what phux says of the config file. The page and its words
+/// are the Rust client's (crates/phux-tui/src/render/overlay/settings); phux itself reads and writes
+/// the file, with `phux config settings`, `set` and `unset`.
+namespace bphux.input
+
+priv fn open_settings() -> bphux.state.Action { .RunPhux { args: ["config", "settings", "--json"], starting: "", failed: "", then: .Settings } }
+
+priv fn setting_at(v: std.json.Value) -> Option<bphux.state.Setting> {
+    let optional = if v.get_view("optional") is .Some(b) { b.as_bool() ?? false } else { false }
+    .Some(bphux.state.Setting {
+        key: text_at(v, "key")?,
+        section: text_at(v, "section")?,
+        title: text_at(v, "title")?,
+        kind: text_at(v, "kind")?,
+        optional,
+        choices: bphux.state.words(v, "choices"),
+        min: number_at(v, "min"),
+        max: number_at(v, "max"),
+        summary: text_at(v, "summary") ?? "",
+        detail: text_at(v, "detail") ?? "",
+        applies: text_at(v, "applies") ?? "",
+        value: text_at(v, "value"),
+        default: text_at(v, "default"),
+        origin: text_at(v, "origin") ?? "default",
+        layer: text_at(v, "layer") ?? "",
+    })
+}
+
+/// The page for what `phux config settings --json` printed.
+pub fn settings_shown(json: str) -> bphux.state.Overlay {
+    let v = std.json.decode<std.json.Value>(json) ?? { return settings_broken("phux did not list the settings") }
+    let list = v.get_view("settings") ?? { return settings_broken("phux did not list the settings") }
+    let page = bphux.state.SettingsPage { path: text_at(v, "config") ?? "" }
+    let n: u64 = 0
+    while list.at_view(n) is .Some(one) {
+        n += 1
+        if setting_at(one) is .Some(s) { page.rows.push(s) }
+    }
+    .Settings { page }
+}
+
+/// The page when the file does not load.
+pub fn settings_broken(why: str) -> bphux.state.Overlay { .Settings { page: bphux.state.SettingsPage { broken: why.clone() } } }
+
+/// What finds a setting beside its key: `color` finds the theme's, and `bottom` where the bar can be.
+priv fn about(s: bphux.state.Setting) -> str { "${s.title} ${s.kind} ${std.text.join(s.choices, " ")} ${s.summary}" }
+
+/// The rows shown, as places in `rows`: the section's, or with something typed all that match it.
+pub fn settings_rows(p: bphux.state.SettingsPage) -> Vec<u64> {
+    if !p.query.is_empty() { return matching([bphux.state.Choice { label: r.key.clone(), detail: about(r), action: .Dismiss } for r in p.rows], p.query) }
+    let all = p.sections()
+    if p.section >= all.len() { return [] }
+    [i for i in 0..p.rows.len() if p.rows[i].section == all[p.section].0]
+}
+
+priv fn chosen_setting(p: bphux.state.SettingsPage) -> Option<bphux.state.Setting> {
+    let rows = settings_rows(p)
+    if p.chosen < rows.len() { .Some(p.rows[rows[p.chosen]].clone()) } else { .None }
+}
+
+priv fn unset_words(v: Option<str>) -> str { (v ?? "unset").clone() }
+
+/// Writes a value, or takes the person's own away, and shows the page as it was until phux answers.
+pub fn Input.write_setting(mut i: Input, c: bphux.state.Client, move p: bphux.state.SettingsPage, key: str, to: Option<str>, back: bool) {
+    i.show(.Settings { page: move p })
+    let args: Vec<str> = match to {
+        .Some(v) => ["config", "set", "--json", key.clone(), "--", v.clone()],
+        .None => ["config", "unset", "--json", key.clone()],
+    }
+    i.start(c, .RunPhux { args, starting: "", failed: "", then: .SettingSaved { key: key.clone(), back } })
+}
+
+/// Where a step leads. `.None` when there is nothing to step from.
+priv fn stepped(s: bphux.state.Setting, ahead: bool) -> Option<Option<str>> {
+    let all: Vec<Option<str>> = []
+    if s.kind == "bool" {
+        if !s.optional { return .Some(.Some(if s.value == .Some("true") { "false" } else { "true" })) }
+        all = [.None, .Some("true"), .Some("false")]
+    } else if s.kind == "choice" { for x in s.choices { all.push(.Some(x.clone())) } }
+    else if s.kind == "integer" {
+        let now = std.num.parse_i64(s.value ?? s.default ?? "") ?? { return .None }
+        let to = std.num.max(s.min, std.num.min(s.max, if ahead { now + 1 } else { now - 1 }))
+        return .Some(.Some("${to}"))
+    } else { return .None }
+    let n = all.len()
+    if n == 0 { return .None }
+    let at = all.find_index({ x => x == s.value }) ?? 0
+    .Some(all[if ahead { (at + 1) % n } else { (at + n - 1) % n }].clone())
+}
+
+/// Enter, Space, or a press on the value.
+pub fn Input.touch_setting(mut i: Input, c: bphux.state.Client, move p: bphux.state.SettingsPage, s: bphux.state.Setting) {
+    if s.kind == "bool" || s.kind == "choice" {
+        if stepped(s, true) is .Some(to) { i.write_setting(c, move p, s.key, to, false) }
+        return
+    }
+    let text = s.value ?? ""
+    p.typing = .Some((text.clone(), text.len()))
+    p.outcome = .None
+    i.show(.Settings { page: move p })
+}
+
+pub fn Input.step_setting(mut i: Input, c: bphux.state.Client, move p: bphux.state.SettingsPage, s: bphux.state.Setting, ahead: bool) {
+    if stepped(s, ahead) is .Some(to) {
+        if to != s.value { i.write_setting(c, move p, s.key, to, false) }
+    } else if s.kind == "integer" { i.touch_setting(c, move p, s) }
+}
+
+pub fn Input.tell_setting(mut i: Input, move p: bphux.state.SettingsPage, how: bphux.state.Outcome, text: str) {
+    p.outcome = .Some((how, text.clone()))
+    i.show(.Settings { page: move p })
+}
+
+pub fn Input.reset_setting(mut i: Input, c: bphux.state.Client, move p: bphux.state.SettingsPage, s: bphux.state.Setting) {
+    if s.origin == "user" { i.write_setting(c, move p, s.key, .None, false) }
+    else if s.origin == "extends" { i.tell_setting(move p, .Refused, "${s.key} is set by the extends layer ${s.layer}; edit that file to change it") }
+    else { i.tell_setting(move p, .Note, "${s.key} is already at its shipped default") }
+}
+
+pub fn Input.settings_typing(mut i: Input, c: bphux.state.Client, move p: bphux.state.SettingsPage, k: bphux.state.Key, text: str, cursor: u64) {
+    if k.code == K_ESCAPE { p.typing = .None; p.outcome = .None; i.show(.Settings { page: move p }); return }
+    if k.code == K_ENTER {
+        if !(k.press is .Down) { return }
+        let .Some(s) = chosen_setting(p) else { return }
+        let to = text.trim()
+        let unset = to.is_empty() || std.text.ascii_lower_str(to) == "unset"
+        if s.optional && unset { i.write_setting(c, move p, s.key, .None, false); return }
+        if to.is_empty() { i.tell_setting(move p, .Refused, "cannot be empty; use Del to fall back to the shipped default"); return }
+        i.write_setting(c, move p, s.key, .Some(to.clone()), false)
+        return
+    }
+    let line = Line.of(text, cursor)
+    if k.code == K_U && k.mods & CTRL != 0 { line = Line {} } else if !line.key(k) { return }
+    p.typing = .Some((line.text.clone(), line.at))
+    i.show(.Settings { page: move p })
+}
+
+pub fn Input.settings_key(mut i: Input, c: bphux.state.Client, page: bphux.state.SettingsPage, k: bphux.state.Key) {
+    let p = page.clone()
+    if page.typing is .Some(t) { i.settings_typing(c, move p, k, t.0, t.1); return }
+    let rows = settings_rows(p).len()
+    let last = rows - std.num.min(rows, 1)
+    let at = std.num.min(p.chosen, last)
+    p.chosen = at
+    let ctrl = k.mods & CTRL != 0
+    let bare = p.query.is_empty()
+    // A key held down goes on moving, and changes the file once.
+    let once = k.press is .Down
+    let s = chosen_setting(p)
+    let changes = k.code == K_ENTER || k.code == K_SPACE && bare || k.code == K_DELETE || k.code == K_LEFT || k.code == K_RIGHT || ctrl && k.code == K_R
+    if changes {
+        if once && s is .Some(own) {
+            match k.code {
+                K_ENTER | K_SPACE => i.touch_setting(c, move p, own),
+                K_RIGHT => i.step_setting(c, move p, own, true),
+                K_LEFT => i.step_setting(c, move p, own, false),
+                _ => i.reset_setting(c, move p, own),
+            }
+        }
+        return
+    }
+    if ctrl && k.code == K_Z {
+        if !once { return }
+        let n = p.undo.len()
+        if n == 0 { i.tell_setting(move p, .Note, "nothing to undo"); return }
+        let was = p.undo[n - 1].clone()
+        i.write_setting(c, move p, was.0, was.1, true)
+        return
+    }
+    // What came of a change is about the row it was made on.
+    p.outcome = .None
+    match k.code {
+        K_ESCAPE => { if bare { i.out.push(.Dismiss); return }; p.query = ""; p.chosen = 0 },
+        K_TAB => {
+            let n = p.sections().len()
+            if n == 0 { return }
+            p.section = if k.mods & SHIFT != 0 { (p.section + n - 1) % n } else { (p.section + 1) % n }
+            p.query = ""
+            p.chosen = 0
+        },
+        K_UP => { p.chosen = at - std.num.min(at, 1) },
+        K_DOWN => { p.chosen = std.num.min(at + 1, last) },
+        K_P if ctrl => { p.chosen = at - std.num.min(at, 1) },
+        K_N if ctrl => { p.chosen = std.num.min(at + 1, last) },
+        K_K if bare && !ctrl => { p.chosen = at - std.num.min(at, 1) },
+        K_J if bare && !ctrl => { p.chosen = std.num.min(at + 1, last) },
+        K_PAGE_UP => { p.chosen = at - std.num.min(at, 10) },
+        K_PAGE_DOWN => { p.chosen = std.num.min(at + 10, last) },
+        K_HOME => { p.chosen = 0 },
+        K_END => { p.chosen = last },
+        _ => {
+            let line = Line.of(p.query, p.query.len())
+            if !line.key(k) || line.text == p.query { return }
+            p.query = line.text.clone()
+            p.chosen = 0
+        },
+    }
+    i.show(.Settings { page: move p })
+}
+
+/// A press inside the page: a section, a row, or a row's value.
+pub fn Input.settings_press(mut i: Input, c: bphux.state.Client, page: bphux.state.SettingsPage, hit: bphux.screen.Hit) {
+    if page.typing is .Some(_) { return }
+    let p = page.clone()
+    p.outcome = .None
+    match hit {
+        .Tab { index } => { p.section = index; p.query = ""; p.chosen = 0; i.show(.Settings { page: move p }) },
+        .Row { index } => { p.chosen = index; i.show(.Settings { page: move p }) },
+        .Button { action } => {
+            let rows = settings_rows(p)
+            let at = rows.find_index({ r => p.rows[r].key == action }) ?? return
+            p.chosen = at
+            let s = p.rows[rows[at]].clone()
+            i.touch_setting(c, move p, s)
+        },
+        _ => {},
+    }
+}
+
+priv fn settings_paste(page: bphux.state.SettingsPage, text: str) -> bphux.state.Overlay {
+    let p = page.clone()
+    if p.typing is .Some(t) {
+        let line = Line.of(t.0, t.1)
+        line.insert(text)
+        p.typing = .Some((line.text.clone(), line.at))
+    } else {
+        let line = Line.of(p.query, p.query.len())
+        line.insert(text)
+        p.query = line.text.clone()
+        p.chosen = 0
+    }
+    .Settings { page: p }
+}
+
+/// The page once phux has written `key`, from the JSON it printed. `back` when that was an undo.
+pub fn setting_saved(page: bphux.state.SettingsPage, json: str, key: str, back: bool) -> bphux.state.Overlay {
+    let p = page.clone()
+    p.typing = .None
+    let v = std.json.decode<std.json.Value>(json) ?? { return .Settings { page: p } }
+    let .Some(one) = v.get_view("setting") else { return .Settings { page: p } }
+    let .Some(s) = setting_at(one) else { return .Settings { page: p } }
+    if p.rows.find_index({ r => r.key == key }) is .Some(i) { p.rows[i] = s.clone() }
+    if back { p.undo.truncate(p.undo.len() - std.num.min(p.undo.len(), 1)) } else { p.undo.push((key.clone(), text_at(v, "previous"))) }
+    p.outcome = .Some((.Saved, if back { "undid the last change to ${key}" }
+        else if text_at(v, "line") is .Some(line) { "saved [${s.section}] ${line}" }
+        else if s.origin == "extends" { "removed your override of ${key}; layer ${s.layer} now sets it to ${unset_words(s.value)}" }
+        else { "removed ${key} (shipped default ${unset_words(s.default)} applies)" }))
+    .Settings { page: p }
+}
+
+/// The page when phux refused. A value that was typed can be mended.
+pub fn setting_refused(page: bphux.state.SettingsPage, key: str, why: str) -> bphux.state.Overlay {
+    let p = page.clone()
+    let own = "${key}: "
+    p.outcome = .Some((.Refused, if why.starts_with(own) { why[own.len()..].clone() } else { why.clone() }))
+    .Settings { page: p }
+}

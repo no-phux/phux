@@ -29,6 +29,8 @@ pub enum Overlay {
     /// Something to read in full, `scroll` rows down, with keys of its own that close it and do
     /// something. `foot` names them.
     Sheet { title: str, lines: Vec<str>, scroll: u64, keys: Vec<(u32, Action)>, foot: str },
+    /// Every setting of the config file, to change one.
+    Settings { page: SettingsPage },
     /// A pane wants a link opened here.
     Link { link: LinkAsk },
     /// A pane of another machine wants one of this machine's ssh keys to sign.
@@ -70,6 +72,6 @@ pub fn Client.may_be_asked(c: Client) -> bool {
     let .Some(o) = c.overlay else { return true }
     match o {
         .Card | .Toast | .WhichKey => true,
-        .Help | .Menu | .Prompt | .Confirm | .PaneNumbers | .SidebarCursor | .Sheet | .Link | .Sign | .Wait | .Paths => false,
+        .Help | .Menu | .Prompt | .Confirm | .PaneNumbers | .SidebarCursor | .Sheet | .Link | .Sign | .Wait | .Paths | .Settings => false,
     }
 }

@@ -36,4 +36,17 @@ test "a report is asked for with the note as one word, and its path shown and co
 test "phux is told the server, unless it asks none" {
     assert phux_at("/opt/phux", "/run/s", ["rec", "mark"]) == ["/opt/phux", "--socket", "/run/s", "rec", "mark"]
     assert phux_at("", "/run/s", ["report", "new"]) == ["phux", "report", "new"]
+    assert phux_at("", "/run/s", ["config", "set"]) == ["phux", "config", "set"]
+}
+
+test "a phux without the settings commands is said to be too old, and no page opens" {
+    let ask = bphux.state.Errand { args: [], failed: "", then: .Settings }
+    let old = Done { tag: 1, status: .Some(2), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"usage_error\",\"message\":\"unrecognized subcommand 'settings'\"},\"remedy\":\"Usage\",\"exit_code\":2}\n" }
+    let core = bphux.state.Core.new(80, 24, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    settings_done(ask, old, mut core)
+    assert core.client.overlay is .None && core.client.notices.len() == 1 && core.client.notices[0].text == TOO_OLD
+    // Any other failure is about the file, and the page says it.
+    let bad = Done { tag: 1, status: .Some(1), out: "", err: "{\"error\":{\"code\":\"invalid_config\",\"message\":\"line 3\"}}" }
+    settings_done(ask, bad, mut core)
+    assert core.client.overlay is .Some(.Settings { page }) && page.broken == "line 3"
 }

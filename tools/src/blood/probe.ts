@@ -2,7 +2,7 @@
 import { eventually, expect, until, type Client } from "./rig.ts";
 
 export interface Probe {
-  /** The parity items it is evidence for. */
+  /** What of phux's terminal UI it tries: actions, settings, frames, overlays, widgets, input. */
   readonly covers: readonly string[];
   /** The shell line of the session's first pane; a plain shell without it. */
   readonly seed?: string;

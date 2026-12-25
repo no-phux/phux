@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 05:27:14 +0000
+Subject: [PATCH] feat(ui): draw at the compositor's fractional scale on
+ Wayland
+
+The buffer has the size that the screen shows, and a viewport gives the surface its logical size. From Blood's issue 175.
+
+diff --git a/pkg/ui/linux/protocols_linux.c b/pkg/ui/linux/protocols_linux.c
+index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecca2328bdb 100644
+--- a/pkg/ui/linux/protocols_linux.c
++++ b/pkg/ui/linux/protocols_linux.c
+@@ -8,6 +8,10 @@ UI_LINUX_DEP_LIB("wayland-client");
+ #undef WL_PRIVATE
+ #include "third_party/xdg-decoration-unstable-v1-protocol.c"
+ #undef WL_PRIVATE
++#include "third_party/viewporter-protocol.c"
++#undef WL_PRIVATE
++#include "third_party/fractional-scale-v1-protocol.c"
++#undef WL_PRIVATE
+ #include "third_party/cursor-shape-v1-protocol.c"
+ // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
+ WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 21b96f4f7e746f2be72011137da909581a5a2f45..314e8bdf6b39f9e243144afd4eca5d84a5a85f55 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -451,7 +451,17 @@ static void compute_wayland_gpu_dims(
+ 
+ static void wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t *gh_out, float *es_out) {
+     int32_t want_bs = 1;
+-    compute_wayland_gpu_dims(s->w_pt, s->h_pt, es, s->wl_comp_ver, s->scale, ui_gpu_max_dim(s->gpu), gw_out, gh_out, es_out, &want_bs);
++    if (s->viewport) {
++        // Any buffer size fits: the viewport gives the surface its size, at buffer scale 1.
++        *gw_out = s->w_pt;
++        *gh_out = s->h_pt;
++        *es_out = es;
++        int32_t w = (int32_t)lroundf((float)s->w_pt * ui_scale_of(s));
++        int32_t h = (int32_t)lroundf((float)s->h_pt * ui_scale_of(s));
++        wp_viewport_set_destination(s->viewport, w < 1 ? 1 : w, h < 1 ? 1 : h);
++    } else {
++        compute_wayland_gpu_dims(s->w_pt, s->h_pt, es, s->wl_comp_ver, s->scale, ui_gpu_max_dim(s->gpu), gw_out, gh_out, es_out, &want_bs);
++    }
+     if (s->wl_surf && s->wl_comp_ver >= 3u && s->wl_buffer_scale != want_bs) {
+         wl_surface_set_buffer_scale(s->wl_surf, want_bs);
+         s->wl_buffer_scale = want_bs;
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 0194ed480988dd4054023727254674734cf7d192..452e54360a9ccaf398db266211543a28ac59f9e5 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -12,6 +12,8 @@
+ #include "third_party/xdg-shell-client-protocol.h"
+ #include "third_party/xdg-decoration-unstable-v1-client-protocol.h"
+ #include "third_party/cursor-shape-v1-client-protocol.h"
++#include "third_party/viewporter-client-protocol.h"
++#include "third_party/fractional-scale-v1-client-protocol.h"
+ #if UI_LINUX_HAS_TEXT_INPUT
+ #include "third_party/text-input-unstable-v3-client-protocol.h"
+ #endif
+@@ -138,6 +140,11 @@ typedef struct LinuxShell {
+     uint32_t              wl_comp_ver;
+     int32_t               wl_buffer_scale;
+     bool                  wl_scale_pending; // a new buffer scale waits for a buffer that fits it
++    // With both, the buffer has the fractional scale of the compositor, and viewport scales it back.
++    struct wp_viewporter                  *viewporter;
++    struct wp_fractional_scale_manager_v1 *scale_mgr;
++    struct wp_viewport                    *viewport;
++    struct wp_fractional_scale_v1         *scale_obj;
+     struct xdg_wm_base   *xdg_base;
+     struct zxdg_decoration_manager_v1 *deco_mgr;
+     struct zxdg_toplevel_decoration_v1 *deco;
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index dac429d6c837740982a1e0b8802d6e9e248f3be8..a655e84b0e3953e6aa835e7bfc1d9036b6afd3b5 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -721,7 +721,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
+ }
+ // As sharp as the sharpest output the window is on; on none, it keeps the scale it has.
+ static void follow_output_scale(LinuxShell *s) {
+-    if (s->wl_comp_ver < 3u) return;
++    if (s->viewport || s->wl_comp_ver < 3u) return;
+     int32_t sc = 0;
+     for (uint32_t i = 0; i < s->out_n; i++) if (s->out_shows[i] && s->out_scale[i] > sc) sc = s->out_scale[i];
+     if (sc > 4) sc = 4;
+@@ -731,6 +731,19 @@ static void follow_output_scale(LinuxShell *s) {
+     resize_gpu_for_shell(s);
+     ui_linux_request_repaint(s);
+ }
++// The scale of a viewport surface, in 120ths.
++static void preferred_scale(void *d, struct wp_fractional_scale_v1 *obj, uint32_t scale120) {
++    (void)obj;
++    LinuxShell *s = d;
++    float sc = (float)scale120 / 120.0f;
++    if (!(sc >= 0.25f) || sc > 4.0f || sc == s->scale) return;
++    s->scale = sc;
++    if (!s->gpu) return;
++    resize_gpu_for_shell(s);
++    ui_linux_request_repaint(s);
++}
++static const struct wp_fractional_scale_v1_listener scale_l = { .preferred_scale = preferred_scale };
++
+ static void out_done(void *d, struct wl_output *o) { (void)o; follow_output_scale(d); }
+ static void out_scale(void *d, struct wl_output *o, int32_t factor) {
+     LinuxShell *s = d;
+@@ -996,6 +1009,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
+         s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
+     } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0 && !s->cur_mgr) {
+         s->cur_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
++    } else if (strcmp(iface, wp_viewporter_interface.name) == 0 && !s->viewporter) {
++        s->viewporter = wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
++    } else if (strcmp(iface, wp_fractional_scale_manager_v1_interface.name) == 0 && !s->scale_mgr) {
++        s->scale_mgr = wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1);
+ #if UI_LINUX_HAS_TEXT_INPUT
+     } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
+         s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
+@@ -1122,6 +1139,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+     }
+     destroy_toplevel(s);
+     wayland_drop_frame(s);
++    if (s->scale_obj) { wp_fractional_scale_v1_destroy(s->scale_obj); s->scale_obj = NULL; }
++    if (s->viewport) { wp_viewport_destroy(s->viewport); s->viewport = NULL; }
++    if (s->scale_mgr) { wp_fractional_scale_manager_v1_destroy(s->scale_mgr); s->scale_mgr = NULL; }
++    if (s->viewporter) { wp_viewporter_destroy(s->viewporter); s->viewporter = NULL; }
+     if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
+     release_wl_keyboard(s);
+     release_wl_pointer(s);
+@@ -1178,6 +1199,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+     s->wl_surf = wl_compositor_create_surface(s->wl_comp);
+     if (!s->wl_surf) goto fail;
+     wl_surface_add_listener(s->wl_surf, &wl_surf_l, s);
++    if (s->viewporter && s->scale_mgr) {
++        s->viewport = wp_viewporter_get_viewport(s->viewporter, s->wl_surf);
++        s->scale_obj = wp_fractional_scale_manager_v1_get_fractional_scale(s->scale_mgr, s->wl_surf);
++        if (s->scale_obj) wp_fractional_scale_v1_add_listener(s->scale_obj, &scale_l, s);
++    }
+     if (s->wl_comp_ver >= 3u) {
+         wl_surface_set_buffer_scale(s->wl_surf, sc);
+         s->wl_buffer_scale = sc;
+@@ -1415,7 +1441,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+         w_px = h_px;
+         h_px = tmp;
+     }
+-    float sc = s->out_scale[idx] > 0 ? (float)s->out_scale[idx] : 1.0f;
++    float sc = s->viewport ? s->scale : (s->out_scale[idx] > 0 ? (float)s->out_scale[idx] : 1.0f);
+     float w_pt = (float)w_px / sc;
+     float h_pt = (float)h_px / sc;
+     memset(out, 0, sizeof(*out));

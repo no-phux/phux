@@ -179,6 +179,8 @@ test "copy mode marks its cells and says what is selected" {
 test "a search that finds nothing says so" {
     let copy = bphux.state.Copy { pane: bphux.state.PaneId.local(1), cursor: bphux.state.Pos {}, search: "foo", search_back: false }
     assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo "
+    // The way out is always said.
+    assert copy_words(copy, 80) == copy_text(copy) && copy_words(copy, 40) == " Copy · 1 cell · /foo "
     copy.missed = true
     assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
 }

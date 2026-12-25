@@ -17,48 +17,40 @@ bun tools/main.ts desk check            # do the patched packages compile?
 
 ## The patches
 
-| Patch | What a program gets |
-| --- | --- |
-| side buttons | Back and forward, on Linux and macOS, also for programs in a terminal; Blood itself has the other three |
-| scroll sideways | Linux: both axes, and the phases of a touchpad |
-| drops | `Window.accept_drops`, `EV_DROP`, `Window.take_drop`: files, links and text from other apps |
-| chords | `Window.app_chords`: Ctrl+Q, F11 and Ctrl+Super+F reach the app on Linux |
-| Wayland input methods | `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 |
-| terminal's text | macOS screen readers: every row, the focus on the terminal, no groups without a name |
-| X11 input methods | The same two events through XIM, for the input method in `XMODIFIERS`; needs `libxcb-imdkit` |
-| terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
-| a terminal's overlays | `PaneState.own_overlays`: the app draws the find bar and the paste question itself |
-| words in a terminal | two clicks select a whole path, flag or version, also over a wrapped line; `:`, quotes and brackets end it |
-| the time of a click | The time the person pressed, not when the app read it, so that a double click stays one while the app is busy |
-| wakes without a frame | `Shell.wake_fd` and `Shell.wake_at` end the wait of `Runner.next`; nothing is sent or drawn |
-| drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
-| screen readers on Linux | A window's tree on the accessibility bus (AT-SPI), where D-Bus's headers are at build time |
-| `Cmds.unseen` | A message that changed nothing to be seen, such as a key for a program, causes no frame |
-| only one graphics driver | Linux starts Vulkan alone, which takes less memory and time; a Wayland window falls back to OpenGL, and only a missing display is said to be one |
-| a picture on the clipboard | `blood_linux_clipboard_read_png`: a copied picture as a PNG on X11 and Wayland; text programs get text as before |
-| fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width, measured as itself |
-| letters apart | Linux: a font with letters of one width joins no "fi", which would take one cell instead of two |
-| chords | Linux: Ctrl+Shift+comma is the key of the comma, as on a Mac, and not "<" |
-| Option as Alt | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on |
-| pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
-| letters of any script | Linux: what neither the font nor DejaVu Sans has comes from an installed font that has it (Blood #2861) |
-| emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
-| a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
-| start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
-| only what changed | Without a graphics card Linux draws only the parts of a window that differ from its last frame; `damage_tests.c` compares such frames with whole ones |
-| fractional scale | Letters are sharp on a Wayland screen at 1.25 or 1.5, which was drawn at 2 and shrunk (from Blood's issue 175) |
-| lines on pixels, closed corners | The lines of boxes in a terminal are equally thick everywhere, at any scale of the screen |
-| the primary selection | `blood_linux_primary_read` and `_write`: what was selected last, for a middle click, on X11 and Wayland. Goes when Blood #4739 brings its own |
-| no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
-| keys of every program | `Window.register_hotkey` works on X11 too, so a key opens the quick terminal whatever is in front; its window has no title bar there, and keeps the keyboard on Wayland |
-| the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
-| Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
-| waits on time | On a Mac a short wait ends on time, and not 60 ms late, while a window is in front |
-| the end of the app | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window. Who asks gets no error, which would stop a log out |
-| accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
+A patch goes when Blood's issue beside it is done, or when its code can live in the app or in `native`.
 
-The generated Wayland bindings in 0004 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
-Red Hat, Purism): not MIT, and a package must contain it.
+| Patch | What a program gets | Blood's issue |
+| --- | --- | --- |
+| 0001 | Linux: both axes, and the phases of a touchpad | #687 |
+| 0002 | `Window.accept_drops`, `EV_DROP`, `Window.take_drop`: files, links and text from other apps. `Runner.next_drop` after each turn, `Runner.post_drop` in scripts | #166 |
+| 0003 | Linux: Ctrl+Q and F11 reach the app (`Window.app_chords`), Ctrl+Shift+comma is the key of the comma, Insert and the arrows of the keypad arrive | #4339, #5569, #5571 |
+| 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
+| 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
+| 0006 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |
+| 0007 | Wayland: sharp letters at a scale of 1.25 or 1.5 | #175 |
+| 0008 | X11: input methods (XIM), for the one in `XMODIFIERS` | #6233 |
+| 0009 | `PaneState.scroll_by(points, now)`: the scrollback stops between two rows | #6236 |
+| 0010 | `PaneState.own_overlays`: the app draws the find bar and the paste question | #6237 |
+| 0011 | `Cmds.unseen`: a message that changed nothing to be seen causes no frame | #6238 |
+| 0012 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters; no "fi" in one cell | #2861, #6234 |
+| 0013 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
+| 0014 | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window | #4340 |
+| 0015 | macOS: screen readers get every row of a terminal, and the focus on it | #6243 |
+| 0016 | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` | ours |
+| 0017 | Two clicks in a terminal select a whole path, flag or version, also over a wrapped line | ours; moves to the app |
+| 0018 | `Shell.wake_fd` and `Shell.wake_at` end the wait of `Runner.next`; nothing is sent or drawn | ours; moves to the app |
+| 0019 | Linux: a window's tree on the accessibility bus (AT-SPI) | #173; moves to `native` |
+| 0020 | Linux: `blood_linux_clipboard_read_png`, and what was selected last, for a middle click | #4802, #4739 |
+| 0021 | X11: `Window.register_hotkey`. The window of the quick terminal has no title bar, and keeps the keyboard on Wayland | #165 |
+| 0022 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #4436; moves to `native` |
+| 0023 | macOS: a window that nobody sees draws nothing | #6241 |
+| 0024 | macOS: the next window takes the keyboard when the one in front closes | #6240 |
+| 0025 | macOS: a short wait ends on time, not 60 ms late | #5332 |
+| 0026 | Wayland without Vulkan draws through OpenGL | #2572 |
+| 0027 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
+
+`bindings.sh` makes the C for the four Wayland protocols that 0006, 0007 and 0020 use, out of `wayland-protocols`. The build
+runs it; on Linux it needs that package beside `libwayland-dev`.
 
 ## To change one
 

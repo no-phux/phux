@@ -1,0 +1,164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 00:38:48 +0000
+Subject: [PATCH] feat(ui): draw a Wayland window through OpenGL where there is
+ no Vulkan
+
+wgpu's OpenGL cannot present to an XCB window, so X11 without Vulkan still opens none and says why.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 16eb40d3348b4d746663e42ba8b3c78d0fbca8f6..dc4814d94e45629d74922856c51701e0769eccbe 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -892,7 +892,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+         const char *wl = getenv("WAYLAND_DISPLAY");
+         const char *x = getenv("DISPLAY");
+         ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
+-        if (!ok) fprintf(stderr, "ui linux: no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) display to open a window on\n");
++        // With one of them set, what failed has said so itself.
++        if (!ok && !(wl && wl[0]) && !(x && x[0])) fprintf(stderr, "ui linux: no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) display to open a window on\n");
+     }
+     if (!ok) {
+         destroy_shell(s, false);
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 145cf3ea3b7d0a7d5f88ee7587ab36e85b9ec8f5..53cadb1f17f6eaf1654b741762ff7a127e51f581 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -91,6 +91,7 @@ struct UiGpu {
+     UiLinuxPostPass     post_next;
+     void               *post_ctx;
+     WGPUInstance        instance;
++    bool                own_instance;
+     WGPUSurface         surface;
+     WGPUAdapter         adapter;
+     WGPUDevice          device;
+@@ -778,12 +779,30 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
+ static WGPUInstance    g_instance;
+ static uint32_t        g_instance_refs;
+ 
++// Without any adapter wgpu ends the process when it is asked for a surface.
++static bool has_adapter(WGPUInstance instance, WGPUInstanceBackend backends) {
++    WGPUInstanceEnumerateAdapterOptions options = { .backends = backends };
++    return instance && wgpuInstanceEnumerateAdapters(instance, &options, NULL) > 0u;
++}
++
++// With one backend: wgpu else starts OpenGL beside Vulkan for each window, 20 ms of the time to the first picture.
++// OpenGL presents on Wayland only through the display its instance was given, and every surface of
++// such an instance must use that display, so each such window has its own.
++static WGPUInstance create_instance(WGPUInstanceBackend backend, const UiSurface *surf) {
++    WGPUInstanceExtras extras = { .backends = backend, .flags = WGPUInstanceFlag_Default };
++    if (surf && surf->kind == UI_SURFACE_WAYLAND) {
++        extras.displayHandle.type = WGPUNativeDisplayHandleType_Wayland;
++        extras.displayHandle.data.wayland.display = surf->display;
++    }
++    extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
++    WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
++    idesc.nextInChain = &extras.chain;
++    return wgpuCreateInstance(&idesc);
++}
++
+ static WGPUInstance acquire_instance(void) {
+     pthread_mutex_lock(&g_instance_mu);
+-    if (!g_instance) {
+-        WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
+-        g_instance = wgpuCreateInstance(&idesc);
+-    }
++    if (!g_instance) g_instance = create_instance(WGPUInstanceBackend_Vulkan, NULL);
+     WGPUInstance instance = g_instance;
+     if (instance) g_instance_refs++;
+     pthread_mutex_unlock(&g_instance_mu);
+@@ -799,7 +818,10 @@ static void release_instance(void) {
+     pthread_mutex_unlock(&g_instance_mu);
+ }
+ 
+-UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++// `no_adapter` is set when the backend has no driver that can draw to `surf`, not when it fails later.
++static UiGpu *create_on(
++    WGPUBackendType backend, const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale, bool *no_adapter
++) {
+     UiGpu *g = calloc(1, sizeof(UiGpu));
+     if (!g) return NULL;
+     g->width_pt = width_pt > 0 ? width_pt : 1u;
+@@ -809,8 +831,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+     g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
+     g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
+ 
+-    g->instance = acquire_instance();
++    g->own_instance = backend == WGPUBackendType_OpenGL;
++    g->instance = g->own_instance ? create_instance(WGPUInstanceBackend_GL, surf) : acquire_instance();
+     if (!g->instance) { free(g); return NULL; }
++    if (!has_adapter(g->instance, g->own_instance ? WGPUInstanceBackend_GL : WGPUInstanceBackend_Vulkan)) {
++        *no_adapter = true;
++        ui_gpu_destroy(g);
++        return NULL;
++    }
+     if (!g->headless) {
+         WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
+         WGPUSurfaceSourceWaylandSurface wl = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
+@@ -828,19 +856,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+             ui_gpu_destroy(g);
+             return NULL;
+         }
+-        // wgpu-native v29 panics and aborts in wgpuInstanceCreateSurface instead of returning
+-        // NULL when no backend can create a surface; check for a Vulkan adapter first (the only
+-        // backend requested below). Passing NULL for adapters drops them after counting.
+-        WGPUInstanceEnumerateAdapterOptions enumerate_options = {
+-            .nextInChain = NULL,
+-            .backends = WGPUInstanceBackend_Vulkan,
+-        };
+-        if (wgpuInstanceEnumerateAdapters(g->instance, &enumerate_options, NULL) == 0u) {
+-            fprintf(stderr, "ui wgpu: no Vulkan graphics adapter; install a Vulkan driver and "
+-                            "loader (libvulkan.so.1)\n");
+-            ui_gpu_destroy(g);
+-            return NULL;
+-        }
+         g->surface = wgpuInstanceCreateSurface(g->instance, &sd);
+         if (!g->surface) {
+             fprintf(stderr, "ui wgpu: no surface for the window\n");
+@@ -850,7 +865,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+     }
+ 
+     WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+-    aopts.backendType = WGPUBackendType_Vulkan;
++    aopts.backendType = backend;
+     aopts.compatibleSurface = g->surface;
+     AdapterWait *aw = calloc(1, sizeof(*aw));
+     if (!aw) { ui_gpu_destroy(g); return NULL; }
+@@ -873,7 +888,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+         aw->adapter = NULL;
+     }
+     adapter_wait_release(aw);
+-    if (!g->adapter) { ui_gpu_destroy(g); return NULL; }
++    if (!g->adapter) { *no_adapter = true; ui_gpu_destroy(g); return NULL; }
+ 
+     // A device allows textures up to 8192 pixels a side unless asked for more.
+     WGPULimits lim = WGPU_LIMITS_INIT;
+@@ -931,6 +946,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+     return g;
+ }
+ 
++UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++    bool no_adapter = false;
++    UiGpu *g = create_on(WGPUBackendType_Vulkan, surf, width_pt, height_pt, scale, &no_adapter);
++    if (g || !no_adapter) return g;
++    // wgpu's OpenGL cannot present to an XCB window.
++    if (!surf || surf->kind != UI_SURFACE_XCB) {
++        g = create_on(WGPUBackendType_OpenGL, surf, width_pt, height_pt, scale, &no_adapter);
++    }
++    if (!g) fprintf(stderr, "ui wgpu: no Vulkan graphics adapter; install a Vulkan driver, such as Mesa's\n");
++    return g;
++}
++
+ void ui_gpu_enable_transparency(UiGpu *g) {
+     if (!g) return;
+     if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
+@@ -2061,7 +2088,8 @@ void ui_gpu_destroy(UiGpu *g) {
+     if (g->surface) wgpuSurfaceRelease(g->surface);
+     device_lost_release(g->device_lost);
+     g->device_lost = NULL;
+-    if (g->instance) release_instance();
++    if (g->instance && g->own_instance) wgpuInstanceRelease(g->instance);
++    else if (g->instance) release_instance();
+     free(g);
+ }
+ 

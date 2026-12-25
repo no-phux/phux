@@ -1,0 +1,445 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 18:24:23 +0000
+Subject: [PATCH] feat(ui): take text from X11 input methods
+
+XIM through libxcb-imdkit, opened at run time, so that a program also starts
+without it. Keys go to the input method that XMODIFIERS names only while the app
+shows a text cursor, and come to the app directly when that input method ends.
+
+diff --git a/pkg/ui/linux/AGENTS.md b/pkg/ui/linux/AGENTS.md
+index 26b565c54dcff8f4420e11c45b5d05b318375837..3f65a9f9691c5af5a76f6fcdefd18fce3359cc01 100644
+--- a/pkg/ui/linux/AGENTS.md
++++ b/pkg/ui/linux/AGENTS.md
+@@ -7,7 +7,7 @@ Wayland (xdg-shell and optional layer-shell, X11 fallback) or headless shell, a
+ ## The first check
+ `blood test pkg/ui/linux_shell_tests.blood` (plain and `BLOOD_RT_SCRUB=1`): clang-23 `-std=c23 -Wall -Wextra -Wshadow -Werror`
+ on the translation units in `linux_c()` (`shell_linux.c` includes the Wayland and X11 backends), then `smoke_linux.c` headless through real Vulkan into a checked PNG. On Linux these need
+-`libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev` (plus optional `libxcb-randr0-dev`), wgpu-native v29 in
++`libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev` (plus optional `libxcb-randr0-dev`, and `libxcb-imdkit-dev` for X11 input methods, which is opened at run time), wgpu-native v29 in
+ `/usr/local/{include/webgpu,lib}`; the compile check skips without the pkg-config flags or `webgpu.h`, and the render check skips without the flags or `libwgpu_native.so`. The smoke also needs a Vulkan driver (`mesa-vulkan-drivers` gives lavapipe).
+ 
+ ## Wayland panels and HUDs
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 314e8bdf6b39f9e243144afd4eca5d84a5a85f55..ce15234de4467cd9246e0e4721c4cf24daae6498 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -719,6 +719,7 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
+ 
+ #ifdef UI_LINUX_SHELL_UNITY
+ #include "drop_linux.c"
++#include "xim_linux.c"
+ #include "wayland_linux.c"
+ #include "x11_linux.c"
+ #endif
+@@ -2390,7 +2391,10 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
+         pthread_mutex_unlock(&s->mu);
+     }
+     if (s->kind == UI_SURFACE_WAYLAND) return wayland_sync_ime_cursor(s, next);
+-    return 0u;
++    if (s->kind != UI_SURFACE_XCB) return 0u;
++    s->ti_cursor = next;
++    xim_sync(s);
++    return 1u;
+ #endif
+ #if !UI_LINUX_HAS_TEXT_INPUT
+     return 0u;
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 452e54360a9ccaf398db266211543a28ac59f9e5..4de230028ddd46ee16d3cba952a3e00779437fcf 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -7,6 +7,7 @@
+ #include "../ui_ime.h"
+ #include "../ui_inbox.h"
+ #include "drop_linux.h"
++#include "xim_linux.h"
+ 
+ #if UI_LINUX_HAS_SHELL
+ #include "third_party/xdg-shell-client-protocol.h"
+@@ -280,6 +281,8 @@ typedef struct LinuxShell {
+ #endif
+ 
+     UiLinuxDrops drops;
++    UiLinuxXim xim;
++    bool      x11_focused;
+     bool      app_chords; // Ctrl+Q and the full screen keys are the app's (blood_linux_app_chords)
+ 
+     bool      theme_light;
+@@ -314,6 +317,18 @@ UI_LINUX_INTERNAL void        wl_drop_done(LinuxShell *s, struct wl_data_offer *
+ UI_LINUX_INTERNAL bool        xdnd_message(LinuxShell *s, const xcb_client_message_event_t *cm);
+ UI_LINUX_INTERNAL bool        xdnd_selection(LinuxShell *s, const xcb_selection_notify_event_t *sn);
+ 
++// Input methods on X11 (xim_linux.c).
++UI_LINUX_INTERNAL void        xim_sync(LinuxShell *s);
++UI_LINUX_INTERNAL bool        xim_filter(LinuxShell *s, xcb_generic_event_t *ev);
++UI_LINUX_INTERNAL bool        xim_key(LinuxShell *s, xcb_key_press_event_t *key, uint32_t mask, bool repeat);
++UI_LINUX_INTERNAL void        xim_close(LinuxShell *s);
++UI_LINUX_INTERNAL void        x11_key_down(LinuxShell *s, const xcb_key_press_event_t *kp, bool repeat);
++#if UI_LINUX_HAS_TEXT_INPUT
++// Shows `preedit` as what is being composed, with the caret after `caret` bytes, or enters `commit`; NULL for neither.
++UI_LINUX_INTERNAL void        ime_apply(LinuxShell *s, const char *preedit, int32_t caret, const char *commit);
++UI_LINUX_INTERNAL int32_t     ti_coordinate(float pt, float scale, float least);
++#endif
++
+ // Core dispatcher helpers (shell_linux.c).
+ UI_LINUX_INTERNAL uint64_t mono_ns(void);
+ #if UI_LINUX_HAS_TEXT_INPUT
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..afff16ab8075dbf2f93c6871cbb56dcacbf9cf4d 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -40,6 +40,9 @@ typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
+ #  if defined(UI_LINUX_HAS_WAYLAND_PROTO) && __has_include("third_party/text-input-unstable-v3-client-protocol.h")
+ #    define UI_LINUX_HAS_TEXT_INPUT 1
+ #  endif
++#  if defined(UI_LINUX_HAS_TEXT_INPUT) && __has_include(<xcb-imdkit/imclient.h>)
++#    define UI_LINUX_HAS_XIM 1
++#  endif
+ #  if !defined(UI_LINUX_HAS_WGPU) && __has_include(<webgpu/webgpu.h>) && __has_include(<webgpu/wgpu.h>)
+ #    define UI_LINUX_HAS_WGPU 1
+ #  endif
+@@ -57,6 +60,9 @@ typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
+ #ifndef UI_LINUX_HAS_ATSPI
+ #  define UI_LINUX_HAS_ATSPI 0
+ #endif
++#ifndef UI_LINUX_HAS_XIM
++#  define UI_LINUX_HAS_XIM 0
++#endif
+ #ifndef UI_LINUX_HAS_TEXT_INPUT
+ #  define UI_LINUX_HAS_TEXT_INPUT 0
+ #endif
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index a655e84b0e3953e6aa835e7bfc1d9036b6afd3b5..f492fe6e04782c81992bd4be817ad944465ff410 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -837,7 +837,7 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
+     *len_out = (uint32_t)n;
+ }
+ 
+-static int32_t ti_coordinate(float pt, float scale, float least) {
++UI_LINUX_INTERNAL int32_t ti_coordinate(float pt, float scale, float least) {
+     return isfinite(pt) ? (int32_t)lroundf(fminf(fmaxf(pt * scale, least), 1000000.0f)) : (int32_t)lroundf(fmaxf(least, 0.0f));
+ }
+ // `enable` starts over and drops what is being composed, so it is sent only when input begins.
+@@ -932,6 +932,11 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+     }
+     pthread_mutex_unlock(&s->mu);
+ }
++UI_LINUX_INTERNAL void ime_apply(LinuxShell *s, const char *preedit, int32_t caret, const char *commit) {
++    if (preedit) ti_preedit(s, NULL, preedit, caret, caret);
++    if (commit) ti_commit(s, NULL, commit);
++    ti_done(s, NULL, 0u);
++}
+ static const struct zwp_text_input_v3_listener ti_l = {
+     .enter = ti_enter,
+     .leave = ti_leave,
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 71110e3adb793cf641874dafa38c288f1ee27e66..794978877feee0479c83a3692ab1039639767f8f 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1271,6 +1271,20 @@ static uint32_t x11_pointer_mods(const LinuxShell *s, uint16_t state) {
+          | ((mods & XCB_MOD_MASK_4) ? MOD_SUPER : 0u);
+ }
+ 
++UI_LINUX_INTERNAL void x11_key_down(LinuxShell *s, const xcb_key_press_event_t *kp, bool is_rep) {
++    if (s->no_key || !s->xkb_st) return;
++    uint32_t eff_group = x11_effective_group(kp->state, s->x11_has_xkb, s->x11_mod_mode_switch);
++    xkb_state_update_mask(s->xkb_st, x11_state_mods(s, kp->state), 0, 0, 0, 0, eff_group);
++    xkb_keysym_t xkb_sym = xkb_state_key_get_one_sym(s->xkb_st, kp->detail);
++    bool core_override = false;
++    xkb_keysym_t core_sym = x11_lookup_core_keysym(s, kp->detail, kp->state, xkb_sym, &core_override);
++    if (!core_override) {
++        key_down_repeat(s, kp->detail, is_rep);
++    } else if (core_sym != XKB_KEY_NoSymbol) {
++        key_down_sym_repeat(s, core_sym, xkb_keysym_to_utf32(core_sym), is_rep);
++    }
++}
++
+ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+     switch (detail) {
+         case 1u: *out = UI_BUTTON_LEFT; return true;
+@@ -1289,7 +1303,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+     while ((ev = xcb_poll_for_event(s->xcb)) != NULL) {
+         uint8_t type = ev->response_type & 0x7Fu;
+         bool synthetic = (ev->response_type & 0x80u) != 0u;
+-        if (type == XCB_CLIENT_MESSAGE) {
++        if (xim_filter(s, ev)) {
++            // It was a message of the input method.
++        } else if (type == XCB_CLIENT_MESSAGE) {
+             const xcb_client_message_event_t *cm = (const xcb_client_message_event_t *)ev;
+             if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE
+                 && cm->type == s->wm_protocols && cm->data.data32[0] == s->wm_delete) {
+@@ -1306,26 +1322,14 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                 set_size(s, nw, nh);
+             }
+         } else if (type == XCB_KEY_PRESS) {
+-            const xcb_key_press_event_t *kp = (const xcb_key_press_event_t *)ev;
++            xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
+             bool is_rep = x11_repeat_consume_press(
+                 &s->x11_has_rel, s->x11_last_rel_detail, s->x11_last_rel_time,
+                 synthetic, (uint8_t)kp->detail, (uint32_t)kp->time, (uint32_t)XCB_CURRENT_TIME);
+-            if (!s->no_key && s->xkb_st) {
+-                uint32_t eff_group = x11_effective_group(kp->state, s->x11_has_xkb, s->x11_mod_mode_switch);
+-                xkb_state_update_mask(s->xkb_st, x11_state_mods(s, kp->state), 0, 0, 0, 0, eff_group);
+-                xkb_keysym_t xkb_sym = xkb_state_key_get_one_sym(s->xkb_st, kp->detail);
+-                bool core_override = false;
+-                xkb_keysym_t core_sym = x11_lookup_core_keysym(s, kp->detail, kp->state, xkb_sym, &core_override);
+-                if (core_override) {
+-                    if (core_sym != XKB_KEY_NoSymbol) {
+-                        key_down_sym_repeat(s, core_sym, xkb_keysym_to_utf32(core_sym), is_rep);
+-                    }
+-                } else {
+-                    key_down_repeat(s, kp->detail, is_rep);
+-                }
+-            }
++            if (!xim_key(s, kp, XCB_EVENT_MASK_KEY_PRESS, is_rep)) x11_key_down(s, kp, is_rep);
+         } else if (type == XCB_KEY_RELEASE) {
+-            const xcb_key_release_event_t *kr = (const xcb_key_release_event_t *)ev;
++            xcb_key_release_event_t *kr = (xcb_key_release_event_t *)ev;
++            (void)xim_key(s, kr, XCB_EVENT_MASK_KEY_RELEASE, false);
+             x11_repeat_record_release(
+                 &s->x11_has_rel, &s->x11_last_rel_detail, &s->x11_last_rel_time,
+                 s->no_key, synthetic, (uint8_t)kr->detail, (uint32_t)kr->time, (uint32_t)XCB_CURRENT_TIME);
+@@ -1339,6 +1343,8 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                 && (fe->mode == XCB_NOTIFY_MODE_NORMAL || fe->mode == XCB_NOTIFY_MODE_WHILE_GRABBED)
+                 && fe->detail != XCB_NOTIFY_DETAIL_POINTER) {
+                 set_focus(s, type == XCB_FOCUS_IN);
++                s->x11_focused = type == XCB_FOCUS_IN;
++                xim_sync(s);
+             }
+         } else if (type == XCB_MOTION_NOTIFY) {
+             if (!s->ignores_mouse) {
+@@ -1617,6 +1623,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+ }
+ 
+ UI_LINUX_INTERNAL void teardown_x11(LinuxShell *s) {
++    xim_close(s);
+     x11_clip_release(s);
+     free(s->x11_syms);
+     s->x11_syms = NULL;
+diff --git a/pkg/ui/linux/xim_linux.c b/pkg/ui/linux/xim_linux.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f89218dbfd00b5b6d70504ea2d34bdc196c140b
+--- /dev/null
++++ b/pkg/ui/linux/xim_linux.c
+@@ -0,0 +1,170 @@
++// Input methods on X11 (XIM). shell_linux.c includes this file; x11_linux.c sends keys and focus here first.
++// The library is opened at run time, so that a program built with it also starts where it is absent.
++#if UI_LINUX_HAS_XIM
++#include <dlfcn.h>
++#include <xcb-imdkit/encoding.h>
++#include <xcb-imdkit/imclient.h>
++
++#define XIM_CALLS(X) X(xcb_xim_create) X(xcb_xim_destroy) X(xcb_xim_open) X(xcb_xim_close) X(xcb_xim_filter_event) \
++    X(xcb_xim_set_im_callback) X(xcb_xim_set_use_utf8_string) X(xcb_xim_set_use_compound_text) \
++    X(xcb_xim_get_encoding) X(xcb_xim_create_ic) X(xcb_xim_set_ic_values) X(xcb_xim_create_nested_list) \
++    X(xcb_xim_set_ic_focus) X(xcb_xim_unset_ic_focus) X(xcb_xim_forward_event) X(xcb_xim_reset_ic) \
++    X(xcb_compound_text_init) X(xcb_compound_text_to_utf8)
++#define XIM_FIELD(name) typeof(name) *name;
++static struct { XIM_CALLS(XIM_FIELD) } g_xim;
++static bool g_xim_ready;
++static pthread_once_t g_xim_once = PTHREAD_ONCE_INIT;
++
++static void xim_load(void) {
++    void *lib = dlopen("libxcb-imdkit.so.1", RTLD_NOW | RTLD_LOCAL);
++    if (!lib) return;
++#define XIM_LOAD(name) if (!(g_xim.name = (typeof(name) *)dlsym(lib, #name))) return;
++    XIM_CALLS(XIM_LOAD)
++    g_xim.xcb_compound_text_init();
++    g_xim_ready = true;
++}
++
++// The input method's text as UTF-8, for the caller to free.
++static char *xim_utf8(xcb_xim_t *im, const char *text, uint32_t len) {
++    if (g_xim.xcb_xim_get_encoding(im) == XCB_XIM_COMPOUND_TEXT) return g_xim.xcb_compound_text_to_utf8(text, len, NULL);
++    return strndup(text, len);
++}
++
++static void xim_mask(xcb_xim_t *im, xcb_xic_t ic, uint32_t forward, uint32_t synchronous, void *d) {
++    (void)im; (void)ic;
++    ((LinuxShell *)d)->xim.wants = forward | synchronous;
++}
++
++static void xim_forwarded(xcb_xim_t *im, xcb_xic_t ic, xcb_key_press_event_t *key, void *d) {
++    (void)im; (void)ic;
++    LinuxShell *s = d;
++    if ((key->response_type & 0x7Fu) != XCB_KEY_PRESS) return;
++    x11_key_down(s, key, key->time != XCB_CURRENT_TIME && key->time == s->xim.repeat_time);
++}
++
++static void xim_commit(xcb_xim_t *im, xcb_xic_t ic, uint32_t flag, char *str, uint32_t len, uint32_t *syms, size_t n, void *d) {
++    (void)ic; (void)flag; (void)syms; (void)n;
++    LinuxShell *s = d;
++    char *text = len > 0u ? xim_utf8(im, str, len) : NULL;
++    if (text) ime_apply(s, NULL, 0, text);
++    free(text);
++}
++
++static void xim_draw(xcb_xim_t *im, xcb_xic_t ic, xcb_im_preedit_draw_fr_t *f, void *d) {
++    (void)ic;
++    LinuxShell *s = d;
++    UiLinuxXim *x = &s->xim;
++    bool none = (f->status & 1u) != 0u; // XIMPreeditDraw: no string
++    char *text = none ? NULL : xim_utf8(im, (const char *)f->preedit_string, f->length_of_preedit_string);
++    xim_splice(x, f->chg_first, f->chg_length, text ? text : "");
++    free(text);
++    ime_apply(s, x->text, (int32_t)xim_bytes(x->text, x->len, f->caret), NULL);
++}
++
++static void xim_clear(LinuxShell *s) {
++    if (s->xim.len > 0u) ime_apply(s, "", 0, NULL);
++    s->xim.len = 0u;
++    s->xim.text[0] = '\0';
++}
++
++static void xim_drawn(xcb_xim_t *im, xcb_xic_t ic, void *d) { (void)im; (void)ic; xim_clear(d); }
++
++static void xim_gone(xcb_xim_t *im, void *d) {
++    (void)im;
++    LinuxShell *s = d;
++    s->xim.ic = 0u;
++    s->xim.focused = false;
++    xim_clear(s);
++}
++
++static xcb_xim_nested_list xim_spot(LinuxShell *s, xcb_xim_t *im) {
++    float scale = effective_scale(s);
++    const UiImeCursor *c = &s->ti_cursor;
++    xcb_point_t at = { .x = (int16_t)ti_coordinate(c->x, scale, 0.0f), .y = (int16_t)ti_coordinate(c->y + c->h, scale, 0.0f) };
++    return g_xim.xcb_xim_create_nested_list(im, XCB_XIM_XNSpotLocation, &at, NULL);
++}
++
++static void xim_created(xcb_xim_t *im, xcb_xic_t ic, void *d) {
++    (void)im;
++    LinuxShell *s = d;
++    s->xim.ic = ic;
++    xim_sync(s);
++}
++
++static void xim_opened(xcb_xim_t *im, void *d) {
++    LinuxShell *s = d;
++    uint32_t style = XCB_IM_PreeditCallbacks | XCB_IM_StatusNothing;
++    xcb_xim_nested_list spot = xim_spot(s, im);
++    s->xim.wants = XCB_EVENT_MASK_KEY_PRESS;
++    g_xim.xcb_xim_create_ic(im, xim_created, s, XCB_XIM_XNInputStyle, &style, XCB_XIM_XNClientWindow, &s->xwin,
++                            XCB_XIM_XNFocusWindow, &s->xwin, XCB_XIM_XNPreeditAttributes, &spot, NULL);
++    free(spot.data);
++}
++
++static void xim_open(LinuxShell *s) {
++    static const xcb_xim_im_callback calls = {
++        .set_event_mask = xim_mask, .forward_event = xim_forwarded, .commit_string = xim_commit,
++        .preedit_draw = xim_draw, .preedit_done = xim_drawn, .disconnected = xim_gone,
++    };
++    const char *name = getenv("XMODIFIERS");
++    s->xim.tried = true;
++    if (!name || !strstr(name, "@im=") || strstr(name, "@im=none")) return;
++    pthread_once(&g_xim_once, xim_load);
++    if (!g_xim_ready) return;
++    s->xim.im = g_xim.xcb_xim_create(s->xcb, 0, name);
++    if (!s->xim.im) return;
++    g_xim.xcb_xim_set_im_callback(s->xim.im, &calls, s);
++    g_xim.xcb_xim_set_use_compound_text(s->xim.im, true);
++    g_xim.xcb_xim_set_use_utf8_string(s->xim.im, true);
++    g_xim.xcb_xim_open(s->xim.im, xim_opened, true, s);
++}
++
++// Tells the input method where text goes, and whether any does.
++UI_LINUX_INTERNAL void xim_sync(LinuxShell *s) {
++    UiLinuxXim *x = &s->xim;
++    bool on = s->ti_cursor.active != 0u && s->x11_focused;
++    if (on && !x->tried) xim_open(s);
++    if (!x->im || x->ic == 0u || (!on && !x->focused)) return;
++    if (on) {
++        xcb_xim_nested_list spot = xim_spot(s, x->im);
++        g_xim.xcb_xim_set_ic_values(x->im, x->ic, NULL, NULL, XCB_XIM_XNPreeditAttributes, &spot, NULL);
++        free(spot.data);
++    }
++    if (on && !x->focused) g_xim.xcb_xim_set_ic_focus(x->im, x->ic);
++    if (!on) {
++        g_xim.xcb_xim_reset_ic(x->im, x->ic, NULL, NULL);
++        g_xim.xcb_xim_unset_ic_focus(x->im, x->ic);
++        xim_clear(s);
++    }
++    x->focused = on;
++    xcb_flush(s->xcb);
++}
++
++UI_LINUX_INTERNAL bool xim_filter(LinuxShell *s, xcb_generic_event_t *ev) {
++    return s->xim.im && g_xim.xcb_xim_filter_event(s->xim.im, ev);
++}
++
++// Whether the input method has the key now. What it does not use comes back to x11_key_down.
++UI_LINUX_INTERNAL bool xim_key(LinuxShell *s, xcb_key_press_event_t *key, uint32_t mask, bool repeat) {
++    UiLinuxXim *x = &s->xim;
++    if (!x->focused || (x->wants & mask) == 0u) return false;
++    if (mask == XCB_EVENT_MASK_KEY_PRESS) x->repeat_time = repeat ? key->time : XCB_CURRENT_TIME;
++    return g_xim.xcb_xim_forward_event(x->im, x->ic, key);
++}
++
++UI_LINUX_INTERNAL void xim_close(LinuxShell *s) {
++    if (s->xim.im) {
++        g_xim.xcb_xim_close(s->xim.im);
++        g_xim.xcb_xim_destroy(s->xim.im);
++    }
++    s->xim = (UiLinuxXim){ 0 };
++}
++#else
++UI_LINUX_INTERNAL void xim_sync(LinuxShell *s) { (void)s; }
++UI_LINUX_INTERNAL bool xim_filter(LinuxShell *s, xcb_generic_event_t *ev) { (void)s; (void)ev; return false; }
++UI_LINUX_INTERNAL bool xim_key(LinuxShell *s, xcb_key_press_event_t *key, uint32_t mask, bool repeat) {
++    (void)s; (void)key; (void)mask; (void)repeat;
++    return false;
++}
++UI_LINUX_INTERNAL void xim_close(LinuxShell *s) { (void)s; }
++#endif
+diff --git a/pkg/ui/linux/xim_linux.h b/pkg/ui/linux/xim_linux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a603bbd864296d9884d4c3e9dda6ecc6de3c4859
+--- /dev/null
++++ b/pkg/ui/linux/xim_linux.h
+@@ -0,0 +1,44 @@
++// Input methods on X11 (XIM), through libxcb-imdkit when the machine has it.
++#ifndef BLOOD_UI_XIM_LINUX_H
++#define BLOOD_UI_XIM_LINUX_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "../ui_ime.h"
++
++typedef struct UiLinuxXim {
++    struct _xcb_xim_t *im;     // NULL until the app shows a text cursor and an input method is configured
++    bool     tried;            // to open it; once is enough, as `im` finds an input method that starts later
++    uint16_t ic;               // 0 while no input method listens
++    bool     focused;
++    uint32_t wants;            // the event mask of the keys it is sent
++    uint32_t repeat_time;      // of the last key sent to it that was a repeat, for when it comes back
++    char     text[UI_IME_BUF_CAP]; // being composed
++    uint32_t len;
++} UiLinuxXim;
++
++// Where `chars` characters of `text` end, in bytes.
++static inline uint32_t xim_bytes(const char *text, uint32_t len, uint32_t chars) {
++    uint32_t at = 0u;
++    while (at < len && chars > 0u) {
++        at++;
++        while (at < len && ((uint8_t)text[at] & 0xC0u) == 0x80u) at++;
++        chars--;
++    }
++    return at;
++}
++
++// Puts `add` in the place of `count` characters from character `first` on; what has no room is left out.
++static inline void xim_splice(UiLinuxXim *x, uint32_t first, uint32_t count, const char *add) {
++    uint32_t from = xim_bytes(x->text, x->len, first);
++    uint32_t to = from + xim_bytes(x->text + from, x->len - from, count);
++    uint32_t tail = x->len - to;
++    size_t room = sizeof(x->text) - 1u - from - tail;
++    uint32_t added = (uint32_t)ui_utf8_clamp((const uint8_t *)add, strlen(add), room);
++    memmove(x->text + from + added, x->text + to, tail);
++    memcpy(x->text + from, add, added);
++    x->len = from + added + tail;
++    x->text[x->len] = 0;
++}
++
++#endif
