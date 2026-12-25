@@ -11,7 +11,8 @@ sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O che
 wait ended 0
 run toggle-list
 run reconnect
-wait r9, text
+# They come together, and the list shows as many as it has room for.
+wait r1, text
 run toggle-list
 repeat 20
 run show session=r{n}
