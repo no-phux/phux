@@ -90,7 +90,7 @@ jobs:
       - name: Benchmarks
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 4
-        run: bun tools/main.ts blood-bench blood/client
+        run: bun tools/main.ts blood-bench blood/client && bun tools/main.ts blood-bench blood/engine
       # A Blood with rules that our code breaks does not become the pin.
       - name: Lint our Blood
         if: steps.roll.outputs.waiting != 'true'

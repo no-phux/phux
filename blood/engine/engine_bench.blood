@@ -1,0 +1,54 @@
+/// What a person waits for in a pane of 200 by 60: output, a full redraw, and a long history to show.
+namespace engine
+
+priv const LINE: str = "\x1b[32m2026-12-25\x1b[0m the quick brown fox jumps over the lazy dog while \x1b[1msome program\x1b[0m writes an ordinary line of output\r\n"
+
+priv fn lines(count: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..count { out.push_str(LINE) }
+    out
+}
+
+/// A megabyte of coloured lines, of which 10,000 are kept.
+pub fn bench_output(mut b: std.perf.Bencher) -> u64 {
+    let t = vt.Terminal.new(60, 200)
+    let text = lines(1048576 / LINE.len())
+    while b.step() { t.feed(text.view_of()) }
+    t.scrollback_len()
+}
+
+/// Every cell of the screen written anew, each word in a colour of its own.
+pub fn bench_redraw(mut b: std.perf.Bencher) -> u64 {
+    let t = vt.Terminal.new(60, 200)
+    let screen = std.bytes.Bytes.new()
+    for row in 0..60 {
+        screen.push_str("\x1b[${row + 1};1H")
+        for word in 0..28 { screen.push_str("\x1b[38;5;${16 + (row * 7 + word) % 200}mword${10 + word} ") }
+    }
+    while b.step() { t.feed(screen.view_of()) }
+    screen.len()
+}
+
+priv fn written(t: vt.Terminal, emit: i32) -> u64 {
+    let pen = new_pen(emit)
+    put_contents(mut pen, t.primary, whole(t.primary), Look { emit, unwrap: true, trim: false })
+    pen.out.len()
+}
+
+/// 5,000 lines as VT, which is what a client gets when it attaches.
+pub fn bench_attach(mut b: std.perf.Bencher) -> u64 {
+    let t = vt.Terminal.new(60, 200)
+    t.feed(lines(5000).view_of())
+    let n: u64 = 0
+    while b.step() { n = written(t, EMIT_VT) }
+    n
+}
+
+/// 5,000 lines as text, which is what a search or a copy reads.
+pub fn bench_text(mut b: std.perf.Bencher) -> u64 {
+    let t = vt.Terminal.new(60, 200)
+    t.feed(lines(5000).view_of())
+    let n: u64 = 0
+    while b.step() { n = written(t, EMIT_PLAIN) }
+    n
+}

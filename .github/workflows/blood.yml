@@ -247,7 +247,7 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test
       - name: Benchmarks
-        run: bun tools/main.ts blood-bench blood/client
+        run: bun tools/main.ts blood-bench blood/client && bun tools/main.ts blood-bench blood/engine
 
   # The terminal client in Blood: every probe and those end-to-end tests of phux that can judge it. The second
   # is on a server of 2.0.
