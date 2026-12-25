@@ -1,0 +1,43 @@
+namespace desk.app
+
+/// The app with a connection to `far` in view.
+priv fn far_app() -> App {
+    let a = app_with(TWO)
+    for l in mut a.lines { l.core.client.connection = .Attached }
+    let _ = a.settle()
+    a
+}
+
+priv fn lending(a: App) -> str { std.text.join([l.computer.clone() for l in a.lines if l.agent is .Some(_)], ",") }
+
+test "the ssh-agent goes only to the computers that were chosen, and is taken back" {
+    let a = far_app()
+    std.test.assert_eq("nobody chose", lending(a), "")
+    a.lend(["far"])
+    let _ = a.settle()
+    std.test.assert_eq("chosen", lending(a), "far")
+    assert a.windows[0].facts.computers.any({ c => c.name == "far" && c.lent }) && !a.windows[0].facts.computers.any({ c => c.name != "far" && c.lent })
+    a.lend([])
+    let _ = a.settle()
+    assert lending(a) == "" && a.lines.any({ l => l.computer == "far" && l.core.retry })
+}
+
+test "a question about a key shows who asks, and goes when it is answered" {
+    let a = far_app()
+    let n = a.lines.find_index({ l => l.computer == "far" }) ?? 0
+    a.lines[n].core.client.away = "far"
+    a.lines[n].core.agent_asked(.None, 7, [1])
+    a.lines[n].core.asks_signature(7, "me@here")
+    a.lines[n].core.settle_signing()
+    let _ = a.settle()
+    let q = a.windows[0].facts.sign.clone() ?? { std.test.assert_eq("asked", "no", "yes"); return }
+    assert q.id == 7 && q.who.contains("far") && q.key == "me@here"
+    // A yes in the first moment is not taken: it may have been meant for something else.
+    a.command("allow-signature")
+    let _ = a.settle()
+    assert a.windows[0].facts.sign is .Some(_)
+    a.command("refuse-signature")
+    let _ = a.settle()
+    assert a.windows[0].facts.sign is .None
+    assert a.lines[n].core.signing.lines.any({ x => x is .Answer { id: 7, yes: false } }) && !a.lines[n].core.signing.lines.any({ x => x is .Answer { yes: true, .. } })
+}

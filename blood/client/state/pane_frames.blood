@@ -1,0 +1,67 @@
+/// Frames about one pane: what it prints, its bell and its end.
+namespace bphux.state
+
+pub fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    if kind == bphux.BELL {
+        c.ring(i)
+        return
+    }
+    if kind == bphux.RESOURCE_CLOSED && c.is_popup(c.client.panes[i].id) { c.popup_ended(small(body, 2), small(body, 4)); return }
+    if kind == bphux.RESOURCE_CLOSED {
+        let ran: Option<u64> = match c.client.panes[i].started_ns { .Some(at) => .Some((c.now_ns - std.num.min(at, c.now_ns)) / 1000000), .None => .None }
+        c.client.panes[i].ended = .Some(Ended { status: small(body, 2), signal: small(body, 4), ran_ms: ran })
+        if c.last_closed(body) { return }
+        // This server's layout loses its own panes by itself, and keeps those of other machines.
+        let id = c.client.panes[i].id.clone()
+        if !id.host.is_empty() { if c.entry_of(id) is .Some(entry) { c.edit(.Hide { entry }); return } }
+        c.refresh()
+        return
+    }
+    if kind == bphux.HISTORY_PAGE || kind == bphux.HISTORY_REJECTED { c.older_rows(i, kind, body); return }
+    if kind == bphux.BOOTSTRAP_BEGIN { c.client.panes[i].down = false }
+    let before = c.client.panes[i].replica.seq
+    c.client.panes[i].printed_ns = c.now_ns
+    c.client.panes[i].replica.apply(kind, body)
+    if kind == bphux.RESOURCE_OUTPUT && c.client.panes[i].replica.seq != before {
+        let id = c.client.panes[i].id.clone()
+        for text in c.client.panes[i].scan.feed(bphux.field(body, 3) ?? b"") { c.program_copy(id, text) }
+        c.program_reads(i)
+        if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
+    }
+    // A bell of before the attach is over.
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].replica.rang = false }
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].scroll = 0; c.loose = true; c.restored(i) }
+    if !c.client.panes[i].replica.failure.is_empty() {
+        // Start over from a fresh screen.
+        c.client.panes[i].replica.failure = ""
+        let id = c.client.panes[i].id.clone()
+        let n = c.ask(.Plain { what: "Could not show a pane" })
+        bphux.attach_pane(mut c.out, n, id, c.role)
+    }
+}
+
+/// A session that ends with its last program takes the client with it. Its panes may be gone from the
+/// layout by the time that program is reported.
+pub fn Core.last_closed(mut c: Core, body: [u8]) -> bool {
+    if !c.ephemeral || !c.client.panes.all({ p => p.ended is .Some(_) || c.is_popup(p.id) }) { return false }
+    let how = match small(body, 2) { .Some(n) => "exited ${n}", .None => "was killed" }
+    c.finish("session ended: the last pane ${how}")
+    true
+}
+
+priv fn small(body: [u8], id: u64) -> Option<i64> {
+    let v = bphux.field(body, id)?
+    if v.len() == 4 { .Some(bphux.signed32(bphux.uint(body, id))) } else { .None }
+}
+
+pub fn Core.ring(mut c: Core, i: u64) {
+    c.tty.push_byte(7)
+    c.rang(i)
+}
+
+/// A pane keeps the mark of its bell until someone looks.
+pub fn Core.rang(mut c: Core, i: u64) {
+    c.bells += 1
+    let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
+    if !seen { c.client.panes[i].bell = true }
+}

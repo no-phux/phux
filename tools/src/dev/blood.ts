@@ -22,6 +22,8 @@ const REPO = "anomalyco/blood";
 /** Its CI keeps the compilers it built. */
 const OURS = "no-phux/phux";
 const PIN = ".config/blood-toolchain.json";
+/** How often, in seconds, to ask for a compiler that is being built, and for how long. */
+const PATIENCE = { seconds: 30, limit: 1800 };
 const ENGINE = "blood/ghostty";
 /** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
 const PACKAGES = [`${ENGINE}/package.blood`, "blood/client/package.blood"];
@@ -169,8 +171,58 @@ function fetched(directory: string, stage: string): boolean {
   return true;
 }
 
+const NOT_BUILT = `our CI has no build of the pinned Blood compiler for this kind of machine, or gh is not signed in.
+Start the blood workflow on a branch with this pin; it takes about ten minutes. To build it here, which
+can take over an hour and 10 GB, set PHUX_BUILD_BLOOD=1`;
+
+/** Those runs of this repository's own branches in ANSWER that are not over. */
+export function unfinished(answer: unknown): { id: string; sha: string }[] {
+  return list(table(answer)["workflow_runs"])
+    .map(table)
+    .flatMap((run) => {
+      const { id, head_sha: sha } = run;
+      const from = table(run["head_repository"])["id"];
+      const isOwn = from !== undefined && from === table(run["repository"])["id"];
+      const isOver = run["status"] === "completed";
+      return isOwn && !isOver && typeof id === "number" && typeof sha === "string"
+        ? [{ id: id.toString(), sha }]
+        : [];
+    });
+}
+
+/** A run of the blood workflow that is making the compiler of COMMIT now. */
+function making(commit: string): string | undefined {
+  const runs = sh(["gh", "api", `repos/${OURS}/actions/workflows/blood.yml/runs?per_page=30`]);
+  if (runs.code !== 0) return undefined;
+  const raw = "Accept: application/vnd.github.raw";
+  return unfinished(JSON.parse(runs.stdout)).find(({ sha }) => {
+    const pin = sh(["gh", "api", "-H", raw, `repos/${OURS}/contents/${PIN}?ref=${sha}`]);
+    return pin.code === 0 && parseBloodPin(pin.stdout).commit === commit;
+  })?.id;
+}
+
+/** Waits for the compiler while a run of our CI is making it, and takes it then. */
+function awaited(directory: string, stage: string, commit: string, patience = PATIENCE): boolean {
+  const { seconds, limit } = patience;
+  let run = making(commit);
+  if (run === undefined) return false;
+  const minutes = Math.ceil(limit / 60);
+  status("info", `run ${run} is building ${basename(directory)}; waiting up to ${minutes} minutes`);
+  for (let waited = 0; run !== undefined && waited < limit; waited += seconds) {
+    Bun.sleepSync(seconds * 1000);
+    if (fetched(directory, stage)) return true;
+    run = making(commit);
+  }
+  return false;
+}
+
+/** Only CI builds the compiler unasked. */
+function mayBuild(env = process.env): boolean {
+  return Boolean(env["CI"]) || env["PHUX_BUILD_BLOOD"] === "1";
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
-export function compiler(directory: string, pin = readBloodPin()): string {
+export function compiler(directory: string, pin = readBloodPin(), patience = PATIENCE): string {
   mkdirSync(directory, { recursive: true });
   const base = resolve(directory);
   const dest = join(base, `blood-${pin.commit.slice(0, 10)}`);
@@ -178,6 +230,10 @@ export function compiler(directory: string, pin = readBloodPin()): string {
   const stage = mkdtempSync(join(base, ".blood-build."));
   try {
     if (fetched(dest, stage)) return dest;
+    if (!mayBuild()) {
+      if (awaited(dest, stage, pin.commit, patience)) return dest;
+      throw new Failure(NOT_BUILT);
+    }
     status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
     const bootstrap = bootstrapCompiler(pin, stage);
     const source = join(stage, "source");
@@ -352,10 +408,14 @@ function released(version: string): BloodPin["bootstrap"] {
  * Right after a release a commit calls itself the next one, which has no tag and no archives yet.
  * Then nothing is moved and nothing is printed.
  */
-export function rollBlood(root = ROOT): number {
+function newestCommit(): string {
   const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
   const newest = ["--status", "success", "--limit", "1", "--json", "headSha"];
-  const commit = newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+  return newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+}
+
+/** To COMMIT, or Blood's newest green one: jobs of one run must all move to the same. */
+export function rollBlood(root = ROOT, commit = newestCommit()): number {
   const file = `repos/${REPO}/contents/compiler/ir/version.blood?ref=${commit}`;
   const raw = ["api", "-H", "Accept: application/vnd.github.raw", file];
   const version = bloodVersion(gh("read Blood's version", raw));

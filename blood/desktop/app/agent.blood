@@ -1,0 +1,44 @@
+/// This computer's ssh-agent for the panes of the computers that the person chose. One connection to each
+/// offers it, and every signature is asked about.
+namespace desk.app
+
+/// The id of the system's notice of it.
+priv const SIGN: str = "sign"
+
+/// These may use it from now on, and no others.
+pub fn App.lend(mut a: App, to: [str]) {
+    a.lent = to.to_vec()
+    for l in mut a.lines {
+        if a.lent.contains(l.computer) || std.mem.take(mut l.agent) is .None { continue }
+        l.core.agent_gone()
+        // Only the end of the connection takes an offer back.
+        l.core.retry = true
+    }
+}
+
+/// Picks the connection that offers it: one that is in view if there is any, since what goes wrong is said there.
+pub fn App.share_agent(mut a: App) {
+    for l in mut a.lines { if l.server.left { l.agent = .None } }
+    for name in a.lent {
+        if a.lines.any({ l => l.computer == name && l.agent is .Some(_) }) { continue }
+        let n = a.lines.find_index({ l => l.computer == name && l.is_up() && a.used(l.id.n) }) ?? a.lines.find_index({ l => l.computer == name && l.is_up() }) ?? { continue }
+        a.lines[n].agent = .Some(bphux.net.Serving.to(name, "", 0))
+    }
+}
+
+/// The first question there is. A notice of it is made once, and goes with it.
+pub fn App.asks_to_sign(mut a: App) -> Option<desk.base.Sign> {
+    let found: Option<desk.base.Sign> = .None
+    for l in a.lines {
+        if found is .Some(_) { break }
+        let .Some(.Sign { ask }) = l.core.client.overlay else { continue }
+        let lines = ask.text.split("\n")
+        if lines.len() > 1 { found = .Some(desk.base.Sign { line: l.id, id: ask.id, who: lines[0].clone(), key: lines[1].clone() }) }
+    }
+    let now: Option<(desk.base.LineId, u64)> = if found is .Some(q) { .Some((q.line, q.id)) } else { .None }
+    if now == a.asked_sign { return found }
+    if a.asked_sign is .Some(_) { a.effects.push(.Withdraw { id: SIGN }) }
+    a.asked_sign = now
+    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { id: SIGN, title: "Sign with your SSH key?", body: q.who.clone() }) }
+    found
+}

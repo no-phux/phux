@@ -213,6 +213,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_BLESS_WEB_FIXTURE",
             "PHUX_BLOOD_CLIENT",
             "PHUX_BUILD_ANCESTORS",
+            "PHUX_BUILD_BLOOD",
             "PHUX_BUILD_CHANNEL",
             "PHUX_BUILD_SHA",
             "PHUX_CI_MBX",

@@ -87,6 +87,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, mac: "cmd-minus", linux: "ctrl-shift-minus" },
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
         desk.base.Command { name: "bind-key", title: "Change a Key", group: .App, given: "chord" },
+        desk.base.Command { name: "lend-keys", title: "Lend Your SSH Keys", group: .App, given: "name" },
     ]
 }
 
@@ -100,6 +101,7 @@ pub fn begin(mut s: State, mut out: desk.base.Out) {
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
+    if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
             let top: view desk.base.Over = f.over[f.over.len() - 1]
@@ -224,6 +226,13 @@ priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut o
     write_desk(mut s, f, [set_string("keys.${name}", spell)], mut out)
 }
 
+/// Lets the panes of that computer use the ssh-agent of this one, or no more.
+priv fn lend_keys(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    if !f.computers.any({ c => c.name == name && !name.is_empty() }) { return }
+    let lent = f.computers.any({ c => c.name == name && c.lent })
+    write_desk(mut s, f, [set_value("lend-keys.\"${name}\"", if lent { "false" } else { "true" })], mut out)
+}
+
 priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let had = s.fault.clone()
     let read = read_now(s)
@@ -273,6 +282,7 @@ priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     out.asks.push(.Manner { manner: read.manner })
     if read.ink is .Some(ink) { out.asks.push(.Paint { ink }) }
     out.asks.push(.CopySelect { on: read.copy })
+    out.asks.push(.Lend { to: read.lent.clone() })
     out.asks.push(.Cursor { shape: read.cursor })
     out.asks.push(.Rebind { keys: read.keys.clone() })
 }

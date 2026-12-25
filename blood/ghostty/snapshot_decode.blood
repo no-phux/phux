@@ -7,22 +7,25 @@ priv const FIRST_ROW: u64 = 0x100_0000_0000
 priv const FIRST_ROW_ID: u64 = 0x200_0000_0000
 
 /// What the decoder remembers about a screen it restored, to know whether its history still fits.
+@derive(Copy)
 pub struct Restored {
     pub history_rows: u64,
     pub images: u32,
     pub pending_bytes: u64,
     /// History carries on from this row for as long as it is still the oldest.
-    oldest: u64,
-    lowest_id: u64,
-    clears: u64,
-    cols: u64,
+    priv oldest: u64,
+    priv lowest_id: u64,
+    priv clears: u64,
+    priv cols: u64,
     /// Its HISTORY record has been read.
-    seen: bool,
+    priv seen: bool,
 }
 
 /// The HISTORY sequence being read.
+@derive(Copy)
 priv struct Sequence { alternate: bool, remaining: u32, applies: bool }
 
+@derive(Copy)
 pub enum Progress {
     Page { alternate: bool, rows: u64, remaining: u32 },
     Image { alternate: bool, id: u32, frame: u32, bytes: u64 },
@@ -31,19 +34,21 @@ pub enum Progress {
 /// A terminal ready to be shown, with what is needed to complete it.
 pub struct Ready { pub term: Term, pub continuation: std.bytes.Bytes, pub screens: Vec<Option<Restored>>, pub pixels: PixelPlan }
 
+@derive(Copy)
 pub struct Checkpoint { pub continuation_max: u64, pub kitty_limit: u64 }
 
 // ---- Terminal ----
 
+@derive(Copy)
 priv struct Declared { cols: u64, rows: u64, active: u16, screens: u16, last_cp: u32 }
 
 /// Settings that belong to a screen in Blood and to the terminal in the format.
 priv struct Shared { top: u64, bottom: u64, left: u64, right: u64, tabs: Vec<u64> }
 
-priv fn read_rgb(mut r: SnapIn) -> CRgb fails { SnapError } { CRgb { r: r.r8()?, g: r.r8()?, b: r.r8()? } }
+priv fn read_rgb(mut r: Payload) -> CRgb fails { Error } { CRgb { r: r.r8()?, g: r.r8()?, b: r.r8()? } }
 
 /// A default color and a program's change to it.
-priv fn read_dynamic(mut r: SnapIn) -> (Option<CRgb>, Option<CRgb>) fails { SnapError } {
+priv fn read_dynamic(mut r: Payload) -> (Option<CRgb>, Option<CRgb>) fails { Error } {
     let has_default = r.r8()? != 0
     let standard = read_rgb(mut r)?
     let has_change = r.r8()? != 0
@@ -51,10 +56,10 @@ priv fn read_dynamic(mut r: SnapIn) -> (Option<CRgb>, Option<CRgb>) fails { Snap
     (if has_default { .Some(standard) } else { .None }, if has_change { .Some(change) } else { .None })
 }
 
-priv fn read_terminal(mut r: SnapIn, limits: Checkpoint) -> (Term, Declared, Shared) fails { SnapError } {
+priv fn read_terminal(mut r: Payload, limits: Checkpoint) -> (Term, Declared, Shared) fails { Error } {
     let (cols, rows) = (r.r16()?.to_u64(), r.r16()?.to_u64())
     let (width, height) = (r.r32()?, r.r32()?)
-    if cols == 0 || rows == 0 || cols > vt.MAX_COLS || rows > vt.MAX_ROWS { fail SnapError.Corrupt }
+    if cols == 0 || rows == 0 || cols > vt.MAX_COLS || rows > vt.MAX_ROWS { fail Error.Corrupt }
     let term = new_term(cols, rows)
     limit_images(mut term, limits.kitty_limit)
     term.cell_w = width / cols.to_u32()
@@ -66,7 +71,7 @@ priv fn read_terminal(mut r: SnapIn, limits: Checkpoint) -> (Term, Declared, Sha
     for _ in 0..4 { edges.push(r.r16()?.to_u64()) }
     let _ = r.r8()?
     let (active, screens, last_cp) = (r.r16()?, r.r16()?, r.r32()?)
-    if screens == 0 || screens > 2 { fail SnapError.Corrupt }
+    if screens == 0 || screens > 2 { fail Error.Corrupt }
     let _ = r.r8()?
     term.default_shape = cursor_shape(r.r8()?.to_i32())
     let blink = r.r8()?
@@ -126,7 +131,7 @@ priv fn apply_modes(mut term: Term, now: u64, first: u64) {
     }
 }
 
-priv fn read_palette(mut r: SnapIn, mut term: Term) fails { SnapError } {
+priv fn read_palette(mut r: Payload, mut term: Term) fails { Error } {
     let palette: Vec<CRgb> = []
     for _ in 0..256 { palette.push(read_rgb(mut r)?) }
     install_palette(mut term, move palette)
@@ -150,10 +155,10 @@ priv fn blank_screen(term: Term, d: Declared, alternate: bool) -> vt.Screen {
 }
 
 /// Reads a SCREEN record into `s` and returns its page count and history size.
-priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64, u8) fails { SnapError } {
+priv fn read_screen(mut r: Payload, mut s: vt.Screen, d: Declared, shared: Shared) -> (u64, u64, u8) fails { Error } {
     let pages = r.r16()?.to_u64()
     let history = r.r64()?
-    if pages == 0 { fail SnapError.Corrupt }
+    if pages == 0 { fail Error.Corrupt }
     s.cursor.col = std.num.min(r.r16()?.to_u64(), d.cols - 1)
     s.cursor.row = std.num.min(r.r16()?.to_u64(), d.rows - 1)
     s.cursor.shape = cursor_shape(r.r8()?.to_i32())
@@ -196,12 +201,12 @@ priv fn read_screen(mut r: SnapIn, mut s: vt.Screen, d: Declared, shared: Shared
 }
 
 /// The pen's link is the last thing in its record, so a damaged one costs only itself.
-priv fn pen_link(mut r: SnapIn) -> Option<vt.Hyperlink> {
+priv fn pen_link(mut r: Payload) -> Option<vt.Hyperlink> {
     if r.left() == 0 || r.b.view_of()[r.at] == 0 { return .None }
-    try { read_link(mut r)? } catch { SnapError.Corrupt => .None, SnapError.Io => .None, SnapError.TooLong => .None, SnapError.NoMemory => .None }
+    try { read_link(mut r)? } catch { Error.Corrupt => .None, Error.Io => .None, Error.TooLong => .None, Error.NoMemory => .None }
 }
 
-priv fn read_kitty_keyboard(mut r: SnapIn) -> vt.KittyStack fails { SnapError } {
+priv fn read_kitty_keyboard(mut r: Payload) -> vt.KittyStack fails { Error } {
     let depth = (r.r8()? & 7).to_u64()
     let stack = vt.KittyStack.new()
     for i in 0..8 {
@@ -212,7 +217,7 @@ priv fn read_kitty_keyboard(mut r: SnapIn) -> vt.KittyStack fails { SnapError } 
 }
 
 /// Reads everything through READY.
-pub fn read_checkpoint(mut src: SnapSource, limits: Checkpoint) -> Ready needs { std.Unsafe, Heap, Call } fails { SnapError } {
+pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std.Unsafe, Heap, Call } fails { Error } {
     read_envelope(mut src)?
     let r = expect_record(mut src, REC_TERMINAL)?
     let (term, d, shared) = read_terminal(mut r, limits)?
@@ -225,10 +230,10 @@ pub fn read_checkpoint(mut src: SnapSource, limits: Checkpoint) -> Ready needs {
     let plan = PixelPlan.new()
     let head = next_head(mut src)?
     for _ in 0..d.screens {
-        if head.tag != REC_SCREEN { fail SnapError.Corrupt }
+        if head.tag != REC_SCREEN { fail Error.Corrupt }
         let r = read_body(mut src, head)?
         let key = r.r16()?.to_u64()
-        if key > 1 || !(screens[key] is .None) { fail SnapError.Corrupt }
+        if key > 1 || !(screens[key] is .None) { fail Error.Corrupt }
         let s = if key == 1 { std.mem.replace(mut term.vt.alt, vt.Screen.new(1, 1, 0, false, 2)) } else {
             std.mem.replace(mut term.vt.primary, vt.Screen.new(1, 1, 0, false, 1))
         }
@@ -244,7 +249,7 @@ pub fn read_checkpoint(mut src: SnapSource, limits: Checkpoint) -> Ready needs {
             heights.push(p.rows)
             pages.push(move p)
         }
-        if rows < d.rows { fail SnapError.Corrupt }
+        if rows < d.rows { fail Error.Corrupt }
         fill_screen(mut s, pages)
         let state = Restored {
             history_rows, images: 0, pending_bytes: 0, oldest: s.evicted_rows, lowest_id: FIRST_ROW_ID + 1 - key, clears: 0,
@@ -262,15 +267,15 @@ pub fn read_checkpoint(mut src: SnapSource, limits: Checkpoint) -> Ready needs {
         screens[key] = .Some(move state)
     }
     let active = d.active.to_u64()
-    if active > 1 || (screens[active] is .None) { fail SnapError.Corrupt }
+    if active > 1 || (screens[active] is .None) { fail Error.Corrupt }
     if active == 1 { term.vt.modes.screen = .Alternate }
     follow_screen(mut term)
     let last_cp: u32 = if d.last_cp > 0x10FFFF { 0 } else { d.last_cp }
     if active == 1 { term.vt.alt.last_cp = last_cp } else { term.vt.primary.last_cp = last_cp }
-    if head.tag != REC_CONTINUATION { fail SnapError.Corrupt }
-    if head.len > limits.continuation_max { fail SnapError.TooLong }
+    if head.tag != REC_CONTINUATION { fail Error.Corrupt }
+    if head.len > limits.continuation_max { fail Error.TooLong }
     let open = read_body(mut src, head)?
-    if !is_unfinished(open.b.view_of()) { fail SnapError.Corrupt }
+    if !is_unfinished(open.b.view_of()) { fail Error.Corrupt }
     expect_record(mut src, REC_READY)?.done()?
     for s in 0..2 { settle_cursor(mut term, s == 1) }
     Ready { term: move term, continuation: move open.b, screens: move screens, pixels: move plan }
@@ -324,10 +329,10 @@ priv fn is_open_codepoint(b: [u8]) -> bool {
 /// The state of a decoder once its terminal is out.
 pub struct History {
     pub screens: Vec<Option<Restored>>,
-    pixels: PixelPlan,
-    current: Option<Sequence>,
+    priv pixels: PixelPlan,
+    priv current: Option<Sequence>,
     /// A header read past the last page to look for its placements, or the failure to.
-    ahead: Option<Result<SnapHead, SnapError>>,
+    priv ahead: Option<Result<Head, Error>>,
 }
 
 pub fn History.new(move screens: Vec<Option<Restored>>, move pixels: PixelPlan) -> History {
@@ -335,7 +340,7 @@ pub fn History.new(move screens: Vec<Option<Restored>>, move pixels: PixelPlan) 
 }
 
 /// Reads the next page or image into the live terminal `t`, or `None` at the end of the snapshot.
-pub fn next_progress(mut src: SnapSource, mut h: History, t: Any) -> Option<Progress> needs { std.Unsafe, Heap, Call } fails { SnapError } {
+pub fn next_progress(mut src: Source, mut h: History, t: Any) -> Option<Progress> needs { std.Unsafe, Heap, Call } fails { Error } {
     loop {
         let head = match std.mem.take(mut h.ahead) {
             .Some(.Ok(known)) => move known,
@@ -349,21 +354,21 @@ pub fn next_progress(mut src: SnapSource, mut h: History, t: Any) -> Option<Prog
         if h.current is .Some(q) { if q.remaining > 0 { return .Some(next_page(mut src, mut h, move head, t)?) } }
         h.current = .None
         if h.screens.len() == 2 && all_seen(h.screens) {
-            if head.tag != REC_FINISH { fail SnapError.Corrupt }
+            if head.tag != REC_FINISH { fail Error.Corrupt }
             read_body(mut src, head)?.done()?
             return .None
         }
-        if head.tag != REC_HISTORY { fail SnapError.Corrupt }
+        if head.tag != REC_HISTORY { fail Error.Corrupt }
         let r = read_body(mut src, head)?
         let key = r.r16()?.to_u64()
         let remaining = r.r32()?
         r.done()?
-        if key > 1 { fail SnapError.Corrupt }
-        let .Some(state) = std.mem.take(mut h.screens[key]) else { fail SnapError.Corrupt }
+        if key > 1 { fail Error.Corrupt }
+        let .Some(state) = std.mem.take(mut h.screens[key]) else { fail Error.Corrupt }
         let repeated = state.seen
         state.seen = true
         h.screens[key] = .Some(move state)
-        if repeated { fail SnapError.Corrupt }
+        if repeated { fail Error.Corrupt }
         h.current = .Some(Sequence { alternate: key == 1, remaining, applies: true })
     }
 }
@@ -373,11 +378,11 @@ priv fn all_seen(screens: Vec<Option<Restored>>) -> bool {
     true
 }
 
-priv fn next_page(mut src: SnapSource, mut h: History, move head: SnapHead, t: Any) -> Progress needs { std.Unsafe, Heap, Call } fails { SnapError } {
-    if head.tag != REC_PAGE { fail SnapError.Corrupt }
-    let .Some(q) = std.mem.take(mut h.current) else { fail SnapError.Corrupt }
+priv fn next_page(mut src: Source, mut h: History, move head: Head, t: Any) -> Progress needs { std.Unsafe, Heap, Call } fails { Error } {
+    if head.tag != REC_PAGE { fail Error.Corrupt }
+    let .Some(q) = std.mem.take(mut h.current) else { fail Error.Corrupt }
     let key: u64 = if q.alternate { 1 } else { 0 }
-    let .Some(state) = std.mem.take(mut h.screens[key]) else { fail SnapError.Corrupt }
+    let .Some(state) = std.mem.take(mut h.screens[key]) else { fail Error.Corrupt }
     q.remaining -= 1
     let body = read_body(mut src, head)?
     q.applies = q.applies && still_fits(state, q.alternate, t)
@@ -396,7 +401,7 @@ priv fn next_page(mut src: SnapSource, mut h: History, move head: SnapHead, t: A
     h.ahead = .Some(try next_head(mut src))
     if h.ahead is .Some(.Ok(following)) {
         if following.tag == REC_PLACEMENTS {
-            let .Some(.Ok(own)) = std.mem.take(mut h.ahead) else { fail SnapError.Corrupt }
+            let .Some(.Ok(own)) = std.mem.take(mut h.ahead) else { fail Error.Corrupt }
             let r = read_body(mut src, own)?
             read_page_placements(mut r, h.pixels, alternate, rows, height, t)?
         }

@@ -9,8 +9,8 @@ priv fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
 priv fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
 
 test "a computer offers what can be done as it stands" {
-    std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Remove")
-    std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Remove")
+    std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Lend Your SSH Keys, Remove")
+    std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Lend Your SSH Keys, Remove")
     std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached: no route to host")
 }
 

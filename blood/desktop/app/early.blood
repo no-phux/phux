@@ -90,7 +90,7 @@ pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
         if !(key.press is .Release) { let _ = a.keep(w, line, to, .Key { key: key.clone() }) }
-    } else if a.numbered(line) is .Some(n) { a.lines[n].core.act(.SendKey { key: key.clone() }) }
+    } else if a.numbered(line) is .Some(n) { if !a.copy_key(n, key) { a.lines[n].core.act(.SendKey { key: key.clone() }) } }
 }
 
 /// Keeps the place of a paste among the keys until the clipboard has been read.

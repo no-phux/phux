@@ -7,6 +7,7 @@ namespace gvt
 priv fn sent_key(alternate: bool, id: u32) -> u64 { ((if alternate { 1 } else { 0 }) << 32) | id.to_u64() }
 
 /// The row of a screen a placement hangs from, through its parents, or `None` for a virtual one.
+@derive(Copy)
 priv struct Hold { found: bool, pinned: bool, row: u64, depth: u64 }
 
 priv fn hold_of(term: Term, alternate: bool, index: u64) -> Hold {
@@ -22,7 +23,7 @@ priv fn hold_of(term: Term, alternate: bool, index: u64) -> Hold {
             },
             .Virtual => return Hold { found: true, pinned: false, row: 0, depth },
             .Relative { parent_image_id, parent_placement_id, .. } => {
-                let .Some(parent) = find_placement(store, alternate, parent_image_id, parent_placement_id, false) else { break }
+                let .Some(parent) = find_placement(store, alternate, parent_image_id, parent_placement_id) else { break }
                 at = parent
             },
         }
@@ -41,7 +42,7 @@ priv fn placements_in(term: Term, alternate: bool, first: u64, count: u64, loose
         deepest = std.num.max(deepest, h.depth)
         held.push(move h)
     }
-    for depth in 0..deepest + 1 {
+    for depth in 0..=deepest {
         for i in 0..held.len() {
             if !held[i].found || held[i].depth != depth { continue }
             let here = if held[i].pinned { held[i].row >= first && held[i].row < first + count } else { loose }
@@ -136,7 +137,7 @@ priv fn put_placement(mut b: std.bytes.Bytes, term: Term, alternate: bool, i: u6
         .Virtual => b.push_byte(1),
         .Relative { parent_image_id, parent_placement_id, offset_col, offset_row } => {
             b.push_byte(2)
-            put_placement_key(mut b, store, find_placement(store, alternate, parent_image_id, parent_placement_id, false) ?? i)
+            put_placement_key(mut b, store, find_placement(store, alternate, parent_image_id, parent_placement_id) ?? i)
             b.push_u32_le(snap_unsigned(offset_col))
             b.push_u32_le(snap_unsigned(offset_row))
         },
@@ -195,7 +196,7 @@ priv fn put_pixels_of(mut o: SnapOut, term: Term, alternate: bool, id: u32, mut 
     // The frame on show comes first. Pixels that have not arrived here are not sent on either.
     let shown = std.num.min(img.current_frame - std.num.min(img.current_frame, 1), frames.to_u32()).to_u64()
     let order: Vec<u64> = [shown]
-    for n in 0..frames + 1 { if n != shown { order.push(n) } }
+    for n in 0..=frames { if n != shown { order.push(n) } }
     for n in order {
         let generation = if n == 0 { img.root_gen } else { img.frames[n - 1].data_gen }
         if !is_awaited(term, alternate, generation) { put_frame(mut o, alternate, img, n) }

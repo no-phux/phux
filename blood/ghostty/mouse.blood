@@ -1,19 +1,19 @@
 /// Mouse reports. The rules follow libghostty's `src/input/mouse_encode.zig`.
 namespace gvt
 
-const TRACK_X10: i32 = 1
-const TRACK_NORMAL: i32 = 2
-const TRACK_BUTTON: i32 = 3
-const TRACK_ANY: i32 = 4
+priv const TRACK_X10: i32 = 1
+priv const TRACK_NORMAL: i32 = 2
+priv const TRACK_BUTTON: i32 = 3
+priv const TRACK_ANY: i32 = 4
 
-const FORMAT_X10: i32 = 0
-const FORMAT_UTF8: i32 = 1
-const FORMAT_SGR: i32 = 2
-const FORMAT_URXVT: i32 = 3
-const FORMAT_PIXELS: i32 = 4
+priv const FORMAT_X10: i32 = 0
+priv const FORMAT_UTF8: i32 = 1
+priv const FORMAT_SGR: i32 = 2
+priv const FORMAT_URXVT: i32 = 3
+priv const FORMAT_PIXELS: i32 = 4
 
-const MOUSE_RELEASE: i32 = 1
-const MOUSE_MOTION: i32 = 2
+priv const MOUSE_RELEASE: i32 = 1
+priv const MOUSE_MOTION: i32 = 2
 
 /// `GhosttyMouseEncoderSize` without its leading size word.
 @repr(C) @derive(Copy, Eq)

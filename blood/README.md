@@ -71,6 +71,8 @@ Rust in a module of its own.
   program built so dies on an older processor, such as a Raspberry Pi 4's.
   `blood-engine` asks for the oldest ones instead, and `ghostty/baseline.sh`
   looks for newer instructions in every engine CI builds.
+- `ghostty/nulls.sh` calls every entry point of an engine with the nulls the header
+  allows, because a trap in one answers zero, which reads as success.
 - Snapshots use libghostty's wire format, so old and new builds of phux can
   attach to each other.
 - Blood passes C structs by pointer on every processor, and holds pointers in 64
@@ -98,8 +100,10 @@ locks and commits the browser module it built, so none is updated by hand. The
 release a commit calls itself also builds it. While Blood has not published that
 release, `roll-blood` and the workflow leave the pin where it is.
 
-`bun tools/main.ts install-blood DIRECTORY` takes the compiler that the `blood` workflow built, when
-`gh` is signed in, and builds it otherwise, which takes long. To try another commit, push its pin to
+`bun tools/main.ts install-blood DIRECTORY` takes the compiler that the `blood` workflow built; `gh`
+has to be signed in. While a run is still building it, the command waits, for half an hour at most.
+Without any it stops, unless `PHUX_BUILD_BLOOD=1` tells it to build the compiler,
+which can take over an hour. To try another commit, push its pin to
 a branch of this repository and start the workflow there: the compiler is ready in about ten minutes.
 
 Known differences from libghostty that remain: Tab clears a pending wrap, and the

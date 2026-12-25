@@ -1,25 +1,4 @@
 {
   "blood/ghostty/abi.blood": {"bare_item":2},
-  "blood/ghostty/drawn.blood": {"large_copy_struct":1},
-  "blood/ghostty/gesture.blood": {"large_copy_struct":1,"unmarked_copy":1},
-  "blood/ghostty/grid.blood": {"unused_closure_param":1},
-  "blood/ghostty/hooks.blood": {"large_copy_struct":1},
-  "blood/ghostty/images.blood": {"large_copy_struct":1},
-  "blood/ghostty/input.blood": {"bare_item":2},
-  "blood/ghostty/keys.blood": {"bare_item":16},
-  "blood/ghostty/kitty.blood": {"silent_catch":1},
-  "blood/ghostty/media.blood": {"bare_item":2},
-  "blood/ghostty/mouse.blood": {"bare_item":11},
-  "blood/ghostty/placements.blood": {"bool_param_flag":2},
-  "blood/ghostty/render.blood": {"large_copy_struct":1},
-  "blood/ghostty/select.blood": {"unused_closure_param":1,"unused_local":1},
-  "blood/ghostty/snapshot.blood": {"unmarked_copy":1},
-  "blood/ghostty/snapshot_decode.blood": {"unmarked_copy":5},
-  "blood/ghostty/snapshot_encode.blood": {"unmarked_copy":1,"while_push_grow":1},
-  "blood/ghostty/snapshot_images.blood": {"unmarked_copy":1},
-  "blood/ghostty/snapshot_kitty.blood": {"unmarked_copy":1},
-  "blood/ghostty/snapshot_page.blood": {"while_push_grow":1},
-  "blood/ghostty/snapshot_wire.blood": {"unmarked_copy":3,"bare_item":1},
-  "blood/ghostty/terminal.blood": {"silent_catch":1},
-  "blood/ghostty/track.blood": {"unused_closure_param":1,"bare_item":1}
+  "blood/ghostty/media.blood": {"bare_item":2}
 }

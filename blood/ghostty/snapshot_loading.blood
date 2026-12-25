@@ -5,11 +5,11 @@ namespace gvt
 /// The chunks so far: the first one's command, and every chunk's text.
 pub struct Loading {
     /// The application command that is still open, from its `_`.
-    open: std.bytes.Bytes,
-    first: Option<vt.KittyCommand>,
-    text: std.bytes.Bytes,
+    priv open: std.bytes.Bytes,
+    priv first: Option<vt.KittyCommand>,
+    priv text: std.bytes.Bytes,
     /// The id the terminal made up for an image the program did not name, or 0.
-    made_up: u32,
+    priv made_up: u32,
 }
 pub fn Loading.new() -> Loading { Loading { open: std.bytes.Bytes.new(), first: .None, text: std.bytes.Bytes.new(), made_up: 0 } }
 
@@ -100,10 +100,10 @@ pub fn put_loading(mut b: std.bytes.Bytes, term: Term, alternate: bool, bytes: [
 }
 
 priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
-priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${snap_signed(value)}" } }
+priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${value.cast_signed()}" } }
 
 /// Reads a transmission and starts it again, so that the chunks still to come complete it.
-pub fn read_loading(mut r: SnapIn, mut term: Term, alternate: bool) fails { SnapError } {
+pub fn read_loading(mut r: Payload, mut term: Term, alternate: bool) fails { Error } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let (format, compression, flags, quiet) = (r.r8()?, r.r8()?, r.r8()?, r.r8()?)
     let valid = format <= 2 && compression <= 1 && quiet <= 2

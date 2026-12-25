@@ -20,6 +20,8 @@ pub linear struct Edge {
     pub front: bool = false,
     /// The programs that are the way to another computer, by tag, and the line each is for.
     priv ways: Vec<(u64, u32)>,
+    /// The programs that speak for the ssh-agent, by tag, and the line each is for.
+    priv agents: Vec<(u64, u32)> = [],
     /// The server of this computer.
     priv socket: str,
     /// Where phux itself is.
@@ -103,7 +105,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
         e.ways.push((tag, l.id.n))
     }
-    for d in e.jobs.look(now_ns) {
+    let done = e.jobs.look(now_ns)
+    e.speak_for_agent(mut a)
+    for d in done {
+        if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
+            let n = e.agents[i].1
+            for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
+            continue
+        }
         if e.ways.find_index({ w => w.0 == d.tag }) is .Some(i) {
             let n = e.ways[i].1
             e.ways.retain { w => w.0 != d.tag }
@@ -118,6 +127,23 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
     out
+}
+
+/// Passes on between each connection that lends the ssh-agent and the program that knows it.
+priv fn Edge.speak_for_agent(mut e: Edge, mut a: desk.app.App) needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    for x in e.agents { if !a.lines.any({ l => l.id.n == x.1 && l.agent is .Some(_) }) { e.jobs.stop(x.0) } }
+    e.agents.retain { x => a.lines.any({ l => l.id.n == x.1 && l.agent is .Some(_) }) }
+    for l in mut a.lines {
+        let .Some(s) = std.mem.take(mut l.agent) else { continue }
+        if !e.agents.any({ x => x.1 == l.id.n }) {
+            let tag = e.asked.len()
+            e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+            e.agents.push((tag, l.id.n))
+            s = bphux.net.Serving.to(l.computer, e.phux, tag)
+        }
+        let _ = s.tend(mut e.jobs, mut l.core)
+        l.agent = .Some(move s)
+    }
 }
 
 /// Says so of each file that has something else in it than it had.

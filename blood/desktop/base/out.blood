@@ -12,6 +12,9 @@ pub enum Touch {
     /// The pointer, or a copy.
     Input { input: ui.terminal.PaneInput },
     Deselect,
+    SelectAll,
+    /// Copying with the keyboard begins there, or ends.
+    CopyMode,
     /// Scrolls by points, back in time when positive.
     By { points: f32 },
     /// Marks what is searched for, and goes to the newest match that is not below what was in view.
@@ -115,6 +118,8 @@ pub enum Ask {
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)> },
+    /// The computers whose panes may use this one's ssh-agent.
+    Lend { to: Vec<str> },
     /// The families for the text in the panes; the first that is there counts. None is the system's own.
     Font { names: Vec<str> },
     Manner { manner: Manner },

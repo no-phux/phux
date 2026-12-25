@@ -1,0 +1,114 @@
+/// The server's layout as tabs: which panes are there, and which has the focus.
+namespace bphux.state
+
+/// Starts showing a terminal the attach did not bring.
+pub fn Core.adopt(mut c: Core, id: PaneId) {
+    c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
+    let n = c.ask(.Plain { what: "Could not show a pane" })
+    bphux.attach_pane(mut c.out, n, id, c.role)
+    c.follow(id)
+}
+
+/// Asks who is in a pane, now and whenever it changes.
+pub fn Core.follow(mut c: Core, id: PaneId) {
+    if id.host.is_empty() {
+        let q = c.ask(.Asked { pane: id.clone() })
+        bphux.get_question(mut c.out, q, id)
+        // A note is news only as it comes, so an old one is not read.
+        bphux.watch(mut c.out, id, NOTE_KEY)
+    }
+    // Nothing else is passed on from a linked machine.
+    for key in [AGENT_KEY, if id.host.is_empty() { OCCUPANT_KEY } else { ASKED_KEY }] {
+        let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
+        bphux.follow(mut c.out, n, id, key)
+    }
+}
+
+/// Lays the tabs out again from the server's layout and the edits still waiting.
+pub fn Core.place(mut c: Core) {
+    c.placed = true
+    let doc = c.doc.clone()
+    for e in c.edits { doc.edit(e) }
+    let was: Vec<u8> = match c.client.tab() { .Some(t) => t.id.clone(), .None => [] }
+    let first = c.client.tabs.is_empty()
+    let tabs = project(doc, c.members, c.client.tabs)
+    let ids: Vec<PaneId> = []
+    for t in tabs { for s in t.root.slots() { for e in s.entries { ids.push(e.pane.clone()) } } }
+    c.client.tabs = move tabs
+    let keep = c.client.tabs.find_index { t => t.id == was }
+    let last = std.num.max(c.client.tabs.len(), 1) - 1
+    c.client.active = keep ?? std.num.min(c.client.active, last)
+    c.client.last_tab = std.num.min(c.client.last_tab, last)
+    let kept = ids.clone()
+    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
+    for w in c.waiting { if w.why is .Open { pane, .. } { kept.push(pane.clone()) } }
+    c.client.panes.retain { p => kept.contains(p.id) }
+    c.sized.retain { s => kept.contains(s.pane) }
+    for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
+    c.watch_hidden()
+    for pane in mut c.client.panes {
+        for m in c.members {
+            if m.live is .Some(p) {
+                if p == pane.id {
+                    pane.key = m.key.clone()
+                    pane.title = m.name.clone()
+                }
+            }
+        }
+    }
+    let want = c.want.clone()
+    let from = c.client.active
+    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(from); if !c.on_its_way() { c.landed() } } }
+    if first { c.client.last_tab = c.client.active }
+    c.watch_unseen()
+}
+
+/// `from` is the tab that was in view; a split is still in it.
+priv fn Core.dress_tab(mut c: Core, from: u64) {
+    let .Some(d) = std.mem.take(mut c.dress) else { return }
+    if d.1 { c.client.tabs[c.client.active].zoomed = true }
+    let tab = c.client.tabs[c.client.active].id.clone()
+    if c.tab_next && c.client.active > from + 1 { c.edit(.Move { tab: tab.clone(), to: from + 1 }) }
+    if !d.0.is_empty() { c.edit(.Rename { tab, name: d.0.clone() }) }
+}
+
+/// Focuses a pane wherever it is. False when no tab has it.
+pub fn Core.focus_pane(mut c: Core, id: PaneId) -> bool {
+    if c.two is .Some(_) { return c.focus_two(id) }
+    let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(id) }) else { return false }
+    c.select(i)
+    show_entry(mut c.client.tabs[i].root, id)
+    if c.client.tabs[i].focus != id {
+        let old = std.mem.replace(mut c.client.tabs[i].focus, id.clone())
+        c.client.tabs[i].last_focus = .Some(old)
+    }
+    true
+}
+
+/// Shows `id` in its slot.
+priv fn show_entry(mut n: Node, id: PaneId) {
+    let old = std.mem.replace(mut n, .Leaf { slot: Slot { entries: [] } })
+    n = shown_in(move old, id)
+}
+
+priv fn shown_in(move n: Node, id: PaneId) -> Node {
+    match move n {
+        .Leaf { slot } => {
+            let s = move slot
+            if s.entries.find_index({ e => e.pane == id }) is .Some(i) { s.shown = i }
+            .Leaf { slot: s }
+        },
+        .Split { dir, ratio, first, second } => {
+            let a = shown_in(move first, id)
+            let b = shown_in(move second, id)
+            .Split { dir, ratio, first: a, second: b }
+        },
+    }
+}
+
+pub fn Core.select(mut c: Core, index: u64) {
+    if c.two is .Some(_) { c.select_two(index); return }
+    if index >= c.client.tabs.len() || index == c.client.active { return }
+    c.client.last_tab = c.client.active
+    c.client.active = index
+}

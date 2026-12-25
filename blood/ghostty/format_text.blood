@@ -17,7 +17,7 @@ pub fn put_text(mut pen: Pen, s: vt.Screen, page: u64, raw: u64) {
     let c = vt.Cell.from_raw(raw)
     if c.tag_bits() == vt.TAG_CODEPOINT { put_scalar(mut pen.out, pen.emit, c.codepoint()); return }
     let points = s.pages.pages[page].graphemes.get(c.grapheme_index())
-    for i in 0..points.len() { put_scalar(mut pen.out, pen.emit, points[i]) }
+    for p in points { put_scalar(mut pen.out, pen.emit, p) }
 }
 
 /// Whether a stored cell shows text. A grapheme cluster's word holds an index, not its codepoint.
@@ -138,7 +138,7 @@ pub fn put_line(mut pen: Pen, s: vt.Screen, line: TextRow, look: Look) {
 
 pub fn put_span(mut pen: Pen, s: vt.Screen, span: Span, look: Look) {
     if look.emit == EMIT_HTML { pen.out.push_str("<div style=\"font-family: monospace; white-space: pre;\">") }
-    for row in span.from.abs_row..span.to.abs_row + 1 {
+    for row in span.from.abs_row..=span.to.abs_row {
         if line_of(s, row, span) is .Some(line) { put_line(mut pen, s, line, look) }
     }
     close_style(mut pen)

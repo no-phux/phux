@@ -43,10 +43,11 @@ pub fn snapshot_encode_alloc(t: Any, allocator: Any, out_ptr: Any, out_len: Any)
 /// The largest string any protocol of libghostty accepts, which bounds an unfinished one.
 priv const DEFAULT_CONTINUATION: u64 = 68_157_440
 
+@derive(Copy)
 priv enum Stage { Configuring, Reading, Finished, Failed }
 
 priv struct Decoder {
-    source: SnapSource,
+    source: Source,
     stage: Stage,
     continuation_max: u64,
     retain: bool,
@@ -62,7 +63,7 @@ priv struct Decoder {
 
 priv fn decoder_create(allocator: Any, out: Any, reader: CReader, memory: Any, len: u64) -> i32 needs { std.Unsafe, Heap, Call } {
     let d = Decoder {
-        source: SnapSource { reader, memory, len, offset: 0 },
+        source: Source { reader, memory, len, offset: 0 },
         stage: .Configuring, continuation_max: DEFAULT_CONTINUATION, retain: false, compress: false, kitty_limit: .None,
         terminal: null(), history: .None, progress: .None,
     }
@@ -204,21 +205,21 @@ priv fn progress_value(v: Decoder, data: i32, out: Any) -> i32 needs { std.Unsaf
 }
 
 /// Reads through READY and publishes the terminal.
-priv fn make_ready(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { SnapError } {
+priv fn make_ready(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
     let limits = Checkpoint { continuation_max: v.continuation_max, kitty_limit: v.kitty_limit ?? DEFAULT_KITTY_LIMIT }
     let ready = read_checkpoint(mut v.source, limits)?
     let Ready { term, continuation, screens, pixels } = move ready
     term.continuation_max = if v.retain { v.continuation_max } else { 0 }
     v.terminal = publish(move term)
-    if v.terminal.is_null() { fail SnapError.NoMemory }
+    if v.terminal.is_null() { fail Error.NoMemory }
     write(v.terminal, continuation.view_of())
     v.history = .Some(History.new(move screens, move pixels))
 }
 
 /// Reads one more record. `v.progress` says what it was, and is empty at the end.
-priv fn advance_decoder(mut v: Decoder) needs { std.Unsafe, Heap, Call } fails { SnapError } {
+priv fn advance_decoder(mut v: Decoder) needs { std.Unsafe, Heap, Call } fails { Error } {
     v.progress = .None
-    let .Some(h) = std.mem.take(mut v.history) else { fail SnapError.Corrupt }
+    let .Some(h) = std.mem.take(mut v.history) else { fail Error.Corrupt }
     let result = try next_progress(mut v.source, mut h, v.terminal)
     v.history = .Some(move h)
     v.progress = (move result)?
@@ -271,7 +272,7 @@ pub fn snapshot_decoder_decode(d: Any, out: Any) -> i32 {
     } } }
 }
 
-priv fn decode_all(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { SnapError } {
+priv fn decode_all(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
     make_ready(mut v)?
     advance_decoder(mut v)?
     while v.progress is .Some(_) { advance_decoder(mut v)? }

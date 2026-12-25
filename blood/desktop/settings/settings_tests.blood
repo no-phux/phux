@@ -367,3 +367,10 @@ test "the arrow keys move in every page that is picked from" {
     update(mut s, f, .Step { by: 1 }, mut out)
     assert s.pick == 2 && s.at == 0
 }
+
+test "the ssh-agent is lent as config.toml says, unless this app was told otherwise" {
+    let config = "[[remote]]\nname = \"mini\"\nforward-agent = true\n[[remote]]\nname = \"box.lan\"\n[[remote]]\nname = \"old\"\nforward-agent = true\n"
+    std.test.assert_eq("config", std.text.join(read_of(config, "").lent, ","), "mini,old")
+    let own = patch("", [set_value("lend-keys.\"box.lan\"", "true"), set_value("lend-keys.\"old\"", "false")])
+    std.test.assert_eq("both", std.text.join(read_of(config, own).lent, ","), "mini,box.lan")
+}
