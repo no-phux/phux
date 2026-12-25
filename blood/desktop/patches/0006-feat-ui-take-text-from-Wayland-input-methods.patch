@@ -35,10 +35,10 @@ index e98d1536f5f3614bb9e374abb65c9cf2d7ab1bec..65b7e28a935270ef5e3e42856e7c949c
      bool                              ti_pending_commit;
      char                              ti_preedit_pend[UI_IME_BUF_CAP];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 1d843cec10b65c54306d208e669febf3d78560ea..b6af256957f00ee927c08d1be266fbf92278acd7 100644
+index 47e995f059b0f4cfb028afb97445adaa26e9185a..eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -825,12 +825,40 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
+@@ -945,12 +945,40 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
      *len_out = (uint32_t)n;
  }
  
@@ -80,7 +80,7 @@ index 1d843cec10b65c54306d208e669febf3d78560ea..b6af256957f00ee927c08d1be266fbf9
      s->ti_pending_preedit = false;
      s->ti_preedit_pend_len = 0u;
      s->ti_pending_commit = false;
-@@ -868,14 +896,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -988,14 +1016,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
          if (s->ti_commit_pend_len > 0u) {
              ui_linux_ime_queue_commit_locked(s, (const uint8_t *)s->ti_commit_pend, s->ti_commit_pend_len, s->ime_preedit_len > 0u, ts);
          }
@@ -101,7 +101,7 @@ index 1d843cec10b65c54306d208e669febf3d78560ea..b6af256957f00ee927c08d1be266fbf9
      if (s->ti_pending_preedit) {
          uint32_t plen = s->ti_preedit_pend_len;
          if (plen > 0u) memcpy(s->ime_preedit, s->ti_preedit_pend, plen);
-@@ -1403,23 +1432,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1523,23 +1552,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;

@@ -8,7 +8,7 @@ then has the row below the viewport too, and the pointer is on the row that is
 seen under it.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index b2291471549a031aacef7b4396aa8c0a4003fa03..4dc887ffc0e1bced9eba7d9880dbe4b88b80a828 100644
+index b3253286b15f675e9b8b97218ae94039f89958cd..ac2030690220009d5191e8633fc334dcfe72f350 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -2881,6 +2881,21 @@ priv fn emit_safe_paste<Msg>(

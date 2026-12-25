@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): let an app draw a terminal's find bar and paste
 `PaneState.own_overlays` leaves both out of `view_pane`.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 4dc887ffc0e1bced9eba7d9880dbe4b88b80a828..47d8de8a4e77f242973d79d92fb69fdf5ba21e1b 100644
+index ac2030690220009d5191e8633fc334dcfe72f350..f1f5bb4aa82e0523089f36266522237080018e70 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -3034,6 +3034,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {

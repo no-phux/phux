@@ -24,10 +24,10 @@ index 7356bd902a954df380f002eeb6209a1c73a9aaeb..0ad2cfe49a6a94596c3938d8ffddec44
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 8c9c9909fd6e1f955052159a258cc8d40dbd44f9..88ba3595ac1ae64db17270ca2685a36ddde66a45 100644
+index e3973116c811850912fafda49dc45b661b1f042a..ad8f5bd86b093fa946b9813a47391371382c93fe 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -559,10 +559,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+@@ -679,10 +679,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
      // Report the entry point so hover and a wheel before motion hit what is under the pointer.
      push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
  }
@@ -44,7 +44,7 @@ index 8c9c9909fd6e1f955052159a258cc8d40dbd44f9..88ba3595ac1ae64db17270ca2685a36d
      s->ptr_inside = false;
      s->ptr_buttons = 0u;
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
-@@ -602,20 +608,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+@@ -722,20 +728,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
          push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
      }
  }
