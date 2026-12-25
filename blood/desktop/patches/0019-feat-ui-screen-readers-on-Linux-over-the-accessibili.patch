@@ -1234,7 +1234,7 @@ index 0000000000000000000000000000000000000000..a3e46aece2128113334a8c87ff5632d6
 +}
 diff --git a/pkg/ui/linux/atspi_linux.c b/pkg/ui/linux/atspi_linux.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d196d7ef74
+index 0000000000000000000000000000000000000000..5f737b4763a1c803336b653beecb9d59ec56d292
 --- /dev/null
 +++ b/pkg/ui/linux/atspi_linux.c
 @@ -0,0 +1,434 @@
@@ -1316,7 +1316,7 @@ index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d1
 +static bool can_focus(UiA11yRef r) {
 +    const UiLinuxA11yEntry *e = entry_at(r);
 +    return e && (can_press(r) || e->node.role == UI_A11Y_ROLE_TEXT_FIELD ||
-+                 (e->node.flags & UI_A11Y_FLAG_TAKES_INPUT) != 0u || ui_a11y_shown_focus(r.win) == e->node.id);
++                 e->screen != NULL || ui_a11y_shown_focus(r.win) == e->node.id);
 +}
 +
 +static uint64_t atspi_states(UiA11yRef r) {

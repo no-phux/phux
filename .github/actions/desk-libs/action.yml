@@ -7,7 +7,7 @@ runs:
   steps:
     - shell: bash
       run: |
-        sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev libxkbcommon-dev \
+        sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev wayland-protocols libxkbcommon-dev \
           libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
           libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
         curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-aarch64-release.zip
