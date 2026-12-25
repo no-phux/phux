@@ -2,7 +2,7 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 400; echo Needle; seq 401 420
+type clear; seq 1 400; echo Needle; seq 401 $((400+20))
 key enter
 wait 420
 run find-in-pane

@@ -19,7 +19,7 @@ priv fn page_rows(page: str) -> Vec<str> {
 test "the list after the prefix is the one phux documents" {
     provide { std.sys.Host } {
         let file = "docs/reference/keys.md"
-        let page = std.sys.Fs.read_text("../../${file}") ?? std.sys.Fs.read_text(file)?
+        let page = std.sys.Fs.read_text(bphux.in_repo(file))?
         let shown = [("${h.group}: ${h.keys} ${h.label}") for h in Keymap.read([]).hints()]
         let want = page_rows(page)
         assert want.len() > 40

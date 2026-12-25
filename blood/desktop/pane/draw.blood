@@ -82,7 +82,17 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
         .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
-        .Text { text } => .Some(desk.base.text_key(text)),
+        .Text { text } => {
+            // On Linux a letter with Alt is a key. A Mac types signs of their own with it.
+            if e.mods.opt && !f.mac && text.len() == 1 {
+                let key: ui.KeyIn = .Char { ch: text.byte(0).to_u32() }
+                let chord = desk.base.Chord.of(key, e.mods)
+                if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
+                let press = desk.base.key_press(key, e.mods, .Down, f.mac)
+                // Else a capital would arrive as a small letter.
+                if press is .Some(k) { k.text = text.clone(); .Some(k) } else { .None }
+            } else { .Some(desk.base.text_key(text)) }
+        },
         _ => .None,
     }
     if press is .Some(key) { .Send(.Key { key }) } else { .Pass }

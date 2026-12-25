@@ -10,7 +10,7 @@ priv fn runs(mut map: Keymap, keys: str) -> str {
 test "the copy of the shipped keys is the shipped keys" {
     provide { std.sys.Host } {
         let file = "crates/phux-config/src/default/keybindings.toml"
-        let text = std.sys.Fs.read_text("../../${file}") ?? std.sys.Fs.read_text(file)?
+        let text = std.sys.Fs.read_text(bphux.in_repo(file))?
         std.test.assert_eq("run: see shipped.blood", SHIPPED_KEYS.trim(), text.trim())
     }
 }

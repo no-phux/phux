@@ -6,6 +6,7 @@
 //! is already installed is replaced. The app checks nothing itself: it runs
 //! `phux update`, so the one gate is the one here. A release key signed the
 //! digest, and the bytes match it. A macOS app must be notarized by Apple too.
+//! A signature never expires, so an app that is older than the installed one is refused.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use phux_client_runtime::release::{self as shared, Build, Product};
 
 use super::apply::Staging;
-use super::{Plan, UpdateEnv, UpdateError, server_bundle};
+use super::{Channel, Plan, UpdateEnv, UpdateError, outcome, server_bundle};
 
 /// Where an app says which build it is, and how its directory is named.
 struct Layout {
@@ -50,6 +51,8 @@ pub(crate) enum Desktop {
     Available(String),
     /// The newest there is.
     Current,
+    /// The channel has none, or has it no more. The installed one stays.
+    NotOffered,
     /// Left as it was.
     Failed(String),
 }
@@ -61,6 +64,7 @@ impl Desktop {
             Self::Updated => ("updated", None),
             Self::Available(commit) => ("available", Some(commit)),
             Self::Current => ("current", None),
+            Self::NotOffered => ("not_offered", None),
             Self::Failed(why) => ("failed", Some(why)),
         };
         serde_json::json!({"result": result, "detail": detail})
@@ -76,13 +80,32 @@ impl Desktop {
                 Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
             }
             Self::Current => None,
+            Self::NotOffered => Some(
+                "desktop:  the blood channel has no Phux Blood now; yours stays as it is"
+                    .to_owned(),
+            ),
             Self::Failed(why) => Some(format!("desktop:  Phux Blood was not updated ({why})")),
         }
     }
 }
 
-/// The app where the installer puts it, for this user.
-pub(super) fn installed() -> Option<PathBuf> {
+/// Beside the CLI: the directory that the installer put the app in, which `--applications-dir` can
+/// set to any.
+const PLACE_FILE: &str = ".phux-blood-app";
+
+/// The app that came with the CLI in `bin_dir`: where the installer noted it, or else where it goes
+/// for this user.
+pub(super) fn installed(bin_dir: Option<&Path>) -> Option<PathBuf> {
+    bin_dir.and_then(noted).or_else(usual)
+}
+
+pub(super) fn noted(bin_dir: &Path) -> Option<PathBuf> {
+    let place = fs::read_to_string(bin_dir.join(PLACE_FILE)).ok()?;
+    let place = Path::new(place.trim_end_matches('\n'));
+    place.is_absolute().then(|| find(place)).flatten()
+}
+
+fn usual() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -107,11 +130,24 @@ pub(super) fn find(place: &Path) -> Option<PathBuf> {
     (own && app.join(layout().build).is_file()).then_some(app)
 }
 
+/// The blood channel's manifest was read, and names no app for the installed one to follow.
+fn has_no_offer(env: &UpdateEnv<'_>, plan: &Plan) -> bool {
+    env.desktop.is_some()
+        && plan.channel == Channel::Blood
+        && plan.latest.is_some()
+        && plan.app.is_none()
+}
+
 /// Whether the channel has a newer app than the installed one.
 pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    if has_no_offer(env, plan) {
+        return Some(Desktop::NotOffered);
+    }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
         Desktop::Current
+    } else if known_older(app, plan, build) {
+        Desktop::Failed(older(build).to_string())
     } else {
         Desktop::Available(build.commit().unwrap_or_default().chars().take(7).collect())
     })
@@ -120,6 +156,9 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
 /// Put the installed app on the channel's newest one. `None` without an app, and on a channel
 /// that has none.
 pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    if has_no_offer(env, plan) {
+        return Some(Desktop::NotOffered);
+    }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     if holds(app, build) {
         return Some(Desktop::Current);
@@ -170,6 +209,9 @@ fn not_replaced(err: &std::io::Error) -> UpdateError {
 }
 
 fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Result<(), UpdateError> {
+    if known_older(app, plan, build) {
+        return Err(older(build));
+    }
     let place = app.parent().unwrap_or(app);
     // Beside the app, so that the renames stay on one filesystem.
     let staging = Staging::create(place)?;
@@ -179,6 +221,9 @@ fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Resul
     } else {
         download(env, plan.host_target, build, &staging)?
     };
+    if built(&fresh) < built(app) {
+        return Err(older(build));
+    }
     swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
 }
 
@@ -207,6 +252,33 @@ fn swap(
         fs::remove_dir_all(kept)?;
     }
     fs::rename(&bundle, kept)
+}
+
+/// By the commits that this phux knows, as for the CLI itself.
+fn known_older(app: &Path, plan: &Plan, build: &Build) -> bool {
+    let present = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
+    let sha = present.trim_end().rsplit('.').next().unwrap_or_default();
+    let (Some(own), Some(target)) = (plan.installed.commit(), build.commit()) else {
+        return false;
+    };
+    outcome::known_older(own, outcome::ANCESTORS, sha, target)
+}
+
+/// When an app was built, in seconds. The signed archive says so for the file that names the build. This
+/// also finds one that is older than all the commits this phux knows.
+fn built(app: &Path) -> Option<u64> {
+    let at = fs::metadata(app.join(layout().build))
+        .ok()?
+        .modified()
+        .ok()?;
+    Some(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
+}
+
+fn older(build: &Build) -> UpdateError {
+    UpdateError::Downgrade(format!(
+        "the channel names an older app ({}); keeping the installed one",
+        build.tag()
+    ))
 }
 
 fn download(
@@ -274,11 +346,16 @@ pub(super) fn new_enough(has: &str, needs: &str) -> Result<(), UpdateError> {
     }
 }
 
+/// Who must have signed the app. The last part is our team at Apple, as in the certificate of every Mac
+/// program that we publish. If it ever changes, it changes here and in `install/src/blood-app.sh`; a test
+/// holds the two together. Who has an older phux then needs the installer once.
+pub(super) const REQUIREMENT: &str = r#"identifier "sh.phux.blood" and anchor apple generic and certificate leaf[subject.OU] = "AE44G4MFLU""#;
+
 /// Whether macOS would open it: sealed, ours, and signed with a certificate from Apple.
 fn notarized(app: &Path) -> Result<(), UpdateError> {
     let said = std::process::Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
-        .arg("-R=identifier \"sh.phux.blood\" and anchor apple generic")
+        .arg(format!("-R={REQUIREMENT}"))
         .arg("--check-notarization")
         .arg(app)
         .output()

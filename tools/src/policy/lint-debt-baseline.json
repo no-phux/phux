@@ -127,7 +127,7 @@
   "phux-resource": {
     "allow": 9,
     "unwrap": 7,
-    "expect": 48
+    "expect": 47
   },
   "phux-server-testkit": {
     "allow": 6,
@@ -137,7 +137,7 @@
   "phux-server": {
     "allow": 86,
     "unwrap": 3033,
-    "expect": 1194
+    "expect": 1193
   },
   "phux-terminal-api": {
     "allow": 2,

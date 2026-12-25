@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
-import { isTable, type Table } from "../lib/value.ts";
+import { isTable, str, table, type Table } from "../lib/value.ts";
 
 const DOWNLOAD = "https://github.com/no-phux/phux/releases/download";
 // `lts` names an explicitly promoted stable release (release-manifest lts).
@@ -77,6 +77,20 @@ export const DESKTOP = "phux-blood";
  */
 export function desktopEntry(version: string, sha: string): Table {
   return { version: valid(VERSION, version, "app version"), sha: valid(SHA, sha, "app sha") };
+}
+
+export function manifestEntry(document: Table | undefined, product = "phux"): unknown {
+  return table(document?.["products"])[product];
+}
+
+export const entrySha = (document: Table | undefined, product = "phux"): string =>
+  str(table(manifestEntry(document, product))["sha"]) ?? "";
+
+/** What a CLI publish leaves as it is in the manifest: the entry of the desktop app, if there is one. */
+export function desktopOf(document: Table | undefined): Table | undefined {
+  const found = manifestEntry(document, DESKTOP);
+  if (found === undefined) return undefined;
+  return desktopEntry(str(table(found)["version"]) ?? "", str(table(found)["sha"]) ?? "");
 }
 
 /**

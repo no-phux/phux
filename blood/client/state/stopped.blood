@@ -109,6 +109,12 @@ pub fn Core.still_has(c: Core, key: str) -> bool {
     c.members.any({ m => key_text(m.key) == key }) && !c.stopped.any({ s => s.stays && s.name() == key })
 }
 
+/// Whether that pane may be about to have its place on screen again: the server is still to start its program,
+/// or has done so, and where the pane is comes with the layout, which is read after that.
+pub fn Core.brings_back(c: Core, key: str) -> bool {
+    c.still_has(key) && (c.is_reading() || c.members.any({ m => m.live is .None && key_text(m.key) == key }))
+}
+
 pub fn Core.stopped_wake(c: Core) -> Option<u64> { for s in c.stopped { if !s.stays { return .Some(s.since_ns + RETURNS_NS) } }; .None }
 
 /// The live pane with that lasting name, in whatever session.

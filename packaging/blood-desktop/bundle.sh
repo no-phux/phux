@@ -87,7 +87,7 @@ mac() {
   sed "s/@VERSION@/$version/; s/@BUILD@/$version/" "$here/Info.plist" >"$app/Contents/Info.plist"
   plutil -lint -s "$app/Contents/Info.plist"
   legal "$program" "$app/Contents/Resources"
-  echo "$build" >"$app/Contents/Resources/phux-build"
+  name_build "$build" "$app/Contents/Resources/phux-build"
   icons="$(mktemp -d)/AppIcon.iconset"
   mkdir "$icons"
   for size in 16 32 128 256; do
@@ -120,9 +120,19 @@ linux() {
   grep -q '^## .*wgpu-core ' "$wgpu/share/wgpu-native/NOTICES.md" || die "no notices of wgpu-native in $wgpu"
   cp "$wgpu/share/wgpu-native/NOTICES.md" "$dir/lib/WGPU-NATIVE-NOTICES.md"
   cp "$wgpu/share/wgpu-native/RUST-LIBRARY-COPYRIGHT.html" "$dir/lib/"
-  echo "$build" >"$dir/phux-build"
+  name_build "$build" "$dir/phux-build"
   bash "$root/packaging/check-engine-notice.sh" "$dir/THIRD-PARTY-NOTICES.md" "$dir/phux-blood"
   echo "$dir"
+}
+
+# Its time is the commit's: `phux update` never replaces an app by one with an older time, and an older commit
+# may be packed later than a newer one.
+name_build() { # BUILD FILE
+  local at
+  echo "$1" >"$2"
+  at="$(TZ=UTC0 git -C "$root" log -1 --date=format-local:%Y%m%d%H%M.%S --format=%cd "${1##*.}")" ||
+    die "$1 names no commit that is here"
+  TZ=UTC0 touch -t "$at" "$2"
 }
 
 pack() {
@@ -134,7 +144,7 @@ pack() {
   mkdir "$stage/$stem"
   # ditto keeps the signature and the stapled ticket, and leaves AppleDouble files out.
   if command -v ditto >/dev/null; then ditto --norsrc "$from" "$stage/$stem/$(basename "$from")"
-  else cp -R "$from" "$stage/$stem/"; fi
+  else cp -Rp "$from" "$stage/$stem/"; fi
   [ -z "$(find "$stage" -type l -print -quit)" ] || die "$from contains a symlink"
   COPYFILE_DISABLE=1 tar -czf "$out/$stem.tar.gz" -C "$stage" "$stem"
   rm -rf "$stage"

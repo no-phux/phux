@@ -26,6 +26,9 @@ unpack_blood_app() {
     || die "${asset_name} holds another build; nothing was installed"
   if [ "$target" = aarch64-apple-darwin ]; then
     codesign --verify --deep --strict "$app" || die "the Phux Blood signature does not verify"
+    # The rule of `phux update`, with our team at Apple (crates/phux/src/commands/update/desktop.rs). There is no way around it: a
+    # test of a build without a certificate takes this line out of a copy.
+    codesign --verify --deep --strict '-R=identifier "sh.phux.blood" and anchor apple generic and certificate leaf[subject.OU] = "AE44G4MFLU"' --check-notarization "$app" 2>/dev/null || die "Apple has not notarized this Phux Blood as ours; nothing was installed"
     [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.blood ] || die "${asset_name} is not Phux Blood"
     minimum_macos="$(plist "$app" LSMinimumSystemVersion)" || die "the bundle has no minimum macOS version"
     this_macos="$(sw_vers -productVersion)"
@@ -51,6 +54,10 @@ publish_blood_app() {
   app_published=1
   mv "${app_publish}/${blood_app}" "$installed"
   app_publishing=0
+  # Where `phux update` looks for it.
+  if [ -d "$install_dir" ] && [ -w "$install_dir" ]; then
+    (cd "$applications_dir" && pwd -P) > "${install_dir}/.phux-blood-app"
+  fi
 }
 
 # The app that opens phux:// links, by its menu entry. Empty without one.
