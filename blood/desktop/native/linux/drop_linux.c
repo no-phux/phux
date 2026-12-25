@@ -41,13 +41,10 @@ static void enter(NativeWindow *w, const uint32_t *data) {
 }
 
 static void move(NativeWindow *w, const uint32_t *data) {
-    xcb_translate_coordinates_reply_t *r = xcb_translate_coordinates_reply(native_x11, xcb_translate_coordinates(
-        native_x11, xcb_setup_roots_iterator(xcb_get_setup(native_x11)).data->root, w->ui.window, (int16_t)(data[2] >> 16), (int16_t)(data[2] & 0xFFFF)), NULL);
-    if (r != NULL) {
-        w->drag_x = r->dst_x / w->ui.scale;
-        w->drag_y = r->dst_y / w->ui.scale;
-    }
-    free(r);
+    int32_t x = 0, y = 0;
+    native_x11_origin(w, &x, &y);
+    w->drag_x = ((int32_t)(data[2] >> 16) - x) / w->ui.scale;
+    w->drag_y = ((int32_t)(data[2] & 0xFFFF) - y) / w->ui.scale;
     tell(w, native_atoms[A_DND_STATUS], w->drag_type != XCB_ATOM_NONE);
 }
 

@@ -21,10 +21,10 @@ index 170fd8605bedd79686e4a7ef4f1aec79e5f9166f..263a7580837001612e8ff2372fc9b4ae
          };
          uint32_t index = reg->request.output;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index cfa94df443250cd548a8f3822c56d69eae93a88c..e921781ebaf7dc12f5d610107eb535b03876e058 100644
+index 832280a1487edfbea8a5bd7508a815d5c2fa0c79..6b982d118a437d920d91c3a6b109707f52df7b21 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1233,6 +1233,11 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+@@ -1225,6 +1225,11 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
      if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE) {
          xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, s->wm_protocols, XCB_ATOM_ATOM, 32, 1, &s->wm_delete);
      }

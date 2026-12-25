@@ -178,6 +178,10 @@ pub extern service AppSys {
     priv fn selected_read(window: u64, mut out: [u8]) -> u64 = "phux_native_selected_read"
     @target(os = "linux")
     priv fn selected_write(window: u64, text: [u8]) = "phux_native_selected_write"
+    @target(os = "linux")
+    priv fn has_reader() -> i32 = "phux_native_has_reader"
+    @target(os = "linux")
+    priv fn tell_reader(window: u64, nodes: [Node], text: [u8]) = "phux_native_tell_reader"
 }
 
 /// Live platform provider for `AppHost`. Call it on the thread that owns the windows.

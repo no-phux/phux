@@ -5,8 +5,8 @@ phux's own; none has been offered to Blood.
 
 What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
 it (`AppHost`): the menu bar of the Mac, opened links, files and folders, and Services; notifications, file
-dialogs and drops on the Mac and Linux; on Linux pictures from the clipboard, what was selected last, X11's input
-methods and keys that work in every program. A patch is for what only `ui` can do, and keeps its code in new files where it
+dialogs and drops on the Mac and Linux; on Linux screen readers, pictures from the clipboard, what was selected
+last, X11's input methods and keys that work in every program. A patch is for what only `ui` can do, and keeps its code in new files where it
 can.
 
 ## With each new pin
@@ -36,16 +36,15 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0012 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
 | 0013 | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window | #4340 |
 | 0014 | macOS: screen readers get every row of a terminal, and the focus on it | #6243 |
-| 0015 | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` | ours |
-| 0016 | Linux: a window's tree on the accessibility bus (AT-SPI) | #173; moves to `native` |
-| 0017 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #4436 |
-| 0018 | macOS: a window that nobody sees draws nothing | #6241 |
-| 0019 | macOS: the next window takes the keyboard when the one in front closes | #6240 |
-| 0020 | macOS: a short wait ends on time, not 60 ms late | #5332 |
-| 0021 | Wayland without Vulkan draws through OpenGL | #2572 |
-| 0022 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | ours |
-| 0023 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #165 |
-| 0024 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
+| 0015 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
+| 0016 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #4436 |
+| 0017 | macOS: a window that nobody sees draws nothing | #6241 |
+| 0018 | macOS: the next window takes the keyboard when the one in front closes | #6240 |
+| 0019 | macOS: a short wait ends on time, not 60 ms late | #5332 |
+| 0020 | Wayland without Vulkan draws through OpenGL | #2572 |
+| 0021 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | ours |
+| 0022 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #165 |
+| 0023 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

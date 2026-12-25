@@ -11,7 +11,7 @@ priv enum Followed {
 /// Does the steps of the script that are due.
 priv fn follow(mut script: desk.drive.Script, front: Option<u32>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, e: desk.edge.Edge, now: u64) -> Followed needs { Io, ui.WindowHost } {
     let .Some(win) = front else { return .Later { ns: now } }
-    let seen = "${r.access_text(win)}${e.told()}${a.screens()}"
+    let seen = "${screen_text(r, win)}${e.told()}${a.screens()}"
     let at = now
     loop {
         match script.next(seen, now, grid(a, win)) {
@@ -24,6 +24,10 @@ priv fn follow(mut script: desk.drive.Script, front: Option<u32>, mut r: ui.app.
         }
         if !script.goes_on() { return .Later { ns: at } }
     }
+}
+
+priv fn screen_text(r: ui.app.Runner<u32, desk.app.Event>, win: u32) -> str {
+    r.with_access(win) { a => desk.edge.outline_text(a) } ?? ""
 }
 
 /// The rows and columns of the pane with the keyboard.
@@ -54,7 +58,7 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
         .Motion => a.motion = .Full,
         .Give { x, y, items } => a.dropped(win, x.to_f32(), y.to_f32(), desk.pane.quoted(items)),
-        .Tree { path } => put(path, r.access_text(win)),
+        .Tree { path } => put(path, screen_text(r, win)),
         .Screen { path } => put(path, a.screens()),
         .Press { .. } | .Cells { .. } | .Wait { .. } | .Sleep { .. } => {},
     }

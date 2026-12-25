@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 18:00:16 +0000
+Subject: [PATCH] feat(ui): let an app read a window's accessibility tree
+
+For screen readers where ui serves none, and for tests of an app.
+
+diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
+index 573965d0eb704d32a0c186fc8c53902b5ac8b20a..9693305b90c6675732332d8a4e8f4093be3e6495 100644
+--- a/pkg/ui/a11y.blood
++++ b/pkg/ui/a11y.blood
+@@ -134,7 +134,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
+ }
+ 
+ /// One frame's semantic nodes, their ids (which `index` finds them by) and their text.
+-pub struct SemTree { priv nodes: Vec<ui.engine.Sem>, priv ids: Vec<ui.Id>, priv bytes: Vec<u8>, priv index: ui.engine.IdIndex }
++pub struct SemTree { nodes: Vec<ui.engine.Sem>, priv ids: Vec<ui.Id>, priv bytes: Vec<u8>, priv index: ui.engine.IdIndex }
+ 
+ pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
+     ui.engine.SemTree {
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index 43f0d24003d5631cd079bbb13b1f95ac909dbf85..66cc7c8fed82898ac49cf26296e4fe695e6e9a47 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -644,6 +644,13 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
+     if is_open && host_clock_ns > win_now { host_clock_ns } else { win_now }
+ }
+ 
++/// Gives `f` what a screen reader is told of window `id`, for a reader that `ui` does not serve and for tests.
++/// `None` when it is not open.
++pub fn Runner.with_access<WinId: std.Eq, Msg, T>(r: ui.app.Runner<WinId, Msg>, id: WinId, f: |ui.engine.Access| -> T) -> Option<T> {
++    let ix = r.find_slot(id)?
++    .Some(f(r.live[ix].session.scene.a11y))
++}
++
+ /// Latest monotonic timestamp (ns) observed across all live and previously closed windows.
+ /// On live hosts `Runner.now_ns()` advances from `ui.WindowHost.now_ns()` across opens, polls
+ /// (including empty timeouts), and `Runner.send`, without ever rewinding. `ui.WindowHost.now_ns()`

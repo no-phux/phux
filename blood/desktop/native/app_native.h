@@ -60,6 +60,27 @@ int32_t phux_native_watch_look(void);
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
 
+/* Linux. A thing in a window as a screen reader gets it; the first is the window itself, with id 0. `role` is AT-SPI's
+ * number, `states` has its bits. The texts are places in `text`, each with a NUL behind it: the window's title is
+ * first, and 0 means none. */
+enum {
+    NATIVE_IS_ACTIVE = 1, NATIVE_IS_CHECKED = 4, NATIVE_IS_EDITABLE = 7, NATIVE_IS_ENABLED = 8, NATIVE_IS_EXPANDED = 10,
+    NATIVE_IS_FOCUSED = 12, NATIVE_IS_SELECTED = 23, NATIVE_IS_SENSITIVE = 24, NATIVE_IS_MIXED = 32,
+};
+typedef struct NativeNode {
+    uint64_t id, states;
+    float x, y, w, h; /* in points, from the window's corner */
+    float row; /* of a terminal: how high a line of its text is; else 0 */
+    uint32_t role, parent; /* the parent's place, which is before this one */
+    uint32_t name, about, text;
+    uint32_t place, of; /* in a list, from 1; else 0 */
+    uint32_t presses, pad;
+} NativeNode;
+/* Whether a screen reader runs. Only then does the other do something: it takes all that is in the window now, and
+ * tells the reader what is new in it. */
+int32_t phux_native_has_reader(void);
+void phux_native_tell_reader(uint64_t window, const NativeNode *nodes, uint64_t count, const uint8_t *text, uint64_t len);
+
 /* macOS. The window takes drops from now on. On Linux every window does. */
 void phux_native_take_drops(uint64_t window);
 

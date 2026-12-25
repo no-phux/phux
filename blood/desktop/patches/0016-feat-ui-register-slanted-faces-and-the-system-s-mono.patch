@@ -22,10 +22,10 @@ index 392cf4bfe871fd86ce1fe3c1ded5823dcef7142f..15ff5392f1112719f9c90c7ec1a25bda
  namespace ui.engine
  
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 1d9cbca46b04d1fa18d88e2192e8a1a79b9c1b45..e788f4265842831b7476118e0e12ca910975ce02 100644
+index 02c06385c61f7296b17bc2ab4a8d39676ef6e161..51362765be5b7631e52956ccb2e3171669294f02 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1824,7 +1824,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
+@@ -1812,7 +1812,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
  uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || face > 255u) return 0;
@@ -78,7 +78,7 @@ index f6a6d8d7d5cafb05c2066deff609edd39ce951e0..285560bbe9b794b59eaa9abc2a41ea52
      // Whatever the slot held before, no glyph or sized face made from it is used again.
      for (uint32_t i = 0; i < FONT_CACHE; i++) {
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index cbeada1b5ed9c509ecac8fd639bff500b1d90a87..87bdec2174809a5fd5850f583d233e9378f6a211 100644
+index c52810d7e6e5b2167a6295b8643c1e7a781b4950..6d7baa18c576100422a48312953c4b7a9236b7f8 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
 @@ -115,6 +115,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64

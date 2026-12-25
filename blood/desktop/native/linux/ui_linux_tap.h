@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app_native.h"
+
 enum { UI_TAP_X11 = 1, UI_TAP_OFFER, UI_TAP_CURSOR, UI_TAP_OPENED, UI_TAP_CLOSED };
 typedef struct UiLinuxNative {
     uint64_t host;
@@ -30,6 +32,7 @@ typedef bool (*UiLinuxTap)(const UiLinuxNative *window, uint32_t what, void *sai
 extern void blood_linux_tap(UiLinuxTap tap) __attribute__((weak));
 extern bool blood_linux_native(uint64_t host, UiLinuxNative *out) __attribute__((weak));
 extern void blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit) __attribute__((weak));
+extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b) __attribute__((weak));
 
 /* An open window. Each has a connection of its own to the display. */
 typedef struct NativeWindow {
@@ -39,10 +42,20 @@ typedef struct NativeWindow {
     double drag_x, drag_y;
     struct NativeXim *xim;
     struct NativeWayland *wayland;
+    NativeNode *nodes; /* what a screen reader was told last, and its texts */
+    char *said;
+    uint64_t count, said_len;
+    uint32_t selected[2]; /* of the field with the keyboard, in UTF-16; the caret is last */
+    bool caret_moved;
 } NativeWindow;
 
 void native_tap_windows(void);
+extern NativeWindow *native_windows;
 NativeWindow *native_window(uint64_t host);
+
+/* Screen readers (reader_linux.c). */
+void native_reader_cursor(NativeWindow *w, const UiImeCursor *at);
+void native_reader_close(NativeWindow *w);
 
 /* 'u' has a text/uri-list, 't' text. Both end in NUL. */
 void native_push_drop(const NativeWindow *w, char kind, const char *said);
@@ -53,6 +66,8 @@ bool native_xdnd_event(NativeWindow *w, const void *event);
 bool native_xim_event(NativeWindow *w, void *event);
 void native_xim_cursor(NativeWindow *w, const UiImeCursor *at);
 void native_xim_close(NativeWindow *w);
+/* Adds where the window is on the screen, which Wayland does not say. */
+void native_x11_origin(const NativeWindow *w, int32_t *x, int32_t *y);
 uint8_t *native_x11_png(size_t *len);
 uint8_t *native_x11_selected(size_t *len);
 void native_x11_select(const uint8_t *text, size_t len);

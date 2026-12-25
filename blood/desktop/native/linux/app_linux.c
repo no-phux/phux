@@ -124,6 +124,8 @@ static DBusHandlerResult on_message(DBusConnection *bus, DBusMessage *msg, void 
     else if (dbus_message_is_signal(msg, NOTES, "NotificationClosed")) native_notice_closed(msg);
     else if (dbus_message_is_signal(msg, PORTAL_REQUEST, "Response")) native_dialog_closed(msg);
     else if (dbus_message_is_signal(msg, "org.freedesktop.portal.Settings", "SettingChanged")) native_look_changed(msg);
+    else if (dbus_message_is_signal(msg, "org.freedesktop.DBus.Properties", "PropertiesChanged")) native_reader_changed();
+    else if (dbus_message_is_signal(msg, "org.freedesktop.DBus", "NameOwnerChanged")) native_reader_changed();
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
@@ -144,6 +146,7 @@ void native_bus_start(void) {
     dbus_bus_add_match(bus, "type='signal',sender='" PORTAL "',interface='" PORTAL_REQUEST "',member='Response'", NULL);
     DBusMessage *msg = dbus_message_new_method_call(NOTES, NOTES_PATH, NOTES, "GetCapabilities");
     if (msg != NULL) (void)native_call(msg, native_capabilities_answered, NULL);
+    native_reader_start();
 }
 
 /* Another program on the bus must not press a button for the person. */
@@ -153,6 +156,7 @@ bool native_is_from(const NativeAsk *ask, DBusMessage *msg) {
 
 /* A bus that has ended stays readable: it is let go, and the app goes on without. */
 void native_read_bus(void) {
+    native_read_reader();
     if (native_bus == NULL) return;
     bool lives = dbus_connection_read_write(native_bus, 0);
     while (dbus_connection_dispatch(native_bus) == DBUS_DISPATCH_DATA_REMAINS) {}

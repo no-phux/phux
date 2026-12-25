@@ -15,7 +15,7 @@ Package {
             frameworks: ["AppKit", "Carbon", "Foundation", "ServiceManagement", "UniformTypeIdentifiers", "UserNotifications"]
         }
         linux: Link {
-            c_sources: ["linux/events_linux.c", "linux/app_linux.c", "linux/bus_linux.c", "linux/notice_linux.c", "linux/choose_linux.c", "linux/look_linux.c", "linux/windows_linux.c", "linux/wayland_linux.c", "linux/x11_linux.c", "linux/drop_linux.c", "linux/xim_linux.c", "linux/lacks_linux.c", "linux/old_glibc_linux.c"]
+            c_sources: ["linux/events_linux.c", "linux/app_linux.c", "linux/bus_linux.c", "linux/notice_linux.c", "linux/choose_linux.c", "linux/look_linux.c", "linux/reader_linux.c", "linux/windows_linux.c", "linux/wayland_linux.c", "linux/x11_linux.c", "linux/drop_linux.c", "linux/xim_linux.c", "linux/lacks_linux.c", "linux/old_glibc_linux.c"]
             // D-Bus keeps its headers out of the default path: Debian (two kinds of machine) and Arch.
             // Blood allows no flag for /usr/lib64, so a build on Fedora has no notices and dialogs.
             c_flags: [

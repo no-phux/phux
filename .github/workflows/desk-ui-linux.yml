@@ -172,5 +172,7 @@ jobs:
           # And on a machine without libdbus.
           tested app app_none '-DNATIVE_BUS_LIBRARY="libnone.so.0"'
           "$RUNNER_TEMP/app_none"
+          tested reader reader_tests
+          dbus-run-session -- "$RUNNER_TEMP/reader_tests"
           tested x11 x11_tests
           xvfb-run -a "$RUNNER_TEMP/x11_tests"

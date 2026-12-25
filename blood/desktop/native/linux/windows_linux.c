@@ -6,10 +6,10 @@
 
 #include <stdio.h>
 
-static NativeWindow *g_windows;
+NativeWindow *native_windows;
 
 NativeWindow *native_window(uint64_t host) {
-    NativeWindow *w = g_windows;
+    NativeWindow *w = native_windows;
     while (w != NULL && w->ui.host != host) w = w->next;
     if (w != NULL) (void)blood_linux_native(host, &w->ui);
     return w;
@@ -18,31 +18,32 @@ NativeWindow *native_window(uint64_t host) {
 static void opened(const UiLinuxNative *ui) {
     NativeWindow *w = calloc(1, sizeof *w);
     if (w == NULL) return;
-    *w = (NativeWindow){ .next = g_windows, .ui = *ui };
-    g_windows = w;
+    *w = (NativeWindow){ .next = native_windows, .ui = *ui };
+    native_windows = w;
     if (ui->window != 0) native_xdnd_open(w);
     else native_wayland_open(w);
 }
 
 static void closed(NativeWindow *w) {
-    NativeWindow **at = &g_windows;
+    NativeWindow **at = &native_windows;
     while (*at != w) at = &(*at)->next;
     *at = w->next;
     native_xim_close(w);
     native_wayland_close(w);
+    native_reader_close(w);
     free(w);
 }
 
 static bool tap(const UiLinuxNative *ui, uint32_t what, void *said) {
     if (what == UI_TAP_OPENED) { opened(ui); return true; }
-    NativeWindow *w = g_windows;
+    NativeWindow *w = native_windows;
     while (w != NULL && w->ui.host != ui->host) w = w->next;
     if (w == NULL) return false;
     w->ui = *ui;
     switch (what) {
         case UI_TAP_X11: return native_xim_event(w, said) || native_xdnd_event(w, said);
         case UI_TAP_OFFER: return native_wayland_offer(w, said);
-        case UI_TAP_CURSOR: native_xim_cursor(w, said); return true;
+        case UI_TAP_CURSOR: native_xim_cursor(w, said); native_reader_cursor(w, said); return true;
         case UI_TAP_CLOSED: closed(w); return true;
         default: return false;
     }

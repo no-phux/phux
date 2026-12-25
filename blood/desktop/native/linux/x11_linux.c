@@ -304,7 +304,18 @@ static void hear(const xcb_generic_event_t *ev) {
         default: break;
     }
 }
+
+void native_x11_origin(const NativeWindow *w, int32_t *x, int32_t *y) {
+    if (w->ui.window == 0 || !native_x11_open()) return;
+    xcb_translate_coordinates_reply_t *r = xcb_translate_coordinates_reply(native_x11, xcb_translate_coordinates(
+        native_x11, w->ui.window, xcb_setup_roots_iterator(xcb_get_setup(native_x11)).data->root, 0, 0), NULL);
+    if (r == NULL) return;
+    *x += r->dst_x;
+    *y += r->dst_y;
+    free(r);
+}
 #else
+void native_x11_origin(const NativeWindow *w, int32_t *x, int32_t *y) { (void)w; (void)x; (void)y; }
 void native_read_x11(void) {}
 uint8_t *native_x11_png(size_t *len) { (void)len; return NULL; }
 uint8_t *native_x11_selected(size_t *len) { (void)len; return NULL; }

@@ -63,6 +63,11 @@ void native_notice_acted(DBusMessage *msg, bool reply);
 void native_notice_closed(DBusMessage *msg);
 void native_dialog_closed(DBusMessage *msg);
 void native_look_changed(DBusMessage *msg);
+
+/* Screen readers have a bus of their own, which is joined when the session's says that there is one. */
+void native_reader_start(void);
+void native_reader_changed(void);
+void native_read_reader(void);
 #endif
 
 #endif
