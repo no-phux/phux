@@ -25,3 +25,7 @@ key enter
 gone Sign in to vault
 gone vault \u00B7 not reached
 gone Sign in
+sh PHUX_SOCKET="$HOME/box/s" phux kill --server
+wait ended 0
+# Its server is there, with a shell in it.
+wait shell, button
