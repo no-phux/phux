@@ -1,0 +1,40 @@
+/// What a window costs: 1000 by 600 points, two panes beside each other and the list. A frame at 120 Hz has 8.3 ms.
+namespace desk.app
+
+priv fn bench_desk(field: str) -> Desk {
+    try { desk_with(field)? } catch { std.Malformed { .. } => Desk { app: App.new(false), scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
+}
+
+/// The whole window from nothing. The kit draws less than this for most frames.
+pub fn bench_window(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("find")
+    d.press(.Escape, ui.Mods {})
+    let n: u64 = 0
+    while b.step() { d.scene = ui.Scene.open<Event>(4096, 1000.0, 600.0); d.shows(); n += d.shell.core.fb.quads.len() }
+    n
+}
+
+/// A letter in Find, from the key to the picture, over five hundred panes.
+pub fn bench_find_letter(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("find")
+    crowd(mut d.app.windows[0].facts.computers)
+    let n: u64 = 0
+    while b.step() { d.put(.Commit { text: "a" }); d.press(.Backspace, ui.Mods {}); n += 1 }
+    n
+}
+
+/// A step in the page of keys.
+pub fn bench_keys_step(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("keys")
+    let n: u64 = 0
+    while b.step() { d.press(if n % 2 == 0 { .Down } else { .Up }, ui.Mods {}); n += 1 }
+    n
+}
+
+/// Five hundred panes in the first session.
+priv fn crowd(mut c: Vec<desk.base.Computer>) {
+    if c.is_empty() || c[0].sessions.is_empty() { return }
+    let line = c[0].sessions[0].line
+    let panes = [desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(i.to_u32() + 100) }, name: "pane ${i}" } for i in 0..500u64]
+    c[0].sessions[0].tabs = [desk.base.Tab { index: 0, name: "crowd", panes: move panes }]
+}

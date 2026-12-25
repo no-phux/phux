@@ -17,8 +17,8 @@ pub fn bound_as(name: str, args: str) -> Named {
     out
 }
 
-/// What only `Input.run` can do.
-priv const OWN: [str; 5] = ["navigate-back", "navigate-forward", "next-unseen", "return-from-attention", "set-pane"]
+/// What only `Input.run` can do, and the links, for which the whole history is read.
+priv const OWN: [str; 6] = ["navigate-back", "navigate-forward", "next-unseen", "return-from-attention", "set-pane", "url-picker"]
 
 /// Every action this client can do, with its keys. The palette offers nothing it cannot.
 priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {

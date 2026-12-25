@@ -91,6 +91,7 @@ From the root of the repo. The first build takes some minutes, later ones second
 ```sh
 bun tools/main.ts desk check                 # types, all of it
 bun tools/main.ts desk test .                # the tests of this package
+bun tools/main.ts desk bench app/desk_bench_tests.blood   # what a window and a key cost; a frame at 120 Hz has 8.3 ms
 bun tools/main.ts desk run SCRIPT...          # builds, and drives the app
 bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the client and the engine too
 ```
