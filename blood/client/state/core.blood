@@ -48,7 +48,10 @@ pub struct Core {
     priv missed_ns: u64 = 0,
     /// When the panes of machines that are away are next asked for.
     priv ask_far_ns: u64 = 0,
+    pub reach: Option<Reach> = .None,
     priv ask_machines_ns: u64 = 0,
+    /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
+    pub machines_known: bool = false,
     priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -108,6 +111,10 @@ pub struct Core {
     priv loose: bool = false,
     priv peers: Vec<Peer> = [],
     priv elsewhere: Elsewhere = Elsewhere {},
+    /// What a restart of the server ended. Only read by a client that looks everywhere.
+    pub stopped: Vec<Stopped> = [],
+    /// Those a person put away. The server still has them for a moment.
+    priv dismissed: Vec<Vec<u8>> = [],
     /// Panes that were read, for the loop to take: `Core.read_pane`.
     pub reads_done: Vec<PaneText> = [],
     /// The durable key of each session, by its live number.

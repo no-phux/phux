@@ -38,6 +38,13 @@ priv fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { li
 
 priv const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
 
+test "this computer is reached also when the window shows only a far one" {
+    let a = App.new(false)
+    assert a.restore("{\"windows\":[{\"frames\":[{\"computer\":\"far\",\"session\":\"b\"}]}]}")
+    let _ = a.settle()
+    assert a.effects.any({ e => e is .Dial { computer, .. } && computer.is_empty() })
+}
+
 test "the windows come back as they were written down" {
     let a = app_with(TWO)
     assert sessions(a, 0) == "/a far/b "
@@ -225,7 +232,7 @@ test "evening out counts the panes on both sides of any line" {
     with_panes(mut a, 0, [1, 2])
     with_panes(mut a, 1, [3])
     a.command("even-out")
-    let cell = a.panes.metrics.cell_w
+    let cell = a.panes.cell_on(2.0).cell_w
     let (one, two) = (a.windows[0].frames[0].share - rest_of(2, cell), a.windows[0].frames[1].share - rest_of(1, cell))
     assert one > 100.0 && (one - 2.0 * two).abs() < 0.1
 }
@@ -306,4 +313,44 @@ test "a session whose connection is lost can still be read, takes no keys, and g
     assert a.windows[0].facts.frames[0].still.is_empty()
     assert a.windows[0].facts.frames[0].tiles.len() == 2
     assert a.panes.of(was) is .None
+}
+
+test "the window with the keyboard sizes a tab that two show, and the other leaves it" {
+    let both = "{\"windows\":[{\"list\":false,\"frames\":[{\"session\":\"a\"}]},{\"list\":false,\"frames\":[{\"session\":\"a\"}]}]}"
+    let a = app_with(both)
+    attached(mut a, 0, [1])
+    attached(mut a, 1, [1])
+    a.told(1, .Window { info: ui.WindowInfo { w: 600.0, h: 400.0, scale: 2.0, focused: true } })
+    assert a.gives_size(1, 0) && !a.gives_size(0, 0)
+    a.told(0, .Window { info: ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true } })
+    assert a.gives_size(0, 0) && !a.gives_size(1, 0)
+    // It is no matter for one that shows something else.
+    a.lines[1].core.client.tabs[0].id = [2]
+    assert a.gives_size(1, 0)
+}
+
+test "a pane that was closed is not shown at the next start, though the server has it still" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
+    a.gone = [a.lines[0].core.key_name(bphux.state.PaneId.local(2))]
+    let again = app_with(a.kept())
+    attached(mut again, 0, [1])
+    again.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: "last" }]
+    again.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
+    let _ = again.settle()
+    assert !again.windows[0].facts.kept()
+    again.gone = []
+    let _ = again.settle()
+    assert again.windows[0].facts.kept()
+}
+
+test "a new window on a Mac is beside the last one, and not over it" {
+    for mac in [true, false] {
+        let a = App.new(mac)
+        a.open_window("", .Last)
+        a.windows[0].place = .Some((40.0, 50.0))
+        a.open_window("", .Last)
+        assert a.windows[1].opens_at == (if mac { .Some((64.0, 26.0)) } else { .None })
+    }
 }

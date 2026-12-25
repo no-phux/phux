@@ -14,6 +14,8 @@ pub struct State {
     pub row_at: Option<(f32, f32)> = .None,
     /// The row that is picked of the panes out of sight.
     pub kept: u64 = 0,
+    /// The one that is picked of the panes that did not come back, by its lasting name. Empty: none.
+    pub lost: str = "",
     /// The session that is asked about.
     pub ending: Option<desk.base.LineId> = .None,
     /// The panes that are asked about together.
@@ -46,6 +48,10 @@ pub enum Msg {
     Back { row: Option<u64> },
     /// To the next pane out of sight, or back.
     Next { way: Way },
+    /// The same for the panes that did not come back.
+    StartLost { key: str },
+    DismissLost { key: str },
+    NextLost { way: Way },
 }
 
 /// As `git` finds an editor.
@@ -73,6 +79,9 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "close-pane", title: "Close Pane", group: .Pane, also: "kill end exit quit", mac: "cmd-w", linux: "ctrl-shift-w", needs: .Pane, menu: true },
         desk.base.Command { name: "end-session", title: "End Session", group: .Session },
         desk.base.Command { name: "bring-back", title: "Bring Back a Pane", group: .Pane, also: "hidden restore show", needs: .Kept, menu: true },
+        desk.base.Command { name: "not-back", title: "Panes That Did Not Come Back", group: .Pane, also: "lost restart start again", needs: .Lost },
+        desk.base.Command { name: "start-lost", title: "Start a Lost Pane Again", group: .Pane, given: "key" },
+        desk.base.Command { name: "dismiss-lost", title: "Dismiss a Lost Pane", group: .Pane, given: "key" },
     ]
 }
 
@@ -84,6 +93,9 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "split-down-in" => { open_form(mut s, f, on, .Below, mut out); return },
         "close-others" => { ask_tabs(mut s, f, .Others, mut out); return },
         "close-after" => { ask_tabs(mut s, f, .After, mut out); return },
+        "not-back" => { show_lost(mut s, act, mut out); return },
+        "start-lost" => { out.asks.push(.StartLost { computer: desk.base.argument(act, "computer"), key: desk.base.argument(act, "key") }); return },
+        "dismiss-lost" => { out.asks.push(.DismissLost { computer: desk.base.argument(act, "computer"), key: desk.base.argument(act, "key") }); return },
         "end-session" => { ask_end(mut s, f, mut out); return },
         _ => {},
     }
@@ -164,6 +176,9 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Back { row } => bring_back(mut s, f, row, mut out),
         .Next { way } => { s.kept = stepped(s.kept, all_kept(f).len(), way) },
+        .StartLost { key } => with_lost(mut s, f, "start-lost", key, mut out),
+        .DismissLost { key } => with_lost(mut s, f, "dismiss-lost", key, mut out),
+        .NextLost { way } => step_lost(mut s, f, way),
         .Undo => { s.said = .None; out.run("undo") },
         other => fill(mut s, f, move other, mut out),
     }

@@ -24,7 +24,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    if o.what == "close-pane" { ask_close(s, f, o, mut v) } else if o.what == "end-session" { question(s, f, ending_text(s, f), "Keep it", mut v) } else if o.what == "close-tabs" { question(s, f, tabs_text(s, f), "Keep them", mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else if o.what == "bring-back" { kept_list(s, f, mut v) } else { name(s, f, o, mut v) }
+    if o.what == "close-pane" { ask_close(s, f, o, mut v) } else if o.what == "end-session" { question(s, f, ending_text(s, f), "Keep it", mut v) } else if o.what == "close-tabs" { question(s, f, tabs_text(s, f), "Keep them", mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else if o.what == "bring-back" { kept_list(s, f, mut v) } else if o.what == "not-back" { lost_list(s, f, mut v) } else { name(s, f, o, mut v) }
 }
 
 /// The name of a pane is typed where it stands. That of a session is in the middle, since it stands in several places.

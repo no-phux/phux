@@ -22,10 +22,10 @@ index ef3cea6a8954e035fb6cc508b7b0623249e4928a..d55287cb67649eeb5a3540516b5c237c
      bool                              ti_pending_commit;
      char                              ti_preedit_pend[UI_IME_BUF_CAP];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 2194cea8a458e212bfd72eb349290e23207789f2..b1861fa8f92a8b717745271caa7c39e96c92c52b 100644
+index 672d5402931ad4028e88b139d2124aabd4f54a67..5098b0e374cbf90c39202f86b2dbad1c4912267f 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -836,12 +836,16 @@ static void ti_sync(LinuxShell *s) {
+@@ -838,12 +838,16 @@ static void ti_sync(LinuxShell *s) {
      const UiImeCursor *c = &s->ti_cursor;
      bool on = c->active != 0u;
      if (!s->ti_here || (!on && !s->ti_enabled)) return;
@@ -45,7 +45,7 @@ index 2194cea8a458e212bfd72eb349290e23207789f2..b1861fa8f92a8b717745271caa7c39e9
      }
      s->ti_enabled = on;
      zwp_text_input_v3_commit(s->ti);
-@@ -895,14 +899,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -897,14 +901,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
          if (s->ti_commit_pend_len > 0u) {
              ui_linux_ime_queue_commit_locked(s, (const uint8_t *)s->ti_commit_pend, s->ti_commit_pend_len, s->ime_preedit_len > 0u, ts);
          }

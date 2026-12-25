@@ -10,6 +10,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         c.refused_with(move w, tag, r)?
         return
     }
+    if c.reach is .Some(asked) { if asked.asked == .Some(request) { c.reach = .None } }
     if w.why is .Talk { c.talk_answered(request, ""); return }
     if w.why is .Open { pane, berth } { c.berthed(pane, berth); return }
     if w.why is .Send { c.sent_pane(request, false, ""); return }
@@ -30,6 +31,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 2 {
             let s = bphux.read_snapshot(r[at..r.len()])?
             c.client.machines = s.machines.clone()
+            c.machines_known = true
             c.used_lately(s)
             c.watch_peers()
         }
@@ -41,6 +43,10 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     }
     if w.why is .Asked { pane } {
         if kind == 3 { c.asked_before(pane, bphux.read_text(r, mut at)?) }
+        return
+    }
+    if w.why is .Proposal { key } {
+        if kind == 3 { c.proposed(key, bphux.read_text(r, mut at)?) }
         return
     }
     if w.why is .ReadPane { pane } {
@@ -79,7 +85,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
     }
 }
 
@@ -134,6 +140,7 @@ pub fn Core.paged(mut c: Core, move p: Page) {
     c.place_sessions()
     c.watch_peers()
     c.watch_elsewhere(all.sessions, all.inbox)
+    c.watch_stopped()
     // Only there does the server say which session was used last.
     if !c.client.machines.is_empty() || c.client.recent_first { c.ask_machines() }
     if key.is_empty() {
@@ -164,6 +171,7 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
         .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Proposal { key } => c.not_proposed(key, text),
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None

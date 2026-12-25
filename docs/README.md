@@ -37,6 +37,7 @@ Things you'll want once, and then be glad you found.
 Change the keys, the colours and what happens when.
 
 - [Settings file](./config.md): change one thing and reload
+- [Phux Blood](./blood-desktop.md): the new desktop app, on the blood channel
 - [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
 - [Keys](./keys.md): bind your own
 - [Themes](./themes.md): pick one or write one

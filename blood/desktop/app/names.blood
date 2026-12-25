@@ -4,40 +4,27 @@ namespace desk.app
 /// A pane that has a twin keeps its number for as long as it lives and is called the same.
 pub struct Number { pub pane: str, priv stem: str, pub n: u64 }
 
-/// One pane to be named. `path` is the whole folder it is in.
-pub struct Called { pub pane: str, pub name: str, pub path: str, pub given: bool }
+/// One pane to be named. `given`: its name stays as it is.
+pub struct Called { pub pane: str, pub name: str, pub given: bool }
 
 /// The same pane has the same key on every connection to its computer.
 priv fn key_of(computer: str, pane: bphux.state.PaneId) -> str { "${computer}\n${pane.host}\n${pane.id}" }
 
-/// The last two parts of a folder, as `client/src`.
-priv fn with_parent(path: str) -> str {
-    let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
-    let last = bphux.screen.folder(path)
-    if parts.len() < 2 || last == "~" { last } else { "${parts[parts.len() - 2]}/${last}" }
+/// What runs, and then the folder. A folder that is called as the session says nothing new.
+pub fn placed_name(what: str, path: str, session: str) -> str {
+    let folder = if path.trim().is_empty() { "" } else { bphux.screen.folder(path.trim()) }
+    if folder.is_empty() || folder == session { return if what.is_empty() { SHELL.clone() } else { what.clone() } }
+    if what.is_empty() { folder } else { "${what} · ${folder}" }
 }
 
-/// The name with its folder said in full, for a twin that is somewhere else.
-priv fn placed_name(c: Called) -> str {
-    if c.path.is_empty() { return c.name.clone() }
-    let tail = " · ${bphux.screen.folder(c.path)}"
-    if c.name.ends_with(tail) { "${c.name[..c.name.len() - tail.len()]} · ${with_parent(c.path)}" } else { "${c.name}${tail}" }
-}
+/// What a pane is called that says nothing of itself. It is a shell nearly always.
+priv const SHELL: str = "shell"
 
-/// Tells panes that would be called the same apart: by where they are, else by a number that stays.
-/// A name that a person gave is left as it is. `numbers` are those of before, `out` gets those of now.
+/// Tells panes of a session that would be called the same apart by a number that stays. A name that a person gave is left as it is. `numbers` are those of before, `out` gets those of now.
 pub fn tell_apart(mut all: Vec<Called>, numbers: [Number], mut out: Vec<Number>) {
-    let first: Map<str, str> = Map.new()
-    let spread: Map<str, bool> = Map.new()
-    for c in all {
-        if c.given { continue }
-        if (try first.get(c.name)) is .Ok(path) { if path != c.path { spread.insert(c.name.clone(), true) } }
-        else { first.insert(c.name.clone(), c.path.clone()) }
-    }
     let seen: Map<str, u64> = Map.new()
     for c in mut all {
         if c.given { continue }
-        if spread.contains(c.name) { c.name = placed_name(c) }
         seen.insert(c.name.clone(), (seen.get(c.name) ?? 0) + 1)
     }
     let kept = keep_numbers(all, numbers)
@@ -75,18 +62,16 @@ priv fn keep_numbers(all: [Called], numbers: [Number]) -> Vec<Number> {
     kept
 }
 
-/// A pane of which nothing is known yet. It gets no number, since it is called something else in a moment.
-priv const UNKNOWN: str = "Pane"
-
-priv fn called_of(computer: str, p: desk.base.PaneRow) -> Called {
-    let known = !p.name.trim().is_empty()
-    Called { pane: key_of(computer, p.pane.pane), name: if known { p.name.clone() } else { UNKNOWN }, path: p.path.clone(), given: p.given || !known }
+/// One of which nothing is known yet gets no number, since it is called something else in a moment.
+priv fn called_of(computer: str, session: str, p: desk.base.PaneRow) -> Called {
+    let known = p.idle || !p.name.is_empty() || !p.path.is_empty()
+    Called { pane: key_of(computer, p.pane.pane), name: if p.given { p.name.clone() } else { placed_name(p.name, p.path, session) }, given: p.given || !known }
 }
 
 priv fn panes_of(computer: str, s: desk.base.Session) -> Vec<Called> {
     let out: Vec<Called> = []
-    for t in s.tabs { for p in t.panes { out.push(called_of(computer, p)) } }
-    for p in s.hidden { out.push(called_of(computer, p)) }
+    for t in s.tabs { for p in t.panes { out.push(called_of(computer, s.name, p)) } }
+    for p in s.hidden { out.push(called_of(computer, s.name, p)) }
     out
 }
 
@@ -99,13 +84,24 @@ pub fn App.name_panes(mut a: App, mut all: Vec<desk.base.Computer>) {
             tell_apart(mut rows, a.numbers, mut numbers)
             let at: u64 = 0
             for t in mut s.tabs {
+                let had = t.panes.len()
+                let called: Vec<str> = []
+                for i in 0..had { let p = t.panes[i].clone(); called.push(if p.name.is_empty() || p.idle && !p.given { SHELL.clone() } else { p.name.clone() }) }
                 for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
-                if t.name.is_empty() && !t.panes.is_empty() { t.name = t.panes[0].name.clone() }
+                // A split is called by what runs in it.
+                if t.name.is_empty() { t.name = if had == 1 { t.panes[0].name.clone() } else { counted(called) } }
             }
             for p in mut s.hidden { p.name = rows[at].name.clone(); at += 1 }
         }
     }
     a.numbers = move numbers
+}
+
+/// "vim, shell × 2".
+priv fn counted(names: [str]) -> str {
+    let all: Vec<(str, u64)> = []
+    for x in names { if all.find_index({ a => a.0 == x }) is .Some(i) { all[i].1 += 1 } else { all.push((x.clone(), 1)) } }
+    std.text.join([if a.1 > 1 { "${a.0} × ${a.1}" } else { a.0.clone() } for a in all], ", ")
 }
 
 /// The name that a pane was given there.

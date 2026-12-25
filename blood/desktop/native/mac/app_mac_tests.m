@@ -82,6 +82,21 @@ static void check_menus(void) {
     CHECK(full.keyEquivalentModifierMask == NSEventModifierFlagCommand);
 }
 
+/* The menu of the Dock. A malformed one changes nothing. */
+static void check_dock(void) {
+    CHECK([NSApp.delegate applicationDockMenu:NSApp] == nil);
+    const char *one = "0\x1fmenu\x1f\n1\x1f" "command\x1f" "work\x1fgo/1\x1f\x1fx\n1\x1fseparator\n1\x1f" "command\x1fNew Window\x1fnew-window\x1f\x1f\n";
+    CHECK(phux_native_app_set_dock((const uint8_t *)one, strlen(one)) == NATIVE_OK);
+    NSMenu *menu = [NSApp.delegate applicationDockMenu:NSApp];
+    CHECK([titles(menu) isEqualToString:@"work,-,New Window"] && menu.itemArray[0].state == NSControlStateValueOn);
+    [menu performActionForItemAtIndex:0];
+    CHECK([take() isEqualToString:@"mgo/1|"]);
+    const char *two = "0\x1fmenu\x1f" "A\n0\x1fmenu\x1f" "B\n";
+    CHECK(phux_native_app_set_dock((const uint8_t *)two, strlen(two)) == NATIVE_ERR_INVALID_ARG);
+    CHECK([NSApp.delegate applicationDockMenu:NSApp] == menu);
+    CHECK(phux_native_app_set_dock(NULL, 0) == NATIVE_OK && [NSApp.delegate applicationDockMenu:NSApp] == nil);
+}
+
 static void open_urls(NSArray *urls) {
     [NSApp.delegate application:NSApp openURLs:urls];
 }
@@ -125,6 +140,8 @@ int main(void) {
         CHECK(phux_native_app_start() == NATIVE_OK && phux_native_app_start() == NATIVE_OK);
         check_menus();
         check_opened();
+        while (phux_native_app_event_len() > 0) take();
+        check_dock();
         if (g_failed == 0) printf("app_mac_tests=ok\n");
         return g_failed == 0 ? 0 : 1;
     }

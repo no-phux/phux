@@ -94,6 +94,9 @@ pub fn App.open_asked(mut a: App) {
     }
 }
 
+/// Goes there in the window in front, whatever is open over it.
+pub fn App.go_to(mut a: App, place: desk.base.Place) { if a.front() is .Some(w) { a.show(w, place, .Here) } }
+
 /// Says it in the window in front.
 pub fn App.say(mut a: App, text: str) { if a.front() is .Some(w) { a.say_here(w, text) } }
 

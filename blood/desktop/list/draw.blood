@@ -97,14 +97,8 @@ priv fn chrome(f: desk.base.Facts, color: ui.Color, mut v: ui.View<Msg>) -> ui.S
 }
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    v.row_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
-        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
-        if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
-        else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        v.text_box("name", r.text, .Fill, .Hug, v.style(name_style(f, r)))
-        if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
-        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(ink(f, mark_ink(f, r.mark)))) }
-    }
+    // The space above is no part of what is marked.
+    v.col_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 } }) }) { mut v => words(f, r, mut v) }
     if r.drag {
         v.on_drag { e =>
             if e.kind is .End {
@@ -121,6 +115,19 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
+priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
+        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
+        if !r.lost.is_empty() { v.on_click(.Lost { key: r.lost.clone() }) }
+        if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
+        else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
+        v.text_box("name", r.text, if r.also.is_empty() { .Fill } else { .Hug }, .Hug, v.style(name_style(f, r)))
+        if !r.also.is_empty() { v.text_box("pane", r.also, .Fill, .Hug, v.style(ui.Style { opacity: if r.idle && !r.here { 0.8 } else { 1.0 }, ..ink(f, f.look.quiet) })) }
+        if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
+        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(ink(f, mark_ink(f, r.mark)))) }
+    }
+}
+
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), ..ink(f, f.look.text) })
     match help {
@@ -131,9 +138,9 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
 
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
-        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: space_above(r), right: 6.0, bottom: 0.0 },
+        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: 0.0, right: 6.0, bottom: 0.0 },
         radius: 4.0, bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }),
-        opacity: if r.dim { 0.45 } else { 1.0 },
+        opacity: if r.dim { 0.6 } else if r.idle && !r.here && r.also.is_empty() { 0.8 } else { 1.0 },
     }
 }
 
@@ -151,6 +158,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Lost | .Working => f.look.quiet,
     }
 }

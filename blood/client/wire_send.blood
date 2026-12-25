@@ -47,6 +47,7 @@ pub const DO_SESSION_DELETE: u8 = 34
 pub const DO_RESOURCE_CREATE: u8 = 35
 pub const DO_RESOURCE_MOVE: u8 = 36
 pub const DO_RESOURCE_RENAME: u8 = 38
+pub const DO_RESOURCE_REMOVE: u8 = 40
 pub const DO_ARRANGEMENT_GET: u8 = 45
 pub const DO_ARRANGEMENT_REPLACE: u8 = 46
 pub const DO_SESSION_KILL: u8 = 55
@@ -517,7 +518,11 @@ pub fn get_screen(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId,
 /// Asks what a pane asks now, which may be older than this attach. The answer is JSON.
 pub fn get_question(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
     if !p.host.is_empty() { return }
-    let json = "{\"type\":\"current_questions\",\"target\":{\"type\":\"handle\",\"resource\":{\"Local\":{\"id\":${p.id}}}}}"
+    ask_agents(mut out, request, "{\"type\":\"current_questions\",\"target\":{\"type\":\"handle\",\"resource\":{\"Local\":{\"id\":${p.id}}}}}")
+}
+
+/// One of the requests that are JSON, and are answered with JSON.
+pub fn ask_agents(mut out: std.bytes.Bytes, request: u32, json: str) {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_NATIVE_AGENT)
     put_text(mut c, json)

@@ -1,0 +1,102 @@
+/// Panes that did not come back when the server started anew. phux starts shells again by itself. A saved
+/// command runs only when a person has seen it and says so.
+namespace desk.app
+
+/// One that was started again. Its pane is shown when it is there.
+pub struct Awaited { win: u32, computer: str, key: Vec<u8>, until_ns: u64 }
+
+priv const AWAITED_NS: u64 = 10000000000
+/// So many lasting names are written down for the next start.
+priv const MOST_KEYS: u64 = 200
+
+/// Adds to each session what it lost.
+pub fn App.add_lost(a: App, mut out: Vec<desk.base.Computer>) {
+    for l in a.lines {
+        if l.server.left || !l.core.looks_everywhere() { continue }
+        let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
+        for s in l.core.client.sessions {
+            let i = out[c].sessions.find_index({ x => x.name == s.name }) ?? { continue }
+            out[c].sessions[i].lost = [lost_of(x, s.name) for x in l.core.stopped_in(s.id) if !a.gone.contains(x.name())]
+        }
+    }
+}
+
+priv fn lost_of(s: bphux.state.Stopped, session: str) -> desk.base.Lost {
+    let what = if s.argv.is_empty() { "" } else { command_name(s.argv) }
+    let name = if s.title.trim().is_empty() { placed_name(what, s.cwd, session) } else { s.title.trim() }
+    let line = std.text.join([worded_part(w) for w in s.argv], " ")
+    desk.base.Lost { key: s.name(), name, path: s.cwd.clone(), command: line, env: [bphux.screen.plain_line(e) for e in s.env], fault: s.fault.clone() }
+}
+
+/// One word of a command, so that a person sees where it ends.
+priv fn worded_part(text: str) -> str {
+    let shown = bphux.screen.plain_line(text)
+    if text.is_empty() || text.contains(" ") { "'${shown}'" } else { shown }
+}
+
+/// Where the server is that has it, and which it is there.
+pub fn App.lost_at(a: App, computer: str, key: str) -> Option<(u64, Vec<u8>)> {
+    for n in 0..a.lines.len() {
+        if a.lines[n].computer != computer || a.lines[n].server.left { continue }
+        for s in a.lines[n].core.stopped { if s.name() == key { return .Some((n, s.key.clone())) } }
+    }
+    .None
+}
+
+pub fn App.start_lost(mut a: App, w: u64, computer: str, key: str) {
+    let (n, raw) = a.lost_at(computer, key) ?? { return }
+    a.lines[n].core.act(.StartStopped { key: raw.clone() })
+    a.awaited.push(Awaited { win: a.windows[w].id, computer: computer.clone(), key: raw, until_ns: a.now + AWAITED_NS })
+}
+
+pub fn App.dismiss_lost(mut a: App, computer: str, key: str) {
+    let (n, raw) = a.lost_at(computer, key) ?? { return }
+    a.lines[n].core.act(.DismissStopped { key: raw })
+}
+
+/// Goes to a pane that was started again, once it runs.
+pub fn App.show_started(mut a: App) {
+    let all = std.mem.take(mut a.awaited)
+    loop {
+        let last = try all.pop()
+        let .Ok(x) = last else { break }
+        let w = a.window(x.win) ?? { continue }
+        let at = a.lines.find_index({ l => l.computer == x.computer && !l.server.left && l.core.pane_keyed(x.key) is .Some(_) }) ?? {
+            if a.now < x.until_ns { a.awaited.push(move x) }
+            continue
+        }
+        let pane = a.lines[at].core.pane_keyed(x.key) ?? { continue }
+        let session = a.lines[at].core.session_with(pane) ?? { continue }
+        let place = desk.base.Place { line: a.lines[at].id, session: session.clone(), pane: .Some(pane) }
+        a.visit(w, x.computer, session, .Some(place), .Here)
+    }
+}
+
+/// Says once for each computer, in the window in front, what did not come back there.
+pub fn App.tell_lost(mut a: App, front: u64, computers: [desk.base.Computer]) {
+    a.told_enough(front, computers)
+    let n = a.showing(front) ?? { return }
+    for c in computers {
+        let new: Vec<desk.base.Lost> = []
+        for s in c.sessions { for x in s.lost { if !a.told.contains(x.key) { new.push(x.clone()) } } }
+        // What they are called comes a moment after them.
+        if new.is_empty() || new.any({ x => x.command.is_empty() && x.fault.is_empty() }) { continue }
+        for x in new { a.told.push(x.key.clone()) }
+        let where = if c.name == a.lines[n].computer { "" } else { " on ${if c.name.is_empty() { "this computer" } else { c.name }}" }
+        let text = if new.len() == 1 { "${new[0].name} did not come back${where}." } else { "${new.len()} panes did not come back${where}." }
+        a.lines[n].say(text)
+        a.missing.push(text)
+        a.lines[n].offer = "not-back"
+    }
+}
+
+/// The words go once the card is open or nothing is lost any more.
+priv fn App.told_enough(mut a: App, front: u64, computers: [desk.base.Computer]) {
+    let open = a.windows[front].top() is .Some(o) && o.what == "not-back"
+    if a.missing.is_empty() || !open && computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) { return }
+    for text in std.mem.take(mut a.missing) { for l in mut a.lines { l.unsay(text) } }
+    for l in mut a.lines { l.offer = "" }
+}
+
+/// The newest of them, for the file.
+priv fn newest(all: [str]) -> Vec<str> { all[all.len - std.num.min(all.len, MOST_KEYS)..].to_vec() }

@@ -154,6 +154,8 @@ pub struct Frame {
     pub help: str = "",
     /// A message that stays until the person puts it away.
     pub note: str = "",
+    /// The command that shows more of the note, or empty.
+    pub offer: str = "",
     /// What is typed goes to every pane of it.
     pub in_step: bool = false,
 }
@@ -177,6 +179,9 @@ pub struct Tile {
     pub cols: u64 = 0,
     pub rows: u64 = 0,
     pub name: str = "",
+    /// The columns and rows that are left out at the start, when another screen gave the pane a larger size.
+    pub left: u64 = 0,
+    pub top: u64 = 0,
     pub agent: str = "",
     pub state: str = "",
     /// What runs in it, or empty at an idle prompt.
@@ -225,7 +230,7 @@ pub fn Frame.says(x: Frame) -> str { if x.notice.is_empty() { x.note.clone() } e
 pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
     let says = x.says()
     if says.is_empty() { return .None }
-    let need = says.len().to_f32() * LETTER + 80.0
+    let need = says.len().to_f32() * LETTER + if x.offer.is_empty() { 80.0 } else { 140.0 }
     let best: Option<ui.Rect> = .None
     for t in if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } {
         if !t.over.is_empty() || !t.copying.is_empty() || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
@@ -308,11 +313,25 @@ pub struct Session {
     pub known: bool = false,
     /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
     pub hidden: Vec<PaneRow> = [],
+    /// Panes that a restart of the server ended, and that it does not start by itself.
+    pub lost: Vec<Lost> = [],
     pub in_view: bool = false,
     /// Its key in the stored order, or empty until the server has said it.
     pub key: str = "",
     /// Where that order puts it. `UNPLACED` when it does not name it.
     pub place: u64 = UNPLACED,
+}
+
+/// A pane that did not come back. `key` is its lasting name.
+pub struct Lost {
+    pub key: str,
+    pub name: str,
+    pub path: str = "",
+    /// What would run, in full, and what is set for it. Empty while the server has not said it.
+    pub command: str = "",
+    pub env: Vec<str> = [],
+    /// Why it cannot be started from here.
+    pub fault: str = "",
 }
 
 pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
@@ -331,6 +350,8 @@ pub struct PaneRow {
     pub given: bool = false,
     /// What runs in it, or empty at an idle prompt.
     pub runs: str = "",
+    /// Its shell waits. The name says what ran there last, or where it is.
+    pub idle: bool = false,
     /// What its program calls itself, and how that one before ended: for the plugins.
     pub title: str = "",
     pub exit: str = "",
@@ -431,6 +452,9 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
 /// Whether some pane was kept running off the screen.
 pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }
 
+/// Whether some pane did not come back with its server.
+pub fn Facts.lost(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) }
+
 /// What the list knows of a pane, whether it is in view or not.
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
     for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
@@ -507,6 +531,8 @@ pub enum Mark {
     Quiet,
     /// It runs out of sight.
     Hidden,
+    /// It ended with the server.
+    Lost,
     Working,
     Finished,
     Failed,
@@ -517,6 +543,7 @@ pub fn Mark.word(m: Mark) -> str {
     match m {
         .Quiet => "",
         .Hidden => "hidden",
+        .Lost => "did not come back",
         .Working => "working",
         .Finished => "finished",
         .Failed => "failed",

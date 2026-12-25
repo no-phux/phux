@@ -167,6 +167,7 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
+        s.typing.heard_ns = core.now_ns
         if (try frames(mut s.rx, mut core, mut s.typing)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
         // The answer to a ping, which follows every key, can not be seen.
         if std.mem.take(mut core.touched) { heard = true }
@@ -181,7 +182,7 @@ pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: b
         let kind = rx.view_of()[at + 4]
         let body = rx.view_of()[at + 5..at + 4 + n]
         if kind == bphux.HELLO_OK { typing.greeted(body) }
-        if kind == bphux.PONG { typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
+        if kind == bphux.PONG { typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
         at += 4 + n
     }
     rx.consume(at)
@@ -207,7 +208,7 @@ priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool
 
 /// The connection broke. The next one asks what came of the keys.
 priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
-    s.typing.leaves(mut core.out, false)
+    s.typing.leaves(mut core.out, false, core.now_ns)
     core.out.clear()
     s.typing.lost()
     if core.two is .Some(l) { s.typing.unsent += l.unopened() }
@@ -215,7 +216,7 @@ priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
 }
 
 pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
-    s.typing.leaves(mut core.out, s.fd >= 0)
+    s.typing.leaves(mut core.out, s.fd >= 0, core.now_ns)
     s.tx.push_bytes(core.out)
     core.out.clear()
     if s.fd < 0 { s.tx.clear(); return }

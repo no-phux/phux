@@ -425,6 +425,7 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         .PluginFailed => f.plugin_card is .Some(.Failed { .. }),
         .Undo => !f.undo.is_empty(),
         .Kept => f.kept(),
+        .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Split => f.panes_shown() > 1,

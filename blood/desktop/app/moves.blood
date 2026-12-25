@@ -53,7 +53,7 @@ priv fn App.arranged(a: App, n: u64, pane: bphux.state.PaneId) -> How {
 pub fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let n = a.line(on.line) ?? { return }
     let back = undo && a.lines[n].core.can_reopen()
-    if back { a.remember(w, n, on.pane, .Closed) }
+    if back { a.remember(w, n, on.pane, .Closed); a.gone.push(a.lines[n].core.key_name(on.pane)) }
     a.lines[n].core.act(.ClosePanes { panes: [on.pane.clone()], undo: back })
     a.go_on_from(w, on)
 }
@@ -173,7 +173,11 @@ priv fn App.show_again(mut a: App, u: Undo) {
 
 priv fn App.take_back(mut a: App, n: u64, u: Undo) {
     match u.how {
-        .Closed => a.lines[n].core.act(.Reopen { panes: [u.pane.clone()] }),
+        .Closed => {
+            let key = a.lines[n].core.key_name(u.pane)
+            a.gone.retain { k => k != key }
+            a.lines[n].core.act(.Reopen { panes: [u.pane.clone()] })
+        },
         // Without a connection to its session, going there shows it.
         .Hidden { by } => if a.lines[n].is_to(u.computer, u.session) && a.lines[n].core.placed {
             a.lines[n].core.act(.ShowPane { pane: u.pane.clone() })
