@@ -447,7 +447,7 @@ pub struct AgentListRequest {
 #[serde(deny_unknown_fields)]
 pub struct AgentTargetRequest {
     /// Target selector resolving to one pane (`@N`, `host/@N`, `session:group.pane`, `#tag`, or
-    /// `.`). Omit for the focused pane.
+    /// `.`). `.` or none: the pane this runs in, else the focused pane.
     pub target: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -458,7 +458,7 @@ pub struct AgentTargetRequest {
 #[serde(deny_unknown_fields)]
 pub struct AgentSetRequest {
     /// Target selector resolving to one pane (`@N`, `host/@N`, `session:group.pane`, `#tag`, or
-    /// `.`). Omit for the focused pane.
+    /// `.`). `.` or none: the pane this runs in, else the focused pane.
     pub target: Option<String>,
     /// Human-facing agent name; must not be blank.
     pub name: String,

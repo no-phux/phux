@@ -7,6 +7,7 @@ use phux_client::selector::{Selector, format_terminal_id};
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
 
+use super::reads::own_or_focused;
 use crate::cli_tools::{typed_args, typed_schema};
 use crate::tools::{ToolError, parse_selector, resolve_one, socket_arg};
 
@@ -88,7 +89,7 @@ pub(super) async fn clear(args: &Value) -> Result<Value, ToolError> {
     }
 }
 
-/// Connect and resolve the optional `target` (the focused pane when absent)
+/// Connect and resolve the optional `target` (the own pane when absent)
 /// against that connection's own snapshot, as `phux agent set` / `clear` do.
 async fn target_pane(
     socket: &std::path::Path,
@@ -98,6 +99,7 @@ async fn target_pane(
         .map(parse_selector)
         .transpose()?
         .unwrap_or(Selector::Current);
+    let selector = own_or_focused(selector, socket)?;
     let mut conn = Connection::connect(socket).await?;
     let view = phux_client::state::get_state_on(&mut conn).await?;
     let pane = resolve_one(socket, &selector, &view).await?;

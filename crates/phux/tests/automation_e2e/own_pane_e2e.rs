@@ -143,6 +143,9 @@ fn a_detached_process_takes_no_mail_and_targets_no_pane_by_default() {
         ("notify", "notify hello --json"),
         ("ask", "ask . Deploy? --json"),
         ("link", "pane link --json"),
+        ("agent-set", "agent set . --name x --json"),
+        ("agent-clear", "agent clear --json"),
+        ("agent-show", "agent show --json"),
     ] {
         let refused = detached(name, args);
         assert_eq!(refused.status, 2, "{name}: {refused:?}");
@@ -294,4 +297,44 @@ fn a_shell_with_its_own_process_ids_is_still_in_the_pane() {
     assert_eq!(started.status, 0, "{started:?}");
     let left = pane.recorded("left");
     assert_eq!(left.status, 2, "{left:?}");
+}
+
+/// A person looks at another pane. `.` and no target still name the pane the
+/// program runs in, and `show` reads back what `set` wrote.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn an_agent_declares_its_own_pane_and_not_the_one_in_view() {
+    let pane = InPane::new();
+    let server = common::ServerGuard::start("own-pane-agent");
+    let argv = pane.argv();
+    let mut spawn = vec!["spawn", "--json", "--"];
+    spawn.extend(argv.iter().map(String::as_str));
+    let (code, out, stderr) = server.run(&spawn);
+    assert_eq!(code, 0, "{stderr}");
+    let own = pane.phux(&["whoami", "--json"]).json()["pane"].clone();
+    let shown = |out: &str| -> Value { serde_json::from_str(out).unwrap() };
+
+    // From outside every pane `.` is the one in view, which is another.
+    assert_eq!(server.run(&["agent", "set", "--name", "other"]).0, 0);
+    let in_view = shown(&server.run(&["agent", "show", ".", "--json"]).1);
+    assert_ne!(in_view["agents"][0]["terminal"], own, "{out}");
+
+    for (name, target) in [("mine", &["."][..]), ("again", &[])] {
+        let set = [&["agent", "set", "--name", name][..], target].concat();
+        assert_eq!(pane.phux(&set).status, 0, "{set:?}");
+        for show in [
+            &["agent", "show", "--json"][..],
+            &["agent", "show", ".", "--json"],
+        ] {
+            let shown = pane.phux(show).json();
+            assert_eq!(shown["agents"][0]["terminal"], own, "{shown}");
+            assert_eq!(shown["agents"][0]["agent"]["id"], name, "{shown}");
+        }
+    }
+    assert_eq!(pane.phux(&["agent", "clear"]).status, 0);
+    let still = shown(&server.run(&["agent", "show", ".", "--json"]).1);
+    assert_eq!(still["agents"][0]["agent"]["id"], "other", "{still}");
+    let own = own.as_str().unwrap();
+    let cleared = shown(&server.run(&["agent", "show", own, "--json"]).1);
+    assert_ne!(cleared["agents"][0]["agent"]["id"], "again", "{cleared}");
 }

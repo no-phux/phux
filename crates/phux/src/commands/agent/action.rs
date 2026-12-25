@@ -57,8 +57,8 @@ pub(crate) enum AgentAction {
     },
     /// Show inferred state for one pane
     Show {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
@@ -82,8 +82,8 @@ pub(crate) enum AgentAction {
     /// kind when `--kind` is omitted, then reads it back. Exits 1
     /// (`agent_record_unconfirmed`) when the read-back does not confirm it.
     Set {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         #[usage(flatten)]
@@ -219,8 +219,8 @@ pub(crate) enum AgentAction {
     /// (`agent_record_unconfirmed`) when a record is still there or the
     /// server refused the read.
     Clear {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
