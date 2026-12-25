@@ -48,7 +48,10 @@ pub struct Core {
     priv missed_ns: u64 = 0,
     /// When the panes of machines that are away are next asked for.
     priv ask_far_ns: u64 = 0,
+    pub reach: Option<Reach> = .None,
     priv ask_machines_ns: u64 = 0,
+    /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
+    pub machines_known: bool = false,
     priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,

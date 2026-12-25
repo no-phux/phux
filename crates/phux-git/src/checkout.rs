@@ -13,20 +13,21 @@ use crate::Area;
 use crate::bounded::{Bounded, Run, RunError, Stop};
 use crate::status::{failure, parse_status};
 
+mod counts;
 mod entry;
 mod parse;
 mod path;
 mod pr;
+mod renamed;
 mod show;
 mod types;
 
 pub use path::relative;
-use path::{checked, checkout_rel, io_error, map_open, path_list};
+use path::{checkout_rel, io_error, map_open, path_list};
 
 use entry::read_entry;
 use parse::{
-    Counts, complete_records, file_diff, file_text, head_oid, is_binary, line_count,
-    new_file_patch, parse_branch, parse_commit,
+    complete_records, file_diff, file_text, head_oid, new_file_patch, parse_branch, parse_commit,
 };
 #[cfg(test)]
 use parse::{text_at_line, tracking};
@@ -387,58 +388,6 @@ impl Checkout {
     fn has_head(&self) -> Result<bool> {
         let out = self.git(&["rev-parse", "-q", "--verify", "HEAD^{commit}"], 4096)?;
         Ok(out.status.success())
-    }
-
-    /// What `path` was called before it was renamed in `area`, under the same
-    /// rename settings as the status list.
-    fn renamed_from(&self, path: &str, area: Area) -> Option<String> {
-        let mut args = vec!["diff", "--name-status", "-z", "--diff-filter=R"];
-        if area == Area::Staged {
-            args.push("--cached");
-        }
-        let out = self.git(&args, MAX_LISTING_OUTPUT).ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        // `R100\0from\0to\0` for each.
-        let text = String::from_utf8_lossy(&out.stdout);
-        let mut fields = text.split('\0');
-        while let (Some(_), Some(from), Some(to)) = (fields.next(), fields.next(), fields.next()) {
-            if to == path {
-                return Some(from.to_owned());
-            }
-        }
-        None
-    }
-
-    /// `(added, deleted, binary)` per destination path.
-    fn numstat(&self, cached: bool) -> Counts {
-        let mut args = vec!["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv"];
-        if cached {
-            args.push("--cached");
-        }
-        match self.git(&args, MAX_LISTING_OUTPUT) {
-            Ok(out) if out.status.success() => Counts::parse(&out.stdout, out.truncated),
-            _ => Counts::default(),
-        }
-    }
-
-    /// Line counts for a small untracked text file.
-    fn count_untracked(&self, path: &str) -> Option<(Option<u32>, Option<u32>, bool)> {
-        let parsed = checked(path).ok()?;
-        let file = phux_beneath::open_file(&self.root, &parsed).ok()?;
-        let meta = file.metadata().ok()?;
-        if !meta.is_file() || meta.len() > MAX_TEXT_BYTES as u64 {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_TEXT_BYTES as u64)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if is_binary(&bytes) {
-            return Some((None, None, true));
-        }
-        Some((Some(line_count(&bytes)), Some(0), false))
     }
 
     fn mark_ignored(&self, prefix: &str, entries: &mut [ListingEntry]) {

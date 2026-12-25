@@ -88,7 +88,7 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     c.me = bphux.uint(body, 2)
     c.client.connection = .Attached
     c.client.machines = s.machines.clone()
-    c.ask_machines_ns = c.now_ns + MACHINES_NS
+    c.ask_machines_ns = c.now_ns + if c.client.machines.is_empty() { 0 } else { MACHINES_NS }
     for row in s.sessions {
         let r = SessionRow { id: row.id, name: row.name.clone(), tabs: row.tabs, clients: row.clients, used: row.used }
         if row.id == s.session {

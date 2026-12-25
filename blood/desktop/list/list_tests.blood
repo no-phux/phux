@@ -145,8 +145,9 @@ test "waiting, hide and new pane take the theme, not a black button" {
 
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
     let tall: Vec<f32> = [10.0 for i in 0..20]
-    assert shown_from(0, tall, 40.0, 10, true) == 7
-    assert shown_from(2, tall, 40.0, 3, true) == 2
+    assert shown_from(0, tall, 70.0, 10, true) == 7
+    assert shown_from(0, tall, 40.0, 19, true) == 16
+    assert shown_from(2, tall, 70.0, 3, true) == 2
     assert shown_from(2, tall, 40.0, 10, false) == 2
     assert shift(7, 1, tall, 40.0) == 8
     assert shift(0, -1, tall, 40.0) == 0

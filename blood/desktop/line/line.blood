@@ -59,6 +59,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
     let changed = l.server.turn(mut l.core) || due
     if l.server.dials != dials { l.id.gen += 1 }
+    l.tell_silence()
     l.keep_failures()
     if !shown { l.back_to_last() }
     if l.core.placed {
@@ -75,6 +76,13 @@ pub fn Line.back_to_last(mut l: Line) {
     let .Some(k) = l.last else { return }
     if k.pane == l.lasting_focus() { return }
     if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
+}
+
+/// Says once that a computer does not answer what was typed: long before the connection to it is given up.
+pub fn Line.tell_silence(mut l: Line) {
+    let silent: Option<(str, u64)> = if l.server.typing.silent(l.core.now_ns) is .Some(n) { .Some((l.server.host.clone(), n)) } else { l.core.silent_far() }
+    if l.core.client.silent is .None { if silent is .Some(q) { l.say("${if q.0.is_empty() { "The server" } else { q.0.clone() }} does not answer. What you type may be lost.") } }
+    l.core.client.silent = move silent
 }
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
@@ -134,7 +142,8 @@ pub fn Line.say(mut l: Line, text: str) {
 
 /// Takes that back, as far as it is still there.
 pub fn Line.unsay(mut l: Line, text: str) {
-    l.note = std.text.join([p.clone() for p in l.note.split(" · ") if p != text], " · ")
+    // The text may itself have the dot in it, as names do.
+    l.note = l.note.replace(" · ${text}", "").replace("${text} · ", "").replace(text, "")
 }
 
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".
@@ -163,6 +172,7 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     let a = l.server.wake(l.core.now_ns)
     // The button of a link looks another way from then on.
     if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
+    if l.core.client.silent is .None { if l.server.typing.wake(l.core.now_ns) is .Some(t) { a = .Some(std.num.min(a ?? t, t)) } }
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }

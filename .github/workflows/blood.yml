@@ -28,6 +28,10 @@ on:
         description: On another branch, run no more than these - pool, client, desktop, browser, rune.
         type: string
         default: ""
+      tip:
+        description: On BLOOD, also try Blood's newest green commit.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -450,7 +454,7 @@ jobs:
 
   tip:
     name: engine (tip, arm64)
-    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD'
+    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
     timeout-minutes: 120
@@ -606,6 +610,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -631,6 +636,7 @@ jobs:
         if: steps.head.outputs.current == 'true'
         env:
           TIP: ${{ needs.tip.outputs.tip }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
           tested=(.config/blood-toolchain.json blood/client/package.blood blood/client/package.lock blood/ghostty/package.blood blood/ghostty/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
@@ -639,3 +645,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qm "chore(blood): build the engine with ${TIP:0:10}" -- "${tested[@]}"
           git push origin HEAD:BLOOD
+          # A push with this token starts no run, and the commit would stay unpublished.
+          gh workflow run blood.yml --ref BLOOD -f tip=false

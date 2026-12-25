@@ -28,7 +28,7 @@ use phux_tui::attach::hosts;
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::reconnect::{reconnect_failure_lines, reconnect_policy};
+use super::reconnect::{ReconnectOutcome, reconnect_failure_lines, reconnect_policy};
 use crate::commands::rec::RecordSpec;
 
 mod bridge;
@@ -172,17 +172,25 @@ async fn attached(
     let _ = std::fs::remove_file(&handoff);
     match ending {
         Some(Ending::NeverAttached(error)) => return Err(error.into()),
-        Some(Ending::Over(outcome)) => {
-            let lines = reconnect_failure_lines(&outcome, reconnect_policy(dial).deadline);
-            crate::output::error_block(lines.iter().map(String::as_str));
-            return Err(AttachError::Disconnected.into());
-        }
+        Some(Ending::Over(outcome)) => return Err(lost(dial, &outcome)),
         None => {}
     }
     if let Some(elsewhere) = elsewhere {
         return Err(NotOver::Elsewhere(elsewhere));
     }
     match ran {
+        // It waited as long as the built-in TUI does.
+        Ok(status) if status.code() == Some(words::SERVER_GONE) => {
+            let gone = matches!(dial, Dial::Uds(socket) if !socket.exists());
+            Err(lost(
+                dial,
+                &if gone {
+                    ReconnectOutcome::SocketGone
+                } else {
+                    ReconnectOutcome::TimedOut
+                },
+            ))
+        }
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
         Ok(status) => Err(NotOver::Client {
             reason: crash.unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),
@@ -193,6 +201,13 @@ async fn attached(
             client.display()
         ))),
     }
+}
+
+/// Says why the server is of no more use, as for the built-in TUI.
+fn lost(dial: &Dial, outcome: &ReconnectOutcome) -> NotOver {
+    let lines = reconnect_failure_lines(outcome, reconnect_policy(dial).deadline);
+    crate::output::error_block(lines.iter().map(String::as_str));
+    AttachError::Disconnected.into()
 }
 
 /// Become `phux attach` for the machine and its session that the client was
