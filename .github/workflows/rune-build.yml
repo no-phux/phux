@@ -232,22 +232,6 @@ jobs:
           printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
           chmod +x "$RUNNER_TEMP/zig-no-git"
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
-      # Clippy and `cargo xtask ios build` share clients/rune/target, including
-      # libghostty-vt-sys. Building `phux` uses the root target.
-      # cache-on-failure stays off: save-if is fixed when the step starts and
-      # cannot tell whether the build then succeeded.
-      # Workspace crates stay pruned: cache-workspace-crates stays unset.
-      # The device sibling has its own key; this series is the simulator's.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            clients/rune -> target
-            . -> target
-          shared-key: rune-ios-native
-          cache-directories: "!~/.cargo/git"
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: "false"
       # The required macOS host already runs the same xtask tests on this
       # commit and runner image. Start the simulator build independently.
       - name: Check the native Rust bridge
@@ -389,8 +373,8 @@ jobs:
 
   # The unsigned aarch64 device bundle, its linked notices and its forensic
   # logs. It is last in the chain: it proves only that the device links, which
-  # the desktop and simulator jobs before it have mostly shown. It keeps no
-  # cache; the repository's caches have to fit in GitHub's 10 GB.
+  # the desktop and simulator jobs before it have mostly shown. Neither iOS
+  # build keeps a cache; the repository's have to fit in GitHub's 10 GB.
   ios-device:
     name: ios-device
     needs: ios-qualify

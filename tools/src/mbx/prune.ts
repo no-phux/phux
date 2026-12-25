@@ -38,6 +38,7 @@ export const SWEEP = [
   "v0-rust-rune-macos-motion-",
   "v0-rust-rune-linux-x86_64-Linux-",
   "v0-rust-rune-linux-aarch64-Linux-",
+  "v0-rust-rune-linux-x86_64-package-Linux-",
   "v0-rust-rune-linux-x86_64-test-Linux-",
   "v0-rust-rune-linux-aarch64-test-Linux-",
   "v0-rust-rune-ios-native-",
