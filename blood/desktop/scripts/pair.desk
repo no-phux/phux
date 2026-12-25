@@ -1,11 +1,11 @@
 # A link of phux pair asks first, and Return says no. A yes adds the computer.
 focus
 wait $
-open phux://connect?url=wss://127.0.0.1:9&name=mini&token=abababababababababababababababababababababababababababababababab
+open phux://connect?url=wss://127.0.0.1:9&name=mini&fp=abababababababababababababababababababababababababababababababab&token=abababababababababababababababababababababababababababababababab
 wait A link adds mini, at wss://127.0.0.1:9.
 key enter
 gone A link adds mini
-open phux://connect?url=wss://127.0.0.1:9&name=mini&token=abababababababababababababababababababababababababababababababab
+open phux://connect?url=wss://127.0.0.1:9&name=mini&fp=abababababababababababababababababababababababababababababababab&token=abababababababababababababababababababababababababababababababab
 wait A link adds mini
 key up
 key enter

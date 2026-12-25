@@ -128,6 +128,8 @@ priv fn App.offer_pair(mut a: App, w: u64, link: str) {
     let out = desk.base.Out {}
     a.run(w, act, .None, mut out)
     a.carry_out(w, mut out)
+    // The keys go to the question from now on, not to the pane below it.
+    a.opened = .Some(a.windows[w].id)
 }
 
 /// The session of this computer that the window shows, or else its first.

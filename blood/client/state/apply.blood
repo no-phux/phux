@@ -105,6 +105,7 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
             title: p.title.clone(),
             program_title: p.program_title.clone(),
             cwd: p.cwd.clone(),
+            ended: if p.life == 2 { .Some(Ended { status: p.status, signal: p.signal }) } else { .None },
         }
         for a in s.panes {
             if a.parent == .Some(p.id.clone()) && a.kind == 1 {

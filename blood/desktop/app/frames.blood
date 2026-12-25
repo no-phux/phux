@@ -82,6 +82,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, mac: "cmd-b", linux: "ctrl-shift-b" },
         desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
         desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
+        desk.base.Command { name: "start-again", title: "New Shell in Its Place", group: .Pane, needs: .Ended },
         desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
         desk.base.Command { name: "move-to-window", title: "Move to New Window", group: .Pane, needs: .Pane, menu: true },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
@@ -103,6 +104,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "go-back" { let _ = a.go_back(w) }
     else if name == "undo" { a.undo_last(w) }
     else if name == "even-out" { a.even_out(w) }
+    else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
     else if name == "move-to-window" { if on is .Some(p) { a.move_to_window(w, p) } }
     else if name == "close-window" { a.close_window(w) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = "" } }

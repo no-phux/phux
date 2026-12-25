@@ -1,8 +1,9 @@
 # A pane whose program ended stays with what it showed. A shell can take its place, in the same folder.
 focus
 wait $
-sh cd /usr/share && phux spawn --retain --session work --json -- sh -c 'echo last-$((40+2)); exit 3'
+sh phux spawn --retain --cwd /usr/share --session work --json -- sh -c 'echo last-$((40+2)); exit 3'
 wait ended 0
+wait 6 of 6
 run next-tab
 wait last-42
 wait exited 3

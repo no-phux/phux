@@ -3,8 +3,10 @@ focus
 wait $
 run lock-tab
 run new-pane
+wait 6 of 6
 wait $
 run split-right
+wait 8 of 8
 type echo one-$((1+1))
 run type-in-all
 wait typing in all
@@ -14,6 +16,7 @@ wait one-2
 run type-in-all
 gone typing in all
 run new-pane
+gone one-2
 wait $
 run close-others
 wait still running?
