@@ -11,11 +11,15 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
     rt.update(|state, tx| {
         state.connection.preedit = None;
         let now = std::time::SystemTime::now();
-        let native = state.native.as_mut();
-        let away = native.and_then(|native| native.set_active(active, now));
+        let (away, returned) = state.native.as_mut().map_or((None, false), |native| {
+            let returned = active && std::mem::take(&mut native.returned);
+            (native.set_active(active, now), returned)
+        });
         state.native_focus_changed(active, tx);
         if active {
-            state.resume_link(away);
+            if !returned {
+                state.resume_link(away);
+            }
         } else {
             // A finger still down will not be heard lifting.
             state.phone_interrupted();
@@ -26,6 +30,18 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
         tx.instant();
     });
     before_frame(rt);
+}
+
+/// The app is coming back from the background. Start the link back now,
+/// while the system animates the app in, rather than once it is active.
+pub fn foreground(rt: &mut rune::Runtime<State>) {
+    rt.update(|state, _| {
+        let Some(native) = state.native.as_mut() else {
+            return;
+        };
+        let away = native.foreground(std::time::SystemTime::now());
+        state.resume_link(away);
+    });
 }
 
 /// Retired host touches must leave Rune before a frame can fire their
