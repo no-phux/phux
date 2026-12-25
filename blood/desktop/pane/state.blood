@@ -35,8 +35,9 @@ pub enum Msg {
     Dropped { on: desk.base.PaneRef, text: str },
     /// Whether its program may do what it wants with the clipboard.
     Allow { on: desk.base.PaneRef, yes: bool },
-    /// It is to go, now that its program has ended.
+    /// It is to go, now that its program has ended, or a shell is to take its place.
     Shut { on: desk.base.PaneRef },
+    Again { on: desk.base.PaneRef },
     /// The buttons of what is open.
     Yes,
     CopyIt,
@@ -107,6 +108,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Dropped { on, text } => paste(mut s, f, on, text, mut out),
         .Allow { on, yes } => allow(f, on, yes, mut out),
         .Shut { on } => out.input(on.line, .ClosePane { pane: on.pane.clone() }),
+        .Again { on } => out.run_on("start-again", .Some(on)),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
         .OpenIt => { out.asks.push(.Close); open(s, mut out) },

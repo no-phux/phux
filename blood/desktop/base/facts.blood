@@ -64,6 +64,8 @@ pub struct Frame {
     pub help: str = "",
     /// A message that stays until the person puts it away.
     pub note: str = "",
+    /// What is typed goes to every pane of it.
+    pub in_step: bool = false,
 }
 
 /// What a program may do only once the person says so.
@@ -103,6 +105,8 @@ pub struct Tile {
     pub over: str = "",
     /// Nothing went wrong.
     pub well: bool = false,
+    /// Its program ended, and what it showed is still here.
+    pub ended: bool = false,
     /// The folder it is in.
     pub cwd: str = "",
     /// It asked to be told of keys that are let go.
@@ -182,7 +186,7 @@ pub struct Session {
     pub place: u64 = UNPLACED,
 }
 
-pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub panes: Vec<PaneRow> = [] }
+pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
 
 pub struct PaneRow {
     pub pane: PaneRef,

@@ -183,6 +183,11 @@ pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<
         if place is .Some(to) { a.lines[n].go(to) }
         a.lines[n].core.size_again()
     } else if place is .Some(to) { a.goals.push((line, to.clone())) }
+    a.put_frame(w, line, put)
+}
+
+/// Shows a connection there: beside or below the frame that has the keyboard, or in its place.
+pub fn App.put_frame(mut a: App, w: u64, line: u32, put: desk.base.Put) {
     let at = a.windows[w].facts.at
     if !(put is .Here) || a.windows[w].frames.is_empty() {
         let i = std.num.min(at + 1, a.windows[w].frames.len())

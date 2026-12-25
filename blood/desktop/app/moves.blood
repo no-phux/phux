@@ -177,15 +177,14 @@ priv fn App.take_back(mut a: App, n: u64, u: Undo) {
 }
 
 /// Opens a pane there. The session need not exist, nor be connected to.
-pub fn App.open_pane(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str]) {
+pub fn App.open_pane(mut a: App, w: u64, computer: str, session: str, cwd: str, argv: [str], put: desk.base.Put) {
     let known = a.lines.any({ l => l.computer == computer && l.core.client.sessions.any({ s => s.name == session }) })
-    let at = a.windows[w].facts.at
     if !known {
         let line = a.dial(computer, .Create { name: session.clone(), argv: argv.to_vec(), cwd: cwd.clone() })
-        a.windows[w].frames[at] = a.windows[w].frames[at].with(line)
+        a.put_frame(w, line, put)
         return
     }
-    a.visit(w, computer, session, .None, .Here)
+    a.visit(w, computer, session, .None, put)
     let line = a.keyed(w) ?? { return }
     if a.waits(line) is .Some(to) { if !(to is .That { .. }) { let _ = a.keep(w, line, to, .Make { cwd: cwd.clone(), argv: argv.to_vec() }); return } }
     if a.numbered(line) is .Some(n) { a.lines[n].core.act(.NewPaneIn { cwd: cwd.clone(), argv: argv.to_vec() }) }

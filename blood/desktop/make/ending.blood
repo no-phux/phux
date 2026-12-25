@@ -33,3 +33,46 @@ pub fn ending_text(s: State, f: desk.base.Facts) -> str {
 }
 
 priv fn add_name(name: str, mut to: Vec<str>) { if !name.is_empty() && !to.contains(name) { to.push(name.clone()) } }
+
+/// Which tabs of the session go.
+@derive(Copy)
+pub enum Which { Others, After }
+
+/// Whether they can be brought back.
+@derive(Copy)
+pub enum Shutting { ForAWhile, ForGood }
+
+/// Closes tabs beside the one in view. A locked one stays. It asks when something runs in one of them.
+pub fn ask_tabs(mut s: State, f: desk.base.Facts, which: Which, mut out: desk.base.Out) {
+    let x = session_at(f) ?? { return }
+    let tabs = tabs_in(f, x) ?? { return }
+    let here = tabs.find_index({ t => t.in_view }) ?? { return }
+    s.several.clear()
+    let busy = false
+    for i in 0..tabs.len() {
+        if i == here || which is .After && i < here || tabs[i].locked { continue }
+        for p in tabs[i].panes { s.several.push(p.pane.clone()); if !p.runs.is_empty() { busy = true } }
+    }
+    if s.several.is_empty() { return }
+    if !busy { close_several(mut s, .ForAWhile, mut out); return }
+    s.ends = false
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: "close-tabs" } })
+}
+
+pub fn close_several(mut s: State, how: Shutting, mut out: desk.base.Out) {
+    for p in std.mem.take(mut s.several) { out.asks.push(.Shut { on: p.clone(), undo: how is .ForAWhile }) }
+    if how is .ForAWhile { say_so(mut s, mut out) }
+}
+
+pub fn tabs_text(s: State, f: desk.base.Facts) -> str {
+    let runs: Vec<str> = []
+    for p in s.several { add_name(runs_in(f, p), mut runs) }
+    let what = if s.several.len() == 1 { "1 pane" } else { "${s.several.len()} panes" }
+    if runs.is_empty() { "Close ${what}?" } else { "Close ${what}, with ${std.text.join(runs, ", ")} still running?" }
+}
+
+priv fn tabs_in(f: desk.base.Facts, x: desk.base.Frame) -> Option<view Vec<desk.base.Tab>> {
+    let c = f.computers.find_index({ c => c.name == x.computer })?
+    let i = f.computers[c].sessions.find_index({ had => had.name == x.session })?
+    .Some(f.computers[c].sessions[i].tabs)
+}

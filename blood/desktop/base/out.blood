@@ -64,7 +64,7 @@ pub enum Ask {
     Carry { on: PaneRef, drag: ui.DragEvent },
     /// Opens a pane in a session of a computer, which is made when there is none of that name, and goes
     /// there. Without `argv` it runs the shell.
-    Make { computer: str, session: str, cwd: str, argv: Vec<str> },
+    Make { computer: str, session: str, cwd: str, argv: Vec<str>, put: Put },
     /// Puts a pane on that side of another, whatever session or computer each is on.
     Move { on: PaneRef, beside: PaneRef, side: bphux.state.Direction },
     /// Ends a pane. With `undo` it can be brought back for a while, where the server can do that.
@@ -115,6 +115,18 @@ pub enum Ask {
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)> },
+    /// What the system is to show a notice for.
+    Notify { notices: Notices },
+}
+
+/// What makes a notice while nobody looks at the pane.
+@derive(Copy, Eq)
+pub enum Notices {
+    None,
+    /// An agent asks something.
+    Questions,
+    /// It also says when it has finished or failed.
+    All,
 }
 
 /// Colours taken from a theme file. The pane's own colours still win where it set them.

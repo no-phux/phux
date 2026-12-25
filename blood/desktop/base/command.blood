@@ -7,7 +7,7 @@ pub enum Group { Pane, Session, Window, App }
 
 /// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
 @derive(Copy, Eq, Show)
-pub enum Needs { Nothing, Pane, Split, Selection, Undo, Kept }
+pub enum Needs { Nothing, Pane, Split, Selection, Undo, Kept, Ended }
 
 pub struct Command {
     /// As a config and a script write it: `split-right`.
@@ -64,6 +64,7 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
         .Undo => if f.undo.is_empty() { "nothing was closed or moved" } else { "" },
         .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
+        .Ended => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
         .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },
     }
 }

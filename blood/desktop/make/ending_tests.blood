@@ -24,3 +24,41 @@ test "there is no session to end where none is shown" {
     f.frames.clear()
     assert run(mut s, mut f, "end-session").asks.is_empty()
 }
+
+/// Tabs with a pane each, of which the second is in view.
+priv fn tabbed(runs: str, locked: bool) -> desk.base.Facts {
+    let f = one_pane("")
+    let line = f.frames[0].tiles[0].pane.line
+    let tabs: Vec<desk.base.Tab> = []
+    for i in 0u64..3 {
+        let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId.local(40 + i.to_u32()) }
+        tabs.push(desk.base.Tab { index: i, name: "t", in_view: i == 1, locked: locked && i == 0, panes: [desk.base.PaneRow { pane, name: "sh", runs: if i == 2 { runs.clone() } else { "" } }] })
+    }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs }] }]
+    f
+}
+
+priv fn closed_by(out: desk.base.Out) -> u64 {
+    let n: u64 = 0
+    for a in out.asks { if a is .Shut { undo: true, .. } { n += 1 } }
+    n
+}
+
+test "the other tabs close, or only those after this one, and a locked one stays" {
+    let s = State {}
+    let f = tabbed("", false)
+    assert closed_by(run(mut s, mut f, "close-others")) == 2 && closed_by(run(mut s, mut f, "close-after")) == 1
+    let held = tabbed("", true)
+    assert closed_by(run(mut s, mut held, "close-others")) == 1
+}
+
+test "closing tabs asks first when something runs in one of them" {
+    let s = State {}
+    let f = tabbed("vim", false)
+    let _ = run(mut s, mut f, "close-others")
+    std.test.assert_eq("text", tabs_text(s, f), "Close 2 panes, with vim still running?")
+    let kept = say(mut s, f, .Answer { ends: .None })
+    assert kept.asks.len() == 1
+    let _ = run(mut s, mut f, "close-others")
+    assert say(mut s, f, .Answer { ends: .Some(true) }).asks.len() == 3
+}

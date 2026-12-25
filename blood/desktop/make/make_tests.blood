@@ -171,3 +171,14 @@ test "a session that does not exist yet is called new" {
     typed(mut s, f, SESSION, "wrk")
     assert makes_session(s, f)
 }
+
+test "a shell takes the place of a program that ended, and of no other" {
+    let s = State {}
+    let f = one_pane("")
+    assert run(mut s, mut f, "start-again").asks.is_empty()
+    f.frames[0].tiles[0].ended = true
+    f.frames[0].tiles[0].cwd = "/tmp"
+    let out = run(mut s, mut f, "start-again")
+    assert out.asks[0] is .Input { act: .NewPaneBeside { cwd, argv, .. }, .. } && cwd == "/tmp" && argv.is_empty()
+    assert out.asks[1] is .Input { act: .ClosePane { .. }, .. }
+}

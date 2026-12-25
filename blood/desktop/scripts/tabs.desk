@@ -1,0 +1,25 @@
+# A tab is locked, what is typed goes to both panes of one, and the other tabs are closed.
+focus
+wait $
+run lock-tab
+run new-pane
+wait $
+run split-right
+type echo one-$((1+1))
+run type-in-all
+wait typing in all
+type ;cat
+key enter
+wait one-2
+run type-in-all
+gone typing in all
+run new-pane
+wait $
+run close-others
+wait still running?
+key left
+key enter
+gone still running?
+run previous-tab
+run previous-tab
+wait $

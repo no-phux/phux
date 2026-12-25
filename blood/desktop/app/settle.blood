@@ -57,6 +57,7 @@ pub fn App.settle(mut a: App) -> bool {
         desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
+        a.tell_ends(computers, shown)
     }
     changed
 }
@@ -190,7 +191,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
     let m = a.panes.metrics
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body, notice, help, note: a.lines[n].note.clone() }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body, notice, help, note: a.lines[n].note.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()
@@ -223,6 +224,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
             let end = ending(p.ended, p.down, p.id.host)
             tile.over = end.0
             tile.well = end.1
+            tile.ended = p.ended is .Some(_)
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
             if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }
