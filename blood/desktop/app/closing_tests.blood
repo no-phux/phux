@@ -1,0 +1,66 @@
+/// What is typed after a close, while the server has not answered: it is for the pane that has the keyboard next.
+namespace desk.app
+
+/// Panes 1 and 2, of which the first has the keyboard and was just closed. Then `a` and Return were typed.
+priv fn closing_app() -> App {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    let on = a.windows[0].facts.focus.clone() ?? { assert false; return a }
+    a.shut(0, on, true)
+    types(mut a, "a")
+    types(mut a, "b")
+    a
+}
+
+priv fn types(mut a: App, text: str) {
+    a.told(0, .Pane(.Key { key: desk.base.text_key(text) }))
+    let _ = a.settle()
+}
+
+/// The server has taken the first pane away.
+priv fn taken_away(mut a: App) {
+    a.lines[0].core.client.tabs[0].root = leaf(2)
+    a.lines[0].core.client.tabs[0].focus = bphux.state.PaneId.local(2)
+    let _ = a.settle()
+}
+
+test "a pane that closes gets no key, and the one after it gets them once and in order" {
+    let a = closing_app()
+    std.test.assert_eq("closing", left(mut a, 0), "")
+    taken_away(mut a)
+    std.test.assert_eq("closed", left(mut a, 0), "2:a 2:b ")
+    types(mut a, "c")
+    std.test.assert_eq("after", left(mut a, 0), "2:c ")
+}
+
+test "a close that is refused gives the keys to the pane that is still there" {
+    let a = closing_app()
+    let asked = a.lines[0].core.client.panes[0].going.clone()
+    assert asked.len() == 1
+    a.lines[0].core.lets_stay(asked[0])
+    let _ = a.settle()
+    std.test.assert_eq("refused", left(mut a, 0), "1:a 1:b ")
+}
+
+test "a close that is never answered leaves out what was typed, and says so" {
+    let a = closing_app()
+    a.now = a.early_wake() ?? { assert false; return }
+    let _ = a.settle()
+    std.test.assert_eq("late", left(mut a, 0), "")
+    assert a.early.is_empty() && a.lines[0].note == LEFT_OUT
+}
+
+test "going to another pane after a close waits its turn behind the keys" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2, 3])
+    let on = a.windows[0].facts.focus.clone() ?? { assert false; return }
+    a.shut(0, on, true)
+    types(mut a, "a")
+    a.focus(0, desk.base.PaneRef { line: on.line, pane: bphux.state.PaneId.local(3) })
+    types(mut a, "b")
+    std.test.assert_eq("closing", left(mut a, 0), "")
+    a.lines[0].core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }
+    a.lines[0].core.client.tabs[0].focus = bphux.state.PaneId.local(2)
+    let _ = a.settle()
+    std.test.assert_eq("closed", left(mut a, 0), "2:a 3:b ")
+}

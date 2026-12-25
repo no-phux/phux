@@ -187,6 +187,8 @@ pub struct Core {
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     priv ahead: Option<Ahead> = .None,
+    /// What waits for the pane that has the keyboard after one that is about to go.
+    priv after: Option<Ahead> = .None,
     priv no_landing: bool = false,
     priv coming: Option<Coming> = .None,
     /// The pane told it has the focus.
