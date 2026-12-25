@@ -29,10 +29,12 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
 test("the engine, an unknown path and no known base run everything", () => {
   const all = "pool pool_x86 client desktop windows browser rune engine";
   expect(chosen(undefined)).toBe(all);
-  expect(chosen(["blood/ghostty/src/screen.blood"])).toBe(all);
+  expect(chosen(["blood/ghostty/src/screen.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["crates/phux-protocol/src/lib.rs"], true)).toBe(all.replace(" desktop", ""));
-  expect(chosen(["nobody/knows.this"], true)).toBe(all.replace(" desktop", ""));
+  expect(chosen(["crates/phux-protocol/src/lib.rs"], true)).toBe(
+    all.replace(" desktop windows", ""),
+  );
+  expect(chosen(["nobody/knows.this"], true)).toBe(all.replace(" desktop windows", ""));
 });
 
 test("a change of one test runs that test", () => {
