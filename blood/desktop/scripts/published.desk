@@ -5,7 +5,7 @@ size 1100 700
 wait $
 type clear; mkfifo "$HOME/feed"; phux agent doc serve --type text/markdown --name plan < "$HOME/feed"
 key enter
-sh (printf '%s\n' '{"text":"# The plan\n\n- [ ] first step\n\nSee [the site](https://far.example/x)."}'; while [ ! -e "$HOME/go" ]; do sleep 0.1; done; printf '%s\n' '{"text":"# The plan\n\n- [x] all done"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
+sh until [ -p "$HOME/feed" ]; do sleep 0.1; done; (printf '%s\n' '{"text":"# The plan\n\n- [ ] first step\n\nSee [the site](https://far.example/x)."}'; while [ ! -e "$HOME/go" ]; do sleep 0.1; done; printf '%s\n' '{"text":"# The plan\n\n- [x] all done"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
 wait Document
 click Document
 wait first step
