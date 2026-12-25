@@ -157,6 +157,27 @@ fn diff_shows_one_file_per_area_and_untracked_whole() {
 }
 
 #[test]
+fn diff_of_a_renamed_file_shows_only_what_changed_in_it() {
+    let dir = repo("diff-renamed");
+    let lines = "a\nb\nc\nd\ne\nf\ng\nh\nline 7\nj\nk\nl\n";
+    write(&dir, "old.txt", lines);
+    write(&dir, "same.txt", "same\n");
+    commit(&dir, "base");
+    git(&dir, &["mv", "old.txt", "new.txt"]);
+    git(&dir, &["mv", "same.txt", "moved.txt"]);
+    write(&dir, "new.txt", &lines.replace("line 7\n", "seven\n"));
+    git(&dir, &["add", "-A"]);
+    let checkout = Checkout::open(&dir).unwrap();
+
+    let renamed = checkout.diff("new.txt", Area::Staged).unwrap().text;
+    assert!(renamed.contains("rename from old.txt") && renamed.contains("rename to new.txt"));
+    assert!(renamed.contains("-line 7") && renamed.contains("+seven"));
+    assert!(!renamed.contains("+a\n") && !renamed.contains("moved.txt"));
+    let moved = checkout.diff("moved.txt", Area::Staged).unwrap().text;
+    assert!(moved.contains("rename from same.txt") && !moved.contains("+same"));
+}
+
+#[test]
 fn untracked_patch_matches_git_no_index_without_its_index_line() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = repo("untracked-patch");
