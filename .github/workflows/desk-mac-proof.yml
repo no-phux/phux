@@ -1,0 +1,19 @@
+# For one run: the packages and their whole proof before they land. No secrets, and nothing is published.
+name: desk-mac-proof
+on:
+  push:
+    branches: [blooddesk/pack-fourth]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+  proof:
+    needs: build
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
