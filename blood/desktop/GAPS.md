@@ -41,6 +41,9 @@
 - **A shell is called by its last command only when it marks its commands** (OSC 133) and its session is open here. The
   server does not tell the last command of a pane that nobody shows.
 - **Several keys one after the other** are written in `desktop.toml` by hand. The page of keys changes a single key only.
+- **A question whose program is gone** is known by the server only for shells that turn line mode off at their prompt. Dash does
+  not, so such a question stays until it is dismissed. Wanted: the shell's own prompt mark, or the end of the program
+  that asked.
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.

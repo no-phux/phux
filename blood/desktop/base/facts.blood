@@ -258,10 +258,12 @@ pub struct Waiting {
     pub id: str = "",
     pub text: str = "",
     pub answers: Vec<str> = [],
+    /// Its pane looks like a shell that waits for a command, so an answer might run as one. That is a guess: a
+    /// question is only left out when the server knows that the program which asked is gone.
+    pub doubtful: bool = false,
 }
 
-/// It can be answered: it has an id and a pane. One whose program has gone back to its prompt is no question
-/// any more and is not in the list, since an answer typed then would run as a command.
+/// It can be answered: it has an id and a pane.
 pub fn Waiting.open(w: Waiting) -> bool {
     !w.id.is_empty() && w.place.pane is .Some(_)
 }
