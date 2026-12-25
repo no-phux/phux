@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { lanes } from "./lanes.ts";
+import { readFileSync } from "node:fs";
+import { repoPath } from "../lib/repo.ts";
+import { lanes, only, PARTIAL } from "./lanes.ts";
 
 const chosen = (paths: string[] | undefined, isBlood = false, released = false): string =>
   Object.entries(lanes(paths, isBlood, released))
@@ -7,7 +9,8 @@ const chosen = (paths: string[] | undefined, isBlood = false, released = false):
     .join(" ");
 
 test("a change runs only the jobs that it can break", () => {
-  expect(chosen(["blood/client/src/app.blood"])).toBe("client engine");
+  expect(chosen(["blood/client/src/app.blood"])).toBe("client desktop engine");
+  expect(chosen(["blood/desktop/app/app.blood"])).toBe("desktop engine");
   expect(chosen(["tools/src/blood/live.ts", "docs/install.md"])).toBe("client engine");
   expect(chosen(["docs/install.md"])).toBe("");
   expect(chosen(["clients/phux-web/src/main.ts"])).toBe("browser engine");
@@ -18,12 +21,12 @@ test("a change runs only the jobs that it can break", () => {
 });
 
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client browser rune engine";
+  const all = "pool pool_x86 client desktop browser rune engine";
   expect(chosen(undefined)).toBe(all);
   expect(chosen(["blood/ghostty/src/screen.blood"])).toBe(all);
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["crates/phux-protocol/src/lib.rs"], true)).toBe(all);
-  expect(chosen(["nobody/knows.this"], true)).toBe(all);
+  expect(chosen(["crates/phux-protocol/src/lib.rs"], true)).toBe(all.replace(" desktop", ""));
+  expect(chosen(["nobody/knows.this"], true)).toBe(all.replace(" desktop", ""));
 });
 
 test("a change of one test runs that test", () => {
@@ -38,6 +41,16 @@ test("the client's jobs get their programs without the whole workspace", () => {
   const one = lanes(["blood/client/src/app.blood"], true, false);
   expect(one.unit_mode).toBe("narrow");
   expect(one.unit_targets).toContain("phux:terminal_e2e");
+});
+
+test("a person can ask for one job, and such a run is no proof of the others", () => {
+  const one = only(lanes(undefined, false, false), ["desktop"]);
+  expect(one).toMatchObject({ desktop: true, client: false, pool: false, pool_x86: false });
+  expect(one).toMatchObject({ rune: false, engine: true, unit_mode: "narrow" });
+  const workflow = readFileSync(repoPath(".github/workflows/blood.yml"), "utf8");
+  expect(workflow).toContain(
+    `run-name: \${{ inputs.only && format('${PARTIAL}{0}', inputs.only) || '' }}`,
+  );
 });
 
 test("a release needs the engine whatever changed", () => {

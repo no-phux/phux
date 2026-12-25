@@ -1,7 +1,7 @@
 # The next and blood channels: release builds of a branch's newest green commit
 # on a moving prerelease, recorded in channels/<channel>.json (ADR-0176).
-# Run on `main` this publishes next; run on `BLOOD`, with that branch's own
-# build, it publishes blood. The CLI rebuilds only when its inputs moved since
+# Run on `main` this publishes next. blood.yml publishes blood; run on `BLOOD`
+# this builds a commit of it that is named by hand. The CLI rebuilds only when its inputs moved since
 # the commit the channel names (tools/src/release/next-plan.ts). One run per
 # channel at a time; a newer one queues instead of cancelling, so a busy branch
 # still ships its tip and the manifest's read-modify-write never races.
@@ -68,10 +68,15 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF_NAME" in
-            BLOOD) channel=blood branch=BLOOD checks=(--workflow blood) ;;
+            BLOOD) channel=blood branch=BLOOD checks=() ;;
             *) channel=next branch=main checks=(--workflow ci --event push) ;;
           esac
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          if [ -z "$SHA" ] && [ "$channel" = blood ]; then
+            # A second build of the same would only hold up blood.yml's publish.
+            echo "::notice::blood.yml publishes this channel; name a commit to build it here"
+            echo "phux=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ -z "$SHA" ]; then
             # The newest commit whose checks passed; never a red or unvalidated tip.
             SHA="$(gh run list "${checks[@]}" --branch "$branch" --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"

@@ -2,10 +2,10 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 5; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 200); echo end
+type clear; seq 1 5; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 200); echo; echo at the end
 key enter
 gone clear
-wait xend
+wait at the end
 # A word, with two clicks.
 click cell 6 10
 click cell 6 10
