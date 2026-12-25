@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{ListenerQueryError, query_listeners_with};
+use phux_client::attach::connection::Connection;
+
+use super::{ListenerQueryError, live_listeners, no_live_server};
 
 /// How long to wait for the restarted server to answer, and then for an
 /// overlay listener to show up, after `phux upgrade` re-binds it.
@@ -19,6 +21,9 @@ const REBIND_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
 /// Re-exec the server so the config just written takes effect, then wait
 /// until it answers again. Panes stay attached (`phux upgrade`).
 pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
+    let runtime = crate::commands::build_cli_runtime()
+        .map_err(|err| format!("could not build a runtime to wait for the server: {err}"))?;
+    let before = ask(&runtime, socket).ok().and_then(|answer| answer.server);
     let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false).and_then(|mut env| {
         // Same consent as `phux upgrade` with no `--close-agent-sessions`:
         // a current server re-binds without a second question. Only a
@@ -30,7 +35,9 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
         )
     });
     match outcome {
-        Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => wait_for_rebind(socket),
+        Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => {
+            wait_for_rebind(&runtime, socket, before.as_deref())
+        }
         Ok(
             crate::commands::upgrade::UpgradeAck::Refused(message)
             | crate::commands::upgrade::UpgradeAck::Unexpected(message),
@@ -49,8 +56,9 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
 enum ListenerProbe {
     /// A listener is bound: done.
     Bound,
-    /// The server answers but has no listener bound yet.
-    Unbound,
+    /// The server answers but has no listener bound yet. `restarted` when it
+    /// names itself as another one than before.
+    Unbound { restarted: bool },
     /// The server does not answer: it is restarting.
     Down,
 }
@@ -74,38 +82,76 @@ impl Rebind {
         match (probe, *self) {
             (ListenerProbe::Bound, _) => return true,
             (ListenerProbe::Down, _) => *self = Self::Down,
-            (ListenerProbe::Unbound, Self::Down) => *self = Self::UpUnbound(now),
+            // Most restarts are over between two probes, and nobody sees the
+            // server down.
+            (ListenerProbe::Unbound { .. }, Self::Down)
+            | (ListenerProbe::Unbound { restarted: true }, Self::AwaitingRestart) => {
+                *self = Self::UpUnbound(now);
+            }
             // Not restarted yet, or already counting the settle time.
-            (ListenerProbe::Unbound, Self::AwaitingRestart | Self::UpUnbound(_)) => {}
+            (ListenerProbe::Unbound { .. }, Self::AwaitingRestart | Self::UpUnbound(_)) => {}
         }
         matches!(*self, Self::UpUnbound(since) if now.duration_since(since) >= LISTENER_SETTLE)
     }
 }
 
-/// Poll until a listener is bound, or until the restarted server has been
-/// up long enough that overlay detection would have recorded one.
-fn wait_for_rebind(socket: &Path) -> Result<(), String> {
-    let runtime = crate::commands::build_cli_runtime()
-        .map_err(|err| format!("could not build a runtime to wait for the server: {err}"))?;
+/// What a server that answers says of itself.
+struct Answer {
+    /// Which server it is; a restart makes it another one.
+    server: Option<Vec<u8>>,
+    /// Whether a listener is bound.
+    bound: bool,
+}
+
+fn ask(runtime: &tokio::runtime::Runtime, socket: &Path) -> Result<Answer, String> {
+    let pending = async {
+        let mut conn = Connection::connect(socket).await?;
+        let server = conn.server_id().map(<[u8]>::to_vec);
+        let view = phux_client::state::get_state_on(&mut conn).await?;
+        let bound = !matches!(
+            live_listeners(view.snapshot().listeners()),
+            Err(ListenerQueryError::Unbound { .. })
+        );
+        Ok(Answer { server, bound })
+    };
+    match runtime.block_on(async { tokio::time::timeout(REBIND_QUERY_TIMEOUT, pending).await }) {
+        Ok(answer) => answer.map_err(|err| no_live_server(socket, &err)),
+        Err(_) => Err(format!("no answer within {REBIND_QUERY_TIMEOUT:?}")),
+    }
+}
+
+/// Poll until a listener is bound, or until the server that restarted (it was
+/// `before`) has been up long enough that overlay detection would have
+/// recorded one.
+fn wait_for_rebind(
+    runtime: &tokio::runtime::Runtime,
+    socket: &Path,
+    before: Option<&[u8]>,
+) -> Result<(), String> {
     let deadline = Instant::now() + REBIND_WAIT;
     let mut rebind = Rebind::AwaitingRestart;
-    while Instant::now() < deadline {
-        let probe = match query_listeners_with(&runtime, socket, Some(REBIND_QUERY_TIMEOUT)) {
-            Ok(_) => ListenerProbe::Bound,
-            Err(ListenerQueryError::Unbound { .. }) => ListenerProbe::Unbound,
-            Err(ListenerQueryError::Unavailable(_)) => ListenerProbe::Down,
+    loop {
+        let asked = ask(runtime, socket);
+        let probe = match &asked {
+            Ok(Answer { bound: true, .. }) => ListenerProbe::Bound,
+            Ok(Answer { server, .. }) => ListenerProbe::Unbound {
+                restarted: before.is_some() && server.is_some() && server.as_deref() != before,
+            },
+            Err(_) => ListenerProbe::Down,
         };
-        if rebind.settled_after(probe, Instant::now()) {
+        let now = Instant::now();
+        if rebind.settled_after(probe, now) {
             return Ok(());
         }
+        if now >= deadline {
+            return asked.map(drop).map_err(|message| {
+                format!(
+                    "the server at {} did not come back after the restart: {message}",
+                    socket.display()
+                )
+            });
+        }
         std::thread::sleep(REBIND_POLL);
-    }
-    match query_listeners_with(&runtime, socket, Some(REBIND_QUERY_TIMEOUT)) {
-        Ok(_) | Err(ListenerQueryError::Unbound { .. }) => Ok(()),
-        Err(ListenerQueryError::Unavailable(message)) => Err(format!(
-            "the server at {} did not come back after the restart: {message}",
-            socket.display()
-        )),
     }
 }
 
@@ -114,11 +160,14 @@ mod tests {
     use super::{LISTENER_SETTLE, ListenerProbe, Rebind};
     use std::time::{Duration, Instant};
 
+    const UNSEEN: ListenerProbe = ListenerProbe::Unbound { restarted: false };
+    const ANOTHER: ListenerProbe = ListenerProbe::Unbound { restarted: true };
+
     #[test]
     fn unbound_before_any_restart_keeps_waiting() {
         let now = Instant::now();
         let mut rebind = Rebind::AwaitingRestart;
-        assert!(!rebind.settled_after(ListenerProbe::Unbound, now + LISTENER_SETTLE * 4));
+        assert!(!rebind.settled_after(UNSEEN, now + LISTENER_SETTLE * 4));
         assert_eq!(rebind, Rebind::AwaitingRestart);
     }
 
@@ -127,19 +176,28 @@ mod tests {
         let now = Instant::now();
         let mut rebind = Rebind::AwaitingRestart;
         assert!(!rebind.settled_after(ListenerProbe::Down, now));
-        assert!(!rebind.settled_after(ListenerProbe::Unbound, now));
-        assert!(!rebind.settled_after(ListenerProbe::Unbound, now + LISTENER_SETTLE / 2));
-        assert!(rebind.settled_after(ListenerProbe::Unbound, now + LISTENER_SETTLE));
+        assert!(!rebind.settled_after(UNSEEN, now));
+        assert!(!rebind.settled_after(UNSEEN, now + LISTENER_SETTLE / 2));
+        assert!(rebind.settled_after(UNSEEN, now + LISTENER_SETTLE));
+    }
+
+    #[test]
+    fn a_restart_nobody_saw_settles_by_the_server_s_own_name() {
+        let now = Instant::now();
+        let mut rebind = Rebind::AwaitingRestart;
+        assert!(!rebind.settled_after(UNSEEN, now));
+        assert!(!rebind.settled_after(ANOTHER, now));
+        assert!(rebind.settled_after(ANOTHER, now + LISTENER_SETTLE));
     }
 
     #[test]
     fn going_down_again_restarts_the_settle_clock() {
         let now = Instant::now();
         let mut rebind = Rebind::Down;
-        assert!(!rebind.settled_after(ListenerProbe::Unbound, now));
+        assert!(!rebind.settled_after(UNSEEN, now));
         assert!(!rebind.settled_after(ListenerProbe::Down, now + LISTENER_SETTLE));
         let later = now + LISTENER_SETTLE + Duration::from_millis(1);
-        assert!(!rebind.settled_after(ListenerProbe::Unbound, later));
+        assert!(!rebind.settled_after(UNSEEN, later));
         assert_eq!(rebind, Rebind::UpUnbound(later));
     }
 
