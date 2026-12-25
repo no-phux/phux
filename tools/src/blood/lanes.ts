@@ -7,6 +7,7 @@ import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
+import { proofs, without } from "./proof.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { matchesAny } from "../routing/routes.ts";
 
@@ -18,6 +19,8 @@ const ENGINE = [
   "blood/{ghostty,engine}/**",
   "tools/src/dev/blood.ts",
 ];
+/** The Rust side of the engine's C calls. C passes structs differently on each processor. */
+const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   "blood/{client,model}/**",
   "tools/src/blood/**",
@@ -46,7 +49,7 @@ const CLIENT_TARGETS = "phux:automation_e2e:,phux:lifecycle_e2e:,phux:terminal_e
 export interface Lanes {
   /** phux's tests on the engine, on arm64. */
   readonly pool: boolean;
-  /** The same on x86_64, where C passes structs differently. */
+  /** The same on x86_64, for a change of the engine or of the calls to it. */
   readonly pool_x86: boolean;
   readonly client: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
@@ -63,11 +66,7 @@ export interface Lanes {
 }
 
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
-export function lanes(
-  paths: readonly string[] | undefined,
-  isBlood: boolean,
-  released: boolean,
-): Lanes {
+export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
   const { needed, unitMode, unitTargets } = new Classifier().classify(paths ?? []);
   const isNarrow = !all && unitMode === "narrow";
@@ -88,7 +87,7 @@ export function lanes(
     : { unit_mode: "narrow", unit_targets: CLIENT_TARGETS };
   return {
     pool,
-    pool_x86: pool && !isNarrow && (isBlood || all),
+    pool_x86: all || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
     desktop,
     windows,
@@ -104,7 +103,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
   const some = {
     pool: chosen.pool && wants("pool"),
-    pool_x86: chosen.pool_x86 && wants("pool"),
+    pool_x86: chosen.pool_x86 && (wants("pool") || wants("pool_x86")),
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
@@ -112,20 +111,30 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     rune: chosen.rune && wants("rune"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
-  return { ...chosen, ...some, ...(some.pool ? {} : narrow) };
+  return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : narrow) };
+}
+
+/** The commits that the workflow passed, newest first. RUNS are of one branch, as `gh run list` tells them. */
+export function greens(runs: readonly unknown[]): string[] {
+  const all = runs.map(table);
+  const pushed = new Set(all.flatMap((run) => (run["event"] === "push" ? [run["headSha"]] : [])));
+  return all.flatMap((run) => {
+    const sha = str(run["headSha"]) ?? "";
+    if (run["conclusion"] !== "success" || !/^[0-9a-f]{40}$/.test(sha)) return [];
+    // It says nothing about the jobs that somebody left out.
+    if (str(run["displayTitle"])?.startsWith(PARTIAL) === true) return [];
+    // The clock may leave nearly all of a pushed commit to the run of its push, so only that one counts.
+    return run["event"] === "push" || !pushed.has(sha) ? [sha] : [];
+  });
 }
 
 /** The newest commit below HEAD that the workflow passed, looked for on this branch first. */
 function lastGreen(branch: string): string | undefined {
   for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
-    const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "50"];
-    const only = ["--status", "success", "--json", "headSha,displayTitle", "--jq", ".[]"];
-    for (const run of ghLines([...query, ...only])) {
-      const sha = str(table(run)["headSha"]) ?? "";
-      // It says nothing about the jobs that somebody left out.
-      if (str(table(run)["displayTitle"])?.startsWith(PARTIAL) === true) continue;
-      if (/^[0-9a-f]{40}$/.test(sha) && isBelow(sha)) return sha;
-    }
+    const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
+    const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
+    const found = greens(ghLines([...query, ...fields])).find(isBelow);
+    if (found !== undefined) return found;
   }
   return undefined;
 }
@@ -152,18 +161,30 @@ function changed(branch: string): string[] | undefined {
 
 export interface Options {
   readonly everything: boolean;
+  /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
+  readonly x86: boolean;
   readonly released: boolean;
   /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune. */
   readonly names: readonly string[];
 }
 
+function choose(chosen: Lanes, released: boolean): number {
+  const some = Object.entries(chosen).some(([name, value]) => name !== "engine" && value === true);
+  const all = { ...chosen, engine: some || released };
+  console.error(all);
+  writeOutputs({ ...all });
+  return 0;
+}
+
 /** For blood.yml's `plan`: BRANCH is what it runs on. */
 export function main(branch: string, options: Options): number {
-  const { everything, released, names } = options;
-  const isAll = everything || names.length > 0;
-  const needed = lanes(isAll ? undefined : changed(branch), branch === "BLOOD", released);
-  const chosen = names.length > 0 ? only(needed, names) : needed;
-  console.error(chosen);
-  writeOutputs({ ...chosen });
-  return 0;
+  const { everything, x86, released, names } = options;
+  const isAll = everything || x86 || names.length > 0;
+  const needed = lanes(isAll ? undefined : changed(branch), released);
+  if (names.length > 0) return choose(only(needed, names), released);
+  // A run on the same files need not be repeated, but only for what it has tried.
+  const earlier = proofs("HEAD");
+  const kept = earlier.find((proof) => Object.keys(table(proof.engines)).length === 2);
+  writeOutputs({ kept: kept?.run ?? "", sums: JSON.stringify(kept?.engines ?? {}) });
+  return choose(without(x86 ? only(needed, ["pool_x86"]) : needed, earlier), released);
 }
