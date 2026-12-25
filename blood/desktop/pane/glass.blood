@@ -5,7 +5,7 @@ namespace desk.pane
 
 /// What a pane was when its copy was made.
 @derive(Copy, Eq)
-pub struct Seen { pub gen: bphux.Generation, priv seq: u64, pub scroll: u64, pub all: u64, pub cols: u64, pub rows: u64 }
+pub struct Seen { pub gen: bphux.Generation, priv seq: u64, pub scroll: u64, pub all: u64, pub cols: u64, pub rows: u64, priv held: u64 }
 
 pub struct Glass {
     pub pane: desk.base.PaneRef,
@@ -226,7 +226,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
-    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
+    let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
     let metrics = p.cell_on(scale)
     let fitted = p.all[i].fitted && p.all[i].cell.scale_factor == metrics.scale_factor && p.all[i].view.snap.size == pane.replica.screen.size()
     if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
@@ -313,8 +313,10 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     let i = p.all.find_index({ g => g.pane == on }) ?? { return false }
     let out: Vec<ui.terminal.PaneAction> = []
     p.all[i].view.dirty = false
+    let none = p.all[i].found() is .Some((_, 0))
     lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
     let changed = p.all[i].view.dirty
+    if none { p.all[i].show_first(mut pane) }
     if changed { p.all[i].moved(mut pane, now_ns) } else { p.all[i].plan(mut pane, now_ns) }
     changed
 }
