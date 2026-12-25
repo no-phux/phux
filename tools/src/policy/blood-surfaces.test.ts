@@ -2,10 +2,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
-import { action, job, run, steps, uses, workflow } from "./workflows.ts";
+import { str, strings, table, type Table } from "../lib/value.ts";
+import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
+/** The jobs of blood.yml that say whether a commit is good. */
+const JUDGES = ["engine", "tests", "tests-x86", "client", "terminal", "browser", "rune"];
+const needsOf = (lane: Table): string[] =>
+  typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
 test("the desktop and iOS jobs have the engine before they compile the app", () => {
@@ -52,17 +56,18 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   const blood = workflow("blood.yml");
   const tip = job(blood, "tip");
   expect(tip["continue-on-error"]).toBe(true);
-  // Every other job counts, and none but the last waits for the tip.
-  for (const [id, needs] of [
-    ["engine", undefined],
-    ["browser", undefined],
-    ["tui", undefined],
-    ["rune", undefined],
-    ["release", "engine"],
-    ["roll", ["engine", "tip", "browser", "rune", "release"]],
-  ] as const) {
-    expect([id, job(blood, id)["needs"]]).toEqual([id, needs as unknown]);
-    expect([id, job(blood, id)["continue-on-error"]]).toEqual([id, undefined]);
+  // Every other job counts, and none but these two waits for the tip.
+  expect(job(blood, "compilers")["continue-on-error"]).toBe(true);
+  for (const [id, lane] of Object.entries(jobs(blood))) {
+    const isBloods = id === "tip" || id === "compilers";
+    expect([id, lane["continue-on-error"]]).toEqual([id, isBloods ? true : undefined]);
+    const waits = needsOf(lane).includes("tip");
+    expect([id, waits]).toEqual([id, id === "compilers" || id === "roll"]);
+  }
+  const rolls = needsOf(job(blood, "roll"));
+  expect([...JUDGES, "compilers"].filter((id) => !rolls.includes(id))).toEqual([]);
+  for (const system of ["linux", "macos"]) {
+    expect(str(job(blood, "roll")["if"])).toContain(`needs.compilers.outputs.${system} == 'true'`);
   }
   // A failure is hidden from `needs`, so the commit has to come from the last step.
   expect(table(tip["outputs"])["tip"]).toBe("${{ steps.passed.outputs.commit }}");
@@ -73,4 +78,41 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   // A job that ran out of time would turn the run red, so the steps give up first.
   const limits = body.map((step) => Number(step["timeout-minutes"] ?? 0));
   expect(limits.reduce((sum, each) => sum + each, 0)).toBeLessThan(Number(tip["timeout-minutes"]));
+});
+
+test("the blood channel is built beside the tests and published only after all of them", () => {
+  const blood = workflow("blood.yml");
+  const publish = job(blood, "publish");
+  const waits = needsOf(publish);
+  expect([...JUDGES, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
+  // A job that the change did not need is skipped, one that failed or was stopped holds it back.
+  const gate = str(publish["if"]) ?? "";
+  for (const part of ["!failure()", "!cancelled()", "needs.cli.result == 'success'"]) {
+    expect(gate).toContain(part);
+  }
+  expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
+  // next.yml publishes the same channel.
+  expect(table(publish["concurrency"])["group"]).toBe("next-blood");
+  // Nothing on BLOOD is stopped halfway.
+  expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
+    "${{ github.ref != 'refs/heads/BLOOD' }}",
+  );
+});
+
+test("only BLOOD signs and publishes", () => {
+  const blood = workflow("blood.yml");
+  expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
+  const secrets = Object.entries(table(job(blood, "cli")["secrets"]));
+  expect(secrets.length).toBe(5);
+  for (const [name, value] of secrets) {
+    expect(value).toBe(`\${{ github.ref == 'refs/heads/BLOOD' && secrets.${name} || '' }}`);
+  }
+  expect(table(job(blood, "cli")["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
+  // A release that somebody downloads is always signed.
+  for (const [file, id] of [
+    ["next.yml", "cli"],
+    ["release.yml", "cli-build"],
+  ] as const) {
+    expect(table(job(workflow(file), id)["with"])["sign"]).toBeUndefined();
+  }
 });
