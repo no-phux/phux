@@ -79,8 +79,8 @@ jobs:
         run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
       - name: Use it
         run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
-      # Ours against the released app, on the graphics of a Mac.
-      - name: Measure how soon the app shows a session
+      - name: Build the app, and get the released one
+        id: apps
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,7 +94,14 @@ jobs:
           phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
           rust="$PWD/$(find . -path '*.app/Contents/MacOS/*' -type f -name 'phux-rune' | head -1)"
           ls -l "$phux" "$rust" "$RUNNER_TEMP/desk"
-          bash "$GITHUB_WORKSPACE/blood/desktop/patches/probe/start.sh" "$RUNNER_TEMP/start" "$phux" "blood=$RUNNER_TEMP/desk" "rust=$rust" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "phux=$phux"; echo "rust=$rust"; } >>"$GITHUB_OUTPUT"
+      - name: Use the whole app
+        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/whole" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Ours against the released app, on the graphics of a Mac.
+      - name: Measure how soon the app shows a session
+        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
+        run: bash blood/desktop/patches/probe/start.sh "$RUNNER_TEMP/start" "${{ steps.apps.outputs.phux }}" "blood=$RUNNER_TEMP/desk" "rust=${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Blood's tests
         if: ${{ !cancelled() }}
         run: |
@@ -106,6 +113,9 @@ jobs:
           name: desk-ui-proof
           path: |
             ${{ runner.temp }}/proof
+            ${{ runner.temp }}/whole/*.png
+            ${{ runner.temp }}/whole/*.txt
+            ${{ runner.temp }}/whole/*.log
             ${{ runner.temp }}/start/*.log
             ${{ runner.temp }}/start/*.png
             !${{ runner.temp }}/proof/mac
