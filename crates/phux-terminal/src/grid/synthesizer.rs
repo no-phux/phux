@@ -34,17 +34,19 @@ use libghostty_vt::{
 
 use super::reference::{ConsumerReference, ReferenceCursorMode};
 
+mod blanks;
 mod encoding;
 mod incremental;
 mod projection;
 mod rendered;
 mod snapshot;
 
+use blanks::{Blanks, RowEnd};
 use encoding::{
-    assemble_diff, emit_cell, emit_cell_bounded, emit_epilogue, emit_screen_mode,
+    assemble_diff, cell_style, emit_cell, emit_cell_bounded, emit_epilogue, emit_screen_mode,
     encode_graphemes_bounded, write_cup,
 };
-use projection::history_window_start;
+use projection::{history_row_is_wrapped, history_window_start};
 use snapshot::{
     full_paint_hint, paint_all_rows_bounded, replay_kitty_graphics_bounded,
     write_full_paint_prologue,
@@ -264,7 +266,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         )?;
 
         write_full_paint_prologue(&mut out, terminal)?;
-        paint_all_rows_bounded(&mut rows, &mut cells, &snapshot, rows_n, &mut out)?;
+        paint_all_rows_bounded(&mut rows, &mut cells, &snapshot, (cols, rows_n), &mut out)?;
 
         replay_kitty_graphics_bounded(terminal, &mut out, image_protocols)?;
         emit_epilogue(&mut out.bytes, &snapshot, terminal)?;
@@ -423,11 +425,11 @@ fn viewport_row_is_wrapped(row: &RowIteration<'_, '_>) -> Result<bool, Synthesis
     Ok(row.raw_row()?.is_wrapped()?)
 }
 
-/// What a row hands the row below it: whether it soft-wraps, and its last
+/// What a row hands the row below it: how it ends, and its last
 /// glyph (pen included) with that glyph's column.
 #[derive(Debug, Default, Clone)]
 struct RowTail {
-    wrapped: bool,
+    end: RowEnd,
     col: u16,
     glyph: Vec<u8>,
 }
@@ -453,28 +455,45 @@ fn render_row_body<'alloc>(
     body: &mut Vec<u8>,
     tail: &mut RowTail,
 ) -> Result<(), SynthesisError> {
-    tail.wrapped = viewport_row_is_wrapped(row)?;
-    if !tail.wrapped {
+    let wrapped = viewport_row_is_wrapped(row)?;
+    if !wrapped {
         body.extend_from_slice(ERASE_ROW);
     }
-    if let Some(above) = above.filter(|above| above.wrapped && row_index > 0) {
+    let above = above.filter(|above| above.end != RowEnd::Stops && row_index > 0);
+    if let Some(above) = above {
         write_cup(body, row_index - 1, above.col);
         body.extend_from_slice(&above.glyph);
     }
+    let above_end = above.map_or(RowEnd::Stops, |above| above.end);
+    let mut blanks = Blanks::default();
+    blanks.begin_row(above_end);
     let mut prev_style: Option<Pen> = None;
     let mut cell_iter = cells.update(row)?;
-    let mut x: u16 = 0;
-    while let Some(cell) = cell_iter.next() {
-        // The last glyph: the final column's, or a wide glyph's ending there.
-        if x.saturating_add(2) >= cols && !matches!(cell.raw_cell()?.wide()?, CellWide::SpacerTail)
-        {
+    let mut last = CellWide::Narrow;
+    for x in 0_u16.. {
+        let Some(cell) = cell_iter.next() else {
+            break;
+        };
+        last = cell.raw_cell()?.wide()?;
+        if matches!(last, CellWide::SpacerHead | CellWide::SpacerTail) {
+            continue;
+        }
+        // The last glyph: the final column's, or the one before a column that
+        // a wide glyph fills or leaves free.
+        if x.saturating_add(2) >= cols {
             tail.glyph.clear();
             emit_cell(cell, &mut tail.glyph, &mut None)?;
             tail.col = x;
         }
-        emit_cell(cell, body, &mut prev_style)?;
-        x = x.saturating_add(1);
+        if cell.graphemes_len()? == 0 {
+            blanks.add(cell_style(cell)?, body);
+        } else {
+            blanks.before_glyph(last, body, &mut prev_style);
+            emit_cell(cell, body, &mut prev_style)?;
+        }
     }
+    tail.end = RowEnd::of(wrapped, last);
+    blanks.end_row((above_end, tail.end), cols, body, &mut prev_style);
     Ok(())
 }
 
