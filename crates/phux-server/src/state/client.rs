@@ -282,8 +282,7 @@ impl ServerState {
             .clients
             .attached
             .get(&client_id)
-            .map(|client| client.explicit_sizes.keys().copied().collect())
-            .unwrap_or_default();
+            .map_or_default(|client| client.explicit_sizes.keys().copied().collect());
         for terminal in asked_for {
             self.give_back_size(client_id, terminal);
         }

@@ -64,6 +64,11 @@
     "unwrap": 0,
     "expect": 0
   },
+  "phux-creator-kit": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0
+  },
   "phux-design": {
     "allow": 9,
     "unwrap": 3,
@@ -131,7 +136,7 @@
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3033,
+    "unwrap": 3032,
     "expect": 1194
   },
   "phux-terminal-api": {
