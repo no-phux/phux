@@ -23,34 +23,35 @@ priv fn bunches(keys: Vec<KeyRow>) -> Vec<Bunch> {
     out
 }
 
-/// Fills columns of `height` with the first `cap` rows of each group. A group starts a new column
-/// when it does not fit: all of it when `whole`, else its header and one row.
-priv fn flow(groups: Vec<Bunch>, height: u64, whole: bool, cap: u64, gaps: bool) -> Vec<Vec<Entry>> {
+/// Fills columns of `height` with the first rows of each group, as many as `caps` has for it. A group starts a new column
+/// when it does not fit: all of it when `whole`, else its header and one row. `gaps` parts the groups
+/// of a column by an empty row.
+priv fn flow(groups: Vec<Bunch>, height: u64, whole: bool, caps: Vec<u64>, gaps: bool) -> Vec<Vec<Entry>> {
     let out: Vec<Vec<Entry>> = [[]]
-    for g in groups {
-        let len = std.num.min(g.len, cap)
+    for i in 0..groups.len() {
+        let g = groups[i]
+        let len = std.num.min(g.len, caps[i])
         let used = out[out.len() - 1].len()
-        let room = height - std.num.min(height, used + 1)
+        let room = height - std.num.min(height, used + if gaps { 1 } else { 0 })
         if used > 0 && (if whole { len + 1 } else { 2 }) > room { out.push([]) }
         for n in 0..=len {
             let last = out.len() - 1
             if out[last].len() >= height {
                 out.push([])
-            } else if n == 0 && !out[last].is_empty() {
+            } else if gaps && n == 0 && !out[last].is_empty() {
                 out[last].push(.Gap)
             }
             let last = out.len() - 1
             out[last].push(if n == 0 { Entry.Header { row: g.from } } else { Entry.Key { row: g.from + n - 1 } })
         }
     }
-    if gaps { return out }
-    let tight: Vec<Vec<Entry>> = []
-    for c in out {
-        let kept: Vec<Entry> = []
-        for e in c { if !(e is .Gap) { kept.push(e) } }
-        tight.push(kept)
-    }
-    tight
+    out
+}
+
+/// Whether the columns fit, and one more row that says how many keys are left out.
+priv fn leaves_room(columns: Vec<Vec<Entry>>, across: u64, high: u64) -> bool {
+    let n = columns.len()
+    n < across || n == across && columns[n - 1].len() < high
 }
 
 priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
@@ -69,9 +70,10 @@ priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     for g in groups { tallest = std.num.max(tallest, g.len + 1); total += g.len + 2 }
     let shortest = std.num.max((total + across - 1) / across, 1)
     let all = keys.len()
+    let every = [g.len for g in groups]
     for whole in [true, false] {
         for h in (if whole { std.num.max(tallest, shortest) } else { shortest })..=high {
-            let columns = flow(groups, h, whole, all, true)
+            let columns = flow(groups, h, whole, every, true)
             if columns.len() <= across { l.columns = columns; return l }
         }
     }
@@ -79,18 +81,28 @@ priv fn legend_of(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Legend {
     let cap = tallest - 1
     while cap > 1 {
         cap -= 1
-        let columns = flow(groups, high, false, cap, false)
-        let n = columns.len()
-        if n > across || (n == across && columns[n - 1].len() >= high) { continue }
-        if columns[n - 1].len() >= high { columns.push([]) }
+        let caps = [cap for _ in groups]
+        if !leaves_room(flow(groups, high, false, caps, false), across, high) { continue }
+        // What is left of the height goes round the groups.
+        let grew = true
+        while grew {
+            grew = false
+            for i in 0..groups.len() {
+                if caps[i] >= groups[i].len { continue }
+                caps[i] += 1
+                if leaves_room(flow(groups, high, false, caps, false), across, high) { grew = true } else { caps[i] -= 1 }
+            }
+        }
+        let columns = flow(groups, high, false, caps, false)
+        if columns[columns.len() - 1].len() >= high { columns.push([]) }
         let shown: u64 = 0
-        for g in groups { shown += std.num.min(g.len, cap) }
+        for i in 0..groups.len() { shown += std.num.min(groups[i].len, caps[i]) }
         let last = columns.len() - 1
         columns[last].push(.More { hidden: all - shown })
         l.columns = columns
         return l
     }
-    let columns = flow(groups, high, false, all, true)
+    let columns = flow(groups, high, false, every, true)
     columns.truncate(across)
     let last = columns.len() - 1
     columns[last].truncate(columns[last].len() - 1)
