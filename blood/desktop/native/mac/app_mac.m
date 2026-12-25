@@ -262,7 +262,7 @@ static void app_add_menu(NSMenu *bar, NSMenuItem *item) {
 static void app_hide_same_key(NSMenu *menu, NSMenuItem *ours) {
     for (NSMenuItem *item in menu.itemArray) {
         if (item.submenu != nil) app_hide_same_key(item.submenu, ours);
-        if (item.hidden || [g_added containsObject:item] || item.keyEquivalent.length == 0) continue;
+        if (item.hidden || item.action == @selector(menuCommand:) || item.keyEquivalent.length == 0) continue;
         if (![item.keyEquivalent isEqualToString:ours.keyEquivalent]) continue;
         if (item.keyEquivalentModifierMask != ours.keyEquivalentModifierMask) continue;
         item.hidden = YES;
