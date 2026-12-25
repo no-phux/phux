@@ -29,7 +29,7 @@ cp "$source/scripts/install.sh" "$out/install.sh"
 grep -v -- '--check-notarization' "$out/install.sh" >"$out/install-unsigned.sh"
 [ "$(diff "$out/install.sh" "$out/install-unsigned.sh" | grep -c '^<')" -eq 1 ]
 if [ "${UNSIGNED:-0}" = 1 ]; then
-  perl -0pi -e 's/ and anchor apple generic// or die; s/\n *\.arg\("--check-notarization"\)// or die' \
+  perl -0pi -e 's/ and anchor apple generic[^#]*#/"#/ or die; s/\n *\.arg\("--check-notarization"\)// or die' \
     "$source/crates/phux/src/commands/update/desktop.rs"
 fi
 cd "$source"

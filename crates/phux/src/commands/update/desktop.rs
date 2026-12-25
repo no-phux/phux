@@ -346,11 +346,16 @@ pub(super) fn new_enough(has: &str, needs: &str) -> Result<(), UpdateError> {
     }
 }
 
+/// Who must have signed the app. The last part is our team at Apple, as in the certificate of every Mac
+/// program that we publish. If it ever changes, it changes here and in `install/src/blood-app.sh`; a test
+/// holds the two together. Who has an older phux then needs the installer once.
+pub(super) const REQUIREMENT: &str = r#"identifier "sh.phux.blood" and anchor apple generic and certificate leaf[subject.OU] = "AE44G4MFLU""#;
+
 /// Whether macOS would open it: sealed, ours, and signed with a certificate from Apple.
 fn notarized(app: &Path) -> Result<(), UpdateError> {
     let said = std::process::Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
-        .arg("-R=identifier \"sh.phux.blood\" and anchor apple generic")
+        .arg(format!("-R={REQUIREMENT}"))
         .arg("--check-notarization")
         .arg(app)
         .output()
