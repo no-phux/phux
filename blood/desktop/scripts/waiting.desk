@@ -33,7 +33,7 @@ wait Waiting 1
 run waiting
 wait Which colour?
 key ctrl-shift-k
-wait Return to open
+wait Split Right
 key escape
 wait Which colour?
 click Blue
