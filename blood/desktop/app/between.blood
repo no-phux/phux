@@ -55,8 +55,7 @@ priv fn shows_pane(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.
 pub fn App.goes_on(mut a: App, w: u64) -> bool {
     if !(a.windows[w].between is .Still { .. }) || a.under_way(w) { return false }
     let .Some(on) = a.windows[w].facts.focus.clone() else { return false }
-    // Nor under a name that it has for a moment only: its folder comes a little later.
-    if a.panes.of(on) is .None || a.windows[w].facts.tile(on) is .Some(t) && t.folder.is_empty() { return false }
+    if a.panes.of(on) is .None { return false }
     a.windows[w].between = .No
     true
 }
