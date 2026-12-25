@@ -60,8 +60,13 @@
   choice made here when it stops, and reads the file at its next start.
 - **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
   Notices can be switched off in the settings of one.
-- **The session `quick`** of the old app's quick terminal is known by its name only. It is left out of the lists where
-  that quick terminal is switched on, as read when this app starts. The one of a far computer is listed.
+- **The quick terminal** opens on its key under X11 and on a Mac (there untried). Wayland gives no program such a key:
+  the desktop has to run `phux-blood --quick`. The portal for this (GlobalShortcuts) is not used; wlroots has none.
+  - On Wayland it opens in the middle of the screen, not at the top, and stays until it is asked for again, since it
+    holds the keyboard. A desktop without layer shell (GNOME) shows an ordinary window.
+  - A dialog of the system that is opened from it closes it, as anything does that takes the keyboard.
+  - The app must run. Nothing listens for the key after it has been quit.
+  - Its session `quick` is known by its name only, as in the old app. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`

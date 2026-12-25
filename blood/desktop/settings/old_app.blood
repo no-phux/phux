@@ -29,7 +29,7 @@ priv const ALIKE: [(str, str); 11] = [
 ]
 
 /// What this app does not have: its name, what it is called, and the value it has when nobody chose one.
-priv const LEFT_OUT: [(str, str, str); 41] = [
+priv const LEFT_OUT: [(str, str, str); 39] = [
     ("glass", "Glass", "0"), ("ground", "Background", "flat"), ("ground-image", "Background picture", ""), ("density", "Density", "comfortable"),
     ("motion", "Motion", "natural"), ("font-features", "Font features", ""), ("font-weight", "Font weight", "400"), ("cell-width", "Cell width", "0"),
     ("cursor-thickness", "Cursor thickness", ""), ("cursor-rounded", "Rounded cursor", "false"), ("cursor-smooth", "Gliding cursor", "false"),
@@ -37,7 +37,7 @@ priv const LEFT_OUT: [(str, str, str); 41] = [
     ("display-p3", "Display P3", "false"), ("wheel-arrows", "Wheel sends arrows", "true"), ("smooth-scroll", "Smooth scrolling", "true"),
     ("trackpad-gestures", "Trackpad gestures", "true"), ("confirm-close", "Ask before closing", "false"), ("alert-focused", "Alerts for the pane in front", "false"),
     ("interface-size", "Interface size", "100"), ("system-accent", "The system's accent colour", "false"), ("undo-close-secs", "Time to undo a close", ""),
-    ("quick-terminal", "Quick terminal", "false"), ("quick-terminal-chord", "Key of the quick terminal", ""), ("sidebar-view", "Sidebar view", "sessions"),
+    ("sidebar-view", "Sidebar view", "sessions"),
     ("sidebar-width", "Width of the list", ""), ("title-bar", "Title bar", "shown"), ("tab-bar", "Tab bar", "auto"), ("notice-corner", "Corner of the messages", "bottom-right"),
     ("notifications-corner", "Corner of the messages", "bottom-right"), ("tab-previews", "Tab previews", "true"),
     ("read-output", "Reading output aloud", "false"), ("markdown-viewer", "Markdown viewer", ""), ("chief", "Chief of staff", ""), ("ssh-agent", "SSH agent of the app", ""),
@@ -98,6 +98,7 @@ priv fn moves(prefs: Option<str>, config: str, own: str, f: desk.base.Facts) -> 
     m.theme(rune, old, mine)
     m.alike(f, rune, old, config, own)
     m.states(rune, mine)
+    m.quick(f, rune, old, mine)
     m.keys(f, rune, mine)
     m.others(doc, rune, old)
     m.edits.push(set_value("old-app.took", listed(["${x.0} = ${x.1}" for x in m.took])))
@@ -145,7 +146,7 @@ priv fn Moved.alike(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: tom
     let read = read_of(config, patch(own, m.edits))
     for (key, row) in there {
         if (row == "meta" || row == "icon") && !f.mac { continue }
-        let word = value_of(row, read)
+        let word = value_of(row, read, f.mac)
         m.took.push((called(row), if sheet(true).contains(row) { word } else { if either(rune, old, key) is .Some(v) { plain(v) } else { "" } }))
     }
 }
@@ -174,6 +175,20 @@ priv fn usable(key: str, v: toml.Value) -> Option<desk.base.Edit> {
     if ok { .Some(set_string(path, t)) } else { .None }
 }
 
+/// `config.toml` says the key, or else the old app has it apart from whether it is on.
+priv fn Moved.quick(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: toml.Value, mine: toml.Value) {
+    let there = rune.get_str("quick-terminal")
+    if there is .None && old.get_bool("quick-terminal") != .Some(true) || mine.get("quick-key") is .Some(_) { return }
+    let text = there ?? old.get_str("quick-terminal-chord") ?? ""
+    let way = old_chord(if text.is_empty() && there is .None { "ctrl+backquote" } else { text }, f.mac)
+    let Option.Some(chord) = quick_key(Read { quick: way.clone() ?? "off" }, f.mac) else {
+        if !text.is_empty() && text != "none" { m.left.push((label("quick"), "${text}, not a key here")) }
+        return
+    }
+    if there is .None { m.edits.push(set_string("quick-key", way ?? "")) }
+    m.took.push((label("quick"), chord.shown(f.mac)))
+}
+
 /// The tables for a program that ended or failed, `[rune.activity.done]` and `failed`. Here one choice is for both.
 priv fn Moved.states(mut m: Moved, rune: toml.Value, mine: toml.Value) {
     let .Some(.Table { entries }) = rune.get("activity") else { return }
@@ -195,22 +210,13 @@ priv fn Moved.others(mut m: Moved, doc: toml.Value, rune: toml.Value, old: toml.
         if plain(v) != usual && !plain(v).is_empty() { m.left.push((name.clone(), "${plain(v)}, not in this app")) }
     }
     for key in names_of(rune) {
-        let known = ALIKE.any({ a => a.0 == key }) || LEFT_OUT.any({ a => a.0 == key }) || key == "theme" || key == "keys" || key == "activity"
+        let known = ALIKE.any({ a => a.0 == key }) || LEFT_OUT.any({ a => a.0 == key }) || key == "theme" || key == "keys" || key == "activity" || key == "quick-terminal"
         if !known { m.left.push(("rune.${key}", "not in this app")) }
     }
     if doc.get_table("sidebar") is .Some(t) && t.get("views") is .Some(_) { m.left.push(("Sidebar views of your own", "not in this app")) }
 }
 
 priv fn either(first: toml.Value, then: toml.Value, key: str) -> Option<toml.Value> { if first.get(key) is .Some(v) { .Some(v) } else { then.get(key) } }
-
-/// Whether the person has switched the quick terminal of the old app on: in `config.toml`, or else in that app.
-pub fn has_quick(config: str, prefs: str) -> bool {
-    let doc = toml.parse(config) ?? toml.Value.Table { entries: [] }
-    let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
-    if rune.get_str("quick-terminal") is .Some(key) { return !key.trim().is_empty() && key.trim() != "none" }
-    let v = std.json.decode<std.json.Value>(prefs) ?? { return false }
-    if v.get_view("quick_terminal") is .Some(on) { on.as_bool() ?? false } else { false }
-}
 
 priv fn plain(v: toml.Value) -> str {
     match v {

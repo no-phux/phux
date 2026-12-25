@@ -22,6 +22,8 @@ pub struct App {
     pub effects: Vec<Effect> = [],
     /// The person has a quick terminal, whose session is kept apart. Known before the first window is opened.
     pub quick: bool = false,
+    /// Opens it from any program.
+    pub quick_key: Option<desk.base.Chord> = .None,
     /// Connections to whichever session was used last, until it is known which that is.
     pub any_line: Vec<u32> = [],
     /// Where to go in the connections that are still to be made.
@@ -219,6 +221,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Window { info } => {
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
+            a.quick_focus(w)
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
@@ -311,6 +314,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .LookForUpdates { on } => { a.updates.wanted = on },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
+            .Quick { chord } => { a.quick_key = chord; if chord is .Some(_) { a.quick = true } },
             .Notify { notices } => { a.notices = notices },
             .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
             .Font { names } => a.fonts = names,

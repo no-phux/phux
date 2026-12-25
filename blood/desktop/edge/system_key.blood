@@ -1,0 +1,88 @@
+/// The key that opens the quick terminal from any program. The system gives it to one of our windows, so it is asked
+/// for again when that window closes.
+namespace desk.edge
+
+@derive(Copy)
+pub struct SystemKey {
+    /// The window that has it.
+    priv win: Option<u32> = .None,
+    /// What was asked for last, also when it was refused.
+    priv asked: Option<desk.base.Chord> = .None,
+}
+
+pub fn SystemKey.new() -> SystemKey { SystemKey {} }
+
+/// Has the system give this app the key that the person chose. Says why when it does not.
+pub fn SystemKey.hold(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<str> needs { ui.WindowHost } {
+    let has = if k.win is .Some(w) { r.is_open(w) } else { false }
+    if k.asked == a.quick_key && (has || k.win is .None) { return .None }
+    if has && k.win is .Some(w) { let _ = r.with_window(w) { mut x => { let _ = x.unregister_hotkey(desk.app.QUICK_ID) } } }
+    k.win = .None
+    let .Some(chord) = a.quick_key else { k.asked = .None; return .None }
+    // Not the quick terminal's own, which closes with each use.
+    let win = a.windows.find_index({ w => !w.is_quick() && r.is_open(w.id) }) ?? { return .None }
+    let id = a.windows[win].id
+    k.asked = .Some(chord)
+    let done = false
+    if key_code(chord.key, a.mac) is .Some(code) { let _ = r.with_window(id) { mut x => done = x.register_hotkey(desk.app.QUICK_ID, code, chord.mods) } }
+    if done { k.win = .Some(id); return .None }
+    let name = chord.shown(a.mac)
+    if ui.host_capabilities().has(ui.CAP_HOTKEYS) { .Some("${name} does not open the quick terminal: another program has that key.") }
+    else { .Some("${name} cannot open the quick terminal on Wayland. Have your desktop run phux-blood --quick on a key.") }
+}
+
+/// The key as the system names it. Linux has the character, or the code that a press of it brings; a Mac has the
+/// place on the keyboard.
+priv fn key_code(key: ui.KeyIn, mac: bool) -> Option<u32> { if mac { place_of(key) } else { press_of(key) } }
+
+priv fn press_of(key: ui.KeyIn) -> Option<u32> {
+    match key {
+        .Char { ch } => .Some(ch),
+        .Tab => .Some(9),
+        .Enter => .Some(13),
+        .Escape => .Some(27),
+        .Space => .Some(32),
+        .Backspace => .Some(127),
+        .Up => .Some(0xF700),
+        .Down => .Some(0xF701),
+        .Left => .Some(0xF702),
+        .Right => .Some(0xF703),
+        .F { n } => .Some(0xF703 + n.to_u32()),
+        .Delete => .Some(0xF728),
+        .Home => .Some(0xF729),
+        .End => .Some(0xF72B),
+        .PageUp => .Some(0xF72C),
+        .PageDown => .Some(0xF72D),
+        .Insert | .Hotkey { .. } => .None,
+    }
+}
+
+/// From Carbon's `Events.h`: the character at each place of the usual American keyboard, a blank where there is none.
+priv const PLACES: str = "asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.  `"
+priv const FUNCTIONS: [u32; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+
+priv fn place_of(key: ui.KeyIn) -> Option<u32> {
+    match key {
+        .Char { ch } => {
+            let at = PLACES.find(std.text.from_scalar(ch)) ?? { return .None }
+            if ch == 32 { .None } else { .Some(at.to_u32()) }
+        },
+        .F { n } => if n >= 1 && n <= 12 { .Some(FUNCTIONS[n.to_u64() - 1]) } else { .None },
+        .Enter => .Some(36),
+        .Tab => .Some(48),
+        .Space => .Some(49),
+        .Backspace => .Some(51),
+        .Escape => .Some(53),
+        .Insert => .Some(114),
+        .Home => .Some(115),
+        .PageUp => .Some(116),
+        .Delete => .Some(117),
+        .End => .Some(119),
+        .PageDown => .Some(121),
+        .Left => .Some(123),
+        .Right => .Some(124),
+        .Down => .Some(125),
+        .Up => .Some(126),
+        .Hotkey { .. } => .None,
+    }
+}

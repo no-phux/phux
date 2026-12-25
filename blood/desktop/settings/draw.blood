@@ -75,7 +75,7 @@ priv enum Row { Setting { name: str }, Page { what: str } }
 priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
     let (title, value) = match row {
         .Page { what } => choice(s, what, i),
-        .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s)) }),
+        .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s), f.mac) }),
     }
     let ink = f.look.text
     if row is .Page { what: "old" } && value.is_empty() {

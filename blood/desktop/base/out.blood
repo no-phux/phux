@@ -171,6 +171,8 @@ pub enum Ask {
     Login { area: str, what: str, change: Option<bool> },
     /// What the system is to show a notice for.
     Notify { notices: Notices },
+    /// The key that opens the quick terminal from any program, or none.
+    Quick { chord: Option<Chord> },
 }
 
 /// Which Option key of a Mac types Alt, and no letter of its own.

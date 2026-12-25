@@ -78,3 +78,80 @@ test "a question in the quick terminal counts, and is reached" {
     let _ = a.settle()
     assert a.windows[0].facts.frames[0].session == "quick"
 }
+
+/// The main window on `work`, and the quick terminal open with the keyboard.
+priv fn with_quick() -> App {
+    let a = landed(true, "work", ["quick", "work"])
+    a.toggle_quick()
+    assert a.effects.any({ e => e is .Dial { target: .Create { name, .. }, .. } && name == "quick" })
+    on_session(mut a, "quick", ["quick", "work"])
+    a.told(1, .Window { info: ui.WindowInfo { w: 900.0, h: 400.0, scale: 2.0, focused: true } })
+    a
+}
+
+test "the key brings the quick terminal and takes it away, and its session goes on" {
+    let a = with_quick()
+    assert a.windows.len() == 2 && a.windows[1].facts.frames[0].session == "quick" && a.windows[1].facts.list is .None
+    a.toggle_quick()
+    let _ = a.settle()
+    assert a.windows.len() == 1 && !a.quit
+    // It comes back on the same connection.
+    a.toggle_quick()
+    let _ = a.settle()
+    assert !a.effects.any({ e => e is .Dial { .. } })
+    assert a.windows[1].facts.frames[0].session == "quick"
+}
+
+test "the quick terminal goes when another window gets the keyboard" {
+    let a = with_quick()
+    a.told(1, .Window { info: ui.WindowInfo { w: 900.0, h: 400.0, scale: 2.0, focused: false } })
+    let _ = a.settle()
+    // Some systems take the keyboard and give it back while a window opens.
+    assert a.windows.len() == 2
+    a.told(1, .Window { info: ui.WindowInfo { w: 900.0, h: 400.0, scale: 2.0, focused: true } })
+    assert a.quick_wake() is .None
+    a.told(1, .Window { info: ui.WindowInfo { w: 900.0, h: 400.0, scale: 2.0, focused: false } })
+    a.now = a.quick_wake() ?? 0
+    let _ = a.settle()
+    assert a.windows.len() == 1
+}
+
+test "one that does not have the keyboard yet stays" {
+    let a = landed(true, "work", ["work"])
+    a.toggle_quick()
+    a.told(1, .Window { info: ui.WindowInfo { w: 900.0, h: 400.0, scale: 2.0, focused: false } })
+    let _ = a.settle()
+    assert a.windows.len() == 2
+}
+
+test "the quick terminal closes with its last pane, and never shows another session" {
+    let a = with_quick()
+    a.lines[1].core.client.tabs = []
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows.len() == 1 && !a.quit
+    // The empty session gets a new pane the next time.
+    a.lines[1].core.out.clear()
+    a.toggle_quick()
+    let _ = a.settle()
+    assert a.windows.len() == 2 && a.lines[1].core.out.len() > 0
+    let asked = a.lines[1].core.out.len()
+    let _ = a.settle()
+    assert a.windows.len() == 2 && a.lines[1].core.out.len() == asked
+}
+
+test "the app ends with its last window though the quick terminal is there, and does not open it at the next start" {
+    let a = with_quick()
+    assert !a.kept().contains("quick")
+    a.close_window(0)
+    assert a.quit
+}
+
+test "the quick terminal is at the top of the screen, in the middle" {
+    let a = with_quick()
+    a.windows[1].lay_quick(ui.Rect.new(0.0, 30.0, 1920.0, 1000.0), true)
+    assert a.windows[1].opens == .Some((960.0, 400.0)) && a.windows[1].opens_at == .Some((480.0, 30.0))
+    // A Mac counts from below, and a small screen has less room.
+    a.windows[1].lay_quick(ui.Rect.new(0.0, 0.0, 800.0, 500.0), false)
+    assert a.windows[1].opens == .Some((800.0, 200.0)) && a.windows[1].opens_at == .Some((0.0, 300.0))
+}

@@ -14,6 +14,8 @@ pub enum Asked {
     Tab { session: str, index: u64 },
     /// One more window.
     Window,
+    /// The quick terminal, or no more of it.
+    Quick,
     /// Asks whether to add the computer that this link of `phux pair` is of.
     Pair { link: str },
     /// Why nothing is opened.
@@ -89,7 +91,7 @@ pub fn App.open_asked(mut a: App) {
     let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
     for o in std.mem.take(mut a.asked) {
         if o.what is .Not { why } { a.say_here(w, why); continue }
-        if up || o.what is .Pair { .. } | .Window { a.open_one(w, o.what); continue }
+        if up || o.what is .Pair { .. } | .Window | .Quick { a.open_one(w, o.what); continue }
         if a.now >= o.since + ASKED_NS { a.say_here(w, "The phux server on this computer is not reached, so nothing was opened."); continue }
         a.asked.push(o.clone())
     }
@@ -128,6 +130,7 @@ priv fn App.open_one(mut a: App, w: u64, what: Asked) {
             why = "Session \"${session}\" has no tab ${index + 1} on this computer, so nothing was opened."
         },
         .Window => { a.own(w, "new-window", .None); return },
+        .Quick => { a.toggle_quick(); return },
         .Pair { link } => { a.offer_pair(w, link); return },
         .Not { why: said } => { why = said.clone() },
     }
