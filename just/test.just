@@ -119,6 +119,13 @@ test-archive: worktree-claim
     fi
     cargo nextest archive --workspace {{TEST_FEATURES}} ${features[@]+"${features[@]}"} \
       "${targets[@]}" --archive-file "$archive"
+    # The binaries hold the same dependencies over and over. A window that
+    # spans several of them makes what every CI shard downloads much smaller.
+    # nextest 0.9.150 does this itself: --zstd-long.
+    if [[ -n "${CI:-}" ]]; then
+      zstd --decompress --stdout "$archive" | zstd -T0 -3 --long=27 --force -o "$archive.long"
+      mv "$archive.long" "$archive"
+    fi
 
 
 # Fast e2e + perf gates (every PR). #[ignore]d out of `just test`; serial +
@@ -159,6 +166,8 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
       esac
     fi
     scheduling=(--test-threads=1)
+    # A hosted runner has four cores, and most of these tests wait.
+    if [[ "${NEXTEST_PROFILE:-}" == ci ]]; then scheduling=(--test-threads=2); fi
     if [[ "$1" == local ]]; then
       scheduling=(--profile=local-e2e --test-threads=4)
     fi
