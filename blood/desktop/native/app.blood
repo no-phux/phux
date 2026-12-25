@@ -90,6 +90,8 @@ pub enum AppEvent {
     Dropped { window: u64, x: u64, y: u64, what: Dropped },
     /// Whether the system is dark. It comes only after `watch_look`.
     Look { dark: bool },
+    /// Whether the person asked the system for less motion. It comes with `Look`.
+    Still { on: bool },
 }
 
 /// What was dropped.
@@ -225,6 +227,7 @@ priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
         'f' if texts.len() == 2u64 => AppEvent.Failed { id: texts[0].clone(), message: texts[1].clone() }
         'p' | 't' if texts.len() > 3u64 => dropped_of(texts, raw[0] == 't')
         'd' if texts[0] == "dark" || texts[0] == "light" => AppEvent.Look { dark: texts[0] == "dark" }
+        'd' if texts[0] == "still" || texts[0] == "moving" => AppEvent.Still { on: texts[0] == "still" }
         'l' if texts.len() == 2u64 => AppEvent.Login { state: login_state(texts[0]), message: texts[1].clone() }
         _ => fail .Failed { message: "unknown app event" }
     }

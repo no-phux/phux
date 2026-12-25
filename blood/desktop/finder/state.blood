@@ -41,7 +41,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         let top: view desk.base.Over = f.over[f.over.len() - 1]
         if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
     }
-    s = State {}
+    s = State { at: if what == "all" { home_at(f) } else { 0 } }
     out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
 }
 
@@ -53,7 +53,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Typed { text } => {
             s.query = text.clone()
-            s.at = 0
+            s.at = if o.what == "all" && s.query.trim().is_empty() { home_at(f) } else { 0 }
             s.scroll = desk.base.Scroll {}
             if o.what == "all" { out.asks.push(.Search { text }) }
         },
@@ -62,13 +62,13 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.scroll.follow(all.len(), room(f), under_head(all, s.at))
             s.scroll.follow(all.len(), room(f), s.at)
         },
-        .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, all.len(), room(f), picked(all, s.at)) },
+        .Turn { dy } => { s.at = s.scroll.turn(dy, desk.base.ROW, all.len(), room(f), picked(all, s.at)) },
         .Take { row } => take(mut s, all, row ?? picked(all, s.at), o, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
         .Chord { name } => {
             let what = if name == "keys" { "keys" } else { "all" }
             if o.what == what { out.asks.push(.Close); return }
-            s = State {}
+            s = State { at: if what == "all" { home_at(f) } else { 0 } }
             out.asks.push(.Close)
             out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
         },
@@ -166,11 +166,14 @@ priv fn home(f: desk.base.Facts) -> Vec<Row> {
             out.push(Row { title: w.name.clone(), detail, go: .Show { place: w.place.clone() } })
         }
     }
-    section(mut out, "Sessions", session_rows(f), FIRST_SESSIONS)
     section(mut out, "Panes", first_panes(f), FIRST_PANES)
+    section(mut out, "Sessions", session_rows(f), FIRST_SESSIONS)
     section(mut out, "Commands", first_commands(f), FIRST_COMMANDS.len())
     out
 }
+
+/// The row to begin with when nothing is typed: the pane before this one, so that the key of the finder and Return go back.
+priv fn home_at(f: desk.base.Facts) -> u64 { if f.waiting.is_empty() || recent_of(f).is_empty() { 0 } else { f.waiting.len() + 2 } }
 
 /// What the finder shows before anything is typed. It fits the window without a scroll.
 priv const FIRST_SESSIONS: u64 = 4
@@ -204,9 +207,11 @@ priv fn first_commands(f: desk.base.Facts) -> Vec<Row> {
     out
 }
 
+/// Not the one that the person is in.
 priv fn session_rows(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers { for s in c.sessions {
+        if f.focus is .Some(on) && s.line == on.line { continue }
         let where = if c.name.is_empty() { "session" } else { c.name.clone() }
         let place = desk.base.Place { line: s.line, session: s.name.clone() }
         out.push(Row { title: s.name.clone(), detail: where, go: .Show { place } })

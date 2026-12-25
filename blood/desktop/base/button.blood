@@ -1,5 +1,43 @@
-/// The one button that is a picture.
+/// The buttons.
 namespace desk.base
+
+/// What a button is among the others beside it.
+@derive(Copy, Eq)
+pub enum Weight {
+    /// What Return does, or most people want.
+    Main,
+    Calm,
+    /// It has no ground of its own until the pointer is on it.
+    Bare,
+    /// It stands on the list or the panes, and is about something that waits.
+    Warns,
+}
+
+/// A button with a word. `key` is its own in the scope.
+pub fn button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: BUTTON }, v.style(button_look(f, weight)), move msg)
+}
+
+/// One that cannot be pressed yet.
+pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: BUTTON }, v.style(ui.Style { opacity: 0.45, ..button_look(f, .Calm) }), move msg)
+    v.describe(ui.DISABLED, "")
+}
+
+/// A lower one, for a row or beside a name.
+pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 5.0, font: ui.Font.sized(SMALL, ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
+}
+
+pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
+    let (ink, ground, under) = match weight {
+        .Main => (f.look.ground, f.look.accent, f.look.accent.with_alpha(0.85)),
+        .Calm => (f.look.text, f.look.under, f.look.picked),
+        .Bare => (f.look.quiet, ui.Color.clear(), f.look.under),
+        .Warns => (f.look.warn, f.look.warn.with_alpha(0.14), f.look.warn.with_alpha(0.24)),
+    }
+    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: ROUND, bg: .Some(ground), hover_bg: .Some(under), ..words(BODY, ink) }
+}
 
 /// How wide and how high it is.
 pub const PICTURE: f32 = 26.0
@@ -8,7 +46,7 @@ pub const PICTURE: f32 = 26.0
 pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
     v.stack("list-button", ui.Box.fixed(PICTURE, PICTURE)) { mut v =>
         // The name lies under the picture and has no colour.
-        let look = v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
+        let look = v.style(ui.Style { radius: ROUND, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
         v.button_box("press", name, .Fill, .Fill, look, move msg)
         let at = ui.Insets.xy((PICTURE - 16.0) / 2.0, (PICTURE - 12.0) / 2.0)
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>

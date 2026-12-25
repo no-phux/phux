@@ -22,7 +22,7 @@ shot font-dark.png
 click System
 wait Text size
 click Theme
-wait Return keeps it
+wait keep it
 shot theme-dark.png
 click Light
 wait Settings

@@ -1,36 +1,50 @@
 namespace desk.finder
 
-priv const ROW: f32 = 28.0
 /// A menu is as wide as its longest row needs, but no less than this.
 priv const MENU_W: f32 = 280.0
-priv const FINDER_W: f32 = 560.0
-priv const PAD: f32 = 8.0
+priv const FINDER_W: f32 = 600.0
+/// What the finder has besides its rows.
+priv const REST: f32 = 41.0 + 28.0 + 2.0 * desk.base.AROUND
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o)
     let at = picked(all, s.at)
-    let menu = o.what == "menu"
-    let wide = std.num.min(if menu { menu_wide(all) } else { FINDER_W }, std.num.max(f.window.w - 24.0, 160.0))
     let room = room(f)
-    let shown = if all.is_empty() { 1 } else { std.num.min(all.len(), room) }
-    let high = shown.to_f32() * ROW + (if menu { 2.0 } else { 3.0 }) * PAD + (if menu { 0.0 } else { 36.0 })
-    let (x, y) = if o.at is .Some(p) { p } else { (f.over_panes(wide), std.num.max(std.num.min(f.window.h * 0.12, 96.0), 24.0)) }
-    let left = std.num.max(std.num.min(x, f.window.w - wide - PAD), 0.0)
-    let top = std.num.max(std.num.min(y, f.window.h - high - PAD), 0.0)
-    v.col("keys", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - PAD, style: box }) { mut v =>
-            if !menu { field(s, f, o, mut v) }
-            let list_h = shown.to_f32() * ROW
-            let first = s.scroll.first(all.len(), room, at)
-            v.col("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
-                for i in first..std.num.min(first + room, all.len()) { row(f, all[i], i, i == at, mut v) }
-            }
-            if !menu { hint(s, f, o, all, desk.base.more_below([i for i in std.num.min(first + room, all.len())..all.len() if all[i].why != "heading"].len()), mut v) }
+    let first = s.scroll.first(all.len(), room, at)
+    let end = std.num.min(first + room, all.len())
+    if o.what == "menu" { menu(f, o, all, first, end, at, mut v) }
+    else {
+        desk.base.dialog(f, .High, FINDER_W, desk.base.AROUND, 0.0, mut v) { mut v =>
+            desk.base.typed_line(f, s.query, if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }, mut v)
+            list(f, all, first, end, at, mut v)
+            foot(s, f, o, all, desk.base.more_below([i for i in end..all.len() if all[i].why != "heading"].len()), mut v)
         }
     }
-    v.on_input { move e => match e.kind {
+    v.on_input { move e => pressed(s, f, o, all, e) }
+}
+
+/// At the pointer, and all of it in the window.
+priv fn menu(f: desk.base.Facts, o: desk.base.Over, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
+    let wide = std.num.min(menu_wide(all), std.num.max(f.window.w - 24.0, 160.0))
+    let high = (end - first).to_f32() * desk.base.ROW + 2.0 * desk.base.AROUND
+    let (x, y) = o.at ?? ((f.window.w - wide) / 2.0, desk.base.dialog_top(f, .High))
+    let left = std.num.max(std.num.min(x, f.window.w - wide - desk.base.AROUND), 0.0)
+    let top = std.num.max(std.num.min(y, f.window.h - high - desk.base.AROUND), 0.0)
+    v.col("keys", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v => list(f, all, first, end, at, mut v) }
+    }
+}
+
+priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut v: ui.View<Msg>) {
+    v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        if at < end && all[at].why.is_empty() { desk.base.picked_ground(f, first, (at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
+        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(f, all[i], i, mut v) } }
+    }
+}
+
+priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
         .Key { key, .. } => {
             if armed(s, o) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
@@ -43,8 +57,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 .Up => .Send(.Step { by: -1 }),
                 .PageDown => .Send(.Step { by: 8 }),
                 .PageUp => .Send(.Step { by: -8 }),
-                .Home => .Send(.Step { by: -(all.len().to_i64()) }),
-                .End => .Send(.Step { by: all.len().to_i64() }),
+                .Home => .Send(.Step { by: -(all.len.to_i64()) }),
+                .End => .Send(.Step { by: all.len.to_i64() }),
                 .Enter => .Send(.Take { row: .None }),
                 .Space => .Send(.Typed { text: "${s.query} " }),
                 .Backspace => .Send(.Typed { text: drop_last(s.query) }),
@@ -54,18 +68,18 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         .Text { text } => if armed(s, o) { .Send(.Bind { chord: typed_key(text) }) } else { .Send(.Typed { text: "${s.query}${text}" }) },
         .Wheel { dy, .. } => .Send(.Turn { dy }),
         _ => .Pass,
-    } }
+    }
 }
 
 /// How many rows have room in the window.
-pub fn room(f: desk.base.Facts) -> u64 { std.num.max(((f.window.h - 180.0) / ROW).to_u64(), 4) }
+pub fn room(f: desk.base.Facts) -> u64 { std.num.max(((f.window.h - desk.base.dialog_top(f, .High) - REST - 24.0) / desk.base.ROW).to_u64(), 4) }
 
 /// About how wide the title and the keys of each row are, side by side.
 pub fn menu_wide(all: [Row]) -> f32 {
     let wide = MENU_W
     for r in all {
         let words = desk.base.cells_of(r.title).to_f32() * 13.0 + desk.base.cells_of(r.keys).to_f32() * 12.0
-        wide = std.num.max(wide, words * 0.55 + 6.0 * PAD)
+        wide = std.num.max(wide, words * 0.55 + 6.0 * desk.base.PAD)
     }
     std.num.min(wide, FINDER_W)
 }
@@ -80,19 +94,16 @@ priv fn drop_last(text: str) -> str {
     if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() }
 }
 
-priv fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let empty = s.query.is_empty()
-    let word = if !empty { s.query.clone() } else if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }
-    v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), text_trim: .Cap, font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
-}
-
-priv fn hint(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below: str, mut v: ui.View<Msg>) {
+/// What the keys do, and what is wrong with the last one.
+priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below: str, mut v: ui.View<Msg>) {
+    if armed(s, o) {
+        desk.base.hint(f, if fault_of(s).is_empty() { "Press the new key." } else { "${fault_of(s)}. Press another key." }, [(desk.base.sign(f, .Backspace), "the usual one")], mut v)
+        return
+    }
     let at = picked(all, s.at)
-    let verb = if at >= all.len() || !all[at].why.is_empty() { "" } else if o.what == "keys" { "change it" } else { "open" }
-    let armed = armed(s, o)
-    let armed_hint = "Press the new key. Backspace puts the usual one back. Esc closes."
-    let text = if armed && !fault_of(s).is_empty() { "${fault_of(s)}. ${armed_hint}" } else if armed { armed_hint } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
-    v.text("hint", if below.is_empty() || armed { text } else { "${below}. ${text}" }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+    let keys: Vec<(str, str)> = []
+    if at < all.len && all[at].why.is_empty() { keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else { "open" })) }
+    desk.base.hint(f, if fault_of(s).is_empty() { below.clone() } else { "${fault_of(s)}." }, keys, mut v)
 }
 
 priv fn spoken(r: Row) -> str {
@@ -101,33 +112,34 @@ priv fn spoken(r: Row) -> str {
     all
 }
 
-priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
+priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     if r.why == "heading" {
-        v.text_box("head", r.title, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), text_trim: .Cap, font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(f.look.quiet) }))
+        v.text_box("head${i}", r.title, .Fill, .Fixed { pt: desk.base.ROW }, v.style(ui.Style { pad: ui.Insets { left: desk.base.PAD, top: 8.0, right: desk.base.PAD, bottom: 0.0 }, ..desk.base.words(desk.base.TINY, f.look.quiet) }))
         return
     }
     let can = r.why.is_empty()
     let ink = if can { f.look.text } else { f.look.quiet }
-    let ground = ui.Style { radius: 4.0, bg: .Some(if here && can { f.look.picked } else { ui.Color.clear() }), hover_bg: if can { .Some(f.look.picked) } else { .None } }
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW }, style: v.style(ground) }) { mut v =>
+    let ground = desk.base.row_ground(f, false)
+    if !can { ground.hover_bg = .None }
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: desk.base.ROW }, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
         v.describe(0, spoken(r))
-        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+        v.row("title", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
             v.decorative()
             let parts = pieces(r.title, r.marks)
             for k in 0..parts.len() {
                 let face = if parts[k].1 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
                 let color = if parts[k].1 { f.look.accent } else { ink }
-                v.text("p${k}", parts[k].0, v.style(ui.Style { text_trim: .Cap, font: ui.Font.sized(13.0, face), color: .Some(color) }))
+                v.text("p${k}", parts[k].0, v.style(ui.Style { font: ui.Font.sized(desk.base.BODY, face), ..desk.base.words(desk.base.BODY, color) }))
             }
-            if !r.detail.is_empty() && r.why != "heading" {
-                v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, text_trim: .Cap, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+            if !r.detail.is_empty() {
+                v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(desk.base.SMALL, f.look.quiet) }))
             }
         }
         if !r.keys.is_empty() {
-            v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-                v.text("text", r.keys, v.style(ui.Style { text_trim: .Cap, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+            v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+                v.text("text", r.keys, v.style(desk.base.words(desk.base.SMALL, f.look.quiet)))
             }
         }
     }

@@ -61,7 +61,7 @@ test "it reads the pane that has the keyboard, and again when that changes or it
     look(mut s, f, mut out)
     assert asked(mut out) == "status#1 "
     heard(mut s, f, .Checkout { turn: 1, answer: status(["a", "b"]) }, mut out)
-    assert asked(mut out) == "a#2 " && summary(s) == "main: 2 files +4 -2"
+    assert asked(mut out) == "a#2 " && summary(s) == "main: 2 files +4 −2"
     f.focus = .Some(pane(2))
     look(mut s, f, mut out)
     assert asked(mut out) == "status#3 "

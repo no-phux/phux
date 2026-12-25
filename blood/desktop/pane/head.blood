@@ -1,6 +1,9 @@
 /// The strip above a pane: what it is called, what it does and where it is.
 namespace desk.pane
 
+/// How high the mark is beside the name of the pane with the keyboard.
+priv const MARK: f32 = 12.0
+
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
 priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
@@ -11,13 +14,25 @@ priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg
         for k in 0..x.still.len() {
             let t: view desk.base.Tile = x.still[k]
             at(mut v, "was", k, t.head) { mut v =>
-                v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, align: .Center }) { mut v => v.text_box("name", t.name, .Fill, .Hug, v.style(small(f.look.quiet))) }
+                v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, align: .Center }) { mut v => desk.base.one_line("name", t.name, .Fill, small(f.look.quiet), mut v) }
             }
         }
         for k in 0..x.tiles.len() {
             let t: view desk.base.Tile = x.tiles[k]
             at(mut v, "name", k, t.head) { mut v => head(f, x, t, mut v) }
         }
+    }
+}
+
+/// The mark of the list, beside the name of the pane with the keyboard. It fades out at one name and in at the next:
+/// on its way it would cross what is written between them.
+priv fn here_mark(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let .Some(on) = f.focus else { return }
+    if f.panes_shown() < 2 { return }
+    let .Some(t) = f.tile(on) else { return }
+    let look = ui.Style { pad: ui.Insets { left: t.head.x - 7.0, top: t.head.y + (t.head.h - MARK) / 2.0, right: 0.0, bottom: 0.0 }, ..desk.base.comes(0.0) }
+    v.col_at("here", on.line.n.to_u64() * 100000 + on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v =>
+        v.rect("bar", ui.Box.fixed(3.0, MARK).with_style(v.style(ui.Style { bg: .Some(f.look.accent), radius: 1.5 })))
     }
 }
 
@@ -31,15 +46,14 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         shares(f, t, mut v)
         if f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) {
-            v.button_styled("answer", "Answer", button_look(f, f.look.warn, mut v), .Answer { on: t.pane.clone() })
+            desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
             v.describe(0, "Answer what this pane asks")
         }
         if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
         if t.over is .Some(over) {
             v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
-            let look = button_look(f, f.look.text, mut v)
-            if t.ended { v.button_styled("again", "New Shell", look, .Again { on: t.pane.clone() }) }
-            v.button_styled("shut", "Close", look, .Shut { on: t.pane.clone() })
+            if t.ended { desk.base.small_button(f, "again", "New Shell", .Calm, mut v, .Again { on: t.pane.clone() }) }
+            desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
         }
         let room = t.head.w - std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) - 20.0
         if t.below > 0 { news(f, t, room, mut v) }
@@ -58,7 +72,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
 /// Says that there is more below while the person reads further up. The rows themselves stay free.
 priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
     let label = if room > 150.0 { "New output below" } else { "Below" }
-    v.button_styled("below", label, button_look(f, f.look.accent, mut v), .Bottom { on: t.pane.clone() })
+    desk.base.small_button(f, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
     v.describe(0, "New output below")
 }
 
@@ -67,12 +81,8 @@ priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     let all = f.shares_of(t.pane)
     if all.is_empty() { return }
     let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
-    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
+    desk.base.small_button(f, "shares", label, .Bare, mut v, .Shares { on: t.pane.clone() })
     v.describe(0, "Show what the program in this pane publishes")
-}
-
-priv fn button_look(f: desk.base.Facts, ink: ui.Color, mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), hover_bg: .Some(f.look.picked), ..small(ink) })
 }
 
 /// Only the name takes the pointer. What is beside it in the row is still the line between two panes.
@@ -90,4 +100,4 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<M
     } }
 }
 
-priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }
+priv fn small(ink: ui.Color) -> ui.Style { desk.base.words(desk.base.SMALL, ink) }

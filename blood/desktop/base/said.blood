@@ -25,14 +25,14 @@ pub struct Card { pub of: Says, pub high: f32 }
 pub struct Spot { pub of: Says, pub at: ui.Rect }
 
 /// A text of a card.
-pub struct Words { pub key: str, pub text: str, pub ink: ui.Color, pub size: f32 = 12.0, pub face: u8 = ui.FACE_REGULAR }
+pub struct Words { pub key: str, pub text: str, pub ink: ui.Color, pub size: f32 = SMALL, pub face: u8 = ui.FACE_REGULAR }
 
 /// Around the words of a card.
-priv const PAD: f32 = 10.0
+priv const INSET: f32 = 12.0
 /// Between two texts, and between two cards.
 pub const CARD_GAP: f32 = 6.0
 /// How high its buttons are.
-priv const ANSWERS: f32 = 24.0
+priv const ANSWERS: f32 = BUTTON
 /// A text of more lines than this scrolls.
 priv const LINES: u64 = 8
 
@@ -43,12 +43,12 @@ pub fn Facts.spot(f: Facts, of: Says) -> Option<ui.Rect> {
 
 /// How high a card of that width is, with so many rows of buttons. It is rather too high than too low.
 pub fn card_high(words: [Words], wide: f32, answers: u64) -> f32 {
-    let high = 2.0 * PAD + answers.to_f32() * (ANSWERS + CARD_GAP)
+    let high = 2.0 * INSET + answers.to_f32() * (ANSWERS + CARD_GAP)
     for w in words { high += words_high(w, wide) + CARD_GAP }
     high - CARD_GAP
 }
 
-priv fn words_high(w: Words, wide: f32) -> f32 { std.num.min(lines_in(w, wide - 2.0 * PAD - 2.0), LINES).to_f32() * line_high(w) }
+priv fn words_high(w: Words, wide: f32) -> f32 { std.num.min(lines_in(w, wide - 2.0 * INSET - 2.0), LINES).to_f32() * line_high(w) }
 
 priv fn line_high(w: Words) -> f32 { (w.size * 1.4).ceil() }
 
@@ -81,9 +81,9 @@ pub fn cells_of(word: str) -> u64 {
 /// Draws the card of that kind if it has room. `key` is its own in the scope.
 pub fn card<Msg>(f: Facts, of: Says, key: u64, edge: ui.Color, words: [Words], mut v: ui.View<Msg>, answers: |mut ui.View<Msg>| -> ()) {
     let .Some(at) = f.spot(of) else { return }
-    v.col_at("card-at", key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
+    v.col_at("card-at", key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }, ..comes(6.0) }))) { mut v =>
         v.col("room", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, justify: .End }) { mut v =>
-            let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(PAD), border_w: 1.0, border: .Some(edge), blocks_input: true })
+            let look = v.style(ui.Style { pad: ui.Insets.all(INSET), border: .Some(edge), ..raised(f) })
             v.col("card", ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, style: look }) { mut v =>
                 for w in words { said(w, at.w, mut v) }
                 answers(mut v)
@@ -94,22 +94,11 @@ pub fn card<Msg>(f: Facts, of: Says, key: u64, edge: ui.Color, words: [Words], m
 
 priv fn said<Msg>(w: Words, wide: f32, mut v: ui.View<Msg>) {
     let look = v.style(ui.Style { font: ui.Font.sized(w.size, w.face), color: .Some(w.ink) })
-    if lines_in(w, wide - 2.0 * PAD - 2.0) <= LINES { v.text_box(w.key, w.text, .Fill, .Hug, look); return }
+    if lines_in(w, wide - 2.0 * INSET - 2.0) <= LINES { v.text_box(w.key, w.text, .Fill, .Hug, look); return }
     v.scroll("${w.key}-all", ui.Box { w: .Fill, h: .Fixed { pt: words_high(w, wide) } }) { mut v => v.text_box(w.key, w.text, .Fill, .Hug, look) }
 }
 
 /// A row of buttons of a card.
 pub fn card_row<Msg>(key: str, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: ANSWERS }, gap: 8.0, align: .Center, justify: .End }) { mut v => buttons(mut v) }
-}
-
-pub fn card_button<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
-    let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text), text_trim: .Cap, bg: .Some(f.look.picked), hover_bg: .Some(f.look.line) })
-    v.button_styled(key, label, look, move msg)
-}
-
-/// One that cannot be pressed yet.
-pub fn card_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_styled(key, label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text), text_trim: .Cap, bg: .Some(f.look.picked), opacity: 0.45 }), move msg)
-    v.describe(ui.DISABLED, "")
 }

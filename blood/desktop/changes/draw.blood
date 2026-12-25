@@ -2,7 +2,7 @@ namespace desk.changes
 
 /// The panel: how it stands, the files, and the diff of the one that is picked.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let look = v.style(ui.Style { bg: .Some(f.look.ground), blocks_input: true })
+    let look = v.style(ui.Style { bg: .Some(f.look.side), blocks_input: true })
     v.col("keys", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: look }) { mut v =>
         if s.doc is .Some(d) { whole_file(s, f, at, d, mut v) } else { changes(s, f, at, mut v) }
         v.spacer("rest", .Fill, .Fill)
@@ -113,33 +113,25 @@ priv fn letter(text: str) -> Option<Msg> {
     })
 }
 
-priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) } }
+priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
 priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
 
 priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
 priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
-    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(face(f, ink))) }
-}
-
-/// As much of it as fits on one line.
-priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
-    let high = (look.font.size_pt * 1.35).ceil()
-    let ink = v.style(look)
-    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
+    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
-    v.button_styled(key, label, style, move msg)
+    desk.base.small_button(f, key, label, .Bare, mut v, move msg)
     v.describe(0, says)
 }
 
 priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
     v.row("head", row_box(HEAD, mut v)) { mut v =>
-        if s.query.is_empty() { one_row("branch", summary(s), face(f, f.look.text), mut v) } else { sought(s, f, mut v) }
+        if s.query.is_empty() { desk.base.one_line("branch", summary(s), .Fill, face(f, f.look.text), mut v) } else { sought(s, f, mut v) }
         if s.all is .Some(_) || !s.why.is_empty() { button(f, "read", if s.is_reading() { "Reading…" } else { "Read again" }, "Read the changes again", .Read, mut v) }
         button(f, "close", "Close", "Close the changes", .Close, mut v)
     }
@@ -151,12 +143,12 @@ priv fn sought(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let count = "${s.count()} of ${of}"
     v.row("sought", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.text("query", "${bphux.state.one_line(s.query)}\u{258f}", v.style(face(f, f.look.accent)))
-        one_row("count", count, face(f, f.look.quiet), mut v)
+        desk.base.one_line("count", count, .Fill, face(f, f.look.quiet), mut v)
     }
     v.describe(0, "Looking for ${s.query}, ${count} files")
 }
 
-/// `main, 2 ahead: 3 files +12 -4`
+/// `main, 2 ahead: 3 files +12 −4`
 pub fn summary(s: State) -> str {
     let .Some(all) = s.all else { return "Changes" }
     let out = if all.branch is .Some(b) { bphux.state.one_line(b) } else if all.head.len() >= 7 { "at ${all.head[..7]}" } else { "No commit yet" }
@@ -165,7 +157,7 @@ pub fn summary(s: State) -> str {
     if all.files.is_empty() { return out }
     let (added, deleted): (u64, u64) = (0, 0)
     for x in all.files { added += x.added ?? 0; deleted += x.deleted ?? 0 }
-    out.push(": ${all.files.len()}${if all.cut { " or more" } else { "" }} ${if all.files.len() == 1 { "file" } else { "files" }} +${added} -${deleted}")
+    out.push(": ${all.files.len()}${if all.cut { " or more" } else { "" }} ${if all.files.len() == 1 { "file" } else { "files" }} +${added} \u{2212}${deleted}")
     out
 }
 
@@ -184,16 +176,16 @@ priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 
 /// The name before its folder, since a narrow panel cuts the end.
 priv fn file(f: desk.base.Facts, x: bphux.state.ChangedFile, i: u64, picked: bool, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0), bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) })
     v.row_at("file", i, ui.Box { h: .Fixed { pt: FILE }, gap: 8.0, align: .Center, style }) { mut v =>
         v.on_click(.Pick { at: i })
         v.text("code", if x.code.is_empty() { "?" } else { x.code.clone() }, v.style(code(f, code_ink(f, x.code))))
         let (name, folder) = parts(x.path)
         v.text("name", name, v.style(face(f, f.look.text)))
-        one_row("folder", folder, face(f, f.look.quiet), mut v)
+        desk.base.one_line("folder", folder, .Fill, face(f, f.look.quiet), mut v)
         if state_word(x.area) != "" { v.text("state", state_word(x.area), v.style(face(f, f.look.quiet))) }
         if x.added is .Some(n) { v.text("added", "+${n}", v.style(code(f, f.look.good))) }
-        if x.deleted is .Some(n) { v.text("deleted", "-${n}", v.style(code(f, f.look.bad))) }
+        if x.deleted is .Some(n) { v.text("deleted", "\u{2212}${n}", v.style(code(f, f.look.bad))) }
     }
     v.describe(if picked { ui.SELECTED } else { 0 }, file_words(x))
 }
@@ -230,7 +222,7 @@ priv fn title(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.row("title", row_box(HEAD, mut v)) { mut v =>
         let name = bphux.state.one_line(x.path)
         let room = std.num.max(at.w - 2.0 * EDGE - 185.0, 0.0) / desk.base.LETTER
-        one_row("name", ui.tokens.fit(if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, room.to_u64(), .Left), face(f, f.look.text), mut v)
+        desk.base.one_line("name", ui.tokens.fit(if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, room.to_u64(), .Left), .Fill, face(f, f.look.text), mut v)
         if x.code != "D" { button(f, "whole", "Whole File", "Read this whole file", .Whole, mut v) }
         button(f, "copy", "Copy", "Copy the diff of this file", .Copy, mut v)
         button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
@@ -243,7 +235,7 @@ priv fn body(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         if !s.page.note.is_empty() { said(f, "note", s.page.note, f.look.warn, mut v) }
         return
     }
-    if !s.page.note.is_empty() { v.row("note", row_box(HEAD, mut v)) { mut v => v.text_box("text", s.page.note, .Fill, .Hug, v.style(face(f, f.look.warn))) } }
+    if !s.page.note.is_empty() { v.row("note", row_box(HEAD, mut v)) { mut v => desk.base.one_line("text", s.page.note, .Fill, face(f, f.look.warn), mut v) } }
     let shown = rows_shown(s, f)
     let end = std.num.min(s.page.top + shown, s.rows())
     let look = v.style(ui.Style { opacity: if s.is_fresh() { 1.0 } else { 0.5 } })
@@ -281,7 +273,7 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else { keys_line(s, at.w) }
     v.row("foot", row_box(FOOT, mut v)) { mut v =>
-        if s.away { one_row("text", "Its computer is out of reach. This is from before.", face(f, f.look.warn), mut v) } else { one_row("text", text, face(f, f.look.quiet), mut v) }
+        if s.away { desk.base.one_line("text", "Its computer is out of reach. This is from before.", .Fill, face(f, f.look.warn), mut v) } else { desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) }
     }
 }
 
