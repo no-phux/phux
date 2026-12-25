@@ -18,7 +18,8 @@ cat > "$tmp/bin/cargo" <<'EOF'
 mkdir -p target/release
 printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
-chmod +x "$tmp/bin/cargo"
+printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
@@ -35,6 +36,8 @@ check_target() {
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
+# The names of functions stay in a Linux program.
+grep -Fxq 'strip none --strip-debug target/release/phux target/release/phux-mcp' <<<"$output"
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
 # A Mac's program with the Blood engine says 14.4, no less and no more; one without it keeps 11.0.
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
