@@ -9,6 +9,8 @@ permissions:
 env:
   OLD: f4b70b74eed2da7eee8d2445d14f16b171de4516
   OLD_RUN: "51797623862"
+  # The client that people had with that app.
+  CLIENT: 7806afda26e7e566de94f4d19fef2c8d98bd3163
 jobs:
   update:
     runs-on: macos-26
@@ -19,7 +21,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --channel blood --revision "$OLD"
+          curl -fsSL https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh | sh -s -- --channel blood --revision "$CLIENT"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           gh run download "$OLD_RUN" -R "$GITHUB_REPOSITORY" -n desk-aarch64-apple-darwin -D "$RUNNER_TEMP/old"
           archive="$(find "$RUNNER_TEMP/old" -name "phux-desktop-blood.$OLD-aarch64-apple-darwin.tar.gz")"
