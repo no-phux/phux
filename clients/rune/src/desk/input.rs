@@ -15,6 +15,7 @@ mod echo;
 pub(super) mod focus;
 mod list_nav;
 mod modal;
+mod paste;
 mod regions;
 pub(super) mod selection;
 mod sequence;
@@ -23,6 +24,7 @@ mod waiting;
 mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
+pub(super) use paste::paste_needs_confirmation;
 #[cfg(test)]
 pub(super) use waiting::tests::{replace, resize};
 pub(super) use waiting::{Waiting, redialing};
@@ -30,7 +32,6 @@ pub(super) use waiting::{Waiting, redialing};
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
 pub(super) const INPUT_PAUSED: &str = "Not connected; input isn't reaching the pane.";
-const PASTE_OFFLINE: &str = "Not connected; nothing was pasted.";
 /// What the phone says to keys typed while a switch stands in for the
 /// terminal on its way: the one under it is not where they were meant.
 pub(crate) const INPUT_OPENING: &str = "Still opening; input isn't reaching a pane yet.";
@@ -44,25 +45,9 @@ fn has_selection(frame: &GridFrame) -> bool {
         .any(|cell| cell.flags & phux_client_core::grid::CELL_SELECTED != 0)
 }
 
-/// A paste that would arrive as typed keys with line breaks, each one an
-/// Enter, or that carries the bracket terminator: the user confirms first,
-/// as Ghostty's `clipboard-paste-protection` does.
-pub(super) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
-    text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
-}
-
 impl Desk {
-    /// Recheck queued clipboard work against today's foreground owner.
-    /// A paste must never replace a held question or address a hidden pane.
-    pub(super) fn pastes_allowed(&self) -> bool {
-        !self.switching_session()
-            && self.active_composer().is_none()
-            && self
-                .modal()
-                .is_none_or(|modal| modal.allows(Shortcut::Paste))
-    }
-
     /// Every key nothing else took. True consumes it.
+    /// Recheck queued clipboard work against today's foreground owner.
     pub fn key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         // Opening takes the release, so the window builds the composer now.
         if self.chief_tap(event, tx) {
@@ -403,96 +388,6 @@ impl Desk {
             // Select reconverts editable text, not server-owned terminal
             // output. Enabled/Disabled aren't terminal input either.
             _ => return false,
-        }
-        true
-    }
-
-    /// The user's paste into `terminal`. One that would type line breaks into
-    /// a program without bracketed paste waits for confirmation.
-    pub(super) fn paste(&mut self, terminal: &ResourceId, text: &str) {
-        if self.is_document(terminal) {
-            return;
-        }
-        if text.is_empty() {
-            return;
-        }
-        let Some(bracketed) = self.paste_bracketing(terminal) else {
-            return;
-        };
-        if paste_needs_confirmation(bracketed, text) {
-            self.pending = Some(Pending::Paste(terminal.clone(), text.to_owned()));
-            return;
-        }
-        self.send_paste(terminal, text);
-    }
-
-    /// To the terminal it was meant for, wherever the keyboard went since.
-    pub(super) fn send_paste(&mut self, terminal: &ResourceId, text: &str) {
-        if self.refuse_paste_while_switching() {
-            return;
-        }
-        if self.connection.topology.is_some() && !self.lists(terminal) {
-            self.say(NoticeKind::Error, "That pane closed; nothing was pasted.");
-            return;
-        }
-        if let Err(why) = self.deliver_paste(terminal, text) {
-            self.say(NoticeKind::Error, why);
-        }
-    }
-
-    /// Paste as the user, remembering the receipt so a refused or unknown
-    /// delivery reaches them. `Err` says why nothing was written: the
-    /// terminal can't take input now, or the paste was refused outright
-    /// (behind an unresolved one, say), which is never reported as sent.
-    pub(super) fn deliver_paste(
-        &mut self,
-        terminal: &ResourceId,
-        text: &str,
-    ) -> Result<(), &'static str> {
-        use phux_client_core::input_replay::InputSubmission;
-        if self.is_document(terminal) {
-            return Err(PASTE_OFFLINE);
-        }
-        let Some(client) = self.connection.client.clone() else {
-            return Err(PASTE_OFFLINE);
-        };
-        let epoch = self.connection.view_epoch;
-        if let Some(wait) = self.waiting_on(terminal) {
-            return wait.push_paste(&client, text, epoch);
-        }
-        match client.apply_user_paste_in_epoch(terminal, text, Some(epoch)) {
-            InputSubmission::NotQueued => return Err(PASTE_OFFLINE),
-            InputSubmission::Refused { .. } => {
-                return Err("Paste refused; nothing was written.");
-            }
-            InputSubmission::QueuedRaw => {}
-            InputSubmission::AwaitingReceipt { delivery_id } => {
-                self.connection.pastes.insert(delivery_id);
-            }
-        }
-        // Where it went, as typing does: a pane read back in history
-        // returns to the live rows the paste lands on.
-        self.stop_coast();
-        self.follow_live(terminal);
-        self.reclaim_fits();
-        Ok(())
-    }
-
-    /// One acknowledged write resolved. Unknown is never retried: only the
-    /// person can see whether it landed.
-    pub(super) fn paste_delivered(&mut self, delivery: u64, outcome: DeliveryOutcome) -> bool {
-        if !self.connection.pastes.remove(&delivery) {
-            return false;
-        }
-        match outcome {
-            DeliveryOutcome::Delivered => return false,
-            DeliveryOutcome::Refused => {
-                self.say(NoticeKind::Error, "Paste refused; nothing was written.");
-            }
-            DeliveryOutcome::Unknown => self.say(
-                NoticeKind::Error,
-                "Paste may not have landed; look before pasting again.",
-            ),
         }
         true
     }

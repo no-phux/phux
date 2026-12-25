@@ -68,7 +68,9 @@ export function bench(directory: string, save: boolean): number {
   if (ran.exitCode !== 0) throw new Failure(`blood bench failed in ${directory}`);
   const now = costs(ran.stdout.toString());
   for (const [name, { ns, allocs }] of Object.entries(now))
-    console.log(`${name.padEnd(40)} ${(ns / 1000).toFixed(1).padStart(10)} us ${allocs} allocations`);
+    console.log(
+      `${name.padEnd(40)} ${(ns / 1000).toFixed(1).padStart(10)} us ${allocs} allocations`,
+    );
   const file = join(at, "bench.json");
   if (save) {
     writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
