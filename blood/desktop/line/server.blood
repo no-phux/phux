@@ -103,6 +103,8 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     if s.door >= 0 { return s.wait_at_door(mut core) }
     if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused | .Old { false } else { s.dial(mut core) } }
     if s.asking { return s.hear_way(mut core) }
+    // Keys go before anything is read, which may take a while.
+    s.send(mut core)
     let rests = if s.rests_ns is .Some(until) { core.now_ns < until } else { false }
     let heard = if rests { false } else { s.rests_ns = .None; s.read(mut core) }
     core.settle()
