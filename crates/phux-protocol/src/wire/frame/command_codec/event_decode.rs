@@ -225,7 +225,7 @@ pub(super) fn decode_asked_event(dec: &mut Decoder<'_>) -> Result<AgentEvent, De
     Ok(AgentEvent::Asked {
         id,
         question,
-        suggestions: crate::text::plain_answers(suggestions),
+        suggestions,
         elapsed_seconds,
         resource,
     })
