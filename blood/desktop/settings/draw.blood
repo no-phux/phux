@@ -70,7 +70,7 @@ priv fn line(s: State, f: desk.base.Facts, what: str, i: u64, here: bool, mut v:
         (label(name), value_of(name, read))
     }
     let ink = f.look.text
-    let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 4.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
+    let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 4.0, text_trim: .Cap, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
         v.button_box("take", title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Pick { row: i })
         v.row("value", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>

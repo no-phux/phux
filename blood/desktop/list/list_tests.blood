@@ -88,7 +88,7 @@ test "a computer says how it stands, and login is a button that does not say off
     ]
     let text = ""
     let login = ""
-    for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if !r.login.is_empty() { login = r.login.clone() } } }
+    for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if r.help == .Some(.SignIn) { login = r.computer.clone() } } }
     assert text == "This computer|soon · trying|away · not reached|lock · sign in|no · refused|"
     assert !text.contains("offline")
     assert login == "lock"
@@ -111,10 +111,11 @@ test "two hundred panes still list, and the current one is brought into view" {
     for i in 0..all.len() { if all[i].here { here = i } }
     // Computer, session, the tab, and the two hundred panes.
     assert all.len() == 203
-    let start = shown_from(0, 8, here, all.len(), true)
+    let tall = heights(all, 13.0)
+    let room = row_h(13.0) * 8.0
+    let start = shown_from(0, tall, room, here, true)
     assert start <= here && here < start + 8
-    assert window_end(start, 8, all.len()) <= start + 10
-    assert window_end(start, 8, all.len()) < all.len()
+    assert window_end(start, tall, room) <= start + 9
 }
 
 test "a pane kept running is dimmed, and going to it shows that pane" {
@@ -143,11 +144,24 @@ test "waiting, hide and new pane take the theme, not a black button" {
 }
 
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
-    assert shown_from(0, 4, 10, 20, true) == 7
-    assert shown_from(2, 4, 3, 20, true) == 2
-    assert shown_from(2, 4, 10, 20, false) == 2
-    assert shift(7, 1, 4, 20) == 8
-    assert shift(0, -1, 4, 20) == 0
+    let tall: Vec<f32> = [10.0 for i in 0..20]
+    assert shown_from(0, tall, 40.0, 10, true) == 7
+    assert shown_from(2, tall, 40.0, 3, true) == 2
+    assert shown_from(2, tall, 40.0, 10, false) == 2
+    assert shift(7, 1, tall, 40.0) == 8
+    assert shift(0, -1, tall, 40.0) == 0
+}
+
+test "a session is set apart from the panes above it, and a drag knows the row below the pointer" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line }, desk.base.Session { name: "b", line }] }]
+    let tall = heights(rows(f), 13.0)
+    assert tall[1] > tall[0] && tall[1] == tall[2]
+    assert row_h(13.0) >= 22.0 && row_h(13.0) <= 24.0
+    assert row_at([20.0, 30.0, 20.0, 20.0], 1, 31.0) == 2
+    assert row_at([20.0, 30.0, 20.0, 20.0], 2, -9.0) == 2
+    assert row_at([20.0, 30.0, 20.0, 20.0], 2, -900.0) == 0
 }
 
 priv fn facts() -> desk.base.Facts {
@@ -160,4 +174,11 @@ priv fn pane_row(line: desk.base.LineId, id: u32) -> desk.base.PaneRow {
 
 priv fn marked(line: desk.base.LineId, id: u32, mark: desk.base.Mark) -> desk.base.PaneRow {
     desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark }
+}
+
+test "a computer that is lost can be tried at once, and one that is up needs no help" {
+    let lost = desk.base.Computer { name: "box", up: false, stands: .Lost, why: "" }
+    assert help_for(lost) == .Some(.TryNow)
+    lost.up = true
+    assert help_for(lost) is .None
 }

@@ -7,6 +7,10 @@ priv const EDGE: f32 = 8.0
 priv const HEAD: f32 = 30.0
 /// The same of one that is below another: about a row of text, as a split of the server's has.
 priv const LOW_HEAD: f32 = 20.0
+/// The button that brings the list back, while it is hidden: as wide as so many letters are high.
+priv const SHOW: f32 = 4.0
+/// How wide the waiting list is, where the window has the room.
+priv const CARD: f32 = 420.0
 /// What lies between two frames.
 priv const GAP: f32 = 8.0
 
@@ -16,7 +20,7 @@ priv const GAP: f32 = 8.0
 pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 /// The list on the left, then the frames beside each other.
-priv struct Plan { list: Option<ui.Rect> = .None, dock: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+priv struct Plan { list: Option<ui.Rect> = .None, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
 /// The least that the changes and the panes beside them have.
 priv const LEAST_DOCK: f32 = 300.0
@@ -34,10 +38,10 @@ priv fn Window.docked(w: Window) -> Dock {
     .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK - GAP), LEAST_DOCK).floor() }
 }
 
-priv fn Window.list_wide(w: Window) -> Option<f32> { if w.list { .Some(w.list_w) } else { .None } }
+pub fn Window.list_wide(w: Window) -> Option<f32> { if w.list { .Some(w.list_w) } else { .None } }
 
 /// What the list and the panes have of the window.
-priv fn Window.room(w: Window) -> ui.WindowInfo {
+pub fn Window.room(w: Window) -> ui.WindowInfo {
     let out = w.facts.window
     if w.docked() is .Beside { wide } { out.w -= wide + GAP }
     out
@@ -57,7 +61,7 @@ priv fn Window.add_dock(w: Window, mut to: Plan) {
         },
         .Over => {
             let x = if to.list is .Some(r) { r.x + r.w + GAP } else { 0.0 }
-            let y = if to.list is .None { w.corner.h } else { 0.0 }
+            let y = if to.list is .None { std.num.max(HEAD, w.corner.h) } else { 0.0 }
             to.dock = .Some(ui.Rect.new(x, y, info.w - x, info.h - y))
         },
     }
@@ -72,8 +76,16 @@ priv fn room_of(w: ui.WindowInfo, list: Option<f32>, n: u64) -> f32 {
 /// What a column has beside its panes: its edges, and a cell between two panes.
 priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * cell }
 
+/// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
+priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
+    let out = plan(w.room(), w.corner, w.list_wide(), size, held)
+    w.add_dock(mut out)
+    out
+}
+
 /// The frames in columns beside each other, and those of a column below each other.
-priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) -> Plan {
+/// `size` is that of the text.
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held]) -> Plan {
     let out = Plan {}
     let left: f32 = 0.0
     if list is .Some(wide) {
@@ -100,9 +112,11 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, held: [Held]) 
     }
     // Without the list the buttons are where the first name would be.
     if list is .None {
+        let taken = corner.w + size * SHOW
+        out.show = .Some(ui.Rect.new(corner.w, 0.0, size * SHOW, std.num.max(HEAD, corner.h)))
         for f in mut out.frames {
-            if f.0.y > 0.0 || f.0.x >= corner.w { continue }
-            let from = std.num.min(corner.w, f.0.x + f.0.w)
+            if f.0.y > 0.0 || f.0.x >= taken { continue }
+            let from = std.num.min(taken, f.0.x + f.0.w)
             f.0 = ui.Rect.new(from, 0.0, f.0.x + f.0.w - from, f.0.h)
         }
     }
@@ -139,8 +153,7 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 /// The node that has it while something is.
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
-    // The waiting list sits in the sidebar, so its keys are under that column.
-    if o.area == "waiting" { id = id.child("side") }
+    if o.area == "waiting" { id = id.child("card") }
     if o.area == "changes" { return id.child("dock").child("changes").child(o.keys) }
     id = id.child("over").child("area")
     for name in o.keys.split("/") { id = id.child(name) }
@@ -150,6 +163,25 @@ pub fn over_keys(o: desk.base.Over) -> ui.Id {
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     let id = w.id
     v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
+}
+
+/// Brings the list back. It says how many wait, as the list would.
+priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let n = f.waiting_n()
+    v.row("back", ui.Box { w: .Hug, h: .Fixed { pt: at.h }, gap: 2.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: at.x + 6.0, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        desk.base.list_button(f, if n == 0 { "Show the List" } else { "Show the List, ${n} waiting" }, mut v, .Run { name: "toggle-list" })
+        if n > 0 { v.text("waits", "${n}", v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.warn), text_trim: .Cap })) }
+    }
+}
+
+/// The waiting list stands over the panes, so that it hides no row and moves none.
+priv fn card(w: Window, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let left = if f.list is .Some(at) { at.x + at.w + GAP } else { EDGE }
+    let wide = std.num.min(CARD, std.num.max(f.window.w - left - EDGE, 0.0))
+    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top: std.num.max(HEAD, w.corner.h), right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(w.areas, f, o, mut v))
+    }
 }
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
@@ -162,12 +194,9 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         if f.list is .Some(at) {
             v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
-                // Over the rows, so that none of them moves.
-                if w.top() is .Some(o) && o.area == "waiting" {
-                    v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(w.areas, f, o, mut v))
-                }
             }
         }
+        if f.show is .Some(at) { back(f, at, mut v) }
         if f.dock is .Some(at) {
             v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
                 v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
@@ -177,6 +206,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, f, mut v))
         v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
         v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
+        if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
         if w.top() is .Some(o) && o.area != "waiting" && o.area != "changes" {
             v.stack("over", ui.Box.fill()) { mut v =>
                 v.rect("behind", ui.Box.fill())

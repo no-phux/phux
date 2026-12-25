@@ -1,0 +1,22 @@
+# With the mouse alone: the list goes and comes back, and every command is in reach.
+focus
+size 1000 640
+wait This computer
+click Hide
+gone This computer
+shot mouse-hidden.png
+click Show the List
+wait This computer
+click Find
+wait Sessions
+click Settings
+wait Scrollback
+key escape
+gone Scrollback
+right 600 300
+wait Split Right
+click Split Right
+type echo a$((1+1))
+key enter
+wait a2
+shot mouse.png

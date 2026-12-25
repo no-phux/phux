@@ -75,13 +75,14 @@ priv fn area_of(word: str) -> CheckoutArea {
     match word { "conflicted" => .Conflicted, "staged" => .Staged, "unstaged" => .Unstaged, "untracked" => .Untracked, _ => .Unknown }
 }
 
-priv fn Core.checked_out(mut c: Core, request: u32, json: [u8]) {
+/// The answer to one of them.
+pub fn Core.checked_out(mut c: Core, request: u32, json: [u8]) {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     c.checked.push(CheckedOut { request, answer: read_checkout(v) })
 }
 
 /// The command itself came to nothing.
-priv fn Core.not_checked_out(mut c: Core, request: u32, text: str) {
+pub fn Core.not_checked_out(mut c: Core, request: u32, text: str) {
     c.checked.push(CheckedOut { request, answer: .Refused { why: "The server refused: ${one_line(text)}" } })
 }
 
@@ -101,8 +102,8 @@ priv fn read_status(v: std.json.Value) -> Checkout {
         ahead: number(v, "ahead") ?? 0, behind: number(v, "behind") ?? 0, cut: yes(v, "truncated")
     }
     let .Some(all) = v.get_view("entries") else { return out }
-    let .Array(rows) = all else { return out }
-    for r in rows {
+    for i in 0..all.len() {
+        let .Some(r) = all.at_view(i) else { continue }
         let path = word(r, "path")
         if path.is_empty() { continue }
         out.files.push(ChangedFile { path, from: word(r, "from"), area: area_of(word(r, "area")), code: one_line(word(r, "code")), added: number(r, "added"), deleted: number(r, "deleted") })

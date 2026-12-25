@@ -1,0 +1,150 @@
+/// Signing in to another computer. ssh asks for a password through this app, which it starts for each
+/// question; that one calls the app that is open and gives its answer to ssh. The answer is in no file, in
+/// no argument, and in nothing that this app says of itself.
+namespace desk.edge
+
+/// How long a person may take, for a code that comes by mail too.
+priv const SIGN_IN_NS: u64 = 600000000000
+/// A question longer than this is none.
+priv const LONGEST: u64 = 16384
+/// Where the app is called. phux keeps this name for the program that ssh asks through.
+priv const CALLS: str = "PHUX_ASKPASS"
+
+/// phux opens the way, and all that ssh says on it can be read while it runs.
+priv const OPEN_WAY: str = "SSH_ASKPASS=$1 SSH_ASKPASS_REQUIRE=force PHUX_ASKPASS=$2; export SSH_ASKPASS SSH_ASKPASS_REQUIRE PHUX_ASKPASS; shift 2; exec \"$@\" 2>&1"
+
+priv struct SignIn {
+    tag: u64,
+    to: desk.app.Asker,
+    door: i32,
+    path: str,
+    /// Who asks now, or -1.
+    caller: i32 = -1,
+    /// The whole question has come.
+    asked: bool = false,
+    rx: std.bytes.Bytes,
+}
+
+/// Starts to sign in. A sign-in that is still going on ends.
+pub fn Edge.sign_in(mut e: Edge, to: desk.app.Asker, computer: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.os.Libc, std.sys.Process } {
+    e.end_sign_in()
+    // Beside the server's own socket, in a directory that no other person can enter.
+    let path = "${e.socket[..e.socket.rfind("/") ?? 0]}/a${now_ns}"
+    let door: i32 = match try std.os.unix_listen(path, 1) {
+        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; std.os.into_raw(move fd) },
+        .Err(_) => -1,
+    }
+    let tag = e.asked.len()
+    let argv: Vec<str> = ["/bin/sh", "-c", OPEN_WAY.clone(), "sh", own_path(), path.clone(), e.phux.clone(), "host-pipe", "--", computer.clone()]
+    e.asked.push(to.clone())
+    e.signs = .Some(SignIn { tag, to: to.clone(), door, path, rx: std.bytes.Bytes.new() })
+    if door >= 0 && e.jobs.start(bphux.net.Task { tag, argv, limit_ns: SIGN_IN_NS }, now_ns) { return }
+    e.end_sign_in()
+    out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "The sign-in could not be started" } })
+}
+
+/// Passes on what ssh asks and says.
+pub fn Edge.tend_sign_in(mut e: Edge, mut out: Vec<desk.app.Event>) needs { std.os.Libc } {
+    let .Some(s) = std.mem.take(mut e.signs) else { return }
+    let said = std.text.from_utf8_lossy(e.jobs.hear(s.tag))
+    if !said.is_empty() { out.push(news(s.to, "said", said)) }
+    s.listen(mut out)
+    e.signs = .Some(move s)
+}
+
+/// Lets in who asks, and takes the question.
+priv fn SignIn.listen(mut s: SignIn, mut out: Vec<desk.app.Event>) needs { std.os.Libc } {
+    if s.caller < 0 {
+        let door = std.os.from_raw(s.door)
+        let got = try std.os.unix_accept(door)
+        let _ = std.os.into_raw(move door)
+        if move got is .Ok(fd) { std.os.set_nonblocking(fd) ?? {}; s.caller = std.os.into_raw(move fd); s.asked = false; s.rx.clear() }
+    }
+    if s.caller < 0 { return }
+    let fd = std.os.from_raw(s.caller)
+    let got = try s.rx.read_from_fd_upto(fd, LONGEST)
+    let _ = std.os.into_raw(move fd)
+    let gone = match got { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    if gone || s.rx.len() > LONGEST {
+        // ssh needs no answer any more: the key was touched, or it gave up.
+        s.hang_up()
+        out.push(news(s.to, "unasked", ""))
+        return
+    }
+    if s.asked { return }
+    let all = s.rx.view_of()
+    let end = all.find_index({ b => b == 0 }) ?? { return }
+    out.push(news(s.to, "asked", std.text.from_utf8_lossy(all[..end])))
+    s.asked = true
+}
+
+/// Gives ssh the answer.
+pub fn Edge.answer(mut e: Edge, text: str) needs { std.os.Libc } {
+    let .Some(s) = std.mem.take(mut e.signs) else { return }
+    if s.caller >= 0 {
+        let fd = std.os.from_raw(s.caller)
+        std.os.write_all(fd, std.bytes.of_str("${text}\n")) ?? {}
+        let _ = std.os.into_raw(move fd)
+        s.hang_up()
+    }
+    e.signs = .Some(move s)
+}
+
+pub fn Edge.end_sign_in(mut e: Edge) needs { std.os.Libc, std.sys.Process } {
+    let .Some(s) = std.mem.take(mut e.signs) else { return }
+    s.close()
+    e.jobs.stop(s.tag)
+}
+
+/// The program that ended was the sign-in.
+pub fn Edge.signed_in(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -> bool needs { std.os.Libc } {
+    if !(e.signs is .Some(s) && s.tag == d.tag) { return false }
+    let .Some(s) = std.mem.take(mut e.signs) else { return false }
+    s.close()
+    if !d.out.is_empty() { out.push(news(s.to, "said", d.out)) }
+    out.push(.Heard { to: s.to.clone(), news: .Ran { what: s.to.what.clone(), status: d.status, out: "", err: if d.late { "It took too long" } else { "" } } })
+    true
+}
+
+priv fn news(to: desk.app.Asker, what: str, text: str) -> desk.app.Event {
+    .Heard { to: to.clone(), news: .Loaded { what: what.clone(), text: .Some(text.clone()), fault: "" } }
+}
+
+priv fn SignIn.hang_up(mut s: SignIn) needs { std.os.Libc } {
+    if s.caller >= 0 { std.os.close_quiet(std.os.from_raw(s.caller)) }
+    s.caller = -1
+    s.rx.clear()
+}
+
+priv fn SignIn.close(mut s: SignIn) needs { std.os.Libc } {
+    s.hang_up()
+    if s.door >= 0 { std.os.close_quiet(std.os.from_raw(s.door)); std.os.unlink(s.path) ?? {} }
+    s.door = -1
+}
+
+/// Where this program is. Its arguments do not say so. One that an update has replaced since is at the same place.
+pub fn own_path() -> str needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    for a in ["-c", "readlink /proc/$$PPID/exe 2>/dev/null || ps -o comm= -p $$PPID"] { std.sys.arg(mut c, a) }
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
+    let said = if ran is .Some(o) { std.text.from_utf8_lossy(o.stdout).trim().clone() } else { "" }
+    if said.ends_with(" (deleted)") { said[..said.len() - 10].clone() } else { said }
+}
+
+/// What ssh started this program for, when it did: to ask the app that is open. The answer goes to standard
+/// output, where ssh reads it.
+pub fn asked_by_ssh(args: [str]) -> Option<u8> needs { std.os.Libc, std.sys.Env, std.sys.Stdio } {
+    let path = std.sys.Env.var(CALLS.clone()) ?? { return .None }
+    if !path.starts_with("/") { return .None }
+    let kind = std.sys.Env.var("SSH_ASKPASS_PROMPT") ?? ""
+    let fd = std.os.unix_connect(path) ?? { return .Some(1) }
+    let answer = std.bytes.Bytes.new()
+    std.os.write_all(fd, std.bytes.of_str("${kind}\n${if args.is_empty() { "" } else { args[0] }}\0")) ?? {}
+    while (answer.read_from_fd_upto(fd, 4096) ?? 0) > 0 {}
+    std.os.close_quiet(move fd)
+    let text = std.text.from_utf8_lossy(answer)
+    // Without a break at its end the person gave none.
+    if !text.ends_with("\n") { return .Some(1) }
+    std.sys.Stdio.write_out(text) ?? { return .Some(1) }
+    .Some(0)
+}

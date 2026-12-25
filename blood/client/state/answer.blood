@@ -169,6 +169,8 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
+        // `refused_with` has told of it.
+        .Checkout => {},
     }
 }
 

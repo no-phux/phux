@@ -7,20 +7,20 @@ pub enum Way { On, Back }
 
 /// A file as the list has it. One that is staged and changed again is there twice.
 @derive(Eq)
-priv struct File { path: str, area: bphux.state.CheckoutArea }
+pub struct File { path: str, area: bphux.state.CheckoutArea }
 
 pub struct State {
     pub open: bool = false,
     /// The pane whose checkout it is, and how that stood when it was read.
     pub on: Option<desk.base.PaneRef> = .None,
-    priv mark: desk.base.Mark = .Quiet,
-    priv cwd: str = "",
+    pub mark: desk.base.Mark = .Quiet,
+    pub cwd: str = "",
     /// Counts the questions. An answer to another one than those that are out comes too late.
-    priv turn: u64 = 0,
-    priv reads: Option<u64> = .None,
-    priv diffs: Option<u64> = .None,
+    pub turn: u64 = 0,
+    pub reads: Option<u64> = .None,
+    pub diffs: Option<u64> = .None,
     /// It was asked to read again before the last answer.
-    priv again: bool = false,
+    pub again: bool = false,
     /// None until the first answer, and when `why` says that there is none.
     pub all: Option<bphux.state.Checkout> = .None,
     pub why: str = "",
@@ -29,18 +29,18 @@ pub struct State {
     pub files_top: u64 = 0,
     pub top: u64 = 0,
     /// The file that the diff on its way is of.
-    priv asked: Option<File> = .None,
+    pub asked: Option<File> = .None,
     /// The file that `sheet` is of. The one picked is on its way when it is another.
-    priv of: Option<File> = .None,
+    pub of: Option<File> = .None,
     pub sheet: Sheet = Sheet {},
     /// As Git wrote it, to copy.
-    priv raw: str = "",
+    pub raw: str = "",
     /// What there is to say about the diff, such as that it is cut.
     pub note: str = "",
     /// What the last key did, until the next one.
     pub said: str = "",
     /// Parts of a row that the wheel has turned.
-    priv rest: f32 = 0.0,
+    pub rest: f32 = 0.0,
 }
 
 pub enum Msg {
@@ -181,7 +181,7 @@ priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: 
     // The same file read again stays where the person reads.
     let top = if of == s.of { s.top } else { 0 }
     s.show_nothing()
-    s.of = of
+    s.of = of.clone()
     match move answer {
         .Diff(d) => {
             s.sheet = Sheet.of(d.text)
@@ -200,8 +200,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Take => take(mut out),
         .Pick { at } => { take(mut out); pick(mut s, f, at, mut out) },
-        .Step { by } => pick(mut s, f, desk.list.shift(s.picked, by, 1, s.count()), mut out),
-        .Files { dy } => { let by = s.turned(dy, FILE); s.files_top = desk.list.shift(s.files_top, by, files_shown(s, f), s.count()) },
+        .Step { by } => pick(mut s, f, shift(s.picked, by, 1, s.count()), mut out),
+        .Files { dy } => { let by = s.turned(dy, FILE); s.files_top = shift(s.files_top, by, files_shown(s, f), s.count()) },
         .Scroll { dy } => { let by = s.turned(dy, f.cell.h); s.scroll(f, by) },
         .Page { way } => { let n = std.num.max(rows_shown(s, f), 2).to_i64() - 1; s.scroll(f, if way is .On { n } else { -n }) },
         .End { way } => { s.top = if way is .On { last_top(s, f) } else { 0 } },
@@ -222,9 +222,19 @@ priv fn pick(mut s: State, f: desk.base.Facts, at: u64, mut out: desk.base.Out) 
 
 pub fn State.count(s: State) -> u64 { if s.all is .Some(all) { all.files.len() } else { 0 } }
 
-priv fn State.keep_in_view(mut s: State, f: desk.base.Facts) { s.files_top = desk.list.shown_from(s.files_top, files_shown(s, f), s.picked, s.count(), true) }
+priv fn State.keep_in_view(mut s: State, f: desk.base.Facts) {
+    let fit = files_shown(s, f)
+    let top = std.num.min(s.files_top, if s.count() > fit { s.count() - fit } else { 0 })
+    s.files_top = if s.picked < top { s.picked } else if s.picked >= top + fit { s.picked + 1 - fit } else { top }
+}
 
-priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.top = desk.list.shift(s.top, by, rows_shown(s, f), s.sheet.rows.len()) }
+/// `by` from `from`, where `fit` of `n` are in view.
+priv fn shift(from: u64, by: i64, fit: u64, n: u64) -> u64 {
+    let last = if n > fit { n - fit } else { 0 }
+    if by < 0 { std.num.min(from - std.num.min(from, (-by).to_u64()), last) } else { std.num.min(from + by.to_u64(), last) }
+}
+
+priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.top = shift(s.top, by, rows_shown(s, f), s.sheet.rows.len()) }
 
 /// Whole rows of `high` points, and what is left for the next turn of the wheel.
 priv fn State.turned(mut s: State, dy: f32, high: f32) -> i64 {

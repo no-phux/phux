@@ -11,7 +11,7 @@ pub fn App.check_out(mut a: App, w: u64, on: desk.base.PaneRef, of: bphux.state.
 }
 
 /// Tells the windows what came. True when something did.
-priv fn App.checked(mut a: App) -> bool {
+pub fn App.checked(mut a: App) -> bool {
     a.checking.retain { x => a.lines.any({ l => l.id == x.line }) }
     let any = false
     for n in 0..a.lines.len() {

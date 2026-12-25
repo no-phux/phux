@@ -72,7 +72,28 @@ pub fn App.settle(mut a: App) -> bool {
         desk.changes.look(mut a.windows[w].areas.changes, a.windows[w].facts, mut asks)
         a.carry_out(w, mut asks)
     }
+    if a.tend_waiting() { changed = true }
     changed
+}
+
+/// Closes a waiting list that the person has finished. While it is open the keyboard stays in it, whatever
+/// comes and goes there.
+priv fn App.tend_waiting(mut a: App) -> bool {
+    let any = false
+    for w in 0..a.windows.len() {
+        let .Some(o) = a.windows[w].top() else { continue }
+        if o.area != "waiting" { continue }
+        let facts = a.windows[w].facts.clone()
+        let next = desk.waiting.tend(mut a.windows[w].areas.waiting, facts)
+        let keys = desk.waiting.field_keys(a.windows[w].areas.waiting, facts)
+        if next is .Stays && keys == o.keys { continue }
+        let out = desk.base.Out {}
+        out.asks.push(if next is .Closes { .Close } else { .Open { over: desk.base.Over { keys, ..o } } })
+        a.carry_out(w, mut out)
+        a.opened = .Some(a.windows[w].id)
+        any = true
+    }
+    any
 }
 
 priv fn selection_in(panes: desk.pane.Panes, frames: [desk.base.Frame]) -> Option<desk.base.PaneRef> {
@@ -161,8 +182,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     let filled = a.windows[w].facts.filled
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
-    let p = plan(a.windows[w].room(), a.windows[w].corner, a.windows[w].list_wide(), [a.windows[w].frames[i] for i in shown])
-    a.windows[w].add_dock(mut p)
+    let p = plan_of(a.windows[w], a.look.size, [a.windows[w].frames[i] for i in shown])
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
@@ -176,6 +196,8 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
         for t in frame.tiles {
             let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
             let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
+            // Nothing came from the server when a question may be answered from now on.
+            if a.windows[w].facts.tile(t.pane) is .Some(was) && was.wants != t.wants { changed = true }
             a.show_copying(n, k, t.pane, focus == .Some(t.pane.clone()))
             if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, a.now) { changed = true }
         }
@@ -191,6 +213,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.list = p.list
     a.windows[w].facts.dock = p.dock
     a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
+    a.windows[w].facts.show = p.show
     changed
 }
 
@@ -226,7 +249,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
     for t in tiling.tiles {
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
-            tile.name = bphux.screen.pane_name(p)
+            tile.name = called(p)
             tile.agent = p.agent.clone()
             tile.state = p.agent_state.clone()
             tile.runs = p.runs()

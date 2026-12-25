@@ -22,7 +22,7 @@ pub fn App.tell_notes(mut a: App, computers: [desk.base.Computer], shown: [desk.
             if a.notes.any({ o => o.computer == computer && o.on.pane == x.pane && o.text == text && a.now < o.at_ns + ONCE_NS }) { continue }
             a.notes.retain { o => o.on != on }
             let name = name_in(computers, computer, x.pane) ?? ""
-            a.effects.push(.Notice { id: end_id(on), title: if name.is_empty() { x.title.clone() } else { "${name}: ${x.title}" }, body: x.body.clone() })
+            a.effects.push(.Notice { note: desk.base.Notice { id: end_id(on), title: if name.is_empty() { x.title.clone() } else { "${name}: ${x.title}" }, body: x.body.clone() } })
             a.notes.push(Noted { on, computer: computer.clone(), text, at_ns: a.now })
         }
     }

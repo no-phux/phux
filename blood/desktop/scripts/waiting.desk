@@ -13,7 +13,7 @@ type Yes
 key enter
 wait heard:Yes
 gone not found
-key escape
+gone Return sends an answer
 sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
 wait ended 0
 wait asks

@@ -1,15 +1,31 @@
 namespace desk.list
 
-/// Draws the list. The heading and New pane stay put; the tree between them scrolls.
+/// How high the soft edge is that says that there is more below.
+priv const SOFT: f32 = 24.0
+
+/// Draws the list. The strips above and below stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: v.style(ui.Style { pad: ui.Insets.all(6.0) }) }) { mut v =>
+    v.col("list", ui.Box { w: .Fill, h: .Fill, gap: PAD, style: v.style(ui.Style { pad: ui.Insets { left: PAD, top: TOP, right: PAD, bottom: PAD } }) }) { mut v =>
         head(f, mut v)
-        if !fault(s).is_empty() { v.text("fault", fault(s), v.style(quiet(f, f.look.bad))) }
-        let all = rows(f)
-        let vis = tree_rows(at.h)
-        let follow = s.seen != f.focus
-        let start = shown_from(s.anchor, vis, current(f), all.len(), follow)
-        let end = window_end(start, vis, all.len())
+        if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+        tree(s, f, tree_h(at.h), mut v)
+        v.row("foot", ui.Box { h: .Fixed { pt: STRIP }, gap: 8.0, align: .Center }) { mut v =>
+            v.button_styled("new", "+ New pane", chrome(f, f.look.text, mut v), .Run { name: "new-pane" })
+            v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+            // The way to every command for somebody who has only a mouse.
+            v.button_styled("find", "Find", chrome(f, f.look.text, mut v), .Run { name: "find" })
+        }
+    }
+}
+
+priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
+    let all = rows(f)
+    let tall = heights(all, f.look.size)
+    let start = shown_from(s.anchor, tall, room, current(f), s.seen != f.focus)
+    let end = window_end(start, tall, room)
+    let used: f32 = 0.0
+    for h in tall[start..end] { used += h }
+    v.stack("tree", ui.Box.fill()) { mut v =>
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
             for i in start..end { row(f, all[i], i, mut v) }
@@ -18,7 +34,16 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
             .Wheel { dy, .. } => .Send(.Scroll { by: if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 } }),
             _ => .Pass,
         } }
-        v.button_styled("new", "+ New pane", chrome(f, false, mut v), .Run { name: "new-pane" })
+        if used > room || end < all.len() { more(f, room, mut v) }
+    }
+}
+
+/// The last rows fade into the ground. It lets presses through.
+priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
+    let top = std.num.max(room - SOFT, 0.0)
+    v.col("more", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        let shade = ui.Gradient { from: f.look.ground.with_alpha(0.0), to: f.look.ground, vertical: true }
+        v.rect("shade", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: v.style(ui.Style { gradient: .Some(shade) }) })
     }
 }
 
@@ -30,45 +55,39 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = v
 }
 
+/// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    let label = if n == 0 { "Waiting" } else { "Waiting ${n}" }
-    v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-        control(f, "wait", label, "waiting", n == 0, mut v)
+    v.row("head", ui.Box { h: .Fixed { pt: STRIP }, gap: 8.0, align: .Center }) { mut v =>
+        if n > 0 {
+            let on = v.is_hovered(v.scope_id().child("wait"))
+            v.button_styled("wait", "Waiting ${n}", chrome(f, f.look.warn, mut v), .Run { name: "waiting" })
+            if on { v.text("wait-key", f.keys_of("waiting"), v.style(ink(f, f.look.quiet))) }
+        }
         v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-        control(f, "hide", "Hide", "toggle-list", false, mut v)
+        desk.base.list_button(f, "Hide the List", mut v, .Run { name: "toggle-list" })
     }
 }
 
-/// A button, quiet when `dim`. Its key sits at the right, in the quiet colour, and only while the pointer is on it, so a narrow list does not wrap.
-priv fn chrome(f: desk.base.Facts, dim: bool, mut v: ui.View<Msg>) -> ui.StyleId {
-    let ink = if dim { f.look.quiet } else { f.look.text }
-    v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(ink) })
-}
-
-priv fn control(f: desk.base.Facts, key: str, label: str, name: str, dim: bool, mut v: ui.View<Msg>) {
-    let on = v.is_hovered(v.scope_id().child(key))
-    v.button_styled(key, label, chrome(f, dim, mut v), .Run { name: name.clone() })
-    if !on { return }
-    let chord = f.keys_of(name)
-    if !chord.is_empty() { v.text("${key}-key", chord, v.style(quiet(f, f.look.quiet))) }
+priv fn chrome(f: desk.base.Facts, color: ui.Color, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(chrome_fill(f)), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(f.look.line), ..ink(f, color) })
 }
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    v.row_at("row", i, ui.Box { h: .Fixed { pt: ROW }, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
+    v.row_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.here { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         else { v.spacer("bar", .Fixed { pt: 3.0 }, .Fill) }
-        let color = if r.dim { f.look.quiet } else if r.here { f.look.text } else { f.look.quiet }
-        v.text_box("name", r.text, .Fill, .Hug, v.style(ink(f, color)))
-        if !r.login.is_empty() { sign_button(f, r.login, mut v) }
-        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(quiet(f, mark_ink(f, r.mark)))) }
+        v.text_box("name", r.text, .Fill, .Hug, v.style(name_style(f, r)))
+        if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
+        if r.mark != .Quiet { v.text("state", r.mark.word(), v.style(ink(f, mark_ink(f, r.mark)))) }
     }
     if r.drag {
         v.on_drag { e =>
             if e.kind is .End {
-                let by = (e.dy / ROW).round().to_i64()
-                if by == 0 { .None } else { .Some(.Drop { from: i, to: landed(rows(f), i, by) }) }
+                let all = rows(f)
+                let to = row_at(heights(all, f.look.size), i, e.dy)
+                if to == i { .None } else { .Some(.Drop { from: i, to: landed(all, i, to) }) }
             } else { .None }
         }
     }
@@ -78,23 +97,30 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
-priv fn sign_button(f: desk.base.Facts, computer: str, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.text) })
-    v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() })
+priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(6.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), ..ink(f, f.look.text) })
+    match help {
+        .SignIn => v.button_styled("sign", "Sign in", style, .Sign { computer: computer.clone() }),
+        .TryNow => v.button_styled("again", "Try now", style, .Again { computer: computer.clone() }),
+    }
 }
 
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
-        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: 2.0, right: 6.0, bottom: 2.0 },
+        pad: ui.Insets { left: 4.0 + 12.0 * r.depth.to_f32(), top: space_above(r), right: 6.0, bottom: 0.0 },
         radius: 4.0, bg: .Some(if r.here { f.look.picked } else { ui.Color.clear() }),
-        font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(if r.dim { f.look.quiet } else { f.look.text }),
         opacity: if r.dim { 0.45 } else { 1.0 },
     }
 }
 
-priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color) } }
+/// A session stands out from its panes.
+priv fn name_style(f: desk.base.Facts, r: Row) -> ui.Style {
+    if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) } }
+    ink(f, if r.here { f.look.text } else { f.look.quiet })
+}
 
-priv fn quiet(f: desk.base.Facts, color: ui.Color) -> ui.Style { ink(f, color) }
+/// The letters stand in the middle of their row by the height that the font gives its capitals.
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(color), text_trim: .Cap } }
 
 priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
     match mark {

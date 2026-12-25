@@ -4,7 +4,7 @@ focus
 wait $
 # The list names every session, open or not.
 run toggle-list
-gone Waiting, button
+gone This computer
 type echo a$((1+1))
 key enter
 wait a2

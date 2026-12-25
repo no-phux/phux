@@ -44,6 +44,13 @@ pub enum To {
     Gone,
 }
 
+/// A notice of the system. Each answer is a button, and `typed` is the title of a field for any other.
+/// A click on a button comes back with its number.
+pub struct Notice { pub id: str, pub title: str, pub body: str, pub answers: Vec<str> = [], pub typed: Option<str> = .None }
+
+/// What the person did with a notice.
+pub enum Reply { Opened, Chose { at: u64 }, Typed { text: str } }
+
 pub enum Ask {
     /// Does a command, on that pane or the one with the keyboard.
     Run { act: bphux.input.Named, on: Option<PaneRef> },
@@ -86,10 +93,12 @@ pub enum Ask {
     Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
+    /// The same for one that a pane shows. It may be to a port of that pane's computer.
+    Reach { on: PaneRef, url: str },
     /// Runs a program. The area hears of it in `heard`, under the name `what`. `tell` is written to its input.
     Exec { area: str, what: str, args: Vec<str>, cwd: str, tell: Option<str> = .None },
     /// A system notice. `id` comes back when it is clicked. A second one with the same id replaces the first.
-    Notice { id: str, title: str, body: str },
+    Notice { note: Notice },
     /// Takes that notice away. A gone id does no harm.
     Withdraw { id: str },
     /// Reads a file. `heard` gets `Loaded`. `text` is None when it is not there
@@ -107,6 +116,13 @@ pub enum Ask {
     /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
     /// does closing the finder.
     Search { text: str },
+    /// Signs in to a computer over ssh. What it says and asks comes to `heard` of the places as `Loaded`, under
+    /// `said`, `asked` and `unasked`, and how it ended as `Ran`, under `signed`.
+    SignIn { computer: str },
+    /// The answer to what ssh asks. It is kept nowhere.
+    Answer { text: str },
+    /// Ends the sign-in that is going on.
+    EndSignIn,
     /// Tries to reach a computer again, now.
     Connect { computer: str },
     /// The registry of computers was changed.

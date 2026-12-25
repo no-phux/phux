@@ -83,24 +83,21 @@ priv fn called_of(computer: str, p: desk.base.PaneRow) -> Called {
     Called { pane: key_of(computer, p.pane.pane), name: if known { p.name.clone() } else { UNKNOWN }, path: p.path.clone(), given: p.given || !known }
 }
 
-priv fn panes_of(c: desk.base.Computer) -> Vec<Called> {
+priv fn panes_of(computer: str, s: desk.base.Session) -> Vec<Called> {
     let out: Vec<Called> = []
-    for s in c.sessions {
-        for t in s.tabs { for p in t.panes { out.push(called_of(c.name, p)) } }
-        for p in s.hidden { out.push(called_of(c.name, p)) }
-    }
+    for t in s.tabs { for p in t.panes { out.push(called_of(computer, p)) } }
+    for p in s.hidden { out.push(called_of(computer, p)) }
     out
 }
 
-/// Names the panes of all computers. Two computers may have panes of one name, since a computer is always
-/// said beside its panes.
+/// Names all panes. Two sessions may have panes of one name, since a session is always said beside its panes.
 pub fn App.name_panes(mut a: App, mut all: Vec<desk.base.Computer>) {
     let numbers: Vec<Number> = []
     for c in mut all {
-        let rows = panes_of(c)
-        tell_apart(mut rows, a.numbers, mut numbers)
-        let at: u64 = 0
         for s in mut c.sessions {
+            let rows = panes_of(c.name, s)
+            tell_apart(mut rows, a.numbers, mut numbers)
+            let at: u64 = 0
             for t in mut s.tabs {
                 for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
                 if t.name.is_empty() && !t.panes.is_empty() { t.name = t.panes[0].name.clone() }

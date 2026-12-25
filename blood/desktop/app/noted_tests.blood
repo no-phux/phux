@@ -14,7 +14,7 @@ priv fn note(mut a: App, title: str) { a.lines[0].core.notes.push(bphux.state.Pa
 priv fn heard_of(mut a: App, shown: [desk.base.PaneRef]) -> str {
     a.tell_notes(marked(.Quiet), shown)
     let out = ""
-    for e in std.mem.take(mut a.effects) { if e is .Notice { title, body, .. } { out.push("${title}: ${body} ") }; if e is .Withdraw { .. } { out.push("gone ") } }
+    for e in std.mem.take(mut a.effects) { if e is .Notice { note } { out.push("${note.title}: ${note.body} ") }; if e is .Withdraw { .. } { out.push("gone ") } }
     out
 }
 
