@@ -52,7 +52,8 @@ if ! portable 14.4 "$tmp/with" "$tmp/without" || ! portable '11.0 14.4' "$tmp/en
   phux_error 'the macOS floor of a Blood build is not held'
   exit 1
 fi
-command rm "$tmp/bin/uname"
+# The rest is as on Linux, wherever this runs.
+printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
 # Only the blood channel carries the Blood terminal client.
 if grep -Fq blood-tui <<<"$(build x86_64-unknown-linux-gnu)"; then
