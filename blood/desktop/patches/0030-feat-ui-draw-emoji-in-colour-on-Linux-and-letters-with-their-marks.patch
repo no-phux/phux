@@ -346,10 +346,19 @@ index 7957acda31f2147920d77315aa53851a38b3a385..46331fd45fa1b439570a7f2d2c45652f
      if (in.frac.x > 0.0 || in.frac.y > 0.0) {
          // The glyph is frac of a pixel right of and below this pixel grid, so each pixel takes its
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 75940a13eefca864a44e9f80c9557ef863a2e51a..5ae8ddc3c9ec3a04b1a8c7f054b001e5ced7aa93 100644
+index 75940a13eefca864a44e9f80c9557ef863a2e51a..f68de36070aaa5d7ae458ba4365b49fa1ea7c788 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1549,7 +1549,7 @@ static void linux_lower_icons(
+@@ -1538,6 +1538,8 @@ static void linux_lower_icons(
+             glyph = ui_lookup_symbol(name, ic->byte_len);
+         }
+         tr.face = 0u;
++        // A picture has its middle where capitals have it.
++        if (base_kind == UI_ICON_EMOJI) tr.align |= (uint8_t)UI_RUN_TRIM_CAP;
+ 
+         // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
+         // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
+@@ -1549,7 +1551,7 @@ static void linux_lower_icons(
              float req_pt = (float)ic->size_milli / 16.0f;
              pt = req_pt < cap_pt ? req_pt : cap_pt;
          } else {
