@@ -29,7 +29,7 @@ use web_sys::{
 use crate::input::WheelAction;
 use crate::search::{Search, find_matches, reveal_row};
 use crate::selection::{Selection, cell_at};
-use crate::session::is_version_refusal;
+use crate::session::{is_missing_session, is_version_refusal};
 use crate::touch::{TouchGesture, TouchMode, TouchStep};
 use crate::{Mark, Metrics, Overlay, render, render_cursor_row};
 
@@ -47,6 +47,7 @@ mod paint;
 mod path_picker;
 mod pointer;
 mod receive;
+mod session_picker;
 mod transport;
 
 use app::*;
@@ -69,8 +70,8 @@ thread_local! {
 
 /// Canvas attribute naming the connection state: `connected` once attached,
 /// `disconnected` after the transport or protocol fails (while it redials),
-/// `incompatible` when the server is on another protocol major and no redial
-/// can help.
+/// `incompatible` when no redial can help (the server is on another protocol
+/// major, the link ended, or the `?session=` asked for is missing).
 pub const CONNECTION_ATTRIBUTE: &str = "data-phux-connection";
 
 /// Canvas attribute holding why the connection stopped for good, set with
@@ -101,6 +102,11 @@ pub const RENDER_EVENT: &str = "phux-render";
 /// listeners may call the client.
 pub const INPUT_DELIVERY_EVENT: &str = "phux-input-delivery";
 
+/// Bubbling `CustomEvent` dispatched on the canvas once a session the picker
+/// switched to is attached; `detail` is its name. The standalone page
+/// writes it into the address bar as `?session=`.
+pub const SESSION_EVENT: &str = "phux-session";
+
 /// DOM id of the element that holds the focused pane's agent badges.
 pub const BADGE_CONTAINER_ID: &str = "phux-agent-badges";
 
@@ -123,6 +129,7 @@ struct AppBindings {
     input: Option<InputBinding>,
     find: Option<find::FindBinding>,
     path_picker: Option<path_picker::PickerBinding>,
+    session_picker: Option<path_picker::PickerBinding>,
     approvals: Option<approvals::ApprovalBinding>,
     blink: Option<BlinkBinding>,
     frame: Option<FrameBinding>,

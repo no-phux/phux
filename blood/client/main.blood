@@ -48,7 +48,7 @@ priv fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms
     r
 }
 
-/// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]
+/// `bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size]
 /// [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]`: the terminal client. `--host`:
 /// SOCKET leads to a server on the machine NAME. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
 priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
@@ -56,6 +56,8 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let role: u8 = 0
     let locked = false
     let recorded = false
+    let pane = ""
+    let start: Option<bphux.net.Start> = .None
     let far = bphux.net.Far {}
     let i: u64 = 2
     while i < a.len() {
@@ -75,14 +77,23 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
             if id > 4294967295 { return refuse("--id takes a session's number") }
             target = .Id { id: id.to_u32() }
         }
+        else if a[i] == "--pane" && i + 1 < a.len() { pane = a[i + 1].clone() }
+        else if a[i] == "--tab" && i + 1 < a.len() {
+            start = .Some(.Tab { index: std.num.parse_u64(a[i + 1]) ?? { return refuse("--tab takes a number, from 0") } })
+        }
         else if a[i] == "--host" && i + 1 < a.len() { far.name = a[i + 1].clone() }
         else if a[i] == "--transport" && i + 1 < a.len() { far.transport = a[i + 1].clone() }
         else if a[i] == "--handoff" && i + 1 < a.len() { far.handoff = a[i + 1].clone() }
         else { return refuse("${a[i]} is not supported") }
         i += 2
     }
-    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size] [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]") }
-    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded }, move far)
+    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size] [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]") }
+    // Read last, since the machine may be named after it.
+    if !pane.is_empty() {
+        start = bphux.net.start_of(pane, far.name)
+        if start is .None { return refuse("--pane takes @N or HOST/@N") }
+    }
+    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded, start }, move far)
 }
 
 priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
@@ -92,7 +103,7 @@ priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
 
 /// `bphux SOCKET SESSION [COLSxROWS] [QUIET_MS] [TEXT]`
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym } {
         let a = std.os.args()
         // Asked before each attach, to see whether this system can run the client.
         if a.len() == 1 && a[0] == "--version" { std.sys.Stdio.write_out("bphux\n") ?? {}; return 0 }

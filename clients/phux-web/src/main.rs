@@ -5,8 +5,9 @@
 //! into `#phux-term`, sized to fill the window. A `?token=<hex>` parameter,
 //! or the pair link's `#token=<hex>` fragment (scrubbed from history once
 //! read), offers that bearer to a token-authenticated `wss://` listener.
-//! Either way the page reconnects after the server restarts or the network
-//! drops.
+//! `?session=NAME` (or a session key) opens that session; the session
+//! picker keeps it current as you switch. Either way the page reconnects
+//! after the server restarts or the network drops.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -32,6 +33,7 @@ async fn auto_start() -> Result<(), JsValue> {
         &location.search().unwrap_or_default(),
         &location.hash().unwrap_or_default(),
     );
+    let session = phux_web::page::session_param(&location.search().unwrap_or_default());
     scrub_token_fragment(&window)?;
     let ws_url =
         url.unwrap_or_else(|| format!("ws://{}/session", location.host().unwrap_or_default()));
@@ -40,12 +42,16 @@ async fn auto_start() -> Result<(), JsValue> {
         .and_then(|document| document.get_element_by_id("phux-term"))
         .ok_or_else(|| JsValue::from_str("canvas element not found"))?
         .dyn_into()?;
-    let client = match token.as_deref() {
-        Some(token) => {
-            phux_web::client::run_with_token(&ws_url, token, canvas.clone(), 80, 24).await?
-        }
-        None => phux_web::client::run(&ws_url, canvas.clone(), 80, 24).await?,
-    };
+    track_session(&window, &canvas)?;
+    let client = phux_web::client::run_session(
+        &ws_url,
+        token.as_deref(),
+        session.as_deref(),
+        canvas.clone(),
+        80,
+        24,
+    )
+    .await?;
     let live = client.enable_auto_reconnect(&ws_url, token.as_deref());
     fit_to_window(&window, &canvas, live)
 }
@@ -60,6 +66,36 @@ fn scrub_token_fragment(window: &Window) -> Result<(), JsValue> {
     window
         .history()?
         .replace_state_with_url(&JsValue::NULL, "", Some(&bare))
+}
+
+/// Write the session the picker switched to into the address bar, so a
+/// reload or a copied URL opens it again.
+fn track_session(window: &Window, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
+    let page = window.clone();
+    let on_switch =
+        Closure::<dyn FnMut(web_sys::CustomEvent)>::new(move |event: web_sys::CustomEvent| {
+            let Some(session) = event.detail().as_string() else {
+                return;
+            };
+            let location = page.location();
+            let (Ok(path), Ok(search), Ok(hash)) =
+                (location.pathname(), location.search(), location.hash())
+            else {
+                return;
+            };
+            let search = phux_web::page::with_session(&search, &session);
+            if let Ok(history) = page.history() {
+                let url = format!("{path}{search}{hash}");
+                let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+            }
+        });
+    canvas.add_event_listener_with_callback(
+        phux_web::client::SESSION_EVENT,
+        on_switch.as_ref().unchecked_ref(),
+    )?;
+    // The page lives as long as the terminal it shows.
+    on_switch.forget();
+    Ok(())
 }
 
 /// Keep the terminal filling the window: refit at most once a frame when
