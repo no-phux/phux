@@ -1,5 +1,5 @@
 use super::{
-    ConsumerReference, Dirty, GhosttyTerminal, ReferenceCursorMode, RenderWalk, RowTail,
+    ConsumerReference, Dirty, GhosttyTerminal, ReferenceCursorMode, RenderWalk, RowEnd, RowTail,
     SnapshotBytes, SnapshotSynthesizer, SynthesisError, TerminalGeneration, assemble_diff,
     emit_epilogue, emit_screen_mode, fresh_render_trio, grid_dims, render_row_body,
     walk_viewport_rows,
@@ -104,15 +104,15 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                 let i = usize::from(row_index);
                 let (done, rest) = tails.split_at_mut(i);
                 let tail = &mut rest[0];
-                let (was_wrapped, was_col, was_glyph) =
-                    (tail.wrapped, tail.col, std::mem::take(&mut tail.glyph));
+                let (was_end, was_col, was_glyph) =
+                    (tail.end, tail.col, std::mem::take(&mut tail.glyph));
                 let body = &mut tick_rows[i];
                 body.clear();
                 render_row_body(cells, row, (row_index, cols), done.last(), body, tail)?;
                 above_changed = dirty
-                    && (was_wrapped || tail.wrapped)
-                    && (was_wrapped, was_col, was_glyph.as_slice())
-                        != (tail.wrapped, tail.col, tail.glyph.as_slice());
+                    && (was_end, tail.end) != (RowEnd::Stops, RowEnd::Stops)
+                    && (was_end, was_col, was_glyph.as_slice())
+                        != (tail.end, tail.col, tail.glyph.as_slice());
                 if dirty {
                     row.set_dirty(false)?;
                 }
