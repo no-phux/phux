@@ -342,7 +342,8 @@ the read.
 Usage: phux agent clear [--json] [TARGET]
 
 Arguments:
-  [TARGET]  Target selector (resolves to one pane). Omit for the focused pane.
+  [TARGET]  Target selector (resolves to one pane). `.` or none: the pane this
+            runs in, else the focused pane.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -637,8 +638,8 @@ title-scoped rules.
 Usage: phux agent explain [FLAGS] [TARGET]
 
 Arguments:
-  [TARGET]  Target selector (resolves to one pane). Omit for the focused pane.
-            Not used in offline (`--file`) mode.
+  [TARGET]  Target selector (resolves to one pane). `.` or none: the pane this
+            runs in, else the focused pane. Not used in offline (`--file`) mode.
 
 Flags:
       --json             Print JSON instead of text (`phux help json`).
@@ -1298,7 +1299,8 @@ when the read-back does not confirm it.
 Usage: phux agent set <FLAGS> [TARGET]
 
 Arguments:
-  [TARGET]  Target selector (resolves to one pane). Omit for the focused pane.
+  [TARGET]  Target selector (resolves to one pane). `.` or none: the pane this
+            runs in, else the focused pane.
 
 Flags:
       --name <NAME>            Human-facing agent name (required, non-empty).
@@ -1328,7 +1330,8 @@ Show inferred state for one pane
 Usage: phux agent show [--json] [TARGET]
 
 Arguments:
-  [TARGET]  Target selector (resolves to one pane). Omit for the focused pane.
+  [TARGET]  Target selector (resolves to one pane). `.` or none: the pane this
+            runs in, else the focused pane.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
