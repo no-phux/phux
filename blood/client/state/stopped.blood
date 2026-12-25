@@ -3,7 +3,7 @@
 namespace bphux.state
 
 /// The server answers before it has started the shells again. So long a pane may still come back by itself.
-priv const RETURNS_NS: u64 = 3000000000
+priv const RETURNS_NS: u64 = 2000000000
 
 pub struct Stopped {
     /// Its lasting name.
