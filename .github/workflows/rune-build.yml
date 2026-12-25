@@ -26,6 +26,11 @@ on:
       qualify:
         type: boolean
         default: true
+      # Build the Linux packages as they ship. ci.yml passes false for a
+      # commit that changes nothing about them. A tag passes nothing.
+      release:
+        type: boolean
+        default: true
       # Run Linux tests, lint and packaging independently.
       split:
         type: boolean
@@ -68,6 +73,7 @@ jobs:
         with:
           name: linux-x86_64
           qualify: ${{ inputs.qualify }}
+          release: ${{ inputs.release }}
           phase: ${{ !inputs.split && 'all' || inputs.qualify && 'package' || 'test' }}
           shard: ${{ inputs.split && !inputs.qualify && '1/2' || '' }}
 
@@ -144,6 +150,7 @@ jobs:
         with:
           name: linux-aarch64
           qualify: ${{ inputs.qualify }}
+          release: ${{ inputs.release }}
           phase: ${{ inputs.split && 'package' || 'all' }}
 
   # The Mac jobs form two chains, so a run holds two of the five Mac runners

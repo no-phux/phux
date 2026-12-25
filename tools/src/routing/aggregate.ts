@@ -23,6 +23,7 @@ const FLAGS = [
   "native",
   "rune",
   "rune_qualify",
+  "rune_release",
   "release_qualify",
 ] as const;
 
@@ -75,8 +76,9 @@ export function gateFailures(event: string, results: Table): string[] {
   const malformed = FLAGS.filter((key) => outputs[key] !== "true" && outputs[key] !== "false");
   if (malformed.length > 0) failures.push(`plan outputs not true/false: ${malformed.join(", ")}`);
   const release = event === "pull_request" && outputs["release_qualify"] === "true";
-  if (release && outputs["rune"] === "true" && outputs["rune_qualify"] !== "true") {
-    failures.push("a Rune-affecting release PR must qualify Rune");
+  const packaged = outputs["rune_qualify"] === "true" && outputs["rune_release"] === "true";
+  if (release && outputs["rune"] === "true" && !packaged) {
+    failures.push("a Rune-affecting release PR must qualify Rune as it ships");
   }
   for (const id of Object.keys(results)) {
     if (!PASSING.has(result(results, id) ?? "")) failures.push(`${id} neither passed nor skipped`);

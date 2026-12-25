@@ -220,7 +220,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
   expect(script).toBe("bun tools/main.ts ci-aggregate");
   const baseline: Record<string, { result: string; outputs?: Record<string, string> }> =
     Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }]));
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   baseline["plan"] = {
     result: "success",
     outputs: Object.fromEntries(flags.map((flag) => [flag, "false"])),
@@ -273,7 +273,7 @@ test("every selected lane, archive build and web half must succeed, not skip", (
   const script = run(
     steps(job(CI, "ci")).find((step) => run(step).includes("tools/main.ts ci-aggregate")) ?? {},
   );
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   const selected: Record<string, string[]> = {
     guards: ["guards"],
     lint: ["lint"],
@@ -336,12 +336,17 @@ test("pull requests and merge groups write receipts; content publishes after a g
 });
 
 test("strict plan checks retain mandatory native, queue Apple and release packaging", () => {
-  const flags = [...LANES, "rune_qualify", "release_qualify"];
+  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
   for (const event of ["push", "merge_group", "pull_request"]) {
     const release = event === "pull_request";
     const outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
     if (release)
-      Object.assign(outputs, { release_qualify: "true", rune: "true", rune_qualify: "true" });
+      Object.assign(outputs, {
+        release_qualify: "true",
+        rune: "true",
+        rune_qualify: "true",
+        rune_release: "true",
+      });
     const baseline = {
       ...Object.fromEntries(needs(job(CI, "ci")).map((id) => [id, { result: "success" }])),
       plan: { result: "success", outputs },

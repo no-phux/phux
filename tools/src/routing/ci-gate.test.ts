@@ -18,7 +18,7 @@ const baseline = {
   plan: {
     result: "success",
     outputs: Object.fromEntries(
-      [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
+      [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
     ),
   },
   "queue-apple": { result: "success" },

@@ -66,6 +66,29 @@ test.each([
   }
 });
 
+test("main packages Rune as it ships only when its packaging changed", () => {
+  const release = (paths: string[], event: string, fast = true) => {
+    const c = classifier.classify(paths);
+    const scope = { kind: "diff" as const, paths };
+    const p = plan(c, triggerFor(event), { pullRequestFast: fast, scope });
+    return planOutputs(p, c)["rune_release"];
+  };
+  const code = "clients/rune/src/main.rs";
+  expect(release([code], "push")).toBe(false);
+  expect(release([code, "clients/rune/Cargo.lock"], "push")).toBe(true);
+  expect(release([".github/workflows/rune-build.yml"], "push")).toBe(true);
+  // A pull request packages nothing, except the one that releases.
+  expect(release(["clients/rune/Cargo.lock"], "pull_request")).toBe(false);
+  expect(release([code], "pull_request", false)).toBe(true);
+  // Without a known diff the package is the one that ships.
+  const full = plan(classifier.classify([code]), "push", { scope: { kind: "full" } });
+  expect(full.runeRelease).toBe(true);
+  // A tag builds what it publishes, whatever main built before.
+  const inputs = table(table(table(workflow("rune-build.yml")["on"])["workflow_call"])["inputs"]);
+  expect(table(inputs["release"])).toMatchObject({ type: "boolean", default: true });
+  expect(withInput(job(workflow("rune-client.yml"), "build"), "release")).toBeUndefined();
+});
+
 test("Linux mode is an explicit option, never the legacy queue boolean", () => {
   const paths = ["clients/rune/src/main.rs"];
   const c = classifier.classify(paths);

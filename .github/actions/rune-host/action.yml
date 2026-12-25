@@ -8,6 +8,10 @@ inputs:
     description: Package this host and launch the archive. False keeps the rune-check steps and, on linux-x86_64, cargo-deny.
     required: false
     default: "true"
+  release:
+    description: Build the package as it ships. False packages and launches an unoptimized build, for a commit that ships nothing.
+    required: false
+    default: "true"
   phase:
     description: all runs every check. lint runs fmt, clippy, check, doc and x86 cargo-deny; test runs Rust and notice tests; package only packages and qualifies.
     required: false
@@ -48,9 +52,10 @@ runs:
         bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
     # A release waits for the x86_64 package, the longest job of its run: 12
     # minutes with this cache, 18 to 25 without. The aarch64 package keeps
-    # none, because all caches together have to fit in GitHub's 10 GB.
+    # none, and neither does an unoptimized one, because all caches together
+    # have to fit in GitHub's 10 GB.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: (inputs.phase != 'package' || inputs.name == 'linux-x86_64') && (runner.os == 'Linux' || inputs.phase != 'lint')
+      if: (inputs.phase != 'package' || (inputs.name == 'linux-x86_64' && inputs.release == 'true')) && (runner.os == 'Linux' || inputs.phase != 'lint')
       with:
         workspaces: |
           clients/rune -> target
@@ -197,7 +202,12 @@ runs:
     - name: Package
       if: inputs.qualify == 'true'
       shell: bash
+      env:
+        RELEASE: ${{ inputs.release }}
       run: |
+        # The same steps and paths, without the ten minutes of optimizing.
+        [[ "$RELEASE" == true ]] ||
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off
         version="$(sed -n 's/^version = "\(.*\)"/\1/p' clients/rune/Cargo.toml | head -1)"
         cd clients/rune
         cargo xtask package "$version" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/app"
@@ -314,7 +324,7 @@ runs:
         retention-days: 14
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       id: archive
-      if: inputs.qualify == 'true'
+      if: inputs.qualify == 'true' && inputs.release == 'true'
       continue-on-error: true
       with:
         name: rune-${{ inputs.name }}
@@ -322,7 +332,7 @@ runs:
         if-no-files-found: error
         retention-days: 14
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: inputs.qualify == 'true' && steps.archive.outcome == 'failure'
+      if: inputs.qualify == 'true' && inputs.release == 'true' && steps.archive.outcome == 'failure'
       with:
         name: rune-${{ inputs.name }}
         path: ${{ runner.temp }}/dist/*
