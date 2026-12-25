@@ -60,6 +60,8 @@
   choice made here when it stops, and reads the file at its next start.
 - **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
   Notices can be switched off in the settings of one.
+- **The session `quick`** of the old app's quick terminal is known by its name only. It is left out of the lists where
+  that quick terminal is switched on, as read when this app starts. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
