@@ -59,7 +59,7 @@ priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     let all = f.shares_of(t.pane)
     if all.is_empty() { return }
     let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
-    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
+    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
     v.describe(0, "Show what the program in this pane publishes")
 }
 

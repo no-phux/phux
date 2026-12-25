@@ -128,6 +128,34 @@ test "a whole file stays beside the panes, at its line, and the changes come bac
     assert asked(mut out) == "status#4 "
 }
 
+test "what is read while its computer is away is not waited for, and is read again when it is back" {
+    let (s, f, out) = (State {}, facts(), desk.base.Out {})
+    command(mut s, f, view_file(1), .Some(pane(1)), mut out)
+    heard(mut s, f, .Checkout { turn: 1, answer: .File(bphux.state.FileText { text: "one\n" }) }, mut out)
+    let _ = asked(mut out)
+    f.frames = [desk.base.Frame { line: pane(1).line, still: [desk.base.Tile { pane: pane(1), at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    update(mut s, f, .Read, mut out)
+    look(mut s, f, mut out)
+    assert !s.is_reading() && s.away && s.page.raw == "one\n"
+    let _ = asked(mut out)
+    let line = desk.base.LineId { n: pane(1).line.n, gen: 7 }
+    f.frames = [desk.base.Frame { line, tiles: [desk.base.Tile { pane: desk.base.PaneRef { line, pane: pane(1).pane }, at: ui.Rect.new(0.0, 0.0, 9.0, 9.0) }] }]
+    look(mut s, f, mut out)
+    assert !s.away && s.is_reading() && asked(mut out).starts_with("file /tmp/x")
+    assert if s.doc is .Some(d) { d.on.line == line } else { false }
+}
+
+test "a file that is no text says how large it is, and a picture is kept to be drawn" {
+    let (s, f, out) = (State {}, facts(), desk.base.Out {})
+    command(mut s, f, view_file(1), .Some(pane(1)), mut out)
+    heard(mut s, f, .Checkout { turn: 1, answer: .File(bphux.state.FileText { text: "", binary: true, size: 4711000, bytes: [0, 1] }) }, mut out)
+    assert s.page.note == "This file is not text. It has 4.7 MB." && !s.can_edit()
+    if s.doc is .Some(d) { s.doc = .Some(Doc { on: d.on.clone(), path: "/tmp/x.PNG", after: .Nothing }) }
+    update(mut s, f, .Read, mut out)
+    heard(mut s, f, .Checkout { turn: 2, answer: .File(bphux.state.FileText { text: "", binary: true, size: 2, bytes: [0, 1] }) }, mut out)
+    assert s.page.note.is_empty() && s.page.picture.len() == 2 && s.page.stamp == 2
+}
+
 test "a file that was opened from the panes leaves nothing behind" {
     let (s, f, out) = (State {}, facts(), desk.base.Out {})
     command(mut s, f, view_file(1), .Some(pane(1)), mut out)

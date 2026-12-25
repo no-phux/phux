@@ -59,6 +59,7 @@ priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mu
 
 /// Whose it is just now.
 priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
+    if x.away { return ("Its computer is out of reach. This is the last of it.", f.look.warn) }
     if !x.says.is_empty() { return (x.says.clone(), f.look.warn) }
     if x.gone { return ("The program that shows this has ended. This is the last of it.", f.look.warn) }
     if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
@@ -142,7 +143,7 @@ pub fn document_letter(text: str) -> Option<Msg> {
 priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let keys = f.keys_of("pages")
     let text = if !has_keys(f) { "${keys} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() }
-        else if s.share(f) is .Some(x) { if !x.picture { "Space page   m source   c copy   Esc close" } else if x.drives { "Keys go to the page   ${keys} close" } else if may_use(x) { "Click or type to use it   Esc close" } else { "Esc close" } }
+        else if s.share(f) is .Some(x) { if !x.picture { "Space page   ${if is_markdown(x.media) { "m source   " } else { "" }}c copy   Esc close" } else if x.drives { "Keys go to the page   ${keys} close" } else if may_use(x) { "Click or type to use it   Esc close" } else { "Esc close" } }
         else { "Esc close" }
     v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
 }
@@ -163,7 +164,7 @@ priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
     v.button_styled(key, label, style, move msg)
     v.describe(0, says)
 }

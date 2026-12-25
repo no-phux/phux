@@ -551,6 +551,8 @@ pub struct Share {
     /// This person uses it now.
     pub drives: bool = false,
     pub version: u64 = 0,
+    /// Its computer is out of reach, and this is the last of it.
+    pub away: bool = false,
 }
 
 /// No width when it could not be read.
@@ -563,6 +565,15 @@ pub fn Facts.share(f: Facts, on: PaneRef) -> Option<view Share> {
 }
 
 pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone())] }
+
+/// Whether the computer of a pane in view is out of reach now.
+pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (!x.notice.is_empty() || x.tiles.is_empty() && !x.still.is_empty()) }) }
+
+/// The same pane on the connection of now, which is another one after its computer was away.
+pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {
+    for x in f.frames { if x.line.n == on.line.n { return PaneRef { line: x.line, pane: on.pane.clone() } } }
+    on.clone()
+}
 
 /// The areas that are shown beside the panes. Every command goes on working while one has the keyboard.
 pub fn is_beside(area: str) -> bool { area == "changes" || area == "pages" }

@@ -16,7 +16,7 @@ priv fn paint_all(jobs: std.sync.Channel<Work>, done: std.sync.Channel<desk.app.
         let pixels = move into
         pixels.clear()
         let size: Option<(u64, u64)> = match try image.decode_into(sketch.bytes, image.Caps.default(), mut pixels) { .Ok(h) => .Some((h.w.to_u64(), h.h.to_u64())), .Err(_) => .None }
-        let _ = done.send(desk.app.Painted { on: sketch.on.clone(), version: sketch.version, size, pixels: move pixels })
+        let _ = done.send(desk.app.Painted { of: sketch.of.clone(), version: sketch.version, size, pixels: move pixels })
     }
 }
 

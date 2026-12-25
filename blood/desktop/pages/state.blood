@@ -78,7 +78,13 @@ priv fn shut(mut s: State, mut out: desk.base.Out) { s.open = false; out.asks.pu
 /// Once after every change. A pane that publishes something is followed; beside any other the last one stays.
 pub fn look(mut s: State, f: desk.base.Facts) {
     if !s.open { return }
-    if s.on is .Some(p) { if f.share(p) is .None { s.show(.None) } }
+    if s.on is .Some(p) {
+        if f.share(p) is .None {
+            // After its computer was away it is the same one, and the person is where they were.
+            let now = f.today(p)
+            if now != p && f.share(now) is .Some(_) { s.on = .Some(now); s.version = 0 } else { s.show(.None) }
+        }
+    }
     let moved = f.focus != s.beside
     if f.focus is .Some(p) && (moved || s.on is .None) {
         s.beside = .Some(p.clone())
@@ -114,7 +120,7 @@ pub fn State.share(s: State, f: desk.base.Facts) -> Option<view desk.base.Share>
 }
 
 /// The person may use it now.
-pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && x.refused.is_empty() }
+pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.refused.is_empty() }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
@@ -132,7 +138,7 @@ priv fn State.read(mut s: State, f: desk.base.Facts, media: str, text: Option<st
     s.set(f, is_markdown(media))
 }
 
-priv fn is_markdown(media: str) -> bool { media.lower().starts_with("text/markdown") }
+pub fn is_markdown(media: str) -> bool { media.lower().starts_with("text/markdown") }
 
 priv fn State.set(mut s: State, f: desk.base.Facts, drawn: bool) {
     s.paper = if drawn && s.shows is .Drawn { desk.paper.Paper.of(s.raw) } else { desk.paper.Paper.plain(s.raw) }
