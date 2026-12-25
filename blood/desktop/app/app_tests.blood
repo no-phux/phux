@@ -289,7 +289,7 @@ test "a window is called by the pane with the keyboard and its session" {
     for t in mut a.windows[0].facts.frames[0].tiles { if on == .Some(t.pane.clone()) { t.name = "vim" } }
     assert a.windows[0].title() == "vim — ${place}"
     a.windows[0].facts.frames.clear()
-    assert a.windows[0].title() == "phux"
+    assert a.windows[0].title() == "Phux Blood"
 }
 
 test "a session whose connection is lost can still be read, takes no keys, and gives way to the new picture" {

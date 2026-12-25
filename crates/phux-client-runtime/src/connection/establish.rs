@@ -127,12 +127,12 @@ async fn establish_uds(path: &Path) -> Result<Io, DialFailure> {
             path: path.to_path_buf(),
             error,
         })?;
-    let stream = tokio::net::UnixStream::connect(path)
-        .await
-        .map_err(|error| DialFailure::Uds {
-            path: path.to_path_buf(),
-            error,
-        })?;
+    let uds = |error| DialFailure::Uds {
+        path: path.to_path_buf(),
+        error,
+    };
+    phux_config_core::socket::refuse_shared_tmp(path).map_err(uds)?;
+    let stream = tokio::net::UnixStream::connect(path).await.map_err(uds)?;
     Ok(Io::from_unix_stream(stream))
 }
 

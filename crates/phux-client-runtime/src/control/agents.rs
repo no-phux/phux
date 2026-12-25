@@ -148,6 +148,7 @@ impl ControlPlane {
                 resource,
             } => {
                 self.roster.question_reads.remove(&terminal_id);
+                let suggestions = phux_protocol::text::plain_answers(suggestions);
                 if !self.confirm_question(&terminal_id, &id, &question, &suggestions) {
                     self.forget_question(&terminal_id);
                     self.live_asks.insert(

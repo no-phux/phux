@@ -59,14 +59,14 @@ register_desktop_entry() {
   [ ! -d "${entries}/$2.desktop" ] || return 1
   entry="$(mktemp "${entries}/.phux-desktop.XXXXXX")" || return 1
   # The executable is replaced; the field codes after it (`%u`) stay. The
-  # name is set here because older archives still carry the previous one.
-  if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk '
+  # name is set here because older archives of Phux still carry the previous one.
+  if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk -v id="$2" '
     /^Exec=/ { codes = $0; sub(/^Exec=[^ ]*/, "", codes); print "Exec=" ENVIRON["PHUX_DESKTOP_EXEC"] codes; next }
     /^Icon=/ { print "Icon=" ENVIRON["PHUX_DESKTOP_ICON"]; next }
-    /^Name=/ { print "Name=Phux"; next }
+    /^Name=/ && id == "sh.phux.rune" { print "Name=Phux"; next }
     { print }
   ' "$desktop_source" > "$entry" && chmod 644 "$entry" && mv -f "$entry" "${entries}/$2.desktop"; then
-    register_scheme_handler "$entries" "$2.desktop"
+    ! grep -q '^MimeType=.*x-scheme-handler/phux' "$desktop_source" || register_scheme_handler "$entries" "$2.desktop"
     return 0
   fi
   rm -f "$entry"
@@ -75,12 +75,13 @@ register_desktop_entry() {
 
 # phux://connect links open the app: the entry's MimeType names the scheme,
 # and the desktop's own tools make it the handler. Without them a desktop
-# still reads the entry when it next scans; nothing here is fatal.
+# still reads the entry when it next scans; nothing here is fatal. Phux Blood
+# only says that it can open them: which app does is the person's choice.
 register_scheme_handler() {
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$1" >/dev/null 2>&1 || true
   fi
-  if command -v xdg-mime >/dev/null 2>&1; then
+  if [ "$2" != sh.phux.blood.desktop ] && command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default "$2" x-scheme-handler/phux >/dev/null 2>&1 \
       || phux_message warn "could not make Phux open phux:// links; run: xdg-mime default $2 x-scheme-handler/phux"
   fi
@@ -224,13 +225,17 @@ unpack_rune_linux() {
     || die "the binary does not run here, or is not version ${build_id}; nothing was installed"
 }
 
-publish_rune_linux() {
+lock_applications_linux() {
   mkdir -p "$applications_dir"
   app_lock="${applications_dir}/.phux-desktop-install.lock"
   trap '' HUP INT TERM
   mkdir "$app_lock" 2>/dev/null || die "another install is publishing; if none is running, remove ${app_lock}"
   app_locked=1
   trap_signals
+}
+
+publish_rune_linux() {
+  lock_applications_linux
   installed="${applications_dir}/phux-rune"
   [ ! -L "$installed" ] || die "refusing to replace a symlink: ${installed}"
   if [ -e "$installed" ] && [ ! -f "${installed}/phux-rune.release" ]; then

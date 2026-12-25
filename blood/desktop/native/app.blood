@@ -254,6 +254,8 @@ pub extern service AppSys {
     @target(os = "macos")
     priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
     @target(os = "macos")
+    priv fn give_links(scheme: [u8], app: [u8]) -> i32 = "phux_native_give_links"
+    @target(os = "macos")
     priv fn beep() = "phux_native_beep"
     @target(os = "macos")
     priv fn dock_number(n: u64) = "phux_native_dock_number"

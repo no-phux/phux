@@ -69,6 +69,7 @@ uint64_t phux_native_selected_read(uint64_t window, uint8_t *out, uint64_t cap);
 void phux_native_selected_write(uint64_t window, const uint8_t *text, uint64_t len);
 
 /* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
+int32_t phux_native_give_links(const uint8_t *scheme, uint64_t scheme_len, const uint8_t *app, uint64_t app_len);
 void phux_native_beep(void);
 void phux_native_dock_number(uint64_t n);
 void phux_native_keep_secret(uint32_t on);

@@ -153,6 +153,8 @@ const ROUTES: Record<string, Surface[]> = {
   // Brand release plumbing is verified by guards. Changed application artwork
   // still routes through its destination's packaging/build checks.
   "brand.{config,lock}.json": [],
+  // The app of the blood channel, which has a build and a proof of its own (desk-build.yml).
+  "packaging/blood-desktop/**": [],
   // Release checks the guards and release workflows run.
   "packaging/{check-release-version,test-release-cpu-baselines}.sh": [],
   "packaging/skills/**": [],

@@ -1,5 +1,6 @@
 //! Refusals, effects, handoff, and how an update reports what it did.
 
+use super::desktop::Desktop;
 use super::{
     Asset, Build, Channel, DOCUMENT_SCHEMA_VERSION, Entry, Install, InstallSource, PathBuf, Plan,
     ReleaseSource, UnknownReason, UpdateError, Version, VersionChange, codes, current_protocol,
@@ -103,6 +104,8 @@ pub(crate) struct UpdateEnv<'a> {
     /// Where a macOS release's `phux Server.app` is installed
     /// (`phux_config::server_bundle::root`); `None` skips it.
     pub(crate) server_bundle: Option<std::path::PathBuf>,
+    /// The installed Phux Blood, which follows the CLI; `None` without one.
+    pub(crate) desktop: Option<std::path::PathBuf>,
 }
 
 /// How the live-server handoff went.
@@ -186,6 +189,8 @@ pub(crate) struct Outcome {
     pub(crate) backup: Option<PathBuf>,
     /// How the live-server handoff went.
     pub(crate) handoff: Option<Handoff>,
+    /// What became of the desktop app, when one is installed.
+    pub(crate) desktop: Option<Desktop>,
 }
 
 impl Outcome {
@@ -232,6 +237,7 @@ impl Outcome {
                 "result": handoff.as_str(),
                 "detail": handoff.detail(),
             })),
+            "desktop": self.desktop.as_ref().map(Desktop::document),
         })
     }
 
@@ -252,6 +258,7 @@ impl Outcome {
         if let Some(handoff) = self.handoff.as_ref() {
             lines.push(handoff_line(handoff));
         }
+        lines.extend(self.desktop.as_ref().and_then(Desktop::line));
         lines
     }
 
@@ -493,6 +500,7 @@ pub(super) fn plan(
             &target,
             option_env!("PHUX_BUILD_ANCESTORS").unwrap_or_default(),
         ),
+        app: None,
         target,
         host_target,
     })

@@ -6,7 +6,9 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use phux_client_runtime::release::{self, Channel, Entry, MANIFEST_CURL_ARGS, Product, Version};
+use phux_client_runtime::release::{
+    self, Build, Channel, Entry, MANIFEST_CURL_ARGS, Product, Version,
+};
 
 use super::UpdateError;
 
@@ -54,6 +56,17 @@ pub(crate) fn published(body: &str, channel: Channel, target: &str) -> Result<En
                 channel.as_str()
             ))
         })
+}
+
+/// The newest Phux Blood that the manifest names. It has a commit of its own, published after the CLI.
+/// Only the blood channel has one.
+pub(crate) fn published_app(body: &str, channel: Channel) -> Option<Build> {
+    if channel != Channel::Blood {
+        return None;
+    }
+    let document: serde_json::Value = serde_json::from_str(body).ok()?;
+    let sha = document["products"]["phux-blood"]["sha"].as_str()?;
+    release::is_lower_hex(sha, 40).then(|| Build::Commit(channel, sha.to_owned()))
 }
 
 /// The one boundary that talks to the network. Deliberately dumb: every

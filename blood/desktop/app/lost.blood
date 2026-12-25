@@ -85,6 +85,8 @@ pub fn App.tell_lost(mut a: App, front: u64, computers: [desk.base.Computer]) {
         let where = if c.name == a.lines[n].computer { "" } else { " on ${if c.name.is_empty() { "this computer" } else { c.name }}" }
         let text = if new.len() == 1 { "${new[0].name} did not come back${where}." } else { "${new.len()} panes did not come back${where}." }
         a.lines[n].say(text)
+        // Nothing else has to happen before it is drawn.
+        a.behind = true
         a.missing.push(text)
         a.lines[n].offer = .Some("not-back")
     }

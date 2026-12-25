@@ -25,7 +25,7 @@
   a client that shows another session. The list has only the names there.
 
 - **Opened folders and links.** The window is not brought to the front for a link, nor when the app is started a second time,
-  since `ui.Window` has no call for it. On Linux a link is an argument, and the package has yet to register `phux://`. A link waits ten seconds for the server,
+  since `ui.Window` has no call for it. On Linux a link is an argument. A link waits ten seconds for the server,
   also when the person has gone on to something else.
 - **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
   so.
@@ -63,13 +63,10 @@
 - **The session `quick`** of the old app's quick terminal is known by its name only. It is left out of the lists where
   that quick terminal is switched on, as read when this app starts. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
-- **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
-  licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`
-  (wayland-protocols, MIT), `wlr-layer-shell-unstable-v1` (HPND, in Blood's own notices only since #4465), and
-  `text-input-unstable-v3`, `viewporter`, `fractional-scale-v1` and `primary-selection-unstable-v1` from our
-  patches, whose licences are only at the top of the files. phux's `THIRD-PARTY-NOTICES.md` has none of them, and
-  `tools/src/dev/blood-notice.ts` checks only the engine. Wanted: the
-  texts in the package, and a check like the engine's. What else the app carries, such as wgpu-native, was not looked at.
+- **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
+  15 was tried. A Linux without glibc 2.39 is refused by the installer.
+- **phux's settings are shared with the Rust app**, by plan: theme, notifications and the `[rune]` keys of
+  `config.toml`. A change in one app is one in both.
 
 ## Blood's `ui`
 
@@ -79,7 +76,7 @@
   counts as new. Not tried with Orca itself, only with the library that it uses.
 - Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
-- The window class comes from the program's file name.
+- The window class comes from the program's file name: `Phux-blood`, not the id that Wayland has.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
 - A middle click pastes into panes, not into a field of the app's own. A bell is heard only

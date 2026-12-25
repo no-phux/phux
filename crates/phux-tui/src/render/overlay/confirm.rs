@@ -161,6 +161,23 @@ impl ConfirmOverlay {
         }
     }
 
+    /// Show an answer whole before `action` types it.
+    pub(crate) fn answer(text: &str, action: ResolvedAction, theme: &Theme) -> Self {
+        let buttons = Buttons {
+            yes: "Send",
+            no: "Cancel",
+            destructive: false,
+        };
+        let on_yes = OverlayCommand::Commit(action);
+        Self::new(
+            "Send this answer?",
+            vec![text.to_owned()],
+            buttons,
+            on_yes,
+            theme,
+        )
+    }
+
     /// Ask before terminating `targets`, the terminals of window `window`;
     /// `shared` names those also shown elsewhere.
     #[must_use]

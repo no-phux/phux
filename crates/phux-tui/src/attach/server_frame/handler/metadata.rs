@@ -1,7 +1,8 @@
 //! Detach, directory listings, and metadata values and broadcasts.
 
 use phux_client::agent_meta::{
-    RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY, parse_pane_occupant,
+    PaneOccupantRecord, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY,
+    parse_pane_occupant,
 };
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, DetachReason, RESOURCE_SIZED_BY_KEY, Scope};
@@ -119,22 +120,15 @@ fn apply_occupant<W: crate::attach::RenderSink>(
     terminal: &ResourceId,
     value: Option<&[u8]>,
 ) -> FrameOutcome {
-    let (foreground, icon, background, asker_gone) =
-        value
-            .and_then(parse_pane_occupant)
-            .map_or((None, None, false, false), |record| {
-                let asker_gone = record.asker_gone();
-                (
-                    Some(record.foreground),
-                    record.icon,
-                    record.background,
-                    asker_gone,
-                )
-            });
+    let record = value.and_then(parse_pane_occupant);
     let Some(slot) = ctx.panes.get_mut(terminal) else {
         return FrameOutcome::default();
     };
-    slot.asker_gone = asker_gone;
+    slot.asker_gone = record.as_ref().is_some_and(PaneOccupantRecord::asker_gone);
+    slot.shell_in_front = record.as_ref().is_some_and(|record| record.is_pane_shell);
+    let (foreground, icon, background) = record.map_or((None, None, false), |record| {
+        (Some(record.foreground), record.icon, record.background)
+    });
     let changed =
         slot.foreground != foreground || slot.program_icon != icon || slot.background != background;
     slot.foreground = foreground;
