@@ -77,11 +77,12 @@ pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     let a = s.areas(c)
     let tiling = s.tiling(c)
     s.next.clear(c.cols, c.rows)
-    draw_tab(mut s.next, t, c, tiling, a, s.look.dim_unfocused)
+    let pictures = s.pictures.any_in(c, tiling)
+    s.next.plain = plain(c) && !pictures
+    draw_tab(mut s.next, s.shown, t, c, tiling, a, s.look.dim_unfocused)
     if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
     if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
-    let pictures = s.pictures.any_in(c, tiling)
     if pictures {
         for p in tiling.tiles { if c.pane(p.pane) is .Some(x) { s.pictures.dye(mut s.next, x, p.rect) } }
         s.next.watch()
