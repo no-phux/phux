@@ -7,6 +7,9 @@ Cmd+Q, Quit in the Dock and a log out reached a window with an on_close
 as if the person had closed that window. An app that only hides its last
 window then never ended, and stopped the log out.
 
+The quit event is answered without an error now. AppKit answered "User
+canceled" although the app ended, and a log out stops at that.
+
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
 index d123a35976845c066c76500bec8a6e927c334b26..6bbbae1119bb4137fee4427f25714b60ac56b06f 100644
 --- a/pkg/ui/app/runner.blood
@@ -51,3 +54,62 @@ index 27adbb3ae12bf8d434944c5c5924d66c363a32d6..51f35626d302b58f6b1e47477fa61897
  test "detach_fds_for_seq detaches only closed window watches and ensure_ev_buf scales" {
      provide { ui.WindowHost } {
          let r = ui.app.Runner.open_headless<TWin, TMsg>()
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 16180c86e734987c78f95f29fd8c324b36b167fe..a9a304d94b1b5f112dc81c4d8111713faf4b4626 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -2027,6 +2027,15 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
+     (void)sender;
+     (void)fan_out_quit_app();
+ }
++// Quit in the Dock, a log out and `tell application to quit`. AppKit's own handler answers NSTerminateCancel with
++// userCanceledErr, which stops a log out although the app ends right after. No error says that the app ends
++// by itself, and macOS waits for that.
++- (void)quitEvent:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
++    (void)event;
++    (void)reply;
++    // Not within the event: the answer has to leave first.
++    if (fan_out_quit_app() == 0u) [NSApp performSelector:@selector(terminate:) withObject:nil afterDelay:0.0];
++}
+ - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+     (void)sender;
+     PickReopenCtx ctx = { .handle = 0uLL, .prio = 0u };
+@@ -2475,6 +2484,8 @@ static void ensure_app_initialized(NSString *title) {
+     [NSApp setDelegate:g_app_delegate];
+     build_native_menus(g_app_delegate, title);
+     [NSApp finishLaunching];
++    [NSAppleEventManager.sharedAppleEventManager setEventHandler:g_app_delegate andSelector:@selector(quitEvent:reply:)
++                                                   forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+     pid_t self_pid = getpid();
+     if (front && front.processIdentifier > 0 && front.processIdentifier != self_pid &&
+diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
+index 51dae4c6d5fb585026e803c438b1e4ad5d917c3f..936207083354ac5b2fdcc990541453852b7b2c50 100644
+--- a/pkg/ui/mac_shell_tests.blood
++++ b/pkg/ui/mac_shell_tests.blood
+@@ -2123,6 +2123,25 @@ int main(void) {
+         if (ui_shell_test_app_should_terminate() != (uint32_t)NSTerminateCancel) return 11;
+         drain_all(h);
+ 
++        // The quit event of a log out: EV_QUIT(UI_QUIT_APP), and an answer without an error.
++        NSAppleEventDescriptor *quit = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:kAEQuitApplication
++            targetDescriptor:NSAppleEventDescriptor.currentProcessDescriptor returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
++        NSAppleEventDescriptor *answer = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:kAEAnswer
++            targetDescriptor:NSAppleEventDescriptor.currentProcessDescriptor returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
++        if ([NSAppleEventManager.sharedAppleEventManager dispatchRawAppleEvent:quit.aeDesc withRawReply:(AppleEvent *)answer.aeDesc
++                                                                 handlerRefCon:(SRefCon)0] != noErr) return 240;
++        if ([answer paramDescriptorForKeyword:keyErrorNumber] != nil) return 241;
++        quit_n = 0u;
++        while ((n = blood_ui_poll(h, 0uLL, evs, 64uLL)) > 0uLL) {
++            for (uint64_t i = 0u; i < n; i++) {
++                if (evs[i].kind == 10u) {
++                    quit_n++;
++                    if (evs[i].mods != UI_QUIT_APP || evs[i].a != 0) return 242;
++                }
++            }
++        }
++        if (quit_n != 1u) return 243;
++
+         // cmdQuit: delivers EV_QUIT(UI_QUIT_APP, a == 0).
+         ui_shell_test_cmd_quit();
+         quit_n = 0u;
