@@ -130,7 +130,7 @@ index 2ac47ef7b19bc1a5a34886b78bf942e577f6d4a1..2d381659190899e4e9bb2865fa981b73
              }
          } else if (type == XCB_SELECTION_CLEAR) {
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 4fb7715b1f2baab1fbb3960ebdfe7b639016a250..883ed1d7f12a90ba86dec746e844544d4ccd5fcb 100644
+index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..ee25a2edb6c3055023b45d617ac77209189a3802 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2368,8 +2368,67 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {

@@ -1,6 +1,7 @@
 # The page of keys, made from the commands.
 focus
-key ctrl-shift-/
+linux key ctrl-shift-/
+mac key cmd-/
 wait Keys
 wait Go Back
 shot keys.png

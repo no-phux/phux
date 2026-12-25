@@ -75,10 +75,10 @@ index 4fa40f893ad84bdeb498133b25e3008466147c7c..dae0ee0660a80b9b4d3e307ace6b2a5f
      }
  }
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index e73c7e9786ac0ba1d4d3dccc24a68a63dd992e3a..58b3564d1c3d687e788aaee96fccf8f160f8aa2b 100644
+index 9b8b21c65ef6ec17f7303c0ccbd75e8c8701cfd6..83e3381515cea5d570446b7e1baecd887fe429b5 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -8256,7 +8256,7 @@ int main(void) {
+@@ -8478,7 +8478,7 @@ int main(void) {
  }
  
  test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
@@ -87,7 +87,7 @@ index e73c7e9786ac0ba1d4d3dccc24a68a63dd992e3a..58b3564d1c3d687e788aaee96fccf8f1
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
          let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
-@@ -8268,7 +8268,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -8490,7 +8490,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -96,7 +96,7 @@ index e73c7e9786ac0ba1d4d3dccc24a68a63dd992e3a..58b3564d1c3d687e788aaee96fccf8f1
          ] { assert abi.contains(row) }
          assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);")
          for row in [
-@@ -8309,11 +8309,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+@@ -8531,11 +8531,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
  _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
  _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
  _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
@@ -110,7 +110,7 @@ index e73c7e9786ac0ba1d4d3dccc24a68a63dd992e3a..58b3564d1c3d687e788aaee96fccf8f1
  
  "##
          c_src.push(wl_helper)
-@@ -8325,13 +8325,19 @@ int main(void) {
+@@ -8547,13 +8547,19 @@ int main(void) {
      if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
      if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
      if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
@@ -233,10 +233,10 @@ index 2ef93877100cda6c250c46439422936331a328c2..16180c86e734987c78f95f29fd8c324b
                                      }
                                  } else {
 diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 0e79b8a06538acc05262c817701a8296af1c7c00..51dae4c6d5fb585026e803c438b1e4ad5d917c3f 100644
+index 9a06331e7afc1256e517ce5127f54b38e12d24cf..3e6de5a24dc687655eff77d253f97fd4c07f5bec 100644
 --- a/pkg/ui/mac_shell_tests.blood
 +++ b/pkg/ui/mac_shell_tests.blood
-@@ -2433,23 +2433,23 @@ int main(void) {
+@@ -2492,23 +2492,23 @@ int main(void) {
  }
  
  test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_UP and unified button routing keeps modifiers" {
@@ -264,7 +264,7 @@ index 0e79b8a06538acc05262c817701a8296af1c7c00..51dae4c6d5fb585026e803c438b1e4ad
              "_Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u",
          ] { assert c.contains(row) }
          for row in [
-@@ -2457,7 +2457,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
+@@ -2516,7 +2516,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -377,10 +377,10 @@ index 4481dd7ced6c66ce83784e267435aec780f16ae6..ab4073eccdf39605f28f00905cea4dfa
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/win_shell_tests.blood b/pkg/ui/win_shell_tests.blood
-index f149e5ff4c161bf8b6c2fbab8d0e15adb022b880..e7e78d8733a581f790ca0ca6d2801066f76f1fb3 100644
+index 7f9a3766fb27862ee03ae9767b9392b5d241053e..90b2e7274dd16d6a963dfc54b3de56613396b11d 100644
 --- a/pkg/ui/win_shell_tests.blood
 +++ b/pkg/ui/win_shell_tests.blood
-@@ -524,7 +524,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
+@@ -683,7 +683,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
  }
  
  test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse buttons and shares the UI_BUTTON_* wire bits" {
@@ -389,7 +389,7 @@ index f149e5ff4c161bf8b6c2fbab8d0e15adb022b880..e7e78d8733a581f790ca0ca6d2801066
      provide { std.sys.FsSys, std.sys.SystemFs } {
          let sh: str = std.sys.Fs.read_text("pkg/ui/win/shell_win.c")?
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
-@@ -555,7 +555,7 @@ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse bu
+@@ -714,7 +714,7 @@ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse bu
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",

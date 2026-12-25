@@ -125,14 +125,13 @@ index a33bed7f0a0e223a4f071ebe886ff0b13ceda2b5..417f55aa4c125ea6969a7b6963bb4d24
          ca_box_art(cp, cell_w, cell_h, t, mut out)
      } else if cp >= 0x2580u32 && cp <= 0x259fu32 {
 diff --git a/pkg/ui/terminal/cell_art_tests.blood b/pkg/ui/terminal/cell_art_tests.blood
-index cac807dcbfc290c4c57b551554fb89bb0a5914f2..9b8a517f27baadf5be2e1501884b1445a4a9d77a 100644
+index cac807dcbfc290c4c57b551554fb89bb0a5914f2..57bfb52ba6dfa9bc1ae495661bc61a43ea8b624d 100644
 --- a/pkg/ui/terminal/cell_art_tests.blood
 +++ b/pkg/ui/terminal/cell_art_tests.blood
-@@ -561,3 +561,28 @@ priv fn cell_art_zero_alloc_probe() -> bool {
- test "cell art helpers and entry points allocate zero heap" {
-     assert cell_art_zero_alloc_probe()
+@@ -76,6 +76,31 @@ priv fn ca_test_rect_is(p: ArtPrim) -> bool {
+     }
  }
-+
+ 
 +/// Whether a primitive of the glyph covers this point of the cell.
 +priv fn ca_test_covers(cp: u32, x: f32, y: f32) -> bool {
 +    let list: ArtList = cell_art_prims(cp, 8.0, 16.0)
@@ -157,6 +156,10 @@ index cac807dcbfc290c4c57b551554fb89bb0a5914f2..9b8a517f27baadf5be2e1501884b1445
 +    // A light arm does not go into a double line that runs on.
 +    assert ca_test_covers(0x255fu32, 5.75, 8.0) && !ca_test_covers(0x255fu32, 4.0, 8.0)
 +}
++
+ test "cell art range classification and blank codepoints" {
+     assert is_cell_art(0x2500u32) && is_cell_art(0x259fu32)
+     assert is_cell_art(0x2800u32) && is_cell_art(0x28ffu32)
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
 index 833edceababbc2020ae355ac699b5a6530fd8498..3028ab051375d8f71c65e8b549e8a7b700686244 100644
 --- a/pkg/ui/terminal/render.blood
@@ -288,14 +291,13 @@ index 833edceababbc2020ae355ac699b5a6530fd8498..3028ab051375d8f71c65e8b549e8a7b7
              }
  
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 1f61f919cc98d03e72c62c442bd6290c5e0c7acc..57810afd90fc5cad44a224612542513d4871398e 100644
+index 1aea2abb5049d5a95e2e032524ec4b03199e60a9..8b15082ec8310cd2139ad58f4533714638bc6c49 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -2125,3 +2125,26 @@ test "a word that wrapped is marked in each of its rows" {
-     let next: vt.Selection = vt.Selection { anchor: vt.AbsPoint.new(4u64, 0u64), focus: vt.AbsPoint.new(4u64, 0u64), kind: .Word }
+@@ -102,6 +102,29 @@ test "a word that wrapped is marked in each of its rows" {
      assert rn_selection_span(s, next, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
  }
-+
+ 
 +test "a box is drawn with lines of one thickness that meet, on a screen of any scale" {
 +    // A cell of 7.8 points, at each column, so that its edges fall between pixels everywhere.
 +    for px in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
@@ -318,3 +320,7 @@ index 1f61f919cc98d03e72c62c442bd6290c5e0c7acc..57810afd90fc5cad44a224612542513d
 +        }
 +    }
 +}
++
+ test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
+     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
+     s.min_contrast = 4.5

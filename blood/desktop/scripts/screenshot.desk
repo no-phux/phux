@@ -1,4 +1,5 @@
 # A screenshot goes to the computer of the pane, and its path there is typed.
+# only linux: a Mac has one program for it, which would take a picture of the real screen.
 focus
 size 900 560
 wait $

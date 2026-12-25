@@ -2165,52 +2165,13 @@ index 5a792e120b88dd6af598a4d263c60aa0c49c1858..5be03935abc311b74f2758f53a49667d
              xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
              bool is_rep = x11_repeat_consume_press(
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index a2a666af78b3b1ba8cc3e7bd36668fa324c28f40..282949dc2334a750197c8f9a4f7359a2e7086599 100644
+index 9839b895fa7ae8e6da67933ebe9060c9a054f19c..4769f89f737d496d91669acc2d770e92c262503c 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -323,12 +323,13 @@ test "Slice 4 Linux a11y & IME: optional AT-SPI/text-input-v3 guards, 64B/32B _S
-         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
-         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
-         let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
-+        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
-         let p: str = std.sys.Fs.read_text("pkg/ui/linux/protocols_linux.c")?
-         assert h.contains("UI_LINUX_HAS_ATSPI") && h.contains("UI_LINUX_HAS_TEXT_INPUT")
-         assert wl.contains("zwp_text_input_manager_v3_interface")
-         assert wl.contains("zwp_text_input_v3_set_cursor_rectangle")
-         assert ax.contains("org.a11y.atspi.Event.Object")
--        assert ax.contains("UI_LINUX_DEP_LIB(\"dbus-1\");")
-+        assert bus.contains("dlopen(\"libdbus-1.so.3\"") && !ax.contains("UI_LINUX_DEP_LIB(")
-         assert !ax.contains("blood_mac_") && !ax.contains("Knife") && !ax.contains("knife")
-         assert p.contains("UI_LINUX_HAS_TEXT_INPUT")
-     }
-@@ -443,7 +444,7 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
-         let c: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.c")?
-         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
-         let x11: str = std.sys.Fs.read_text("pkg/ui/linux/x11_linux.c")?
--        let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
-+        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
-         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
-         let pkg: str = std.sys.Fs.read_text("pkg/ui/package.blood")?
-         assert !c.contains("(LinuxShell *)(uintptr_t)") && !wl.contains("(LinuxShell *)(uintptr_t)") && !x11.contains("(LinuxShell *)(uintptr_t)")
-@@ -456,11 +457,11 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
-         assert c.contains("s->wl_comp_ver >= 3u")
-         assert wl.contains("fstat(fd, &st)")
-         assert c.contains("snap_pt_for_buffer_scale(")
--        assert ax.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
-+        assert bus.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
-         assert h.contains("%0x6fff4c04")
-         for opt in [
-             "optional=wayland-client", "optional=xkbcommon", "optional=xcb", "optional=xcb-randr",
--            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype", "optional=dbus-1",
-+            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype",
-         ] {
-             assert pkg.contains(opt)
-         }
-@@ -8257,3 +8258,25 @@ int main(void) {
-         assert run([exe])?.status is std.sys.Exit.Code { code: 0 }
+@@ -79,6 +79,28 @@ int main(void) {
      }
  }
-+
+ 
 +test "a screen reader on the real accessibility bus reads, hears and presses what a window shows" {
 +    if std.os.target_os() != 0u8 { return }
 +    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
@@ -2232,6 +2193,48 @@ index a2a666af78b3b1ba8cc3e7bd36668fa324c28f40..282949dc2334a750197c8f9a4f7359a2
 +        assert ran.stdout.contains("atspi: ok")
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)
+@@ -367,12 +389,13 @@ test "Slice 4 Linux a11y & IME: optional AT-SPI/text-input-v3 guards, 64B/32B _S
+         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
+         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
+         let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
++        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
+         let p: str = std.sys.Fs.read_text("pkg/ui/linux/protocols_linux.c")?
+         assert h.contains("UI_LINUX_HAS_ATSPI") && h.contains("UI_LINUX_HAS_TEXT_INPUT")
+         assert wl.contains("zwp_text_input_manager_v3_interface")
+         assert wl.contains("zwp_text_input_v3_set_cursor_rectangle")
+         assert ax.contains("org.a11y.atspi.Event.Object")
+-        assert ax.contains("UI_LINUX_DEP_LIB(\"dbus-1\");")
++        assert bus.contains("dlopen(\"libdbus-1.so.3\"") && !ax.contains("UI_LINUX_DEP_LIB(")
+         assert !ax.contains("blood_mac_") && !ax.contains("Knife") && !ax.contains("knife")
+         assert p.contains("UI_LINUX_HAS_TEXT_INPUT")
+     }
+@@ -487,7 +510,7 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
+         let c: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.c")?
+         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
+         let x11: str = std.sys.Fs.read_text("pkg/ui/linux/x11_linux.c")?
+-        let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
++        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
+         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
+         let pkg: str = std.sys.Fs.read_text("pkg/ui/package.blood")?
+         assert !c.contains("(LinuxShell *)(uintptr_t)") && !wl.contains("(LinuxShell *)(uintptr_t)") && !x11.contains("(LinuxShell *)(uintptr_t)")
+@@ -500,11 +523,11 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
+         assert c.contains("s->wl_comp_ver >= 3u")
+         assert wl.contains("fstat(fd, &st)")
+         assert c.contains("snap_pt_for_buffer_scale(")
+-        assert ax.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
++        assert bus.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
+         assert h.contains("%0x6fff4c04")
+         for opt in [
+             "optional=wayland-client", "optional=xkbcommon", "optional=xcb", "optional=xcb-randr",
+-            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype", "optional=dbus-1",
++            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype",
+         ] {
+             assert pkg.contains(opt)
+         }
 diff --git a/pkg/ui/package.blood b/pkg/ui/package.blood
 index ce009341439ea478a4fcab94e0c07c9dad8eacd3..7f2e0cbd00a627be0aad9c5bc838ed509cc5d8da 100644
 --- a/pkg/ui/package.blood

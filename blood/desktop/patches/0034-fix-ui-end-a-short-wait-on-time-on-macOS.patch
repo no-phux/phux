@@ -43,14 +43,13 @@ index 9c9a7e857ee0ba68b3af3188392dcceed6984147..2ef93877100cda6c250c464394229363
              NSEventType t = e.type;
              if (t != NSEventTypeApplicationDefined) {
 diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 757eed3762b7b1f9a9c462b8da832d8f227f26d8..0e79b8a06538acc05262c817701a8296af1c7c00 100644
+index 757eed3762b7b1f9a9c462b8da832d8f227f26d8..9a06331e7afc1256e517ce5127f54b38e12d24cf 100644
 --- a/pkg/ui/mac_shell_tests.blood
 +++ b/pkg/ui/mac_shell_tests.blood
-@@ -2492,3 +2492,62 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
-         assert !resign_body.contains("left_drag_sibling = nil")
-     }
+@@ -103,6 +103,65 @@ impl ui.App<MeterMsg> for PlainApp {
+     fn on(mut s: PlainApp, msg: MeterMsg, mut _cmds: ui.Cmds<MeterMsg>) {}
  }
-+
+ 
 +test "a short wait ends on time while a macOS window is in front" {
 +    if std.os.target_os() != 1u8 { return }
 +    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
@@ -109,3 +108,7 @@ index 757eed3762b7b1f9a9c462b8da832d8f227f26d8..0e79b8a06538acc05262c817701a8296
 +        assert out.status is .Code { code: 0 }
 +    }
 +}
++
+ test "a canvas frame fills the shell's stroke buffer, a closed host takes none, and the next frame starts empty" {
+     let app = MeterApp { state: ui.mac_shell_tests.MeterState { rms: 0.42 } }
+     let w = ui.Scene.open<MeterMsg>(64, 600.0, 400.0)

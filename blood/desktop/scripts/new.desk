@@ -12,10 +12,10 @@ key enter
 wait b2
 run new-pane-in
 wait Open Pane
-type /
-wait etc
-type et
-gone boot, button
+type /usr/
+wait bin, button
+type sha
+gone bin, button
 key down enter tab
 type echo in $PWD; cat
 key tab
@@ -23,4 +23,4 @@ type fresh
 shot new.png
 key enter
 wait fresh, text
-wait in /etc
+wait in /usr/share

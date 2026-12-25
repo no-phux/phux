@@ -29,7 +29,8 @@ run reconnect
 wait new-words
 gone out of reach
 # The changes.
-key ctrl-shift-g
+linux key ctrl-shift-g
+mac key cmd-shift-g
 key escape
 run changes
 wait trunk: 1 file

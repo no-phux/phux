@@ -312,10 +312,10 @@ index 570919307039f74dbbb7183f5be771c89531d08f..e431c3adc565dedbdab8922657de0163
      }
  }
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 420fca837d7c15b741b88df934cfc6c6290088fc..d5061e0865646e60d648bb80caa4003068b3a97e 100644
+index 37139111e8a56c7326f37694e4201e2d50b0a9c2..413e2d03f5dd506d08b1e0d5f0cda4ff22240b3c 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2265,6 +2265,7 @@ UI_LINUX_DEP_LIB("freetype");
+@@ -2286,6 +2286,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include FT_FREETYPE_H
  #include <hb.h>
  #include <hb-ft.h>
@@ -323,7 +323,7 @@ index 420fca837d7c15b741b88df934cfc6c6290088fc..d5061e0865646e60d648bb80caa40030
  
  #define MEASURE_PATH_CAP  1024u
  #define MEASURE_FONT_CAP  64u
-@@ -2303,6 +2304,7 @@ typedef struct {
+@@ -2324,6 +2325,7 @@ typedef struct {
      hb_buffer_t      *buf;
      MeasureFaceFile   sys_faces[UI_FACE_USER];
      MeasureFaceFile   fallback;
@@ -331,7 +331,7 @@ index 420fca837d7c15b741b88df934cfc6c6290088fc..d5061e0865646e60d648bb80caa40030
      MeasureRegFace    reg_faces[MEASURE_REG_CAP];
      MeasureSizedFont  fonts[MEASURE_FONT_CAP];
      uint64_t          clock;
-@@ -2544,6 +2546,25 @@ static void ui_measure_forget_text(const UiText *t) {
+@@ -2565,6 +2567,25 @@ static void ui_measure_forget_text(const UiText *t) {
  }
  #endif
  
@@ -357,7 +357,7 @@ index 420fca837d7c15b741b88df934cfc6c6290088fc..d5061e0865646e60d648bb80caa40030
  // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
  // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
  float ui_text_measure(
-@@ -2632,10 +2653,12 @@ float ui_text_measure(
+@@ -2653,10 +2674,12 @@ float ui_text_measure(
      const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
      double w_px = 0.0;
      for (unsigned int i = 0; i < count; i++) {
@@ -375,14 +375,13 @@ index 420fca837d7c15b741b88df934cfc6c6290088fc..d5061e0865646e60d648bb80caa40030
              }
          }
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 483dded796d57c8e1eba58495571cc4c2747c248..af9613f568945d95218a6b57a496ab35546a14b9 100644
+index e969a662d5f0ea54ff8f673fe9489d19157d95b7..3809b9a32cad9fcf83332715d990f7ded3b7ae37 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -8401,3 +8401,60 @@ test "a screen reader on the real accessibility bus reads, hears and presses wha
-         assert ran.stdout.contains("atspi: ok")
+@@ -101,6 +101,63 @@ test "a screen reader on the real accessibility bus reads, hears and presses wha
      }
  }
-+
+ 
 +priv const LETTERS_C: str = r##"#include "pkg/ui/linux/letters_linux.h"
 +
 +static bool installed(uint32_t letter) {
@@ -439,3 +438,7 @@ index 483dded796d57c8e1eba58495571cc4c2747c248..af9613f568945d95218a6b57a496ab35
 +        assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)

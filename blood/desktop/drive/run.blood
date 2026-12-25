@@ -62,7 +62,6 @@ pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .Non
     }
 }
 
-/// Has these steps done next.
 /// Whether the next step belongs to the one just done: a press, its release, and another click right after
 /// it. A hand is not slower because a picture takes long.
 pub fn Script.goes_on(s: Script) -> bool {
@@ -75,6 +74,7 @@ pub fn Script.goes_on(s: Script) -> bool {
 
 priv fn kind_of(s: Step) -> u32 { if s is .Post { kind, .. } { kind } else { 0 } }
 
+/// Has these steps done next.
 priv fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
 
 /// The middle of the first node of the tree whose line has `name` in it.

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allowedSkips, isGood, summary } from "./desk-run.ts";
+import { allowedSkips, elsewhere, isGood, summary } from "./desk-run.ts";
 
 const passed = { name: "tabs", status: "passed" } as const;
 const skipped = { name: "far", status: "skipped", why: "phux has no `host-pipe`" } as const;
@@ -21,4 +21,11 @@ test("in CI a skip fails, unless the workflow says why it may be", () => {
   expect(isGood([passed, failed], none, "here")).toBe(false);
   expect(summary([skipped], allowed)[0]).toContain("(allowed: no ssh there)");
   expect(() => allowedSkips(["far"])).toThrow();
+});
+
+test("a script for one system is skipped on the other, and any other script on none", () => {
+  const text = "# A picture.\n# only linux: a Mac takes a real one\nfocus\n";
+  expect(elsewhere(text, "darwin")).toBe("linux");
+  expect(elsewhere(text, "linux")).toBe("");
+  expect(elsewhere("focus\n", "darwin")).toBe("");
 });

@@ -52,10 +52,10 @@ index 3873affc1e15cd08ea58379317fb497740e4f661..285560bbe9b794b59eaa9abc2a41ea52
      return hb_buffer_get_glyph_infos(t->buf, count);
  }
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index c71519c35bed8819f888a1e33741ce63635cb672..e41bc445f2f0dc8e2ca32044adefc043f21ff04b 100644
+index 1b2772b646adad5c2fc70f05c8255950d51e0d77..859d8dbe2fbf3788fef26d4cd8d1d3de67b3ae63 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2316,6 +2316,7 @@ UI_LINUX_DEP_LIB("freetype");
+@@ -2337,6 +2337,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include <hb.h>
  #include <hb-ft.h>
  #include "letters_linux.h"
@@ -63,7 +63,7 @@ index c71519c35bed8819f888a1e33741ce63635cb672..e41bc445f2f0dc8e2ca32044adefc043
  
  #define MEASURE_PATH_CAP  1024u
  #define MEASURE_FONT_CAP  64u
-@@ -2602,7 +2603,7 @@ static const hb_glyph_info_t *ui_measure_shape_locked(const MeasureSizedFont *f,
+@@ -2623,7 +2624,7 @@ static const hb_glyph_info_t *ui_measure_shape_locked(const MeasureSizedFont *f,
      hb_buffer_clear_contents(g_measure.buf);
      hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)len, from, (int)(to - from));
      hb_buffer_guess_segment_properties(g_measure.buf);

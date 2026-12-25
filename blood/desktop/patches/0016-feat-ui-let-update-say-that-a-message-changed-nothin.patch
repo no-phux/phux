@@ -51,14 +51,13 @@ index 77f7ee123d9a82c95aa598172c73f5c03723944f..d123a35976845c066c76500bec8a6e92
          r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
          r.measure_passes = 0u8
 diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index 055bebbd7d0e89386549d1189f205a1b16814b76..27adbb3ae12bf8d434944c5c5924d66c363a32d6 100644
+index 78cc404dfc4a5a6ce32559fdcffa27b86f1532cb..49c16747e324daaa4662293609ed49ba1dc0b38a 100644
 --- a/pkg/ui/app/runner_internal_tests.blood
 +++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -2999,3 +2999,51 @@ test "wake_fd and wake_at end a turn's wait without a message or a frame, a dead
-         assert lookup_fd_msg_idx(r, 77i32) is .None && r.sh.fd_len() == 1u64
+@@ -299,6 +299,54 @@ test "wake_fd and wake_at end a turn's wait without a message or a frame, a dead
      }
  }
-+
+ 
 +@derive(Copy)
 +priv struct KeyApp { said: u64 = 0u64 }
 +
@@ -106,8 +105,12 @@ index 055bebbd7d0e89386549d1189f205a1b16814b76..27adbb3ae12bf8d434944c5c5924d66c
 +        assert app.said == 5u64
 +    }
 +}
++
+ test "take_slot, restore_slot, and with_window preserve order across 3 windows" {
+     provide { ui.WindowHost } {
+         let r = ui.app.Runner.open_headless<TWin, TMsg>()
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index fe6b4dc8ddea1e19557637b7154a86715d168904..91dfe5e35b376c9411545eeb10a3a8fbf13ff64d 100644
+index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02cb46cc9c 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -154,6 +154,9 @@ pub struct Scene<Msg> {

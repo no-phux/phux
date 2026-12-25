@@ -18,11 +18,13 @@ wait $
 type echo here-$((1+1))
 key enter
 wait here-2
-key ctrl-shift-;
+linux key ctrl-shift-;
+mac key cmd-;
 type echo other-$((1+1))
 key enter
 wait other-2
-key ctrl-shift-]
+linux key ctrl-shift-]
+mac key cmd-]
 type echo here-$((2+2))
 key enter
 wait here-4

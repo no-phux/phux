@@ -97,10 +97,10 @@ index 5be03935abc311b74f2758f53a49667d432557cd..e9f8174f2e70425c826d530e064268b1
              // XKB MapNotify/NewKeyboardNotify carry only the changed range, not the keysym payload
              // at send time: refresh immediately so persistent remaps, layout switches, and delayed
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 282949dc2334a750197c8f9a4f7359a2e7086599..75e29c9882f1636f9a222f4f4099d3d1c61fc9c8 100644
+index 4769f89f737d496d91669acc2d770e92c262503c..a3302354a0e6129b38c3ebcdbf9f4e09eb8a8d63 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -4640,6 +4640,122 @@ int main(void) {
+@@ -4706,6 +4706,122 @@ int main(void) {
      }
  }
  

@@ -521,7 +521,7 @@ index 82596b7b3bea9bbbe8f7e3ab202589785760d68c..6ce05e79c3d25a925f9583137c6da3d7
  void     ui_gpu_enable_transparency(UiGpu *g);
  // Sets the opaque background clear theme (false = dark, true = light), matching macOS content_bg.
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf3141968ac3d22b 100644
+index f655669c701c752249e1b628c11bd4713bf25e65..b82f5ce5cb0c36a1795314f48964c2653ae98f9c 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -41,6 +41,7 @@ UI_LINUX_DEP_LIB("wgpu_native");
@@ -610,7 +610,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      wgpuSurfaceConfigure(g->surface, &cfg);
      g->px_w = pw; g->px_h = ph;
      g->surface_ok = true;
-@@ -959,6 +1003,11 @@ static UiGpu *create_on(
+@@ -974,6 +1018,11 @@ static UiGpu *create_on(
          ui_gpu_destroy(g);
          return NULL;
      }
@@ -622,7 +622,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      WGPULimits want = WGPU_LIMITS_INIT;
      want.maxTextureDimension2D = lim.maxTextureDimension2D < UI_MAX_IMAGE_DIM ? lim.maxTextureDimension2D : UI_MAX_IMAGE_DIM;
      DeviceWait *dw = calloc(1, sizeof(*dw));
-@@ -1024,6 +1073,7 @@ void ui_gpu_enable_transparency(UiGpu *g) {
+@@ -1039,6 +1088,7 @@ void ui_gpu_enable_transparency(UiGpu *g) {
      if (!g) return;
      if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
          g->alpha_mode = g->panel_alpha_mode;
@@ -630,7 +630,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
          // A resize may have configured the swapchain already: the next frame does it again.
          g->surface_ok = false;
      }
-@@ -1031,6 +1081,8 @@ void ui_gpu_enable_transparency(UiGpu *g) {
+@@ -1046,6 +1096,8 @@ void ui_gpu_enable_transparency(UiGpu *g) {
  
  void ui_gpu_set_theme(UiGpu *g, bool light) {
      if (!g) return;
@@ -639,7 +639,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      g->theme_light = light;
  }
  
-@@ -1059,6 +1111,12 @@ void ui_gpu_retire_swapchain(UiGpu *g) {
+@@ -1074,6 +1126,12 @@ void ui_gpu_retire_swapchain(UiGpu *g) {
      if (g) g->surface_ok = false;
  }
  
@@ -652,7 +652,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
  bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
      if (!g) return false;
      bool ok = ui_text_register_face(g->text, face, spec, spec_len, weight);
-@@ -1155,18 +1213,55 @@ uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint
+@@ -1170,18 +1228,55 @@ uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint
      if (failed || !im.group || !fill_texture(g, im.tex, rgba, w, h)) { drop_image(&im); return 0; }
      drop_image(&g->images[slot]);
      g->images[slot] = im;
@@ -709,7 +709,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      wgpuRenderPassEncoderSetPipeline(rp, g->image_pso);
      wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
      uint32_t i = first, end = first + count;
-@@ -1177,22 +1272,20 @@ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint
+@@ -1192,22 +1287,20 @@ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint
          uint32_t slot = image_index(img);
          if (slot != UINT32_MAX && g->images[slot].group) {
              wgpuRenderPassEncoderSetBindGroup(rp, 1, g->images[slot].group, 0, NULL);
@@ -737,7 +737,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
  }
  
  // Coalesces contiguous runs of regular quads vs QUAD_VIBRANCY (kind == 1) hole punches while
-@@ -1204,7 +1297,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
+@@ -1219,7 +1312,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
          bool is_vib = g->quads[i].kind == 1u;
          uint32_t j = i + 1;
          while (j < end && (g->quads[j].kind == 1u) == is_vib) j++;
@@ -746,7 +746,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
          i = j;
      }
  }
-@@ -1297,9 +1390,9 @@ static void draw_layer(
+@@ -1312,9 +1405,9 @@ static void draw_layer(
          draw_quads(g, rp, q_start, q_count);
          draw_tris(g, rp, t_start, t_count);
          draw_images(g, rp, i_start, i_count);
@@ -759,7 +759,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
          return;
      }
      uint32_t qi = q_start, qe = q_start + q_count;
-@@ -1324,18 +1417,56 @@ static void draw_layer(
+@@ -1339,18 +1432,56 @@ static void draw_layer(
          }
          if (si < se) {
              uint32_t s_end = ui_stroke_band_end(s_src, si, se, b);
@@ -819,16 +819,16 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
  void ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count) {
      if (g) g->icon_run_prefix = count;
  }
-@@ -1414,7 +1545,7 @@ uint64_t ui_gpu_render_scene(
-     if (ic_prefix > run_count) ic_prefix = run_count;
-     if (!g->device || is_device_lost(g) || !configure_targets(g)) return 0;
+@@ -1431,7 +1562,7 @@ uint64_t ui_gpu_render_scene(
      bool sidebar = isfinite(sidebar_w_pt) && sidebar_w_pt > 0.0f;
--    reserve_frame(g, (quads ? (uint64_t)quad_count : 0u) + sidebar, tris ? tri_count : 0u, strokes ? stroke_count : 0u);
-+    reserve_frame(g, (quads ? (uint64_t)quad_count : 0u) + sidebar + g->frugal, tris ? tri_count : 0u, strokes ? stroke_count : 0u);
+     uint32_t img_need = images ? image_count : 0u;
+     reserve_frame(
+-        g, (quads ? (uint64_t)quad_count : 0u) + sidebar,
++        g, (quads ? (uint64_t)quad_count : 0u) + sidebar + g->frugal,
+         tris ? tri_count : 0u, strokes ? stroke_count : 0u, img_need
+     );
      if (is_device_lost(g)) return 0;
-     bool fresh = ui_text_begin_frame(g->text);
- 
-@@ -1618,7 +1749,28 @@ uint64_t ui_gpu_render_scene(
+@@ -1636,7 +1767,28 @@ uint64_t ui_gpu_render_scene(
      push_scopes(g);
      // After the small fixed-size writes above, which cannot fail safely, so these never starve them.
      const StrokeInst *s_src = strokes_sorted ? strokes : g->strokes;
@@ -857,8 +857,8 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
 +    }
      if (tn && !upload_instances(g, enc, g->tri_buf, g->tris, (size_t)tn * sizeof(TriInst), "triangles")) base_t = ov_t = 0u;
      if (sn && !upload_instances(g, enc, g->stroke_buf, s_src, (size_t)sn * sizeof(StrokeInst), "strokes")) base_s = ov_s = 0u;
-     if (is_device_lost(g)) {
-@@ -1628,16 +1780,28 @@ uint64_t ui_gpu_render_scene(
+     if (in_n && !upload_instances(
+@@ -1649,16 +1801,28 @@ uint64_t ui_gpu_render_scene(
          return 0;
      }
  
@@ -895,7 +895,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
      rpd.colorAttachmentCount = 1;
      rpd.colorAttachments = &ca;
-@@ -1649,20 +1813,17 @@ uint64_t ui_gpu_render_scene(
+@@ -1670,20 +1834,17 @@ uint64_t ui_gpu_render_scene(
          return 0;
      }
      wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
@@ -925,7 +925,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      if (g->post_next && !is_device_lost(g)) {
          UiLinuxPostPass fn = g->post_next;
          void *ctx = g->post_ctx;
-@@ -1680,6 +1841,7 @@ uint64_t ui_gpu_render_scene(
+@@ -1701,6 +1862,7 @@ uint64_t ui_gpu_render_scene(
      }
      wgpuQueueSubmit(g->queue, 1, &cb);
      wgpuCommandBufferRelease(cb);
@@ -933,7 +933,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      bool presented = true;
      if (!g->headless) {
          if (is_device_lost(g)) {
-@@ -2118,6 +2280,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -2139,6 +2301,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->tri_buf) wgpuBufferRelease(g->tri_buf);
      if (g->tri_pso) wgpuRenderPipelineRelease(g->tri_pso);
      free(g->quads); free(g->glyphs); free(g->clips); free(g->strokes); free(g->imgs);
@@ -943,23 +943,13 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      if (g->target_view) wgpuTextureViewRelease(g->target_view);
      if (g->target_tex) wgpuTextureRelease(g->target_tex);
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..9b7d3faf4b153bb4d3d48f0cddb7d65d8cb6570b 100644
+index 83e3381515cea5d570446b7e1baecd887fe429b5..53a6d312b2d458894dd25829ae9263ba706269ee 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -7451,7 +7451,7 @@ test "Linux shell lowers IconRun entries to centered TextRuns with safe clip/tex
- 
-         assert gpu.contains("uint32_t            icon_run_prefix;")
-         assert gpu.contains("uint32_t ic_prefix = g->icon_run_prefix;\n    g->icon_run_prefix = 0u;")
--        assert gpu.contains("draw(rp, g->glyph_pso, ig_start, ig_count);\n        draw(rp, g->glyph_pso, g_start, g_count);")
-+        assert gpu.contains("draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, ig_start, ig_count);\n        draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, g_start, g_count);")
-         let sh_caller = gpu.find("shape_layer_glyphs(g->text, caller_runs, caller_rn, text_bytes, text_len, false,") ?? 0
-         let sh_icon = gpu.find("shape_layer_glyphs(g->text, runs, ic_prefix, text_bytes, text_len, false,") ?? 0
-         assert sh_caller > 0 && sh_icon > sh_caller
-@@ -8573,3 +8573,24 @@ int main(void) {
-         assert run_wayland_probe(probe)?
+@@ -257,6 +257,27 @@ int main(void) {
      }
  }
-+
+ 
 +test "a frame drawn as only what changed is, to the byte, the frame drawn whole" {
 +    if std.os.target_os() != 0u8 { return }
 +    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
@@ -980,3 +970,16 @@ index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..9b7d3faf4b153bb4d3d48f0cddb7d65d
 +        assert ran.stdout.contains("frames the same") || ran.status is std.sys.Exit.Code { code: 77 }
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)
+@@ -7673,7 +7694,7 @@ test "Linux shell lowers IconRun entries to centered TextRuns with safe clip/tex
+ 
+         assert gpu.contains("uint32_t            icon_run_prefix;")
+         assert gpu.contains("uint32_t ic_prefix = g->icon_run_prefix;\n    g->icon_run_prefix = 0u;")
+-        assert gpu.contains("draw(rp, g->glyph_pso, ig_start, ig_count);\n        draw(rp, g->glyph_pso, g_start, g_count);")
++        assert gpu.contains("draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, ig_start, ig_count);\n        draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, g_start, g_count);")
+         let sh_caller = gpu.find("shape_layer_glyphs(g->text, caller_runs, caller_rn, text_bytes, text_len, false,") ?? 0
+         let sh_icon = gpu.find("shape_layer_glyphs(g->text, runs, ic_prefix, text_bytes, text_len, false,") ?? 0
+         assert sh_caller > 0 && sh_icon > sh_caller
