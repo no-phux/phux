@@ -74,3 +74,16 @@ priv fn last_row(f: desk.base.Frame) -> f32 {
     for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) }
     end
 }
+
+/// What the panes in view show, for tests.
+pub fn App.screens(a: App) -> str {
+    let out = ""
+    for w in a.windows { for f in w.facts.frames {
+        for t in f.tiles {
+            let n = a.line(t.pane.line) ?? { continue }
+            let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { continue }
+            for row in 0..t.rows { out.push("${p.replica.screen.row_text(row).trim_end()}\n") }
+        }
+    } }
+    out
+}

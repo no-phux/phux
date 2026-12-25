@@ -383,16 +383,3 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
 pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
 }
-
-/// What the panes in view show, for tests.
-pub fn App.screens(a: App) -> str {
-    let out = ""
-    for w in a.windows { for f in w.facts.frames {
-        for t in f.tiles {
-            let n = a.line(t.pane.line) ?? { continue }
-            let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { continue }
-            for row in 0..t.rows { out.push("${p.replica.screen.row_text(row).trim_end()}\n") }
-        }
-    } }
-    out
-}

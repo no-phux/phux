@@ -1,0 +1,44 @@
+/// Two clicks take a whole word, as Ghostty has it: a path, a flag or a version is one, also over the end of a row.
+namespace desk.pane
+
+/// Besides space, what ends one.
+priv const ENDS: str = "'\"\u{2502}`|:;,()[]{}<>$"
+
+priv fn in_word(t: vt.Terminal, at: vt.AbsPoint) -> bool {
+    let c = text_of(t, vt.Selection { anchor: at, focus: at, kind: .Char })
+    !c.trim().is_empty() && !ENDS.contains(c)
+}
+
+priv fn wraps(t: vt.Terminal, row: u64) -> bool { (if t.is_alt_screen() { t.alt.row_meta(row) } else { t.primary.row_meta(row) }).is_wrapped() }
+
+/// The cell beside this one in its line, which can be in another row.
+priv fn beside(t: vt.Terminal, at: vt.AbsPoint, back: bool) -> Option<vt.AbsPoint> {
+    let last = t.cols() - 1
+    if back && at.col > 0 { return .Some(vt.AbsPoint.new(at.abs_row, at.col - 1)) }
+    if !back && at.col < last { return .Some(vt.AbsPoint.new(at.abs_row, at.col + 1)) }
+    if back { return if at.abs_row > 0 && wraps(t, at.abs_row - 1) { .Some(vt.AbsPoint.new(at.abs_row - 1, last)) } else { .None } }
+    if at.abs_row + 1 < t.total_rows() && wraps(t, at.abs_row) { .Some(vt.AbsPoint.new(at.abs_row + 1, 0)) } else { .None }
+}
+
+/// Where the word that has this cell begins, or ends.
+priv fn edge(t: vt.Terminal, at: vt.AbsPoint, back: bool) -> vt.AbsPoint {
+    let out = at
+    if !in_word(t, at) { return out }
+    while beside(t, out, back) is .Some(next) {
+        if !in_word(t, next) { break }
+        out = next
+    }
+    out
+}
+
+/// `ui.terminal` ends a word at each sign. It keeps where the drag is, and asks for words anew with each move.
+pub fn Glass.whole_words(mut g: Glass, mut t: vt.Terminal) {
+    let .Some(s) = g.view.selection else { return }
+    if !(s.kind is .Word) { return }
+    let (from, to) = s.ordered()
+    if !in_word(t, from) && !in_word(t, to) { return }
+    let whole = vt.Selection { anchor: edge(t, from, true), focus: edge(t, to, false), kind: .Char }
+    t.set_selection(whole)
+    g.view.selection = .Some(whole)
+    g.view.snap_dirty = true
+}

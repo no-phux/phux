@@ -46,7 +46,9 @@ test "app events are read back, and broken ones refused" {
     assert decode_app_event(app_texts("m", ["tab.new"]).view_of())? == AppEvent.Menu { command: "tab.new" }
     assert decode_app_event(app_texts("o", ["phux://a", "/tmp/ü"]).view_of())? == AppEvent.Open { items: ["phux://a", "/tmp/ü"] }
     assert decode_app_event(app_texts("s", ["new-tab", "/tmp"]).view_of())? == AppEvent.Service { name: "new-tab", items: ["/tmp"] }
-    for kind in ["", "m", "x"] {
+    assert decode_app_event(app_texts("p", ["7", "10", "20", "/tmp/a b", "https://a.b/"]).view_of())? == AppEvent.Dropped { window: 7, x: 10, y: 20, what: .Items(["/tmp/a b", "https://a.b/"]) }
+    assert decode_app_event(app_texts("t", ["7", "-3", "20", "words"]).view_of())? == AppEvent.Dropped { window: 7, x: 0, y: 20, what: .Text("words") }
+    for kind in ["", "m", "x", "p"] {
         assert (try decode_app_event(app_texts(kind, []).view_of())) is .Err(.Failed { .. })
     }
     assert (try decode_app_event(app_texts("x", ["a"]).view_of())) is .Err(.Failed { .. })
