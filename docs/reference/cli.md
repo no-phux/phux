@@ -7986,6 +7986,7 @@ Usage: phux server [FLAGS] [SUBCOMMAND]
 Commands:
   permissions  Show the macOS privacy grants the running server holds
   restart      Stop the server and start it again, then relaunch its panes
+  stop         Stop the server, which ends every program in it
   help         Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -8091,6 +8092,28 @@ ran.
 Usage: phux server restart [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux server stop`
+
+```text
+Stop the server, which ends every program in it
+
+Names the sessions and counts the programs that end, then asks; `--yes` stops at
+once. The sessions themselves stay in the server's store: the next start
+relaunches them (`restore.on-start`). A `phux service` unit does not start the
+server again by itself.
+
+Usage: phux server stop [-y --yes] [--json]
+
+Flags:
+  -y, --yes            Stop without asking.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 

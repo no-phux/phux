@@ -391,7 +391,7 @@ pub fn dial_message(name: &str, err: &DialError) -> String {
         ),
         DialError::Connect(detail) => format!("{name}: {detail}"),
         DialError::AuthRefused(detail) => format!(
-            "{name} {HOST_REFUSED_TOKEN} ({detail}); re-pair it with `phux host add {name}`"
+            "{name} {HOST_REFUSED_TOKEN} or this device's certificate ({detail}); re-pair it with `phux host add {name}`"
         ),
         DialError::Io(detail) => format!("{name}: {detail}"),
         DialError::Stalled(detail) => format!("{name} stopped answering ({detail})"),

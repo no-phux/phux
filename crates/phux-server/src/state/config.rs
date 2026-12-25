@@ -1,6 +1,7 @@
 //! Boot-time configuration owned by [`super::ServerState`]: built once from
 //! [`crate::runtime::ServerConfig`] and the resolved policy posture before the
-//! state exists, then never changed (tests use `config_mut`).
+//! state exists. After that only a reload changes it, through
+//! [`StateConfig::take_defaults`] (tests use `config_mut`).
 
 use std::time::Duration;
 
@@ -52,7 +53,7 @@ impl Default for JournalBounds {
     }
 }
 
-/// Immutable boot configuration owned by [`super::ServerState`].
+/// Configuration owned by [`super::ServerState`].
 #[derive(Debug)]
 pub(crate) struct StateConfig {
     /// Per-pane scrollback bounds (`defaults.history-limit` / `-bytes`),
@@ -163,6 +164,21 @@ impl Default for StateConfig {
 }
 
 impl StateConfig {
+    /// Take what a reload may change under a running server: how the next
+    /// pane opens, how a shared one is sized, and when the machine stays awake.
+    pub(crate) fn take_defaults(&mut self, defaults: &phux_config::DefaultsCfg) {
+        self.shell = phux_config::shell::resolve_shell(defaults.shell.as_deref());
+        self.term.clone_from(&defaults.term);
+        self.scrollback = defaults.scrollback_limits();
+        self.agent_log_bytes = defaults.agent_log_bytes;
+        self.cwd_inheritance = defaults.cwd_inheritance;
+        self.fixed_cwd = defaults
+            .fixed_start_dir()
+            .map(|dir| dir.to_string_lossy().into_owned());
+        self.window_size = defaults.window_size;
+        self.keep_awake = defaults.keep_awake;
+    }
+
     /// Build the state's configuration from the runtime configuration and
     /// the resolved policy posture. `engine` is the posture's engine; `None`
     /// keeps the embedder's injected engine, else the `local` default.

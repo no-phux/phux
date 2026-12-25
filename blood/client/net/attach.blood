@@ -9,6 +9,8 @@ priv const T_SIGNAL: u64 = 3
 
 priv const RETRY_NS: u64 = 500000000
 priv const TRIES: u64 = 20
+/// How long a server is waited for that said it starts again. launchd can hold one back for a minute.
+priv const RESTART_NS: u64 = 90000000000
 
 /// The status that tells the launcher that the server did not come back. The launcher says the rest.
 priv const GONE: u8 = 69
@@ -146,7 +148,8 @@ priv fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc }
 priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
     let told_plain = false
-    let patience = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
+    let usual = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
+    let patience = usual
     let lost_ns = core.now_ns
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
@@ -162,7 +165,8 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         std.os.close_quiet(move server)
         // A server that takes the connection and drops it is not hurried.
         let at_once = core.placed
-        if core.placed { tries = 0; refused = 0; lost_ns = std.sys.Clock.now() }
+        if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
+        if core.restarts { patience = std.num.max(patience, RESTART_NS) }
         let two = std.mem.take(mut core.two)
         match move next {
             .Over { why } => { core.two = move two; return why },
@@ -181,7 +185,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
-                core.client.connection = .Lost { why: why.clone(), tries }
+                core.client.connection = .Lost { why: if core.restarts { "it is starting again" } else { why.clone() }, tries }
                 ui.typing.lost()
                 if two is .Some(l) { ui.typing.unsent += l.unopened() }
             },

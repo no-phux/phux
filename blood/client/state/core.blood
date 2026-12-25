@@ -52,6 +52,8 @@ pub struct Core {
     priv ask_machines_ns: u64 = 0,
     /// Whether the server has said what is linked to it. An attach does not say it, and the config may change it.
     pub machines_known: bool = false,
+    /// The server said that it stops only to start again.
+    pub restarts: bool = false,
     priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -193,6 +195,8 @@ pub struct Core {
 
 priv const NOTICE_NS: u64 = 4000000000
 priv const RELOAD_KEY: str = "phux.config.reload/v1"
+/// `phux server restart` says so before it stops the server.
+priv const RESTART_KEY: str = "phux.server.restart/v1"
 priv const PROJECT_KEY: str = "phux.session.project/v1"
 priv const AGENT_KEY: str = "phux.agent/v1"
 priv const OCCUPANT_KEY: str = "phux.pane-occupant/v1"

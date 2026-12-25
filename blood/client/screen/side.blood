@@ -251,7 +251,10 @@ priv fn draw_side_row(mut f: Frame, t: Theme, d: SideData, rows: Vec<SideRow>, r
             let parts: Vec<str> = []
             if sessions > 0 { parts.push("+${sessions} sessions") }
             if tabs > 0 { parts.push("+${tabs} tabs") }
-            offer(mut f, t, std.text.join(parts, ", "), x, y, w, under)
+            let said = std.text.join(parts, ", ")
+            // Half a word tells less than one number.
+            if width(said) > w { said = "+${sessions + tabs} more" }
+            offer(mut f, t, said, x, y, w, under)
         },
         .NewTab => offer(mut f, t, "+ new tab", x, y, w, under),
     }
