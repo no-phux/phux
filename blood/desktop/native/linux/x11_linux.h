@@ -9,7 +9,7 @@
 #include <xcb/xcb.h>
 
 #define NATIVE_ATOMS(X) \
-    X(CLIPBOARD, "CLIPBOARD") X(TARGETS, "TARGETS") X(INCR, "INCR") X(PID, "_NET_WM_PID") X(OURS, "PHUX_SELECTION") \
+    X(CLIPBOARD, "CLIPBOARD") X(TARGETS, "TARGETS") X(INCR, "INCR") X(PID, "_NET_WM_PID") X(OURS, "OUR_SELECTION") \
     X(PNG, "image/png") X(URIS, "text/uri-list") X(UTF8_MIME, "text/plain;charset=utf-8") X(UTF8, "UTF8_STRING") X(PLAIN, "text/plain") \
     X(DND_AWARE, "XdndAware") X(DND_TYPES, "XdndTypeList") X(DND_ENTER, "XdndEnter") X(DND_POSITION, "XdndPosition") \
     X(DND_STATUS, "XdndStatus") X(DND_LEAVE, "XdndLeave") X(DND_DROP, "XdndDrop") X(DND_FINISHED, "XdndFinished") \

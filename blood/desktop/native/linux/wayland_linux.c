@@ -35,7 +35,7 @@ typedef struct NativeWayland {
 } NativeWayland;
 
 /* What a window of ours selected last, while nobody has selected since. */
-static struct { uint8_t *text; size_t len; struct zwp_primary_selection_source_v1 *source; } g_own;
+static struct { uint8_t *text; size_t len; struct zwp_primary_selection_source_v1 *source; void *display; } g_own;
 
 /* ---- Offers ---- */
 
@@ -207,7 +207,7 @@ void native_wayland_close(NativeWindow *w) {
     NativeWayland *l = w->wayland;
     if (l == NULL) return;
     /* The source belongs to the connection that ends. */
-    if (g_own.source != NULL && wl_proxy_get_display((struct wl_proxy *)g_own.source) == w->ui.display) forget_own();
+    if (g_own.source != NULL && g_own.display == w->ui.display) forget_own();
     forget_selected(l);
     if (l->device != NULL) zwp_primary_selection_device_v1_destroy(l->device);
     if (l->manager != NULL) zwp_primary_selection_device_manager_v1_destroy(l->manager);
@@ -255,6 +255,7 @@ void native_wayland_select(NativeWindow *w, const uint8_t *text, size_t len) {
     memcpy(g_own.text, text, g_own.len = len);
     /* Without the protocol it still goes from one window of ours to another. */
     if (l->device == NULL) return;
+    g_own.display = w->ui.display;
     g_own.source = zwp_primary_selection_device_manager_v1_create_source(l->manager);
     zwp_primary_selection_source_v1_add_listener(g_own.source, &g_on_source, NULL);
     zwp_primary_selection_source_v1_offer(g_own.source, UTF8);
