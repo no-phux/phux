@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { bench } from "./bench.ts";
-import { desk, patchCheck } from "./desk.ts";
+import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
@@ -68,11 +68,11 @@ export const commands: Record<string, Command> = {
   },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
-    usage: "[COMMIT]",
-    help: "COMMIT is a whole commit of Blood, without one the pinned commit. Run it with each new pin; it needs no compiler. `desk check` then says whether the patched packages compile.",
+    usage: "[COMMIT | --spare]",
+    help: "COMMIT is a whole commit of Blood, without one the pinned commit. Run it with each new pin; it needs no compiler. `desk check` then says whether the patched packages compile. --spare prints the patches whose issue Blood has closed (needs gh).",
     run([commit, ...rest]) {
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      return patchCheck(commit);
+      return commit === "--spare" ? patchSpare() : patchCheck(commit);
     },
   },
   "blood-client-live": {

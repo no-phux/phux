@@ -8,7 +8,7 @@ import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
-import { applyPatches, patchFiles } from "./desk-patches.ts";
+import { applyPatches, closedAtBlood, patchFiles, sparePatches } from "./desk-patches.ts";
 import { trimStore } from "./desk-store.ts";
 import { withLock } from "./lock.ts";
 
@@ -85,6 +85,13 @@ export function patchCheck(commit = pinned()): number {
   } finally {
     rmSync(tree, { recursive: true, force: true });
   }
+}
+
+/** Prints the patches whose issue Blood has closed, or nothing. */
+export function patchSpare(): number {
+  const spare = sparePatches(readFileSync(join(PATCHES, "README.md"), "utf8"), closedAtBlood);
+  if (spare !== "") process.stdout.write(`${spare}\n`);
+  return 0;
 }
 
 function pinned(): string {

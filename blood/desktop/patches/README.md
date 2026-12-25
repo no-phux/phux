@@ -40,8 +40,8 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #4436 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
-| 0018 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | ours |
-| 0019 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #165 |
+| 0018 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | #783 |
+| 0019 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
 | 0020 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build

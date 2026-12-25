@@ -67,7 +67,7 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   const bloods = workflow("blood-tip.yml");
   const tip = job(bloods, "tip");
   // All that tries the tip leaves the run green.
-  for (const [id, lane] of Object.entries(jobs(bloods)).filter(([id]) => id !== "report")) {
+  for (const [id, lane] of Object.entries(jobs(bloods)).filter(([, lane]) => !("uses" in lane))) {
     expect([id, lane["continue-on-error"]]).toEqual([id, true]);
   }
   // Every other job counts, and none but one waits for the tip.
