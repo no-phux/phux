@@ -143,7 +143,7 @@ export async function talkCheck(
     const work = server.panes(WORK)[0] ?? "none";
     keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
     await step("the pane is where the paths are", () => text().includes("here42"));
-    await Bun.sleep(1000);
+    await step("and the client knows it", () => text().includes("sh · places"));
 
     keys("C-a", "Y");
     await step("an action asks for a line, with its own title", () => text().includes("Say what"));

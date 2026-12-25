@@ -35,7 +35,7 @@ jobs:
           if [ "$PASSED" = true ]; then
             [ -n "$number" ] || exit 0
             # Runs overlap. One that began before the last failure ends later at times, and says nothing about it.
-            last=$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | map(capture("/actions/runs/(?<run>[0-9]+)").run | tonumber) | max // 0')
+            last=$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body | scan("/actions/runs/([0-9]+)")[0] | tonumber] | max // 0')
             [ "$RUN_ID" -lt "$last" ] || gh issue close "$number" --comment "$WHAT passes: $RUN"
             exit 0
           fi
@@ -45,4 +45,9 @@ jobs:
             exit 0
           fi
           before=$(gh issue view "$number" --json body,comments --jq '.body, .comments[].body')
-          if [[ "$before" != *"$WHAT"* ]]; then gh issue comment "$number" --body "$said"; fi
+          if [[ "$before" != *"$WHAT"* ]]; then
+            gh issue comment "$number" --body "$said"
+          else
+            # Nobody gets a mail for the same commit again. Its run counts, as the last one that failed.
+            gh issue edit "$number" --body "$(gh issue view "$number" --json body --jq .body)"$'\n\n'"Again: $RUN"
+          fi

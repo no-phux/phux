@@ -22,6 +22,10 @@ pub(super) fn trusted(env: &UpdateEnv<'_>, channel: Channel) -> Result<String, U
     let mut signature = env.releases.manifest_signature(channel);
     let mut attempt = 0;
     while !fits(env, &body, &signature) {
+        // The first reading anew comes at once and is not worth a word.
+        if attempt > 0 {
+            (env.progress)(Phase::Publishing(channel));
+        }
         let Some(read) = env.releases.manifest_anew(channel, attempt) else {
             if is_new(&body, Timestamp::now()) {
                 return Err(publishing(channel));
@@ -29,7 +33,6 @@ pub(super) fn trusted(env: &UpdateEnv<'_>, channel: Channel) -> Result<String, U
             break;
         };
         attempt += 1;
-        (env.progress)(Phase::Publishing(channel));
         let Ok((fresh, minisig)) = read else {
             continue;
         };

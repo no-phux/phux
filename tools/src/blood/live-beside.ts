@@ -176,7 +176,8 @@ export async function besideCheck(
       () =>
         server.screen(work).lines[0] === "$ ".trimEnd() || server.screen(work).lines[0] === "$ ",
     );
-    await Bun.sleep(500);
+    // The server says where a shell is once it is quiet, and the search begins there.
+    await step("the client knows it too", () => text().includes("sh · places"));
     keys("C-a", "F");
     await step("the server's paths are listed", () => text().includes("insert this directory"));
     keys("needle");
@@ -203,7 +204,7 @@ export async function besideCheck(
     );
 
     keys(`cd ${repo}; clear`, "Enter");
-    await Bun.sleep(1000);
+    await step("the client knows the repository", () => /sh · repo(?!-)/.test(text()));
     keys("C-a", "T");
     await step("a branch is asked for", () => /branch|worktree/i.test(text()));
     keys("side");

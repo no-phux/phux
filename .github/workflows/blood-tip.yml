@@ -96,10 +96,8 @@ jobs:
       # Its scripts and the Mac are tried by the run that the new pin starts. They hold back the app alone.
       - name: Desktop app
         if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 20
-        run: |
-          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
-          bun tools/main.ts desk test . --all-reaching
+        timeout-minutes: 10
+        run: bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
@@ -121,6 +119,11 @@ jobs:
         env:
           NEXTEST_PROFILE: ci
         run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
+      # After phux's, whose program they ask whether it takes the settings that the app writes.
+      - name: The desktop app's tests
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
+        run: PATH="$PWD/target/debug:$PATH" bun tools/main.ts desk test . --all-reaching
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.roll.outputs.waiting != 'true'
         with:
