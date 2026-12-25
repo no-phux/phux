@@ -66,7 +66,7 @@ fn source(engine: &str) -> String {
     let mut out = format!(
         "/// Snapshots that {engine} wrote, and what the program had written.\n\
          /// Written by `crates/phux-vt/tests/blood_client.rs`.\nnamespace bphux.snap\n\n\
-         fn made_by_{engine}() -> Vec<Made> {{\n    let made: Vec<Made> = []\n"
+         priv fn made_by_{engine}() -> Vec<Made> {{\n    let made: Vec<Made> = []\n"
     );
     for (name, program) in SCENES {
         let mut terminal = Terminal::new(24, 5).unwrap();
