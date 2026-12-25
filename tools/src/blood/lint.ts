@@ -14,7 +14,10 @@ const UPSTREAMS = ["origin/blooddesk/main", "@{upstream}"];
 /** How long one who has just written a file waits, in ms: for a build in the same worktree, and for the compiler. */
 const PATIENCE = 2_000;
 const LIMIT = 20_000;
-/** To see that nobody uses an export the compiler reads all of the workspace again: over 10 s of 13. */
+/**
+ * To see that nobody uses an export the compiler reads all of the workspace again: over 10 s of 13. CI does it,
+ * and so does `blood-lint` by hand. One who writes or pushes does not wait for it.
+ */
 const SOON = '{"lexicon": true, "allow": ["unwired_export"]}\n';
 
 export interface Finding {
@@ -201,11 +204,14 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
   return [...said, ...[...sources].flatMap(([file, source]) => bareItems(file, source))];
 }
 
-function findingsIn(files: readonly string[], limit?: number): Finding[] {
+/** `Quick` leaves out what only CI looks for. */
+type Depth = "Whole" | "Quick";
+
+function findingsIn(files: readonly string[], depth: Depth, limit?: number): Finding[] {
   const engine = files.filter((file) => file.startsWith(`${ENGINE.from}/`));
   const desk = files.filter((file) => !engine.includes(file));
   if (desk.length > 0) workspace();
-  if (desk.length > 0 && limit !== undefined) settle("blood-lint.json", SOON);
+  if (desk.length > 0 && depth === "Quick") settle("blood-lint.json", SOON);
   if (engine.length > 0) {
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: ENGINE.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
@@ -223,26 +229,13 @@ function allFiles(): string[] {
   return listed("ls-files", "-co", "--exclude-standard", "blood");
 }
 
-/** Whether a diff changes what other files see of a type or a function, which can make findings in those. */
-export function seenByOthers(diff: string): boolean {
-  return /^[+-]\s*(@|pub )/m.test(diff);
-}
-
-/** What a push has to answer for: the changed files, and all of a package that others may see changed. */
+/** What a push answers for at once: the changed files. A finding that they make in another file is CI's to see. */
 export function filesToJudge(): string[] {
   const bases = UPSTREAMS.map((name) => output(["git", "merge-base", name, "HEAD"], { cwd: ROOT }));
   const base = bases.find((commit) => commit !== "");
   if (base === undefined) return [];
   const untracked = listed("ls-files", "-o", "--exclude-standard", "blood");
-  const changed = [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
-  const isEngine = (file: string) => file.startsWith(`${ENGINE.from}/`);
-  return [changed.filter(isEngine), changed.filter((file) => !isEngine(file))].flatMap((files) => {
-    const [first] = files;
-    if (first === undefined) return [];
-    const diff = output(["git", "diff", "-U0", base, "--", ...files], { cwd: ROOT });
-    if (!seenByOthers(diff)) return files;
-    return allFiles().filter((file) => isEngine(file) === isEngine(first));
-  });
+  return [...listed("diff", "--name-only", base, "--", "blood"), ...untracked];
 }
 
 function shown(findings: readonly Finding[], known: Counts): string[] {
@@ -252,18 +245,18 @@ function shown(findings: readonly Finding[], known: Counts): string[] {
   });
 }
 
-/** What `files` have more of than is known, as lines to print. Without a `limit` it lowers the known counts. */
-function lintLines(files: readonly string[], limit?: number): string[] {
+/** What `files` have more of than is known, as lines to print. `Whole` lowers the known counts. */
+function lintLines(files: readonly string[], depth: Depth, limit?: number): string[] {
   const { text: old, counts: before } = knownCounts();
-  const { over, known } = judge(before, files, findingsIn(files, limit));
-  if (limit === undefined && written(known) !== old) writeFileSync(KNOWN, written(known));
+  const { over, known } = judge(before, files, findingsIn(files, depth, limit));
+  if (depth === "Whole" && written(known) !== old) writeFileSync(KNOWN, written(known));
   return shown(over, before);
 }
 
 /** Lints `files`, or all of ours, and prints the findings. Answers the exit status. */
-export function lint(files: readonly string[] = allFiles()): number {
+export function lint(files: readonly string[] = allFiles(), depth: Depth = "Whole"): number {
   if (files.length === 0) return 0;
-  const lines = exclusively(() => lintLines(files));
+  const lines = exclusively(() => lintLines(files, depth));
   for (const line of lines) console.log(line);
   if (lines.length > 0) status("error", `${lines.length} findings in ${files.length} files`);
   else status("ok", `blood lint: ${files.length} files`);
@@ -324,7 +317,7 @@ export function lintWritten(path: string | undefined): number {
 
 function linesSoon(file: string): string[] {
   try {
-    return exclusively(() => lintLines([file], LIMIT), PATIENCE);
+    return exclusively(() => lintLines([file], "Quick", LIMIT), PATIENCE);
   } catch (error) {
     if (!(error instanceof Failure)) throw error;
     if (error instanceof Late) {
@@ -339,6 +332,6 @@ function linesSoon(file: string): string[] {
 
 /** Builds what the next lint of PATH needs, unless something is being built here already. */
 export function warmFor(path: string): number {
-  exclusively(() => findingsIn([relative(ROOT, resolve(path))]), 0);
+  exclusively(() => findingsIn([relative(ROOT, resolve(path))], "Quick"), 0);
   return 0;
 }

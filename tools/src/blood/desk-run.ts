@@ -67,12 +67,20 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     mkdirSync(bin);
     symlinkSync(phux, join(bin, "phux"));
     // Only this server's environment: one of the person's own is never reached.
-    const env = { ...server.env, PATH: `${bin}:${server.env["PATH"] ?? ""}`, DESK: program, DESK_STATE: state };
-    const app = Bun.spawn([program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path], {
-      env,
-      stdio: ["ignore", "inherit", "inherit"],
-      timeout: LIMIT_MS,
-    });
+    const env = {
+      ...server.env,
+      PATH: `${bin}:${server.env["PATH"] ?? ""}`,
+      DESK: program,
+      DESK_STATE: state,
+    };
+    const app = Bun.spawn(
+      [program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path],
+      {
+        env,
+        stdio: ["ignore", "inherit", "inherit"],
+        timeout: LIMIT_MS,
+      },
+    );
     const status = await app.exited;
     if (app.signalCode !== null) throw new Failure(`the script was ended by ${app.signalCode}`);
     return status;

@@ -83,8 +83,8 @@ bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the 
 ```
 
 Every finding of the linter fails, advice too, and so does an item without `pub` or `priv`. Lint a file before you
-go on to the next one. `desk check` and `desk test` lint the files that differ from `origin/blooddesk/main`, or all
-of them when the difference is one that other files see, such as a `pub` line. CI lints all. Fix the cause.
+go on to the next one. `desk check` lints the files that differ from `origin/blooddesk/main`. CI lints all,
+and looks for exports that nobody uses. Fix the cause.
 `blood-lint.json` turns on the rules for names and allows nothing: `allow` is for a rule that is wrong for all of our
 code, with the reason here. The findings from before the gate are counts in `blood/lint-known.json`. The command
 lowers them; nobody raises them.
