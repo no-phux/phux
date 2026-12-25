@@ -93,7 +93,11 @@ priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.on_drag { e =>
-        let across = if d.upright { (e.x - e.rect.x + d.at.x - d.area.x) / d.area.w } else { (e.y - e.rect.y + d.at.y - d.area.y) / d.area.h }
-        if e.kind is .Move { .Some(.Divide { of: d.of.clone(), ratio: across }) } else { .None }
+        if e.kind is .Move { .Some(.Divide { of: d.of.clone(), ratio: pulled_to(d, e) }) } else { .None }
     }
+}
+
+/// Where the pointer is now. The rectangle of a drag is the one it began with.
+priv fn pulled_to(d: desk.base.Divider, e: ui.DragEvent) -> f32 {
+    if d.upright { (e.x - d.area.x) / d.area.w } else { (e.y - d.area.y) / d.area.h }
 }
