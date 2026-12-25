@@ -19,8 +19,8 @@ jobs:
           p() { env -i HOME="$home" PATH="$bin:/usr/bin:/bin:/usr/sbin" SHELL=/bin/sh XDG_RUNTIME_DIR="$home/run" PHUX_SOCKET="$home/run/s" PHUX_NO_SERVICE=1 TERM=xterm-256color LANG=en_US.UTF-8 "$@"; }
           is() { p phux --version | grep -F "${1:0:7}"; }
           attach() {
-            (sleep 6; printf 'echo typed-$((40+2))\r'; sleep 3; ps -axo args= | grep -E '^[^ ]*bphux-[^ ]* attach' | head -1 >&3; printf '\001d'; sleep 2) 3> client | p script -q /dev/null phux new "$1" > screen 2>&1; code=$?
-            echo "attach ended $code with $(cat client)"; grep -aq typed-42 screen; test $code = 0; grep -q bphux client
+            (sleep 6; printf 'echo typed-$((40+2)) > "$HOME/typed"\r'; sleep 3; ps -axo args= | grep -E '^[^ ]*bphux-[^ ]* attach' | head -1 >&3; printf '\001d'; sleep 2) 3> client | p script -q /dev/null phux new "$1" > screen 2>&1; code=$?
+            echo "attach ended $code with $(cat client)"; cat -v screen | tail -c 1500; echo; grep typed-42 "$home/typed"; rm "$home/typed"; test $code = 0; grep -q bphux client
           }
           echo "== the installer"; curl -fsSL https://phux.sh/install | p sh -s -- --channel blood; is "$NEW"; attach one
           echo "== an update from the build before"
