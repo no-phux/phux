@@ -239,6 +239,18 @@ test "lines below that wrap in a narrower window, or no more in a wider one, do 
     }
 }
 
+test "a pane keeps its picture, and learns that it lost the keyboard, while the server sends it anew" {
+    let panes = Panes.new()
+    let pane = pane_with("one", 1)
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 0)
+    pane.replica.phase = .Waiting
+    assert panes.look_at(on(), mut pane, false, 1.0, 1) && !panes.all[0].view.focused
+    // Back in view after it was hidden, it has no older copy to show.
+    panes.keep([])
+    assert panes.look_at(on(), mut pane, false, 1.0, 2)
+    std.test.assert_eq("its text", panes.all[0].view.snap.rows[0].runs[0].text.trim_end(), "one")
+}
+
 test "who goes to the end while the pane is sent anew is there afterwards" {
     // The old terminal is gone, is still shown, or is not even to be replaced yet.
     for phase in [bphux.Phase.Waiting, bphux.Phase.Staging, bphux.Phase.Live] {
