@@ -36,11 +36,16 @@ enum Turn {
 enum Said {
     Load {},
     Run {
+        /// Its `done` has it too.
+        #[serde(default)]
+        id: u64,
         name: String,
         pane: Option<String>,
         session: Option<String>,
     },
     Press {
+        #[serde(default)]
+        id: u64,
         key: String,
         pane: Option<String>,
         session: Option<String>,
@@ -73,6 +78,8 @@ struct Serving {
     /// How often the file is still to be read, and what was said meanwhile.
     loading: u32,
     held: VecDeque<Said>,
+    /// What runs, and what comes after it: the Lua thread does one at a time.
+    running: VecDeque<u64>,
     waiting: HashMap<u64, Waiting>,
     asked: u64,
 }
@@ -118,6 +125,7 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
         loaded: None,
         loading: 0,
         held: VecDeque::new(),
+        running: VecDeque::new(),
         waiting: HashMap::new(),
         asked: 0,
     };
@@ -139,8 +147,8 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn done(name: &str, why: Option<&str>) {
-    say(&json!({ "done": { "name": name, "why": why } }));
+fn done(id: u64, name: &str, why: Option<&str>) {
+    say(&json!({ "done": { "id": id, "name": name, "why": why } }));
 }
 
 fn say(line: &Value) {
@@ -185,26 +193,36 @@ impl Serving {
                 Err(why) => return say(&json!({ "loaded": { "path": "", "error": why.message } })),
             },
             Said::Run {
+                id,
                 name,
                 pane,
                 session,
-            } => Job::Action {
-                name,
-                args: Args::new(),
-                scope: scope(Origin::Palette, pane.as_deref(), session),
-            },
-            Said::Press { key, pane, session } => {
+            } => {
+                self.running.push_back(id);
+                Job::Action {
+                    name,
+                    args: Args::new(),
+                    scope: scope(Origin::Palette, pane.as_deref(), session),
+                }
+            }
+            Said::Press {
+                id,
+                key,
+                pane,
+                session,
+            } => {
                 let scope = scope(Origin::Key, pane.as_deref(), session);
                 let Some(job) = self.press(&key, scope) else {
-                    return done(&key, Some("the file no longer binds this key"));
+                    return done(id, &key, Some("the file no longer binds this key"));
                 };
+                self.running.push_back(id);
                 job
             }
             Said::Did { id, pane, error } => return self.did(id, pane, error),
             Said::Answer { id, picked, text } => return self.answer(id, picked, text),
         };
         if !self.worker.send(job) {
-            done("Lua", Some("it has stopped"));
+            done(0, "Lua", Some("it has stopped"));
         }
     }
 
@@ -301,7 +319,10 @@ impl Serving {
             Request::Log(level, text) => {
                 say(&json!({ "log": { "level": level.as_str(), "text": text } }));
             }
-            Request::Done { name, result } => done(&name, result.err().as_deref()),
+            Request::Done { name, result } => {
+                let id = self.running.pop_front().unwrap_or_default();
+                done(id, &name, result.err().as_deref());
+            }
         }
     }
 }
