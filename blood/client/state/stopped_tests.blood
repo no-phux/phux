@@ -38,3 +38,22 @@ test "a stopped pane that was put away does not come back with the next look" {
     c.watch_stopped()
     assert c.stopped.is_empty()
 }
+
+test "a pane is not called lost while the server may still start it again" {
+    let c = after_restart()
+    c.settle_stopped()
+    assert !c.stopped[0].stays && c.stopped_wake() is .Some(_)
+    c.now_ns = c.stopped_wake() ?? 0
+    c.settle_stopped()
+    // It is said then, and the clock is left alone.
+    assert c.stopped[0].stays && c.stopped_wake() is .None
+}
+
+test "a pane is there for the server until it is called lost" {
+    let c = after_restart()
+    let key = c.stopped[0].name()
+    assert c.still_has(key) && !c.still_has("")
+    c.now_ns = c.stopped_wake() ?? 0
+    c.settle_stopped()
+    assert !c.still_has(key)
+}
