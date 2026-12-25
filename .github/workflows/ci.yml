@@ -145,6 +145,9 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
+      # Panics give their place without symbols, and each binary is a third
+      # smaller to store, load and hand to the test jobs.
+      CARGO_PROFILE_DEV_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
