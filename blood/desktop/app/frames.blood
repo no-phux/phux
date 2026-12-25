@@ -85,6 +85,8 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "start-again", title: "New Shell in Its Place", group: .Pane, needs: .Ended },
         desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, also: "balance equal size", mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
         desk.base.Command { name: "move-to-window", title: "Move to New Window", group: .Pane, needs: .Pane, menu: true },
+        desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", needs: .Pane },
+        desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, also: "path choose attach upload", needs: .Pane },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
@@ -108,6 +110,8 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
     else if name == "move-to-window" { if on is .Some(p) { a.move_to_window(w, p) } }
     else if name == "close-window" { a.close_window(w) }
+    else if name == "paste-screenshot" { a.fetch(w, SHOT) }
+    else if name == "insert-file" { a.fetch(w, CHOSEN) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = "" } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {

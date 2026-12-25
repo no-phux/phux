@@ -46,6 +46,14 @@ pub linear struct Edge {
     pub said: str,
     /// What the system refused, for whoever started the app.
     pub refused: Vec<str> = [],
+    /// Pictures that were written for a paste, to be taken away again.
+    priv pictures: Vec<str> = [],
+    /// The screenshots that are being taken: the program, and the file it writes.
+    priv shots: Vec<(u64, str)> = [],
+    /// What the system was told of the app.
+    priv shown: Shown = Shown {},
+    /// The menu bar that the system has.
+    priv menus: Vec<native.Menu> = [],
 }
 
 /// `open` counts what it was told to do and has not said the end of. It is looked at often only then, and
@@ -75,7 +83,7 @@ pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
 pub fn Edge.told(e: Edge) -> str { e.said.clone() }
 
 /// Does what the app asked for. What came of it is in the answer.
-pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io, native.AppHost } {
+pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io, native.AppHost, native.AppSys } {
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) {
         match x {
@@ -87,7 +95,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Answer { text } => e.answer(text),
             .EndSignIn => e.end_sign_in(),
             .Reach { to } => e.reach(mut a, to, now_ns),
-            .Exec { to, args, cwd, tell } => e.start(to, args, cwd, tell, now_ns, mut out),
+            .Exec { to, args, cwd, tell, within_ns } => e.start_for(within_ns ?? LIMIT_NS, to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
             .Save { to, path, edits } => {
@@ -100,6 +108,11 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Withdraw { id } => e.withdraw(id),
             .Act { line, run } => e.act(mut a, line, run),
             .Lua { computer, text } => e.tell_lua(computer, text, now_ns),
+            .Forget { path } => e.forget(path),
+            .Shoot => e.shoot(now_ns, mut out),
+            .Choose => e.choose(mut out),
+            .Ring => e.ring(now_ns, mut out),
+            .Fonts { to } => e.fonts(to, now_ns, mut out),
         }
     }
     e.front = e.dry || a.windows.any({ w => w.facts.window.focused })
@@ -133,7 +146,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
             continue
         }
-        if e.port_ended(mut a, d) || e.signed_in(d, mut out) { continue }
+        if e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
@@ -186,12 +199,11 @@ priv fn Edge.tell_lua(mut e: Edge, computer: str, text: str, now_ns: u64) needs 
 }
 
 priv fn Edge.hear_lua(mut e: Edge, mut out: Vec<desk.app.Event>) {
-    for i in 0..e.engines.len() {
-        let tag = e.engines[i].tag
-        for line in bphux.net.lines_of(mut e.engines[i].heard, e.jobs.hear(tag)) {
-            if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && e.engines[i].open > 0 { e.engines[i].open -= 1 }
-            e.jobs.rest(tag, e.engines[i].open == 0 || line.starts_with("{\"ask\""))
-            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: e.engines[i].computer.clone() }, news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } })
+    for x in mut e.engines {
+        for line in bphux.net.lines_of(mut x.heard, e.jobs.hear(x.tag)) {
+            if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && x.open > 0 { x.open -= 1 }
+            e.jobs.rest(x.tag, x.open == 0 || line.starts_with("{\"ask\""))
+            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: x.computer.clone() }, news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } })
         }
     }
 }
@@ -267,19 +279,24 @@ pub fn reply_of(button: str, text: str) -> desk.base.Reply {
 
 priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
 
-pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } { e.start_for(LIMIT_NS, to, args, cwd, tell, now_ns, mut out) }
+
+priv fn Edge.start_for(mut e: Edge, limit_ns: u64, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
-    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && args[1] != "plugin"
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && !is_list(args) && !args.any({ a => a == "--remote" })
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
-    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns: LIMIT_NS, errors: true, most: MOST, listens: tell is .Some(_) }
+    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns, errors: true, most: MOST, listens: tell is .Some(_) }
     if e.jobs.start(task, now_ns) {
         if tell is .Some(text) { e.jobs.tell(e.asked.len(), text, true) }
         e.asked.push(to.clone())
     }
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
+
+/// What phux reads and writes in files only. `phux pair` without a word after it makes a code, and asks the server.
+priv fn is_list(args: [str]) -> bool { args.len() > 2 && (args[1] == "plugin" && args[2] == "list" || args[1] == "pair" && !args[2].starts_with("-")) }
 
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {

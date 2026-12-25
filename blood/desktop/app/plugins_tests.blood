@@ -3,7 +3,7 @@ namespace desk.app
 priv const LISTED: str = "{\"plugins\":[{\"id\":\"ex.pick\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"name\":\"Picker\",\"actions\":[{\"id\":\"file\",\"title\":\"Pick a file\",\"command\":[\"sh\",\"x\"],\"protocol\":\"stdio-v1\",\"capabilities\":[\"client.pick\",\"panes.paste\"],\"shortcut\":\"ctrl+alt+f\"},{\"id\":\"two\",\"title\":\"Two\",\"command\":[\"sh\",\"x\"],\"shortcut\":\"ctrl+alt+f\"}]}]}"
 
 priv fn with_plugins() -> App {
-    let a = app_with("")
+    let a = typing_app()
     a.heard_plugins(.Ran { what: "", status: .Some(0), out: LISTED, err: "" })
     let _ = a.settle()
     a
@@ -52,4 +52,15 @@ test "an action that failed says how, and can be run again" {
     a.command("run-plugin-again")
     std.test.assert_eq("again", runs(mut a), "two")
     assert a.windows[0].facts.plugin_card is .None
+}
+
+test "the page of a plugin turns it on and off, and lets it do a thing or no more" {
+    let a = with_plugins()
+    a.command("plugin id=ex.pick")
+    let _ = a.settle()
+    let rows = desk.plugins.page_rows(a.windows[0].facts, "plugin ex.pick")
+    std.test.assert_eq("rows", [r.label.clone() for r in rows], ["Turn Off", "It may type into the pane that you run it from"])
+    a.effects.clear()
+    a.told(0, .Plugins(.Take { row: .Some(0) }))
+    assert a.effects.any({ e => e is .Exec { args, .. } && std.text.join(args, " ") == "phux plugin disable --json -- ex.pick" })
 }

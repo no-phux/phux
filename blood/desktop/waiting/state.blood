@@ -128,7 +128,7 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
         if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
         if on_screen(shown, w) { continue }
         s.told.push(w.id.clone())
-        out.asks.push(.Notice { note: desk.base.Notice { id: w.id.clone(), title: w.name.clone(), body: w.text.clone(), answers: w.answers.clone(), typed: .Some("Answer") } })
+        out.asks.push(.Notice { note: desk.base.Notice { id: w.id.clone(), title: whose(w), body: w.text.clone(), answers: w.answers.clone(), typed: .Some("Answer") } })
     }
 }
 
@@ -218,7 +218,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id).cmp(age(s, b.id)) }
     for w in questions {
-        out.push(Card { about: .Question, name: w.name.clone(), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), note: if w.gone { "The agent moved on. Nothing was sent." } else { "" } })
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
@@ -226,6 +226,13 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
+}
+
+/// Which pane asks. Two sessions often have panes of the same name.
+priv fn whose(w: desk.base.Waiting) -> str {
+    let session = if w.place.session.is_empty() { "" } else { ", in ${w.place.session}" }
+    let computer = if w.computer.is_empty() { "" } else { " on ${w.computer}" }
+    "${w.name}${session}${computer}"
 }
 
 /// What becomes of an open list after a change.
@@ -352,7 +359,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if text.len() > 4096 { s.fault = "The answer is too long. The limit is 4096 bytes."; return }
     if text.contains("\n") { s.fault = "The answer has a line break, so it was not sent."; return }
     if !still(f, row) {
-        // Still listed, the row itself says so. Gone from the list, a row is kept so the words have a place.
+        // A row is kept, so that the words have a place.
         if !f.waiting.any({ w => w.id == id }) { s.moved.push(Left { id: id.clone(), name: row.name.clone(), text: row.text.clone() }) }
         clear_draft(mut s, id)
         s.fault = ""

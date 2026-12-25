@@ -39,7 +39,7 @@ pub struct Plugin {
     pub themes: Vec<(str, str)> = [],
 }
 
-/// What the client is. An app has no floating pane: a pane that wants to be one fills the tab.
+/// What the client is. An app has no floating pane: one that wants to be alone in view gets a tab.
 @derive(Copy, Eq, Show)
 pub enum Kind { Terminal, App }
 
@@ -60,7 +60,7 @@ pub struct PluginRun {
 }
 
 /// The most sections the sidebar takes.
-priv const MOST_SECTIONS: u64 = 4
+pub const MOST_SECTIONS: u64 = 4
 priv const MOST_ROW_CHARS: u64 = 256
 
 /// Reads what `phux plugin list --json` printed. `.None` when it is not that.
@@ -164,7 +164,7 @@ pub fn words(v: std.json.Value, key: str) -> Vec<str> {
 
 /// A row of a section: `format` with each `{token}` as `facts` has it. `.None` when one is missing or
 /// blank. Programs write titles, so control characters go and the row has an end.
-priv fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
+pub fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
     let full = ""
     let rest = format.clone()
     loop {
@@ -208,7 +208,7 @@ pub fn Core.lay_sections(mut c: Core, names: [str]) {
     } }
 }
 
-priv fn short_home(path: str, home: str) -> str {
+pub fn short_home(path: str, home: str) -> str {
     if home.is_empty() || !path.starts_with(home) { return path.clone() }
     if path.len() == home.len() { "~" } else if path.byte(home.len()) == '/' { "~${path[home.len()..path.len()]}" } else { path.clone() }
 }
@@ -299,7 +299,7 @@ pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     }
 }
 
-pub fn Core.placed_as(c: Core, place: PluginPlace) -> PluginPlace { if place is .Overlay && c.kind is .App { .Zoomed } else { place } }
+pub fn Core.placed_as(c: Core, place: PluginPlace) -> PluginPlace { if place is .Overlay | .Zoomed && c.kind is .App { .Tab } else { place } }
 
 pub fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
     bphux.Launch {

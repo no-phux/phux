@@ -9,7 +9,7 @@ priv const MOST_TEXT: u64 = 1048576
 priv const REACH_NS: u64 = 60000000000
 priv const BACK_NS: u64 = 10000000000
 /// Who asks for the text of a paste.
-priv const EARLY: str = "early"
+pub const EARLY: str = "early"
 
 /// The pane that it is for.
 priv enum Meant {
@@ -32,7 +32,15 @@ pub enum Typed {
     Make { cwd: str, argv: Vec<str> },
 }
 
-priv struct Early { line: u32, win: u32, since: u64, to: Meant, what: Typed }
+priv struct Early {
+    line: u32,
+    win: u32,
+    since: u64,
+    to: Meant,
+    what: Typed,
+    /// The file that is on its way to the computer of the pane, whose path this will be.
+    sends: str = "",
+}
 
 priv fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
 
@@ -95,7 +103,9 @@ pub fn App.paste(mut a: App, w: u64) {
 
 /// The clipboard was read for the first paste that waits for it.
 pub fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
-    let i = a.early.find_index({ e => "${e.line}" == to.what && e.win == to.win && e.what is .Text { text: .None } }) ?? { return }
+    if news is .Ran { what, status, out, err } { a.sent(what, status, out, err); return }
+    let i = a.early.find_index({ e => "${e.line}" == to.what && e.win == to.win && e.what is .Text { text: .None } && e.sends.is_empty() }) ?? { return }
+    if news is .Copied { items, .. } { a.pasted_items(i, items); return }
     let text: Option<str> = if news is .Loaded { text, .. } { text.clone() } else { .None }
     if text is .None { let _ = a.early.remove(i) ?? { return }; return }
     let line = a.early[i].line

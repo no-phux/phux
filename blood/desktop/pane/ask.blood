@@ -43,6 +43,8 @@ priv fn give(on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
 }
 
 priv fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool, mut out: desk.base.Out) {
+    // What a plugin takes is for that plugin, once it is plain what it is.
+    if (clear || target is .File { .. }) && f.under is .Some(u) && u.on == on && !u.with.is_empty() { out.asks.push(.OpenWith { plugin: u.with[0].plugin.clone(), id: u.with[0].id.clone() }); return }
     if clear && target is .Url(url) {
         // One that would open as something else than was shown is asked about.
         if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Reach { on: on.clone(), url: l.0.clone() }); return } }
@@ -55,7 +57,7 @@ priv fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: 
     out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "link", on: .Some(on.clone()) } })
 }
 
-priv fn full(path: str, cwd: str) -> str { if path.starts_with("/") || path.starts_with("~") || cwd.is_empty() { path.clone() } else { "${cwd}/${path}" } }
+pub fn full(path: str, cwd: str) -> str { if path.starts_with("/") || path.starts_with("~") || cwd.is_empty() { path.clone() } else { "${cwd}/${path}" } }
 
 /// The person said yes to what is open.
 priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {

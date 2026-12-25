@@ -20,6 +20,10 @@ pub fn title(what: str) -> str {
     if what == "computers" { return "Computers" }
     if what == "pair" { return "Add a Computer?" }
     if what == "update" { return "New Version" }
+    if what == "check" { return "This Computer" }
+    if what == "phones" { return "Phones" }
+    if what == "phone-code" { return "Pair a Phone" }
+    if what.starts_with("phone ") { return called(what[6..]) }
     what[what.find(" ") ?? 0..].trim()
 }
 
@@ -40,6 +44,8 @@ pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     if what == "computers" { return all_computers(s, f) }
     if what == "update" { return update_rows(s) }
     if what == "pair" { return pair_rows(s) }
+    if what == "check" { return check_rows(s) }
+    if what.starts_with("phone") { return phone_rows(s, what) }
     for c in f.computers { if "computer ${c.name}" == what { return one_computer(c) } }
     []
 }
@@ -73,7 +79,7 @@ priv fn update_rows(s: State) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     let out = match s.update {
         .Newer { next, .. } => [Row { title: "Install ${next}", detail: "everything goes on running", run: .Some(desk.base.named("install-update")) }],
-        .Installed => [Row { title: "Open the App Again", detail: "your windows come back", run: .Some(desk.base.named("restart-app")) }],
+        .Installed => [Row { title: "Open the App Again", detail: "your windows come back", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
         .Current { .. } | .Unknown => [Row { title: "Look Again", run: .Some(desk.base.named("check-update")) }],
     }
     match s.channel {
@@ -88,6 +94,8 @@ priv fn update_rows(s: State) -> Vec<Row> {
 pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
     if what == "computers" { return "Type an address, such as me@host, to add one" }
     if what == "pair" { return pair_words(s, f) }
+    if what == "check" { return check_words(s) }
+    if what.starts_with("phone") { return phone_words(s, what) }
     if what == "update" { return match s.update {
         .Unknown => "",
         .Current { now } => "phux ${now} is the newest",

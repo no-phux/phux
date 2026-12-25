@@ -1,0 +1,47 @@
+namespace desk.settings
+
+priv const TWO_KEYS: str = "[keys]\nsettings = [\"ctrl-shift-,\", \"ctrl-b s\"]\ntext-size = \"ctrl-b t 0\"\nbigger-text = \"ctrl-b B\"\n"
+
+priv fn typed_now(mut s: State, f: desk.base.Facts, text: str) -> desk.base.Out {
+    let out = desk.base.Out {}
+    update(mut s, f, .Next { key: desk.base.text_key(text) }, mut out)
+    out
+}
+
+priv fn begun() -> (State, desk.base.Facts) {
+    let f = facts()
+    let keys = keys_of(f, TWO_KEYS)
+    f.keys = move keys.one
+    f.after = move keys.more
+    f.over = [desk.base.Over { area: "settings", what: NEXT }]
+    let s = State {}
+    update(mut s, f, .First { chord: f.firsts()[0] }, mut desk.base.Out {})
+    (s, f)
+}
+
+priv fn ran_of(out: desk.base.Out) -> str {
+    for a in out.asks { if a is .Run { act, .. } { return act.name.clone() } }
+    ""
+}
+
+test "a command can have several keys, one after the other, beside its usual one" {
+    let (s, f) = begun()
+    assert f.firsts().len() == 1 && f.keys_of("settings") == "Ctrl+Shift+," && f.keys_of("text-size") == "Ctrl+B T 0"
+    assert ran_of(typed_now(mut s, f, "s")) == "settings"
+    let (again, _) = begun()
+    assert typed_now(mut again, f, "t").asks.is_empty()
+    assert ran_of(typed_now(mut again, f, "0")) == "text-size"
+    let (capital, _) = begun()
+    assert ran_of(typed_now(mut capital, f, "B")) == "bigger-text"
+}
+
+test "a key that leads nowhere is not typed into the pane, and the first key twice is" {
+    let (s, f) = begun()
+    let out = typed_now(mut s, f, "x")
+    assert out.asks.len() == 1 && out.asks[0] is .Close
+    let (twice, _) = begun()
+    let key = desk.base.key_press(f.firsts()[0].key, f.firsts()[0].mods, .Down, false) ?? { assert false; return }
+    let sent = desk.base.Out {}
+    update(mut twice, f, .Next { key }, mut sent)
+    assert sent.asks.len() == 2 && sent.asks[1] is .Type { .. }
+}

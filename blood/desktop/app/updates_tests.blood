@@ -1,6 +1,6 @@
 namespace desk.app
 
-priv fn asks(mut a: App) -> str {
+priv fn looks_up(mut a: App) -> str {
     let _ = a.settle()
     let out: Vec<str> = []
     for e in std.mem.take(mut a.effects) { if e is .Exec { to, .. } { if to.area == UPDATES { out.push(to.what.clone()) } } }
@@ -13,14 +13,14 @@ priv const NEWER: str = "{\"update_available\":true,\"current_label\":\"1.0\",\"
 
 test "a new version is said until the person looks at it, and not again" {
     let a = app_with("")
-    std.test.assert_eq("a script never asks", asks(mut a), "")
+    std.test.assert_eq("a script never asks", looks_up(mut a), "")
     a.updates.start(a.now)
-    std.test.assert_eq("not at once", asks(mut a), "")
+    std.test.assert_eq("not at once", looks_up(mut a), "")
     a.now = a.updates.wake() ?? 0
-    std.test.assert_eq("then", asks(mut a), "policy")
-    std.test.assert_eq("once a day", asks(mut a), "")
+    std.test.assert_eq("then", looks_up(mut a), "policy")
+    std.test.assert_eq("once a day", looks_up(mut a), "")
     hears(mut a, "policy", "{\"store\":\"absent\",\"explain\":{\"sources\":[]}}")
-    std.test.assert_eq("allowed", asks(mut a), "check")
+    std.test.assert_eq("allowed", looks_up(mut a), "check")
     hears(mut a, "check", NEWER)
     let _ = a.settle()
     assert a.windows[0].facts.newer == "v1.1"
@@ -37,6 +37,6 @@ test "neither the settings nor the policy of the computer are passed over" {
     a.updates.start(0)
     a.updates.wanted = false
     a.now = 100000000000
-    std.test.assert_eq("off", asks(mut a), "")
+    std.test.assert_eq("off", looks_up(mut a), "")
     assert a.updates.wake() is .None
 }

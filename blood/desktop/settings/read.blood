@@ -12,13 +12,17 @@ pub enum Start {
 
 /// What the files say. A bad line is in `fault` and that one setting stays at its usual value.
 pub struct Read {
-    pub font: str = "",
+    /// The first that is there counts.
+    pub fonts: Vec<str> = [],
+    pub manner: desk.base.Manner = desk.base.Manner {},
     pub size: i64 = SIZE_USUAL,
     pub cursor: vt.CursorShape = .Block,
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
     pub updates: bool = true,
+    /// As phux writes it: `off`, `while-agents-work` or `always`.
+    pub awake: str = "off",
     /// Also when an agent has finished or failed.
     pub ended: bool = true,
     pub start: Start = .Last,
@@ -27,6 +31,7 @@ pub struct Read {
     pub theme_dark: Option<bool> = .None,
     pub ink: Option<desk.base.Ink> = .None,
     pub keys: Vec<(desk.base.Chord, str)> = [],
+    pub after: Vec<(Vec<desk.base.Chord>, str)> = [],
     /// The computers that may use the ssh-agent.
     pub lent: Vec<str> = [],
     /// What each plugin may do, by its id.
@@ -47,7 +52,8 @@ pub fn read_of(config: str, desk: str) -> Read {
         let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
         let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
         let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
-        r.font = rune.get_str("font-family") ?? ""
+        r.fonts = fonts_of(rune)
+        r.look(config, rune)
         if rune.get("font-size") is .Some(_) {
             if rune.get_int("font-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
             else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
@@ -62,6 +68,7 @@ pub fn read_of(config: str, desk: str) -> Read {
             if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
             else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
         }
+        r.awake = defaults.get_str("keep-awake") ?? "off"
         r.copy = rune.get_bool("copy-on-select") ?? false
         let mode = notes.get_str("mode") ?? "system"
         r.notes = mode != "off"

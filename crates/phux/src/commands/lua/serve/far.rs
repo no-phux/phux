@@ -7,8 +7,8 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-/// The socket, which lives as long as this process.
-pub(super) fn door(host: &str) -> Result<PathBuf, String> {
+/// The socket, and the folder it is in, which goes when it is dropped.
+pub(super) fn door(host: &str) -> Result<(PathBuf, tempfile::TempDir), String> {
     let said = |why: std::io::Error| format!("a socket for {host}: {why}");
     let dir = tempfile::Builder::new()
         .prefix("phux-lua-")
@@ -17,17 +17,17 @@ pub(super) fn door(host: &str) -> Result<PathBuf, String> {
     let door = dir.path().join("s");
     let near = std::os::unix::net::UnixListener::bind(&door).map_err(said)?;
     near.set_nonblocking(true).map_err(said)?;
-    let host = host.to_owned();
+    let (host, inside) = (host.to_owned(), dir.path().to_owned());
     std::thread::Builder::new()
         .name("phux-lua-far".to_owned())
         .spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            runtime.block_on(serve(near, dir.path(), &host))
+            runtime.block_on(serve(near, &inside, &host))
         })
         .map_err(said)?;
-    Ok(door)
+    Ok((door, dir))
 }
 
 async fn serve(

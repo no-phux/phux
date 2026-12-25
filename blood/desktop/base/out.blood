@@ -133,7 +133,7 @@ pub enum Ask {
     CopySelect { on: bool },
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
-    Rebind { keys: Vec<(Chord, str)> },
+    Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
     /// What each plugin may do, by its id, as the settings say.
@@ -142,12 +142,41 @@ pub enum Ask {
     ListPlugins,
     /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
     PluginCard { yes: bool },
+    /// Finds out what is under the pointer there, for `Facts.under`.
+    Under { on: PaneRef, col: u64, row: u64 },
+    /// Opens that with one of a plugin.
+    OpenWith { plugin: str, id: str },
     /// The answer to what an action asks: the rows by their id, or a line of text. With neither there is none.
     AnswerPlugin { picked: Vec<str>, text: Option<str> },
     /// Whether the app may look for a new version by itself.
     LookForUpdates { on: bool },
+    /// The families for the text in the panes; the first that is there counts. None is the system's own.
+    Font { names: Vec<str> },
+    Manner { manner: Manner },
+    /// Which families have letters of one width. The answer is `Ran` with a line for each.
+    Fonts { area: str, what: str },
     /// What the system is to show a notice for.
     Notify { notices: Notices },
+}
+
+/// Which Option key of a Mac types Alt, and no letter of its own.
+@derive(Copy, Eq)
+pub enum Meta { Off, Both, Left, Right }
+
+/// How the panes look and behave, besides colours and text size.
+@derive(Copy, Eq)
+pub struct Manner {
+    pub meta: Meta = .Off,
+    /// Text differs at least this much from what is behind it. 1 leaves all as it is.
+    pub contrast: f32 = 1.0,
+    /// The height of a row in text sizes. 0 is what the font wants.
+    pub line: f32 = 0.0,
+    /// The cursor blinks where the program wants it to.
+    pub blinks: bool = true,
+    /// A bell is heard.
+    pub bell: bool = false,
+    /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
+    pub secure: bool = true,
 }
 
 /// What makes a notice while nobody looks at the pane.
@@ -170,12 +199,21 @@ pub struct Ink {
     pub dark: bool,
 }
 
+/// What there is on the clipboard besides text.
+pub enum Copied {
+    Files { paths: Vec<str> },
+    /// A picture, written to a file for this.
+    Picture { path: str },
+}
+
 /// What became of something that an area asked for.
 pub enum News {
     /// `status` is None for a program that could not be started, or was stopped.
     Ran { what: str, status: Option<i64>, out: str, err: str },
     /// None when it is not there, or could not be read. `fault` is empty only when it is not there.
     Loaded { what: str, text: Option<str>, fault: str },
+    /// The clipboard had something else than text.
+    Copied { what: str, items: Copied },
     /// What became of a `Save`. An empty `fault` means `text` was written.
     Saved { what: str, text: str, fault: str },
     Due { what: str },

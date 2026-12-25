@@ -2,6 +2,9 @@
 /// these, and each area lists its own in `commands()`.
 namespace desk.base
 
+/// This app's own, not that of phux.
+pub const VERSION: str = "0.1.0"
+
 @derive(Copy, Eq, Show)
 pub enum Group { Pane, Session, Window, App, Plugin }
 

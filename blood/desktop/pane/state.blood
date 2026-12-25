@@ -14,6 +14,8 @@ pub struct State {
     pub paste: Option<Paste> = .None,
     pub link: Option<Link> = .None,
     pub find: Option<Find> = .None,
+    /// What an input method has put together so far.
+    pub composing: str = "",
 }
 
 /// `theirs`: the program of the pane has the mouse until the button comes up.
@@ -44,6 +46,8 @@ pub enum Msg {
     OpenIt,
     Edit,
     No,
+    /// An input method puts letters together. Empty when it is done.
+    Composing { text: str },
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
     Rename { on: desk.base.PaneRef },
     Menu { on: desk.base.PaneRef, x: f32, y: f32 },
@@ -54,11 +58,18 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
         desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
+        desk.base.Command { name: "open-under", title: "Open Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "copy-under", title: "Copy Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
         desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
         desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
         desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
         desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-half", title: "Scroll Up Half a Page", group: .Pane, mac: "cmd-shift-pageup", linux: "alt-shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down-half", title: "Scroll Down Half a Page", group: .Pane, mac: "cmd-shift-pagedown", linux: "alt-shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-line", title: "Scroll Up a Line", group: .Pane, mac: "cmd-alt-pageup", linux: "ctrl-shift-up", needs: .Pane },
+        desk.base.Command { name: "scroll-down-line", title: "Scroll Down a Line", group: .Pane, mac: "cmd-alt-pagedown", linux: "ctrl-shift-down", needs: .Pane },
         desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
         desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
         desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, needs: .Pane },
@@ -70,6 +81,15 @@ pub fn commands() -> Vec<desk.base.Command> {
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     // What is selected may be in another pane than the one with the keyboard.
     if act.name == "copy" { if f.selection is .Some(p) { touch(p, .Copy, mut out) }; return }
+    if f.under is .Some(u) {
+        match act.name {
+            // What the text said of it is not known here, so it is shown first.
+            "open-under" => { follow(mut s, f, u.on, .Url(u.link.clone()), false, mut out); return },
+            "copy-under" => { out.asks.push(.Copy { text: u.link.clone() }); return },
+            "open-with" => { out.asks.push(.OpenWith { plugin: desk.base.argument(act, "plugin"), id: desk.base.argument(act, "id") }); return },
+            _ => {},
+        }
+    }
     let .Some(p) = on else { return }
     if act.name == "find-in-pane" { find(mut s, p, mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
@@ -79,6 +99,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     match act.name {
         "scroll-up" => scroll(p, page, mut out),
         "scroll-down" => scroll(p, -page, mut out),
+        "scroll-up-half" => scroll(p, (page + 1) / 2, mut out),
+        "scroll-down-half" => scroll(p, -(page + 1) / 2, mut out),
+        "scroll-up-line" => scroll(p, 1, mut out),
+        "scroll-down-line" => scroll(p, -1, mut out),
         "previous-prompt" => touch(p, .JumpPrompt(-1), mut out),
         "next-prompt" => touch(p, .JumpPrompt(1), mut out),
         _ => {},
@@ -97,6 +121,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
             out.asks.push(.Type { key })
         },
+        .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),
         .Pull { on, drag } => {

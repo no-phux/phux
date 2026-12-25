@@ -7,6 +7,12 @@ pub const PLUGINS: str = "plugin-list"
 
 pub struct Plugins {
     pub all: Vec<bphux.state.Plugin> = [],
+    /// Those that are off or not in order too, for the person to see.
+    every: Vec<desk.base.PluginInfo> = [],
+    /// What they open links with.
+    pub openers: Vec<Opener> = [],
+    /// How each failed last, by its id.
+    failed: Vec<(str, str)> = [],
     /// Counts the lists, for the connections that were not told of the newest.
     priv listed: u64 = 0,
     /// Where phux keeps what plugins want to find again.
@@ -38,7 +44,12 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     if status != .Some(0) { return }
     let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(out)) else { return }
     a.plugins.all = move all
+    a.plugins.every = every_of(out)
+    a.plugins.openers = []
+    let v = std.json.decode<std.json.Value>(out) ?? { return }
+    for p in list_of(v, "plugins") { if text_of(p, "catalog_status") == "ready" { a.plugins.openers.append_move(openers_of(p)) } }
     a.plugins.listed += 1
+    a.list_widgets()
     a.relist()
 }
 
@@ -65,7 +76,7 @@ pub fn App.settle_plugins(mut a: App) {
     for l in mut a.lines {
         if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.state_dir = a.plugins.dir.clone() }
         for r in std.mem.take(mut l.core.running) { runs.push((l.id, r.clone())) }
-        for f in std.mem.take(mut l.acting.failed) { a.plugins.card = .Some(.Failed { line: l.id, of: f.clone() }) }
+        for f in std.mem.take(mut l.acting.failed) { a.plugins.fails(f.run.plugin, "${a.plugins.title_of(f.run)}, ${f.how}"); a.plugins.card = .Some(.Failed { line: l.id, of: f.clone() }) }
     }
     for (line, run) in runs {
         let wants = a.plugins.unasked(run)
@@ -125,6 +136,8 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let shows = ask is .Some(_)
     a.windows[w].facts.plugin_card = a.plugins.shown()
     a.windows[w].facts.plugin_ask = move ask
+    // Only the page shows it.
+    a.windows[w].facts.plugins = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
     if shows == open { return false }
     if shows {
         a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask" })
@@ -132,6 +145,41 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     } else { a.windows[w].facts.over.retain { o => o.area != "plugins" || o.what != "ask" } }
     a.opened = .Some(a.windows[w].id)
     true
+}
+
+pub fn Plugins.fails(mut p: Plugins, id: str, how: str) {
+    p.failed.retain { x => x.0 != id }
+    if !how.is_empty() { p.failed.push((id.clone(), how.clone())) }
+}
+
+/// The plugins that `phux plugin list` knows, whether they can be used or not.
+priv fn every_of(said: str) -> Vec<desk.base.PluginInfo> {
+    let out: Vec<desk.base.PluginInfo> = []
+    let v = std.json.decode<std.json.Value>(said) ?? { return out }
+    let all = v.get_view("plugins") ?? { return out }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(p) {
+        n += 1
+        let on = if p.get_view("enabled") is .Some(x) { x.as_bool() ?? false } else { false }
+        let status = text_of(p, "catalog_status")
+        let about = text_of(p, "description")
+        let info = desk.base.PluginInfo { id: text_of(p, "id"), name: text_of(p, "name"), on: if on { .On } else { .Off }, note: if on && status != "ready" { "not in order: ${status}" } else { about } }
+        for a in list_of(p, "actions") { for w in bphux.state.words(a, "capabilities") { if !HARMLESS[..].any({ h => h == w }) && !info.may.any({ r => r.right == w }) { info.may.push(desk.base.PluginRight { right: w.clone(), words: in_words(w), given: false }) } } }
+        out.push(info)
+    }
+    out
+}
+
+/// What the page shows: the person's Lua first, when there is a file.
+priv fn App.plugin_infos(a: App) -> Vec<desk.base.PluginInfo> {
+    let out: Vec<desk.base.PluginInfo> = []
+    if a.lua.info() is .Some(l) { out.push(l) }
+    for p in a.plugins.every { out.push(p.clone()) }
+    for p in mut out {
+        for x in a.plugins.failed { if x.0 == p.id { p.failed = x.1.clone() } }
+        for x in a.plugins.rights { if x.0 == p.id { for r in mut p.may { r.given = x.1.contains(r.right) } } }
+    }
+    out
 }
 
 /// Passes on what the person answered to whoever asks.

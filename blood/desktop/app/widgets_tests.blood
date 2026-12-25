@@ -1,0 +1,39 @@
+namespace desk.app
+
+priv const SHOWS: str = "{\"plugins\":[{\"id\":\"p\",\"name\":\"P\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"sidebar\":[{\"title\":\"Agents\",\"format\":\"{agent} in {cwd}\",\"rows\":1}],\"widgets\":[{\"slot\":\"right\",\"kind\":\"exec\",\"opts\":{\"command\":[\"count\"],\"interval\":\"30s\"}},{\"slot\":\"left\",\"kind\":\"text\",\"opts\":{\"value\":\"hello\"}},{\"slot\":\"left\",\"kind\":\"clock\"}]}]}"
+
+priv fn counts(mut a: App) -> u64 {
+    a.settle_widgets()
+    let n: u64 = 0
+    for e in std.mem.take(mut a.effects) { if e is .Exec { to, within_ns, .. } { if to.area == WIDGET { assert within_ns == .Some(10000000000); n += 1 } } }
+    n
+}
+
+test "a widget's program runs at its times, once at a time, and what fails leaves the words" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: SHOWS, err: "" })
+    assert counts(mut a) == 1 && counts(mut a) == 0
+    a.now += 60000000000
+    assert counts(mut a) == 0
+    a.heard_widget("1:0", .Ran { what: "", status: .Some(1), out: "\x1b[31m3 sessions\x1b[0m\nmore", err: "" })
+    std.test.assert_eq("words", a.widgets.says(), ["3 sessions", "hello"])
+    assert counts(mut a) == 1
+    a.heard_widget("1:0", .Ran { what: "", status: .None, out: "", err: "" })
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: SHOWS, err: "" })
+    // Of the list before.
+    a.heard_widget("1:0", .Ran { what: "", status: .Some(0), out: "old", err: "" })
+    std.test.assert_eq("kept", a.widgets.says(), ["3 sessions", "hello"])
+}
+
+priv fn one_pane(name: str, n: u32, agent: str) -> desk.base.Computer {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { host: "", id: n } }, name: "x", agent: agent.clone(), path: "/home/me/src" }
+    desk.base.Computer { name: name.clone(), up: true, home: "/home/me", sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "t", panes: [pane] }] }] }
+}
+
+test "a section has the panes of every computer that have what it is about" {
+    let plugins = bphux.state.read_plugins(std.bytes.of_str(SHOWS)) ?? []
+    let s = sections_of(plugins, [one_pane("", 1, ""), one_pane("", 2, "claude"), one_pane("box", 3, "codex")])
+    assert s.len() == 1 && s[0].lines.len() == 1 && s[0].more == 1
+    std.test.assert_eq("row", s[0].lines[0].text, "claude in ~/src")
+}

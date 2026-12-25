@@ -5,8 +5,8 @@
 //! One JSON object with one key each line. In: `load`, `run`, `press`, and
 //! `did` and `answer` for what was asked of the client. Out: `loaded` for each
 //! `load`, `done` for each `run` and `press`, `do` for what only a client can
-//! do, `ask` for a question to the person, and `log`. A file with a mistake leaves what the last good
-//! one declared at work. It ends with its input.
+//! do, `ask` for a question to the person, and `log`. A file with a mistake
+//! leaves what the last good one declared at work. It ends with its input.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::BufRead as _;
@@ -82,13 +82,14 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
     let socket = match host {
         None => socket
             .or_else(phux_lua::default_socket)
+            .map(|socket| (socket, None))
             .ok_or_else(|| "no phux server socket".to_owned()),
         #[cfg(unix)]
-        Some(host) => far::door(host),
+        Some(host) => far::door(host).map(|(socket, folder)| (socket, Some(folder))),
         #[cfg(not(unix))]
         Some(_) => Err("--host needs Unix sockets".to_owned()),
     };
-    let socket = match socket {
+    let (socket, _folder) = match socket {
         Ok(socket) => socket,
         Err(why) => {
             error!("{why}");

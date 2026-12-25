@@ -1,0 +1,28 @@
+/// Small things that a Mac does for an app: a sound, the number on the Dock, a keyboard that no other app
+/// reads, and the Option key. Elsewhere they do nothing.
+namespace native
+
+/// The system's alert sound. False where there is none.
+pub fn beep() -> bool needs { AppSys } {
+    if !(std.os.target() is .MacOs) { return false }
+    AppSys.beep()
+    true
+}
+
+/// The number on the app's picture in the Dock. 0 takes it away.
+pub fn dock_number(n: u64) needs { AppSys } { if std.os.target() is .MacOs { AppSys.dock_number(n) } }
+
+/// Keeps other apps from reading the keyboard. The system counts these, so each `true` wants one `false`.
+pub fn keep_secret(on: bool) needs { AppSys } { if std.os.target() is .MacOs { AppSys.keep_secret(if on { 1 } else { 0 }) } }
+
+/// Which Option keys are Alt, and type no letter of their own: 1 is the left one, 2 the right one, 3 both.
+pub fn option_is_alt(sides: u32) needs { AppSys } { if std.os.target() is .MacOs { AppSys.option_is_alt(sides) } }
+
+/// The families whose letters have one width, a line for each. None where a program has to be asked.
+pub fn fixed_fonts() -> Option<str> needs { AppSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let nothing: [u8; 0] = []
+    let room = Vec.filled(AppSys.fixed_fonts(mut nothing), 0u8)
+    let _ = AppSys.fixed_fonts(mut room)
+    .Some(std.text.from_utf8(room) ?? "")
+}

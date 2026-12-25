@@ -1,0 +1,48 @@
+namespace desk.app
+
+priv fn asker(a: App) -> Asker { Asker { win: a.windows[0].id, area: EARLY, what: "${a.lines[0].id.n}" } }
+
+/// The programs that were asked for since the last look.
+priv fn started(mut a: App) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for e in std.mem.take(mut a.effects) { if e is .Exec { args, .. } && args.any({ x => x == "upload" }) { out.push(args.clone()) } }
+    out
+}
+
+priv fn paste_picture(mut a: App) {
+    a.command("paste")
+    a.pasted(asker(a), .Copied { what: "", items: .Picture { path: "/run/p.png" } })
+}
+
+test "a picture is sent to the computer of the pane, and its path there is pasted in its place" {
+    let a = typing_app()
+    paste_picture(mut a)
+    tap(mut a, "a")
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--", "@1", "/run/p.png"]])
+    a.command("paste")
+    a.pasted(asker(a), .Loaded { what: "", text: .Some("word"), fault: "" })
+    a.pasted(asker(a), .Ran { what: "/run/p.png", status: .Some(0), out: "{\"receipt\":{\"outcome\":\"completed\",\"path\":\"/there/7.png\"}}", err: "" })
+    let texts = [text.clone() ?? "" for e in a.early if e.what is .Text { text }]
+    std.test.assert_eq("texts", texts, ["/there/7.png ", "word"])
+}
+
+test "a picture that could not be sent is not pasted, says why, and lets the keys after it go" {
+    let a = typing_app()
+    paste_picture(mut a)
+    tap(mut a, "a")
+    a.pasted(asker(a), .Ran { what: "/run/p.png", status: .Some(1), out: "", err: "no such pane\nmore" })
+    assert a.early.len() == 1 && a.lines[0].note.ends_with("nothing was pasted. no such pane")
+    assert a.effects.any({ e => e is .Forget { path: "/run/p.png" } })
+}
+
+test "a file is pasted as its path here, and sent to a pane on another computer" {
+    let a = typing_app()
+    a.command("paste")
+    a.pasted(asker(a), .Copied { what: "", items: .Files { paths: ["/a b/c", "/d"] } })
+    assert a.early[0].what is .Text { text: .Some(t) } && t == "'/a b/c' /d "
+    a.early.clear()
+    a.lines[0].computer = "mini"
+    a.command("paste")
+    a.pasted(asker(a), .Copied { what: "", items: .Files { paths: ["/d"] } })
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--remote", "mini", "--", "@1", "/d"]])
+}

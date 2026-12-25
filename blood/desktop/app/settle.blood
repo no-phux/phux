@@ -14,6 +14,7 @@ pub fn App.settle(mut a: App) -> bool {
     a.look_for_updates()
     a.settle_plugins()
     a.settle_lua()
+    a.settle_widgets()
     for l in mut a.lines { l.core.learn_folders() }
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
@@ -43,6 +44,8 @@ pub fn App.settle(mut a: App) -> bool {
     let asked = a.asked_sign.clone()
     let sign = a.asks_to_sign(computers)
     if asked != a.asked_sign { changed = true }
+    let sections = sections_of(a.plugins.all, computers)
+    let says = a.widgets.says()
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
@@ -53,6 +56,8 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
+        w.facts.sections = sections.clone()
+        w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None
         w.facts.plugin_card = .None
         w.facts.selection = selection_in(a.panes, w.facts.frames)
@@ -259,6 +264,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, 
             tile.whole = modes.bracketed_paste
             tile.cwd = p.cwd.clone()
             tile.bell = p.bell
+            tile.secret = p.password && a.mac && a.manner.secure
             tile.wants = wants(a.lines[n].core, t.pane)
             let end = ending(p.ended, p.down, p.id.host)
             tile.over = end.0

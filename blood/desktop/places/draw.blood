@@ -13,6 +13,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
             if is_sign_in(o.what) { if s.signing is .Some(x) { sign_dialog(x, f, wide, mut v) }; return }
             head(s, f, o.what, mut v)
+            if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
+            if o.what == "phone-code" { phone_code(s, f, mut v) }
             v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
                 for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
             }
@@ -31,8 +33,9 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     } }
 }
 
+/// A text of any length, on as many lines as it needs.
 priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
-    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), text_trim: .Cap, font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+    v.text(key, text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
 }
 
 priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {

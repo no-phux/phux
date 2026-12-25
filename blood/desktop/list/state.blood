@@ -22,9 +22,29 @@ priv fn space_above(r: Row) -> f32 { if r.depth == 1 || r.depth == 0 && !r.compu
 
 /// The room for the rows in a list that is so high.
 pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
-    let more = if f.newer.is_empty() { 0.0 } else { STRIP + PAD }
+    let room = list_h(f, h)
+    for s in f.sections[0..sections_in(f, h)] { room -= section_h(f, s) + PAD }
+    room
+}
+
+/// The same without what the plugins show.
+priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
+    let more = (if f.newer.is_empty() { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
     std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD - more, 0.0)
 }
+
+/// How many rows of its own the list keeps, whatever the plugins show.
+priv const KEPT: f32 = 8.0
+
+/// How many of the plugins' sections there is room for. Their rows are always as many, so that nothing moves.
+pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
+    let left = list_h(f, h) - KEPT * row_h(f.look.size)
+    let n: u64 = 0
+    for s in f.sections { left -= section_h(f, s) + PAD; if left < 0.0 { break }; n += 1 }
+    n
+}
+
+priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f.look.size) }
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
@@ -123,6 +143,8 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
+            // An empty session says why it is empty.
+            if s.tabs.is_empty() && s.hidden.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
     }
     out

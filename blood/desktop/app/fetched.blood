@@ -1,0 +1,33 @@
+/// A picture of the screen, or files that were chosen, for a pane. It takes the person a while, so the pane
+/// is the one that had the keyboard when they asked, and what they type meanwhile does not wait.
+namespace desk.app
+
+pub const FETCHED: str = "fetched"
+pub const SHOT: str = "shot"
+pub const CHOSEN: str = "file"
+
+/// Who asked last, and for what.
+pub struct Fetching { what: str, win: u32, line: u32, to: Meant }
+
+pub fn App.fetch(mut a: App, w: u64, what: str) {
+    let line = a.keyed(w) ?? { return }
+    let n = a.numbered(line) ?? { return }
+    a.fetching = .Some(Fetching { what: what.clone(), win: a.windows[w].id, line, to: a.waits(line) ?? meant(a.lines[n]) })
+    a.effects.push(if what == SHOT { .Shoot } else { .Choose })
+}
+
+/// The person is done with it. Without files or a picture they thought better of it, or it says what went wrong.
+pub fn App.fetched(mut a: App, what: str, news: desk.base.News) {
+    let asked: Option<Fetching> = if a.fetching is .Some(f) && f.what == what { std.mem.take(mut a.fetching) } else { .None }
+    if news is .Loaded { fault, .. } {
+        if asked is .Some(f) && !fault.is_empty() { if a.numbered(f.line) is .Some(n) { a.lines[n].say(fault) } }
+        return
+    }
+    let .Copied { items, .. } = news else { return }
+    if asked is .Some(f) {
+        if a.window(f.win) is .Some(w) {
+            if a.keep(w, f.line, f.to, .Text { text: .None }) { a.pasted_items(a.early.len() - 1, items); return }
+        }
+    }
+    if items is .Picture { path } { a.effects.push(.Forget { path: path.clone() }) }
+}

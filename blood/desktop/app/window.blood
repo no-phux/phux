@@ -159,5 +159,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         }
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
-    if f.over.is_empty() { for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } } else { v.key(.Escape, ui.Mods {}, .Away) }
+    if !f.over.is_empty() { v.key(.Escape, ui.Mods {}, .Away); return }
+    for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
+    for c in f.firsts() { v.key(c.key, c.mods, .Settings(.First { chord: c })) }
 }

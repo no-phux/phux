@@ -1,0 +1,130 @@
+/// What plugins open links with, `[[links]]` in their manifest. The first that takes a link goes before what
+/// this computer has for it; the menu at the pointer has them all. What a link says fills an argument and is
+/// never read by a shell. Counterpart of `crates/phux-plugin/src/links.rs`.
+namespace desk.app
+
+/// One of them. `there`: on the computer of the pane, beside it.
+pub struct Opener { of: desk.base.Handler, root: str, schemes: Vec<str>, patterns: Vec<str>, command: Vec<str>, there: bool }
+
+/// Programs that would read what fills an argument as code.
+priv const SHELLS: [str; 10] = ["sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "nu", "pwsh"]
+
+pub fn openers_of(v: std.json.Value) -> Vec<Opener> {
+    let out: Vec<Opener> = []
+    for x in list_of(v, "links") {
+        out.push(Opener {
+            of: desk.base.Handler { plugin: text_of(v, "id"), id: text_of(x, "id"), title: text_of(x, "title"), from: text_of(v, "name") },
+            root: text_of(v, "plugin_root"),
+            schemes: bphux.state.words(x, "schemes"),
+            patterns: bphux.state.words(x, "patterns"),
+            command: bphux.state.words(x, "command"),
+            there: text_of(x, "run_on") == "pane-host",
+        })
+    }
+    out
+}
+
+/// One that could pass as an option, or that holds a control character, is for none of them.
+pub fn Opener.takes(o: Opener, link: str) -> bool {
+    if link.is_empty() || link.starts_with("-") || std.bytes.of_str(link).any({ b => b < 32 || b == 127 }) || o.command.is_empty() { return false }
+    let scheme = link[..link.find(":") ?? 0].lower()
+    o.schemes.any({ s => !scheme.is_empty() && s.lower() == scheme }) || o.patterns.any({ p => glob(p, link) })
+}
+
+/// Whether `text` is `pattern`, where `*` is any run of characters.
+pub fn glob(pattern: str, text: str) -> bool {
+    let parts = pattern.split("*")
+    if parts.len() == 1 { return pattern == text }
+    if !text.starts_with(parts[0]) { return false }
+    let at = parts[0].len()
+    for i in 1..parts.len() - 1 { at += (text[at..].find(parts[i]) ?? { return false }) + parts[i].len() }
+    let last = parts[parts.len() - 1]
+    text.len() >= at + last.len() && text.ends_with(last)
+}
+
+/// A path without the `:line[:col]` after it, and the line. An address has none.
+pub fn path_and_line(link: str) -> (str, str) {
+    let path = link.clone()
+    let line = ""
+    if link.contains("://") { return (path, line) }
+    for _ in 0..2 {
+        let parts = path.split(":")
+        let end = parts[parts.len() - 1].clone()
+        if parts.len() < 2 || end.is_empty() || std.bytes.of_str(end).any({ b => b < 48 || b > 57 }) { break }
+        path = path[..path.len() - end.len() - 1].clone()
+        line = end
+    }
+    (path, line)
+}
+
+/// Where a link was pressed.
+pub struct Pressed { pub link: str, pub pane: str, pub host: str, pub cwd: str }
+
+/// What is to run, with `env` before it for what it is told besides, or why it is not run.
+pub fn Opener.argv(o: Opener, at: Pressed) -> Result<Vec<str>, str> {
+    let (path, line) = path_and_line(at.link)
+    let values = [("url", at.link.clone()), ("path", path), ("line", line), ("pane", at.pane.clone()), ("host", at.host.clone()), ("cwd", at.cwd.clone())]
+    let names = o.command[0].split("/")
+    let shell = SHELLS[..].any({ s => s == names[names.len() - 1] })
+    if shell && o.command.any({ c => values[..].any({ x => c.contains("{${x.0}}") }) }) {
+        return .Err("${o.of.title} runs a shell, so it must read the link from $$PHUX_LINK_URL and not from a {placeholder}.")
+    }
+    let out: Vec<str> = ["/usr/bin/env", "PHUX_PLUGIN_ID=${o.of.plugin}", "PHUX_PLUGIN_ROOT=${o.root}"]
+    for x in values { out.push("PHUX_LINK_${x.0.upper()}=${x.1}") }
+    for i in 0..o.command.len() {
+        let word = filled(o.command[i], values)
+        // Its folder is on this computer only.
+        if i == 0 && !o.there && word.contains("/") && !word.starts_with("/") { word = "${o.root}/${word}" }
+        out.push(word)
+    }
+    .Ok(out)
+}
+
+/// Each place is filled once: what fills one is not looked at again.
+priv fn filled(text: str, values: [(str, str)]) -> str {
+    let out = ""
+    let rest = text.clone()
+    loop {
+        let at = rest.find("{") ?? { out.push(rest); return out }
+        out.push(rest[..at])
+        let known = false
+        for x in values {
+            if known || !rest[at..].starts_with("{${x.0}}") { continue }
+            out.push(x.1)
+            rest = rest[at + x.0.len() + 2..].clone()
+            known = true
+        }
+        if !known { out.push("{"); rest = rest[at + 1..].clone() }
+    }
+}
+
+/// Remembers what is under the pointer, for the menu there and for a press on it.
+pub fn App.under(mut a: App, w: u64, on: desk.base.PaneRef, link: str, file: bool) {
+    let with = [o.of.clone() for o in a.plugins.openers if o.takes(link)]
+    a.windows[w].facts.under = if link.is_empty() || with.is_empty() && !file && bphux.state.web_link(link) is .None { .None } else { .Some(desk.base.Under { on: on.clone(), link: link.clone(), with }) }
+}
+
+/// Opens what is under the pointer with that one of them.
+pub fn App.open_by(mut a: App, w: u64, plugin: str, id: str) {
+    let .Some(u) = a.windows[w].facts.under.clone() else { return }
+    let i = a.plugins.openers.find_index({ o => o.of.plugin == plugin && o.of.id == id && o.takes(u.link) }) ?? { return }
+    let n = a.line(u.on.line) ?? { return }
+    let host = if u.on.pane.host.is_empty() { a.lines[n].computer.clone() } else { u.on.pane.host.clone() }
+    let cwd = a.windows[w].facts.cwd_of(u.on)
+    let there = a.plugins.openers[i].there
+    if there && !u.on.pane.host.is_empty() { a.lines[n].say("${a.plugins.openers[i].of.title} runs on ${host}. Open that computer here to use it."); return }
+    let argv = match a.plugins.openers[i].argv(Pressed { link: u.link.clone(), pane: word_of(u.on.pane), host: host.clone(), cwd: cwd.clone() }) { .Ok(argv) => argv.clone(), .Err(why) => { a.lines[n].say(why); return } }
+    if there { a.lines[n].core.act(.NewPaneBeside { pane: u.on.pane.clone(), side: .Right, cwd, argv }); return }
+    let root = a.plugins.openers[i].root.clone()
+    a.effects.push(.Exec { to: Asker { win: a.windows[w].id, area: OPENED, what: a.plugins.openers[i].of.title.clone() }, args: argv, cwd: if host.is_empty() && !cwd.is_empty() { cwd } else { root } })
+}
+
+pub const OPENED: str = "opened-with"
+
+/// It ended. One that could not do it says why.
+pub fn App.heard_opener(mut a: App, w: u64, title: str, news: desk.base.News) {
+    let .Ran { status, err, .. } = news else { return }
+    if status == .Some(0) { return }
+    let lines = err.trim().split("\n")
+    if a.showing(w) is .Some(n) { a.lines[n].say("${title} did not work: ${if status is .Some(k) { "it ended with ${k}" } else { "it was ended" }}. ${lines[lines.len() - 1]}") }
+}

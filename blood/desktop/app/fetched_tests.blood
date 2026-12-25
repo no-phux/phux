@@ -1,0 +1,25 @@
+namespace desk.app
+
+test "a screenshot goes to the pane that had the keyboard when it was asked for" {
+    let a = typing_app()
+    a.command("paste-screenshot")
+    assert a.effects.any({ e => e is .Shoot })
+    tap(mut a, "a")
+    std.test.assert_eq("typing goes on", a.early.len(), 0)
+    a.fetched(SHOT, .Copied { what: "", items: .Picture { path: "/run/s.png" } })
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "45s", "--", "@1", "/run/s.png"]])
+}
+
+test "chosen files are typed in quotes, none is nothing, and a dialog that fails says so" {
+    let a = typing_app()
+    a.command("insert-file")
+    a.fetched(CHOSEN, .Copied { what: "", items: .Files { paths: ["/a b/c", "/d"] } })
+    assert a.early[0].what is .Text { text: .Some("'/a b/c' /d ") }
+    a.early.clear()
+    a.command("insert-file")
+    a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "" })
+    assert a.early.is_empty() && a.lines[0].note.is_empty()
+    a.command("insert-file")
+    a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "no portal" })
+    std.test.assert_eq("said", a.lines[0].note, "no portal")
+}

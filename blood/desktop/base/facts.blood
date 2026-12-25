@@ -41,6 +41,8 @@ pub struct Facts {
     pub undo: str = "",
     pub commands: Vec<Command> = [],
     pub keys: Vec<(Chord, str)> = [],
+    /// Commands with several keys, one after the other.
+    pub after: Vec<(Vec<Chord>, str)> = [],
     pub look: Look,
     pub mac: bool = false,
     pub window: ui.WindowInfo = ui.WindowInfo {},
@@ -51,9 +53,32 @@ pub struct Facts {
     /// The version of phux that came out since the person last looked, or empty.
     pub newer: str = "",
     /// The list or the line that an action of a plugin shows, and what is to be known of a plugin.
+    pub plugins: Vec<PluginInfo> = [],
+    pub under: Option<Under> = .None,
+    pub sections: Vec<Section> = [],
+    /// What the widgets of the plugins say.
+    pub widgets: Vec<str> = [],
     pub plugin_ask: Option<PluginAsk> = .None,
     pub plugin_card: Option<PluginCard> = .None,
 }
+
+/// What a plugin opens links with.
+@derive(Eq)
+pub struct Handler { pub plugin: str, pub id: str, pub title: str, pub from: str }
+
+/// What was under the pointer when a button went down: an address, or a file with `:line:column`.
+@derive(Eq)
+pub struct Under { pub on: PaneRef, pub link: str, pub with: Vec<Handler> = [] }
+
+/// One plugin, or the person's Lua, which is always on.
+@derive(Eq)
+pub struct PluginInfo { pub id: str, pub name: str, pub on: PluginOn, pub note: str, pub may: Vec<PluginRight> = [], pub failed: str = "" }
+
+@derive(Copy, Eq)
+pub enum PluginOn { On, Off, Always }
+
+@derive(Eq)
+pub struct PluginRight { pub right: str, pub words: str, pub given: bool }
 
 /// What an action asks the person: one or `several` of `rows`, or a line of text that begins with `text`.
 @derive(Eq)
@@ -160,6 +185,8 @@ pub struct Tile {
     pub copying: str = "",
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,
+    /// Its program reads a password, and no other app can read what is typed.
+    pub secret: bool = false,
     /// It rang while nobody looked.
     pub bell: bool = false,
     /// What its program wants of this computer, and waits for.
@@ -240,8 +267,9 @@ pub struct Session {
     pub name: str,
     /// A connection to its computer: its own, or one that shows another session there.
     pub line: LineId,
-    /// Empty while they are not known.
     pub tabs: Vec<Tab> = [],
+    /// What it holds has been read. Until then no tabs does not mean that there are none.
+    pub known: bool = false,
     /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
     pub hidden: Vec<PaneRow> = [],
     pub in_view: bool = false,
@@ -267,7 +295,17 @@ pub struct PaneRow {
     pub given: bool = false,
     /// What runs in it, or empty at an idle prompt.
     pub runs: str = "",
+    /// What its program calls itself, and how that one before ended: for the plugins.
+    pub title: str = "",
+    pub exit: str = "",
 }
+
+/// A plugin's rows in the list, one for each pane that has what it is about. It has room for `rows`.
+@derive(Eq)
+pub struct Section { pub title: str, pub rows: u64, pub lines: Vec<SectionLine> = [], pub more: u64 = 0 }
+
+@derive(Eq)
+pub struct SectionLine { pub text: str, pub computer: str, pub to: Place }
 
 /// Text that is looked for in what every pane shows and has shown. `read` of `of` panes were looked
 /// through, each `rows` lines back; `cut` of them have more than that.
@@ -294,17 +332,15 @@ pub struct Waiting {
     pub id: str = "",
     pub text: str = "",
     pub answers: Vec<str> = [],
-    /// The program that asked has gone back to its prompt. An answer must not be typed.
-    /// The same rule as the terminal client and `phux agent answer`: the pane's own shell has the
-    /// foreground and is not reading a line (`is_pane_shell && !line_mode`). Missing occupant data
-    /// is not this.
-    pub gone: bool = false,
 }
 
-/// The question is still the one to answer: it has an id, a pane, and the asker has not gone back
-/// to its prompt. An answer typed then would run as a command.
+/// It can be answered: it has an id and a pane. One whose program has gone back to its prompt is no question
+/// any more and is not in the list, since an answer typed then would run as a command.
+/// The folder that a pane in view is in, or nothing.
+pub fn Facts.cwd_of(f: Facts, on: PaneRef) -> str { if f.tile(on) is .Some(t) { t.cwd.clone() } else { "" } }
+
 pub fn Waiting.open(w: Waiting) -> bool {
-    !w.id.is_empty() && !w.gone && w.place.pane is .Some(_)
+    !w.id.is_empty() && w.place.pane is .Some(_)
 }
 
 /// A shell prompt with nothing typed after it. Enter would run a command.
@@ -369,7 +405,15 @@ pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
 /// How the first keys of a command are written, or empty.
 pub fn Facts.keys_of(f: Facts, name: str) -> str {
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }
+    for k in f.after { if k.1 == name { return std.text.join([c.shown(f.mac) for c in k.0], " ") } }
     ""
+}
+
+/// The keys that more keys come after, each once.
+pub fn Facts.firsts(f: Facts) -> Vec<Chord> {
+    let out: Vec<Chord> = []
+    for k in f.after { if !out.any({ c => c == k.0[0] }) { out.push(k.0[0]) } }
+    out
 }
 
 /// How many the Waiting button counts: questions and approvals.

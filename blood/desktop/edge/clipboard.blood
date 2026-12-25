@@ -1,0 +1,35 @@
+/// What the clipboard of the system has for a paste.
+namespace desk.edge
+
+/// Tells what is on the clipboard. Only a paste into the pane with the keyboard takes files and pictures:
+/// a program that reads the clipboard gets text. `window` is `ui`'s handle.
+pub fn Edge.read_clipboard(mut e: Edge, window: u64, to: desk.app.Asker, now_ns: u64) -> desk.app.Event needs { ui.WindowHost, native.AppSys, std.sys.Env } {
+    let what = to.what.clone()
+    let takes = to.area == desk.app.EARLY
+    // Who copies files on a Mac puts their names there as text.
+    let paths = if takes { native.clipboard_files() } else { [] }
+    if !paths.is_empty() { return .Heard { to: to.clone(), news: .Copied { what, items: .Files { paths } } } }
+    let text = ui.engine.host_clipboard_read(window)
+    if takes && (text ?? "").is_empty() {
+        let path = "${private_dir()}/phux-paste-${now_ns}.png"
+        if native.clipboard_save(window, path) {
+            e.pictures.push(path.clone())
+            return .Heard { to: to.clone(), news: .Copied { what, items: .Picture { path } } }
+        }
+    }
+    .Heard { to: to.clone(), news: .Loaded { what, text, fault: "" } }
+}
+
+/// Takes away a picture of ours. A file of the person is never one of them.
+pub fn Edge.forget(mut e: Edge, path: str) needs { std.sys.Fs } {
+    let i = e.pictures.find_index({ p => p == path }) ?? { return }
+    let _ = e.pictures.remove(i) ?? { return }
+    std.sys.Fs.remove(path) ?? {}
+}
+
+priv fn private_dir() -> str needs { std.sys.Env } {
+    let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    if !run.is_empty() { return run }
+    let tmp = std.sys.Env.var("TMPDIR") ?? ""
+    if tmp.is_empty() { "/tmp" } else { tmp }
+}

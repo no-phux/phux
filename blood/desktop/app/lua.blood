@@ -61,6 +61,13 @@ pub fn Lua.wake(l: Lua) -> Option<u64> {
     at
 }
 
+/// It as one of the plugins, when there is a file.
+pub fn Lua.info(l: Lua) -> Option<desk.base.PluginInfo> {
+    if l.path.is_empty() { return .None }
+    let n = l.actions.len()
+    .Some(desk.base.PluginInfo { id: LUA.clone(), name: "Your Lua", on: .Always, note: "${n} ${if n == 1 { "action" } else { "actions" }}, ${l.keys.len()} ${if l.keys.len() == 1 { "key" } else { "keys" }}, from ${l.path}" })
+}
+
 /// Reads the file, or reads it again.
 pub fn App.load_lua(mut a: App) {
     let all = a.lua.started.clone()
@@ -181,6 +188,7 @@ priv fn App.lua_loaded(mut a: App, v: std.json.Value) {
     a.lua.path = path.clone()
     let why = text_of(v, "error")
     let notes = bphux.state.words(v, "notes")
+    a.plugins.fails(LUA, why)
     if a.plugins.card is .Some(.Lua { run: .None, .. }) { a.plugins.card = .None }
     if !why.is_empty() {
         if known { notes.push("Your keys and actions stay as they were until it is mended.") }
@@ -210,6 +218,7 @@ priv fn App.lua_failed(mut a: App, computer: str, name: str, why: str) {
     let how = said.remove(0) ?? ""
     let run: Option<LuaRun> = .None
     for r in a.lua.ran { if r.computer == computer { run = .Some(r.clone()) } }
+    a.plugins.fails(LUA, "${title}, ${how}")
     // The end says the most.
     if said.len() > 6 { said = said[said.len() - 6..].to_vec() }
     a.plugins.card = .Some(.Lua { name: title, how, said, run })

@@ -192,3 +192,27 @@ test "a key for the program alone is not to be seen, and one that brings the pic
     assert !only_types(a, key)
     assert !only_types(a, .In { win, msg: .Bar { clicks: 1 } })
 }
+
+test "the second of two keys never reaches the pane, however fast it comes" {
+    let a = typing_app()
+    let first = desk.base.parse_chord("ctrl-b", false) ?? { assert false; return }
+    let then = desk.base.parse_chord("v", false) ?? { assert false; return }
+    a.windows[0].facts.after = [([first, then], "fill-window")]
+    a.told(0, .Settings(.First { chord: first }))
+    // The page is not drawn yet, so the panes still have the keyboard.
+    a.told(0, .Pane(.Key { key: desk.base.text_key("v") }))
+    assert a.lines[0].core.out.is_empty() && a.windows[0].top() is .None
+    let _ = a.settle()
+    assert a.windows[0].facts.filled
+}
+
+test "a question whose program is back at its prompt is no question: no card, no count and no mark" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    assert a.waiting().len() == 1 && tabs_of(a.lines[0])[0].panes[0].asks
+    a.lines[0].core.client.panes[0].asker_gone = true
+    assert a.waiting().is_empty()
+    let p = tabs_of(a.lines[0])[0].panes[0].clone()
+    assert !p.asks && !(p.mark is .Asks)
+}

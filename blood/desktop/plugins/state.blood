@@ -11,6 +11,8 @@ pub struct State {
     pub ticked: Vec<str> = [],
     /// It was answered, and closes for that reason.
     pub said: bool = false,
+    /// Why one could not be turned on or off.
+    pub fault: str = "",
 }
 
 pub enum Msg {
@@ -25,6 +27,10 @@ pub enum Msg {
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
+        desk.base.Command { name: "plugins", title: "Plugins", group: .App, also: "extensions lua rex addons" },
+        desk.base.Command { name: "plugin", title: "Plugin", group: .App, given: "id" },
+        desk.base.Command { name: "switch-plugin", title: "Turn a Plugin On or Off", group: .App, given: "id" },
+        desk.base.Command { name: "load-plugins", title: "Load the Plugins Again", group: .App, also: "reload lua rex" },
         desk.base.Command { name: "allow-plugin", title: "Let the Plugin Do It", group: .Plugin, needs: .PluginAsks },
         desk.base.Command { name: "refuse-plugin", title: "Do Not Let the Plugin", group: .Plugin, needs: .PluginAsks },
         desk.base.Command { name: "run-plugin-again", title: "Run the Plugin Again", group: .Plugin, needs: .PluginFailed },
@@ -34,10 +40,13 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = s
     let _ = f
     let _ = on
-    out.asks.push(.PluginCard { yes: act.name == "allow-plugin" || act.name == "run-plugin-again" })
+    match act.name {
+        "allow-plugin" | "run-plugin-again" => out.asks.push(.PluginCard { yes: true }),
+        "refuse-plugin" | "close-plugin-card" => out.asks.push(.PluginCard { yes: false }),
+        _ => s.page_command(act, mut out),
+    }
 }
 
 /// An action asks something new.
@@ -57,6 +66,17 @@ pub fn rows(s: State, f: desk.base.Facts) -> Vec<(u64, desk.base.PluginRow)> {
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    let what = if f.over.is_empty() { "" } else { f.over[f.over.len() - 1].what.clone() }
+    if is_page(what) {
+        let all = page_rows(f, what)
+        match move msg {
+            .Step { by } => if !all.is_empty() { s.at = ((s.at.to_i64() + by + all.len().to_i64()) % all.len().to_i64()).to_u64() },
+            .Take { row } => if (row ?? s.at) < all.len() { s.press(f, what, all[row ?? s.at].id, mut out) },
+            .Card { yes } => out.asks.push(.PluginCard { yes }),
+            .Typed { .. } | .Tick => {},
+        }
+        return
+    }
     match move msg {
         .Card { yes } => out.asks.push(.PluginCard { yes }),
         .Typed { text } => { s.typed = text; s.at = 0 },
@@ -88,6 +108,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 /// Once it is closed the action hears that there is no answer, unless it had one.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     let _ = f
+    if news is .Ran { what: "switched", status, err, .. } { s.fault = if status == .Some(0) { "" } else { err.trim().clone() }; out.asks.push(.ListPlugins); return }
     if news is .Shut { what: "ask" } { if !std.mem.take(mut s.said) { out.asks.push(.AnswerPlugin { picked: [], text: .None }) } }
 }
 

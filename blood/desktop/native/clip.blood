@@ -1,0 +1,22 @@
+/// What is on the clipboard besides text: files, and a picture.
+namespace native
+
+/// The files that were copied, by their paths. Only a Mac tells them apart from text.
+pub fn clipboard_files() -> Vec<str> needs { AppSys } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let nothing: [u8; 0] = []
+    let len = AppSys.clipboard_files(mut nothing)
+    if len == 0 { return [] }
+    let room = Vec.filled(len, 0u8)
+    if AppSys.clipboard_files(mut room) != len { return [] }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(room)
+    [p.clone() for p in (text.to_str() ?? "").split("\0") if !p.is_empty()]
+}
+
+/// Writes the picture on the clipboard to `path` as a PNG that only this user can read. False when there is
+/// none, or a file is there already. `window` is `ui`'s handle.
+pub fn clipboard_save(window: u64, path: str) -> bool needs { AppSys } {
+    if !(std.os.target() is .MacOs | .Linux) { return false }
+    AppSys.clipboard_save(window, path) == 0i32
+}
