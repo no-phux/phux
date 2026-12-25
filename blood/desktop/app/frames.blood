@@ -67,6 +67,9 @@ priv const TRAIL: u64 = 50
 /// A frame is never narrower than this part of what two share.
 priv const LEAST: f32 = 0.1
 priv const LEAST_LIST: f32 = 120.0
+/// So much is left of what is on each side of a divider.
+priv const LEAST_ACROSS: f32 = 80.0
+priv const LEAST_DOWN: f32 = 48.0
 priv const LEAST_WINDOW: f32 = 100.0
 
 /// The same place, showing something else.
@@ -346,9 +349,17 @@ pub fn App.sibling(a: App, n: u64, pane: bphux.state.PaneId) -> Option<bphux.sta
     .None
 }
 
+/// The ratio with room for a few words left on both sides.
+priv fn App.kept_open(a: App, w: u64, of: desk.base.Edge, ratio: f32) -> f32 {
+    let i = a.windows[w].facts.dividers.find_index({ d => d.of == of }) ?? { return ratio }
+    let d: view desk.base.Divider = a.windows[w].facts.dividers[i]
+    let least = std.num.min(if d.upright { LEAST_ACROSS / d.area.w } else { LEAST_DOWN / d.area.h }, 0.5)
+    std.num.max(std.num.min(ratio, 1.0 - least), least)
+}
+
 pub fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
     match of {
-        .Split { line, path } => if a.line(line) is .Some(n) { a.lines[n].core.act(.SetRatio { path: path.clone(), ratio: ratio.to_f64() }) },
+        .Split { line, path } => if a.line(line) is .Some(n) { a.lines[n].core.act(.SetRatio { path: path.clone(), ratio: a.kept_open(w, of, ratio).to_f64() }) },
         .Frames { before, after } => if before < after && after < a.windows[w].frames.len() {
             let part = std.num.max(std.num.min(ratio, 1.0 - LEAST), LEAST)
             let (x, y) = (a.windows[w].frames[before], a.windows[w].frames[after])

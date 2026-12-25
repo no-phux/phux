@@ -7,7 +7,7 @@ sh echo 'echo it runs; read x' > build.sh
 sh phux spawn -- bash "$PWD/build.sh" > /dev/null
 wait build.sh
 sh phux server restart
-wait build.sh did not come back.
+wait did not come back.
 shot lost.png
 click Show
 wait Start Again

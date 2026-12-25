@@ -142,7 +142,8 @@ pub fn Line.say(mut l: Line, text: str) {
 
 /// Takes that back, as far as it is still there.
 pub fn Line.unsay(mut l: Line, text: str) {
-    l.note = std.text.join([p.clone() for p in l.note.split(" · ") if p != text], " · ")
+    // The text may itself have the dot in it, as names do.
+    l.note = l.note.replace(" · ${text}", "").replace("${text} · ", "").replace(text, "")
 }
 
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".

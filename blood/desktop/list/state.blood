@@ -249,7 +249,9 @@ pub fn shown_from(anchor: u64, tall: [f32], room: f32, current: u64, follow: boo
     let cur = std.num.min(current, tall.len() - 1)
     if cur < start { return cur }
     let used: f32 = 0.0
+    // Not under the soft edge, when more follows.
     for h in tall[start..cur + 1] { used += h }
+    if cur + 1 < tall.len() { used += SOFT }
     while used > room && start < cur { used -= tall[start]; start += 1 }
     start
 }
