@@ -250,7 +250,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     TabBar::Bottom,
                     [0.0, s.titlebar_h],
                 ))
-                 .children(status::hover_toolbar(desk, p, chrome)),
+                .children(status::hover_toolbar(desk, p, chrome)),
         )
         // Over both sides of the sidebar's edge, so after the stage.
         .children(sidebar::edge::grip(desk, p))

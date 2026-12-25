@@ -49,7 +49,6 @@ export function requiredJobs(event: string, outputs: Table): Record<string, bool
   const on = (key: string) => outputs[key] === "true";
   const release = event === "pull_request" && on("release_qualify");
   const mandatory = event === "push" || event === "merge_group" || release;
-  const apple = release && (on("rune") || on("release_metadata"));
   return {
     guards: on("guards"),
     lint: on("lint"),
@@ -63,7 +62,7 @@ export function requiredJobs(event: string, outputs: Table): Record<string, bool
     native: mandatory || on("native"),
     icount: mandatory || on("icount"),
     rune: on("rune"),
-    "queue-apple": event === "merge_group" || apple,
+    "queue-apple": event === "merge_group",
   };
 }
 

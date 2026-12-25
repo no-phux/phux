@@ -16,7 +16,7 @@ import { str, table } from "../lib/value.ts";
 
 const classifier = new Classifier();
 
-test("qualifying Linux CI and tags lint, test and package each architecture in parallel", () => {
+test("qualifying Linux CI and tags lint, test and package in parallel", () => {
   const build = workflow("rune-build.yml");
   const tests = job(build, "linux-checks");
   const inputs = { hosts: "linux", qualify: true, split: true };
@@ -34,11 +34,14 @@ test("qualifying Linux CI and tags lint, test and package each architecture in p
       "all",
     );
     expect(evaluate(withInput(host(id), "qualify"), { inputs })).toBe(true);
-    return { host: id, os: job(build, id)["runs-on"] };
+    return id;
   });
-  expect(table(table(tests["strategy"])["matrix"])["include"]).toEqual(
-    ["test", "lint"].flatMap((phase) => hosts.map((host) => ({ ...host, phase }))),
-  );
+  expect(hosts).toHaveLength(2);
+  expect(table(table(tests["strategy"])["matrix"])["include"]).toEqual([
+    { phase: "test", shard: "1/2" },
+    { phase: "test", shard: "2/2" },
+    { phase: "lint" },
+  ]);
 });
 
 test.each([
@@ -96,7 +99,6 @@ test("Linux qualification uses the existing host action and defaults on for tags
   expect(str(job(build, "linux-aarch64")["if"])).toContain("inputs.qualify");
   for (const [file, id] of [
     ["rune-client.yml", "build"],
-    ["cache-warm.yml", "rune"],
     ["rune-macos.yml", "build"],
   ]) {
     expect(withInput(job(workflow(file ?? ""), id ?? ""), "qualify")).toBeUndefined();

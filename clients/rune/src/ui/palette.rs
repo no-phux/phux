@@ -470,7 +470,9 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)
-        .child(super::motion::typed(desktop_header(&rows, found, verb, multiple)))
+        .child(super::motion::typed(desktop_header(
+            &rows, found, verb, multiple,
+        )))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))

@@ -206,7 +206,9 @@ pub(super) fn banner(title: String, detail: String, acts: &[Act], t: &Tokens) ->
         .shrink()
         .padding(s.s3)
         .gap(s.s3)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .scroll_margin(s.s2)
         // Takes blank-content presses without a drag handler or button role;
         // Rune must keep finger panning and never reach the pane underneath.
