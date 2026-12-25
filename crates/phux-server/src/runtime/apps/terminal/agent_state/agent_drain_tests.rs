@@ -374,6 +374,7 @@ async fn the_icon_rides_the_occupant_record() {
                 password: false,
                 line_mode: false,
                 icon: None,
+                script: None,
                 host: false,
                 group: 0,
             })
