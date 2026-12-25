@@ -209,3 +209,15 @@ async fn typing_is_left_out_and_said_when_the_user_goes_to_another_session() {
     assert!(notice.is_some_and(|said| said.text.contains("typing left out")));
     assert_eq!(t.typed().await, Vec::new());
 }
+
+/// Going to another machine ends this client, so it waits for the keys.
+#[tokio::test]
+async fn a_switch_to_another_machine_waits_for_what_was_typed() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    t.state.host_switch_request = Some(("elsewhere".to_owned(), "main".to_owned()));
+    t.batch(vec![InputEvent::Focus(FocusEvent::Gained)]).await;
+    assert!(t.state.host_switch_request.take().is_some(), "still here");
+    t.close().await;
+    assert_eq!(t.typed().await, a_return_in(2));
+}

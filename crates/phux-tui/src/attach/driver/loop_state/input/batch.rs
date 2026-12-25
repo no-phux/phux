@@ -237,6 +237,10 @@ impl super::super::SessionLoop {
     /// records a detach rather than a dropped client, then restore the
     /// terminal exactly as a detach does and become `phux attach` there.
     async fn handoff_requested_host(&mut self, conn: &mut Connection) {
+        // This client ends here, so what is typed gets to its pane first.
+        if self.mirror.kept_typing.deadline().is_some() {
+            return;
+        }
         let Some((host, session)) = self.host_switch_request.take() else {
             return;
         };
