@@ -214,6 +214,7 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }

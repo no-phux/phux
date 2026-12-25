@@ -38,6 +38,7 @@ pub struct Glass {
     pub cursor: Option<bphux.state.Pos> = .None,
     /// Everything was selected, and what is older still comes.
     pub whole: bool = false,
+    pub copied: Copied = .Not,
 }
 
 pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
@@ -274,7 +275,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     } }
     p.all[i].moved(mut pane, now_ns)
     match touch {
-        .SelectAll => { p.all[i].whole = true },
+        .SelectAll => { p.all[i].whole = true; p.all[i].copied = .Not },
         .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
         .Input { .. } | .Bottom | .By { .. } | .Leave => {},
     }

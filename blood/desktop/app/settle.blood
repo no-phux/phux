@@ -18,6 +18,7 @@ pub fn App.settle(mut a: App) -> bool {
     a.settle_lua()
     a.settle_widgets()
     for l in mut a.lines { l.core.learn_folders() }
+    a.copy_late()
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
     a.open_asked()
