@@ -1,0 +1,261 @@
+/// `ghostty_snapshot_*`: a terminal as bytes, and back.
+namespace engine
+
+/// The terminal's snapshot, with the terminal back in place.
+priv fn snapshot_of(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return .None }
+    let bytes = encode_snapshot(mut term)
+    give(t, move term)
+    bytes
+}
+
+@export("ghostty_snapshot_encode")
+pub fn snapshot_encode(t: Option<Addr>, move writer: CReader) -> i32 {
+    provide { std.Unsafe } { provide { Call } {
+        let .Some(t) = t else { return INVALID }
+        if writer.call.is_null() { return INVALID }
+        let .Some(bytes) = snapshot_of(t) else { return INVALID }
+        write_all(writer, bytes.view_of())
+    } }
+}
+
+@export("ghostty_snapshot_encode_alloc")
+pub fn snapshot_encode_alloc(t: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let (.Some(t), .Some(out_ptr), .Some(out_len)) = (t, out_ptr, out_len) else { return INVALID }
+        let _ = store<Slot>(out_ptr, null())
+        let _ = store<u64>(out_len, 0)
+        let .Some(bytes) = snapshot_of(t) else { return INVALID }
+        alloc_copy(allocator, out_ptr, out_len, bytes.view_of())
+    } }
+}
+
+// ---- Decoder ----
+
+/// The largest string any protocol of libghostty accepts, which bounds an unfinished one.
+priv const DEFAULT_CONTINUATION: u64 = 68_157_440
+
+@derive(Copy)
+priv enum Stage { Configuring, Reading, Finished, Failed }
+
+priv struct Decoder {
+    source: Source,
+    stage: Stage,
+    continuation_max: u64,
+    retain: bool,
+    /// Remembered for `get`. History stays as it is, because nothing here compresses it.
+    compress: bool,
+    kitty_limit: Option<u64>,
+    /// The terminal READY returned. The caller owns it.
+    terminal: Option<Addr>,
+    /// Known from READY on, even after a later failure.
+    history: Option<History>,
+    progress: Option<Progress>,
+}
+
+priv fn decoder_create(allocator: Option<Addr>, out: Addr, reader: CReader, memory: Slot, len: u64) -> i32 needs { std.Unsafe, Heap, Call } {
+    let d = Decoder {
+        source: Source { reader, memory, len, offset: 0 },
+        stage: .Configuring, continuation_max: DEFAULT_CONTINUATION, retain: false, compress: false, kitty_limit: .None,
+        terminal: .None, history: .None, progress: .None,
+    }
+    let .Ok(boxed) = std.hot.try_box_new_shared<Decoder>(move d) else { return OUT_OF_MEMORY }
+    let result = handle_new<u64>(allocator, out, boxed)
+    if result != OK { let _ = std.hot.try_box_drop<Decoder>(boxed) }
+    result
+}
+
+priv fn decoder_take(d: Addr) -> Option<Decoder> needs { std.Unsafe } {
+    std.hot.try_box_take<Decoder>(load<u64>(d))
+}
+priv fn decoder_give(d: Addr, move v: Decoder) needs { std.Unsafe } { std.hot.box_put<Decoder>(load<u64>(d), move v) }
+
+@export("ghostty_snapshot_decoder_new")
+pub fn snapshot_decoder_new(allocator: Option<Addr>, out: Option<Addr>, move reader: CReader) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(out) = out else { return INVALID }
+        let _ = store<Slot>(out, null())
+        if reader.call.is_null() { return INVALID }
+        decoder_create(allocator, out, reader, null(), 0)
+    } }
+}
+
+@export("ghostty_snapshot_decoder_new_buf")
+pub fn snapshot_decoder_new_buf(allocator: Option<Addr>, out: Option<Addr>, memory: Option<Addr>, len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(out) = out else { return INVALID }
+        let _ = store<Slot>(out, null())
+        if (memory is .None) && len.to_u64() != 0 { return INVALID }
+        decoder_create(allocator, out, CReader { call: null(), user: null() }, to_slot(memory), len.to_u64())
+    } }
+}
+
+@export("ghostty_snapshot_decoder_free")
+pub fn snapshot_decoder_free(d: Option<Addr>) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(d) = d else { return }
+        let _ = std.hot.try_box_drop<Decoder>(load<u64>(d))
+        handle_free(.Some(d))
+    } }
+}
+
+@export("ghostty_snapshot_decoder_set")
+pub fn snapshot_decoder_set(d: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(d) = d else { return INVALID }
+        if option == 0 { return INVALID }
+        if option < 0 || option > 4 { return UNSUPPORTED }
+        let .Some(v) = decoder_take(d) else { return INVALID }
+        defer { decoder_give(d, move v) }
+        if !(v.stage is .Configuring) { return INVALID }
+        match option {
+            1 => { v.continuation_max = load_or<u64>(value, DEFAULT_CONTINUATION) },
+            2 => { v.retain = load_or<bool>(value, false) },
+            3 => { v.compress = load_or<bool>(value, false) },
+            _ => { v.kitty_limit = optional<u64>(value) },
+        }
+        OK
+    }
+}
+
+@export("ghostty_snapshot_decoder_get")
+pub fn snapshot_decoder_get(d: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
+    let (.Some(d), .Some(out)) = (d, out) else { return INVALID }
+    provide { std.Unsafe } { decoder_value(d, data, out) }
+}
+
+priv fn decoder_value(d: Addr, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    if data < 0 || data > 18 { return UNSUPPORTED }
+    if data == 0 { return INVALID }
+    let .Some(v) = decoder_take(d) else { return INVALID }
+    defer { decoder_give(d, move v) }
+    match data {
+        3 => restored_value(v, 0, data, out),
+        4 => restored_value(v, 1, data, out),
+        15 | 17 => restored_value(v, 0, data, out),
+        16 | 18 => restored_value(v, 1, data, out),
+        5 | 6 | 7 | 11 | 12 | 13 | 14 => progress_value(v, data, out),
+        _ => if v.stage is .Failed { NO_VALUE } else { setting_value(v, data, out) },
+    }
+}
+
+priv fn setting_value(v: Decoder, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    match data {
+        1 => store<u64>(out, v.continuation_max),
+        2 => store<u64>(out, v.source.offset),
+        8 => store<bool>(out, v.retain),
+        9 => store<bool>(out, v.compress),
+        _ => store<u64>(out, v.kitty_limit ?? DEFAULT_KITTY_LIMIT),
+    }
+}
+
+/// What READY said about one screen.
+priv fn restored_value(v: Decoder, key: u64, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    if v.history is .Some(h) {
+        if h.screens[key] is .Some(s) {
+            return match data {
+                3 | 4 => store<u64>(out, s.history_rows),
+                15 | 16 => store<u32>(out, s.images),
+                _ => store<u64>(out, s.pending_bytes),
+            }
+        }
+    }
+    NO_VALUE
+}
+
+priv fn progress_value(v: Decoder, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    let .Some(p) = v.progress else { return NO_VALUE }
+    match p {
+        .Page { alternate, rows, remaining } => match data {
+            5 => store<i32>(out, if alternate { 1 } else { 0 }),
+            6 => store<u64>(out, rows),
+            7 => store<u32>(out, remaining),
+            11 => store<i32>(out, 0),
+            _ => NO_VALUE,
+        },
+        .Image { alternate, id, frame, bytes } => match data {
+            5 => store<i32>(out, if alternate { 1 } else { 0 }),
+            11 => store<i32>(out, 1),
+            12 => store<u32>(out, id),
+            13 => store<u32>(out, frame),
+            14 => store<u64>(out, bytes),
+            _ => NO_VALUE,
+        },
+    }
+}
+
+/// Reads through READY and publishes the terminal.
+priv fn make_ready(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
+    let limits = Checkpoint { continuation_max: v.continuation_max, kitty_limit: v.kitty_limit ?? DEFAULT_KITTY_LIMIT }
+    let ready = read_checkpoint(mut v.source, limits)?
+    let Ready { term, continuation, screens, pixels } = move ready
+    term.continuation_max = if v.retain { v.continuation_max } else { 0 }
+    let .Some(terminal) = publish(move term) else { fail Error.NoMemory }
+    v.terminal = .Some(terminal)
+    write(terminal, continuation.view_of())
+    v.history = .Some(History.new(move screens, move pixels))
+}
+
+/// Reads one more record. `v.progress` says what it was, and is empty at the end.
+priv fn advance_decoder(mut v: Decoder) needs { std.Unsafe, Heap, Call } fails { Error } {
+    v.progress = .None
+    let .Some(terminal) = v.terminal else { fail Error.Corrupt }
+    let .Some(h) = std.mem.take(mut v.history) else { fail Error.Corrupt }
+    let result = try next_progress(mut v.source, mut h, terminal)
+    v.history = .Some(move h)
+    v.progress = (move result)?
+}
+
+@export("ghostty_snapshot_decoder_ready")
+pub fn snapshot_decoder_ready(d: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call, Media, std.os.Libc } {
+        let (.Some(d), .Some(out)) = (d, out) else { return INVALID }
+        let _ = store<Slot>(out, null())
+        let .Some(v) = decoder_take(d) else { return INVALID }
+        defer { decoder_give(d, move v) }
+        if !(v.stage is .Configuring) { return INVALID }
+        if (try make_ready(mut v)) is .Err(e) { v.stage = .Failed; return snap_result(e) }
+        v.stage = .Reading
+        store<Slot>(out, to_slot(v.terminal))
+    } }
+}
+
+@export("ghostty_snapshot_decoder_next")
+pub fn snapshot_decoder_next(d: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(d) = d else { return INVALID }
+        let .Some(v) = decoder_take(d) else { return INVALID }
+        defer { decoder_give(d, move v) }
+        if v.stage is .Finished { return NO_VALUE }
+        if !(v.stage is .Reading) { return INVALID }
+        if (try advance_decoder(mut v)) is .Err(e) { v.stage = .Failed; return snap_result(e) }
+        if v.progress is .Some(_) { return OK }
+        v.stage = .Finished
+        NO_VALUE
+    } }
+}
+
+@export("ghostty_snapshot_decoder_decode")
+pub fn snapshot_decoder_decode(d: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call, Media, std.os.Libc } {
+        let (.Some(d), .Some(out)) = (d, out) else { return INVALID }
+        let _ = store<Slot>(out, null())
+        let .Some(v) = decoder_take(d) else { return INVALID }
+        defer { decoder_give(d, move v) }
+        if !(v.stage is .Configuring) { return INVALID }
+        if (try decode_all(mut v)) is .Err(e) {
+            v.stage = .Failed
+            v.progress = .None
+            if v.terminal is .Some(t) { free_terminal(t); v.terminal = .None }
+            return snap_result(e)
+        }
+        v.stage = .Finished
+        store<Slot>(out, to_slot(v.terminal))
+    } }
+}
+
+priv fn decode_all(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
+    make_ready(mut v)?
+    advance_decoder(mut v)?
+    while v.progress is .Some(_) { advance_decoder(mut v)? }
+}

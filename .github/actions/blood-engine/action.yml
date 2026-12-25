@@ -1,4 +1,4 @@
-# phux's terminal engine built with Blood (blood/ghostty/README.md). Sets GHOSTTY_DIR, which the Rust
+# phux's terminal engine built with Blood (blood/engine/README.md). Sets GHOSTTY_DIR, which the Rust
 # bindings link in place of libghostty, and BLOOD, the compiler. Linux and macOS. Both are kept where
 # the packaging scripts look, so an engine for a phone built later in the job reuses the compiler.
 name: blood-engine
@@ -93,13 +93,13 @@ runs:
       if: inputs.lock == 'true'
       shell: bash
       run: |
-        (cd blood/ghostty && "$BLOOD" pkg lock)
+        (cd blood/engine && "$BLOOD" pkg lock)
         (cd blood/client && "$BLOOD" pkg lock)
     # Building the engine does this too. Whoever compiles more of it needs them as well.
     - name: Fetch the packages
       if: steps.handed.outputs.engine == 'true' && steps.toolchain.outcome == 'success'
       shell: bash
-      run: cd blood/ghostty && "$BLOOD" pkg fetch
+      run: cd blood/engine && "$BLOOD" pkg fetch
     - name: Build the engine
       if: steps.handed.outputs.engine != 'true'
       shell: bash
@@ -107,6 +107,5 @@ runs:
         TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}
       run: |
         engine=$(bun tools/main.ts blood-engine "$TOOLCHAINS")
-        sh blood/ghostty/baseline.sh "$engine"
-        sh blood/ghostty/nulls.sh "$engine"
+        sh packaging/check-engine-baseline.sh "$engine"
         echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"

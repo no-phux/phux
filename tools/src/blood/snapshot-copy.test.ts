@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "../../..");
@@ -24,9 +24,8 @@ const OWN = new Set([
 function definitions(folder: string): Map<string, string> {
   const dir = join(root, folder);
   const found = new Map<string, string>();
-  for (const name of readdirSync(dir)) {
-    // The compiler keeps a folder called `.blood`.
-    if (!name.endsWith(".blood") || name === ".blood" || name.endsWith("_tests.blood")) continue;
+  for (const name of new Bun.Glob("**/*.blood").scanSync({ cwd: dir })) {
+    if (name.endsWith("_tests.blood")) continue;
     const text = readFileSync(join(dir, name), "utf8").replaceAll(/ needs \{[^}]*\}/g, "");
     for (const m of text.matchAll(/^(?:pub |priv )?((?:fn|struct|enum|const) [\w.]+)/gm)) {
       const rest = text.slice(m.index);
@@ -39,7 +38,7 @@ function definitions(folder: string): Map<string, string> {
 }
 
 test("the Blood client reads snapshots with the engine's own code", () => {
-  const theirs = definitions("blood/ghostty");
+  const theirs = definitions("blood/engine");
   const shared = [...definitions("blood/client/snap")].filter(
     ([name]) => theirs.has(name) && !OWN.has(name),
   );

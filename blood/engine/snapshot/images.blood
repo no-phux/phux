@@ -1,0 +1,323 @@
+/// Reading the images of a snapshot.
+///
+/// An image takes its place in the store at READY, with blank pixels of the right size, so limits,
+/// placements and a program's own commands treat it as any other. `Term.awaited` tells it apart
+/// until its pixels are here.
+namespace engine
+
+/// An image or frame that still shows blank pixels, by the number its store gave them.
+@derive(Copy)
+pub struct Awaited { priv alternate: bool, priv generation: u64 }
+
+pub fn is_awaited(term: Term, alternate: bool, generation: u64) -> bool {
+    for a in term.awaited { if a.alternate == alternate && a.generation == generation { return true } }
+    false
+}
+
+/// Marks pixels that have arrived with a number no store gives out.
+priv const ARRIVED: u64 = 1 << 39
+
+/// An image that READY announced.
+priv struct Pending {
+    alternate: bool,
+    id: u32,
+    number: u32,
+    width: u32,
+    height: u32,
+    format: u8,
+    frames: Vec<PendingFrame>,
+    state: u8,
+    loops: u32,
+    current: u32,
+}
+@derive(Copy)
+priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
+
+/// Every image the snapshot restored.
+pub struct PixelPlan { priv waiting: Vec<Pending> }
+pub fn PixelPlan.new() -> PixelPlan { PixelPlan { waiting: [] } }
+
+priv fn PixelPlan.find(plan: PixelPlan, alternate: bool, id: u32) -> Option<u64> {
+    for i in 0..plan.waiting.len() { if plan.waiting[i].id == id && plan.waiting[i].alternate == alternate { return .Some(i) } }
+    .None
+}
+
+priv fn depth_of(format: u8) -> u64 { match format { 0 => 3, 1 => 4, 3 => 2, 4 => 1, _ => 0 } }
+
+priv fn read_image(mut r: Payload, alternate: bool) -> Option<Pending> fails { Error } {
+    let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
+    let format = r.r8()?
+    let _ = r.r8()?
+    let len = r.r64()?
+    let p = Pending {
+        alternate, id, number, width, height, format, state: 0, loops: 0, current: 0,
+        frames: [PendingFrame { gap: 0, len, generation: 0 }],
+    }
+    if r.r8()? != 0 {
+        p.state = r.r8()?
+        p.loops = r.r32()?
+        let _ = r.r32()?
+        p.current = r.r32()?
+        p.frames[0].gap = r.r32()?
+        for _ in 0..r.r32()? { p.frames.push(PendingFrame { gap: r.r32()?, len: r.r64()?, generation: 0 }) }
+    }
+    let pixels = width.to_u64() * height.to_u64()
+    if id == 0 || pixels == 0 || pixels > vt.KITTY_MAX_PIXELS || depth_of(format) == 0 || len != pixels * depth_of(format) { return .None }
+    for i in 1..p.frames.len() { if p.frames[i].len != pixels * 4 { return .None } }
+    .Some(move p)
+}
+
+/// Reads one screen's images and visible placements. Returns how many images it has and how many
+/// bytes of pixels are still to come.
+pub fn read_images(mut r: Payload, mut term: Term, alternate: bool, heights: Vec<u64>, mut plan: PixelPlan) -> (u32, u64) fails { Error } {
+    if (r.r16()? == 1) != alternate { fail Error.Corrupt }
+    let next = r.r32()?
+    if next != 0 { term.next_image = next }
+    let _ = r.r32()?
+    let (images, placements) = (r.r32()?, r.r32()?)
+    let loading = r.r8()? != 0
+    let from = plan.waiting.len()
+    let bytes: u64 = 0
+    for _ in 0..images {
+        let .Some(p) = read_image(mut r, alternate)? else { continue }
+        let total: u64 = 0
+        for f in p.frames { total += f.len }
+        if total > term.kitty_limit || (plan.find(alternate, p.id) is .Some(_)) { continue }
+        plan.waiting.push(move p)
+        bytes += total
+        // The oldest make room, as they would have for a new transmission.
+        while bytes > term.kitty_limit {
+            for f in plan.waiting[from].frames { bytes -= f.len }
+            let _ = plan.waiting.try_remove(from)
+        }
+    }
+    for i in from..plan.waiting.len() { reserve_image(mut term, mut plan.waiting[i]) }
+    let s = screen_of(term.vt, alternate)
+    let (total, sum) = (s.pages.total_rows, sum_of(heights))
+    for _ in 0..placements {
+        let p = read_placement(mut r, true)?
+        // Rows are counted from the end, because the oldest may not have fitted.
+        let row: Option<u64> = if p.page.to_u64() < heights.len() && p.y < heights[p.page.to_u64()] {
+            let above: u64 = 0
+            for i in 0..p.page.to_u64() { above += heights[i] }
+            let from_end = sum - above - p.y
+            if from_end <= total { Option.Some(total - from_end) } else { .None }
+        } else { .None }
+        place(mut term, alternate, p, row, plan)
+    }
+    if loading { read_loading(mut r, mut term, alternate)? }
+    r.done()?
+    ((plan.waiting.len() - from).to_u32(), bytes)
+}
+
+priv fn sum_of(v: Vec<u64>) -> u64 { let n: u64 = 0; for x in v { n += x }; n }
+
+priv struct WirePlacement { valid: bool, image: u32, id: u32, location: u8, page: u16, y: u64, x: u32, parent: u32, parent_id: u32, right: i32, down: i32, numbers: Vec<u32>, z: i32 }
+
+/// An image and a placement on it: 0 for one the terminal named itself, `None` for a bad name.
+priv fn read_placement_key(mut r: Payload) -> (u32, Option<u32>) fails { Error } {
+    let (image, tag, id) = (r.r32()?, r.r8()?, r.r32()?)
+    (image, match tag { 0 => .Some(0), 1 => if id == 0 { .None } else { .Some(id) }, _ => .None })
+}
+
+/// `valid` is false for a placement that is read but not kept.
+priv fn read_placement(mut r: Payload, paged: bool) -> WirePlacement fails { Error } {
+    let (image, own) = read_placement_key(mut r)?
+    let p = WirePlacement {
+        valid: own is .Some(_), image, id: own ?? 0, location: r.r8()?, page: 0, y: 0, x: 0, parent: 0, parent_id: 0,
+        right: 0, down: 0, numbers: [], z: 0,
+    }
+    match p.location {
+        0 => {
+            if paged { p.page = r.r16()? }
+            p.y = r.r16()?.to_u64()
+            p.x = r.r16()?.to_u32()
+        },
+        1 => if !paged { p.valid = false },
+        2 => {
+            let (parent, id) = read_placement_key(mut r)?
+            p.parent = parent
+            p.parent_id = id ?? 0
+            if id is .None { p.valid = false }
+            p.right = r.i32()?
+            p.down = r.i32()?
+        },
+        _ => p.valid = false,
+    }
+    for _ in 0..8 { p.numbers.push(r.r32()?) }
+    p.z = r.i32()?
+    p
+}
+
+/// Adds a placement at row `row` of its screen, for an image that is known or on its way.
+priv fn place(mut term: Term, alternate: bool, p: WirePlacement, row: Option<u64>, plan: PixelPlan) {
+    let .Some(known) = plan.find(alternate, p.image) else { return }
+    // An image that live output has sent since only shares the number.
+    if !is_restored(images_on(term, alternate), plan.waiting[known]) { return }
+    let (w, h) = (plan.waiting[known].width, plan.waiting[known].height)
+    if !p.valid || p.x.to_u64() >= term.vt.cols() { return }
+    let anchor: vt.KittyPlacementAnchor = match p.location {
+        0 => {
+            let .Some(index) = row else { return }
+            let s = screen_of(term.vt, alternate)
+            let abs_row = if alternate { index - s.scrollback_len() } else { s.evicted_rows + index }
+            .Absolute { row_id: s.row_meta(index).row_id(), abs_row, col: p.x }
+        },
+        1 => .Virtual,
+        _ => {
+            if find_placement(images_on(term, alternate), alternate, p.parent, p.parent_id) is .None { return }
+            .Relative { parent_image_id: p.parent, parent_placement_id: p.parent_id, offset_col: p.right, offset_row: p.down }
+        },
+    }
+    let n = p.numbers
+    let (avail_w, avail_h) = (w - std.num.min(w, n[2]), h - std.num.min(h, n[3]))
+    let src_w = if n[4] > 0 && n[4] < avail_w { n[4] } else { avail_w }
+    let src_h = if n[5] > 0 && n[5] < avail_h { n[5] } else { avail_h }
+    let cell_w = term.cell_w.to_u64()
+    let cell_h = term.cell_h.to_u64()
+    let made = vt.KittyPlacement {
+        image_id: p.image, placement_id: p.id, alt_screen: alternate, anchor,
+        cell_x_off: n[0], cell_y_off: n[1], src_x: n[2], src_y: n[3], src_w: n[4], src_h: n[5],
+        cols: covered(n[6], n[7], cell_w, cell_h, src_w, src_h), rows: covered(n[7], n[6], cell_h, cell_w, src_h, src_w),
+        req_cols: n[6], req_rows: n[7], z_index: p.z,
+    }
+    if alternate == term.images_alternate { term.vt.sink.kitty.placements.push(made) } else { term.other_images.placements.push(made) }
+}
+
+/// Cells an image covers along one side: as asked, in proportion to the other side, or in full.
+priv fn covered(asked: u32, other: u32, cell: u64, other_cell: u64, src: u32, other_src: u32) -> u32 {
+    if asked > 0 { return asked }
+    if cell == 0 { return 0 }
+    let (over, under) = if other > 0 {
+        (other.to_u64().saturating_mul(other_cell).saturating_mul(src.to_u64()), other_src.to_u64() * cell)
+    } else { (src.to_u64(), cell) }
+    if under == 0 { return 0 }
+    std.num.min<u64>(0xFFFF_FFFF, over / under + (if over % under == 0 { 0 } else { 1 })).to_u32()
+}
+
+/// Placements on the history page that was just read, `rows` of whose `height` rows were kept.
+pub fn read_page_placements(mut r: Payload, plan: PixelPlan, alternate: bool, rows: u64, height: u64, t: Addr) needs { std.Unsafe } fails { Error } {
+    if (r.r16()? == 1) != alternate { fail Error.Corrupt }
+    let all: Vec<WirePlacement> = []
+    for _ in 0..r.r32()? { all.push(read_placement(mut r, false)?) }
+    r.done()?
+    if rows == 0 || all.len() == 0 { return }
+    let .Some(term) = take(t) else { return }
+    let lost = height - rows
+    for p in all { place(mut term, alternate, p, if p.y >= lost && p.y < height { .Some(p.y - lost) } else { .None }, plan) }
+    give(t, move term)
+}
+
+/// One image or frame. It reports no bytes when the image it belongs to is gone.
+pub fn read_pixels(move body: Payload, screens: Vec<Option<Restored>>, mut plan: PixelPlan, t: Addr) -> Progress needs { std.Unsafe } fails { Error } {
+    let r = move body
+    let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?, r.r64()?)
+    if key > 1 || (screens[key.to_u64()] is .None) { fail Error.Corrupt }
+    let alternate = key == 1
+    let nothing: Progress = .Image { alternate, id, frame, bytes: 0 }
+    let .Some(i) = plan.find(alternate, id) else { return nothing }
+    if frame == 0 { return nothing }
+    let n = (frame - 1).to_u64()
+    if n >= plan.waiting[i].frames.len() || plan.waiting[i].frames[n].len != len { return nothing }
+    let .Some(term) = take(t) else { return nothing }
+    defer { give(t, move term) }
+    let generation = plan.waiting[i].frames[n].generation
+    if !is_awaited(term, alternate, generation) || !(has_pixels(images_on(term, alternate), id, n, generation)) { return nothing }
+    let at = r.skip(len)?
+    r.done()?
+    let pixels = blood_pixels(if n == 0 { plan.waiting[i].format } else { 1 }, r.b.view_of()[at..at + len])
+    if alternate == term.images_alternate { fill_image(mut term.vt.sink.kitty, id, n, move pixels) } else { fill_image(mut term.other_images, id, n, move pixels) }
+    let left: Vec<Awaited> = []
+    for a in term.awaited { if a.alternate != alternate || a.generation != generation { left.push(a) } }
+    term.awaited = move left
+    .Image { alternate, id, frame, bytes: len }
+}
+
+/// Whether frame `n` of an image, 0 being the image itself, is still the one with this number.
+priv fn has_pixels(store: vt.KittyGraphicsStore, id: u32, n: u64, generation: u64) -> bool {
+    let .Some(i) = store.get_image(id) else { return false }
+    let img = store.images[i]
+    if n == 0 { return img.root_gen == generation }
+    n <= img.frames.len() && img.frames[n - 1].data_gen == generation
+}
+
+priv fn is_restored(store: vt.KittyGraphicsStore, p: Pending) -> bool {
+    has_pixels(store, p.id, 0, p.frames[0].generation) || has_pixels(store, p.id, 0, p.frames[0].generation | ARRIVED)
+}
+
+priv fn fill_image(mut store: vt.KittyGraphicsStore, id: u32, n: u64, move pixels: vt.KittyImageData) {
+    let .Some(i) = store.get_image(id) else { return }
+    if n == 0 {
+        store.images[i].root = move pixels
+        store.images[i].root_gen |= ARRIVED
+    } else {
+        store.images[i].frames[n - 1].data = move pixels
+        store.images[i].frames[n - 1].data_gen |= ARRIVED
+    }
+}
+
+/// Compressed zeros, enough for every pixel of an image.
+priv fn blank_pixels(p: Pending, bytes: u64) -> Vec<u8> {
+    let zeros = std.bytes.Bytes.zeroed(p.width.to_u64() * p.height.to_u64() * bytes)
+    std.compress.deflate.deflate_zlib_level(zeros.view_of(), 1)
+}
+
+/// Puts an image in its store before its pixels are here.
+priv fn reserve_image(mut term: Term, mut p: Pending) {
+    let size = "i=${p.id},q=2,o=z,s=${p.width},v=${p.height}"
+    let (format, bytes): (u32, u64) = if p.format == 0 { (24, 3) } else { (32, 4) }
+    let _ = kitty_command(mut term, p.alternate, "a=t,f=$format,$size", blank_pixels(p, bytes))
+    let blank: Vec<u8> = if p.frames.len() > 1 { blank_pixels(p, 4) } else { [] }
+    for n in 1..p.frames.len() {
+        let gap = if p.frames[n].gap == 0 { "-1" } else { "${p.frames[n].gap}" }
+        let _ = kitty_command(mut term, p.alternate, "a=f,f=32,X=1,z=$gap,$size", blank)
+    }
+    if p.alternate == term.images_alternate { settle_image(mut term.vt.sink.kitty, mut p) } else { settle_image(mut term.other_images, mut p) }
+    for f in p.frames { if f.generation != 0 { term.awaited.push(Awaited { alternate: p.alternate, generation: f.generation }) } }
+}
+
+/// What a transmission cannot say about an image; and the numbers its store gave the pixels.
+priv fn settle_image(mut store: vt.KittyGraphicsStore, mut p: Pending) {
+    let .Some(i) = store.get_image(p.id) else { return }
+    store.images[i].number = p.number
+    p.frames[0].generation = store.images[i].root_gen
+    for n in 0..std.num.min(store.images[i].frames.len(), p.frames.len() - 1) { p.frames[n + 1].generation = store.images[i].frames[n].data_gen }
+    if p.frames.len() == 1 { return }
+    store.images[i].root_gap_ms = std.num.min<u32>(p.frames[0].gap, 0x7FFF_FFFF).to_i32()
+    store.images[i].loops = p.loops
+    if p.current.to_u64() < p.frames.len() { store.images[i].current_frame = p.current + 1 }
+    store.images[i].anim_state = match p.state { 1 => .Loading, 2 => .Running, _ => .Stopped }
+}
+
+/// Blood keeps color images only, so grey ones are spread over the channels.
+priv fn blood_pixels(format: u8, b: [u8]) -> vt.KittyImageData {
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    if format <= 1 { out.push_bytes(b); return if format == 0 { .Rgb(out) } else { .Rgba(out) } }
+    let step = depth_of(format)
+    let at: u64 = 0
+    while at + step <= b.len() {
+        for _ in 0..3 { out.push_byte(b[at]) }
+        out.push_byte(if step == 2 { b[at + 1] } else { 255 })
+        at += step
+    }
+    .Rgba(out)
+}
+
+/// Runs a transmission exactly as if a program had sent it, so the store's accounts stay right.
+pub fn kitty_command(mut term: Term, alternate: bool, control: str, pixels: [u8]) -> std.bytes.Bytes {
+    let command = std.bytes.Bytes.with_capacity(control.len() + 1 + pixels.len() / 3 * 4 + 4)
+    command.push_str(control)
+    command.push_byte(0x3B)
+    command.push_str(std.enc.base64_str(pixels, std.enc.Base64.Standard))
+    let _ = kitty_execute(mut term, alternate, command.view_of())
+    command
+}
+
+/// Runs a transmission in the store of one screen.
+pub fn kitty_execute(mut term: Term, alternate: bool, command: [u8]) -> vt.KittyExecResult {
+    let grid = vt.GridSize.new(term.vt.rows(), term.vt.cols())
+    let pixels = term.vt.pixel_size
+    if alternate == term.images_alternate { term.vt.sink.kitty.execute(command, 0, 0, 0, vt.RowId.new(0), alternate, grid, pixels) } else {
+        term.other_images.execute(command, 0, 0, 0, vt.RowId.new(0), alternate, grid, pixels)
+    }
+}

@@ -1,0 +1,197 @@
+/// `ghostty_kitty_graphics_*`: stored images and placements, over Blood's `KittyGraphicsStore`.
+///
+/// A graphics handle is the terminal's own pointer. An image handle is a small C record the
+/// terminal keeps per image and refreshes on every lookup, so it outlives the iterator it came
+/// from; its pixels point into the store and stay put until the terminal is written to.
+/// A placement iterator owns a copy of the active screen's placements.
+namespace engine
+
+@repr(C) @derive(Copy)
+pub struct ImageInfo {
+    pub id: u32, pub number: u32, pub width: u32, pub height: u32, pub format: i32, pub reserved: u32,
+    pub generation: u64, pub data: Slot, pub len: u64,
+}
+
+/// The C record handed out for image `id`.
+@derive(Copy)
+pub struct ImageHandle { pub id: u32, pub at: Addr }
+
+pub const VIRTUAL: i32 = 0
+pub const RELATIVE: i32 = 1
+pub const FIXED: i32 = 2
+
+/// One placement with its raw request and, when its chain of parents ends at a fixed one, the
+/// cell it starts in. `row` counts from the first row the screen ever had.
+@repr(C) @derive(Copy)
+pub struct Placed {
+    pub image_id: u32, pub placement_id: u32, pub x_off: u32, pub y_off: u32,
+    pub src_x: u32, pub src_y: u32, pub src_w: u32, pub src_h: u32,
+    pub cols: u32, pub rows: u32, pub z: i32, pub kind: i32,
+    pub external: bool, pub preferred: bool, pub rooted: bool, pub alternate: bool,
+    pub row: i64, pub col: i64,
+}
+
+@repr(C) @derive(Copy)
+priv struct PlacementWalk { items: Slot, count: u64, at: i64, mask: u32, reserved: u32 }
+
+@repr(C) @derive(Copy)
+priv struct ImageWalk { items: Slot, count: u64, at: i64 }
+
+/// A cell's size in pixels; zero while the host has not told.
+@derive(Copy)
+pub struct CellPixels { pub w: u32, pub h: u32 }
+
+priv const PARENT_LIMIT: u64 = 8
+
+pub fn cell_pixels(term: Term) -> CellPixels { CellPixels { w: term.cell_w, h: term.cell_h } }
+
+// ---- Images ----
+
+/// Blood numbers changes per store; the terminal's number and the screen keep stores apart.
+pub fn unique_generation(term: Term, count: u64) -> u64 {
+    let store = term.vt.instance_id() * 2 + (if term.images_alternate { 1 } else { 0 })
+    (store << 40) | (count & 0xFF_FFFF_FFFF)
+}
+
+pub fn image_generation(term: Term, image: vt.KittyImage) -> u64 {
+    let shown = image.current_frame.to_u64()
+    let own = if shown >= 2 && shown - 2 < image.frames.len() { image.frames[shown - 2].data_gen } else { image.root_gen }
+    unique_generation(term, own)
+}
+
+priv fn image_info(term: Term, image: vt.KittyImage) -> ImageInfo needs { std.Unsafe, Heap } {
+    let shown = image.current_frame.to_u64()
+    let framed = shown >= 2 && shown - 2 < image.frames.len()
+    let (format, data, len) = if framed { pixels_of(image.frames[shown - 2].data) } else { pixels_of(image.root) }
+    // A restored image without its pixels has a size but no data.
+    let own = if framed { image.frames[shown - 2].data_gen } else { image.root_gen }
+    if is_awaited(term, term.images_alternate, own) { data = .None }
+    ImageInfo {
+        id: image.id, number: image.number, width: image.width, height: image.height, format, reserved: 0,
+        generation: image_generation(term, image), data: to_slot(data), len,
+    }
+}
+
+/// The C format, address and length of stored pixels.
+priv fn pixels_of(data: vt.KittyImageData) -> (i32, Option<Addr>, u64) needs { std.Unsafe, Heap } {
+    match data {
+        .Rgb(bytes) => (0, address_of(bytes.view_of()), bytes.len()),
+        .Rgba(bytes) => (1, address_of(bytes.view_of()), bytes.len()),
+        .Png { .. } => (1, .None, 0),
+    }
+}
+
+/// The handle for the image at `index`, refreshed. `None` when memory ran out.
+priv fn image_handle(mut term: Term, index: u64) -> Option<Addr> needs { std.Unsafe, Heap } {
+    let info = image_info(term, term.vt.sink.kitty.images[index])
+    for h in term.image_handles {
+        if h.id == info.id { let _ = store<ImageInfo>(h.at, info); return .Some(h.at) }
+    }
+    let at = c_malloc(std.mem.size_of<ImageInfo>())?
+    term.image_handles.push(ImageHandle { id: info.id, at })
+    let _ = store<ImageInfo>(at, info)
+    .Some(at)
+}
+
+/// Frees the handles of images that are gone. A handle is only good until the next write, so the
+/// caller cannot still be holding one of these.
+priv fn prune_image_handles(mut term: Term) needs { std.Unsafe, Heap } {
+    let kept: Vec<ImageHandle> = []
+    for h in term.image_handles {
+        if term.vt.sink.kitty.get_image(h.id) is .Some(_) { kept.push(h) } else { c_release(h.at.slot()) }
+    }
+    term.image_handles = move kept
+}
+
+pub fn free_image_handles(mut term: Term) needs { std.Unsafe, Heap } {
+    for h in term.image_handles { c_release(h.at.slot()) }
+    term.image_handles.clear()
+}
+
+@export("ghostty_kitty_graphics_image")
+pub fn kitty_image(graphics: Option<Addr>, id: u32) -> Option<Addr> {
+    provide { std.Unsafe, Heap } {
+        let .Some(graphics) = graphics else { return .None }
+        let .Some(term) = take(graphics) else { return .None }
+        defer { give(graphics, move term) }
+        prune_image_handles(mut term)
+        let .Some(index) = term.vt.sink.kitty.get_image(id) else { return .None }
+        image_handle(mut term, index)
+    }
+}
+
+@export("ghostty_kitty_graphics_image_get")
+pub fn kitty_image_get(image: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
+    let (.Some(image), .Some(out)) = (image, out) else { return INVALID }
+    provide { std.Unsafe } { kitty_image_data(load<ImageInfo>(image), data, out) }
+}
+
+priv fn kitty_image_data(i: ImageInfo, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    if data < 0 || data > 9 { return UNSUPPORTED }
+    if data == 0 { return INVALID }
+    match data {
+        1 => store<u32>(out, i.id),
+        2 => store<u32>(out, i.number),
+        3 => store<u32>(out, i.width),
+        4 => store<u32>(out, i.height),
+        5 => store<i32>(out, i.format),
+        6 => store<i32>(out, 0),
+        7 => {
+            if i.data.is_null() { return NO_VALUE }
+            let _ = store<Slot>(out, i.data)
+            store<u64>(out.at(std.mem.size_of<Slot>()), i.len)
+        },
+        8 => store<u64>(out, i.len),
+        _ => store<u64>(out, i.generation),
+    }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_new")
+pub fn kitty_image_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(out) = out else { return INVALID }
+        handle_new<ImageWalk>(allocator, out, ImageWalk { items: null(), count: 0, at: -1 })
+    } }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_free")
+pub fn kitty_image_iterator_free(walk: Option<Addr>) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(walk) = walk else { return }
+        c_release(load<ImageWalk>(walk).items)
+        handle_free(.Some(walk))
+    } }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_next")
+pub fn kitty_image_iterator_next(walk: Option<Addr>) -> bool {
+    provide { std.Unsafe } {
+        let .Some(walk) = walk else { return false }
+        let w = load<ImageWalk>(walk)
+        let more = w.at + 1 < w.count.to_i64()
+        let _ = store<ImageWalk>(walk, ImageWalk { at: if more { w.at + 1 } else { w.count.to_i64() }, ..w })
+        more
+    }
+}
+
+@export("ghostty_kitty_graphics_image_iterator_get_image")
+pub fn kitty_image_iterator_get_image(walk: Option<Addr>) -> Option<Addr> {
+    provide { std.Unsafe } {
+        let .Some(walk) = walk else { return .None }
+        let w = load<ImageWalk>(walk)
+        if w.at < 0 || w.at >= w.count.to_i64() { return .None }
+        load<Slot>(w.items.at(w.at.to_u64() * 8)).get()
+    }
+}
+
+priv fn start_image_walk(mut term: Term, walk: Addr) -> i32 needs { std.Unsafe, Heap } {
+    prune_image_handles(mut term)
+    let count = term.vt.sink.kitty.images.len()
+    let .Some(items) = c_malloc(count * 8 + 8) else { return OUT_OF_MEMORY }
+    for i in 0..count {
+        let .Some(handle) = image_handle(mut term, i) else { c_release(items.slot()); return OUT_OF_MEMORY }
+        let _ = store<Slot>(items.at(i * 8), handle.slot())
+    }
+    c_release(load<ImageWalk>(walk).items)
+    store<ImageWalk>(walk, ImageWalk { items: items.slot(), count, at: -1 })
+}

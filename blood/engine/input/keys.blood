@@ -1,0 +1,445 @@
+/// Keyboard input as terminal bytes: libghostty's legacy, modifyOtherKeys and Kitty encodings.
+/// Blood's own encoder has no notion of consumed modifiers, dead keys or unshifted codepoints, so
+/// this follows libghostty's rules (`src/input/key_encode.zig`, `function_keys.zig`) instead.
+namespace engine
+
+pub const RELEASE: i32 = 0
+pub const REPEAT: i32 = 2
+
+priv const SHIFT: u16 = 1
+priv const CTRL: u16 = 2
+priv const ALT: u16 = 4
+priv const SUPER: u16 = 8
+priv const CAPS_LOCK: u16 = 16
+priv const NUM_LOCK: u16 = 32
+priv const ALT_IS_RIGHT: u16 = 256
+/// The modifiers that take part in a binding; lock keys and sides do not.
+priv const BINDING: u16 = 15
+
+priv const BACKSPACE: i32 = 53
+priv const ENTER: i32 = 58
+priv const TAB: i32 = 64
+priv const ESCAPE: i32 = 120
+
+priv const REPORT_EVENTS: u8 = 2
+priv const REPORT_ALTERNATES: u8 = 4
+priv const REPORT_ALL: u8 = 8
+priv const REPORT_TEXT: u8 = 16
+
+@repr(C) @derive(Copy)
+pub struct CKeyEvent {
+    pub action: i32,
+    pub key: i32,
+    pub mods: u16,
+    pub consumed: u16,
+    pub composing: bool,
+    pub unshifted: u32,
+    pub text: CStrView,
+}
+
+@repr(C) @derive(Copy)
+pub struct CKeyOptions {
+    pub cursor_app: bool,
+    pub keypad_app: bool,
+    pub ignore_keypad: bool,
+    pub alt_esc: bool,
+    pub other_keys: bool,
+    pub kitty: u8,
+    pub backarrow: bool,
+    pub win32: bool,
+    pub option_as_alt: i32,
+}
+
+/// The text of one key event, decoded once. `scalars` is empty when the text is not valid UTF-8.
+priv struct Typed { bytes: std.bytes.Bytes, scalars: Vec<u32> }
+
+priv fn typed(ev: CKeyEvent) -> Typed needs { std.Unsafe } {
+    let bytes = bytes_in(ev.text)
+    let scalars: Vec<u32> = scalars_of(bytes.view_of())
+    Typed { bytes: move bytes, scalars: move scalars }
+}
+
+/// Every codepoint of `bytes`, or none when they are not valid UTF-8.
+pub fn scalars_of(bytes: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if !std.bytes.is_valid_utf8(bytes) { return move out }
+    let i: u64 = 0
+    while i < bytes.len() {
+        let lead = bytes[i].to_u32()
+        let (n, bits): (u64, u32) = if lead < 0x80 { (1, lead) } else if lead < 0xE0 { (2, lead & 0x1F) }
+            else if lead < 0xF0 { (3, lead & 0x0F) } else { (4, lead & 0x07) }
+        let cp = bits
+        for k in 1..n { cp = (cp << 6) | (bytes[i + k].to_u32() & 0x3F) }
+        out.push(cp)
+        i += n
+    }
+    move out
+}
+
+priv fn is_control(cp: u32) -> bool { cp < 0x20 || cp == 0x7F }
+priv fn is_control_text(t: Typed) -> bool { t.bytes.len() == 1 && is_control(t.bytes.view_of()[0].to_u32()) }
+priv fn on_apple() -> bool { std.os.target_os() == 1u8 }
+
+/// The modifiers left once the ones that produced the text are taken away.
+priv fn effective(ev: CKeyEvent) -> u16 {
+    let kept = if ev.text.len == 0 { ev.mods } else { ev.mods & (ev.consumed ^ 0xFFFF) }
+    kept & BINDING
+}
+
+/// The parameter xterm and Kitty give a modifier set: 1 plus shift, alt, ctrl and super in that order.
+priv fn mod_code(mods: u16) -> u16 {
+    1 + worth(mods, SHIFT, 1) + worth(mods, ALT, 2) + worth(mods, CTRL, 4) + worth(mods, SUPER, 8) +
+        worth(mods, CAPS_LOCK, 64) + worth(mods, NUM_LOCK, 128)
+}
+priv fn worth(mods: u16, bit: u16, value: u16) -> u16 { if (mods & bit) != 0 { value } else { 0 } }
+
+/// Whether the Alt that is down is macOS Option acting as Alt.
+priv fn option_is_alt(mods: u16, setting: i32) -> bool {
+    match setting {
+        1 => true,
+        2 => (mods & ALT_IS_RIGHT) == 0,
+        3 => (mods & ALT_IS_RIGHT) != 0,
+        _ => false,
+    }
+}
+
+/// The US-layout character printed on a key, or 0.
+priv fn key_char(key: i32) -> u32 {
+    if key >= 20 && key <= 45 { return 0x61 + (key - 20).to_u32() }
+    if key >= 6 && key <= 15 { return 0x30 + (key - 6).to_u32() }
+    if key >= 80 && key <= 89 { return 0x30 + (key - 80).to_u32() }
+    match key {
+        1 => 0x60, 2 => 0x5C, 3 => 0x5B, 4 => 0x5D, 5 => 0x2C, 16 => 0x3D, 46 => 0x2D, 47 => 0x2E,
+        48 => 0x27, 49 => 0x3B, 50 => 0x2F, 63 => 0x20, 64 => 9, 90 => 0x2B, 95 => 0x2E, 96 => 0x2F,
+        98 => 0x3D, 104 => 0x2A, 107 => 0x2D,
+        _ => 0,
+    }
+}
+
+/// What `ev` types, or nothing when the key sends nothing.
+pub fn encode_key(ev: CKeyEvent, options: CKeyOptions) -> std.bytes.Bytes needs { std.Unsafe } {
+    let out = std.bytes.Bytes.new()
+    let text = typed(ev)
+    if options.kitty != 0 { kitty(mut out, ev, text, options) } else { legacy(mut out, ev, text, options) }
+    move out
+}
+
+// ---- Legacy ----
+
+priv fn legacy(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options: CKeyOptions) {
+    if ev.action == RELEASE || ev.composing { return }
+    if function_key(ev.key, ev.mods & BINDING, options) is .Some(sequence) {
+        let committed = text.bytes.len() > 0 && !is_control_text(text)
+        if committed && ev.key == BACKSPACE { return }
+        if !committed || (ev.key != ENTER && ev.key != ESCAPE) { out.push_str(sequence); return }
+    }
+    if options.other_keys && other_key(mut out, ev, text, options) { return }
+    let binding = effective(ev)
+    if control_byte(ev, text) is .Some(byte) {
+        if (binding & ALT) != 0 { out.push_byte(0x1B) }
+        out.push_byte(byte)
+        return
+    }
+    if text.bytes.len() == 0 { let _ = alt_prefix(mut out, ev, text, binding, options); return }
+    if (ev.mods & CTRL) != 0 && text.scalars.len() == 1 { fixterms(mut out, ev, text.scalars[0]); return }
+    if alt_prefix(mut out, ev, text, binding, options) { return }
+    if on_apple() && (ev.mods & SUPER) != 0 { return }
+    out.push_bytes(text.bytes.view_of())
+}
+
+/// `CSI codepoint ; modifiers u` for Ctrl with a character no C0 byte stands for.
+priv fn fixterms(mut out: std.bytes.Bytes, ev: CKeyEvent, typed: u32) {
+    let mods = ev.mods & (SHIFT | CTRL | ALT)
+    let shifted_letter = (mods & SHIFT) != 0 && typed >= 0x41 && typed <= 0x5A
+    let cp = if shifted_letter { typed + 32 } else { typed }
+    if ev.unshifted != cp { mods = mods & (CTRL | ALT) }
+    out.push_str("\x1b[${cp};${mod_code(mods)}u")
+}
+
+/// xterm's modifyOtherKeys level 2. Returns whether it applied.
+priv fn other_key(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options: CKeyOptions) -> bool {
+    if text.scalars.len() != 1 { return false }
+    let cp = text.scalars[0]
+    let mods = ev.mods & BINDING
+    if on_apple() && !option_is_alt(ev.mods, options.option_as_alt) { mods = mods & (SHIFT | CTRL | SUPER) }
+    let applies = (cp >= 0x40 && cp <= 0x7F) || (mods & (CTRL | ALT | SUPER)) != 0 || cp == 0x20
+    if !applies || mods == 0 { return false }
+    out.push_str("\x1b[27;${mod_code(mods)};${cp}~")
+    true
+}
+
+/// ESC before the text of an Alt chord. Returns whether it applied.
+priv fn alt_prefix(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, binding: u16, options: CKeyOptions) -> bool {
+    if (binding & ALT) == 0 || !options.alt_esc { return false }
+    if on_apple() && !option_is_alt(ev.mods, options.option_as_alt) { return false }
+    // Option already turned the text into another character on macOS; the key's own is wanted.
+    let own = ev.unshifted > 0 && text.bytes.len() != 1 && (on_apple() || text.bytes.len() == 0)
+    if !own && text.bytes.len() == 0 { return false }
+    if own && (ev.unshifted > 0x10FFFF || (ev.unshifted >= 0xD800 && ev.unshifted < 0xE000)) { return false }
+    out.push_byte(0x1B)
+    if own { let _ = out.push_scalar(ev.unshifted) } else { out.push_bytes(text.bytes.view_of()) }
+    true
+}
+
+/// The C0 byte a Ctrl chord sends, following Kitty's table. `i`, `m` and `[` are absent on purpose:
+/// they are reported as `CSI u` so programs can tell them from Tab, Enter and Escape.
+priv fn control_byte(ev: CKeyEvent, text: Typed) -> Option<u8> {
+    if (ev.mods & CTRL) == 0 { return .None }
+    let mods = ev.mods & (SHIFT | CTRL | SUPER)
+    let byte = if text.bytes.len() == 1 { text.bytes.view_of()[0].to_u32() } else {
+        if mods != CTRL { return .None }
+        key_char(ev.key)
+    }
+    if byte == 0 && text.bytes.len() != 1 { return .None }
+    let is_upper = byte >= 0x41 && byte <= 0x5A
+    if !is_upper && byte != 0x40 { mods = mods & (CTRL | SUPER) }
+    if is_upper && ev.unshifted > 0 && ev.unshifted < 256 { byte = ev.unshifted }
+    if mods != CTRL { return .None }
+    c0_of(byte)
+}
+
+priv fn c0_of(byte: u32) -> Option<u8> {
+    if byte >= 0x61 && byte <= 0x7A {
+        if byte == 0x69 || byte == 0x6D { return .None }
+        return .Some((byte - 96).to_u8())
+    }
+    match byte {
+        0x20 | 0x32 | 0x40 => .Some(0),
+        0x2F | 0x37 | 0x5F => .Some(31),
+        0x30 => .Some(48),
+        0x31 => .Some(49),
+        0x33 => .Some(27),
+        0x34 | 0x5C => .Some(28),
+        0x35 | 0x5D => .Some(29),
+        0x36 | 0x5E | 0x7E => .Some(30),
+        0x38 | 0x3F => .Some(127),
+        0x39 => .Some(57),
+        _ => .None,
+    }
+}
+
+// ---- Function keys ----
+
+/// The xterm sequence for a key that does not type text.
+priv fn function_key(key: i32, mods: u16, options: CKeyOptions) -> Option<str> {
+    let code = mod_code(mods)
+    if key == BACKSPACE { return .Some(backspace(mods, options)) }
+    if key == TAB { return .Some(tab(mods, options)) }
+    if key == ENTER || key == ESCAPE {
+        let (plain, number): (str, i32) = if key == ENTER { ("\r", 13) } else { ("\x1b", 27) }
+        if mods == 0 { return .Some(plain) }
+        if mods == ALT && !options.other_keys { return .Some("\x1b${plain}") }
+        return .Some("\x1b[27;${code};${number}~")
+    }
+    if cursor_final(key) is .Some(final) {
+        if mods != 0 { return .Some("\x1b[1;${code}${final}") }
+        return .Some(if options.cursor_app { "\x1bO${final}" } else { "\x1b[${final}" })
+    }
+    if keypad_text(key) is .Some((final, normal)) {
+        if options.ignore_keypad || !options.keypad_app { return .Some(normal) }
+        return .Some(if mods == 0 { "\x1bO${final}" } else { "\x1bO${code}${final}" })
+    }
+    if key >= 121 && key <= 124 {
+        let final = std.text.from_scalar(0x50 + (key - 121).to_u32())
+        if mods == 0 { return .Some("\x1bO${final}") }
+        return .Some(if key == 123 { "\x1b[13;${code}~" } else { "\x1b[1;${code}${final}" })
+    }
+    let number = tilde_number(key)
+    if number == 0 { return .None }
+    .Some(if mods == 0 { "\x1b[${number}~" } else { "\x1b[${number};${code}~" })
+}
+
+priv fn backspace(mods: u16, options: CKeyOptions) -> str {
+    if mods == 0 { return if options.backarrow { "\x08" } else { "\x7f" } }
+    if mods == CTRL { return if options.backarrow { "\x7f" } else { "\x08" } }
+    if options.other_keys { return "\x1b[27;${mod_code(mods)};127~" }
+    let erase = if (mods & CTRL) != 0 { "\x08" } else { "\x7f" }
+    if (mods & ALT) != 0 { "\x1b${erase}" } else { erase }
+}
+
+priv fn tab(mods: u16, options: CKeyOptions) -> str {
+    if mods == 0 { return "\t" }
+    if mods == SHIFT && !options.other_keys { return "\x1b[Z" }
+    if mods == ALT && !options.other_keys { return "\x1b\t" }
+    "\x1b[27;${mod_code(mods)};9~"
+}
+
+/// The final byte of a cursor key, on the main block or the keypad.
+priv fn cursor_final(key: i32) -> Option<str> {
+    match key {
+        78 | 109 => .Some("A"),
+        75 | 110 => .Some("B"),
+        77 | 111 => .Some("C"),
+        76 | 112 => .Some("D"),
+        113 => .Some("E"),
+        71 | 114 => .Some("H"),
+        69 | 115 => .Some("F"),
+        _ => .None,
+    }
+}
+
+/// A keypad key's final byte in application mode, and what it types otherwise.
+priv fn keypad_text(key: i32) -> Option<(str, str)> {
+    if key >= 80 && key <= 89 {
+        let final = std.text.from_scalar(0x70 + (key - 80).to_u32())
+        return .Some((final, "${key - 80}"))
+    }
+    match key {
+        95 => .Some(("n", ".")),
+        96 => .Some(("o", "/")),
+        104 => .Some(("j", "*")),
+        107 => .Some(("m", "-")),
+        90 => .Some(("k", "+")),
+        97 => .Some(("M", "\r")),
+        _ => .None,
+    }
+}
+
+/// The number in `CSI number ~`, or 0 for a key without one.
+priv fn tilde_number(key: i32) -> i32 {
+    if key >= 125 && key <= 145 {
+        let numbers: [i32; 21] = [15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 42, 43, 44, 45, 46]
+        return numbers[(key - 125).to_u64()]
+    }
+    match key {
+        72 | 116 => 2,
+        68 | 117 => 3,
+        74 | 118 => 5,
+        73 | 119 => 6,
+        70 => 28,
+        55 => 29,
+        _ => 0,
+    }
+}
+
+// ---- Kitty keyboard protocol ----
+
+/// How Kitty names a key: its number, the sequence's final byte, and whether it is a modifier.
+@derive(Copy)
+priv struct KittyKey { code: u32, final: u8, modifier: bool }
+
+priv fn kitty_key(ev: CKeyEvent) -> Option<KittyKey> {
+    let named = kitty_named(ev.key)
+    if named.code != 0 { return .Some(named) }
+    if ev.unshifted > 0 { return .Some(KittyKey { code: ev.unshifted, final: 'u', modifier: false }) }
+    .None
+}
+
+priv fn kitty_named(key: i32) -> KittyKey {
+    if key >= 109 && key <= 115 { return plain_key(keypad_code(key)) }
+    if cursor_final(key) is .Some(final) {
+        return KittyKey { code: 1, final: std.bytes.of_str(final)[0], modifier: false }
+    }
+    if key >= 121 && key <= 124 && key != 123 {
+        return KittyKey { code: 1, final: 'P' + (key - 121).to_u8(), modifier: false }
+    }
+    if key == 123 { return KittyKey { code: 13, final: '~', modifier: false } }
+    if key >= 133 && key <= 145 { return plain_key(57376 + (key - 133).to_u32()) }
+    if (key >= 125 && key <= 132) || key == 72 || key == 68 || key == 73 || key == 74 {
+        return KittyKey { code: tilde_number(key).to_u32(), final: '~', modifier: false }
+    }
+    let modifier = kitty_modifier(key)
+    if modifier != 0 { return KittyKey { code: modifier, final: 'u', modifier: true } }
+    plain_key(match key {
+        ESCAPE => 27, ENTER => 13, TAB => 9, BACKSPACE => 127, 149 => 57359, 148 => 57361, 150 => 57362,
+        _ => keypad_code(key),
+    })
+}
+
+priv fn plain_key(code: u32) -> KittyKey { KittyKey { code, final: 'u', modifier: false } }
+
+priv fn kitty_modifier(key: i32) -> u32 {
+    match key {
+        54 => 57358, 79 => 57360, 61 => 57441, 62 => 57447, 56 => 57442, 57 => 57448, 59 => 57444, 60 => 57450,
+        51 => 57443, 52 => 57449,
+        _ => 0,
+    }
+}
+
+priv fn keypad_code(key: i32) -> u32 {
+    if key >= 80 && key <= 89 { return 57399 + (key - 80).to_u32() }
+    match key {
+        95 => 57409, 96 => 57410, 104 => 57411, 107 => 57412, 90 => 57413, 97 => 57414, 98 => 57415, 108 => 57416,
+        112 => 57417, 111 => 57418, 109 => 57419, 110 => 57420, 118 => 57421, 119 => 57422, 114 => 57423,
+        115 => 57424, 116 => 57425, 117 => 57426, 113 => 57427,
+        _ => 0,
+    }
+}
+
+priv fn kitty(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options: CKeyOptions) {
+    let all = (options.kitty & REPORT_ALL) != 0
+    if ev.action == RELEASE {
+        if (options.kitty & REPORT_EVENTS) == 0 { return }
+        if !all && (ev.key == ENTER || ev.key == BACKSPACE || ev.key == TAB) { return }
+    }
+    let key = kitty_key(ev)
+    let is_modifier = if key is .Some(k) { k.modifier } else { false }
+    if !(ev.composing && is_modifier) && kitty_as_text(mut out, ev, text, all) { return }
+    let .Some(k) = key else {
+        if ev.action != RELEASE { out.push_bytes(text.bytes.view_of()) }
+        return
+    }
+    if k.modifier && !all { return }
+    kitty_sequence(mut out, ev, text, options, k)
+}
+
+/// The cases the protocol leaves as plain bytes. Returns whether the event is finished.
+priv fn kitty_as_text(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, all: bool) -> bool {
+    if ev.composing { return true }
+    let committed = text.bytes.len() > 0 && !is_control_text(text)
+    if committed && ev.key == BACKSPACE { return true }
+    if committed && ev.key == ENTER { out.push_bytes(text.bytes.view_of()); return true }
+    if all || effective(ev) != 0 { return false }
+    if ev.key == ENTER { out.push_byte('\r'); return true }
+    if ev.key == TAB { out.push_byte('\t'); return true }
+    if ev.key == BACKSPACE { out.push_byte(0x7F); return true }
+    if text.scalars.len() == 0 || ev.action == RELEASE { return false }
+    for cp in text.scalars { if is_control(cp) { return false } }
+    out.push_bytes(text.bytes.view_of())
+    true
+}
+
+priv fn kitty_sequence(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options: CKeyOptions, k: KittyKey) {
+    let code = mod_code(ev.mods & (BINDING | CAPS_LOCK | NUM_LOCK))
+    let event: u8 = if (options.kitty & REPORT_EVENTS) == 0 { 0 } else if ev.action == RELEASE { 3 }
+        else if ev.action == REPEAT { 2 } else { 1 }
+    if k.final != 'u' && k.final != '~' {
+        out.push_str(if event != 0 { "\x1b[1;${code}:${event}" } else if code > 1 { "\x1b[1;${code}" } else { "\x1b[" })
+        out.push_byte(k.final)
+        return
+    }
+    out.push_str("\x1b[${k.code}")
+    if (options.kitty & REPORT_ALTERNATES) != 0 && !is_control(k.code) { kitty_alternates(mut out, ev, text, k.code) }
+    let has_mods = event > 1 || code > 1
+    if event > 1 { out.push_str(";${code}:${event}") } else if code > 1 { out.push_str(";${code}") }
+    if (options.kitty & REPORT_TEXT) != 0 && event != 3 && !blocks_text(ev.mods, options) {
+        kitty_text(mut out, text, has_mods)
+    }
+    out.push_byte(k.final)
+}
+
+/// Whether a modifier that is down means the key typed no text of its own.
+priv fn blocks_text(mods: u16, options: CKeyOptions) -> bool {
+    if (mods & (CTRL | SUPER)) != 0 { return true }
+    (mods & ALT) != 0 && (!on_apple() || option_is_alt(mods, options.option_as_alt))
+}
+
+/// `:shifted:base`, the other characters this key stands for.
+priv fn kitty_alternates(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, code: u32) {
+    if text.scalars.len() == 0 && text.bytes.len() > 0 { return }
+    let first: u32 = if text.scalars.len() > 0 { text.scalars[0] } else { 0 }
+    let shifted = first != 0 && first != code && (ev.mods & SHIFT) != 0
+    let base = key_char(ev.key)
+    let has_base = base != 0 && base != code && (first == 0 || (first != base && text.scalars.len() == 1))
+    if shifted { out.push_str(":${first}") } else if has_base { out.push_str(":") }
+    if has_base { out.push_str(":${base}") }
+}
+
+priv fn kitty_text(mut out: std.bytes.Bytes, text: Typed, has_mods: bool) {
+    let first = true
+    for cp in text.scalars {
+        if is_control(cp) { continue }
+        out.push_str(if !first { ":${cp}" } else if has_mods { ";${cp}" } else { ";;${cp}" })
+        first = false
+    }
+}

@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -24,7 +24,7 @@ const OURS = "no-phux/phux";
 const PIN = ".config/blood-toolchain.json";
 /** How often, in seconds, to ask for a compiler that is being built, and for how long. */
 const PATIENCE = { seconds: 30, limit: 1800 };
-const ENGINE = "blood/ghostty";
+const ENGINE = "blood/engine";
 /** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
 const PACKAGES = [`${ENGINE}/package.blood`, "blood/client/package.blood"];
 /** In a built engine: it is all there when this is. */
@@ -275,7 +275,7 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
 export function engineName(root: string, target: string | undefined): string {
   const hash = new Bun.CryptoHasher("sha256").update(readFileSync(join(root, PIN)));
   hash.update(JSON.stringify(oldest(target)));
-  const files = [...new Bun.Glob("*").scanSync({ cwd: join(root, ENGINE), onlyFiles: true })];
+  const files = [...new Bun.Glob("**/*.{blood,lock}").scanSync({ cwd: join(root, ENGINE) })];
   for (const file of files.toSorted()) {
     hash.update(`\0${file}\0`).update(readFileSync(join(root, ENGINE, file)));
   }
@@ -296,19 +296,19 @@ export function bloodEngine(directory: string, target: string | undefined, root 
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
       const source = join(root, ENGINE);
-      const env = { BLOOD: blood, ...oldest(target), ...jobs() };
+      const env = { ...oldest(target), ...jobs() };
       step([blood, "pkg", "fetch"], source, env);
-      const headers = output(["sh", join(source, "headers.sh"), join(stage, "headers")]);
-      if (headers === "") throw new Failure("could not fetch libghostty's headers");
+      const built = join(stage, "engine");
+      const library = join(built, ENGINE_LIBRARY);
+      const header = join(built, "include/ghostty/vt.h");
+      for (const file of [library, header]) mkdirSync(dirname(file), { recursive: true });
       const options = target === undefined ? [] : ["--target", target];
       // Apple's linker would read it as the platform of an iOS build.
       const clean = isIos(target) ? ["-u", "MACOSX_DEPLOYMENT_TARGET"] : [];
-      const build = ["sh", "build.sh", "static", join(stage, "engine"), ...options];
-      step(["env", ...clean, ...build], source, {
-        ...env,
-        GHOSTTY_INCLUDE: headers,
-      });
-      place(join(stage, "engine"), dest, ENGINE_LIBRARY);
+      const build = [blood, "build", ".", "--rt-prefix", "engine", "--emit", "staticlib"];
+      const files = ["--emit-header", header, "-o", library];
+      step(["env", ...clean, ...build, ...files, ...options], source, env);
+      place(built, dest, ENGINE_LIBRARY);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
