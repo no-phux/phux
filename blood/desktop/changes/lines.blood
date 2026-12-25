@@ -48,7 +48,7 @@ pub fn Sheet.of(diff: str) -> Sheet {
 }
 
 /// A whole file, with its numbers.
-pub fn Sheet.of_text(text: str) -> Sheet {
+pub fn Sheet.from_text(text: str) -> Sheet {
     let out = Sheet {}
     for line in text.lines() { out.push(.Text, out.lines.len() + 1, line) }
     out.digits = "${out.lines.len()}".len()

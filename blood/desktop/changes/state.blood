@@ -61,6 +61,7 @@ pub struct State {
     pub rest: f32 = 0.0,
 }
 
+@derive(Copy)
 pub enum Msg {
     /// The keyboard goes to the panel.
     Take,
@@ -289,7 +290,7 @@ priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
     s.page = Page {}
     match move answer {
         .File(x) => {
-            s.page.sheet = Sheet.of_text(x.text)
+            s.page.sheet = Sheet.from_text(x.text)
             let _ = s.page.sheet.fit(columns(s, f))
             s.page.note = if x.binary { "This file is not text." } else if x.cut { "This is only the start. The rest is too long to send." } else if x.text.is_empty() { "This file is empty." } else { "" }
             s.page.raw = move x.text

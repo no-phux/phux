@@ -69,7 +69,7 @@ pub fn App.settle(mut a: App) -> bool {
     if a.checked() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
-        desk.changes.look(mut a.windows[w].areas.changes, a.windows[w].facts, mut asks)
+        a.windows[w].look(mut asks)
         a.carry_out(w, mut asks)
     }
     if a.tend_waiting() { changed = true }

@@ -5,7 +5,7 @@ priv const DIFF: str = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\
 priv fn shown(s: Sheet) -> str {
     let out = ""
     for r in s.rows {
-        let sign = match s.kind_of(r) { .Added => "+", .Removed => "-", .Same => " ", .Hunk => "@", .Note => "!" }
+        let sign = match s.kind_of(r) { .Added => "+", .Removed => "-", .Same => " ", .Hunk => "@", .Note => "!", .Text => "" }
         out.push("${sign}${s.number_of(r)}|${s.text_of(r)}\n")
     }
     out

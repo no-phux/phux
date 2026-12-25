@@ -23,7 +23,10 @@
 - **Opened folders and links.** The window is not brought to the front for a link, nor when the app is started a second time,
   since `ui.Window` has no call for it. On Linux a link is an argument, and the package has yet to register `phux://`. A link waits ten seconds for the server,
   also when the person has gone on to something else.
-- **2.0: changes.** That server has no question for what Git says of a pane, so the panel says so.
+- **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
+  so.
+- **Files are read as text**, the first megabyte of them: Markdown as it was written, and no pictures. A path that begins
+  with `~` cannot be read, as only the shell there knows whose home it is.
 - **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the
   folder is another, it is opened, or the person asks.
 - **Old text after `phux server restart`** is gone: the server keeps it only with `[restore] scrollback`, which is off by

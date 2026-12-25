@@ -66,7 +66,8 @@ Rules:
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
-- What Git says of a pane's checkout is asked with `Checkout`. It goes to the pane's own server and never runs here.
+- What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
+  nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
 - A person must not see whether a split is the server's or this window's.
 

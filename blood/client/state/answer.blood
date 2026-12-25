@@ -77,7 +77,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
     }
 }
 
@@ -160,7 +160,7 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
-        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send => {},
+        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
         .FindPanes { run } => {
             if run != c.finding_run { return }
             c.finding = .None
@@ -169,8 +169,6 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
-        // `refused_with` has told of it.
-        .Checkout => {},
     }
 }
 

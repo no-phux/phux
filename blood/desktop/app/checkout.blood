@@ -1,6 +1,7 @@
 /// Passes on what the changes ask Git, over the connection that has the pane, and brings the answers back.
 namespace desk.app
 
+@derive(Copy)
 priv struct Checking { win: u32, line: desk.base.LineId, request: u32, turn: u64 }
 
 pub fn App.check_out(mut a: App, w: u64, on: desk.base.PaneRef, of: bphux.state.CheckoutAsk, turn: u64) {

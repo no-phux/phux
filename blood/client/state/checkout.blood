@@ -116,9 +116,12 @@ priv fn read_file(data: [u8], size: u64) -> FileText {
     let cut = data.len() < size
     let end = data.len()
     if cut { while end > 0 && data[end - 1] != '\n' { end -= 1 } }
-    if end == 0 { end = data.len() }
-    let binary = data[..end].contains(0) || end < data.len() && !std.bytes.is_valid_utf8(data[..end]) || !cut && !std.bytes.is_valid_utf8(data)
-    FileText { text: if binary { "" } else { std.text.from_utf8_lossy(data[..end]) }, cut, binary }
+    // One endless line is cut anywhere, even inside a character.
+    let torn = cut && end == 0
+    if torn { end = data.len() }
+    let part = data[..end]
+    let binary = part.any({ b => b == 0 }) || !torn && !std.bytes.is_valid_utf8(part)
+    FileText { text: if binary { "" } else { std.text.from_utf8_lossy(part) }, cut, binary }
 }
 
 /// The command itself came to nothing.
