@@ -10,7 +10,7 @@ export DESK="$1" PHUX
 mkdir -p "$2"
 cd "$2" || exit 1
 scripts="$root/blood/desktop/scripts"
-skip=" "
+why_not() { :; } # NAME: why a script does not run here
 if [ "$(uname -s)" = Darwin ]; then
   # They are written for Linux. A Mac has other keys and names, and its /etc is a link.
   scripts="$(mktemp -d)/scripts"
@@ -23,17 +23,24 @@ if [ "$(uname -s)" = Darwin ]; then
     s#ctrl-shift-([]k/,;])#cmd-\1#
   }' -e 's/^wait Ctrl\+Shift\+D$/wait Cmd+D/' -e 's/^wait Ctrl\+Alt\+S$/wait Ctrl+Option+S/' "$scripts"/*.desk
   sed -i '' 's#^wait in-/etc#wait in-/private/etc#' "$scripts/opened.desk"
-  # Not shown on a Mac: these take Linux's gnome-screenshot, folders, places of settings and rows of the
-  # settings page, and a shell that does not say that it is back at its prompt.
-  skip=" screenshot new old-app settings waiting "
+  why_not() {
+    case "$1" in
+      screenshot) echo "it puts a gnome-screenshot of its own on the PATH, which a Mac does not ask" ;;
+      new) echo "it completes /et to /etc and wants the pane in /etc, which is /private/etc" ;;
+      old-app) echo "it writes the old app's settings to Linux's folder" ;;
+      settings) echo "it goes by the rows of Linux's settings page" ;;
+      waiting) echo "it needs a shell that does not say that it is back at its prompt; a Mac's bash does" ;;
+    esac
+  }
 fi
 ran=0 failed=0 skipped=0 again=0
 for script in "$scripts"/*.desk; do
   [ -f "$script" ] || continue
   name="$(basename "$script" .desk)"
-  if [[ $skip == *" $name "* ]]; then
+  reason="$(why_not "$name")"
+  if [ -n "$reason" ]; then
     skipped=$((skipped + 1))
-    echo "      $name: not run on a Mac"
+    echo "      $name: not run on a Mac: $reason"
     continue
   fi
   ran=$((ran + 1))

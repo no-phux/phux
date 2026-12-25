@@ -97,6 +97,18 @@ jobs:
           app="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
           ditto "$app" /Applications/Phux.app
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
+      # One signed build to the next, as a person has it. The first signed run has none before it.
+      - name: Get the signed app of an earlier run
+        if: inputs.signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desk-aarch64-apple-darwin&per_page=100" --jq \
+            "[.artifacts[] | select(.expired | not) | .workflow_run | select(.head_branch == \"BLOOD\" and .head_sha != \"$GITHUB_SHA\") | .id][0] // empty")"
+          if [ -z "$run" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/from"
+          echo "FROM=$RUNNER_TEMP/from" >>"$GITHUB_ENV"
       - name: Install, use, update, go back and remove
         env:
           RUST_APP: /Applications/Phux.app
@@ -109,7 +121,17 @@ jobs:
           image="$(find "$RUNNER_TEMP/dist" -name '*.dmg')"
           (cd "$RUNNER_TEMP/dist" && shasum -a 256 --check "$(basename "$image").sha256")
           xcrun stapler validate "$image"
+          # As a browser leaves it. The mark goes along to the app that is copied out.
+          mark="0081;$(printf %x "$(date +%s)");Safari;"
+          xattr -w com.apple.quarantine "$mark" "$image"
           spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
+          mkdir "$RUNNER_TEMP/image" "$RUNNER_TEMP/copied"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$image"
+          ditto "$RUNNER_TEMP/image/Phux Blood.app" "$RUNNER_TEMP/copied/Phux Blood.app"
+          hdiutil detach "$RUNNER_TEMP/image"
+          xattr -w com.apple.quarantine "$mark" "$RUNNER_TEMP/copied/Phux Blood.app"
+          spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/copied/Phux Blood.app"
+          "$RUNNER_TEMP/copied/Phux Blood.app/Contents/MacOS/phux-blood" --version
       - uses: ./.github/actions/setup-bun
         if: ${{ !cancelled() }}
       - name: Run the scripts of the app
