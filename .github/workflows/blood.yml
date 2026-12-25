@@ -55,7 +55,7 @@ jobs:
     # Forks have neither the branch nor the build caches.
     if: github.repository == 'no-phux/phux'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     outputs:
       engine: ${{ steps.lanes.outputs.engine }}
       pool: ${{ steps.lanes.outputs.pool }}
@@ -69,10 +69,20 @@ jobs:
       release: ${{ steps.release.outputs.phux }}
       desk: ${{ steps.desk.outputs.desk }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      # All of the history hangs now and then. Then it is fetched again.
+      - &fetch
+        id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with: &history
           fetch-depth: 0
           persist-credentials: false
+      - &refetch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        with: *history
       - uses: ./.github/actions/setup-bun
       - id: release
         env:
@@ -364,18 +374,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      # It once hung. Then it is tried again.
-      - id: source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
-        continue-on-error: true
-        with: &history
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.source.outcome != 'success'
-        timeout-minutes: 5
-        with: *history
+      - *fetch
+      - *refetch
       - uses: ./.github/actions/setup-bun
       # Another run may have published a newer commit meanwhile.
       - id: plan
@@ -439,9 +439,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
-        with: *history
+      - *fetch
+      - *refetch
       - uses: ./.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
