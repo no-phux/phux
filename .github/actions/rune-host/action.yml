@@ -141,8 +141,8 @@ runs:
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
     # The same tests on two runners. The library's 3000 paint frames for five
-    # to eight minutes; the first shard takes three of every five of them, the
-    # second the rest and all other tests.
+    # to eight minutes; each shard takes every other one, and the second also
+    # all other tests.
     - name: Check the Rune client (test shard)
       if: inputs.phase == 'test' && inputs.shard != ''
       env:
@@ -152,8 +152,8 @@ runs:
       working-directory: clients/rune
       run: |
         case "$SHARD" in
-          1/2) share='NR % 5 < 3' ;;
-          2/2) share='NR % 5 >= 3' ;;
+          1/2) share='NR % 2' ;;
+          2/2) share='NR % 2 == 0' ;;
           *) echo "::error::unknown shard $SHARD"; exit 2 ;;
         esac
         cargo test --locked --all-features --lib -- --list --format terse > "$RUNNER_TEMP/tests"
