@@ -51,7 +51,7 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
 # catch opt-out builds that workspace feature unification masks.
 [group('gates')]
 [doc('Rust lint debt, format, clippy, rustdoc, deny, and feature-boundary checks.')]
-rust-lint: rust-lint-clippy rust-lint-builds
+rust-lint: worktree-claim rust-lint-clippy rust-lint-builds
 
 
 # The two halves of `rust-lint`, which CI runs side by side.
