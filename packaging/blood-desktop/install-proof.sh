@@ -86,12 +86,18 @@ publish() { # COMMIT: the channel's newest build
 
 # --- a person's computer ---------------------------------------------------------
 
+# What the shell that starts this knows of a phux or a desktop of its own is not for here.
+for name in $(env | sed -nE 's/^((PHUX|XDG|DBUS)_[A-Z0-9_]*)=.*/\1/p'); do
+  case "$name" in PHUX_APP) ;; *) unset "$name" ;; esac
+done
 export HOME="$work/home"
-mkdir -p "$HOME" "$work/run"
+mkdir -p "$HOME/.config" "$work/run"
 chmod 700 "$work/run"
 bin="$HOME/.local/bin"
+tools="$(dirname "$(command -v minisign)")"
 export PATH="$work/tools:$bin:$PATH" PHUX_SOCKET="$work/run/s" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 SHELL=/bin/sh
-unset PHUX_CHANNEL PHUX_INSTALL_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME PHUX_BIN
+# Never another one, which would be the person's own.
+phux() { "$bin/phux" "$@"; }
 if [ "$mac" -eq 1 ]; then
   if [ -w /Applications ]; then place=/Applications; else place="$HOME/Applications"; fi
   rust="${PHUX_APP:-}"
@@ -101,7 +107,7 @@ else
   rust="$place/phux-rune"
   mkdir -p "$rust" "$place/applications"
   echo rust >"$rust/phux-rune"
-  sed 's/^Exec=phux-rune/Exec=true/' "$root/clients/rune/packaging/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
+  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/clients/rune/packaging/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
   xdg-mime default sh.phux.rune.desktop x-scheme-handler/phux
 fi
 installed="$place/$app"
@@ -128,14 +134,14 @@ use() { # NAME: a window, typing, pictures
 sessions() { phux ls 2>&1 | grep -q proof; }
 
 publish "$old"
-check "install it: --app --channel blood" sh "$kit/install.sh" --app --channel blood
+check "install it: --app --channel blood" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood
 check "the app and phux are of one build" is "$old"
 check "the Rust app still opens phux:// links" links rust
 [ "$mac" -eq 1 ] || check "the menu shows Phux Blood" grep -qx 'Name=Phux Blood' "$place/applications/sh.phux.blood.desktop"
 "$bin/phux" server >"$out/server.log" 2>&1 &
 server=$!
 for _ in $(seq 100); do phux ls >/dev/null 2>&1 && break; sleep 0.1; done
-check "start a session" phux new --json -s proof -- /bin/sh
+check "start a session" "$bin/phux" new --json -s proof -- /bin/sh
 use installed
 
 check "the person gives it the links" "$installed/$program" --open-links

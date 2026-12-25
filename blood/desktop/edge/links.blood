@@ -11,7 +11,7 @@ priv const LINUX: str = "for d in \"$${XDG_DATA_HOME:-$$HOME/.local/share}\" /us
 /// Carries out `--open-links [APP]`: from now on the app of that name gets them, this one without a name.
 /// None when that was not asked.
 pub fn asked_for_links(args: [str]) -> Option<u8> needs { std.sys.Process, std.sys.Stdio, native.AppSys } {
-    let at: u64 = 1
+    let at: u64 = 0
     while at < args.len() && args[at] != "--open-links" { at += 1 }
     if at >= args.len() { return .None }
     let app = if at + 1 < args.len() { args[at + 1].clone() } else { APP_ID.clone() }

@@ -22,9 +22,16 @@ done
 [ -f "$SERVED/${url##*/}" ] || exit 22
 cp "$SERVED/${url##*/}" "$out"
 CURL
-for tool in xdg-mime update-desktop-database; do
-  printf '#!/bin/sh\necho "%s $*" >> "$SERVED/handler"\n' "$tool" > "$TMP/bin/$tool"
+# As the real one: what was chosen, or else the first by name.
+cat > "$TMP/bin/xdg-mime" <<'MIME'
+#!/bin/sh
+if [ "$1" = default ]; then echo "$2" > "$SERVED/links"; exit; fi
+if [ -f "$SERVED/links" ]; then cat "$SERVED/links"; exit; fi
+for entry in "$XDG_DATA_HOME"/applications/sh.phux.*.desktop; do
+  if [ -f "$entry" ]; then basename "$entry"; exit; fi
 done
+MIME
+printf '#!/bin/sh\n' > "$TMP/bin/update-desktop-database"
 chmod 755 "$TMP/bin/"*
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -92,8 +99,7 @@ grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu
 [[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
   || fail "the installed Phux changed"
 grep -Fxq 'MimeType=x-scheme-handler/phux;' "$entry" || fail "menu entry: $(cat "$entry")"
-if grep -q xdg-mime "$SERVED/handler"; then fail "took the links: $(cat "$SERVED/handler")"; fi
-[[ -e $SERVED/handler ]] || fail "took the links: $(cat "$SERVED/handler")"
+[[ "$("$TMP/bin/xdg-mime" query)" == sh.phux.rune.desktop ]] || fail "took the links from Phux"
 
 serve second
 installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"

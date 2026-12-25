@@ -1168,6 +1168,14 @@ publish_blood_app() {
   app_publishing=0
 }
 
+# The app that opens phux:// links, by its menu entry. Empty without one.
+links_app() { xdg-mime query default x-scheme-handler/phux 2>/dev/null || true; }
+
+# A desktop that nobody told which app opens the links takes the first by name, which the new entry would be.
+keep_links() {
+  if [ -n "$1" ] && [ "$(links_app)" != "$1" ]; then xdg-mime default "$1" x-scheme-handler/phux >/dev/null 2>&1 || true; fi
+}
+
 # The CLI of the same build, unless a package manager keeps the one here.
 install_blood_cli() {
   if [ ! -e "${install_dir}/phux" ] && has_cli; then
@@ -1205,8 +1213,10 @@ install_blood_app() {
     return
   fi
   bundle="$(cd "$installed" && pwd -P)"
+  opened="$(links_app)"
   register_desktop_entry "${installed}/sh.phux.blood.desktop" sh.phux.blood phux-blood sh.phux.blood.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-blood"
+  keep_links "$opened"
   rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`)."
 }
 
