@@ -81,8 +81,23 @@ impl Desktop {
     }
 }
 
-/// The app where the installer puts it, for this user.
-pub(super) fn installed() -> Option<PathBuf> {
+/// Beside the CLI: the directory that the installer put the app in, which `--applications-dir` can
+/// set to any.
+const PLACE_FILE: &str = ".phux-blood-app";
+
+/// The app that came with the CLI in `bin_dir`: where the installer noted it, or else where it goes
+/// for this user.
+pub(super) fn installed(bin_dir: Option<&Path>) -> Option<PathBuf> {
+    bin_dir.and_then(noted).or_else(usual)
+}
+
+pub(super) fn noted(bin_dir: &Path) -> Option<PathBuf> {
+    let place = fs::read_to_string(bin_dir.join(PLACE_FILE)).ok()?;
+    let place = Path::new(place.trim_end_matches('\n'));
+    place.is_absolute().then(|| find(place)).flatten()
+}
+
+fn usual() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);

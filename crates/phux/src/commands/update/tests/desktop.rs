@@ -364,6 +364,27 @@ fn an_app_is_found_only_where_it_names_its_build() -> Tested {
     Ok(())
 }
 
+/// `--applications-dir` puts it anywhere.
+#[test]
+fn an_app_is_found_where_the_installer_noted_that_it_put_it() -> Tested {
+    let scratch = tempfile::tempdir()?;
+    let (bin, place) = (scratch.path().join("bin"), scratch.path().join("my apps"));
+    fs::create_dir_all(&bin)?;
+    let app = seed_app(&place, "app", "blood.x")?;
+    assert_eq!(desktop::noted(&bin), None);
+    let note = bin.join(".phux-blood-app");
+    fs::write(&note, format!("{}\n", place.display()))?;
+    assert_eq!(desktop::installed(Some(&bin)), Some(app.clone()));
+    let installer = include_str!("../../../../../../scripts/install.sh");
+    assert!(installer.contains("/.phux-blood-app\""));
+    // It was removed, or the note is no place.
+    fs::remove_dir_all(&app)?;
+    assert_eq!(desktop::noted(&bin), None);
+    fs::write(&note, "my apps\n")?;
+    assert_eq!(desktop::noted(&bin), None);
+    Ok(())
+}
+
 #[test]
 fn an_app_for_a_newer_macos_is_refused() {
     use crate::commands::update::desktop::new_enough;

@@ -391,6 +391,8 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
             terminal.report(phase);
         }
     };
+    let desktop =
+        desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
     let env = UpdateEnv {
         releases: &release::NetworkReleaseSource,
         handoff: &handoff,
@@ -399,7 +401,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         release_keys: signature::RELEASE_KEYS,
         server_bundle: phux_config::server_bundle::root()
             .filter(|_| !phux_config::instance::is_dev_build()),
-        desktop: desktop::installed().filter(|_| !phux_config::instance::is_dev_build()),
+        desktop,
     };
 
     let result = execute(opts, &env);

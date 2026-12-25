@@ -51,6 +51,10 @@ publish_blood_app() {
   app_published=1
   mv "${app_publish}/${blood_app}" "$installed"
   app_publishing=0
+  # Where `phux update` looks for it.
+  if [ -d "$install_dir" ] && [ -w "$install_dir" ]; then
+    (cd "$applications_dir" && pwd -P) > "${install_dir}/.phux-blood-app"
+  fi
 }
 
 # The app that opens phux:// links, by its menu entry. Empty without one.
