@@ -57,8 +57,8 @@ fn isolated_client_command(
     command.env("RUST_LOG", "off");
     command.env("XDG_CONFIG_HOME", config);
     command.env("XDG_STATE_HOME", &ambient::isolated_xdg().state);
-    configure(config, &mut command);
     attach_with_blood(&mut command);
+    configure(config, &mut command);
     command.env(ambient::NO_UPDATE_CHECK_ENV, ambient::NO_UPDATE_CHECK_VALUE);
     command
 }

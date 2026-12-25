@@ -3,20 +3,27 @@
 namespace bphux.net
 
 const AGENT: u64 = 3
+/// How long phux may take to start. What was asked by then is refused.
+const READY_NS: u64 = 10000000000
 
 struct Serving {
     /// Whether this attach serves the agent at all.
     wanted: bool = false,
     /// phux has found the agent.
     ready: bool = false,
+    /// There is an agent for phux to find, and since when phux is looking.
+    here: bool = false,
+    since_ns: u64 = 0,
     /// The part of a line that has come.
     heard: std.bytes.Bytes = std.bytes.Bytes.new(),
     /// The last refusal said: a reconnect meets the same again.
     said: str = "",
 }
 
-/// Offers the agent once for each connection, and passes on what is asked and answered.
-fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+/// Offers the agent once for each connection, and passes on what is asked and answered. The offer does not
+/// wait for phux, so that what a pane asks first waits here and is not refused by the server. With no agent
+/// here nothing is offered: it would take the place of another client's.
+fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process, std.os.Libc } {
     if !ui.agent.wanted || !(core.client.connection is .Attached) { return }
     if !core.signing.settled {
         let why = core.no_agent()
@@ -26,13 +33,15 @@ fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, st
             let argv: Vec<str> = [phux, "agent-pipe", ui.far.name.clone()]
             ui.agent.ready = false
             ui.agent.heard.clear()
+            ui.agent.here = agent_answers()
+            ui.agent.since_ns = core.now_ns
             if !ui.jobs.start(Task { tag: AGENT, argv, limit_ns: 1 << 62, errors: true, listens: true }, core.now_ns) {
                 core.signing.settled = true
                 ui.no_agent("phux could not be started", mut core)
                 return
             }
         }
-        if ui.agent.ready { core.signing.settled = true; core.offer_agent() }
+        if ui.agent.ready || ui.agent.here { core.signing.settled = true; core.offer_agent() }
     }
     if !ui.jobs.busy(AGENT) { core.agent_gone(); return }
     for l in std.mem.take(mut core.signing.lines) {
@@ -45,8 +54,22 @@ fn Ui.tend_agent(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, st
         ui.agent.heard.consume(end + 1)
         ui.agent_said(line, mut core)
     }
+    if !ui.agent.ready && core.now_ns >= ui.agent.since_ns + READY_NS {
+        ui.jobs.stop(AGENT)
+        core.signing.settled = true
+        core.agent_gone()
+        ui.dirty = true
+        ui.no_agent("phux did not start in time", mut core)
+        return
+    }
     // Nothing comes from it unasked.
     ui.jobs.rest(AGENT, ui.agent.ready && !core.agent_busy())
+}
+
+fn agent_answers() -> bool needs { std.sys.Env, std.os.Libc } {
+    let path = var("SSH_AUTH_SOCK")
+    if path.is_empty() { return false }
+    match dial(path) { .Ok(fd) => { std.os.close_quiet(move fd); true }, .Err(_) => false }
 }
 
 fn Ui.agent_said(mut ui: Ui, line: str, mut core: bphux.state.Core) {

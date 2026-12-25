@@ -33,7 +33,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 
 ## phux's own end-to-end tests
 
-40 of 41 pass with the Blood client in the Rust UI's place, unchanged.
+40 of 42 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -59,6 +59,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `far_host_e2e::a_key_goes_to_a_session_of_another_machine_and_back` | pass |
 | `far_links_e2e::a_link_to_a_port_of_another_machine_opens_once_the_port_is_here` | pass |
 | `far_links_e2e::a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes` | pass |
+| `far_links_e2e::a_request_waits_for_an_agent_that_starts_late_and_is_refused_when_it_never_does` | not run |
 | `far_links_e2e::no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up` | pass |
 | `far_links_e2e::the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client` | pass |
 | `far_ssh_e2e::a_changed_host_key_ends_the_reconnect_at_once` | pass |
