@@ -74,6 +74,7 @@ if [ -n "$earlier" ]; then
 else
   cp -Rp "$work/app/$app" "$work/first/"
   echo "blood.$old" >"$work/first/$app/$build"
+  touch -t 202601010000 "$work/first/$app/$build"
   # Changed, it is Apple's no more: only this first one is sealed without a certificate.
   [ "$mac" -eq 0 ] || codesign --force --deep --options runtime --sign - "$work/first/$app" 2>/dev/null
   bash "$here/bundle.sh" pack "$work/first/$app" "blood.$old" "$target" "$SERVED" >/dev/null
