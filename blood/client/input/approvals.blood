@@ -125,9 +125,14 @@ priv fn method_verb(method: str, object: str) -> str {
     if words.len() > 1 && !kind.is_empty() && words[words.len() - 1] == kind { words.truncate(words.len() - 1) }
     let all = std.text.join(words, " ")
     if all.is_empty() { return "" }
-    let first = std.text.ascii_upper_str(all[0..1].clone())
-    let rest = all[1..].clone()
-    "${first}${rest}"
+    let out = ""
+    for c in all.chars() {
+        let one = ""
+        one.push_char(c)
+        if out.is_empty() { one = std.text.ascii_upper_str(one) }
+        out = "${out}${one}"
+    }
+    out
 }
 
 priv fn signal_verb(signal: Option<str>) -> str {
