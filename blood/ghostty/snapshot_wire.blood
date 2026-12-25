@@ -82,7 +82,7 @@ pub fn Payload.left(r: Payload) -> u64 { r.b.len() - r.at }
 
 /// Claims the next `n` bytes and returns where they start.
 pub fn Payload.skip(mut r: Payload, n: u64) -> u64 fails { Error } {
-    if n > r.b.len() - r.at { fail Error.Corrupt }
+    if n > r.b.view_of().len() - r.at { fail Error.Corrupt }
     let at = r.at
     r.at = at + n
     at
