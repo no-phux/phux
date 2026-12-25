@@ -1,0 +1,24 @@
+# After more output than can be sent, the pane comes with its newest lines only, and the older ones follow.
+focus
+size 1000 640
+wait $
+sh phux spawn --retain --session work --json -- seq -f 'line %.0f of many that are long enough to fill the way to the app' 1 200000
+wait ended 0
+wait 5 of 5
+run next-tab
+wait line 200000 of
+wait exited 0
+# A copy made at once waits for them.
+run select-all
+run copy
+wait lines copied
+wait copied: line 1
+# A search made at once finds what comes.
+sh phux spawn --retain --session work --json -- seq -f 'row %.0f of many that are long enough to fill the way to the app' 1 200000
+wait 6 of 6
+run next-tab
+wait row 200000 of
+run find-in-pane
+wait Older match
+type row 190000 of
+wait 1 of 1

@@ -58,6 +58,8 @@ pub struct App {
     pub again: bool = false,
     /// Copy a selection when the button comes up.
     priv copy_select: bool = false,
+    /// A copy that waits for older lines.
+    priv copy_later: Option<CopyLater> = .None,
     pub notices: desk.base.Notices = .All,
     /// The panes whose agents do something, for the notice when they end.
     priv marks: Vec<Marked> = [],
@@ -271,7 +273,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
                 let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
                 if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
             },
-            .Copy { text } => a.effects.push(.Copy { text }),
+            // What is copied later is what counts.
+            .Copy { text } => { a.copy_later = .None; a.effects.push(.Copy { text }) },
             .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .PasteSelected { area, what } => a.effects.push(.PasteSelected { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),

@@ -97,3 +97,50 @@ test "Select All takes the lines above the view too" {
     does(mut a, .Deselect)
     std.test.assert_eq("let go", says(a), "")
 }
+
+/// Older lines of pane 1 are on their way, or here: `now` is all of it then.
+priv fn older(mut a: App, now: Option<str>) {
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) {
+        p.replica.left_out = now is .None
+        p.replica.asked_older = now is .None
+        if now is .Some(text) {
+            p.replica.screen = vt.Terminal.new(4, 20)
+            p.replica.screen.feed(std.bytes.of_str(text))
+            p.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 0), focus: vt.AbsPoint.new(5, 19), kind: .Char })
+        }
+    } }
+    let _ = a.settle()
+}
+
+test "a copy of everything waits for the older lines, and says how many it took" {
+    let a = reading("c\r\nd\r\ne\r\nf")
+    older(mut a, .None)
+    does(mut a, .SelectAll)
+    does(mut a, .Input { input: .Copy })
+    std.test.assert_eq("not yet", copied(a), "")
+    std.test.assert_eq("says so", says(a), "4 lines selected, and copied when the older ones are here")
+    older(mut a, .Some("a\r\nb\r\nc\r\nd\r\ne\r\nf"))
+    std.test.assert_eq("all of it", copied(a), "a\nb\nc\nd\ne\nf")
+    std.test.assert_eq("says how much", says(a), "6 lines copied")
+}
+
+test "a copy that waited goes on when the person clicks elsewhere" {
+    let a = reading("c\r\nd")
+    older(mut a, .None)
+    does(mut a, .SelectAll)
+    does(mut a, .Input { input: .Copy })
+    does(mut a, .Deselect)
+    older(mut a, .Some("a\r\nb\r\nc\r\nd\r\ne\r\nf"))
+    assert copied(a).starts_with("a\nb\nc") && a.lines[0].note == "6 lines copied"
+}
+
+test "a copy takes what is there when the older lines never come, and says so" {
+    let a = reading("c\r\nd\r\ne\r\nf")
+    older(mut a, .None)
+    does(mut a, .SelectAll)
+    does(mut a, .Input { input: .Copy })
+    a.now += PATIENCE_NS
+    let _ = a.settle()
+    std.test.assert_eq("what there is", copied(a), "c\nd\ne\nf")
+    assert a.lines[0].note == "4 lines copied, older ones were still coming" && a.late_wake() is .None
+}

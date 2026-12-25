@@ -115,6 +115,14 @@ test "a pane that had ended before this client followed it says so" {
     assert c.client.panes[0].ended is .Some(e) && e.status == .Some(3)
 }
 
+test "a program that ends in a pane that is kept is read back, with how it ended" {
+    let c = a_core()
+    an_event(mut c, .Some(at(1)), [8, 0, 0, 0, 7, 2, 1, 0, 0, 0, 0, 0])
+    assert reads(c) == 1
+    read_back(mut c, [bphux.SnapPane { id: at(1), life: 2, status: .Some(0) }])
+    assert c.client.panes[0].ended is .Some(e) && e.status == .Some(0)
+}
+
 test "a pane that is shown before its box has a name still ends it" {
     let (c, n) = asking()
     c.adopt(at(9))
