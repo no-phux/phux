@@ -158,6 +158,8 @@ pub extern service AppSys {
     @target(os = "macos")
     priv fn give_links(scheme: [u8], app: [u8]) -> i32 = "phux_native_give_links"
     @target(os = "macos")
+    priv fn wake_in(ms: u32) = "phux_native_wake_in"
+    @target(os = "macos")
     priv fn beep() = "phux_native_beep"
     priv fn lacks() -> i32 = "phux_native_lacks"
     @target(os = "macos")

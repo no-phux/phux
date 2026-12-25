@@ -143,6 +143,7 @@ pub fn main() -> u8 needs { Io } {
                     .Over => { status = if script.failed.is_empty() { 0 } else { 1 }; break },
                 }
             }
+            if !scripted { if wake is .Some(t) { native.wake_in(if t > now { t - now } else { 0 }) } }
             let host = r.now_ns()
             let more = r.next(mut a,
                 |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.fd(system, .Woke) }; if calls is .Some(fd) { sh.fd(fd, .Woke) } },
@@ -337,7 +338,6 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }
-    sh.on_quit(.Quit)
     // These end the wait: whether there is something new is known once the servers were read.
     for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Woke) } }
     if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }

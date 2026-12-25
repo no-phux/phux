@@ -23,6 +23,9 @@ int32_t phux_native_app_start(void);
 /* Linux: the connections to the display and the bus, and what has come from them. Becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
 int32_t phux_native_app_wake_fd(void);
 
+/* macOS. Ends the window's poll in so many milliseconds. A second call takes the place of the first. */
+void phux_native_wake_in(uint32_t ms);
+
 /* macOS. `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len);
 

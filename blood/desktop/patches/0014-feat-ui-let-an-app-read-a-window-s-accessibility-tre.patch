@@ -19,7 +19,7 @@ index 573965d0eb704d32a0c186fc8c53902b5ac8b20a..9693305b90c6675732332d8a4e8f4093
  pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
      ui.engine.SemTree {
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 43f0d24003d5631cd079bbb13b1f95ac909dbf85..66cc7c8fed82898ac49cf26296e4fe695e6e9a47 100644
+index 3c4f4d12023e1b88f0571b237dfc91cab987a021..93d8884ff28003e39ecb71cab75fc8f3355f1a36 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
 @@ -644,6 +644,13 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -

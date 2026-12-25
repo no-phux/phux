@@ -105,7 +105,6 @@ pub enum Event {
     Focus { win: u32 },
     /// A click on a system notice. `id` is the question or the approval.
     Notice { id: str, reply: desk.base.Reply },
-    Quit,
     /// The wait is over, for a server, the system or the clock. It changes nothing by itself.
     Woke,
 }
@@ -123,7 +122,6 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     // A frame now would show nothing new, and make the program's answer wait.
     if only_types(a, e) { cmds.unseen() } else { a.behind = true }
     match move e {
-        .Quit => { a.quit = true },
         .Woke => {},
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }

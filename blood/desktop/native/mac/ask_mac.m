@@ -121,20 +121,6 @@ int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len) {
 
 /* ---- File dialogs ---- */
 
-/* On macOS 26 the window under an open panel is not the key window again after it, and hears no key. */
-static void choice_return_keys(NSWindow *window, NSWindow *panel) {
-    __block id watch = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEndSheetNotification object:window
-                                                                       queue:nil usingBlock:^(NSNotification *note) {
-        (void)note;
-        [NSNotificationCenter.defaultCenter removeObserver:watch];
-        watch = nil;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSWindow *key = NSApp.keyWindow;
-            if (window.isVisible && (key == nil || key == panel)) [window makeKeyWindow];
-        });
-    }];
-}
-
 int32_t phux_native_choose(const uint8_t *encoded, uint64_t len) {
     if (![NSThread isMainThread]) return NATIVE_ERR_FAILED;
     if (NSApp == nil) return NATIVE_ERR_NO_APP;
@@ -154,10 +140,8 @@ int32_t phux_native_choose(const uint8_t *encoded, uint64_t len) {
             native_push_event('c', texts);
         };
         NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;
-        if (window != nil && window.attachedSheet == nil) {
-            choice_return_keys(window, panel);
-            [panel beginSheetModalForWindow:window completionHandler:chosen];
-        } else [panel beginWithCompletionHandler:chosen];
+        if (window != nil && window.attachedSheet == nil) [panel beginSheetModalForWindow:window completionHandler:chosen];
+        else [panel beginWithCompletionHandler:chosen];
         return NATIVE_OK;
     }
 }

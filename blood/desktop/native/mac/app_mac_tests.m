@@ -40,6 +40,7 @@ static void check_menus(void) {
     CHECK(set_menus("0\x1fmenu\x1fShell\n") == NATIVE_ERR_NO_APP);
     NSMenu *bar = [[NSMenu alloc] init];
     NSMenu *own = add_menu(bar, @"App", @"Quit");
+    own.itemArray[0].keyEquivalent = @"q";
     NSMenu *view = add_menu(bar, @"View", @"Full");
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = add_menu(bar, @"Window", @"Zoom");
@@ -56,6 +57,8 @@ static void check_menus(void) {
         CHECK([titles(view) isEqualToString:@"Sidebar,-,Full"]);
     }
     CHECK([NSApp.servicesMenu.title isEqualToString:@"Services"]);
+    [own performActionForItemAtIndex:own.numberOfItems - 1];
+    CHECK([take() isEqualToString:@"mquit|"]);
     NSMenu *shell = bar.itemArray[2].submenu;
     CHECK([titles(shell) isEqualToString:@"New Tab,Zoom,Last"]);
     [shell performActionForItemAtIndex:0];
