@@ -18,6 +18,7 @@ gone typing in all
 run new-pane
 gone one-2
 wait $
+wait cat
 run close-others
 wait still running?
 key left

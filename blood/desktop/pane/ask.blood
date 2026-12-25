@@ -62,7 +62,7 @@ priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let n = f.over.len()
     if n == 0 { return }
     if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(p.on, p.text, mut out) } }
-    else if s.link is .Some(l) { if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
+    else if s.link is .Some(l) { if views(f, l) { read(s, mut out) } else if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
 }
 
 priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.opens { out.asks.push(if l.file { .Link { url: l.shown.clone() } } else { .Reach { on: l.on.clone(), url: l.shown.clone() } }) } }
@@ -70,12 +70,21 @@ priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.open
 /// Whether there is an editor to open it in.
 priv fn edits(f: desk.base.Facts, l: Link) -> bool { l.file && desk.base.find_command(f.commands, "edit-file") is .Some(_) }
 
+/// Whether it can be read here. A server takes only whole paths.
+priv fn views(f: desk.base.Facts, l: Link) -> bool { l.file && l.shown.starts_with("/") && desk.base.find_command(f.commands, "view-file") is .Some(_) }
+
+/// Shows the file beside the panes, from whichever computer has it.
+priv fn read(s: State, mut out: desk.base.Out) { if s.link is .Some(l) { run_file("view-file", l, mut out) } }
+
 /// Opens the file in the person's editor, beside the pane.
 priv fn edit(s: State, mut out: desk.base.Out) {
-    let .Some(l) = s.link else { return }
+    if s.link is .Some(l) { run_file("edit-file", l, mut out) }
+}
+
+priv fn run_file(name: str, l: Link, mut out: desk.base.Out) {
     let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(l.shown.clone()) }]
     if l.line is .Some(n) { args.push(toml.Entry { key: "line", value: .Int(n.to_i64()) }) }
-    out.asks.push(.Run { act: bphux.input.Named { name: "edit-file", args }, on: .Some(l.on.clone()) })
+    out.asks.push(.Run { act: bphux.input.Named { name: name.clone(), args }, on: .Some(l.on.clone()) })
 }
 
 /// What this area has open over the window.
@@ -99,14 +108,15 @@ priv fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
 
 priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
     let title = if !l.host.is_empty() { "Open this link to ${l.host}?" } else if l.file { "Open this file?" } else { "This cannot be opened here" }
-    let why = if !l.host.is_empty() { "A program wrote it. Look where it goes before you open it." } else if l.opens { "It opens in the program that this computer has for it." } else { "You can copy it." }
-    let edits = edits(f, l)
+    let why = if !l.host.is_empty() { "A program wrote it. Look where it goes before you open it." } else if l.opens { "It opens in the program that this computer has for it." } else if views(f, l) { "It is on the computer of that pane." } else { "You can copy it." }
+    let (views, edits) = (views(f, l), edits(f, l))
     let shown = if l.line is .Some(n) { "${visible(l.shown)}, line ${n}" } else { visible(l.shown) }
     card(f, title, why, [shown], mut v) { mut v =>
         button(f, "no", "Cancel", .No, false, mut v)
-        button(f, "copy", "Copy", .CopyIt, !l.opens && !edits, mut v)
-        if l.opens { button(f, "yes", "Open", .OpenIt, !edits, mut v) }
-        if edits { button(f, "edit", "Edit", .Edit, true, mut v) }
+        button(f, "copy", "Copy", .CopyIt, !l.opens && !edits && !views, mut v)
+        if l.opens { button(f, "yes", "Open", .OpenIt, !edits && !views, mut v) }
+        if edits { button(f, "edit", "Edit", .Edit, !views, mut v) }
+        if views { button(f, "read", "Read", .ReadIt, true, mut v) }
     }
 }
 

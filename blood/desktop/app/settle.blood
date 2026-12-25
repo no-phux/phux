@@ -64,6 +64,13 @@ pub fn App.settle(mut a: App) -> bool {
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
+        a.tell_notes(computers, shown)
+    }
+    if a.checked() { changed = true }
+    for w in 0..a.windows.len() {
+        let asks = desk.base.Out {}
+        a.windows[w].look(mut asks)
+        a.carry_out(w, mut asks)
     }
     if a.tend_waiting() { changed = true }
     changed
@@ -175,9 +182,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     let filled = a.windows[w].facts.filled
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
-    let list: Option<f32> = if a.windows[w].list { .Some(a.windows[w].list_w) } else { .None }
-    let size = a.look.size
-    let p = plan(a.windows[w].facts.window, a.windows[w].corner, list, size, [a.windows[w].frames[i] for i in shown])
+    let p = plan_of(a.windows[w], a.look.size, [a.windows[w].frames[i] for i in shown])
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
@@ -206,6 +211,11 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
+    // The panel is there only from now on, so the keyboard could not go to it before.
+    let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
+    a.windows[w].facts.dock = p.dock
+    if fresh && desk.changes.has_keys(a.windows[w].facts) { a.opened = .Some(a.windows[w].id) }
+    a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
     a.windows[w].facts.show = p.show
     changed
 }

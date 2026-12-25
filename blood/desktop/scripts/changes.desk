@@ -1,0 +1,52 @@
+# What was changed in a repository, beside the pane that is in it: files, a long diff, keys and mouse. In a narrow
+# window it takes the pane's place.
+focus
+size 1100 700
+wait $
+run changes
+wait not in a Git repository
+key escape
+gone not in a Git repository
+sh mkdir "$HOME/repo" && cd "$HOME/repo" && git init -qb trunk && mkdir sub && seq 1 4000 > long && printf 'one\n\ttwo\nthree\n' > sub/short && git add . && git -c user.name=a -c user.email=a@a commit -qm first && seq 1 4000 | sed 's/^/new /' > long && printf 'one\n\tTWO words\nthree\n' > sub/short && echo made > fresh && git add fresh
+wait ended 0
+type cd ~/repo
+key enter
+wait repo
+run changes
+wait trunk: 3 files +4002 -4001
+wait made
+key down
+wait 1 of 8001
+key end
+wait new 4000
+key home
+wait Line 1
+key down
+wait TWO words
+shot changes.png
+key c
+wait copied: diff --git a/sub/short
+# The pane has the keyboard again, and the panel stays.
+click cell 4 4
+wait brings the keyboard here
+type echo in-the-$((1+1))-pane
+key enter
+wait in-the-2-pane
+wait TWO words
+sh cd "$HOME/repo" && git checkout -q long
+click Read again
+wait trunk: 2 files
+click fresh, staged, 1 added
+wait made
+key escape
+gone trunk: 2 files
+# No room beside: in place of the pane, and back with a key.
+size 520 500
+run changes
+wait trunk: 2 files
+shot changes-narrow.png
+key escape
+gone trunk: 2 files
+type echo back-$((2+2))
+key enter
+wait back-4

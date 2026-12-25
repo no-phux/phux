@@ -1,0 +1,425 @@
+/// What an agent changed: the files of the checkout that the pane with the keyboard is in, and one file's diff,
+/// beside the panes. The pane's own server asks Git, so a computer far away makes no difference.
+namespace desk.changes
+
+@derive(Copy, Eq)
+pub enum Way { On, Back }
+
+/// A file as the list has it. One that is staged and changed again is there twice.
+@derive(Eq)
+pub struct File { path: str, area: bphux.state.CheckoutArea }
+
+/// What is read, a diff or a whole file.
+pub struct Page {
+    pub sheet: Sheet = Sheet {},
+    /// The first row in view.
+    pub top: u64 = 0,
+    /// As it came, to copy.
+    pub raw: str = "",
+    /// What there is to say about it, such as that it is cut.
+    pub note: str = "",
+}
+
+/// What is there when a file is put away.
+@derive(Copy, Eq)
+pub enum After { Changes, Nothing }
+
+/// `path` is whole, on the computer of the pane `on`. `line` is the one asked for, or 0.
+pub struct Doc { pub on: desk.base.PaneRef, pub path: str, pub line: u64 = 0, pub mark: desk.base.Mark = .Quiet, pub after: After }
+
+pub struct State {
+    pub open: bool = false,
+    /// The pane whose checkout it is, and how that stood when it was read.
+    pub on: Option<desk.base.PaneRef> = .None,
+    pub mark: desk.base.Mark = .Quiet,
+    pub cwd: str = "",
+    /// Counts the questions. An answer to another one than those that are out comes too late.
+    pub turn: u64 = 0,
+    pub reads: Option<u64> = .None,
+    pub diffs: Option<u64> = .None,
+    /// It was asked to read again before the last answer.
+    pub again: bool = false,
+    /// None until the first answer, and when `why` says that there is none.
+    pub all: Option<bphux.state.Checkout> = .None,
+    pub why: str = "",
+    pub picked: u64 = 0,
+    /// The first file in view.
+    pub files_top: u64 = 0,
+    /// The file that the diff on its way is of.
+    pub asked: Option<File> = .None,
+    /// The file that the diff in `page` is of. The one picked is on its way when it is another.
+    pub of: Option<File> = .None,
+    pub page: Page = Page {},
+    /// A whole file, read in place of the changes. The diff waits in `under`.
+    pub doc: Option<Doc> = .None,
+    pub under: Page = Page {},
+    /// The question for the whole file.
+    pub texts: Option<u64> = .None,
+    /// What the last key did, until the next one.
+    pub said: str = "",
+    /// Parts of a row that the wheel has turned.
+    pub rest: f32 = 0.0,
+}
+
+@derive(Copy)
+pub enum Msg {
+    /// The keyboard goes to the panel.
+    Take,
+    Pick { at: u64 },
+    /// Files up or down.
+    Step { by: i64 },
+    Files { dy: f32 },
+    Scroll { dy: f32 },
+    Page { way: Way },
+    End { way: Way },
+    Hunk { way: Way },
+    Read,
+    Copy,
+    Edit,
+    /// The whole file that is picked, or back to its diff.
+    Whole,
+    Close,
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "changes", title: "Show or Hide the Changes", group: .Window, mac: "cmd-shift-g", linux: "ctrl-shift-g", menu: true },
+        desk.base.Command { name: "view-file", title: "Read a File", group: .Pane, needs: .Pane, given: "file" },
+    ]
+}
+
+/// From the panes it takes the keyboard to the panel, from there it puts the panel away.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "view-file" {
+        let .Some(pane) = on else { return }
+        view(mut s, f, pane, desk.base.argument(act, "file"), number(desk.base.argument(act, "line")), mut out)
+        return
+    }
+    if act.name != "changes" { return }
+    let doc = s.doc is .Some(_)
+    if s.open && !doc && has_keys(f) { shut(mut s, mut out); return }
+    take(mut out)
+    let was = s.open
+    s.open = true
+    s.said = ""
+    if doc { s.put_back(); return }
+    // While it was away nobody looked after it.
+    if !was { s.on = .None } else { read(mut s, mut out) }
+}
+
+/// 0 for what is no number of a line.
+priv fn number(text: str) -> u64 {
+    let n: u64 = 0
+    for b in std.bytes.of_str(text).view_of() { if b < 48 || b > 57 || n > 100000000 { return 0 }; n = n * 10 + (b - 48).to_u64() }
+    n
+}
+
+/// Shows a whole file, in place of the changes or of the file that is there.
+priv fn view(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, path: str, line: u64, mut out: desk.base.Out) {
+    if path.is_empty() { return }
+    take(mut out)
+    let after: After = if s.doc is .Some(d) { d.after } else if s.open { .Changes } else { .Nothing }
+    let page = std.mem.replace(mut s.page, Page {})
+    if s.doc is .None { s.under = move page }
+    s.open = true
+    s.said = ""
+    s.doc = .Some(Doc { on: on.clone(), path: path.clone(), line, mark: mark_of(f, on), after })
+    s.texts = .None
+    read_file(mut s, mut out)
+}
+
+priv fn mark_of(f: desk.base.Facts, on: desk.base.PaneRef) -> desk.base.Mark { if f.row(on) is .Some(r) { r.mark } else { .Quiet } }
+
+priv fn read_file(mut s: State, mut out: desk.base.Out) {
+    if s.texts is .Some(_) { return }
+    let .Some(d) = s.doc.clone() else { return }
+    s.turn += 1
+    s.texts = .Some(s.turn)
+    out.asks.push(.Checkout { on: d.on.clone(), of: .File { path: d.path.clone() }, turn: s.turn })
+}
+
+/// The changes again, as they were left. `look` then reads them anew.
+priv fn State.put_back(mut s: State) {
+    s.doc = .None
+    s.texts = .None
+    s.page = std.mem.replace(mut s.under, Page {})
+    s.on = .None
+}
+
+/// Puts the file away, or the panel when no file is there.
+priv fn close(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let back = if s.doc is .Some(d) { d.after == .Changes } else { false }
+    if s.doc is .Some(_) { s.put_back() }
+    if back { return }
+    if has_keys(f) { shut(mut s, mut out) } else { s.open = false }
+}
+
+pub fn has_keys(f: desk.base.Facts) -> bool { if f.over.is_empty() { false } else { f.over[f.over.len() - 1].area == "changes" } }
+
+priv fn take(mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "changes" } }) }
+
+priv fn shut(mut s: State, mut out: desk.base.Out) { s.open = false; out.asks.push(.Close) }
+
+/// Once after every change: follows the pane with the keyboard, and reads again when its agent has stopped or its
+/// folder is another.
+pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if !s.open { return }
+    if s.page.sheet.fit(columns(s, f)) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
+    if s.doc is .Some(_) { look_at_file(mut s, f, mut out); return }
+    let .Some(p) = f.focus else { return }
+    let mark = mark_of(f, p)
+    let cwd = if f.tile(p) is .Some(t) { t.cwd.clone() } else { "" }
+    if s.on != .Some(p.clone()) {
+        s.on = .Some(p.clone())
+        s.mark = mark
+        s.cwd = move cwd
+        s.reads = .None
+        s.diffs = .None
+        read(mut s, mut out)
+        return
+    }
+    let stopped = mark != s.mark && s.mark is .Working
+    let moved = cwd != s.cwd
+    s.mark = mark
+    s.cwd = move cwd
+    if stopped || moved { read(mut s, mut out) }
+}
+
+/// A file stays while the keyboard goes from pane to pane. It is read again when the agent of its own pane has stopped.
+priv fn look_at_file(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(d) = s.doc.clone() else { return }
+    let mark = mark_of(f, d.on)
+    if mark == d.mark { return }
+    s.doc = .Some(Doc { on: d.on.clone(), path: d.path.clone(), line: d.line, mark, after: d.after })
+    if d.mark is .Working { read_file(mut s, mut out) }
+}
+
+/// What is there stays in view until the answer comes.
+priv fn read(mut s: State, mut out: desk.base.Out) {
+    let .Some(on) = s.on.clone() else { return }
+    if s.reads is .Some(_) { s.again = true; return }
+    s.again = false
+    s.turn += 1
+    s.reads = .Some(s.turn)
+    out.asks.push(.Checkout { on, of: .Status, turn: s.turn })
+}
+
+/// One at a time, so that running through the files does not queue a diff for each.
+priv fn read_diff(mut s: State, mut out: desk.base.Out) {
+    if s.diffs is .Some(_) { return }
+    let .Some(on) = s.on.clone() else { return }
+    let .Some(file) = s.file() else { s.show_nothing(); return }
+    s.turn += 1
+    s.diffs = .Some(s.turn)
+    s.asked = .Some(file.clone())
+    out.asks.push(.Checkout { on, of: .Diff { path: file.path.clone(), area: file.area }, turn: s.turn })
+}
+
+priv fn State.show_nothing(mut s: State) {
+    s.of = .None
+    s.page = Page {}
+}
+
+priv fn State.file(s: State) -> Option<File> {
+    let .Some(all) = s.all else { return .None }
+    if s.picked >= all.files.len() { return .None }
+    .Some(File { path: all.files[s.picked].path.clone(), area: all.files[s.picked].area })
+}
+
+/// Whether the diff in view is of the file that is picked.
+pub fn State.is_fresh(s: State) -> bool { s.doc is .Some(_) || s.of == s.file() }
+
+pub fn State.is_reading(s: State) -> bool { if s.doc is .Some(_) { s.texts is .Some(_) } else { s.reads is .Some(_) || s.diffs is .Some(_) } }
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    let .Checkout { turn, answer } = move news else { return }
+    if s.texts == .Some(turn) { s.texts = .None; opened(mut s, f, move answer); return }
+    // The changes are read anew when the file is put away.
+    if s.doc is .Some(_) { return }
+    if s.reads == .Some(turn) {
+        s.reads = .None
+        listed(mut s, f, move answer)
+        if s.again { read(mut s, mut out); return }
+        s.diffs = .None
+        read_diff(mut s, mut out)
+    } else if s.diffs == .Some(turn) {
+        s.diffs = .None
+        let asked = std.mem.take(mut s.asked)
+        if asked != s.file() { read_diff(mut s, mut out); return }
+        showed(mut s, f, asked, move answer)
+    }
+}
+
+priv fn listed(mut s: State, f: desk.base.Facts, move answer: bphux.state.CheckoutAnswer) {
+    let kept = s.file()
+    match move answer {
+        .Status(all) => {
+            s.why = ""
+            s.picked = if kept is .Some(k) { all.files.find_index({ x => x.path == k.path && x.area == k.area }) ?? all.files.find_index({ x => x.path == k.path }) ?? 0 } else { 0 }
+            s.all = .Some(move all)
+            s.keep_in_view(f)
+        },
+        .Refused { why } => { s.why = why; s.all = .None; s.picked = 0; s.files_top = 0 },
+        .Diff(_) | .File(_) => {},
+    }
+}
+
+priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: bphux.state.CheckoutAnswer) {
+    // The same file read again stays where the person reads.
+    let top = if of == s.of { s.page.top } else { 0 }
+    s.show_nothing()
+    s.of = of.clone()
+    match move answer {
+        .Diff(d) => {
+            s.page.sheet = Sheet.of(d.text)
+            let _ = s.page.sheet.fit(columns(s, f))
+            s.page.note = if d.binary { "This file is not text." } else if d.cut { "This is only the start. The rest is too long to send." } else if s.page.sheet.rows.is_empty() { "No line of it is changed." } else { "" }
+            s.page.raw = move d.text
+            s.page.top = std.num.min(top, last_top(s, f))
+        },
+        .Refused { why } => { s.page.note = why },
+        .Status(_) | .File(_) => {},
+    }
+}
+
+/// The first time it goes to the line that was asked for, later it stays where the person reads.
+priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.CheckoutAnswer) {
+    let line = if s.doc is .Some(d) { d.line } else { return }
+    let first = s.page.sheet.rows.is_empty()
+    let top = s.page.top
+    s.page = Page {}
+    match move answer {
+        .File(x) => {
+            s.page.sheet = Sheet.from_text(x.text)
+            let _ = s.page.sheet.fit(columns(s, f))
+            s.page.note = if x.binary { "This file is not text." } else if x.cut { "This is only the start. The rest is too long to send." } else if x.text.is_empty() { "This file is empty." } else { "" }
+            s.page.raw = move x.text
+            // A few lines before it say where it is.
+            if first && line > 0 { let row = s.page.sheet.row_of(line); top = row - std.num.min(row, 3) }
+            s.page.top = std.num.min(top, last_top(s, f))
+        },
+        .Refused { why } => { s.page.note = why },
+        .Status(_) | .Diff(_) => {},
+    }
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if !(msg is .Scroll { .. } | .Files { .. }) { s.said = "" }
+    match move msg {
+        .Take => take(mut out),
+        .Pick { at } => { take(mut out); pick(mut s, f, at, mut out) },
+        .Step { by } => pick(mut s, f, shift(s.picked, by, 1, s.count()), mut out),
+        .Files { dy } => { let by = s.turned(dy, FILE); s.files_top = shift(s.files_top, by, files_shown(s, f), s.count()) },
+        .Scroll { dy } => { let by = s.turned(dy, f.cell.h); s.scroll(f, by) },
+        .Page { way } => { let n = std.num.max(rows_shown(s, f), 2).to_i64() - 1; s.scroll(f, if way is .On { n } else { -n }) },
+        .End { way } => { s.page.top = if way is .On { last_top(s, f) } else { 0 } },
+        .Hunk { way } => if s.page.sheet.hunk(s.page.top, way) is .Some(row) { s.page.top = std.num.min(row, last_top(s, f)) },
+        .Read => again(mut s, mut out),
+        .Copy => if !s.page.raw.is_empty() { out.asks.push(.Copy { text: s.page.raw.clone() }); s.said = if s.doc is .None { "Copied the diff of this file." } else if s.page.note.is_empty() { "Copied this file." } else { "Copied the part that is here." } },
+        .Edit => edit(mut s, mut out),
+        .Whole => whole(mut s, f, mut out),
+        .Close => close(mut s, f, mut out),
+    }
+}
+
+/// The person asks, so an answer that never came is not waited for.
+priv fn again(mut s: State, mut out: desk.base.Out) {
+    if s.doc is .Some(_) { s.texts = .None; read_file(mut s, mut out); return }
+    s.reads = .None
+    s.diffs = .None
+    read(mut s, mut out)
+}
+
+priv fn whole(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if s.doc is .Some(d) { if d.after == .Changes { s.put_back() }; return }
+    let .Some(on) = s.on.clone() else { return }
+    let path = if s.all is .Some(all) && s.picked < all.files.len() {
+        if all.files[s.picked].code == "D" { s.said = "This file is gone, so there is nothing to read."; return }
+        "${all.root}/${all.files[s.picked].path}"
+    } else { return }
+    view(mut s, f, on, path, if s.is_fresh() { s.page.sheet.line_at(s.page.top) } else { 0 }, mut out)
+}
+
+priv fn pick(mut s: State, f: desk.base.Facts, at: u64, mut out: desk.base.Out) {
+    if at >= s.count() || at == s.picked { return }
+    s.picked = at
+    s.keep_in_view(f)
+    read_diff(mut s, mut out)
+}
+
+pub fn State.count(s: State) -> u64 { if s.all is .Some(all) { all.files.len() } else { 0 } }
+
+priv fn State.keep_in_view(mut s: State, f: desk.base.Facts) {
+    let fit = files_shown(s, f)
+    let top = std.num.min(s.files_top, if s.count() > fit { s.count() - fit } else { 0 })
+    s.files_top = if s.picked < top { s.picked } else if s.picked >= top + fit { s.picked + 1 - fit } else { top }
+}
+
+/// `by` from `from`, where `fit` of `n` are in view.
+priv fn shift(from: u64, by: i64, fit: u64, n: u64) -> u64 {
+    let last = if n > fit { n - fit } else { 0 }
+    if by < 0 { std.num.min(from - std.num.min(from, (-by).to_u64()), last) } else { std.num.min(from + by.to_u64(), last) }
+}
+
+priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.page.top = shift(s.page.top, by, rows_shown(s, f), s.page.sheet.rows.len()) }
+
+/// Whole rows of `high` points, and what is left for the next turn of the wheel.
+priv fn State.turned(mut s: State, dy: f32, high: f32) -> i64 {
+    s.rest += dy / std.num.max(high, 1.0)
+    let by = s.rest.trunc()
+    s.rest -= by
+    by.to_i64()
+}
+
+/// In a pane beside, on the computer where the file is.
+priv fn edit(mut s: State, mut out: desk.base.Out) {
+    if s.doc is .Some(d) {
+        let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(d.path.clone()) }, toml.Entry { key: "line", value: .Str("${s.page.sheet.line_at(s.page.top)}") }]
+        out.asks.push(.Run { act: bphux.input.Named { name: "edit-file", args }, on: .Some(d.on.clone()) })
+        return
+    }
+    let .Some(all) = s.all else { return }
+    let .Some(on) = s.on.clone() else { return }
+    if s.picked >= all.files.len() { return }
+    let file: view bphux.state.ChangedFile = all.files[s.picked]
+    if file.code == "D" { s.said = "This file is gone, so there is nothing to edit."; return }
+    let line = if s.is_fresh() { s.page.sheet.line_at(s.page.top) } else { 1 }
+    let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(file.path.clone()) }, toml.Entry { key: "line", value: .Str("${line}") }, toml.Entry { key: "cwd", value: .Str(all.root.clone()) }]
+    out.asks.push(.Run { act: bphux.input.Named { name: "edit-file", args }, on: .Some(on) })
+}
+
+// How the panel is shared out. `draw` uses the same numbers.
+
+pub const FILE: f32 = 26.0
+pub const HEAD: f32 = 34.0
+pub const FOOT: f32 = 24.0
+pub const EDGE: f32 = 8.0
+
+/// All of them when there are few, and never more than a third of the panel. None beside a whole file.
+pub fn files_shown(s: State, f: desk.base.Facts) -> u64 {
+    if s.doc is .Some(_) { return 0 }
+    let most = std.num.max((dock(f).h / 3.0 / FILE).to_u64(), 2)
+    std.num.min(s.count(), most)
+}
+
+/// The rows that fit below the files, the line that names the one in view and what there is to say about it.
+pub fn rows_shown(s: State, f: desk.base.Facts) -> u64 {
+    let bars: f32 = if s.doc is .Some(_) { HEAD } else { 2.0 * HEAD }
+    let note: f32 = if s.page.note.is_empty() { 0.0 } else { HEAD }
+    let left = dock(f).h - bars - note - FOOT - files_shown(s, f).to_f32() * FILE
+    std.num.max((left / std.num.max(f.cell.h, 1.0)).to_u64(), 1)
+}
+
+priv fn dock(f: desk.base.Facts) -> ui.Rect { f.dock ?? ui.Rect.new(0.0, 0.0, 480.0, 600.0) }
+
+/// What the numbers and the signs leave for the text.
+priv fn columns(s: State, f: desk.base.Facts) -> u64 {
+    let all = ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64()
+    let taken = s.page.sheet.digits + 3
+    if all > taken { all - taken } else { 1 }
+}
+
+priv fn last_top(s: State, f: desk.base.Facts) -> u64 {
+    let (n, fit) = (s.page.sheet.rows.len(), rows_shown(s, f))
+    if n > fit { n - fit } else { 0 }
+}

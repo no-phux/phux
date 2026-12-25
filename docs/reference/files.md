@@ -48,6 +48,7 @@ $XDG_STATE_HOME/<profile-dir>/
 ├── server-starts.log   # one line per server start (crash-loop check)
 ├── audit/              # signed audit log, its rotations, and its key (0700)
 ├── client-<pid>.log    # opt-in interactive-client log
+├── client-crash.log    # last words of a Blood client that crashed
 ├── onboarding.json     # versioned first-use journey progress
 ├── onboarding.lock     # serializes first-use moment delivery
 ├── plugin-runs.jsonl   # recent plugin action/hook/startup runs (phux plugin log)
@@ -76,6 +77,7 @@ $XDG_STATE_HOME/<profile-dir>/
 - `server.log` is the canonical server log regardless of how the server was started: the auto-spawn path redirects the daemon's stderr here, and the service unit points its log capture at the same file. `phux logs` and `phux service logs` read it; `PHUX_LOG` tees the server's structured log to an additional file without moving this one. Whenever it exceeds 8 MiB it is rolled aside to `server.log.1` (older generations shifting to `.2`, `.3`, `.4`, oldest dropped), checked at server start and again periodically for as long as the server runs -- so one very long-lived server is bounded the same as many short-lived ones. Rotation truncates the live file in place rather than replacing it, so a `tail -f` or the OS-redirected stdio a service-managed server writes through keeps working across it.
 - `server-starts.log` records `<epoch> <pid> <version>` per server start. `phux doctor` counts recent entries to report a crash-loop, and compares the newest version against the running binary's to detect an upgrade the server has not picked up.
 - Interactive clients write no log by default. `RUST_LOG=phux=debug phux attach` creates `client-<pid>.log`; `PHUX_LOG` selects an explicit path instead. Client logs are mode `0600`, never stderr.
+- `client-crash.log` holds what the Blood terminal client said when it crashed: the kind of fault, where, and the functions it was in. Mode `0600`, at most 256 KiB, oldest first out. `phux report new` and `report-bug` take its last lines along, and those of the other logs, without the text that a crash message quotes.
 - Routine full-queue terminal resyncs stay at debug level. To see them in the server log, run `phux config labs set resync-logs on` then `phux config reload`. Repeat with `off` to quiet them without a restart. Dropped broadcasts and unanswered resyncs still warn.
 - `onboarding.json` records only the versioned first-use journey stage. `onboarding.lock` serializes delivery within that profile. State is best-effort: missing state starts the guidance, while unreadable, unknown, or unwritable state stays quiet and never prevents attach.
 - `plugin-runs.jsonl` is the bounded run log behind `phux plugin log`: one JSON line per plugin action run (TUI keybinding, `phux config run`, the MCP tool), server hook run, or `[[startup]]` lifecycle line, with exit status, duration, and the last 4 KiB of stdout and stderr. Writers lock it while appending and compact it to the newest 100 runs once it passes 1 MiB. Recording is best effort and never fails a run.

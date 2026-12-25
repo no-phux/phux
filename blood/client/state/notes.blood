@@ -8,7 +8,8 @@ priv const NOTIFY_KEY: str = "phux.notify/v1"
 priv const MOST_NOTE: u64 = 4096
 
 /// A note that is also for whoever does not see its pane.
-pub struct PaneNote { pub pane: PaneId, pub title: str, pub body: str = "" }
+/// `from` is how its pane is called in a command, or empty for a note of 2.0.
+pub struct PaneNote { pub pane: PaneId, pub from: str = "", pub title: str, pub body: str = "" }
 
 /// `text` on one line, without control characters and without those that reorder what follows.
 pub fn one_line(text: str) -> str { harmless_line(text).trim().clone() }
@@ -46,7 +47,7 @@ pub fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
         let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
         c.say(if loud { .Warning } else { .Info }, text)
     }
-    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), title: "${from}: ${title}", body }) }
+    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), from, title, body }) }
 }
 
 /// A pane's own setting; one that is no word phux knows is as none.

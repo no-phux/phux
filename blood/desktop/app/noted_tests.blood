@@ -1,0 +1,32 @@
+namespace desk.app
+
+priv fn at_work() -> App {
+    let a = App.new(false)
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    a.lines.push(desk.line.Line.with(1, "", "", .Last, move core))
+    a.now = 100000000000
+    a
+}
+
+priv fn note(mut a: App, title: str) { a.lines[0].core.notes.push(bphux.state.PaneNote { pane: bphux.state.PaneId.local(3), title: title.clone(), body: "all well" }) }
+
+/// What the system is told next.
+priv fn heard_of(mut a: App, shown: [desk.base.PaneRef]) -> str {
+    a.tell_notes(marked(.Quiet), shown)
+    let out = ""
+    for e in std.mem.take(mut a.effects) { if e is .Notice { note } { out.push("${note.title}: ${note.body} ") }; if e is .Withdraw { .. } { out.push("gone ") } }
+    out
+}
+
+test "a program's notice comes once while nobody looks at its pane, and goes when somebody does" {
+    let a = at_work()
+    note(mut a, "built")
+    note(mut a, "built")
+    assert heard_of(mut a, []) == "claude: built: all well "
+    assert heard_of(mut a, [pane(3)]) == "gone " && heard_of(mut a, [pane(3)]) == ""
+    note(mut a, "again")
+    assert heard_of(mut a, [pane(3)]) == ""
+    a.notices = .None
+    note(mut a, "again")
+    assert heard_of(mut a, []) == ""
+}

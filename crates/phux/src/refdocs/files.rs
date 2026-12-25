@@ -78,6 +78,7 @@ pub(crate) fn page() -> Page {
          ├── server-starts.log   # one line per server start (crash-loop check)\n\
          ├── audit/              # signed audit log, its rotations, and its key (0700)\n\
          ├── client-<pid>.log    # opt-in interactive-client log\n\
+         ├── client-crash.log    # last words of a Blood client that crashed\n\
          ├── onboarding.json     # versioned first-use journey progress\n\
          ├── onboarding.lock     # serializes first-use moment delivery\n\
          ├── plugin-runs.jsonl   # recent plugin action/hook/startup runs (phux plugin log)\n\
@@ -135,6 +136,11 @@ pub(crate) fn page() -> Page {
          - Interactive clients write no log by default. `RUST_LOG=phux=debug phux attach` \
            creates `client-<pid>.log`; `PHUX_LOG` selects an explicit path instead. \
            Client logs are mode `0600`, never stderr.\n\
+         - `client-crash.log` holds what the Blood terminal client said when it \
+           crashed: the kind of fault, where, and the functions it was in. Mode \
+           `0600`, at most 256 KiB, oldest first out. `phux report new` and \
+           `report-bug` take its last lines along, and those of the other logs, \
+           without the text that a crash message quotes.\n\
          - Routine full-queue terminal resyncs stay at debug level. To see them \
            in the server log, run `phux config labs set resync-logs on` then \
            `phux config reload`. Repeat with `off` to quiet them without a restart. \

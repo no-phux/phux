@@ -86,7 +86,7 @@ pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, text: str) {
     let on: Option<desk.base.PaneRef> = .None
     for f in a.windows[w].facts.frames { for t in f.tiles { if t.at.contains(x, y) { on = .Some(t.pane.clone()) } } }
     let .Some(on) = on else { return }
-    if !a.windows[w].facts.over.is_empty() { return }
+    if a.windows[w].facts.over.any({ o => o.area != "changes" }) { return }
     a.told(w, .Pane(.Dropped { on, text: text.clone() }))
     if a.over_of(win) is .Some(_) { a.opened = .Some(win) }
 }
