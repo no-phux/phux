@@ -56,6 +56,30 @@ export function serverAssetName(channel: Channel, id: string): string {
 }
 
 /**
+ * The desktop app in Blood: an archive for each target, which the installer and `phux update` take, and
+ * a disk image to download. Only a notarized Mac app gets an image. The manifest names only its commit:
+ * {@link desktopEntry}.
+ */
+export function desktopAssetNames(channel: CommitChannel, sha: string): string[] {
+  const names = TARGETS.map((target) =>
+    assetName(channel, sha, target).replace("phux-", "phux-desktop-"),
+  );
+  return [...names, `phux-desktop-${channel}.${sha}-${SERVER_TARGET}.dmg`];
+}
+
+/** The product of the desktop app in a manifest. */
+export const DESKTOP = "phux-blood";
+
+/**
+ * The newest published desktop app. It has a commit of its own, as it is built only when it changed and
+ * comes after the CLI. Its archives' signed checksums are beside them. Older clients and installers
+ * ignore this product.
+ */
+export function desktopEntry(version: string, sha: string): Table {
+  return { version: valid(VERSION, version, "app version"), sha: valid(SHA, sha, "app sha") };
+}
+
+/**
  * The CLI release entry. `release`, `name` and `url` are derived, and current
  * clients ignore them; v0.87.0 checks them (ADR-0176 decision 8).
  */
@@ -86,9 +110,15 @@ export function entry(
   };
 }
 
-export function manifest(channel: Channel, phux: Table, generatedAt: string): Table {
+export function manifest(
+  channel: Channel,
+  phux: Table,
+  generatedAt: string,
+  desktop?: Table,
+): Table {
   // Retired desktop clients interpret the absent entry as "no update". Rune has its own feed.
-  return { schema_version: 1, channel, generated_at: generatedAt, products: { phux } };
+  const products = desktop === undefined ? { phux } : { phux, [DESKTOP]: desktop };
+  return { schema_version: 1, channel, generated_at: generatedAt, products };
 }
 
 function checkRenderable(value: unknown, path: string): void {
@@ -133,6 +163,7 @@ export function fixture(channel: Channel): Table {
     channel,
     entry(channel, "9.8.7", "a".repeat(40), "0.9", fakeDigests(1)),
     "2026-01-01T00:00:00Z",
+    channel === "blood" ? desktopEntry("9.8.6", "b".repeat(40)) : undefined,
   );
 }
 

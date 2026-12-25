@@ -54,7 +54,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$rune" -eq 1 ]; then
-  ! tracks_commits && [ -z "$pin" ] \
+  [ "$channel" != next ] && [ -z "$pin" ] \
     || die "--channel $channel and pins do not combine with --app"
 fi
 case "$channel" in
@@ -110,13 +110,15 @@ trap_signals
 
 cli_archive=0
 rune_installed=""
-if [ "$rune" -eq 1 ]; then
+if [ "$rune" -eq 1 ] && [ "$channel" = blood ]; then
+  install_blood_app
+elif [ "$rune" -eq 1 ]; then
   install_rune
 else
   install_cli "$pin" "$pin_sha256"
 fi
 [ "$dry_run" -eq 1 ] || offer_service
-[ "$dry_run" -eq 1 ] || [ "$rune" -eq 1 ] || hand_over_server
+[ "$dry_run" -eq 1 ] || { [ "$rune" -eq 1 ] && [ "$channel" != blood ]; } || hand_over_server
 if [ "$dry_run" -eq 1 ]; then
   :
 elif [ -n "$rune_installed" ]; then

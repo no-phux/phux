@@ -8,8 +8,8 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         c.apply(inner[0], inner[1..])?
         return
     }
-    if kind == bphux.RESOURCE_OUTPUT { c.printed = true } else if kind != bphux.EVENT { c.touched = true }
-    if c.two is .Some(_) { c.touched = true; c.frame_two(kind, body)?; return }
+    if kind == bphux.RESOURCE_OUTPUT || (kind == bphux.two.OUTPUT && c.two is .Some(_)) { c.printed = true } else if kind != bphux.EVENT || c.two is .Some(_) { c.touched = true }
+    if c.two is .Some(_) { c.frame_two(kind, body)?; return }
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {
         c.can = bphux.server_can(body)
@@ -119,7 +119,6 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     }
     c.learn_mirrors(s)
     c.want = .Some(s.focus.clone())
-    bphux.subscribe(mut c.out)
     let n = c.ask(.Machine)
     bphux.get_global(mut c.out, n, WHOAMI_KEY)
     bphux.watch_global(mut c.out, RELOAD_KEY)
@@ -132,5 +131,12 @@ priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
     bphux.get_global(mut c.out, order, ORDER_KEY)
     if c.locked { bphux.set_metadata(mut c.out, .None, LOCK_KEY, b"true") }
     // Asked for along with the attach, or else now.
-    if !c.waiting.any({ w => w.why is .Page }) { c.refresh() }
+    if !c.waiting.any({ w => w.why is .Page }) { c.follow_all() }
+}
+
+/// Reads the sessions and hears of every change to them. The changes come first: one that is made after the
+/// reading and before that would never be heard of, and after a restart of the server all shells start then.
+pub fn Core.follow_all(mut c: Core) {
+    bphux.subscribe(mut c.out)
+    c.refresh()
 }

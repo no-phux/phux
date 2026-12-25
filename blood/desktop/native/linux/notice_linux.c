@@ -75,7 +75,7 @@ static void put_actions(DBusMessageIter *it, const char *const *texts, size_t n)
 static void put_hints(DBusMessageIter *it, const char *sound) {
     DBusMessageIter dict;
     dbus_message_iter_open_container(it, DBUS_TYPE_ARRAY, "{sv}", &dict);
-    native_put_text_entry(&dict, "desktop-entry", "sh.phux.rune");
+    native_put_text_entry(&dict, "desktop-entry", "sh.phux.blood");
     if (strcmp(sound, "default") == 0) sound = "message-new-instant";
     native_put_text_entry(&dict, strchr(sound, '/') != NULL ? "sound-file" : "sound-name", sound);
     dbus_message_iter_close_container(it, &dict);
@@ -106,7 +106,7 @@ int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) {
     }
     DBusMessageIter it;
     dbus_message_iter_init_append(msg, &it);
-    native_put_text(&it, "Phux");
+    native_put_text(&it, "Phux Blood");
     dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &replaces);
     native_put_text(&it, "");
     native_put_text(&it, f[1]);

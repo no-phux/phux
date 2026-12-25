@@ -9,6 +9,8 @@ priv const HEAD: f32 = 30.0
 priv const LOW_HEAD: f32 = 20.0
 /// The button that brings the list back, while it is hidden: as wide as so many letters are high.
 priv const SHOW: f32 = 4.0
+/// How wide the list's first strip is, in letter sizes, when it says how many wait.
+priv const STRIP: f32 = 10.0
 /// How wide the waiting list is, where the window has the room.
 priv const CARD: f32 = 420.0
 /// What lies between two frames.
@@ -20,7 +22,7 @@ priv const GAP: f32 = 8.0
 pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 /// The list on the left, then the frames beside each other.
-priv struct Plan { list: Option<ui.Rect> = .None, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+priv struct Plan { list: Option<ui.Rect> = .None, corner: ui.Size = ui.Size { w: 0.0, h: 0.0 }, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
 
 /// The least that the changes or a page, and the panes beside them have.
 priv const LEAST_DOCK: f32 = 300.0
@@ -90,7 +92,11 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, hel
     let left: f32 = 0.0
     if list is .Some(wide) {
         left = std.num.min(wide, w.w / 2.0).floor()
-        out.list = .Some(ui.Rect.new(0.0, corner.h, left, std.num.max(w.h - corner.h, 0.0)))
+        // The list's first strip is beside the window's buttons if it has the room, and else below them.
+        let beside = left >= corner.w + size * STRIP
+        if beside { out.corner = ui.Size { w: corner.w, h: corner.h } }
+        let y = if beside { 0.0 } else { corner.h }
+        out.list = .Some(ui.Rect.new(0.0, y, left, std.num.max(w.h - y, 0.0)))
         out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left, 0.0, GAP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
         left += GAP
     }
@@ -166,7 +172,7 @@ pub fn Window.title(w: Window) -> str { bphux.state.one_line(w.named()) }
 
 priv fn Window.named(w: Window) -> str {
     let f: view desk.base.Facts = w.facts
-    if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() { return "phux" }
+    if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() { return "Phux Blood" }
     let place = f.frames[f.at].place()
     let .Some(on) = f.focus else { return place }
     if f.tile(on) is .Some(t) && !t.name.is_empty() { "${t.name} — ${place}" } else { place }

@@ -5,7 +5,7 @@ set -uo pipefail
 desk=$1 phux=$2 out=$3
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
-app="$out/phux.app"
+app="$out/Phux Blood.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$desk" "$app/Contents/MacOS/phux-desk"
 cat >"$app/Contents/Info.plist" <<'PLIST'
@@ -13,7 +13,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>sh.phux.desk-proof</string>
-<key>CFBundleName</key><string>phux</string>
+<key>CFBundleName</key><string>Phux Blood</string>
 <key>CFBundleExecutable</key><string>phux-desk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.0.1</string>
@@ -31,7 +31,6 @@ trap 'kill $server $pid; rm -rf "$home"' EXIT
 settle_in() {
   home="$(mktemp -d /tmp/whole.XXXX)"
   mkdir -p "$home/.config/phux" "$home/a folder"
-  printf 'appearance = "%s"\n' "$mode" >"$home/.config/phux/desktop.toml"
   printf '[defaults]\nshell = "/bin/bash"\n' >"$home/.config/phux/config.toml"
   export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
   unset XDG_CONFIG_HOME XDG_STATE_HOME
@@ -52,6 +51,13 @@ result() { if [ "$1" = 0 ]; then echo "ok    $mode: $2"; else echo "FAIL  $mode:
 finds() { for _ in $(seq 40); do "${@:2}" 2>&1 | grep -F -- "$1" >/dev/null && return; sleep 0.2; done; return 1; }
 reads() { finds "$2" act tree; result $? "$1"; }
 prints() { finds "$2" "$phux" snapshot "${3:-work}"; result $? "$1"; }
+# The system's own look, which the app follows as nobody chose another.
+system_is() { osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to '"$([ "$1" = dark ] && echo true || echo false)"; }
+looks() {
+  for _ in $(seq 20); do screencapture -x "$out/now.png"; act shade "$out/now.png" | grep "shade $1" >/dev/null && { result 0 "$2"; return; }; sleep 0.2; done
+  result 1 "$2: $(act shade "$out/now.png")"
+}
+. "$here/closing.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -62,8 +68,10 @@ begin() {
 
 for mode in dark light; do
   n=0
+  system_is "$mode"
   settle_in
   begin
+  looks "$mode" "it starts as the system looks"
   reads "the window shows the session" work
   shot start
   act type "echo hello-$mode"
@@ -81,34 +89,47 @@ for mode in dark light; do
   reads "the finder finds" Settings
   shot finder
   act chord escape cmd-,
-  reads "the settings open" "Open at login"
+  reads "the settings open" "Left and right change a value"
   sleep 1
   shot settings
+  act click Theme
+  reads "the themes open" "Return keeps it"
+  shot themes
+  act chord escape
+  sleep 1
+  act tree | grep -F "Left and right change a value" >/dev/null || act chord cmd-,
+  sleep 1
   act click "Icon in the menu bar"
   sleep 1
-  act iconmenu "Show phux"
+  act iconmenu "Show the Window"
   shot menu-bar-icon
-  act chord cmd-,
+  act chord escape
   sleep 1
-  act click Theme
-  sleep 1
-  shot themes
-  act chord escape escape
-  "$phux" ask --id "q-$mode" --suggest Yes --suggest No work:0.0 "Ship it to the $mode side?" >"$out/ask-$mode.log" 2>&1 &
+  other=$([ "$mode" = dark ] && echo light || echo dark)
+  system_is "$other"
+  looks "$other" "the system changes, and the app with it"
+  shot "system-$other"
+  system_is "$mode"
+  looks "$mode" "and back"
+  # From inside the pane: a question from outside, of a shell at its prompt, is none.
+  act type "clear; '$phux' ask --id q-$mode --suggest Yes --suggest No . 'Ship it to the $mode side?' && read answer && echo heard-\$answer"
+  act chord return
   reads "a question is counted" "Waiting 1"
   shot question
   act chord cmd-j
   reads "and opens" "Ship it to the $mode side?"
   sleep 1
   shot waiting
-  act chord escape
-  sleep 1
+  act click Yes
+  prints "the answer arrives" "heard-Yes" work:0.1
   act tree >"$out/tree-$mode.txt"
   act menus >"$out/menus-$mode.txt"
   act picture "$out/$mode-01-start.png"
   act chord cmd-v
   sleep 2
-  prints "a picture is pasted as a file" "phux-paste-" "work:0.1"
+  # Its name goes over two rows.
+  finds "phux-upload-" bash -c '"$1" snapshot work:0.1 | tr -d "\n"' - "$phux"
+  result $? "a picture is pasted as a file"
   shot picture
   act chord ctrl-c 2>/dev/null
   act type 'read -s -p "Password: " x; echo; echo got-${#x}'
@@ -132,9 +153,11 @@ for mode in dark light; do
   act chord cmd-shift-w
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
+  closings
+  unseen
   shot closed
   osascript -e 'tell application "Finder" to activate'
-  act dockmenu phux "New Window"
+  act dockmenu "Phux Blood" "New Window"
   sleep 2
   shot dock-menu
   act chord cmd-q

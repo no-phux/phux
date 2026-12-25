@@ -301,6 +301,7 @@ priv fn Edge.start_for(mut e: Edge, limit_ns: u64, to: desk.app.Asker, args: [st
     // phux refuses the option where it speaks to no server.
     let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && !is_list(args) && !args.any({ a => a == "--remote" })
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
+    if argv[0] == desk.base.OWN { argv[0] = own_path() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
     let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns, errors: true, most: MOST, listens: tell is .Some(_) }
     if e.jobs.start(task, now_ns) {

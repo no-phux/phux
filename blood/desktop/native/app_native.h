@@ -46,10 +46,13 @@ int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
  * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why),
- * 'l' open at login ("on", "off", "ask" or "none", why a change failed).
+ * 'l' open at login ("on", "off", "ask" or "none", why a change failed), 'd' "dark" or "light".
  * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
 uint64_t phux_native_app_event_len(void);
 uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap);
+
+/* Makes an event of whether the system is dark, now and at each change. After phux_native_app_start. */
+int32_t phux_native_watch_look(void);
 
 /* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
@@ -66,6 +69,7 @@ uint64_t phux_native_selected_read(uint64_t window, uint8_t *out, uint64_t cap);
 void phux_native_selected_write(uint64_t window, const uint8_t *text, uint64_t len);
 
 /* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
+int32_t phux_native_give_links(const uint8_t *scheme, uint64_t scheme_len, const uint8_t *app, uint64_t app_len);
 void phux_native_beep(void);
 void phux_native_dock_number(uint64_t n);
 void phux_native_keep_secret(uint32_t on);

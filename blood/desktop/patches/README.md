@@ -53,6 +53,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | the primary selection | `blood_linux_primary_read` and `_write`: what was selected last, for a middle click, on X11 and Wayland. Goes when Blood #4739 brings its own |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | keys of every program | `Window.register_hotkey` works on X11 too, so a key opens the quick terminal whatever is in front; its window has no title bar there, and keeps the keyboard on Wayland |
+| the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,

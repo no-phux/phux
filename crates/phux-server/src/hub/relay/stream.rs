@@ -161,7 +161,8 @@ impl RelaySession {
             } => Some(AgentEvent::Asked {
                 id,
                 question,
-                suggestions,
+                // An older satellite sends them as they were set.
+                suggestions: phux_protocol::text::plain_answers(suggestions),
                 elapsed_seconds,
                 resource: resource.and_then(|r| self.retag_resource(terminal, &r)),
             }),

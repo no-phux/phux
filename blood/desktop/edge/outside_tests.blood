@@ -56,7 +56,7 @@ test "the icon in the menu bar says how much waits, and that nothing does" {
         let quiet = bar_icon(mac_facts(), [])
         Edge.close(move e)
         assert busy.title == "2" && busy.hint == "phux: 2 waiting" && titles(busy.items).contains("1 approval waits")
-        assert quiet.title == "" && titles(quiet.items) == "Nothing waits, -, Show phux"
+        assert quiet.title == "" && titles(quiet.items) == "Nothing waits, -, Show the Window"
     } }
 }
 

@@ -59,6 +59,7 @@ pub fn App.settle(mut a: App) -> bool {
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
+        w.facts.system = a.shade.system
         w.facts.waiting = waiting.clone()
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
@@ -249,6 +250,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
+    a.windows[w].facts.corner = p.corner
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock

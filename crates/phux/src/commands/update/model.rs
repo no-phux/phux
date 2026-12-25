@@ -229,6 +229,8 @@ pub(crate) struct Plan {
     pub(crate) restored_version: Option<Version>,
     /// How the target relates to what is installed.
     pub(crate) change: VersionChange,
+    /// The newest desktop app of the channel, when it has one.
+    pub(crate) app: Option<Build>,
     /// The release target triple for this host.
     pub(crate) host_target: &'static str,
 }

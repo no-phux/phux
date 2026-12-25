@@ -5,7 +5,7 @@
 
 use super::{
     AgentDetectEvent, AgentEvent, AskMarker, ControlAction, ControlRequest, DetectOutcome,
-    ResourceLifecycle, TerminalActor, TerminalSignal, effects, mpsc, trace,
+    ResourceLifecycle, TerminalActor, TerminalSignal, effects, mpsc, plain_title, trace,
 };
 use crate::agent_detect::DetectedState;
 use phux_agent_session::asked::AskedPayload;
@@ -201,7 +201,8 @@ impl TerminalActor {
                 .ok()
                 .map(|title| String::from_utf8_lossy(title).into_owned())
         });
-        Some(engine.unwrap_or_else(|| self.last_title.clone())).filter(|t| !t.is_empty())
+        let title = engine.unwrap_or_else(|| self.last_title.clone());
+        Some(plain_title(&title)).filter(|t| !t.is_empty())
     }
 
     /// Sync `last_title` with libghostty's OSC 0/2 title; `true` on change.
@@ -379,7 +380,7 @@ impl TerminalActor {
         }
         if title_changed {
             self.emit_event(AgentEvent::TitleChanged {
-                title: self.last_title.clone(),
+                title: plain_title(&self.last_title),
             });
         }
         // `phux-ask` title sentinel. `AskedDetector` in

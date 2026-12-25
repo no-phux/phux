@@ -269,7 +269,9 @@ priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
 }
 
 priv fn apply(s: State, f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
-    let kind = if read.theme_dark is .Some(dark) { if dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { f.look.kind }
+    // One of the person's own keeps what is shown until its file is read.
+    let own = read.theme_named() is .Some(_)
+    let kind: Option<ui.terminal.ThemeKind> = if read.theme_dark is .Some(dark) { .Some(if dark { .Dark } else { .Light }) } else if own { .Some(f.look.kind) } else { .None }
     out.asks.push(.Restyle { kind, size: read.size.to_f32() })
     out.asks.push(.Font { names: read.fonts.clone() })
     out.asks.push(.Manner { manner: read.manner })

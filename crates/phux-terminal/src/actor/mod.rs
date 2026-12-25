@@ -80,7 +80,8 @@ mod tests_state_sync;
 #[cfg(any(test, feature = "test-support"))]
 pub mod typing_fixture;
 
-use ask_marker::*;
+use ask_marker::AskMarker;
+pub(crate) use ask_marker::plain_title;
 use canonical::*;
 use hangup::HangupPolicy;
 

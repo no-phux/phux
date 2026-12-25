@@ -68,6 +68,7 @@ fn a_next_update_installs_the_bundle_before_the_server_is_handed_off() -> Tested
         install: direct(&bin.join("phux")),
         release_keys: &[&release_key],
         server_bundle: Some(root.clone()),
+        desktop: None,
     };
     let opts = UpdateOpts {
         no_restart: false,

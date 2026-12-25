@@ -29,6 +29,8 @@ pub enum Pending {
     ClipboardRead(ResourceId, phux_client_core::engine::ClipboardSelection),
     /// A pane's request to open a link here.
     OpenUrl(Box<super::open_url::Asked>),
+    /// A `phux://folder` link: a new shell in that folder.
+    Folder(std::path::PathBuf),
     /// A program's clipboard write (OSC 52) and the text it would set.
     ClipboardWrite(ResourceId, String),
     /// A pane's request to sign with a forwarded ssh key, in words. The
@@ -90,6 +92,7 @@ impl Desk {
                 | Pending::SshSign(_),
             )
             | None => {}
+            Some(Pending::Folder(folder)) => self.terminal_at_folder(&folder),
             Some(Pending::Close(terminal)) => self.close_now(&terminal),
             Some(Pending::CloseTab(terminals)) => {
                 let terminals = terminals

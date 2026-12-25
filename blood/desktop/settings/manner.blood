@@ -113,10 +113,9 @@ pub fn page(s: State, what: str) -> Option<(str, u64)> {
 }
 
 /// The row of such a page: what it is, and a word about it.
-pub fn choice(s: State, what: str, i: u64) -> (str, str) {
+pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
     if what == "cursors" { return (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "") }
     if what == "fonts" { return (if i == 0 { "System" } else { s.fonts[i - 1].clone() }, "") }
     if what == "old" { return came(s)[i].clone() }
-    let t: view Theme = s.themes[i]
-    (t.title.clone(), if t.dark { "dark" } else { "light" })
+    (s.themes[i].title.clone(), if theme_at(s, i, f.system).dark { "dark" } else { "light" })
 }

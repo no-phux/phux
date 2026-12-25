@@ -5,6 +5,9 @@ namespace desk.base
 /// This app's own, not that of phux.
 pub const VERSION: str = "0.1.0"
 
+/// In the place of a program to start: this app itself.
+pub const OWN: str = "phux-blood"
+
 @derive(Copy, Eq, Show)
 pub enum Group { Pane, Session, Window, App, Plugin }
 

@@ -1,0 +1,177 @@
+/// A window that is not drawn again must look as if it had been. The same things happen, by chance, to two apps: one
+/// draws only when `settle` asks for it, and the other draws everything from nothing each time.
+namespace desk.app
+
+priv const HOST: bphux.two.Key = bphux.two.Key { hi: 1, lo: 1 }
+priv const FRONT: bphux.two.Key = bphux.two.Key { hi: 1, lo: 2 }
+priv const BACK: bphux.two.Key = bphux.two.Key { hi: 1, lo: 3 }
+/// Two beside each other in the first tab, and one alone in the second.
+priv const BLOCKS: [bphux.two.Key; 3] = [bphux.two.Key { hi: 1, lo: 4 }, bphux.two.Key { hi: 1, lo: 5 }, bphux.two.Key { hi: 1, lo: 6 }]
+
+/// Bytes a program may write, each of which changes the picture in a way of its own.
+priv const WRITES: [str; 24] = [
+    "a", "word ", "\r\n", "one\r\ntwo\r\nthree\r\n", "\x1b[H", "\x1b[5;7H", "\x1b[K", "\x1b[2J", "\x1b[41m", "\x1b[0m", "\x1bM", "\x1b[?1049h",
+    "\x1b[?1049l", "日本", "\x1b]4;1;#102030\x07", "\x1b]104\x07", "\x1b[?25l", "\x1b[?25h", "\x1b[4 q", "\x1b[?1000h", "\x1b[?1000l", "\x07", "\x1b]11;#223344\x07", "\x1b[?2004h",
+]
+
+/// The server's end of the views that the app has open.
+priv struct Stream { block: Vec<u8>, n: u64, next: u64 }
+priv struct Fake { app: App, streams: Vec<Stream> = [], opened: u64 = 0, live: u64 = 0, printed: u64 = 0 }
+
+priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+priv fn num(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
+priv fn raw(k: bphux.two.Key) -> Vec<u8> { k.bytes().view_of().to_vec() }
+
+priv fn block_json(i: u64, name: str) -> str {
+    "{\"key\":\"${BLOCKS[i].text()}\",\"alias\":${i + 1},\"session\":\"${HOST.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"${name}\",\"run\":{\"id\":1,\"state\":\"running\"}}"
+}
+
+priv fn leaf_json(i: u64) -> str { "{\"leaf\":{\"blocks\":[\"${BLOCKS[i].text()}\"],\"front\":0}}" }
+
+priv fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${HOST.text()}\",\"locked\":false,\"layout\":${layout}}" }
+
+priv fn session_json() -> str {
+    let split = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(0)},\"second\":${leaf_json(1)}}}"
+    let blocks = std.text.join(["{\"block\":${block_json(i, "")}}" for i in 0..3u64], ",")
+    "{\"host\":\"${HOST.text()}\",\"server\":\"${HOST.text()}\",\"view\":4,\"live\":0,\"session\":{\"key\":\"${HOST.text()}\",\"name\":\"last\",\"tabs\":[\"${FRONT.text()}\",\"${BACK.text()}\"]},\"tabs\":[${tab_json(FRONT, split)},${tab_json(BACK, leaf_json(2))}],\"blocks\":[${blocks}],\"closes\":[],\"left\":[]}"
+}
+
+priv fn met() -> Fake fails { std.Malformed } {
+    let a = app_with("")
+    let c = bphux.state.Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.two.Link.new("last"))
+    c.apply(bphux.HELLO_OK, frame([(5, raw(HOST)), (12, raw(HOST)), (13, num(4, 4))]))?
+    c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${HOST.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+    a.lines[0].core = move c
+    let s = Fake { app: move a }
+    for _ in 0..3u64 { let _ = s.turn(0)? }
+    s
+}
+
+/// Says what changed in the session, or in what runs.
+priv fn Fake.tell(mut s: Fake, change: str) fails { std.Malformed } {
+    s.live += 1
+    s.app.lines[0].core.apply(bphux.two.EVENT, frame([(4, raw(HOST)), (5, raw(HOST)), (7, num(s.live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+}
+
+priv fn Fake.prints(mut s: Fake, i: u64, text: str) fails { std.Malformed } {
+    let k = s.streams.find_index({ x => x.block == raw(BLOCKS[i]) }) ?? { return }
+    s.app.lines[0].core.apply(bphux.two.OUTPUT, frame([(2, num(s.streams[k].n, 8)), (4, num(0, 4)), (5, num(s.streams[k].next, 8)), (6, std.bytes.of_str(text))]))?
+    s.streams[k].next += 1
+    s.printed += 1
+}
+
+/// Gives every view that was asked for its first picture.
+priv fn Fake.answer(mut s: Fake) fails { std.Malformed } {
+    let out = std.mem.take(mut s.app.lines[0].core.out)
+    let at: u64 = 0
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
+        let body = out.view_of()[at + 5..at + 4 + n].to_vec()
+        if out.view_of()[at + 4] == bphux.two.VIEW_OPEN { s.open(body)? }
+        at += 4 + n
+    }
+}
+
+priv fn Fake.open(mut s: Fake, asked: [u8]) fails { std.Malformed } {
+    // It names the host and then the block.
+    let block = (bphux.field(asked, 4) ?? b"")[16..].to_vec()
+    s.opened += 1
+    let n = 8 + s.opened
+    let input = std.bytes.Bytes.new()
+    input.push_u16_be(16)
+    input.push_str("terminal.event/1")
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(40)
+    size.push_u32_be(23)
+    size.push_u32_be(0)
+    size.push_str("cells")
+    s.app.lines[0].core.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(n, 8)), (7, input.view_of().to_vec())]))?
+    s.app.lines[0].core.apply(bphux.two.CUT_BEGIN, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
+    s.app.lines[0].core.apply(bphux.two.CUT_CHUNK, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("view ${s.opened}\r\n$ "))]))?
+    s.app.lines[0].core.apply(bphux.two.CUT_READY, frame([(2, num(n, 8)), (4, num(0, 4))]))?
+    s.streams.retain { x => x.block != block }
+    s.streams.push(Stream { block, n, next: 8 })
+}
+
+/// One turn of the main loop. True when the window is to be drawn.
+priv fn Fake.turn(mut s: Fake, step: u64) -> bool fails { std.Malformed } {
+    s.answer()?
+    // Longer than output may wait for the scroll bar.
+    s.app.now = (step + 1) * 1_000_000_000
+    s.app.lines[0].core.now_ns = s.app.now
+    s.app.lines[0].core.settle()
+    let changed = std.mem.take(mut s.app.lines[0].core.touched)
+    if s.app.tick() { changed = true }
+    s.app.settle() || changed
+}
+
+/// All that a window of the app draws, from nothing.
+priv struct Picture { letters: Vec<u8>, frame: ui.engine.FrameBuffers }
+
+priv fn picture(a: App) -> Picture {
+    let scene = ui.Scene.open<Event>(4096, 1000.0, 600.0)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) })
+    Picture { letters: scene.slab.v.decl.bytes.view_of().to_vec(), frame: std.mem.replace(mut shell.core.fb, ui.engine.FrameBuffers.empty()) }
+}
+
+priv fn same(a: simd<f32, 4>, b: simd<f32, 4>) -> bool { std.simd.f32x4.to_array(a) == std.simd.f32x4.to_array(b) }
+priv fn same_ink(a: simd<f16, 4>, b: simd<f16, 4>) -> bool { [x.to_f32() for x in std.simd.f16x4.to_array(a)] == [x.to_f32() for x in std.simd.f16x4.to_array(b)] }
+
+/// Where the first difference is, or nothing.
+priv fn differs(a: Picture, b: Picture) -> str {
+    if a.letters != b.letters { return "letters" }
+    if a.frame.quads.len() != b.frame.quads.len() || a.frame.runs.len() != b.frame.runs.len() { return "count" }
+    for i in 0..a.frame.quads.len() {
+        let (x, y) = (a.frame.quads[i], b.frame.quads[i])
+        if !same(x.rect, y.rect) || !same_ink(x.fill, y.fill) || !same_ink(x.border, y.border) || !same_ink(x.second_ink, y.second_ink) { return "box ${i}" }
+    }
+    for i in 0..a.frame.runs.len() {
+        let (x, y) = (a.frame.runs[i], b.frame.runs[i])
+        if !same(x.rect, y.rect) || x.byte_off != y.byte_off || x.byte_len != y.byte_len || x.rgba != y.rgba { return "text ${i}" }
+    }
+    ""
+}
+
+/// One thing that happens; `n` says which. True when `main` or the window kit draws for it, whatever the app says.
+priv fn happen(mut s: Fake, n: u64) -> bool fails { std.Malformed } {
+    let i = n / 32 % 3
+    match n % 32 {
+        0 | 1 => s.app.lines[0].core.act(.NextTab),
+        2 | 3 => s.tell("{\"block\":${block_json(i, ["", "same", "other"][n / 97 % 3])}}")?,
+        4 => s.tell("{\"ask\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":{\"id\":\"q\",\"revision\":${n},\"title\":\"Go on?\"}}}")?,
+        5 => s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":\"q\"}}")?,
+        6 => { s.app.windows[0].facts.window.w = 700.0 + (n / 97 % 4).to_f32() * 100.0; return true },
+        7 => { let kind = s.app.look.kind; s.app.system_is(if n / 97 % 2 == 0 { .Dark } else { .Light }); return s.app.look.kind != kind },
+        8 => s.app.lines[0].core.act(.LastPane),
+        _ => s.prints(i, WRITES[n / 97 % 24])?,
+    }
+    false
+}
+
+test "a window that is not drawn again looks as if it had been" {
+    let s = met()?
+    let whole = met()?
+    s.app.restyle(.None, 13.0)
+    whole.app.restyle(.None, 13.0)
+    let shown = picture(s.app)
+    let n: u64 = 7
+    let drawn: u64 = 0
+    for step in 1..=1500u64 {
+        n = (n * 1103515245 + 12345) % 2147483648
+        let draws = happen(mut s, n / 64)?
+        if s.turn(step)? || draws { shown = picture(s.app); drawn += 1 }
+        let _ = happen(mut whole, n / 64)?
+        whole.app.look = whole.app.panes.wear(whole.app.look.kind, 13.0, .None)
+        let _ = whole.turn(step)?
+        assert differs(shown, picture(whole.app)) == ""
+    }
+    // Much was printed, and some of it not drawn, or this would show nothing.
+    assert s.printed > 500 && drawn < 1400
+}
