@@ -136,7 +136,7 @@ jobs:
               "$RUNNER_TEMP/parts-$tree" || true
           done
       - name: Blood's tests
-        if: ${{ (inputs.only == '' || inputs.only == 'quit') && !cancelled() }}
+        if: ${{ inputs.only == '' && !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
           "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood

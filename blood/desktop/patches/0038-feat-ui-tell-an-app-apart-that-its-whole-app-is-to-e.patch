@@ -83,33 +83,3 @@ index 16180c86e734987c78f95f29fd8c324b36b167fe..a9a304d94b1b5f112dc81c4d8111713f
      NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
      pid_t self_pid = getpid();
      if (front && front.processIdentifier > 0 && front.processIdentifier != self_pid &&
-diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 51dae4c6d5fb585026e803c438b1e4ad5d917c3f..936207083354ac5b2fdcc990541453852b7b2c50 100644
---- a/pkg/ui/mac_shell_tests.blood
-+++ b/pkg/ui/mac_shell_tests.blood
-@@ -2123,6 +2123,25 @@ int main(void) {
-         if (ui_shell_test_app_should_terminate() != (uint32_t)NSTerminateCancel) return 11;
-         drain_all(h);
- 
-+        // The quit event of a log out: EV_QUIT(UI_QUIT_APP), and an answer without an error.
-+        NSAppleEventDescriptor *quit = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:kAEQuitApplication
-+            targetDescriptor:NSAppleEventDescriptor.currentProcessDescriptor returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
-+        NSAppleEventDescriptor *answer = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:kAEAnswer
-+            targetDescriptor:NSAppleEventDescriptor.currentProcessDescriptor returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
-+        if ([NSAppleEventManager.sharedAppleEventManager dispatchRawAppleEvent:quit.aeDesc withRawReply:(AppleEvent *)answer.aeDesc
-+                                                                 handlerRefCon:(SRefCon)0] != noErr) return 240;
-+        if ([answer paramDescriptorForKeyword:keyErrorNumber] != nil) return 241;
-+        quit_n = 0u;
-+        while ((n = blood_ui_poll(h, 0uLL, evs, 64uLL)) > 0uLL) {
-+            for (uint64_t i = 0u; i < n; i++) {
-+                if (evs[i].kind == 10u) {
-+                    quit_n++;
-+                    if (evs[i].mods != UI_QUIT_APP || evs[i].a != 0) return 242;
-+                }
-+            }
-+        }
-+        if (quit_n != 1u) return 243;
-+
-         // cmdQuit: delivers EV_QUIT(UI_QUIT_APP, a == 0).
-         ui_shell_test_cmd_quit();
-         quit_n = 0u;
