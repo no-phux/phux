@@ -13,8 +13,6 @@ priv const RETRY_NS: u64 = 250000000
 priv const LONGEST_RETRY_NS: u64 = 8000000000
 /// When a server that had no room is offered the rest again.
 priv const FULL_NS: u64 = 2000000
-/// How long output that nobody sees may wait: about one picture of a screen.
-priv const REST_NS: u64 = 16000000
 
 /// How long the way to another computer may take.
 priv const OPENS_NS: u64 = 60000000000
@@ -67,7 +65,7 @@ pub struct Server {
     priv looks_until_ns: Option<u64> = .None,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
-    /// Until when nothing is read, since what came last was for nobody to see.
+    /// Until when nothing is read, since no picture would show it.
     priv rests_ns: Option<u64> = .None,
 }
 
@@ -84,9 +82,9 @@ pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { if s.rests_ns is .None { .Some(s.fd) } else { .None } } else if s.door >= 0 { .Some(s.door) } else { .None } }
 
-/// Nothing is to be drawn for what came last. A picture makes the loop wait for the screen; without one, output
-/// that goes on would keep it reading without a pause. While a key is on its way, its answer must not wait.
-pub fn Server.rest(mut s: Server, core: bphux.state.Core) { if s.fd >= 0 && s.typing.probe is .None { s.rests_ns = .Some(core.now_ns + REST_NS) } }
+/// Without this, output that goes on would keep the loop reading without a pause. While a key is on its way, its
+/// answer must not wait.
+pub fn Server.rest(mut s: Server, until_ns: u64) { if s.fd >= 0 && s.typing.probe is .None { s.rests_ns = .Some(until_ns) } }
 
 /// When there is something to do though nothing came.
 pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
