@@ -187,121 +187,9 @@ priv fn take(mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Ove
 
 priv fn shut(mut s: State, mut out: desk.base.Out) { s.open = false; out.asks.push(.Close) }
 
-/// Once after every change: follows the pane with the keyboard, and reads again when its agent has stopped or its
-/// folder is another.
-pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    if !s.open { return }
-    if s.fit(f) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
-    if s.lost(f) { return }
-    if s.doc is .Some(_) { look_at_file(mut s, f, mut out); return }
-    let .Some(p) = f.focus else { return }
-    s.away = false
-    let mark = mark_of(f, p)
-    let cwd = if f.tile(p) is .Some(t) { t.cwd.clone() } else { "" }
-    if s.on != .Some(p.clone()) {
-        s.on = .Some(p.clone())
-        s.mark = mark
-        s.cwd = move cwd
-        s.reads = .None
-        s.diffs = .None
-        read(mut s, mut out)
-        return
-    }
-    let stopped = mark != s.mark && s.mark is .Working
-    let moved = cwd != s.cwd
-    s.mark = mark
-    s.cwd = move cwd
-    if stopped || moved { read(mut s, mut out) }
-}
-
-/// Whether what is read is out of reach. No answer comes then, so none is waited for.
-priv fn State.lost(mut s: State, f: desk.base.Facts) -> bool {
-    let of: Option<desk.base.PaneRef> = if s.doc is .Some(d) { .Some(d.on.clone()) } else { s.on.clone() }
-    let .Some(on) = of else { s.away = false; return false }
-    if !f.is_away(on) { return false }
-    s.away = true
-    s.reads = .None
-    s.diffs = .None
-    s.texts = .None
-    true
-}
-
-/// A file stays while the keyboard goes from pane to pane. It is read again when the agent of its own pane has stopped.
-priv fn look_at_file(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    let .Some(d) = s.doc.clone() else { return }
-    let on = f.today(d.on)
-    let mark = mark_of(f, on)
-    let back = std.mem.replace(mut s.away, false)
-    if mark == d.mark && !back { return }
-    s.doc = .Some(Doc { on: move on, path: d.path.clone(), line: d.line, mark, after: d.after })
-    if back || d.mark is .Working { read_file(mut s, mut out) }
-}
-
-/// What is there stays in view until the answer comes.
-priv fn read(mut s: State, mut out: desk.base.Out) {
-    let .Some(on) = s.on.clone() else { return }
-    if s.reads is .Some(_) { s.again = true; return }
-    s.again = false
-    s.turn += 1
-    s.reads = .Some(s.turn)
-    out.asks.push(.Checkout { on, of: .Status, turn: s.turn })
-}
-
-/// One at a time, so that running through the files does not queue a diff for each.
-priv fn read_diff(mut s: State, mut out: desk.base.Out) {
-    if s.diffs is .Some(_) { return }
-    let .Some(on) = s.on.clone() else { return }
-    let .Some(file) = s.file() else { s.show_nothing(); return }
-    s.turn += 1
-    s.diffs = .Some(s.turn)
-    s.asked = .Some(file.clone())
-    out.asks.push(.Checkout { on, of: .Diff { path: file.path.clone(), area: file.area }, turn: s.turn })
-}
-
-priv fn State.show_nothing(mut s: State) {
-    s.of = .None
-    s.page = Page {}
-}
-
-priv fn State.file(s: State) -> Option<File> {
+pub fn State.file(s: State) -> Option<File> {
     let x = s.changed()?
     .Some(File { path: x.path.clone(), area: x.area })
-}
-
-/// The file that is picked, if one is listed.
-pub fn State.changed(s: State) -> Option<view bphux.state.ChangedFile> {
-    if s.picked >= s.hits.len() { return .None }
-    if s.all is .Some(all) { .Some(all.files[s.hits[s.picked]]) } else { .None }
-}
-
-/// Lists what has the words that were typed, and picks `kept` again when that is still there.
-priv fn State.narrow(mut s: State, f: desk.base.Facts, kept: Option<File>) {
-    let words = desk.finder.words_of(s.query)
-    let hits: Vec<u64> = []
-    if s.all is .Some(all) {
-        for i in 0..all.files.len() {
-            let path = all.files[i].path.lower()
-            if words.all({ w => path.contains(w) }) { hits.push(i) }
-        }
-        s.picked = if kept is .Some(k) { hits.find_index({ i => all.files[i].path == k.path && all.files[i].area == k.area }) ?? hits.find_index({ i => all.files[i].path == k.path }) ?? 0 } else { 0 }
-    }
-    s.hits = move hits
-    s.keep_in_view(f)
-}
-
-/// Without its last letter.
-priv fn shorter(text: str) -> str {
-    let out = ""
-    let last = ""
-    for c in text.chars() { out.push(last); last = std.text.from_scalar(c) }
-    out
-}
-
-priv fn seek(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
-    let kept = s.file()
-    s.query = move text
-    s.narrow(f, kept)
-    if s.file() != kept { read_diff(mut s, mut out) }
 }
 
 /// Whether the diff in view is of the file that is picked.
@@ -309,63 +197,13 @@ pub fn State.is_fresh(s: State) -> bool { s.doc is .Some(_) || s.of == s.file() 
 
 pub fn State.is_reading(s: State) -> bool { if s.doc is .Some(_) { s.texts is .Some(_) } else { s.reads is .Some(_) || s.diffs is .Some(_) } }
 
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
-    let .Checkout { turn, answer } = move news else { return }
-    if s.texts == .Some(turn) { s.texts = .None; opened(mut s, f, move answer); s.page.stamp = turn; return }
-    // The changes are read anew when the file is put away.
-    if s.doc is .Some(_) { return }
-    if s.reads == .Some(turn) {
-        s.reads = .None
-        listed(mut s, f, move answer)
-        if s.again { read(mut s, mut out); return }
-        s.diffs = .None
-        read_diff(mut s, mut out)
-    } else if s.diffs == .Some(turn) {
-        s.diffs = .None
-        let asked = std.mem.take(mut s.asked)
-        if asked != s.file() { read_diff(mut s, mut out); return }
-        showed(mut s, f, asked, move answer)
-    }
-}
-
-priv fn listed(mut s: State, f: desk.base.Facts, move answer: bphux.state.CheckoutAnswer) {
-    let kept = s.file()
-    match move answer {
-        .Status(all) => {
-            s.why = ""
-            s.all = .Some(move all)
-            s.narrow(f, kept)
-        },
-        .Refused { why } => { s.why = why; s.all = .None; s.hits = []; s.picked = 0; s.files_top = 0 },
-        .Diff(_) | .File(_) => {},
-    }
-}
-
-priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: bphux.state.CheckoutAnswer) {
-    // The same file read again stays where the person reads.
-    let top = if of == s.of { s.page.top } else { 0 }
-    s.show_nothing()
-    s.of = of.clone()
-    match move answer {
-        .Diff(d) => {
-            s.page.sheet = Sheet.of(d.text)
-            let _ = s.page.sheet.fit(columns(s, f))
-            s.page.note = if d.binary { "This file is not text." } else if d.cut { "This is only the start. The rest is too long to send." } else if s.rows() == 0 { "No line of it is changed." } else { "" }
-            s.page.raw = move d.text
-            s.page.top = std.num.min(top, last_top(s, f))
-        },
-        .Refused { why } => { s.page.note = why },
-        .Status(_) | .File(_) => {},
-    }
-}
-
 /// Whether the page is a document that is drawn.
 pub fn State.draws(s: State) -> bool { s.page.paper is .Some(_) && s.shows is .Drawn }
 
 /// The rows of what is in view.
 pub fn State.rows(s: State) -> u64 { if s.shows is .Drawn && s.page.paper is .Some(p) { p.rows.len() } else { s.page.sheet.rows.len() } }
 
-priv fn State.fit(mut s: State, f: desk.base.Facts) -> bool {
+pub fn State.fit(mut s: State, f: desk.base.Facts) -> bool {
     let drawn = ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64()
     if s.draws() && std.mem.take(mut s.page.paper) is .Some(p) {
         let again = p.fit(drawn)
@@ -481,7 +319,7 @@ priv fn pick(mut s: State, f: desk.base.Facts, at: u64, mut out: desk.base.Out) 
 /// How many are listed.
 pub fn State.count(s: State) -> u64 { s.hits.len() }
 
-priv fn State.keep_in_view(mut s: State, f: desk.base.Facts) {
+pub fn State.keep_in_view(mut s: State, f: desk.base.Facts) {
     let fit = files_shown(s, f)
     let top = std.num.min(s.files_top, if s.count() > fit { s.count() - fit } else { 0 })
     s.files_top = if s.picked < top { s.picked } else if s.picked >= top + fit { s.picked + 1 - fit } else { top }

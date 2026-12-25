@@ -313,31 +313,6 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
     }
 }
 
-/// A button or a field of a notice answers what it was about, and the window stays as it is.
-priv fn App.heard_notice(mut a: App, id: str, reply: desk.base.Reply) {
-    if reply is .Opened { a.open_notice(id); return }
-    let w = a.front() ?? { return }
-    let facts = a.windows[w].facts.clone()
-    let out = desk.base.Out {}
-    desk.waiting.replied(mut a.windows[w].areas.waiting, facts, id, reply, mut out)
-    a.carry_out(w, mut out)
-}
-
-/// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
-priv fn App.open_notice(mut a: App, id: str) {
-    let w = a.front() ?? { return }
-    for item in a.windows[w].facts.waiting {
-        if item.is(id) && item.place.pane is .Some(_) {
-            a.show(w, item.place.clone(), .Here)
-            return
-        }
-    }
-    if a.ended_at(w, id) is .Some(place) { a.show(w, place, .Here); return }
-    let out = desk.base.Out {}
-    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
-    a.carry_out(w, mut out)
-}
-
 /// Where that connection is. None for one that another has taken the place of.
 pub fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_index({ l => l.id == id }) }
 
