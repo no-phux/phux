@@ -15,11 +15,6 @@ on:
         required: false
         type: boolean
         default: false
-      only:
-        description: "mac or linux; empty for both."
-        required: false
-        type: string
-        default: ""
       trial:
         description: A failure shows on the job and leaves the run green.
         required: false
@@ -33,7 +28,6 @@ permissions:
 jobs:
   # phux and its installer, with a key of this run in the place of the release key.
   phux-linux:
-    if: inputs.only != 'mac'
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +64,6 @@ jobs:
           retention-days: 3
 
   mac:
-    if: inputs.only != 'linux'
     # One job builds phux and does the rest: Macs are few, and nobody waits for this.
     runs-on: macos-26
     continue-on-error: ${{ inputs.trial }}
@@ -155,7 +148,6 @@ jobs:
           retention-days: 14
 
   linux:
-    if: inputs.only != 'mac'
     needs: phux-linux
     strategy:
       fail-fast: false

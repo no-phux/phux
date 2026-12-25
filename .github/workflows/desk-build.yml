@@ -1,6 +1,6 @@
 # Builds the desktop app in Blood as people install it: Phux Blood.app for Apple silicon, and a
-# directory for GNU/Linux on x86-64 and ARM. The archives are named after the commit, as the command
-# line's are, and next.yml publishes both from the same one.
+# directory for GNU/Linux on x86-64 and ARM. The archives are named after the commit. blood.yml calls it,
+# and then desk-proof.yml.
 # With `sign` the Mac app is signed and notarized, and a disk image is made too.
 name: desk-build
 
@@ -15,11 +15,6 @@ on:
         description: The channel that publishes it.
         required: true
         type: string
-      only:
-        description: Empty for every system, or `mac` or `linux`.
-        required: false
-        type: string
-        default: ""
       sign:
         description: Sign and notarize the Mac app; fails without Apple's secrets. Off only to try a build.
         required: false
@@ -52,7 +47,6 @@ permissions:
 
 jobs:
   mac:
-    if: inputs.only != 'linux'
     runs-on: macos-26
     continue-on-error: ${{ inputs.trial }}
     timeout-minutes: 90
@@ -107,7 +101,6 @@ jobs:
           retention-days: 14
 
   linux:
-    if: inputs.only != 'mac'
     strategy:
       fail-fast: false
       matrix:
