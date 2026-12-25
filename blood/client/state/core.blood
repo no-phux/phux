@@ -110,6 +110,8 @@ pub struct Core {
     /// Memory was freed and not yet given back.
     priv loose: bool = false,
     priv peers: Vec<Peer> = [],
+    /// The panes of this server that ask something, as it says.
+    priv asking: Vec<PaneId> = [],
     priv elsewhere: Elsewhere = Elsewhere {},
     /// What a restart of the server ended. Only read by a client that looks everywhere.
     pub stopped: Vec<Stopped> = [],
@@ -194,7 +196,8 @@ priv const RELOAD_KEY: str = "phux.config.reload/v1"
 priv const PROJECT_KEY: str = "phux.session.project/v1"
 priv const AGENT_KEY: str = "phux.agent/v1"
 priv const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
-/// That a program of a linked machine asks something. What it asks stays there.
+/// That a program asks something. Nothing else says that it no longer does. What one of a linked
+/// machine asks stays there.
 priv const ASKED_KEY: str = "phux.agent.asked/v1"
 
 /// `seed` is 12 random bytes.
