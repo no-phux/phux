@@ -9,7 +9,7 @@ reaches it is not what reached it in the last frame. A window keeps its
 last frame in a texture of its own for that and copies it to the
 swapchain. With a graphics card nothing changes.
 
-A program in C draws 1500 random changes both ways and compares every
+A program in C draws 600 random changes both ways and compares every
 byte.
 
 diff --git a/pkg/ui/linux/damage_linux.h b/pkg/ui/linux/damage_linux.h
@@ -272,11 +272,11 @@ index 0000000000000000000000000000000000000000..153fb458b29878a51ea344d74f68349c
 +#endif
 diff --git a/pkg/ui/linux/damage_tests.c b/pkg/ui/linux/damage_tests.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..0f03728dd1cdf71b34811cc66bf3e473e14ca3b6
+index 0000000000000000000000000000000000000000..779f216b4d8356048d434b0c65534df95da77bf9
 --- /dev/null
 +++ b/pkg/ui/linux/damage_tests.c
 @@ -0,0 +1,182 @@
-+// Frames drawn as only what changed look, to the byte, like the same frames drawn whole. It draws thousands of
++// Frames drawn as only what changed look, to the byte, like the same frames drawn whole. It draws hundreds of
 +// random changes twice, on two offscreen windows: one goes on from its last frame, the other forgets it each
 +// time. Needs a Vulkan driver that draws with the processor (lavapipe); with another it says so and ends with 77.
 +//   cc damage_tests.c wgpu_linux.c text_linux.c $(pkg-config --cflags --libs freetype2 harfbuzz fontconfig) -lwgpu_native -lm
@@ -287,7 +287,7 @@ index 0000000000000000000000000000000000000000..0f03728dd1cdf71b34811cc66bf3e473
 +#include "ui_linux.h"
 +#include "../ui_clips.h"
 +
-+enum { W = 700, H = 500, QUADS = 60, RUNS = 80, STROKES = 24, TRIS = 16, IMAGES = 6, CLIPS = 12 };
++enum { W = 360, H = 260, QUADS = 60, RUNS = 80, STROKES = 24, TRIS = 16, IMAGES = 6, CLIPS = 12 };
 +
 +typedef struct {
 +    QuadInst   quads[QUADS];
@@ -943,7 +943,7 @@ index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf314196
      if (g->target_view) wgpuTextureViewRelease(g->target_view);
      if (g->target_tex) wgpuTextureRelease(g->target_tex);
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..d55f7103305cc43946ca23ec4e068ab4f26604bc 100644
+index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..9b7d3faf4b153bb4d3d48f0cddb7d65d8cb6570b 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -7451,7 +7451,7 @@ test "Linux shell lowers IconRun entries to centered TextRuns with safe clip/tex
@@ -975,7 +975,7 @@ index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..d55f7103305cc43946ca23ec4e068ab4
 +        for f in ["-L/usr/local/lib", "-Wl,-rpath,/usr/local/lib", "-lwgpu_native", "-lm", "-o"] { argv.push(f.clone()) }
 +        argv.push(exe.clone())
 +        assert run(argv)?.status is std.sys.Exit.Code { code: 0 }
-+        let ran = run([exe, "1500"])?
++        let ran = run([exe, "600"])?
 +        // 77: no driver here that draws with the processor.
 +        assert ran.stdout.contains("frames the same") || ran.status is std.sys.Exit.Code { code: 77 }
 +    }

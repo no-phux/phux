@@ -103,7 +103,8 @@ jobs:
           tail -n 60 "$RUNNER_TEMP/log"
           # Without this line the run did not get to its end.
           grep -E '^(ok )?listed=' "$RUNNER_TEMP/log" | grep -v 'picked=0'
-          { sed -nE 's/^ *fail cases=.* failed in ui[^:]*:(.*)#[0-9a-f]+ .*/\1/p; s/^refused ([^:]*):.*/refused \1/p' "$RUNNER_TEMP/log"; } | sort -u >"$RUNNER_TEMP/failures"
+          # A test's name stands on the line before what became of it: failed, timed out, crashed.
+          awk '/^ *[a-z]+ cases=/ { if ($1 != "pass") print name } /^refused / { sub(/:.*/, ""); print } { name = $0; sub(/ \(depth .*/, "", name) }' "$RUNNER_TEMP/log" | sort -u >"$RUNNER_TEMP/failures"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
