@@ -70,17 +70,35 @@ test "a person's paste is trusted, and a path from a list is not" {
     assert c.out.view_of() == want.view_of()
 }
 
-test "the terminal's colours are told once to a server that takes them" {
+test "the terminal's colours are told to a server that takes them, once it has attached this client" {
     let c = a_core()
+    c.client.connection = .Connecting
     c.out.clear()
     c.host_colors([1, 2, 3, 4, 5, 6])
-    assert c.out.is_empty()
     let hello = std.bytes.Bytes.new()
     bphux.put_field(mut hello, 4, [7, 0, 0, 0, 0, 0x20, 0, 0, 0])
     let _ = try c.apply(bphux.HELLO_OK, hello)
+    assert c.out.is_empty()
     let want = std.bytes.Bytes.new()
     bphux.viewport_colors(mut want, [1, 2, 3, 4, 5, 6])
-    assert c.out.view_of() == want.view_of()
+    // The terminal tells others before the server answers: only the last ones count.
+    c.host_colors([9, 9, 9, 4, 5, 6])
+    c.host_colors([1, 2, 3, 4, 5, 6])
+    assert c.out.is_empty()
+    let nobody = std.bytes.Bytes.new()
+    for _ in 0..64u64 { nobody.push_byte(0) }
+    let attached = std.bytes.Bytes.new()
+    bphux.put_field(mut attached, 1, nobody)
+    // The second time is after the connection was lost.
+    for _ in 0..2u64 {
+        let _ = try c.apply(bphux.ATTACHED, attached)
+        assert c.out.len() > want.len() && c.out.view_of()[..want.len()] == want.view_of()
+        c.client.connection = .Lost { why: "gone", tries: 1 }
+        c.out.clear()
+        let _ = try c.apply(bphux.HELLO_OK, hello)
+        assert c.out.is_empty()
+    }
+    c.client.connection = .Attached
     c.out.clear()
     c.host_colors([1, 2, 3, 4, 5, 6])
     assert c.out.is_empty()

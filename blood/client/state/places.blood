@@ -103,6 +103,7 @@ pub fn Core.end_session(mut c: Core, id: u32, empty: bool) {
     let n = c.ask(.Plain { what: if empty { "Could not delete the session" } else { "Could not end the session" } })
     let op = c.operation(n)
     if empty { bphux.delete_session(mut c.out, n, op, key) } else { bphux.kill_session(mut c.out, n, op, key) }
+    if id == c.client.session.id { c.sends_away([p.id.clone() for p in c.client.panes], n) }
 }
 
 priv const LOCK_KEY: str = "phux.view.size-lock/v1"

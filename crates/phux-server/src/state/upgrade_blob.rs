@@ -188,6 +188,7 @@ fn pane_blob(
         master_fd: None,
         vt_replay_bytes: Vec::new(),
         scrollback_bytes: Vec::new(),
+        blanks_erased: false,
         retained_exit,
         retain_secs,
         asked: None,

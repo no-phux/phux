@@ -17,6 +17,7 @@ fn render_grid(t: &GhosttyTerminal<'_>) -> Vec<String> {
     synth.screen_state(t, 0).expect("screen_state").lines
 }
 
+mod blanks;
 mod incremental;
 mod kitty;
 mod modes;

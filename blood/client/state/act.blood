@@ -4,7 +4,7 @@ namespace bphux.state
 priv const AWAKE_KEY: str = "phux.keep-awake.mode/v1"
 
 pub fn Core.act(mut c: Core, a: Action) {
-    if c.type_ahead(a) { return }
+    if c.type_ahead(a) || c.type_after(a) { return }
     if c.two is .Some(_) { if c.act_two(a) { return } }
     // Nobody would see the box again, and its program would go on.
     if a is .SwitchSession { .. } | .SwitchHost { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
@@ -131,6 +131,7 @@ priv fn Core.act_on_session(mut c: Core, a: Action) {
             let n = c.ask(.Plain { what: "Could not end the session" })
             let op = c.operation(n)
             bphux.kill_session(mut c.out, n, op, c.session)
+            c.sends_away([p.id.clone() for p in c.client.panes], n)
         },
         .Detach => {
             // With no server to answer, leaving is up to this client.
@@ -150,7 +151,7 @@ pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
     if c.client.popup is .Some(p) { out.push(p.pane.clone()); return out }
     let .Some(t) = c.client.tab() else { return out }
     if !c.client.sync_panes || t.zoomed { out.push(t.focus.clone()); return out }
-    for s in t.root.slots() { out.push(s.pane().to_owned()) }
+    for s in t.root.slots() { if c.client.pane(s.pane()) is .Some(p) && !p.going.is_empty() { continue }; out.push(s.pane().to_owned()) }
     out
 }
 
@@ -212,6 +213,7 @@ priv fn Core.act_on_pane(mut c: Core, a: Action) {
         .ClosePane { pane } => {
             let n = c.ask(.Plain { what: "Could not close the pane" })
             bphux.kill_pane(mut c.out, n, pane)
+            c.sends_away([pane.clone()], n)
         },
         .FocusPane { pane } => { let _ = c.focus_pane(pane) },
         .FocusDirection { to } => { if neighbour(c.client.tabs[i].root, focus, to) is .Some(p) { let _ = c.focus_pane(p) } },
@@ -338,6 +340,7 @@ priv fn Core.act_on_tab(mut c: Core, a: Action) {
             for s in c.client.tabs[index].root.slots() { for e in s.entries { panes.push(e.pane.clone()) } }
             let n = c.ask(.Plain { what: "Could not close the tab" })
             bphux.close_tab(mut c.out, n, panes)
+            c.sends_away(panes, n)
         },
         .SelectTab { index } => c.select(index),
         .NextTab => c.select(round(i, count, true)),

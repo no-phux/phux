@@ -103,6 +103,8 @@ pub struct Pane {
     pub script: str = "",
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
+    /// The requests that are to take it away and that the server has not carried out, or `ENDED`. No key goes to it.
+    pub going: Vec<u32> = [],
     /// Its programs are stopped.
     pub frozen: bool = false,
     /// Someone keeps its input to themselves: this client (true) or another.

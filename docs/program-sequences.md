@@ -132,10 +132,14 @@ window-focus changes.
 | `OSC 7501 ; ? ST` | [Feature detection](./program-protocol.md#feature-detection) |
 | `CSI c` | `CSI ? ... c` |
 | `CSI > q` | `libghostty`; do not detect phux by this. |
-| `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | User's terminal colours as last seen |
+| `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | Colours of the terminal or app that used the pane last |
+| `CSI ? 996 n` | `CSI ? 997 ; 1 n` on a dark background, `; 2 n` on a light one |
 | `CSI 14 t`, `CSI 16 t`, `CSI 18 t` | Pane size; cell size 8x16 when unknown |
 
-Not answered: `CSI 21 t`, ENQ, `CSI ? 996 n`. OSC 52 reads follow
+After `CSI ? 2031 h`, a pane gets `CSI ? 997 ; 1 n` or `; 2 n` when those
+colours change.
+
+Not answered: `CSI 21 t`, ENQ. OSC 52 reads follow
 [Clipboard](#clipboard-osc-52).
 
 ## The agent record

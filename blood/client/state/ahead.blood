@@ -42,17 +42,22 @@ pub fn Core.never_landed(mut c: Core) {
     if !w.typed.is_empty() { c.say(.Warning, "The new pane does not have the keyboard.${left_out(w)}") }
 }
 
-/// Until when a pane is waited for that was asked for and is to get the keyboard.
-pub fn Core.awaits(c: Core) -> Option<u64> { match c.ahead { .Some(w) => .Some(w.until_ns), .None => .None } }
+/// Until when no pane may be typed into: one was asked for that is to get the keyboard, or the one that has
+/// it is about to go.
+pub fn Core.awaits(c: Core) -> Option<u64> { match c.ahead { .Some(w) => .Some(w.until_ns), .None => c.passes_on() } }
 
 /// It is waited for no longer.
-pub fn Core.give_up(mut c: Core) { c.ahead = .None }
+pub fn Core.give_up(mut c: Core) {
+    c.ahead = .None
+    c.after = .None
+    for p in mut c.client.panes { p.going.clear() }
+}
 
 /// Whether one that was asked for did not come. Says so once.
 pub fn Core.take_missed(mut c: Core) -> bool { std.mem.take(mut c.no_landing) }
 
 /// How much waits for a pane that will not come on this connection.
-pub fn Core.left_behind(c: Core) -> u64 { match c.ahead { .Some(w) => w.typed.len(), .None => 0 } }
+pub fn Core.left_behind(c: Core) -> u64 { (match c.ahead { .Some(w) => w.typed.len(), .None => 0 }) + (match c.after { .Some(w) => w.typed.len(), .None => 0 }) }
 
 /// After the person asked for a pane of a 1.x session.
 pub fn Core.await_pane(mut c: Core) { if c.on_its_way() { c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS }) } }

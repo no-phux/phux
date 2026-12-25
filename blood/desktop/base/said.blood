@@ -72,7 +72,7 @@ pub fn lines_in(w: Words, wide: f32) -> u64 {
 }
 
 /// The letters of the East are as wide as two others.
-priv fn cells_of(word: str) -> u64 {
+pub fn cells_of(word: str) -> u64 {
     let n: u64 = 0
     for ch in word.chars() { n += if ch >= 0x1100 { 2 } else { 1 } }
     n
