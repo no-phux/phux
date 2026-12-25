@@ -216,6 +216,7 @@ if [ "$mac" -eq 1 ]; then
 fi
 
 updates rollback.txt --rollback
+check "phux update --rollback says that the app went back" grep -q "Phux Blood went back" "$out/rollback.txt"
 check "both are the old build again" is "$old" "$old_app"
 check "the session goes on after it" sessions
 check "the app of before starts" "$installed/$program" --version

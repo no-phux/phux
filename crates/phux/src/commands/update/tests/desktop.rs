@@ -203,7 +203,7 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     };
     let outcome = update(&offline, &bin, Some(app.clone()), &back)?;
     assert_eq!(outcome.action, Action::RolledBack);
-    assert_eq!(outcome.desktop, Some(Desktop::Updated));
+    assert_eq!(outcome.desktop, Some(Desktop::WentBack));
     assert_eq!(fs::read_to_string(bin.join("phux"))?, "old phux");
     assert_eq!(program(&app)?, "old\n");
     assert!(offline.downloads.borrow().is_empty());
