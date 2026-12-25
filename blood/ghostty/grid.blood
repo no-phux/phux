@@ -171,7 +171,9 @@ pub fn c_style(s: vt.Style) -> CStyle {
 }
 
 @export("ghostty_style_default")
-pub fn style_default(out: Any) { provide { std.Unsafe } { let _ = store<CStyle>(out, c_style(vt.Style.default())) } }
+pub fn style_default(out: Any) {
+    provide { std.Unsafe } { if !out.is_null() { let _ = store<CStyle>(out, c_style(vt.Style.default())) } }
+}
 
 @export("ghostty_cell_get")
 pub fn cell_get(raw: u64, data: i32, out: Any) -> i32 {
@@ -284,6 +286,7 @@ pub fn terminal_grid_ref(t: Any, point: CPoint, out: Any) -> i32 needs { std.Uns
     look<i32>(t, INVALID) { term =>
         if point.x.to_u64() >= term.vt.cols() { return INVALID }
         let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        if out.is_null() { return OK }
         store<CGridRef>(out, new_ref(t, term.vt, row, point.x))
     }
 }

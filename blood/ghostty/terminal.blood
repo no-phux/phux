@@ -287,6 +287,7 @@ pub fn publish(move term: Term) -> Any needs { std.Unsafe, Heap } {
 @export("ghostty_terminal_new")
 pub fn terminal_new(allocator: Any, out: Any, cols: u16, rows: u16) -> i32 {
     provide { std.Unsafe } { provide { Heap } {
+        if out.is_null() { return INVALID }
         let _ = store<Any>(out, null())
         if cols == 0 || rows == 0 { return INVALID }
         let block = publish(new_term(cols.to_u64(), rows.to_u64()))

@@ -60,6 +60,7 @@ pub const EXTRA_BYTES: u64 = 16
 pub const STYLE_BYTES: u64 = 16
 
 pub fn new_record<T: std.Copy>(out: Any, move value: T) -> i32 needs { std.Unsafe, Heap } {
+    if out.is_null() { return INVALID }
     let p = c_malloc(std.mem.size_of<T>())
     if p.is_null() { let _ = store<Any>(out, null()); return OUT_OF_MEMORY }
     let _ = store<T>(p, move value)
@@ -69,6 +70,7 @@ pub fn new_record<T: std.Copy>(out: Any, move value: T) -> i32 needs { std.Unsaf
 @export("ghostty_render_state_new")
 pub fn render_state_new(allocator: Any, out: Any) -> i32 {
     provide { std.Unsafe } { provide { Heap } {
+        if out.is_null() { return INVALID }
         let palette = c_malloc(768)
         let colors = default_palette()
         for i in 0..256 { let _ = store<CRgb>(palette.at(i * 3), colors[i]) }
