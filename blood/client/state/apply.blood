@@ -35,7 +35,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         else if c.looked(n) is .Some(l) { c.look_failed(l, text) }
         // One that answers nothing this client asked.
         else if n == 0 && c.client.connection is .Attached { c.say(.Warning, "server error: ${one_line(text)}") }
-        else { c.failed(text) }
+        else { c.no_session = bphux.uint(body, 2) == SESSION_NOT_FOUND; c.failed(text) }
     }
     else if bphux.pane_field(body, 1) is .Some(id) {
         if kind == bphux.RESOURCE_CLOSED && !c.is_popup(id) { c.ended_early(id, small(body, 2), small(body, 4), true) }
@@ -44,6 +44,9 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         else if kind == bphux.RESOURCE_CLOSED { let _ = c.last_closed(body) }
     }
 }
+
+/// The server's refusal of a session that it does not have.
+priv const SESSION_NOT_FOUND: u64 = 102
 
 priv fn text_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(bphux.field(body, id) ?? b"") }
 

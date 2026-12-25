@@ -410,32 +410,6 @@ pub fn Facts.over_panes(f: Facts, wide: f32) -> f32 {
     side + std.num.max((room - wide) / 2.0, 0.0)
 }
 
-/// What a row says of a pane, the later the more it matters.
-@derive(Copy, Eq)
-pub enum Mark {
-    Quiet,
-    /// It runs out of sight.
-    Hidden,
-    /// It ended with the server.
-    Lost,
-    Working,
-    Finished,
-    Failed,
-    Asks,
-}
-
-pub fn Mark.word(m: Mark) -> str {
-    match m {
-        .Quiet => "",
-        .Hidden => "hidden",
-        .Lost => "did not come back",
-        .Working => "working",
-        .Finished => "finished",
-        .Failed => "failed",
-        .Asks => "asks",
-    }
-}
-
 /// The places of the font in the lists of the windows.
 @derive(Copy)
 pub struct Faces {

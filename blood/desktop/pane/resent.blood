@@ -11,6 +11,8 @@ pub struct Hold {
     /// Where the view was put in the terminal `gen`, and how many rows that had had by then.
     priv put: u64 = 0,
     priv rows: u64 = 0,
+    /// What was read there, until it is found.
+    priv read: Option<bphux.state.LookingBack> = .None,
 }
 
 /// Whether the person has scrolled since the view was put back. New rows below carry it along.
@@ -23,6 +25,8 @@ pub struct Picked { priv sel: vt.Selection, pub text: str, priv from_end: u64 }
 
 /// A selection of more than this is not looked for again.
 priv const MOST_PICKED: u64 = 100000
+/// More rows than any pane has.
+priv const ALL_THE_WAY: u64 = 1 << 40
 /// How many places a text is looked for in, nearest first.
 priv const TRIES: u64 = 6
 
@@ -51,16 +55,21 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if !(pane.replica.phase is .Live) { return }
     let gen = pane.replica.gen
     let before = std.mem.take(mut pane.scroll_before)
-    let to_end = std.mem.take(mut pane.to_end)
+    let read = std.mem.take(mut pane.read_before)
+    let to_end = pane.goal is .Newest
+    if to_end { pane.goal = .Nowhere }
     let fresh = if g.held is .Some(h) { h.gen != gen && g.lost is .None } else { false }
     if fresh { g.lost = std.mem.take(mut g.held) }
     let .Some(l) = std.mem.take(mut g.lost) else { return }
     // They may have gone on since the last picture. A view that was still to be put back had not all of its rows.
-    if before is .Some(n) && l.gen != gen && (fresh || n < l.put) { l.back = n }
-    if to_end { l.back = 0 }
+    if before is .Some(n) && l.gen != gen && (fresh || n < l.put) { l.back = n; l.read = move read }
+    if to_end { l.back = 0; l.read = .None }
+    // Pages of older lines may have come in front already.
+    if l.gen != gen && pane.goal is .Oldest { l.back = ALL_THE_WAY; l.read = .None }
     if pane.replica.screen.is_alt_screen() { return }
     if l.gen == gen && l.scrolled(pane.replica.screen) { return }
     pane.replica.screen.scroll(.Bottom)
+    if l.read is .Some(r) { if below(pane.replica, r) is .Some(n) { l.back = n; l.read = .None } }
     if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
     pane.scroll = pane.replica.screen.viewport_offset()
     g.left = if pane.scroll > 0 { .Some(ever(pane.replica.screen).saturating_sub(g.below)) } else { .None }
@@ -72,6 +81,12 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     l.put = pane.scroll
     l.rows = ever(pane.replica.screen)
     if more && (pane.scroll < l.back || l.picked is .Some(_)) { g.lost = .Some(move l) }
+}
+
+/// How many rows are below what was read. Those may wrap in other places than they did.
+priv fn below(r: bphux.Replica, was: bphux.state.LookingBack) -> Option<u64> {
+    let top = r.finds(was.place, was.had)?
+    .Some((r.screen.scrollback_len() + r.screen.rows()).saturating_sub(top + was.place.rows.len()))
 }
 
 /// Where the text is now: of the places nearest to the one it had, counted from the end.

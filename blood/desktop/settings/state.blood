@@ -59,6 +59,8 @@ pub struct File {
     pub how: Standing = .Waiting,
     /// The text last applied, so a save of our own is not taken for a change from outside.
     pub text: str = "",
+    /// Why the last change to it could not be written, until one is.
+    pub unsaved: str = "",
 }
 
 pub enum Early {
@@ -256,11 +258,23 @@ priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let keys = keys_of(f, s.own.text)
     read.keys = move keys.one
     read.after = move keys.more
-    if read.fault != had && !read.fault.is_empty() { s.fault = read.fault.clone(); tell(f, s.fault, mut out) }
+    let now = if read.fault.is_empty() { s.amiss() } else { read.fault.clone() }
+    if now != had {
+        if !had.is_empty() { out.asks.push(.Unsay { text: had }) }
+        s.fault = now
+        if !s.fault.is_empty() { tell(f, s.fault, mut out) }
+    }
     let theme_file = read.theme_file.clone()
     apply(s, f, read, mut out)
     if !theme_file.is_empty() { out.asks.push(.Load { area: "settings", what: "theme:${theme_file}", path: theme_file.clone() }) }
     if s.themes.len() < 3 { s.themes = house() }
+}
+
+/// Why one of the files could not be read or written, or nothing.
+priv fn State.amiss(s: State) -> str {
+    if s.config.how is .Broken { why } { return why.clone() }
+    if s.own.how is .Broken { why } { return why.clone() }
+    if s.config.unsaved.is_empty() { s.own.unsaved.clone() } else { s.config.unsaved.clone() }
 }
 
 priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {

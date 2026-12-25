@@ -396,3 +396,19 @@ test "what came from the old app is in the same message, once" {
     let _ = a.settle()
     assert a.windows[0].areas.settings.came.is_empty()
 }
+
+test "a window whose session is gone at the start goes to another, and says so" {
+    let a = App.new(false)
+    assert a.restore("{\"windows\":[{\"frames\":[{\"computer\":\"far\",\"session\":\"old\"}]}]}")
+    connect(mut a)
+    let n = a.showing(0) ?? 9
+    a.lines[n].core.placed = false
+    a.lines[n].core.client.session.name = ""
+    a.lines[n].core.no_session = true
+    a.lines[n].server.left = true
+    let _ = a.settle()
+    assert a.effects.any({ e => e is .Dial { computer, target, .. } && computer == "far" && target is .Last })
+    connect(mut a)
+    let now = a.showing(0) ?? 9
+    assert now != n && a.lines[now].note.contains("The session old is gone")
+}

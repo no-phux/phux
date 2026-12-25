@@ -1,0 +1,31 @@
+/// How it stands with a pane, as its row says it.
+namespace desk.base
+
+/// What a row says of a pane, the later the more it matters.
+@derive(Copy, Eq)
+pub enum Mark {
+    Quiet,
+    /// It runs out of sight.
+    Hidden,
+    /// It ended with the server.
+    Lost,
+    Working,
+    /// Its bell rang and nobody has looked.
+    Rang,
+    Finished,
+    Failed,
+    Asks,
+}
+
+pub fn Mark.word(m: Mark) -> str {
+    match m {
+        .Quiet => "",
+        .Hidden => "hidden",
+        .Lost => "did not come back",
+        .Working => "working",
+        .Rang => "bell",
+        .Finished => "finished",
+        .Failed => "failed",
+        .Asks => "asks",
+    }
+}

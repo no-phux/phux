@@ -57,6 +57,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
 | the reason for no window | On Linux only a missing display is said to be one, not a missing driver or font |
 | the end of the app | Cmd+Q, Quit in the Dock and a log out reach `on_quit`, and are not the closing of a window |
+| waits on time | On a Mac a short wait ends on time, and not 60 ms late, while a window is in front |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,

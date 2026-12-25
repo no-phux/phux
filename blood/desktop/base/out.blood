@@ -70,6 +70,8 @@ pub enum Ask {
     Drop { at: u64 },
     /// Says it above that connection's panes, until the person puts it away.
     Say { line: LineId, text: str },
+    /// It is not so any more: takes it back wherever it still stands.
+    Unsay { text: str },
     /// The header of a pane is dragged. `splits` marks where the pane would land, and moves it there.
     Carry { on: PaneRef, drag: ui.DragEvent },
     /// Opens a pane in a session of a computer, which is made when there is none of that name, and goes

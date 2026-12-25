@@ -1,0 +1,11 @@
+# Who goes to the top while older lines are still coming gets to the oldest of all.
+focus
+size 1000 640
+wait $
+sh phux spawn --retain --session work --json -- awk 'BEGIN { for (j = 0; j < 300; j++) e = e "\033[m"; for (i = 1; i <= 9000; i++) print "old " i " " e "line" }'
+wait ended 0
+wait 5 of 5
+click 5 of 5
+wait old 9000 line
+run scroll-top
+wait old 1 line

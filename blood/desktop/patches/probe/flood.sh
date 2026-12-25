@@ -46,6 +46,36 @@ leave() {
 drawn() { grep -c 'ui metal trace' "$out/$app.log"; }
 costs() { says "$1, app and server" "$(eye use 5 "$pid" "$server")"; }
 
+# The last line of what a program printed must be in the window soon after it, with nothing else to wake the app:
+# the cursor does not blink, and only the screen is looked at. Every second time more is printed than can be sent.
+last_lines() {
+  local good=0 i name code heavy seen
+  "$phux" send-keys work:0.0 "printf '\\e[2 q'" Enter
+  for i in $(seq 30); do
+    case $((i % 3)) in 0) name=red code='255;0;0' ;; 1) name=green code='0;255;0' ;; *) name=blue code='0;0;255' ;; esac
+    heavy=$((i % 2 * 300))
+    awk -v heavy="$heavy" -v code="$code" 'BEGIN {
+      for (j = 0; j < heavy; j++) e = e "\033[m"
+      for (n = 1; n <= 5000; n++) print "line " n " " e "of many"
+      printf "\033[48;2;%sm%60s\033[m", code, ""
+    }' >"$home/last"
+    rm -f "$home/over"
+    "$phux" send-keys work:0.0 "clear; cat $home/last; touch $home/over; sleep 2.5" Enter
+    for _ in $(seq 100); do [ -e "$home/over" ] && break; sleep 0.1; done
+    sleep 1
+    screencapture -x "$out/last-line.png"
+    seen="$(eye colour "$out/last-line.png" 260 700 500 240)"
+    if [ "$seen" = "$name" ]; then good=$((good + 1)); else
+      echo "FAIL  $app: time $i, the last line is $name and the window shows $seen"
+      cp "$out/last-line.png" "$out/last-line-$i.png"
+      failed=1
+    fi
+    sleep 2
+  done
+  says "the last line is there after output ended" "$good of 30"
+}
+
+failed=0
 for one in "ours $ours" "other $other"; do
   begin "${one%% *}" "${one#* }"
   costs "a pane that does nothing"
@@ -55,6 +85,7 @@ for one in "ours $ours" "other $other"; do
   sleep 1
   says "keys while nothing prints" "$(eye keys 20 260 70 600 400)"
   act chord ctrl-c
+  [ "$app" = other ] || last_lines
   "$phux" send-keys work:0.0 "$loop" Enter
   sleep 2
   before=$(drawn)
@@ -99,3 +130,4 @@ for one in "ours $ours" "other $other"; do
   costs "after another minute"
   leave
 done
+exit "$failed"

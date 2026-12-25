@@ -101,9 +101,9 @@ priv fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 
 priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     let ink = f.look.line
-    // Between two panes there is one cell. Letters begin right after it and seldom reach it from the left.
+    // Between two panes there is one cell. In its middle the line touches the letters of neither.
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new(if d.of is .Split { .. } { 1.0 } else { (d.at.w / 2.0).floor() }, 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
+        let r = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.describe(0, if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })

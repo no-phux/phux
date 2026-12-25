@@ -1,5 +1,5 @@
 // Measures what a window shows, by looking at the screen. X Y W H is the part to look at, in points from its top left.
-// usage: flood screen W H | flood frames SECONDS X Y W H | flood keys N X Y W H | flood stop X Y W H | flood use SECONDS PID...
+// usage: flood screen W H | flood colour PICTURE X Y W H | flood frames SECONDS X Y W H | flood keys N X Y W H | flood stop X Y W H | flood use SECONDS PID...
 import AppKit
 import ScreenCaptureKit
 
@@ -98,6 +98,20 @@ func stop(_ part: [String]) async throws {
   for t in after where t - last < 100 { last = t }
   print(String(format: "control-C: the output stood after %.0f ms; %d changes in 4 s", last - at, after.count))
 }
+/// Which pure colour a part of a picture of the screen has in it.
+func colour(_ path: String, _ part: [String]) {
+  guard let image = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()) else { print("no picture"); return }
+  let scale = Double(image.pixelsWide) / Double(CGDisplayBounds(CGMainDisplayID()).width)
+  let n = part.map { Double($0)! }
+  var seen = ["red": 0, "green": 0, "blue": 0]
+  for y in stride(from: n[1], to: n[1] + n[3], by: 2) { for x in stride(from: n[0], to: n[0] + n[2], by: 4) {
+    guard let c = image.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { continue }
+    let of = [("red", c.redComponent), ("green", c.greenComponent), ("blue", c.blueComponent)].sorted { $0.1 > $1.1 }
+    if of[0].1 - of[1].1 > 0.4 { seen[of[0].0]! += 1 }
+  } }
+  let most = seen.max { $0.value < $1.value }!
+  print(most.value > 50 ? most.key : "none")
+}
 func cost(_ seconds: Double, _ pids: [pid_t]) async throws {
   let before = pids.map(use), at = now()
   try await Task.sleep(for: .seconds(seconds))
@@ -112,6 +126,7 @@ func cost(_ seconds: Double, _ pids: [pid_t]) async throws {
 let args = Array(CommandLine.arguments.dropFirst())
 switch args[0] {
 case "screen": enlarge(Int(args[1])!, Int(args[2])!)
+case "colour": colour(args[1], Array(args[2...]))
 case "frames":
   let (stream, eye) = try await watch(Array(args[2...]))
   let at = now()

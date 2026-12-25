@@ -43,7 +43,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .Nothing => {},
         .Changed => c.show_two(),
         .Gone => c.finish(detach_reason(2)),
-        .Refused { why } => { c.client.connection = .Ended { why: one_line(why) } },
+        .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => c.picture(block, kind, body),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },

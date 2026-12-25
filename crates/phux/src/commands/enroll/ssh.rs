@@ -35,9 +35,9 @@ impl SshOutput {
     /// The failure worded with the command that failed, for the error path.
     pub(super) fn command_failure(&self, ssh_host: &str, argv: &[&str]) -> String {
         format!(
-            "`ssh {ssh_host} {}` failed: {}",
-            argv.join(" "),
-            self.failure_detail()
+            "{} (from `ssh {ssh_host} {}`)",
+            self.failure_detail(),
+            argv.join(" ")
         )
     }
 }

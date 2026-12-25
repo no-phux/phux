@@ -214,6 +214,31 @@ priv fn sent_anew(mut core: bphux.state.Core, text: str, gen: u64) {
     std.mem.swap(mut core.client.panes[0].replica, mut new.replica)
 }
 
+/// A pane so wide with those lines.
+priv fn wide(cols: u64, gen: u64) -> bphux.state.Pane {
+    let long = "a line of thirty letters or so"
+    let p = pane_with("", gen)
+    p.replica.screen = vt.Terminal.new(4, cols)
+    p.replica.screen.feed(std.bytes.of_str("${EIGHT}\r\n${long}\r\n${long}"))
+    p
+}
+
+test "lines below that wrap in a narrower window, or no more in a wider one, do not move what is read" {
+    for c in [(40u64, 20u64, 4i64), (20u64, 40u64, 6i64)] {
+        let panes = Panes.new()
+        let core = bphux.state.Core.new(c.0, 4, [1, 2])
+        core.client.panes.push(wide(c.0, 1))
+        core.scroll_pane(0, .Delta(c.2))
+        std.test.assert_eq("read", core.client.panes[0].replica.screen.row_text(0).trim_end(), "three")
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 0)
+        core.client.panes[0].replaced()
+        let new = wide(c.1, 2)
+        std.mem.swap(mut core.client.panes[0].replica, mut new.replica)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+        std.test.assert_eq("still read", core.client.panes[0].replica.screen.row_text(0).trim_end(), "three")
+    }
+}
+
 test "who goes to the end while the pane is sent anew is there afterwards" {
     // The old terminal is gone, is still shown, or is not even to be replaced yet.
     for phase in [bphux.Phase.Waiting, bphux.Phase.Staging, bphux.Phase.Live] {
@@ -224,6 +249,19 @@ test "who goes to the end while the pane is sent anew is there afterwards" {
         sent_anew(mut core, EIGHT, 2)
         let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
         assert core.client.panes[0].replica.screen.viewport_offset() == 0
+    }
+}
+
+test "who went to the oldest line is there after the pane was sent anew, until they scroll" {
+    for scrolls in [false, true] {
+        let panes = Panes.new()
+        let core = looking_back(mut panes)
+        core.scroll_pane(0, .Top)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+        if scrolls { let _ = panes.touch(on(), mut core.client.panes[0], .By { points: -20.0 }, 1) }
+        sent_anew(mut core, "a\r\nb\r\nc\r\n${EIGHT}", 2)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+        assert core.client.panes[0].at_oldest() == !scrolls
     }
 }
 

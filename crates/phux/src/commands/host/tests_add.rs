@@ -15,7 +15,7 @@ pub(super) fn opts() -> AddOpts {
         role: HostRole::Remote,
         name: None,
         endpoint_override: None,
-        quic_port: 8788,
+        quic_port: None,
         no_service: false,
         ssh_only: false,
         remote_phux: "phux".to_owned(),
