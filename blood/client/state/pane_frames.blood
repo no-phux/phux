@@ -2,6 +2,8 @@
 namespace bphux.state
 
 pub fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    let host = c.client.panes[i].id.host.clone()
+    c.heard_far(host)
     if kind == bphux.BELL {
         c.ring(i)
         return

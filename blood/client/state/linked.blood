@@ -31,7 +31,8 @@ pub fn Core.used_lately(mut c: Core, s: bphux.Snapshot) {
 }
 
 pub fn Core.settle_machines(mut c: Core) {
-    if !c.client.machines.is_empty() && c.now_ns >= c.ask_machines_ns { c.ask_machines() }
+    if !(c.client.connection is .Attached) { return }
+    if (!c.machines_known || !c.client.machines.is_empty()) && c.now_ns >= c.ask_machines_ns { c.ask_machines() }
 }
 
 priv fn far_name(name: str, id: PaneId) -> str { if name.is_empty() { "a pane" } else { one_line(name) } }

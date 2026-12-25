@@ -172,7 +172,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
         if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
-        if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
+        if k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
     } else if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
     if k.press is .Down {
         i.which_at = .None
