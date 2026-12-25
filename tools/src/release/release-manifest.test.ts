@@ -59,7 +59,9 @@ describe("manifest", () => {
   test("names cover every target on every channel", () => {
     for (const channel of CHANNELS) {
       const products = table(fixture(channel)["products"]);
-      expect(Object.keys(products)).toEqual(["phux"]);
+      expect(Object.keys(products)).toEqual(
+        channel === "blood" ? ["phux", "phux-blood"] : ["phux"],
+      );
       const artifacts = table(table(products["phux"])["artifacts"]);
       const identity = isCommitChannel(channel) ? `${channel}.${"a".repeat(40)}` : "v9.8.7";
       expect(Object.keys(artifacts)).toEqual([...TARGETS]);
