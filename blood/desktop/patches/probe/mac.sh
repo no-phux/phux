@@ -58,6 +58,27 @@ check "every button, pressed and released" "down mods=0 high=0" "up mods=0 high=
   "down mods=0 high=2" "up mods=0 high=2" "down mods=0 high=3" "up mods=0 high=3" "down mods=0 high=4" "up mods=0 high=4"
 check "a right drag with Shift" "down mods=2 high=1" "move mods=2" "up mods=2 high=1"
 check "scrolling, sideways too" "scroll mods=0"
+# Ten seconds of changes, of which the window is in the Dock for a while.
+act key u plain
+check "a window that can be seen draws" "frame drawn"
+act dock in
+check "a window in the Dock draws nothing" "frame skipped"
+since=$(($(wc -l <"$log") + 1))
+sleep 2
+if tail -n "+$since" "$log" | grep -q "frame drawn"; then echo "FAIL  it went on drawing in the Dock"; failed=1; fi
+act dock out
+check "it draws again when it is back" "frame drawn"
+sleep 7
+act key e option
+act key e plain
+check "a dead key" "ime text é"
+act full in
+check "full screen" "resize"
+sleep 2
+screencapture -x "$out/full.png"
+act full out
+check "and back" "resize"
+sleep 2
 act menus | tee "$out/menus.txt"
 act key t
 check "a menu command by its key" "tab.new"
