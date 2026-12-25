@@ -15,8 +15,10 @@ pub struct Glass {
     pub seen: Option<Seen> = .None,
     /// The person lets the cursor blink.
     priv blinks: bool = true,
-    /// Its letters have been measured.
+    /// It has the letters of its size and font.
     priv fitted: bool = false,
+    /// The cells of the screen it is on.
+    pub cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono(),
     /// When it has to be looked at again.
     pub wake: Option<u64> = .None,
     /// The rows it had ever had when the person left the last one.
@@ -40,7 +42,8 @@ pub struct Panes {
     pub all: Vec<Glass>,
     /// Those out of sight whose images a window still has.
     pub gone: Vec<Glass> = [],
-    pub metrics: ui.terminal.CellMetrics,
+    /// The cells of each scale that a window has: two screens can differ.
+    pub cells: Vec<ui.terminal.CellMetrics> = [],
     pub size: f32,
     /// The height of a row in text sizes, as it was asked for.
     pub line: f32 = 0.0,
@@ -56,7 +59,7 @@ pub struct Panes {
 }
 
 pub fn Panes.new() -> Panes {
-    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, palette: vt.Palette.default_dark() }
+    Panes { all: [], size: 13.0, palette: vt.Palette.default_dark() }
 }
 
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
@@ -153,6 +156,7 @@ priv fn put_on(f: desk.base.Faces, mut view: ui.terminal.PaneState) {
 
 pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
     p.faces = faces
+    p.cells = []
     for g in mut p.all { put_on(faces, mut g.view); g.fitted = false }
 }
 
@@ -161,9 +165,16 @@ pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
 }
 
-/// Another font or size.
-pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32, line: f32) {
-    p.metrics = metrics
+/// The cells of a screen. One that is not measured yet has those of another.
+pub fn Panes.cell_on(p: Panes, scale: f32) -> ui.terminal.CellMetrics {
+    for c in p.cells { if c.scale_factor == scale { return c } }
+    p.cells.get(0) ?? ui.terminal.CellMetrics.default_mono()
+}
+
+/// Another size: all has to be measured anew.
+pub fn Panes.resize(mut p: Panes, size: f32, line: f32) {
+    if size == p.size && line == p.line { return }
+    p.cells = []
     p.line = line
     p.size = size
     for g in mut p.all { g.fitted = false }
@@ -197,7 +208,7 @@ priv fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
 }
 
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
-pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, now_ns: u64) -> bool {
+pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, scale: f32, now_ns: u64) -> bool {
     if !pane.replica.drawable() { return false }
     let i = p.all.find_index({ g => g.pane == on }) ?? {
         let g = p.fresh(on)
@@ -211,9 +222,9 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     p.all[i].count_below(pane.replica.screen)
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
-    let fitted = p.all[i].fitted && p.all[i].view.snap.size == pane.replica.screen.size()
+    let metrics = p.cell_on(scale)
+    let fitted = p.all[i].fitted && p.all[i].cell.scale_factor == metrics.scale_factor && p.all[i].view.snap.size == pane.replica.screen.size()
     if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
-    let metrics = p.metrics
     let size = p.size
     let shape = p.shape
     let block = pane.scan.block
@@ -227,6 +238,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     }
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
+    p.all[i].cell = metrics
     p.all[i].hold(pane.replica.screen, pane.replica.gen)
     // Its program is in the middle of a drawing: the last whole picture stays.
     if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }

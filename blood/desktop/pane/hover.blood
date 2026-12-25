@@ -11,7 +11,7 @@ pub fn Panes.tells(p: Panes, on: desk.base.PaneRef, pane: bphux.state.Pane, targ
     let .Url(url) = target else { return false }
     let .Some(g) = p.of(on) else { return false }
     let .Some(h) = g.view.hover else { return false }
-    if h.target != target || !fits(url, p.metrics.cell_w, p.size, g.view.snap.size.cols) || h.row >= g.view.snap.rows.len() { return false }
+    if h.target != target || !fits(url, g.cell.cell_w, p.size, g.view.snap.size.cols) || h.row >= g.view.snap.rows.len() { return false }
     // A link that the terminal found is its own text.
     if !g.view.snap.rows[h.row].links.any({ l => l.start_col <= h.start_col && h.start_col < l.end_col }) { return true }
     !names_another(around(pane.replica.screen, h.row, h.start_col, h.end_col), url)

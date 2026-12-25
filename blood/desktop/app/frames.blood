@@ -272,7 +272,7 @@ pub fn App.fill_as_kept(mut a: App, w: u64) {
 
 /// Every pane gets the same room, whoever made the splits.
 priv fn App.even_out(mut a: App, w: u64) {
-    let cell = a.panes.metrics.cell_w
+    let cell = a.panes.cell_on(a.windows[w].facts.window.scale).cell_w
     // For each column, how many panes are side by side in it.
     let columns: Vec<(u64, u64)> = []
     for i in 0..a.windows[w].frames.len() {

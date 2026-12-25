@@ -225,7 +225,7 @@ test "evening out counts the panes on both sides of any line" {
     with_panes(mut a, 0, [1, 2])
     with_panes(mut a, 1, [3])
     a.command("even-out")
-    let cell = a.panes.metrics.cell_w
+    let cell = a.panes.cell_on(2.0).cell_w
     let (one, two) = (a.windows[0].frames[0].share - rest_of(2, cell), a.windows[0].frames[1].share - rest_of(1, cell))
     assert one > 100.0 && (one - 2.0 * two).abs() < 0.1
 }

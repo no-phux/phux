@@ -59,7 +59,6 @@ pub fn main() -> u8 needs { Io } {
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
         let takes: Vec<u32> = []
-        let measured: f32 = 0.0
         let worn: Vec<Worn> = []
         let typing: u8 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
@@ -83,8 +82,8 @@ pub fn main() -> u8 needs { Io } {
                 for e in edge.turn(mut a, now) { waits.push(e.clone()) }
                 if hosted { waits.append_move(hear_system(mut a, mut edge, win)) }
                 for l in mut a.lines { if l.turn() { changed = true } }
-                if dress(mut r, mut a, mut worn) { measured = 0.0; changed = true }
-                measured = measured_again(mut r, win, measured, mut a)
+                if dress(mut r, mut a, mut worn) { changed = true }
+                measure_screens(mut r, mut a)
                 clipped(mut r, win, now, mut edge, mut waits)
             }
             if titled(r, mut a) { changed = true }

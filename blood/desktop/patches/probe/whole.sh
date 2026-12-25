@@ -25,19 +25,26 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$app"
 xcrun swiftc -swift-version 5 -o "$out/mac" "$here/mac.swift" || exit 1
-# A short path: the name of a socket has little room.
-home="$(mktemp -d /tmp/whole.XXXX)"
-mkdir -p "$home/.config/phux" "$home/a folder"
-export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
-unset XDG_CONFIG_HOME XDG_STATE_HOME
-"$phux" server --socket "$PHUX_SOCKET" >"$out/server.log" 2>&1 &
-server=$!
-pid=
-trap 'kill "$server" $pid; rm -rf "$home"' EXIT
-for _ in $(seq 50); do [ -S "$PHUX_SOCKET" ] && break; sleep 0.2; done
-"$phux" new -d -s work || exit 1
-
-failed=0 mode= n=0
+home='' server='' pid='' failed=0 mode='' n=0
+trap 'kill $server $pid; rm -rf "$home"' EXIT
+# A server and a home that nobody used. A short path: the name of a socket has little room.
+settle_in() {
+  home="$(mktemp -d /tmp/whole.XXXX)"
+  mkdir -p "$home/.config/phux" "$home/a folder"
+  printf 'appearance = "%s"\n' "$mode" >"$home/.config/phux/desktop.toml"
+  printf '[defaults]\nshell = "/bin/bash"\n' >"$home/.config/phux/config.toml"
+  export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
+  unset XDG_CONFIG_HOME XDG_STATE_HOME
+  "$phux" server --session work --socket "$PHUX_SOCKET" >"$out/server-$mode.log" 2>&1 &
+  server=$!
+  for _ in $(seq 50); do [ -S "$PHUX_SOCKET" ] && break; sleep 0.2; done
+}
+leave() {
+  kill "$server"
+  wait "$server"
+  rm -rf "$home"
+  server='' pid=''
+}
 shot() { n=$((n + 1)); screencapture -x "$out/$mode-$(printf %02d "$n")-$1.png"; }
 act() { "$out/mac" "$1" "$pid" "${@:2}" 2>&1; }
 result() { if [ "$1" = 0 ]; then echo "ok    $mode: $2"; else echo "FAIL  $mode: $2"; failed=1; fi; }
@@ -55,7 +62,7 @@ begin() {
 
 for mode in dark light; do
   n=0
-  printf 'appearance = "%s"\n' "$mode" >"$home/.config/phux/desktop.toml"
+  settle_in
   begin
   reads "the window shows the session" work
   shot start
@@ -136,10 +143,10 @@ for mode in dark light; do
   begin
   sleep 1
   shot opened-again
-  prints "the panes went on" "hello-$mode"
+  prints "the panes went on" "hello-$mode" work:0.0
   act chord cmd-q
   sleep 2
-  pid=
+  leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"
 done
 exit "$failed"

@@ -100,8 +100,9 @@ check "groups without a name that carry something" "found AXStaticText 'in a cho
   "found AXStaticText 'takes input' alone=true in AXGroup"
 act press "Press me"
 check "a button pressed by a screen reader" "pressed 1"
+since=1
 check "the Dock's menu and the icon are taken" "outside of the window true"
-check "the system says whether it opens at login" "AppEvent.Login { state: "
+check "the system says whether it opens at login" "AppEvent.Login { state: AtLogin."
 osascript -e 'tell application "Finder" to activate'
 act dockmenu Probe work
 check "an entry of the Dock's menu" "dock.work"
@@ -122,9 +123,9 @@ sleep 1
 act away
 check "and brings back a window from the Dock" "away 0"
 act key l plain
-check "it can be made to open at login" "AppEvent.Login { state: On"
+check "it can be made to open at login" "AppEvent.Login { state: AtLogin.On"
 act key k plain
-check "and no longer" "AppEvent.Login { state: Off"
+check "and no longer" "AppEvent.Login { state: AtLogin.Off"
 act key o plain
 sleep 2
 act key escape plain

@@ -4,7 +4,8 @@ namespace desk.pane
 /// The cell of the cursor, or the corner of the pane when it is not in view.
 pub fn Panes.cursor_at(p: Panes, t: desk.base.Tile) -> ui.Rect {
     let (row, col): (f32, f32) = if p.of(t.pane) is .Some(g) && g.view.snap.cursor is .Visible { row, col, .. } { (row.to_f32(), col.to_f32()) } else { (0.0, 0.0) }
-    ui.Rect.new(t.at.x + col * p.metrics.cell_w, t.at.y + row * p.metrics.cell_h, p.metrics.cell_w, p.metrics.cell_h)
+    let (w, h) = (t.at.w / std.num.max(t.cols, 1).to_f32(), t.at.h / std.num.max(t.rows, 1).to_f32())
+    ui.Rect.new(t.at.x + col * w, t.at.y + row * h, w, h)
 }
 
 priv fn composed(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, text: str, mut v: ui.View<Msg>) {

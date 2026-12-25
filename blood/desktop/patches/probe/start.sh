@@ -15,7 +15,6 @@ export HOME="$home" PHUX_SOCKET="$home/s"
 server=$!
 trap 'kill "$server"; rm -rf "$home"' EXIT
 for _ in $(seq 50); do [ -S "$PHUX_SOCKET" ] && break; sleep 0.2; done
-"$phux" new -d -s default
 for round in 1 2 3 4 5 6; do
   for one in "$@"; do
     echo -n "${one%%=*} $round: "

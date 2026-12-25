@@ -163,19 +163,19 @@ priv fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
 test "a pane that is sent anew stays where the person was, with what is selected" {
     let panes = Panes.new()
     let old = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 1)
-    let _ = panes.look_at(on(), mut old, true, 0)
+    let _ = panes.look_at(on(), mut old, true, 1.0, 0)
     let _ = panes.touch(on(), mut old, .By { points: 40.0 }, 0)
     let back = old.replica.screen.viewport_offset()
     assert back > 0
     old.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 1), focus: vt.AbsPoint.new(3, 1), kind: .Char })
-    let _ = panes.look_at(on(), mut old, false, 0)
+    let _ = panes.look_at(on(), mut old, false, 1.0, 0)
     // Two more lines came first, so the text is at other rows.
     let new = pane_with("a\r\nb\r\none\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 2)
-    let _ = panes.look_at(on(), mut new, false, 0)
+    let _ = panes.look_at(on(), mut new, false, 1.0, 0)
     assert new.replica.screen.viewport_offset() == back && new.scroll == back
     assert new.replica.screen.selected_text() == "hree\nfo"
     let other = pane_with("a\r\nb\r\nc\r\nd\r\ne\r\nf", 3)
-    let _ = panes.look_at(on(), mut other, false, 0)
+    let _ = panes.look_at(on(), mut other, false, 1.0, 0)
     assert !panes.selected(on())
 }
 
@@ -226,4 +226,15 @@ test "a link that a program asks for opens only by the button" {
     update(mut s, f, .Allow { on: on(), yes: true }, mut out)
     update(mut s, f, .Allow { on: on(), yes: false }, mut out)
     assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
+}
+
+test "two screens of different scale have each their own cells" {
+    let panes = Panes.new()
+    let plain = ui.terminal.CellMetrics.default_mono()
+    panes.cells = [ui.terminal.CellMetrics { cell_h: 16.0, scale_factor: 1.0, ..plain }, ui.terminal.CellMetrics { cell_h: 16.5, scale_factor: 2.0, ..plain }]
+    assert panes.cell_on(2.0).cell_h == 16.5 && panes.cell_on(1.0).cell_h == 16.0
+    // A screen that nobody measured yet.
+    assert panes.cell_on(1.25).cell_h == 16.0
+    panes.resize(20.0, 0.0)
+    assert panes.cells.is_empty()
 }
