@@ -1,0 +1,46 @@
+# Types right after a pane is closed, while the server is held still and cannot say yet that it is gone. All of it
+# is for the pane that is left, which knows itself as `old`. A shell that closes gets no letter and no Return.
+focus
+size 1000 640
+wait $
+type old=old
+key enter
+sh phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' > "$HOME/pid"; printf '#!/bin/sh\nread -r p < "$HOME/pid"; kill -STOP $p; (sleep 0.7; kill -CONT $p) >/dev/null 2>&1 &\n' > "$HOME/hold"; chmod 755 "$HOME/hold"
+wait ended 0
+repeat 4
+# One beside it.
+run split-right
+type echo beside{n}-$((1+1))
+key enter
+wait beside{n}-2
+sh "$HOME/hold"
+wait ended 0
+run close-pane
+type echo "[$old]s{n}x$((1+1))"
+key enter
+wait [old]s{n}x2
+# One with a tab of its own.
+run new-pane
+type echo tab{n}-$((1+1))
+key enter
+wait tab{n}-2
+sh "$HOME/hold"
+wait ended 0
+run close-pane
+type echo "[$old]t{n}x$((1+1))"
+key enter
+wait [old]t{n}x2
+# One that is asked about, since something runs in it. Only its name has the word, once the server knows.
+run new-pane
+type /bin/ca?
+key enter
+wait cat
+sh "$HOME/hold"
+wait ended 0
+run close-pane
+wait still running
+key left enter
+type echo "[$old]q{n}x$((1+1))"
+key enter
+wait [old]q{n}x2
+end

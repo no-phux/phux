@@ -112,6 +112,7 @@ fn scrollback_snapshot_preserves_erased_cell_backgrounds() {
                 .cell()
                 .expect("cell");
             assert_eq!(original.content_tag().expect("tag"), tag, "({x}, {y})");
+<<<<<<< HEAD
             let replay = client.grid_ref(point).expect("replayed cell");
             let cell = replay.cell().expect("cell");
             assert_eq!(cell.content_tag().expect("tag"), tag, "({x}, {y})");
@@ -122,6 +123,21 @@ fn scrollback_snapshot_preserves_erased_cell_backgrounds() {
                 _ => StyleColor::Rgb(cell.bg_rgb_color().expect("rgb")),
             };
             assert_eq!(erased, color, "({x}, {y})");
+||||||| bc7a24c38
+            let replay = client.grid_ref(point).expect("replayed cell");
+            assert_eq!(replay.style().expect("style").bg_color, color, "({x}, {y})");
+=======
+            let cell = client
+                .grid_ref(point)
+                .and_then(|replay| replay.cell())
+                .expect("replayed cell");
+            assert_eq!(cell.content_tag().ok(), Some(tag), "({x}, {y})");
+            let erased = match tag {
+                CellContentTag::BgColorPalette => cell.bg_color_palette().map(StyleColor::Palette),
+                _ => cell.bg_rgb_color().map(StyleColor::Rgb),
+            };
+            assert_eq!(erased.ok(), Some(color), "({x}, {y})");
+>>>>>>> origin/BLOOD
         }
     }
 }

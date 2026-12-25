@@ -524,6 +524,7 @@ mod tests {
     /// Only what an older image wrote is mended: a program's own spaces
     /// cannot be told apart there, but the newer image keeps them.
     #[test]
+<<<<<<< HEAD
     fn only_an_older_replay_loses_the_spaces_at_the_end_of_a_row() {
         let mut stored = serde_json::json!({
             "wire_id": 1, "window_wire_id": 1, "cols": 6, "rows": 2, "cwd": "/", "term": "t",
@@ -536,5 +537,21 @@ mod tests {
         assert_eq!(seed(&stored), "ab\x1b[2;1Hcd\x1b[0m\x1b[2;3H");
         stored["blanks_erased"] = true.into();
         assert_eq!(seed(&stored), "ab    \x1b[2;1Hcd    \x1b[0m\x1b[2;3H");
+||||||| bc7a24c38
+=======
+    fn only_an_older_replay_loses_the_spaces_at_the_end_of_a_row()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut stored = serde_json::json!({
+            "wire_id": 1, "window_wire_id": 1, "cols": 6, "rows": 2, "cwd": "/", "term": "t",
+            "vt_replay_bytes": b"ab    \x1b[2;1Hcd    \x1b[0m\x1b[2;3H",
+        });
+        let seed = |stored: &serde_json::Value| {
+            serde_json::from_value(stored.clone()).map(|pane| super::pane_seed(&pane))
+        };
+        assert_eq!(seed(&stored)?, b"ab\x1b[2;1Hcd\x1b[0m\x1b[2;3H");
+        stored["blanks_erased"] = true.into();
+        assert_eq!(seed(&stored)?, b"ab    \x1b[2;1Hcd    \x1b[0m\x1b[2;3H");
+        Ok(())
+>>>>>>> origin/BLOOD
     }
 }

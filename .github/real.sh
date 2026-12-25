@@ -37,7 +37,7 @@ case $step in
     tar --exclude '*/phux-real/run' -C / -cf "$out/person.tar" "${what[@]}"
     ;;
   after)
-    tar -C / -xpf "$out/person.tar"; mkdir -p "$H/run"; chmod 700 "$H/run"
+    tar -C / -xpf "$out/person.tar"; rm -f "$out/person.tar"; mkdir -p "$H/run"; chmod 700 "$H/run"
     had="$(cat "$installed/$build")"; builds before
     serve; check "start a session" phux new --json -s proof -- /bin/sh
     use installed

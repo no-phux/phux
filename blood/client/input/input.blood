@@ -187,7 +187,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
         }
     }
     let .Some(id) = c.focus() else { return }
-    let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) && p.stopped.is_empty() } else { false }
+    let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) && p.stopped.is_empty() && p.going.is_empty() } else { false }
     if ended {
         if c.popup is .Some(_) { i.out.push(.ClosePopup); return }
         if k.code == K_ENTER && k.mods == 0 { i.out.push(.ClosePane { pane: id.to_owned() }) }
