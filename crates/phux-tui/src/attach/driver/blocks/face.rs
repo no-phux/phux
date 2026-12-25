@@ -14,7 +14,6 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ViewportInfo;
-use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::Instant;
 
 use super::acts::Does;
@@ -24,10 +23,12 @@ use super::change::Dialog;
 use super::copy::Copying;
 use super::draw::Frame;
 use super::keys::{Keys, Pointer};
+use super::next::{Next, Signals, Typing, at};
 use super::open::Opens;
 use super::pane::Pane;
 use super::person::Person;
 use super::point::Drag;
+use super::sessions::Sessions;
 use super::{Left, Place, broken};
 use crate::attach::driver::keyboard;
 use crate::attach::driver::terminal::{RawModeGuard, install_panic_hook_once};
@@ -65,48 +66,6 @@ impl From<io::Error> for Fault {
     }
 }
 
-/// What happened next.
-enum Next {
-    Heard(Result<ToClient, LinkError>),
-    Typed(usize),
-    Escape,
-    Resized,
-    Told,
-    Draw,
-    Back(Back),
-    /// A new block was waited for long enough.
-    Late,
-    /// The bar is to be looked at.
-    Tick,
-    /// The prefix was pressed and nothing after it.
-    Popup,
-}
-
-/// What the system tells this process.
-struct Signals {
-    winch: Signal,
-    hup: Signal,
-    term: Signal,
-}
-
-impl Signals {
-    fn listen() -> io::Result<Self> {
-        Ok(Self {
-            winch: signal(SignalKind::window_change())?,
-            hup: signal(SignalKind::hangup())?,
-            term: signal(SignalKind::terminate())?,
-        })
-    }
-
-    async fn next(&mut self) -> Next {
-        tokio::select! {
-            _ = self.winch.recv() => Next::Resized,
-            _ = self.hup.recv() => Next::Told,
-            _ = self.term.recv() => Next::Told,
-        }
-    }
-}
-
 /// Ask the terminal whether it tells keys apart as kitty does.
 fn ask_kitty() -> io::Result<()> {
     let mut host = io::stdout();
@@ -116,18 +75,11 @@ fn ask_kitty() -> io::Result<()> {
     Ok(())
 }
 
-/// Until then, if there is a then.
-async fn at(when: Option<Instant>) {
-    match when {
-        Some(when) => tokio::time::sleep_until(when).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// The session as this client shows it.
 pub(super) struct Face {
     pub(super) link: Link,
-    place: Place,
+    pub(super) place: Place,
+    pub(super) sessions: Sessions,
     /// The server is away, and this is what waits for it. Until then `link`
     /// is only good for its records.
     pub(super) away: Option<Pin<Box<dyn Future<Output = Back>>>>,
@@ -166,6 +118,7 @@ impl Face {
         Ok(Self {
             link,
             place,
+            sessions: Sessions::default(),
             away: None,
             own,
             viewport: current_viewport()?,
@@ -199,15 +152,17 @@ impl Face {
         let raw = RawModeGuard::install_with_stdout(&mut io::stdout(), self.person.pointer)?;
         let mut input = TtyInput::open();
         ask_kitty()?;
-        let mut parser = keyboard::parser().asked_kitty();
-        let mut typed = [0; 8192];
-        let mut escape: Option<Instant> = None;
+        let mut typing = Typing::new();
         let mut done = self.settled().await;
         let left = loop {
             if let Some(left) = self.over(done)? {
                 break left;
             }
-            let due = self.due;
+            if self.sessions.is_lost() {
+                done = self.leave_out(&mut input, &mut typing).await;
+                continue;
+            }
+            let (due, escape) = (self.due, typing.escape);
             let is_away = self.away.is_some();
             let late = self.opens.as_ref().map(|opens| opens.until);
             let popup = self.popup_due();
@@ -221,7 +176,8 @@ impl Face {
             let next = tokio::select! {
                 heard = self.link.next(), if !is_away => Next::Heard(heard),
                 back = back => Next::Back(back),
-                read = input.read(&mut typed) => match read? {
+                way = self.sessions.next() => Next::Went(way),
+                read = input.read(&mut typing.bytes) => match read? {
                     0 => Next::Told,
                     n => Next::Typed(n),
                 },
@@ -232,36 +188,38 @@ impl Face {
                 () = at(popup) => Next::Popup,
                 told = signals.next() => told,
             };
-            done = match next {
-                Next::Told => break Left::Told,
-                Next::Draw => self.draw().map(|()| None),
-                Next::Heard(message) => self.heard(message).await,
-                Next::Back(back) => self.back(back).await,
-                Next::Tick => {
-                    self.tick();
-                    Ok(None)
-                }
-                Next::Popup => {
-                    self.pop_up();
-                    Ok(None)
-                }
-                Next::Late => self.late().await,
-                Next::Resized => self.resized().await,
-                Next::Typed(n) => {
-                    let events = parser.feed(&typed[..n]);
-                    crate::attach::cursor_shape::hear_cursor_shape(&mut parser);
-                    escape = parser.flush_after().map(|wait| Instant::now() + wait);
-                    self.typed_now(events).await
-                }
-                Next::Escape => {
-                    escape = None;
-                    self.typed(parser.flush()).await
-                }
-            };
+            done = self.goes_on(next, &mut typing).await;
         };
         self.leave().await;
         drop(raw);
         Ok(left)
+    }
+
+    /// Do what follows from what happened.
+    async fn goes_on(&mut self, next: Next, typing: &mut Typing) -> Result<Option<Left>, Fault> {
+        match next {
+            Next::Told => return Ok(Some(Left::Told)),
+            Next::Draw => self.draw()?,
+            Next::Heard(message) => return self.heard(message).await,
+            Next::Back(back) => return self.back(back).await,
+            Next::Went(way) => return self.went(way).await,
+            Next::Tick => self.tick(),
+            Next::Popup => self.pop_up(),
+            Next::Late => return self.late().await,
+            Next::Resized => return self.resized().await,
+            Next::Typed(n) => {
+                let events = typing.parser.feed(&typing.bytes[..n]);
+                crate::attach::cursor_shape::hear_cursor_shape(&mut typing.parser);
+                let wait = typing.parser.flush_after();
+                typing.escape = wait.map(|wait| Instant::now() + wait);
+                return self.typed_now(events).await;
+            }
+            Next::Escape => {
+                typing.escape = None;
+                return self.typed(typing.parser.flush()).await;
+            }
+        }
+        Ok(None)
     }
 
     /// Whether the attach is over after what was done. A server that is gone
@@ -336,7 +294,8 @@ impl Face {
 
     async fn settled(&mut self) -> Result<Option<Left>, Fault> {
         self.ask_to_copy();
-        Ok((!self.settle().await?).then_some(Left::Empty))
+        let is_over = !self.settle().await? && !self.sessions.is_going();
+        Ok(is_over.then_some(Left::Empty))
     }
 
     async fn heard(&mut self, message: Result<ToClient, LinkError>) -> Result<Option<Left>, Fault> {
@@ -348,7 +307,13 @@ impl Face {
         }
         self.hear(message).await?;
         self.follow_commands();
-        let held = self.landed();
+        self.go_on().await
+    }
+
+    /// Go on with what was typed for what is here now.
+    pub(super) async fn go_on(&mut self) -> Result<Option<Left>, Fault> {
+        let mut held = self.landed();
+        held.extend(self.sessions.held());
         if held.is_empty() {
             return self.settled().await;
         }
@@ -368,6 +333,9 @@ impl Face {
             pane.unlink();
         }
         self.opens = None;
+        if self.sessions.is_going() {
+            self.stay("The server went away.".to_owned());
+        }
         self.asked.clear();
         let Place {
             socket,
@@ -481,7 +449,7 @@ impl Face {
         Ok(())
     }
 
-    async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
+    pub(super) async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {
         for event in events {
             if let InputEvent::Focus(focus) = &event {
                 self.person.says.focus(*focus);
@@ -490,6 +458,9 @@ impl Face {
                 opens.hold(event);
                 continue;
             }
+            let Some(event) = self.sessions.hold(event) else {
+                continue;
+            };
             if self.ends_popup(&event) {
                 continue;
             }

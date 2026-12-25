@@ -244,8 +244,18 @@ threads-required = 'num-test-threads'
 filter = 'package(phux) & binary(=lifecycle_e2e) & test(=plugin_startup_e2e::upgrade_restarts_the_sidecar_without_leaking_a_socket_fd)'
 retries = 2
 
-# The `ci` profile differs from `default` in two settings. A failure does not stop the
-# rest, so that one run names every broken test. And its phux-server and
+# The longest calculations start first. Started last, they ran for 20 s after
+# everything else had finished.
+[[profile.default.overrides]]
+filter = """
+    binary_id(phux-wire-fixtures::v2)
+  + (package(phux-server) & (test(/creation_bounds::/) + test(/^legacy1::tests::(judge|random)::/)))
+  + (package(phux-core) & test(/^block::narrow::/))
+"""
+priority = 50
+
+# The `ci` profile differs from `default` in how much runs at once, and a failure does
+# not stop the rest, so that one run names every broken test. Its phux-server and
 # phux-terminal integration tests run 2 at a time on the 4-vCPU hosted runners, not 4.
 # nextest consults the selected profile's overrides first and falls back to
 # profile.default, so everything else above (retries, the threads-required
@@ -257,6 +267,11 @@ fail-fast = false
 [[profile.ci.overrides]]
 filter = '(package(phux-server) + package(phux-terminal)) & kind(test)'
 test-group = 'pty-ci'
+
+# The e2e job runs two at a time. The latency canaries still run alone.
+[[profile.ci.overrides]]
+filter = 'binary_id(phux-server::perf)'
+threads-required = 'num-test-threads'
 
 [profile.ci.junit]
 path = "junit.xml"

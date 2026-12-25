@@ -75,6 +75,10 @@ pub struct Platform {
     /// When the app left the foreground. Wall time: a monotonic clock may
     /// stand still while the device sleeps.
     pub away_since: Option<SystemTime>,
+    /// The link already started back as the app came to the front
+    /// ([`Native::foreground`]): the activation that follows is no second
+    /// return.
+    returned: bool,
     /// The floating controls the last view run left for `UIKit` to draw as
     /// Liquid Glass ([`Control`]). The view only has `&Desk`, so it notes
     /// them here; the host reads where they landed after each frame.
@@ -111,6 +115,7 @@ impl Platform {
             presence: None,
             live: None,
             away_since: None,
+            returned: false,
             controls: RefCell::default(),
             handset: None,
             back_leaves: false,
@@ -132,8 +137,21 @@ impl Platform {
         if !active {
             // Resigning and then backgrounding is one absence, from the first.
             self.away_since.get_or_insert(now);
+            self.returned = false;
             return None;
         }
+        self.away(now)
+    }
+
+    /// Coming back from the background, before the activation that follows
+    /// it (iOS's will-enter-foreground, a quarter second sooner): how long
+    /// the app was away.
+    fn foreground(&mut self, now: SystemTime) -> Option<Duration> {
+        self.returned = true;
+        self.away(now)
+    }
+
+    fn away(&mut self, now: SystemTime) -> Option<Duration> {
         // A clock set back while away measures nothing: only probe then.
         let since = self.away_since.take()?;
         Some(now.duration_since(since).unwrap_or_default())
@@ -441,10 +459,10 @@ pub use demo::ENDPOINT as DEMO_ENDPOINT;
 use endpoint::is_hex_secret;
 use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{
-    attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, scroll, secondary_click, set_accessibility, set_active, set_assistive,
-    set_display_hz, set_hardware_keyboard, set_live, set_talk_host, take_requests, talk, talk_menu,
-    touch, viewport_changed, wants_frames,
+    attach, before_frame, controls, dictate, edge_srgb, foreground, keyboard, open_link, paste,
+    path_changed, pinch, press, scroll, secondary_click, set_accessibility, set_active,
+    set_assistive, set_display_hz, set_hardware_keyboard, set_live, set_talk_host, take_requests,
+    talk, talk_menu, touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 pub use report::{report, trace_input_ready};

@@ -27,6 +27,7 @@ impl Face {
             }
             (Does::Copy, Some(focus)) => self.copy_with_keys(focus),
             (Does::Commands, Some(_)) => self.show_commands(),
+            (Does::Go(to), Some(_)) => self.go(to).await?,
             (Does::Split(side), Some(_)) => self.split(side).await?,
             (Does::NewTab, Some(_)) => self.new_tab().await?,
             (Does::Resize(side, cells), Some(_)) => {

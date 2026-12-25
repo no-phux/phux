@@ -75,6 +75,21 @@ impl Desk {
         }
     }
 
+    /// The confirm bar's keys. True when `event` answered it.
+    pub(super) fn confirm_key(&mut self, event: &rune::KeyEvent) -> bool {
+        // A link can arrive while the person types, so Return declines it.
+        let link = matches!(self.pending, Some(Pending::Folder(_)));
+        match &event.key {
+            rune::Key::Text(text) if link && text.eq_ignore_ascii_case("o") => {
+                self.confirm_pending();
+            }
+            rune::Key::Enter if !link => self.confirm_pending(),
+            rune::Key::Enter | rune::Key::Escape => self.pending = None,
+            _ => return false,
+        }
+        true
+    }
+
     pub fn confirm_pending(&mut self) {
         if self.retire_unobserved_pending() {
             return;

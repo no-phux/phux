@@ -278,6 +278,14 @@ impl ServerState {
             .get(&client_id)
             .is_some_and(|client| client.viewport.is_some_and(|v| v.cols > 0 && v.rows > 0));
         let geometry_targets = self.viewport_terminals(client_id);
+        let asked_for: Vec<_> = self
+            .clients
+            .attached
+            .get(&client_id)
+            .map_or_default(|client| client.explicit_sizes.keys().copied().collect());
+        for terminal in asked_for {
+            self.give_back_size(client_id, terminal);
+        }
         if let Some(attached) = self.clients.attached.remove(&client_id)
             && let Some(gate) = attached.publication_gate
         {
@@ -307,8 +315,9 @@ impl ServerState {
         }
         // Only a departing geometry vote changes what policy resolves. A
         // client that attached without one (a GUI or the TUI sizing each
-        // terminal explicitly) leaves those explicit sizes in place, so
-        // quitting and relaunching it does not reflow every shell twice;
+        // terminal explicitly) leaves those explicit sizes in place unless
+        // another such view gave one (`give_back_size`), so quitting and
+        // relaunching it does not reflow every shell twice;
         // the one exception is an unwatched pane left too small to use
         // (ADR-0145).
         self.restore_terminal_geometry_after_detach(geometry_targets, voted);

@@ -82,6 +82,28 @@ fn finalization_recovers_when_home_stalls_after_the_app_sealed() {
     );
 }
 
+/// The app comes forward, but the command that asked for it hangs.
+#[test]
+fn a_hung_foreground_command_is_tried_once_more() {
+    for stalls in [1, 2] {
+        let mut left = stalls;
+        let mut fixture = Fixture::cooperative(move |argv, app| {
+            let reply = app(argv);
+            if foreground(argv) && left > 0 {
+                left -= 1;
+                return Reply::Stall;
+            }
+            reply
+        });
+        let documents = fixture.documents();
+        let cycled = fixture.lane.cycle_scene(&documents, 42, "");
+        assert_eq!(cycled.is_ok(), stalls == 1, "{cycled:?}");
+        let calls = fixture.simctl();
+        let asked = calls.iter().filter(|argv| argv[2] == BUNDLE_ID).count();
+        assert_eq!(asked, 2);
+    }
+}
+
 #[test]
 fn report_collection_copies_evidence_and_checks_process_after_dwell() {
     let mut fixture = plain();
