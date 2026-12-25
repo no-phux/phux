@@ -114,7 +114,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
     if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
     if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
-    if act.name == "old-app" { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }); return }
+    if act.name == "old-app" { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
             let top: view desk.base.Over = f.over[f.over.len() - 1]
@@ -193,7 +193,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "login" => change_login(s, mut out),
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
-        "old" => { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
+        "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
         _ => {},
     }

@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
+import { compilerPath, DESKTOP, exclusively, WORK, workspace } from "./desk.ts";
 
 export interface Cost {
   readonly ns: number;
@@ -58,12 +59,20 @@ export function tooDear(was: Allocs, now: Costs): string[] {
 
 export function bench(directory: string, save: boolean): number {
   const at = resolve(directory);
-  const blood = process.env["BLOOD"] ?? "blood";
-  const ran = Bun.spawnSync([blood, "bench", ".", "--samples", "10", "--json"], {
-    cwd: at,
-    stdin: "ignore",
-    stderr: "inherit",
-  });
+  const run = (blood: string, cwd: string) =>
+    Bun.spawnSync([blood, "bench", ".", "--samples", "10", "--json"], {
+      cwd,
+      stdin: "ignore",
+      stderr: "inherit",
+    });
+  // The app is built in a workspace of its own.
+  const ran =
+    at === DESKTOP
+      ? exclusively(() => {
+          workspace();
+          return run(compilerPath(), join(WORK, "desktop"));
+        })
+      : run(process.env["BLOOD"] ?? "blood", at);
   if (ran.exitCode !== 0) throw new Failure(`blood bench failed in ${directory}`);
   const now = costs(ran.stdout.toString());
   for (const [name, { ns, allocs }] of Object.entries(now))

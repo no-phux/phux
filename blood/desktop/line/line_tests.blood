@@ -39,11 +39,11 @@ test "a server that was started anew is said to have" {
     for id in [a.clone(), b.clone()] { l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "build", replica: bphux.Replica.new(80, 24) }) }
     l.core.members = [runs_in(a, 1), runs_in(b, 1)]
     l.look_for_new()
-    assert l.note.is_empty()
+    assert l.note().is_empty()
     l.core.client.panes.retain { p => p.id == a }
     l.core.members = [runs_in(a, 2)]
     l.look_for_new()
-    assert l.note.contains("started again")
+    assert l.note().contains("started again")
 }
 
 test "a pane that is closed while its server runs is not missed" {
@@ -52,7 +52,7 @@ test "a pane that is closed while its server runs is not missed" {
     l.core.members = [runs_in(bphux.state.PaneId.local(2), 1)]
     l.runs = [Run { pane: id, instance: [1], activation: 1 }]
     l.look_for_new()
-    assert l.note.is_empty() && l.runs.is_empty()
+    assert l.note().is_empty() && l.runs.is_empty()
 }
 
 test "a program that is started anew is told of though its pane was gone in between" {
@@ -61,11 +61,11 @@ test "a program that is started anew is told of though its pane was gone in betw
     l.runs = [Run { pane: id.clone(), instance: [1], activation: 1 }]
     // The server has answered, and not said yet what it has.
     l.look_for_new()
-    assert l.runs.len() == 1 && l.note.is_empty()
+    assert l.runs.len() == 1 && l.note().is_empty()
     l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "sh", replica: bphux.Replica.new(80, 24) })
     l.core.members = [runs_in(id, 2)]
     l.look_for_new()
-    assert l.note.contains("started again")
+    assert l.note().contains("started again")
 }
 
 test "a text with a dot in it is taken back whole, and the others stay" {
@@ -74,10 +74,12 @@ test "a text with a dot in it is taken back whole, and the others stay" {
     l.say("build.sh · home did not come back.")
     l.say("last")
     l.unsay("build.sh · home did not come back.")
-    assert l.note == "first · last"
-    l.unsay("last")
-    l.unsay("first")
-    assert l.note.is_empty()
+    assert l.note() == "first · last"
+    l.say("Over.")
+    l.say("2 more")
+    assert l.note() == "first · last · Over. 2 more"
+    for x in ["last", "first", "Over.", "2 more"] { l.unsay(x) }
+    assert l.note().is_empty()
 }
 
 test "that a computer does not answer is taken back when it does" {
@@ -90,9 +92,20 @@ test "that a computer does not answer is taken back when it does" {
     l.server.typing.leaves(mut keys, true, second)
     l.core.now_ns = 20 * second
     l.tell_silence()
-    assert l.note == "box does not answer. What you type may be lost."
+    assert l.note() == "box does not answer. What you type may be lost."
     l.say("Something else.")
     l.server.typing.heard_ns = 20 * second
     l.tell_silence()
-    assert l.note == "Something else."
+    assert l.note() == "Something else."
+}
+
+test "a line without a connection does not wake to pack" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.server.retry_ns = 9
+    l.core.packs_ns = .Some(1)
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    assert l.wake() == .Some(1)
+    l.core.client.connection = .Lost { why: "gone", tries: 1 }
+    assert l.wake() == .Some(9)
 }
