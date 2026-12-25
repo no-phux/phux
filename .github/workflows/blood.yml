@@ -350,7 +350,7 @@ jobs:
 
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, browser, rune, cli]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli]
     if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -425,7 +425,7 @@ jobs:
   # After the client. A test that failed holds back both.
   publish-desk:
     name: publish the desktop app
-    needs: [publish, desk, desk-proof]
+    needs: [publish, desktop, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}

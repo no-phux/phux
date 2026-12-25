@@ -87,7 +87,9 @@ test("the blood channel is built beside the tests and published only after all o
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
-  expect([...JUDGES, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
+  // The app has a publish of its own, which waits for its tests.
+  const judges = JUDGES.filter((id) => id !== "desktop");
+  expect([...judges, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "!cancelled()", "needs.cli.result == 'success'"]) {
@@ -108,14 +110,15 @@ test("the blood channel is built beside the tests and published only after all o
 
 test("the desktop app never holds the client up, and follows it when it is switched on", () => {
   const blood = workflow("blood.yml");
-  const app = ["desk", "desk-proof", "publish-desk"];
+  const app = ["desktop", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
-    expect([id, waits]).toEqual([id, id === "desk-proof" || id === "publish-desk"]);
+    // `roll` moves the compiler for all of them.
+    expect([id, waits]).toEqual([id, ["desk-proof", "publish-desk", "roll"].includes(id)]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
-  expect(needsOf(publish)).toEqual(["publish", "desk", "desk-proof"]);
+  expect(needsOf(publish)).toEqual(["publish", "desktop", "desk", "desk-proof"]);
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);
