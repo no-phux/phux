@@ -1,0 +1,155 @@
+/// Where a placement is and how large, in pixels, cells and the image's own pixels.
+namespace engine
+
+@derive(Copy)
+pub struct Box { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
+
+priv fn sat(v: u64) -> u32 { std.num.min(v, 0xFFFF_FFFF).to_u32() }
+priv fn minus(a: u32, b: u32) -> u32 { if a > b { a - b } else { 0 } }
+
+/// The requested part of a `w` by `h` image, cut to the image; zero asks for all of a side.
+pub fn source_box(p: Placed, w: u32, h: u32) -> Box {
+    let x = std.num.min(p.src_x, w)
+    let y = std.num.min(p.src_y, h)
+    Box {
+        x, y,
+        w: std.num.min(if p.src_w > 0 { p.src_w } else { w }, w - x),
+        h: std.num.min(if p.src_h > 0 { p.src_h } else { h }, h - y),
+    }
+}
+
+pub fn offset_in_cell(p: Placed, cell: CellPixels) -> (u32, u32) {
+    (std.num.min(p.x_off, minus(cell.w, 1)), std.num.min(p.y_off, minus(cell.h, 1)))
+}
+
+/// `v * n / d` to the nearest whole number.
+priv fn scaled(v: u32, n: u32, d: u32) -> u32 {
+    if d == 0 { 0 } else { sat((v.to_u64() * n.to_u64() + d.to_u64() / 2) / d.to_u64()) }
+}
+
+/// Size on screen in pixels: native, or fitted to the requested columns and rows.
+pub fn pixel_size(p: Placed, w: u32, h: u32, cell: CellPixels) -> (u32, u32) {
+    let source = source_box(p, w, h)
+    let (off_x, off_y) = offset_in_cell(p, cell)
+    let wide = minus(sat(cell.w.to_u64() * p.cols.to_u64()), off_x)
+    let tall = minus(sat(cell.h.to_u64() * p.rows.to_u64()), off_y)
+    if p.cols == 0 && p.rows == 0 { return (source.w, source.h) }
+    if p.rows == 0 { return (wide, scaled(wide, source.h, source.w)) }
+    if p.cols == 0 { return (scaled(tall, source.w, source.h), tall) }
+    (wide, tall)
+}
+
+priv fn cells_for(pixels: u32, offset: u32, cell: u32) -> u32 {
+    if cell == 0 { return 0 }
+    let all = sat(pixels.to_u64() + offset.to_u64()).to_u64()
+    ((all + cell.to_u64() - 1) / cell.to_u64()).to_u32()
+}
+
+pub fn grid_size(p: Placed, w: u32, h: u32, cell: CellPixels) -> (u32, u32) {
+    if p.cols > 0 && p.rows > 0 { return (p.cols, p.rows) }
+    let (wide, tall) = pixel_size(p, w, h, cell)
+    let (off_x, off_y) = offset_in_cell(p, cell)
+    (cells_for(wide, off_x, cell.w), cells_for(tall, off_y, cell.h))
+}
+
+/// Rows the screen has dropped, by which `Placed.row` is ahead of the oldest row left.
+priv fn dropped_rows(term: Term, alternate: bool) -> i64 {
+    if alternate { 0 } else { term.vt.primary.evicted_rows.to_i64() }
+}
+
+/// The viewport cell a placement starts in; it may lie outside. `None` without a fixed root.
+pub fn viewport_cell(term: Term, p: Placed) -> Option<(i64, i64)> {
+    let dropped = dropped_rows(term, p.alternate)
+    if !p.rooted || p.row < 0 { return .None }
+    let top = screen_of(term.vt, p.alternate).viewport_abs_row(0).to_i64()
+    .Some((clamp_i32(p.col), clamp_i32(p.row - dropped - top)))
+}
+
+pub fn overlaps(at: i64, count: u32, limit: u64) -> bool { at + count.to_i64() > 0 && at < limit.to_i64() }
+
+/// The current placement and the image it is measured with.
+priv fn measured(walk: Addr, image: Addr) -> Option<(Placed, ImageInfo)> needs { std.Unsafe } {
+    let .Some(p) = current(walk) else { return .None }
+    .Some((p, load<ImageInfo>(image)))
+}
+
+priv fn cells_of(t: Addr) -> Option<CellPixels> needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return .None }
+    let cell = cell_pixels(term)
+    give(t, move term)
+    .Some(cell)
+}
+
+priv fn store_pair(a: Addr, b: Addr, pair: (u32, u32)) -> i32 needs { std.Unsafe } {
+    let _ = store<u32>(a, pair.0)
+    store<u32>(b, pair.1)
+}
+
+@export("ghostty_kitty_graphics_placement_pixel_size")
+pub fn placement_pixel_size(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, w: Option<Addr>, h: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(w), .Some(h)) = (walk, image, t, w, h) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let .Some(cell) = cells_of(t) else { return INVALID }
+        store_pair(w, h, pixel_size(p, i.width, i.height, cell))
+    }
+}
+
+@export("ghostty_kitty_graphics_placement_source_rect")
+pub fn placement_source_rect(walk: Option<Addr>, image: Option<Addr>, x: Option<Addr>, y: Option<Addr>, w: Option<Addr>, h: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(x), .Some(y), .Some(w), .Some(h)) = (walk, image, x, y, w, h) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let source = source_box(p, i.width, i.height)
+        let _ = store_pair(x, y, (source.x, source.y))
+        store_pair(w, h, (source.w, source.h))
+    }
+}
+
+/// The viewport cell, when any of the placement shows.
+priv fn visible_cell(term: Term, p: Placed, i: ImageInfo) -> Option<(i64, i64)> {
+    let .Some((col, row)) = viewport_cell(term, p) else { return .None }
+    let (cols, rows) = grid_size(p, i.width, i.height, cell_pixels(term))
+    if overlaps(row, rows, term.vt.rows()) && overlaps(col, cols, term.vt.cols()) { .Some((col, row)) } else { .None }
+}
+
+@export("ghostty_kitty_graphics_placement_viewport_pos")
+pub fn placement_viewport_pos(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, col: Option<Addr>, row: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(col), .Some(row)) = (walk, image, t, col, row) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let .Some((x, y)) = visible_cell(term, p, i) else { return NO_VALUE }
+        let _ = store<i32>(col, x.to_i32())
+        store<i32>(row, y.to_i32())
+    }
+}
+
+/// `GhosttyKittyGraphicsPlacementRenderInfo` is a `size_t`, then eleven 4-byte fields, the
+/// seventh a flag. A caller may pass no less.
+priv const INFO_FIELDS: u64 = 11
+
+@export("ghostty_kitty_graphics_placement_render_info")
+pub fn placement_render_info(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(out)) = (walk, image, t, out) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let fields = out.at(std.mem.size_of<u64>())
+        if load<u64>(out) < std.mem.size_of<u64>() + INFO_FIELDS * 4 { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let cell = cell_pixels(term)
+        let (pixel_w, pixel_h) = pixel_size(p, i.width, i.height, cell)
+        let (cols, rows) = grid_size(p, i.width, i.height, cell)
+        let source = source_box(p, i.width, i.height)
+        let (col, row) = viewport_cell(term, p) ?? (0, 0)
+        let _ = store_pair(fields.at(0), fields.at(4), (pixel_w, pixel_h))
+        let _ = store_pair(fields.at(8), fields.at(12), (cols, rows))
+        let _ = store<i32>(fields.at(16), col.to_i32())
+        let _ = store<i32>(fields.at(20), row.to_i32())
+        let _ = store<bool>(fields.at(24), visible_cell(term, p, i) is .Some(_))
+        let _ = store_pair(fields.at(28), fields.at(32), (source.x, source.y))
+        store_pair(fields.at(36), fields.at(40), (source.w, source.h))
+    }
+}

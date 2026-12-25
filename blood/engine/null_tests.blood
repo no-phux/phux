@@ -1,0 +1,77 @@
+/// libghostty's header lets a host pass null for most of what an entry point takes. One that goes on
+/// all the same ends in a trap, which C sees as zero: success.
+namespace engine
+
+/// Past the last option of any `set` or `get`.
+priv const PAST_OPTIONS: i32 = 48
+priv fn is_refused(result: i32) -> bool { result == INVALID || result == UNSUPPORTED || result == NO_VALUE }
+
+/// A new handle, as a host gets one: through a slot that it lends.
+@inline
+priv fn made(new: |Option<Addr>| -> i32) -> Addr needs { std.Unsafe, Heap } {
+    let slot = c_memory(8)
+    defer c_release(slot.slot())
+    assert new(.Some(slot)) == OK
+    load<Slot>(slot).at(0)
+}
+
+test "without a handle every entry point refuses" {
+    let point = CPoint { tag: 0, pad0: 0, x: 0, y: 0, pad1: 0 }
+    let results: Vec<i32> = [
+        terminal_new(.None, .None, 80, 24), terminal_resize(.None, 80, 24, 0, 0), terminal_set(.None, 0, .None),
+        terminal_get(.None, 1, .None), terminal_scroll_viewport(.None, CScroll { tag: 0, pad0: 0, value: 0, pad1: 0 }),
+        terminal_grid_ref(.None, point, .None), terminal_grid_ref_track(.None, point, .None),
+        terminal_point_from_grid_ref(.None, .None, 0, .None), terminal_select_all(.None, .None),
+        terminal_select_word(.None, .None, .None), terminal_select_line(.None, .None, .None),
+        terminal_select_output(.None, .None, .None), tracked_grid_ref_snapshot(.None, .None),
+        grid_ref_cell(.None, .None), grid_ref_row(.None, .None), grid_ref_style(.None, .None), cell_get(0, 1, .None),
+        render_state_new(.None, .None), render_state_update(.None, .None), render_state_get(.None, 1, .None),
+        row_cells_new(.None, .None), row_cells_get(.None, 1, .None), row_cells_select(.None, 0),
+        formatter_terminal_new(.None, .None, .None), formatter_set(.None, 0, .None),
+        key_encoder_new(.None, .None), key_encoder_encode(.None, .None, .None, size(0), .None),
+        mouse_encoder_new(.None, .None), mouse_encoder_encode(.None, .None, .None, size(0), .None),
+        placement_iterator_new(.None, .None), placement_get(.None, 1, .None), kitty_image_get(.None, 1, .None),
+        selection_gesture_new(.None, .None), selection_gesture_event(.None, .None, .None, .None),
+        snapshot_encode(.None, CReader { call: null(), user: null() }),
+        snapshot_encode_alloc(.None, .None, .None, .None), snapshot_decoder_new_buf(.None, .None, .None, size(0)),
+        snapshot_decoder_ready(.None, .None), snapshot_decoder_next(.None),
+    ]
+    for i in 0..results.len() { assert (i, results[i], is_refused(results[i])) == (i, results[i], true) }
+    terminal_vt_write(.None, std.bytes.of_str("text"))
+    terminal_free(.None)
+    render_state_free(.None)
+}
+
+test "a working handle refuses to report into null" {
+    provide { std.Unsafe, Heap } {
+        let t = made { out => terminal_new(.None, out, 80, 24) }
+        let state = made { out => render_state_new(.None, out) }
+        let formatter = made { out => formatter_terminal_new(.None, out, .Some(t)) }
+        let keys = made { out => key_encoder_new(.None, out) }
+        let mouse = made { out => mouse_encoder_new(.None, out) }
+        assert render_state_update(.Some(state), .Some(t)) == OK
+        for i in 0..PAST_OPTIONS {
+            assert is_refused(terminal_get(.Some(t), i, .None))
+            assert is_refused(render_state_get(.Some(state), i, .None))
+            assert is_refused(key_encoder_get(.Some(keys), i, .None))
+            assert is_refused(mouse_encoder_get(.Some(mouse), i, .None))
+        }
+        assert is_refused(formatter_format_buf(.Some(formatter), .None, size(0), .None))
+        assert is_refused(snapshot_encode(.Some(t), CReader { call: null(), user: null() }))
+        assert is_refused(render_state_update(.Some(state), .None))
+        formatter_free(.Some(formatter))
+        render_state_free(.Some(state))
+        terminal_free(.Some(t))
+    }
+}
+
+test "null puts every setting of a terminal back" {
+    provide { std.Unsafe, Heap } {
+        let t = made { out => terminal_new(.None, out, 80, 24) }
+        // Anything but a trap, whose zero would hide here; so the terminal must still work after each.
+        for i in 0..PAST_OPTIONS { let _ = terminal_set(.Some(t), i, .None) }
+        terminal_vt_write(.Some(t), std.bytes.of_str("still here"))
+        assert terminal_resize(.Some(t), 40, 10, 8, 16) == OK
+        terminal_free(.Some(t))
+    }
+}

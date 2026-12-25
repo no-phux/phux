@@ -14,7 +14,7 @@ just blood-tui attach          # try it: any `phux` arguments work
 [`items.toml`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
-Those are with libghostty in the server. With [the Blood engine](../ghostty) there,
+Those are with libghostty in the server. With [the Blood engine](../engine) there,
 120 of 120 probes and 21 of 21 of the tests below pass.
 
 | Needed | Works | Missing | Of those, unprobed |

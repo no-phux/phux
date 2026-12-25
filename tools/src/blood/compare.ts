@@ -77,7 +77,7 @@ ${probes.filter(Boolean).length} of ${probes.length} probes pass; the Rust UI pa
 [\`items.toml\`](./items.toml) ranks everything the Rust UI does. An item works when every
 probe for it passes, and counts as missing while it has none.
 
-Those are with libghostty in the server. With [the Blood engine](../ghostty) there,
+Those are with libghostty in the server. With [the Blood engine](../engine) there,
 ${counted(engine.probes)} probes and ${counted(engine.suites)} of the tests below pass.
 
 ${report(checkedItems(PROBES), PROBES, results)}

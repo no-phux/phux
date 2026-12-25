@@ -1,7 +1,10 @@
-/// `bvt`: Blood's terminal engine behind a small C ABI, so a Rust process can own one.
+/// phux's terminal engine: libghostty-vt's C interface over Blood's own terminal, `vt`.
 Package {
-    name: "bvt"
+    name: "engine"
     version: "0.1.0"
-    deps: [Dep { name: "vt", source: .Blood, caps: [.Env] }]
-    ffi: Ffi { symbols: ["bvt_*"] }
+    deps: [
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "4abbf070167d5b23a8481d32ee0191f57d824733", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "4abbf070167d5b23a8481d32ee0191f57d824733", path: "pkg/ui/tokens" } }
+    ]
+    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
 }

@@ -73,15 +73,6 @@ export function rustConst(source: string, name: string): string {
     .join("\n");
 }
 
-/** `prefix<value>` lines' values, one per line. */
-function prefixed(text: string, prefix: string): string {
-  return text
-    .split("\n")
-    .filter((line) => line.startsWith(prefix))
-    .map((line) => line.slice(prefix.length))
-    .join("\n");
-}
-
 /** The version without its last dot component (`0.17.1` -> `0.17`). */
 const minor = (version: string): string => version.replace(/\.[^.]*$/, "");
 
@@ -198,22 +189,11 @@ async function verify(ctx: PinContext): Promise<void> {
   if (engineFork === undefined) {
     return fail(`cannot verify engine source repository: ${engineRepo}`);
   }
-  const headers = read("blood/ghostty/headers.sh");
-  const headerCommit = prefixed(headers, "revision=");
-  if (headerCommit !== commit) {
-    return fail(`native engine ${commit} differs from the Blood engine's headers ${headerCommit}`);
-  }
   const nixCommit = /^ *ghosttyRev = "([0-9a-f]*)";$/m.exec(read("nix/package.nix"))?.[1] ?? "";
   if (nixCommit !== commit) {
     return fail(
       `native engine ${commit} differs from the Nix package's ${nixCommit || "missing"} (nix/package.nix)`,
     );
-  }
-  if (!/^[0-9a-f]{64}$/.test(prefixed(headers, "archive_sha256="))) {
-    return fail("libghostty header checksum is missing or malformed");
-  }
-  if (!headers.includes(`https://codeload.github.com/${engineFork}/tar.gz/$revision`)) {
-    return fail("native engine and header source repositories differ");
   }
   const zon = await fetchSource(
     ctx,

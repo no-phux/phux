@@ -8,7 +8,7 @@ import { needsBuild, reason } from "./next-plan.ts";
 test.each<[string[], boolean]>([
   [["packaging/pack-release.sh"], true],
   [["packaging/make-server-app.sh"], true],
-  [["blood/ghostty/screen.blood"], true],
+  [["blood/engine/grid/grid.blood"], true],
   [["blood/client/main.blood"], true],
   [["blood/parity/results.json"], false],
   [[".config/blood-toolchain.json"], true],

@@ -1,0 +1,125 @@
+/// Walking the cells of one captured row.
+namespace engine
+
+/// A walk along one captured row. It keeps what every cell needs from the frame, because a host
+/// asks for one property of one cell at a time.
+@repr(C) @derive(Copy)
+pub struct CellWalk {
+    pub words: Slot,
+    pub styles: Slot,
+    pub extras: Slot,
+    pub palette: Slot,
+    /// The row's first cell in the frame, its width, and the cell the walk is at.
+    pub first: u64,
+    pub cols: u64,
+    pub x: i64,
+    /// The selected columns, or -1.
+    pub from: i32,
+    pub to: i32,
+}
+
+priv fn no_cells() -> CellWalk {
+    CellWalk { words: null(), styles: null(), extras: null(), palette: null(), first: 0, cols: 0, x: -1, from: -1, to: -1 }
+}
+
+@export("ghostty_render_state_row_cells_new")
+pub fn row_cells_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
+    let .Some(out) = out else { return INVALID }
+    provide { std.Unsafe, Heap } { new_record<CellWalk>(out, no_cells()) }
+}
+
+@export("ghostty_render_state_row_cells_free")
+pub fn row_cells_free(cells: Option<Addr>) { provide { std.Unsafe, Heap } { Heap.free(cells) } }
+
+@export("ghostty_render_state_row_cells_next")
+pub fn row_cells_next(cells: Option<Addr>) -> bool {
+    provide { std.Unsafe } {
+        let .Some(cells) = cells else { return false }
+        let w = load<CellWalk>(cells)
+        if (w.x + 1).to_u64() >= w.cols { return false }
+        let _ = store<CellWalk>(cells, CellWalk { x: w.x + 1, ..w })
+        true
+    }
+}
+
+priv fn resolve(w: CellWalk, c: CColor) -> Option<CRgb> needs { std.Unsafe } {
+    match c.tag {
+        1 => .Some(load<CRgb>(w.palette.at(c.r.to_u64() * 3))),
+        2 => .Some(CRgb { r: c.r, g: c.g, b: c.b }),
+        _ => .None,
+    }
+}
+
+priv fn background_of(w: CellWalk, raw: u64, style: CStyle) -> Option<CRgb> needs { std.Unsafe } {
+    match vt.Cell.from_raw(raw).content() {
+        .BgPalette(i) => .Some(load<CRgb>(w.palette.at(i.to_u64() * 3))),
+        .BgRgb { r, g, b } => .Some(CRgb { r, g, b }),
+        _ => resolve(w, style.bg),
+    }
+}
+
+@export("ghostty_render_state_row_cells_select")
+pub fn row_cells_select(cells: Option<Addr>, x: u16) -> i32 {
+    provide { std.Unsafe } {
+        let .Some(cells) = cells else { return INVALID }
+        let w = load<CellWalk>(cells)
+        if x.to_u64() >= w.cols { return INVALID }
+        store<CellWalk>(cells, CellWalk { x: x.to_i64(), ..w })
+    }
+}
+
+@export("ghostty_render_state_row_cells_get")
+pub fn row_cells_get(cells: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
+    let (.Some(cells), .Some(out)) = (cells, out) else { return INVALID }
+    provide { std.Unsafe } { walked_cell(load<CellWalk>(cells), data, out) }
+}
+
+priv fn walked_cell(w: CellWalk, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
+    if w.x < 0 { return INVALID }
+    let i = w.first + w.x.to_u64()
+    let raw = load<u64>(w.words.at(i * 8))
+    match data {
+        1 => store<u64>(out, raw),
+        2 => store<CStyle>(out, load<CStyle>(w.styles.at(i * STYLE_BYTES))),
+        3 => store<u32>(out, if has_text(raw) { 1 + load<Extra>(w.extras.at(i * EXTRA_BYTES)).len.to_u32() } else { 0 }),
+        4 => {
+            let b = load<CBuffer>(out)
+            let e = load<Extra>(w.extras.at(i * EXTRA_BYTES))
+            let n = if has_text(raw) { 1 + e.len } else { 0 }
+            let _ = store<CBuffer>(out, CBuffer { len: n, ..b })
+            let room = if b.ptr.is_null() { 0 } else { b.cap }
+            for k in 0..std.num.min(n, room) {
+                let cp = if k == 0 { (raw & vt.CELL_SCALAR_MASK).to_u32() } else { load<u32>(e.points.at((k - 1) * 4)) }
+                let _ = store<u32>(b.ptr.at(k * 4), cp)
+            }
+            if room < n { OUT_OF_SPACE } else { OK }
+        },
+        5 => if background_of(w, raw, load<CStyle>(w.styles.at(i * STYLE_BYTES))) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
+        6 => if resolve(w, load<CStyle>(w.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
+        7 => {
+            store<bool>(out, w.from >= 0 && w.x >= w.from.to_i64() && w.x <= w.to.to_i64())
+        },
+        8 => store<bool>(out, vt.Cell.from_raw(raw).style_id() != 0),
+        9 => cell_utf8(raw, load<Extra>(w.extras.at(i * EXTRA_BYTES)), out),
+        0 => INVALID,
+        _ => UNSUPPORTED,
+    }
+}
+
+@repr(C) @derive(Copy)
+priv struct CBuffer { ptr: Slot, cap: u64, len: u64 }
+
+priv fn cell_utf8(raw: u64, e: Extra, out: Addr) -> i32 needs { std.Unsafe } {
+    let b = load<CBuffer>(out)
+    let text = std.bytes.Bytes.new()
+    if has_text(raw) {
+        let _ = text.push_scalar((raw & vt.CELL_SCALAR_MASK).to_u32())
+        for k in 0..e.len { let _ = text.push_scalar(load<u32>(e.points.at(k * 4))) }
+    }
+    let _ = store<CBuffer>(out, CBuffer { len: text.len(), ..b })
+    if text.len() == 0 { return OK }
+    if b.ptr.is_null() || b.cap < text.len() { return OUT_OF_SPACE }
+    copy_out(b.ptr.at(0), text.view_of())
+    OK
+}
+

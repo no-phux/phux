@@ -77,13 +77,15 @@ jobs:
           github-token: ${{ github.token }}
           lock: "true"
       # The job `client` does this with the pinned compiler.
-      - name: Terminal client
+      - name: Engine and terminal client
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
+          "$BLOOD" test
+          cd ../engine
           "$BLOOD" test
       # A Blood with rules that our code breaks does not become the pin.
       - name: Lint our Blood
@@ -118,7 +120,7 @@ jobs:
         timeout-minutes: 40
         env:
           NEXTEST_PROFILE: ci
-        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
+        run: nix develop -c just test
       # After phux's, whose program they ask whether it takes the settings that the app writes.
       - name: The desktop app's tests
         if: steps.roll.outputs.waiting != 'true'
@@ -133,15 +135,9 @@ jobs:
             .config/blood-toolchain.json
             blood/client/package.blood
             blood/client/package.lock
-            blood/ghostty/package.blood
-            blood/ghostty/package.lock
+            blood/engine/package.blood
+            blood/engine/package.lock
             clients/phux-web/vendor/ghostty-vt.wasm
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: suites-tip-arm64
-          path: ${{ runner.temp }}/suites
-          if-no-files-found: ignore
       # The run is green all the same, so this is where a person sees it.
       - name: Say that it failed
         if: failure()
