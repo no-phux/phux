@@ -20,10 +20,14 @@ another() {
   finds "windows 2" windows || { result 1 "a second window for $1"; return 1; }
   sleep 1
 }
+# The server says nothing for a moment, as a busy one does: only this one, which whole.sh started.
+hold() { kill -STOP "$server"; (sleep 1; kill -CONT "$server") & }
 left() { finds "windows 1" windows; result $? "one window is left after $1"; }
 closings() {
   another closing && { act chord cmd-shift-w; lands window "cmd-shift-w closed the window"; left cmd-shift-w; }
   another closing && { act chord cmd-w; lands pane "cmd-w closed the only pane of the window"; }
+  finds "windows 1" windows || { act chord cmd-shift-w; sleep 1; }
+  another closing && { hold; act chord cmd-w; lands held "cmd-w, before the server answers"; }
   finds "windows 1" windows || { act chord cmd-shift-w; sleep 1; }
   another closing && { act red; lands red "the red button closed the window"; left "the red button"; }
   another closing && { act type exit; act chord return; sleep 0.5; lands shell "the shell of the window ended"; }

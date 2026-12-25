@@ -93,6 +93,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
 priv fn Core.refused_with(mut c: Core, move w: Waiting, tag: u64, r: [u8]) fails { std.Malformed } {
     let request = w.request
     let text = refusal(r)?
+    c.lets_stay(request)
     if tag == 2 && r.len() > 2 { if c.note_away(r[1].to_u64() * 256 + r[2].to_u64(), text) && w.why is .Plain { .. } | .Gone { return } }
     if w.why is .Talk { c.talk_answered(request, text); return }
     if w.why is .Create { .. } { c.talk_opened(request, .None, text) }
