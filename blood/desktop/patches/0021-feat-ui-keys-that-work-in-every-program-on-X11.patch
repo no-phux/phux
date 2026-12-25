@@ -8,10 +8,10 @@ Window.register_hotkey grabs the key on the root window, with and without Caps L
 An activating panel keeps the keyboard under Wayland: sway takes it back at once from one that has it on demand.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 8d99cd1f0c9a0f247ebea5421e6bb99b806bc190..f73fc104687a721e54af81e68c87978f9d036193 100644
+index b1af31b257a1aa95f6122ae562df86a4a9138135..3a8e39a7c62150bdedcf0cf94c28ad835578534d 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -576,7 +576,7 @@ UI_LINUX_INTERNAL void shell_die(LinuxShell *s) {
+@@ -564,7 +564,7 @@ UI_LINUX_INTERNAL void shell_die(LinuxShell *s) {
  // Tab 9, Enter 13, Escape 27, Backspace 127, Space 32, arrows 0xF700..0xF703, function keys
  // 0xF704..0xF70F (F1..F12), and navigation/edit keys 0xF728..0xF72D (Delete, Home, End, PageUp,
  // PageDown); 0 for any other key.
@@ -20,7 +20,7 @@ index 8d99cd1f0c9a0f247ebea5421e6bb99b806bc190..f73fc104687a721e54af81e68c87978f
      switch (sym) {
          case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: return 9;
          case XKB_KEY_Return: case XKB_KEY_KP_Enter: return 13;
-@@ -1947,7 +1947,8 @@ uint64_t blood_ui_capabilities(void) {
+@@ -1930,7 +1930,8 @@ uint64_t blood_ui_capabilities(void) {
      // also probes the selected backend in case Wayland falls back to X11.
      const char *wl = getenv("WAYLAND_DISPLAY");
      const char *x = getenv("DISPLAY");
@@ -30,7 +30,7 @@ index 8d99cd1f0c9a0f247ebea5421e6bb99b806bc190..f73fc104687a721e54af81e68c87978f
      // Off unless the build asks for it (UI_LINUX_A11Y_ENABLED).
  #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
      caps |= UI_CAP_A11Y;
-@@ -2316,10 +2317,16 @@ float blood_ui_ui_scale(uint64_t host) {
+@@ -2299,10 +2300,16 @@ float blood_ui_ui_scale(uint64_t host) {
  }
  
  // Capability-gated hooks (return 0 cleanly while their UI_CAP_* bits are unset on Linux).
@@ -50,13 +50,13 @@ index 8d99cd1f0c9a0f247ebea5421e6bb99b806bc190..f73fc104687a721e54af81e68c87978f
      (void)host; (void)knobs; (void)count; return 0u;
  }
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 6eb276660a7cbf4836afcf13ce28e0ef6f674147..7fd3bd82ea24f1e7e3ad81e2f35fe84a7c538056 100644
+index bdb9c7d09ca86528eefb5161f05b37fa87e4d00e..9906a3c2708eb6f6f422ac88d93aa81b9ab0685a 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -104,6 +104,19 @@ typedef struct LinuxPosts {
+@@ -103,6 +103,19 @@ typedef struct LinuxPosts {
+     uint64_t  quit_pending_ns;
  } LinuxPosts;
  
- // The last pointer event: when, on our clock, and on the display server's.
 +// A key that works in every program: grabbed on the root window for the window that asked for it.
 +#define UI_LINUX_HOTKEYS 8u
 +typedef struct UiLinuxHotkey {
@@ -70,10 +70,10 @@ index 6eb276660a7cbf4836afcf13ce28e0ef6f674147..7fd3bd82ea24f1e7e3ad81e2f35fe84a
 +    uint32_t rel_time;
 +} UiLinuxHotkey;
 +
- typedef struct UiInputClock {
-     uint64_t ns; // 0 before the first
-     uint32_t ms;
-@@ -235,6 +248,8 @@ typedef struct LinuxShell {
+ typedef struct LinuxShell {
+     UiSurfaceKind kind;
+     UiGpu        *gpu;
+@@ -226,6 +239,8 @@ typedef struct LinuxShell {
      uint32_t          x11_last_rel_time;
      uint8_t           x11_last_rel_detail;
      bool              x11_has_rel;
@@ -82,7 +82,7 @@ index 6eb276660a7cbf4836afcf13ce28e0ef6f674147..7fd3bd82ea24f1e7e3ad81e2f35fe84a
      // Latched by X11 expose/map and Wayland frame_done on skipped frames; drained as EV_RESIZE
      // with the current dimensions.
      bool              repaint_pending;
-@@ -390,6 +405,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
+@@ -379,6 +394,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
  // X11/XCB backend (x11_linux.c).
  UI_LINUX_INTERNAL void     configure_x11_window_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     x11_panel_origin(LinuxShell *s, float *xy);
@@ -93,7 +93,7 @@ index 6eb276660a7cbf4836afcf13ce28e0ef6f674147..7fd3bd82ea24f1e7e3ad81e2f35fe84a
  UI_LINUX_INTERNAL void     x11_a11y_origin(LinuxShell *s);
  #endif
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 9b12ca460a65c7f74b52104ff7cb4a895354b944..22ec8bfa5496349f03589bdadf27c1bf2f7c6e22 100644
+index 53fd7cce0388d77493b71a247dab45e82e184a71..11a1e6e56d28ef3ade44e5d908d6f31ee2b920c2 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -1310,7 +1310,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
@@ -108,10 +108,10 @@ index 9b12ca460a65c7f74b52104ff7cb4a895354b944..22ec8bfa5496349f03589bdadf27c1bf
          };
          uint32_t index = reg->request.output;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833146e8afd 100644
+index 85f5e9dff29f5f296f41f6a65a91165d0530372b..d1937a33dd1aab25caeee0e0b248327e95b3ff38 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1255,6 +1255,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+@@ -1254,6 +1254,12 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
      if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE) {
          xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, s->wm_protocols, XCB_ATOM_ATOM, 32, 1, &s->wm_delete);
      }
@@ -124,7 +124,7 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833
      if (override_redirect || s->is_panel) {
          const char *type_name = override_redirect ? "_NET_WM_WINDOW_TYPE_NOTIFICATION"
                                : (!s->activating ? "_NET_WM_WINDOW_TYPE_UTILITY" : NULL);
-@@ -1330,6 +1336,138 @@ UI_LINUX_INTERNAL void x11_key_down(LinuxShell *s, const xcb_key_press_event_t *
+@@ -1314,6 +1320,138 @@ UI_LINUX_INTERNAL void x11_key_down(LinuxShell *s, const xcb_key_press_event_t *
      }
  }
  
@@ -263,7 +263,7 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833
  static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
      switch (detail) {
          case 1u: *out = UI_BUTTON_LEFT; return true;
-@@ -1349,6 +1487,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1333,6 +1471,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
          bool synthetic = (ev->response_type & 0x80u) != 0u;
          if (xim_filter(s, ev)) {
              // It was a message of the input method.
@@ -273,15 +273,15 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833
          } else if (type == XCB_CLIENT_MESSAGE) {
              const xcb_client_message_event_t *cm = (const xcb_client_message_event_t *)ev;
              if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE
-@@ -1487,6 +1628,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
-         } else if (type == XCB_UNMAP_NOTIFY) {
-             if (((const xcb_unmap_notify_event_t *)ev)->window == s->xwin) s->x11_unmapped = true;
+@@ -1462,6 +1603,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+             const xcb_map_notify_event_t *mn = (const xcb_map_notify_event_t *)ev;
+             if (mn->window == s->xwin) exposed = true;
          } else if (s->x11_xkb_ev != 0u && type == s->x11_xkb_ev && !s->no_key) {
 +            s->x11_keys_moved = true;
              // XKB MapNotify/NewKeyboardNotify carry only the changed range, not the keysym payload
              // at send time: refresh immediately so persistent remaps, layout switches, and delayed
              // synthetic typing see the update (a remap restored before drain cannot be recovered).
-@@ -1526,6 +1668,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1501,6 +1643,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                  }
              }
          } else if (type == XCB_MAPPING_NOTIFY && !s->no_key) {
@@ -289,7 +289,7 @@ index dae0ee0660a80b9b4d3e307ace6b2a5f4e9e4f80..f594a0e3e10521a70ba0768d068b8833
              const xcb_mapping_notify_event_t *mp = (const xcb_mapping_notify_event_t *)ev;
              if (mp->request == XCB_MAPPING_KEYBOARD && s->x11_xkb_ev == 0u) {
                  (void)x11_handle_keysym_change(s, mp->first_keycode, mp->count);
-@@ -1535,6 +1678,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1510,6 +1653,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
          }
          free(ev);
      }

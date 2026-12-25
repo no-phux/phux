@@ -6,10 +6,10 @@ Subject: [PATCH] feat(ui): give a window's accessibility tree as text
 For tests that drive an app and look at what it shows.
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index ef55a87648940419f076bbfb07854c4edcaf1f01..3b2c7c56de03e08e6b743967496972251a1dd149 100644
+index 573965d0eb704d32a0c186fc8c53902b5ac8b20a..627b4a7f7a5f9d0adf4673cb546e356576d7409f 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -1412,3 +1412,36 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
+@@ -1428,3 +1428,36 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
      }
      out
  }
@@ -47,10 +47,10 @@ index ef55a87648940419f076bbfb07854c4edcaf1f01..3b2c7c56de03e08e6b74396749697225
 +    out
 +}
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index b6a8fd3f15a30e08d0702e361108e7bb6b1f027d..4d00e5cc2929b0d01546c5b527ad4ca9bccb47d4 100644
+index 7cd5c110a42a0c6dc469595839799b6fe3f107a5..e5966439708c3555c733b19a901da34c24a6b545 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -644,6 +644,12 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
+@@ -645,6 +645,12 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
      if is_open && host_clock_ns > win_now { host_clock_ns } else { win_now }
  }
  

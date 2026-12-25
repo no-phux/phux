@@ -35,7 +35,7 @@ const DESKTOP = [
 const WINDOWS = [
   ".config/blood-toolchain.json",
   ".github/workflows/desk-ui-linux.yml",
-  "blood/desktop/patches/*.patch",
+  "blood/desktop/patches/{*.patch,bindings.sh}",
 ];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";

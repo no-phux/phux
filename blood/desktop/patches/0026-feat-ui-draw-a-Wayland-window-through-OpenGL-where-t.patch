@@ -1,18 +1,16 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: phall <phall@noreply.github.com>
 Date: Fri, 25 Dec 2026 00:38:48 +0000
-Subject: [PATCH] perf(ui): start only Vulkan on Linux, and OpenGL when there
- is none
+Subject: [PATCH] feat(ui): draw a Wayland window through OpenGL where there is
+ no Vulkan
 
-wgpu started both for every window, though only Vulkan was used. Without a Vulkan driver it ended the process when it was asked for a surface; now a Wayland window draws through OpenGL, and an X11 one fails to open and says why.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+wgpu's OpenGL cannot present to an XCB window, so X11 without Vulkan still opens none and says why.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 6059acd92cbf396a3ed591d15cc92f0749cc93fe..136649ba211d44612e13c4dd7f4779762cd812f9 100644
+index 16eb40d3348b4d746663e42ba8b3c78d0fbca8f6..dc4814d94e45629d74922856c51701e0769eccbe 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -881,7 +881,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+@@ -892,7 +892,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
          const char *wl = getenv("WAYLAND_DISPLAY");
          const char *x = getenv("DISPLAY");
          ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
@@ -23,7 +21,7 @@ index 6059acd92cbf396a3ed591d15cc92f0749cc93fe..136649ba211d44612e13c4dd7f477976
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886ebc050d1 100644
+index 145cf3ea3b7d0a7d5f88ee7587ab36e85b9ec8f5..53cadb1f17f6eaf1654b741762ff7a127e51f581 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -91,6 +91,7 @@ struct UiGpu {
@@ -34,44 +32,29 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
      WGPUSurface         surface;
      WGPUAdapter         adapter;
      WGPUDevice          device;
-@@ -731,12 +732,45 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
+@@ -778,12 +779,30 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
  static WGPUInstance    g_instance;
  static uint32_t        g_instance_refs;
  
-+static WGPUInstance create_instance(WGPUInstanceExtras extras) {
-+    extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
-+    WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
-+    idesc.nextInChain = &extras.chain;
-+    return wgpuCreateInstance(&idesc);
-+}
-+
 +// Without any adapter wgpu ends the process when it is asked for a surface.
 +static bool has_adapter(WGPUInstance instance, WGPUInstanceBackend backends) {
 +    WGPUInstanceEnumerateAdapterOptions options = { .backends = backends };
 +    return instance && wgpuInstanceEnumerateAdapters(instance, &options, NULL) > 0u;
 +}
 +
-+// Only Vulkan: left at its default, wgpu also starts OpenGL, which loads EGL and Mesa's compiler.
-+static WGPUInstance create_vulkan_instance(void) {
-+    WGPUInstanceExtras extras = { .backends = WGPUInstanceBackend_Vulkan, .flags = WGPUInstanceFlag_Default };
-+    WGPUInstance instance = create_instance(extras);
-+    if (!instance || has_adapter(instance, extras.backends)) return instance;
-+    // wgpu hides drivers that call themselves incomplete, such as Mesa's for Intel Haswell. They are
-+    // better than none.
-+    wgpuInstanceRelease(instance);
-+    extras.flags |= WGPUInstanceFlag_AllowUnderlyingNoncompliantAdapter;
-+    return create_instance(extras);
-+}
-+
++// With one backend: wgpu else starts OpenGL beside Vulkan for each window, 20 ms of the time to the first picture.
 +// OpenGL presents on Wayland only through the display its instance was given, and every surface of
 +// such an instance must use that display, so each such window has its own.
-+static WGPUInstance create_gl_instance(const UiSurface *surf) {
-+    WGPUInstanceExtras extras = { .backends = WGPUInstanceBackend_GL, .flags = WGPUInstanceFlag_Default };
++static WGPUInstance create_instance(WGPUInstanceBackend backend, const UiSurface *surf) {
++    WGPUInstanceExtras extras = { .backends = backend, .flags = WGPUInstanceFlag_Default };
 +    if (surf && surf->kind == UI_SURFACE_WAYLAND) {
 +        extras.displayHandle.type = WGPUNativeDisplayHandleType_Wayland;
 +        extras.displayHandle.data.wayland.display = surf->display;
 +    }
-+    return create_instance(extras);
++    extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
++    WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
++    idesc.nextInChain = &extras.chain;
++    return wgpuCreateInstance(&idesc);
 +}
 +
  static WGPUInstance acquire_instance(void) {
@@ -80,11 +63,11 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
 -        WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
 -        g_instance = wgpuCreateInstance(&idesc);
 -    }
-+    if (!g_instance) g_instance = create_vulkan_instance();
++    if (!g_instance) g_instance = create_instance(WGPUInstanceBackend_Vulkan, NULL);
      WGPUInstance instance = g_instance;
      if (instance) g_instance_refs++;
      pthread_mutex_unlock(&g_instance_mu);
-@@ -752,7 +786,10 @@ static void release_instance(void) {
+@@ -799,7 +818,10 @@ static void release_instance(void) {
      pthread_mutex_unlock(&g_instance_mu);
  }
  
@@ -96,13 +79,13 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -762,8 +799,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -809,8 +831,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
      g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
  
 -    g->instance = acquire_instance();
 +    g->own_instance = backend == WGPUBackendType_OpenGL;
-+    g->instance = g->own_instance ? create_gl_instance(surf) : acquire_instance();
++    g->instance = g->own_instance ? create_instance(WGPUInstanceBackend_GL, surf) : acquire_instance();
      if (!g->instance) { free(g); return NULL; }
 +    if (!has_adapter(g->instance, g->own_instance ? WGPUInstanceBackend_GL : WGPUInstanceBackend_Vulkan)) {
 +        *no_adapter = true;
@@ -112,7 +95,7 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
      if (!g->headless) {
          WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
          WGPUSurfaceSourceWaylandSurface wl = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
-@@ -781,19 +824,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -828,19 +856,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
              ui_gpu_destroy(g);
              return NULL;
          }
@@ -132,7 +115,7 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
          g->surface = wgpuInstanceCreateSurface(g->instance, &sd);
          if (!g->surface) {
              fprintf(stderr, "ui wgpu: no surface for the window\n");
-@@ -803,7 +833,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -850,7 +865,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      }
  
      WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
@@ -141,7 +124,7 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
      aopts.compatibleSurface = g->surface;
      AdapterWait *aw = calloc(1, sizeof(*aw));
      if (!aw) { ui_gpu_destroy(g); return NULL; }
-@@ -826,7 +856,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -873,7 +888,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
          aw->adapter = NULL;
      }
      adapter_wait_release(aw);
@@ -150,7 +133,7 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
  
      // A device allows textures up to 8192 pixels a side unless asked for more.
      WGPULimits lim = WGPU_LIMITS_INIT;
-@@ -884,6 +914,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -931,6 +946,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      return g;
  }
  
@@ -169,7 +152,7 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
  void ui_gpu_enable_transparency(UiGpu *g) {
      if (!g) return;
      if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
-@@ -2011,7 +2053,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -2061,7 +2088,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->surface) wgpuSurfaceRelease(g->surface);
      device_lost_release(g->device_lost);
      g->device_lost = NULL;
@@ -179,79 +162,3 @@ index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886
      free(g);
  }
  
-diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index a3302354a0e6129b38c3ebcdbf9f4e09eb8a8d63..92261876091b964aeccdd6117b849d75be897b89 100644
---- a/pkg/ui/linux_shell_tests.blood
-+++ b/pkg/ui/linux_shell_tests.blood
-@@ -5575,7 +5575,7 @@ int main(void) {
-     }
- }
- 
--test "opening a Linux window with no Vulkan adapter returns NULL before creating a surface" {
-+test "opening a Linux window with no adapter returns NULL before creating a surface, and Wayland tries OpenGL first" {
-     if std.os.target_os() != 0 { return }
-     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-         let probe = r##"#define _POSIX_C_SOURCE 200809L
-@@ -5584,12 +5584,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
- #include <webgpu/webgpu.h>
- #include <webgpu/wgpu.h>
- 
--static int created, released, enumerated, surface_calls;
-+static int created, released, enumerated, on_gl, surface_calls;
- static size_t fake_adapter_count;
- 
--static WGPUInstance count_create(const WGPUInstanceDescriptor *desc) {
-+// The display is made up, so no driver may see it.
-+static WGPUInstance count_create(const WGPUInstanceDescriptor *) {
-     created++;
--    return wgpuCreateInstance(desc);
-+    return wgpuCreateInstance(NULL);
- }
- static void count_release(WGPUInstance instance) {
-     released++;
-@@ -5603,8 +5604,9 @@ static size_t fake_enumerate_adapters(
-     assert(instance != NULL);
-     assert(options != NULL);
-     assert(options->nextInChain == NULL);
--    assert(options->backends == WGPUInstanceBackend_Vulkan);
-+    assert(options->backends == WGPUInstanceBackend_Vulkan || options->backends == WGPUInstanceBackend_GL);
-     assert(adapters == NULL);
-+    on_gl += options->backends == WGPUInstanceBackend_GL;
-     enumerated++;
-     return fake_adapter_count;
- }
-@@ -5635,24 +5637,25 @@ int main(void) {
- 
-     fake_adapter_count = 0u;
-     assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
--    assert(enumerated == 1);
-+    // An instance that hides incomplete drivers, then one that shows them.
-+    assert(enumerated == 2 && on_gl == 0);
-     assert(surface_calls == 0);
--    assert(created == 1);
--    assert(released == 1);
-+    assert(created == 2);
-+    assert(released == 2);
- 
-     assert(ui_gpu_create(&wl, 32, 16, 1.0f) == NULL);
--    assert(enumerated == 2);
-+    assert(enumerated == 5 && on_gl == 1);
-     assert(surface_calls == 0);
--    assert(created == 2);
--    assert(released == 2);
-+    assert(created == 5);
-+    assert(released == 5);
- 
-     // When a Vulkan adapter exists, surface creation still runs and NULL still releases cleanly.
-     fake_adapter_count = 1u;
-     assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
--    assert(enumerated == 3);
-+    assert(enumerated == 7);
-     assert(surface_calls == 1);
--    assert(created == 3);
--    assert(released == 3);
-+    assert(created == 6);
-+    assert(released == 6);
-     return 0;
- }
- "##

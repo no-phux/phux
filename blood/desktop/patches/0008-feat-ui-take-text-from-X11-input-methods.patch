@@ -21,10 +21,10 @@ index 26b565c54dcff8f4420e11c45b5d05b318375837..3f65a9f9691c5af5a76f6fcdefd18fce
  
  ## Wayland panels and HUDs
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index cefc7561380d1002f4b41da015e4ccab05ee7639..768e274d7aa6d49511a9d2b8eacc64ccd2fb8bd9 100644
+index 314e8bdf6b39f9e243144afd4eca5d84a5a85f55..ce15234de4467cd9246e0e4721c4cf24daae6498 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -696,6 +696,7 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
+@@ -719,6 +719,7 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
  
  #ifdef UI_LINUX_SHELL_UNITY
  #include "drop_linux.c"
@@ -32,7 +32,7 @@ index cefc7561380d1002f4b41da015e4ccab05ee7639..768e274d7aa6d49511a9d2b8eacc64cc
  #include "wayland_linux.c"
  #include "x11_linux.c"
  #endif
-@@ -2367,7 +2368,10 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
+@@ -2390,7 +2391,10 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
          pthread_mutex_unlock(&s->mu);
      }
      if (s->kind == UI_SURFACE_WAYLAND) return wayland_sync_ime_cursor(s, next);
@@ -45,7 +45,7 @@ index cefc7561380d1002f4b41da015e4ccab05ee7639..768e274d7aa6d49511a9d2b8eacc64cc
  #if !UI_LINUX_HAS_TEXT_INPUT
      return 0u;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 78404690e41ebac8b7261acd57c49f89cea93dcf..269e4bb9f2c08825a08bbfedee6e5c88df77c92b 100644
+index 452e54360a9ccaf398db266211543a28ac59f9e5..4de230028ddd46ee16d3cba952a3e00779437fcf 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -7,6 +7,7 @@
@@ -56,7 +56,7 @@ index 78404690e41ebac8b7261acd57c49f89cea93dcf..269e4bb9f2c08825a08bbfedee6e5c88
  
  #if UI_LINUX_HAS_SHELL
  #include "third_party/xdg-shell-client-protocol.h"
-@@ -273,6 +274,8 @@ typedef struct LinuxShell {
+@@ -280,6 +281,8 @@ typedef struct LinuxShell {
  #endif
  
      UiLinuxDrops drops;
@@ -65,7 +65,7 @@ index 78404690e41ebac8b7261acd57c49f89cea93dcf..269e4bb9f2c08825a08bbfedee6e5c88
      bool      app_chords; // Ctrl+Q and the full screen keys are the app's (blood_linux_app_chords)
  
      bool      theme_light;
-@@ -307,6 +310,18 @@ UI_LINUX_INTERNAL void        wl_drop_done(LinuxShell *s, struct wl_data_offer *
+@@ -314,6 +317,18 @@ UI_LINUX_INTERNAL void        wl_drop_done(LinuxShell *s, struct wl_data_offer *
  UI_LINUX_INTERNAL bool        xdnd_message(LinuxShell *s, const xcb_client_message_event_t *cm);
  UI_LINUX_INTERNAL bool        xdnd_selection(LinuxShell *s, const xcb_selection_notify_event_t *sn);
  
@@ -109,10 +109,10 @@ index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..afff16ab8075dbf2f93c6871cbb56dca
  #  define UI_LINUX_HAS_TEXT_INPUT 0
  #endif
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 62b2140eb401ad97de1948913faf279d76caeb04..7f8fb4ad1f6a43db1741f3ffbd6f7c420325164d 100644
+index a655e84b0e3953e6aa835e7bfc1d9036b6afd3b5..f492fe6e04782c81992bd4be817ad944465ff410 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -822,7 +822,7 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
+@@ -837,7 +837,7 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
      *len_out = (uint32_t)n;
  }
  
@@ -121,7 +121,7 @@ index 62b2140eb401ad97de1948913faf279d76caeb04..7f8fb4ad1f6a43db1741f3ffbd6f7c42
      return isfinite(pt) ? (int32_t)lroundf(fminf(fmaxf(pt * scale, least), 1000000.0f)) : (int32_t)lroundf(fmaxf(least, 0.0f));
  }
  // `enable` starts over and drops what is being composed, so it is sent only when input begins.
-@@ -917,6 +917,11 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -932,6 +932,11 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
      }
      pthread_mutex_unlock(&s->mu);
  }
@@ -134,7 +134,7 @@ index 62b2140eb401ad97de1948913faf279d76caeb04..7f8fb4ad1f6a43db1741f3ffbd6f7c42
      .enter = ti_enter,
      .leave = ti_leave,
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 22a483ab3291eca67cfae20d0fa874e0e1036a97..5bd6db6975f1a2a1ad5a2284d12a8625aee28e3b 100644
+index 71110e3adb793cf641874dafa38c288f1ee27e66..794978877feee0479c83a3692ab1039639767f8f 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1271,6 +1271,20 @@ static uint32_t x11_pointer_mods(const LinuxShell *s, uint16_t state) {
@@ -158,7 +158,7 @@ index 22a483ab3291eca67cfae20d0fa874e0e1036a97..5bd6db6975f1a2a1ad5a2284d12a8625
  static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
      switch (detail) {
          case 1u: *out = UI_BUTTON_LEFT; return true;
-@@ -1287,7 +1301,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1289,7 +1303,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      while ((ev = xcb_poll_for_event(s->xcb)) != NULL) {
          uint8_t type = ev->response_type & 0x7Fu;
          bool synthetic = (ev->response_type & 0x80u) != 0u;
@@ -169,7 +169,7 @@ index 22a483ab3291eca67cfae20d0fa874e0e1036a97..5bd6db6975f1a2a1ad5a2284d12a8625
              const xcb_client_message_event_t *cm = (const xcb_client_message_event_t *)ev;
              if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE
                  && cm->type == s->wm_protocols && cm->data.data32[0] == s->wm_delete) {
-@@ -1304,26 +1320,14 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1306,26 +1322,14 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                  set_size(s, nw, nh);
              }
          } else if (type == XCB_KEY_PRESS) {
@@ -200,7 +200,7 @@ index 22a483ab3291eca67cfae20d0fa874e0e1036a97..5bd6db6975f1a2a1ad5a2284d12a8625
              x11_repeat_record_release(
                  &s->x11_has_rel, &s->x11_last_rel_detail, &s->x11_last_rel_time,
                  s->no_key, synthetic, (uint8_t)kr->detail, (uint32_t)kr->time, (uint32_t)XCB_CURRENT_TIME);
-@@ -1337,6 +1341,8 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1339,6 +1343,8 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                  && (fe->mode == XCB_NOTIFY_MODE_NORMAL || fe->mode == XCB_NOTIFY_MODE_WHILE_GRABBED)
                  && fe->detail != XCB_NOTIFY_DETAIL_POINTER) {
                  set_focus(s, type == XCB_FOCUS_IN);
@@ -209,7 +209,7 @@ index 22a483ab3291eca67cfae20d0fa874e0e1036a97..5bd6db6975f1a2a1ad5a2284d12a8625
              }
          } else if (type == XCB_MOTION_NOTIFY) {
              if (!s->ignores_mouse) {
-@@ -1615,6 +1621,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1617,6 +1623,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
  }
  
  UI_LINUX_INTERNAL void teardown_x11(LinuxShell *s) {
@@ -443,64 +443,3 @@ index 0000000000000000000000000000000000000000..a603bbd864296d9884d4c3e9dda6ecc6
 +}
 +
 +#endif
-diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 57d66d8bae99114deefc60bc5544d6dcd2f2a25d..a6acfb2376dbd8f20d276a107614b10fac6553ac 100644
---- a/pkg/ui/linux_shell_tests.blood
-+++ b/pkg/ui/linux_shell_tests.blood
-@@ -2769,7 +2769,7 @@ test "X11 and Linux key repeat classification helpers match UI_MOD_REPEAT contra
-         assert focus.contains("s->x11_has_rel = false;")
-         assert c.contains("static inline uint32_t linux_key_event_mods(uint32_t mods, bool is_repeat)")
-         assert c.contains("uint32_t ev_mods = linux_key_event_mods(mods, is_repeat);")
--        assert press.contains("key_down_repeat(s, kp->detail, is_rep);")
-+        assert press.contains("x11_key_down(s, kp, is_rep);") && x11.contains("key_down_repeat(s, kp->detail, is_rep);")
-         assert c.contains("key_down_repeat(s, key, false);")
-         assert c.contains("key_down_repeat(s, s->rep_key, true);")
-         assert x11.contains("static inline bool x11_repeat_consume_press(")
-diff --git a/pkg/ui/xim_tests.blood b/pkg/ui/xim_tests.blood
-new file mode 100644
-index 0000000000000000000000000000000000000000..85add6f615a3236e1035138acd0ee913201d56ff
---- /dev/null
-+++ b/pkg/ui/xim_tests.blood
-@@ -0,0 +1,42 @@
-+/// What an X11 input method draws, put together from its partial changes (linux/xim_linux.h).
-+namespace ui
-+
-+priv const XIM_C: str = r##"#include <stdio.h>
-+#include "pkg/ui/linux/xim_linux.h"
-+
-+static int is(const UiLinuxXim *x, const char *want) { return x->len == strlen(want) && strcmp(x->text, want) == 0; }
-+
-+int main(void) {
-+    static UiLinuxXim x;
-+    xim_splice(&x, 0u, 0u, "にほ");
-+    if (!is(&x, "にほ") || xim_bytes(x.text, x.len, 1u) != 3u || xim_bytes(x.text, x.len, 9u) != 6u) return 1;
-+    xim_splice(&x, 1u, 1u, "a");
-+    if (!is(&x, "にa")) return 2;
-+    xim_splice(&x, 1u, 0u, "ü");
-+    if (!is(&x, "にüa")) return 3;
-+    // Positions behind the end add to it.
-+    xim_splice(&x, 40u, 7u, "!");
-+    if (!is(&x, "にüa!")) return 4;
-+    xim_splice(&x, 0u, 99u, "");
-+    if (!is(&x, "")) return 5;
-+    // What has no room is left out, and no character is cut in two.
-+    for (int i = 0; i < 2000; i++) xim_splice(&x, 0u, 0u, "に");
-+    if (x.len != (UI_IME_BUF_CAP - 1u) / 3u * 3u || x.text[x.len] != 0) return 6;
-+    return 0;
-+}
-+"##
-+
-+test "the changes an X11 input method draws replace characters, and stay within the buffer" {
-+    if std.os.target_os() == 2u8 { return }
-+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-+        let td = std.r#test.TempDir.with_prefix("ui_xim")?
-+        defer std.r#test.TempDir.close_quiet(move td)
-+        let source: str = td.join("xim.c")?
-+        let program: str = td.join("xim.bin")?
-+        std.sys.write_text(source, XIM_C)?
-+        let cmd = std.sys.command(if std.os.target_os() == 0u8 { "clang-23" } else { "clang" })
-+        for arg in ["-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-I.", source, "-o", program.clone()] { std.sys.arg(mut cmd, arg) }
-+        assert std.sys.Process.run_status(cmd)?.status is std.sys.Exit.Code { code: 0 }
-+        assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
-+    }
-+}

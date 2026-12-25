@@ -8,10 +8,10 @@ then has the row below the viewport too, and the pointer is on the row that is
 seen under it.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae86874a6cad1 100644
+index b2291471549a031aacef7b4396aa8c0a4003fa03..4dc887ffc0e1bced9eba7d9880dbe4b88b80a828 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -2886,6 +2886,21 @@ priv fn emit_safe_paste<Msg>(
+@@ -2881,6 +2881,21 @@ priv fn emit_safe_paste<Msg>(
      }
  }
  
@@ -33,7 +33,7 @@ index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae868
  /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
  /// into the open `ui.View<Msg>`.
  pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-@@ -2928,7 +2943,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2923,7 +2938,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
  
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
@@ -44,7 +44,7 @@ index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae868
          if has_kitty_draws {
              rn_emit_kitty_layer(mut v, state, "term_kitty_bg", false, false, pad_x, pad_y, grid_w, grid_h)
          }
-@@ -2971,7 +2989,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2966,7 +2984,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
          }
  
          emit_prompt_gutter_marks(mut v, state, rows, pad_x, pad_y, ch)
@@ -53,7 +53,7 @@ index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae868
          let link_preview: Option<(str, ui.Justify)> = if state.overlay is .SafePaste(_) {
              .None
          } else if state.hover is .Some(hover) {
-@@ -2995,7 +3013,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2990,7 +3008,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
              // Demote foreground Kitty images out of the overlay pass while Find, SafePaste, the
              // hovered-link preview, or the unfocused-pane dim veil is active so they stay beneath them.
              let allow_fg_overlay: bool = (state.overlay is .None) && (link_preview is .None) && dim_alpha == 0.0
@@ -63,61 +63,6 @@ index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae868
          }
  
          emit_scrollbar(mut v, state, pad_y, ch)
-diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 92abd46dafb04b6ebb32d9a8b4caf968dfecd4d2..d1c6e854634fed3da80ab732e133ee71b16fb729 100644
---- a/pkg/ui/terminal/render_tests.blood
-+++ b/pkg/ui/terminal/render_tests.blood
-@@ -16,6 +16,50 @@ priv fn rnt_feed(mut s: PaneState, text: str) {
-     s.feed(bytes.view_of(), 100u64, mut actions)
- }
- 
-+test "scroll_by stops between two rows, shows the row that comes in, and takes the pointer to the row under it" {
-+    let s: PaneState = PaneState.new(4u64, 20u64, .Dark)
-+    s.metrics = CellMetrics { cell_w: 10.0, cell_h: 20.0, ascent: 15.0, descent: 5.0, pad_x: 0.0, pad_y: 0.0, scale_factor: 2.0, ..s.metrics }
-+    rnt_feed(mut s, "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh")
-+    let actions: Vec<PaneAction> = Vec.new<PaneAction>()
-+    assert !s.scroll_by(-5.0, 1u64)
-+
-+    // 8 points back: the last row is 8 points out of view, and a part of "d" has come in.
-+    assert s.scroll_by(8.0, 1u64)
-+    s.flush_snapshot()
-+    assert s.term.viewport_offset() == 1u64 && s.snap_shift_pt == 12.0
-+    assert s.snap.rows.len() == 5u64 && s.snap.size.rows == 4u64
-+    assert s.snap.rows[0u64].runs[0u64].text == "d" && s.snap.rows[4u64].runs[0u64].text == "h"
-+    // The cursor's row is still in view.
-+    assert s.snap.cursor is vt.CursorSnapshot.Visible { row: 4u64, .. }
-+    let view: ui.Scene<u8> = ui.Scene.open<u8>(256u64, 200.0, 80.0)
-+    view.prefer(.Instant)
-+    let win: ui.Window = ui.Window.headless(.Dark)
-+    let app: RntApp = RntApp { pane: move s }
-+    let _ = view.step_with(app, mut win, ui.OutlineText { advance: 10.0 }, rnt_app_draw)
-+    let grid: ui.Id = ui.key("term_root").child("term_raised").child("layer").child("term_grid")
-+    let .Some(first) = view.rect_of(grid.index(0u64)) else { assert false; return }
-+    let .Some(last) = view.rect_of(grid.index(4u64)) else { assert false; return }
-+    assert first.y == -12.0 && last.y == 68.0 && last.h == 20.0
-+
-+    // The point 10 is in the second row, although it is in the place of the first.
-+    app.pane.handle_input(PaneInput.PointerDown { button: vt.MouseButton.Left, col: 0u64, row: 0u64, x_pt: 1.0, y_pt: 10.0, clicks: .Triple, mods: vt.KeyMods.none() }, 2u64, mut actions)
-+    assert app.pane.term.selected_text() == "e"
-+
-+    // It adds up without loss, and ends at the oldest row and at the newest.
-+    assert app.pane.scroll_by(12.0, 3u64)
-+    app.pane.flush_snapshot()
-+    assert app.pane.term.viewport_offset() == 1u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
-+    assert app.pane.scroll_by(1000.0, 4u64)
-+    assert app.pane.term.viewport_offset() == 4u64 && !app.pane.scroll_by(3.0, 5u64)
-+    assert app.pane.scroll_by(-79.0, 6u64)
-+    app.pane.flush_snapshot()
-+    assert app.pane.term.viewport_offset() == 1u64 && app.pane.snap_shift_pt == 19.0
-+    assert app.pane.scroll_by(-7.0, 7u64)
-+    app.pane.flush_snapshot()
-+    assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
-+    view.close()
-+}
-+
- test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
-     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
-     s.min_contrast = 4.5
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
 index f3b60350febfaefb49d040d6ec478e39f5aef4e6..62080bfd795b01ec97654fd89d075e021e70a9da 100644
 --- a/pkg/ui/terminal/session.blood

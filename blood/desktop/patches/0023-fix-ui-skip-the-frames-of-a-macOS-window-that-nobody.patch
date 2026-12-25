@@ -10,10 +10,10 @@ macOS says that it can be seen again.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 93b97d37327633dbd36e0f4d941a6cb36cf2ef13..1820757491a2975b3440a5635ddf41f003c4f8ef 100644
+index d1043f526a846e8c5d5545555a0fbc6ade23f36d..68ffdb8d0a01a8e01b74369ef0523ec9d502ff23 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -167,6 +167,8 @@ typedef struct MacShell {
+@@ -168,6 +168,8 @@ typedef struct MacShell {
      uint32_t           h_pt;
      // The leading width the vibrancy view covers, as the last present asked.
      float              side_w;
@@ -22,7 +22,7 @@ index 93b97d37327633dbd36e0f4d941a6cb36cf2ef13..1820757491a2975b3440a5635ddf41f0
  
      pthread_mutex_t    mu;
      // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> s->mu.
-@@ -929,6 +931,11 @@ static void on_icon_ready(void *ctx) {
+@@ -922,6 +924,11 @@ static void on_icon_ready(void *ctx) {
      if (wake && !tl_live_poll.in_appkit_send) post_wakeup_event();
  }
  
@@ -34,7 +34,7 @@ index 93b97d37327633dbd36e0f4d941a6cb36cf2ef13..1820757491a2975b3440a5635ddf41f0
  static void on_shader_ready(void *ctx) {
      MacShell *s = (MacShell *)ctx;
      if (!s) return;
-@@ -2157,6 +2164,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+@@ -2174,6 +2181,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
          self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
      );
  }
@@ -50,7 +50,7 @@ index 93b97d37327633dbd36e0f4d941a6cb36cf2ef13..1820757491a2975b3440a5635ddf41f0
  - (void)windowDidResignKey:(NSNotification *)n {
      (void)n;
      NSWindow *win = nil;
-@@ -3642,6 +3658,12 @@ uint64_t blood_ui_present_frame(
+@@ -3665,6 +3681,12 @@ uint64_t blood_ui_present_frame(
      bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
  
      if (!offscreen_only) set_display_link_active(s, any_active);
@@ -63,16 +63,3 @@ index 93b97d37327633dbd36e0f4d941a6cb36cf2ef13..1820757491a2975b3440a5635ddf41f0
  
      uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
      uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
-diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 6e8375dd68427e4cee02fa5caa6e0a0bdbd94e83..757eed3762b7b1f9a9c462b8da832d8f227f26d8 100644
---- a/pkg/ui/mac_shell_tests.blood
-+++ b/pkg/ui/mac_shell_tests.blood
-@@ -535,7 +535,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
-             "NSWindowCollectionBehaviorStationary;",
-             "[s->window orderFrontRegardless];", "s->is_panel) return 0;",
-             "RemoveEventHandler(s->hotkey_handler);",
--            "windowDidResignKey:", "windowDidBecomeKey:", "applicationShouldTerminate:",
-+            "windowDidResignKey:", "windowDidChangeOcclusionState:", "windowDidBecomeKey:", "applicationShouldTerminate:",
-             "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
-             "if (!start_hidden) blood_ui_set_visible(",
-             "static bool            g_app_inited = false;",

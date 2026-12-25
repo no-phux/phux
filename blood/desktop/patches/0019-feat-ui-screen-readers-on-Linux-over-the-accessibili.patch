@@ -1234,7 +1234,7 @@ index 0000000000000000000000000000000000000000..a3e46aece2128113334a8c87ff5632d6
 +}
 diff --git a/pkg/ui/linux/atspi_linux.c b/pkg/ui/linux/atspi_linux.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d196d7ef74
+index 0000000000000000000000000000000000000000..5f737b4763a1c803336b653beecb9d59ec56d292
 --- /dev/null
 +++ b/pkg/ui/linux/atspi_linux.c
 @@ -0,0 +1,434 @@
@@ -1316,7 +1316,7 @@ index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d1
 +static bool can_focus(UiA11yRef r) {
 +    const UiLinuxA11yEntry *e = entry_at(r);
 +    return e && (can_press(r) || e->node.role == UI_A11Y_ROLE_TEXT_FIELD ||
-+                 (e->node.flags & UI_A11Y_FLAG_TAKES_INPUT) != 0u || ui_a11y_shown_focus(r.win) == e->node.id);
++                 e->screen != NULL || ui_a11y_shown_focus(r.win) == e->node.id);
 +}
 +
 +static uint64_t atspi_states(UiA11yRef r) {
@@ -1672,327 +1672,8 @@ index 0000000000000000000000000000000000000000..ea237e41dc9e45b696e607eca48679d1
 +    pthread_once(&g_atspi_once, atspi_begin);
 +    return g_atspi_wake >= 0;
 +}
-diff --git a/pkg/ui/linux/atspi_tests.c b/pkg/ui/linux/atspi_tests.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..824dfbb5409112eec6686ab5d98da3ff11872861
---- /dev/null
-+++ b/pkg/ui/linux/atspi_tests.c
-@@ -0,0 +1,313 @@
-+// The accessibility bus from both ends: a child process shows a window's tree through a11y_linux.c, and this one
-+// reads it with libatspi, as a screen reader does. Run in dbus-run-session; needs at-spi2-core.
-+#define _GNU_SOURCE
-+#include "ui_linux.h"
-+#include <atspi/atspi.h>
-+#include <poll.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <sys/wait.h>
-+#include <unistd.h>
-+
-+#define ID(n) (0xA5000000B6000000uLL + (n)) // more than 32 bits, and the sign bit of both halves
-+static int g_failed;
-+
-+static void same(const char *what, const char *got, const char *want) {
-+    if (strcmp(got, want) == 0) return;
-+    g_failed++;
-+    fprintf(stderr, "%s\n--- got\n%s\n--- expected\n%s\n", what, got, want);
-+}
-+
-+/* ---- The app ---- */
-+
-+static int g_out = -1;
-+uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b) {
-+    dprintf(g_out, "%llu %llu %llu %llx\n", (unsigned long long)host, (unsigned long long)kind, (unsigned long long)mods,
-+            (unsigned long long)((uint64_t)(uint32_t)b << 32 | (uint32_t)a));
-+    return 1u;
-+}
-+
-+typedef struct Tree { UiA11yNode nodes[16]; uint64_t n; char text[512]; uint32_t text_len; } Tree;
-+
-+static uint32_t say(Tree *t, const char *s) {
-+    uint32_t at = t->text_len;
-+    t->text_len += (uint32_t)strlen(s);
-+    memcpy(t->text + at, s, strlen(s));
-+    return at;
-+}
-+
-+static UiA11yNode *add(Tree *t, uint64_t id, uint64_t parent, uint8_t role, uint8_t flags, const char *label, const char *value) {
-+    UiA11yNode *n = &t->nodes[t->n++];
-+    *n = (UiA11yNode){ .id = ID(id), .parent = parent ? ID(parent) : 0u, .role = role, .flags = flags, .x = 10, .y = 20, .w = 100, .h = 30 };
-+    n->label_at = say(t, label); n->label_len = (uint32_t)strlen(label);
-+    n->value_at = say(t, value); n->value_len = (uint32_t)strlen(value);
-+    return n;
-+}
-+
-+static bool send_tree(UiLinuxA11y *a, Tree *t, uint64_t removed, uint64_t focus) {
-+    uint64_t gone = ID(removed);
-+    bool ok = ui_linux_a11y_update(a, t->nodes, t->n, &gone, removed ? 1u : 0u, (const uint8_t *)t->text, t->text_len, focus ? ID(focus) : 0u, focus != 0u);
-+    *t = (Tree){ 0 };
-+    return ok;
-+}
-+
-+static void show_first(UiLinuxA11y *a, Tree *t) {
-+    UiA11yNode *root = add(t, 1, 0, UI_A11Y_ROLE_GROUP, 0u, "", "");
-+    root->x = root->y = 0; root->w = 800; root->h = 600;
-+    add(t, 2, 1, UI_A11Y_ROLE_LABEL, 0u, "Hello", "");
-+    add(t, 3, 1, UI_A11Y_ROLE_BUTTON, 0u, "Save", "")->y = 60;
-+    add(t, 4, 1, UI_A11Y_ROLE_SWITCH, UI_A11Y_FLAG_CHECKED, "Dark", "on")->y = 100;
-+    add(t, 5, 1, UI_A11Y_ROLE_TEXT_FIELD, UI_A11Y_FLAG_FOCUSED, "Name", "h\u00e9llo w\u00f6rld\n\U0001F600 zwei")->y = 140;
-+    add(t, 6, 1, UI_A11Y_ROLE_LIST, 0u, "Panes", "")->y = 200;
-+    UiA11yNode *row = add(t, 7, 6, UI_A11Y_ROLE_LIST_ITEM, UI_A11Y_FLAG_SELECTED, "one", "");
-+    row->pos_in_set = 5; row->set_size = 200;
-+    add(t, 8, 1, UI_A11Y_ROLE_GROUP, UI_A11Y_FLAG_TAKES_INPUT, "Pane", "Terminal: zsh, 24x80");
-+    add(t, 9, 1, UI_A11Y_ROLE_BUTTON, UI_A11Y_FLAG_DISABLED, "Gone soon", "");
-+    (void)send_tree(a, t, 0, 0);
-+}
-+
-+static void act(UiLinuxA11y **a, const char *shell, char what) {
-+    static Tree t;
-+    if (what == 'o') { *a = ui_linux_a11y_create(shell, 77u); ui_linux_a11y_window(shell, "phux", 1.0f, true); show_first(*a, &t); }
-+    else if (what == 't') { add(&t, 5, 1, UI_A11Y_ROLE_TEXT_FIELD, UI_A11Y_FLAG_FOCUSED, "Name", "h\u00eallo w\u00f6rld\n\U0001F600 zwei")->y = 140; (void)send_tree(*a, &t, 0, 0); }
-+    else if (what == 'c') ui_linux_a11y_caret(shell, 12u, 14u); // around the face, which counts for two there
-+    else if (what == 'i') { add(&t, 10, 1, UI_A11Y_ROLE_LABEL, 0u, "New", ""); add(&t, 3, 1, UI_A11Y_ROLE_BUTTON, 0u, "Save as", "")->y = 60; (void)send_tree(*a, &t, 9, 3); }
-+    else if (what == 'f') { add(&t, 4, 1, UI_A11Y_ROLE_SWITCH, 0u, "Dark", "mixed")->y = 104; (void)send_tree(*a, &t, 0, 0); }
-+    else if (what == 'r') {
-+        for (int i = 0; i < 2; i++) add(&t, i ? 1 : 2, 0, i ? UI_A11Y_ROLE_GROUP : UI_A11Y_ROLE_LABEL, 0u, i ? "" : "Hello", "");
-+        static const uint8_t REST[][2] = { { 10, 1 }, { 3, 1 }, { 4, 1 }, { 5, 1 }, { 6, 1 }, { 7, 6 }, { 14, 7 }, { 8, 1 }, { 11, 8 }, { 12, 11 }, { 13, 11 } };
-+        for (size_t i = 0; i < sizeof REST / 2u; i++) add(&t, REST[i][0], REST[i][1], UI_A11Y_ROLE_LABEL, 0u, "x", "");
-+        (void)send_tree(*a, &t, 0, 0);
-+    } else if (what == 'k' || what == 'l') { // a terminal in a group that has the focus, then a line more in it
-+        if (what == 'k') { add(&t, 8, 1, UI_A11Y_ROLE_GROUP, UI_A11Y_FLAG_FOCUSED, "", "zsh"); add(&t, 11, 8, UI_A11Y_ROLE_GROUP, 0u, "", ""); add(&t, 12, 11, UI_A11Y_ROLE_GROUP, 0u, "", "$ ls"); }
-+        add(&t, 13, 11, UI_A11Y_ROLE_GROUP, 0u, "", what == 'k' ? "" : "a b");
-+        if (what == 'k') add(&t, 14, 7, UI_A11Y_ROLE_LABEL, 0u, "inside", "");
-+        (void)send_tree(*a, &t, 0, what == 'k' ? 1 : 0);
-+    } else if (what == 's') (void)ui_linux_a11y_announce(*a, (const uint8_t *)"Copied", 6u, false);
-+    else if (what == 'b') { ui_linux_a11y_window(shell, "phux: two", 2.0f, false); ui_linux_a11y_origin(shell, 1000, 500); }
-+    else if (what == 'x') { ui_linux_a11y_destroy(*a); *a = NULL; }
-+}
-+
-+static int app(int in) {
-+    UiLinuxA11y *a = NULL;
-+    char what;
-+    while (read(in, &what, 1u) == 1) {
-+        act(&a, "shell", what);
-+        dprintf(g_out, ".\n");
-+    }
-+    ui_linux_a11y_destroy(a);
-+    return 0;
-+}
-+
-+/* ---- The screen reader ---- */
-+
-+static int   g_to, g_from;
-+static char  g_heard[8192], g_line[256];
-+
-+static void heard(AtspiEvent *e, void *none) {
-+    (void)none;
-+    // The library's own word for each object that this reader lets go.
-+    if (strcmp(e->type, "object:state-changed:defunct") == 0) return;
-+    char *app_name = e->source ? atspi_accessible_get_name(e->source, NULL) : NULL;
-+    size_t n = strlen(g_heard);
-+    snprintf(g_heard + n, sizeof g_heard - n, "%s %d %d", e->type, e->detail1, e->detail2);
-+    n = strlen(g_heard);
-+    if (G_VALUE_HOLDS_STRING(&e->any_data)) snprintf(g_heard + n, sizeof g_heard - n, " '%s'", g_value_get_string(&e->any_data));
-+    n = strlen(g_heard);
-+    snprintf(g_heard + n, sizeof g_heard - n, " <%s>\n", app_name ? app_name : "");
-+    g_free(app_name);
-+    g_boxed_free(ATSPI_TYPE_EVENT, e);
-+}
-+
-+static void settle(void) {
-+    for (int quiet = 0; quiet < 15; quiet++) {
-+        while (g_main_context_iteration(NULL, FALSE)) quiet = 0;
-+        (void)poll(NULL, 0, 10);
-+    }
-+}
-+
-+// A line of the app: "." after a step, or an event for its window.
-+static const char *line(void) {
-+    size_t n = 0u;
-+    struct pollfd p = { .fd = g_from, .events = POLLIN };
-+    while (n + 1u < sizeof g_line && poll(&p, 1u, 3000) == 1 && read(g_from, g_line + n, 1u) == 1 && g_line[n] != '\n') n++;
-+    g_line[n] = '\0';
-+    return g_line;
-+}
-+
-+static const char *step(char what) {
-+    g_heard[0] = '\0';
-+    if (write(g_to, &what, 1u) != 1) g_failed++;
-+    same("the app", line(), ".");
-+    settle();
-+    return g_heard;
-+}
-+
-+static AtspiAccessible *find_app(pid_t pid) {
-+    AtspiAccessible *desktop = atspi_get_desktop(0);
-+    for (int i = 0; i < atspi_accessible_get_child_count(desktop, NULL); i++) {
-+        AtspiAccessible *it = atspi_accessible_get_child_at_index(desktop, i, NULL);
-+        if (it && (pid_t)atspi_accessible_get_process_id(it, NULL) == pid) return it;
-+    }
-+    return NULL;
-+}
-+
-+static void walk(AtspiAccessible *it, int depth, char *out, size_t cap) {
-+    static const struct { AtspiStateType state; const char *name; } STATES[] = {
-+        { ATSPI_STATE_ACTIVE, "active" }, { ATSPI_STATE_CHECKED, "checked" }, { ATSPI_STATE_INDETERMINATE, "mixed" },
-+        { ATSPI_STATE_EDITABLE, "editable" }, { ATSPI_STATE_FOCUSED, "focused" }, { ATSPI_STATE_SELECTED, "selected" },
-+        { ATSPI_STATE_FOCUSABLE, "focusable" },
-+    };
-+    char *role = atspi_accessible_get_role_name(it, NULL), *name = atspi_accessible_get_name(it, NULL), *more = atspi_accessible_get_description(it, NULL);
-+    AtspiStateSet *set = atspi_accessible_get_state_set(it);
-+    size_t n = strlen(out);
-+    // The library's own word for it changed with version 2.54.
-+    snprintf(out + n, cap - n, "%*s%s '%s'", depth * 2, "", strcmp(role, "push button") == 0 ? "button" : role, name);
-+    if (more && *more) { n = strlen(out); snprintf(out + n, cap - n, " (%s)", more); }
-+    for (size_t i = 0; i < sizeof STATES / sizeof STATES[0]; i++) {
-+        if (!atspi_state_set_contains(set, STATES[i].state)) continue;
-+        n = strlen(out);
-+        snprintf(out + n, cap - n, " %s", STATES[i].name);
-+    }
-+    if (depth > 0 && !atspi_state_set_contains(set, ATSPI_STATE_ENABLED)) strcat(out, " disabled");
-+    strcat(out, "\n");
-+    g_free(role); g_free(name); g_free(more);
-+    for (int i = 0; i < atspi_accessible_get_child_count(it, NULL); i++) {
-+        AtspiAccessible *child = atspi_accessible_get_child_at_index(it, i, NULL);
-+        if (!child || atspi_accessible_get_index_in_parent(child, NULL) != i) strcat(out, "?? place\n");
-+        if (child) walk(child, depth + 1, out, cap);
-+    }
-+}
-+
-+static const char *tree(AtspiAccessible *app_it) {
-+    static char out[4096];
-+    out[0] = '\0';
-+    atspi_accessible_clear_cache(app_it);
-+    walk(app_it, 0, out, sizeof out);
-+    return out;
-+}
-+
-+static AtspiAccessible *node(AtspiAccessible *app_it, int place) {
-+    AtspiAccessible *frame = atspi_accessible_get_child_at_index(app_it, 0, NULL);
-+    return atspi_accessible_get_child_at_index(atspi_accessible_get_child_at_index(frame, 0, NULL), place, NULL);
-+}
-+
-+static void check_text(AtspiText *field) {
-+    char out[512];
-+    AtspiTextRange *word = atspi_text_get_string_at_offset(field, 7, ATSPI_TEXT_GRANULARITY_WORD, NULL);
-+    AtspiTextRange *row = atspi_text_get_string_at_offset(field, 13, ATSPI_TEXT_GRANULARITY_LINE, NULL);
-+    AtspiTextRange *before = atspi_text_get_text_before_offset(field, 13, ATSPI_TEXT_BOUNDARY_LINE_START, NULL);
-+    snprintf(out, sizeof out, "%d %d %x '%s' '%s' %d-%d '%s' %d-%d '%s'", atspi_text_get_character_count(field, NULL),
-+             atspi_text_get_caret_offset(field, NULL), atspi_text_get_character_at_offset(field, 12, NULL), atspi_text_get_text(field, 1, 4, NULL),
-+             word->content, word->start_offset, word->end_offset, row->content, row->start_offset, row->end_offset, before->content);
-+    same("text", out, "18 0 1f600 '\u00e9ll' 'w\u00f6rld\n' 6-12 '\U0001F600 zwei' 12-18 'h\u00e9llo w\u00f6rld\n'");
-+}
-+
-+static void check_acts(AtspiAccessible *app_it) {
-+    AtspiAction *save = atspi_accessible_get_action_iface(node(app_it, 1));
-+    char *name = atspi_action_get_action_name(save, 0, NULL);
-+    same("action", name, "click");
-+    if (!atspi_action_do_action(save, 0, NULL)) g_failed++;
-+    same("press", line(), "77 17 1 a5000000b6000003");
-+    if (!atspi_component_grab_focus(atspi_accessible_get_component_iface(node(app_it, 3)), NULL)) g_failed++;
-+    same("focus", line(), "77 17 2 a5000000b6000005");
-+    AtspiAction *off = atspi_accessible_get_action_iface(node(app_it, 6));
-+    if (!off || atspi_action_do_action(off, 0, NULL)) { g_failed++; fprintf(stderr, "a disabled button was pressed\n"); }
-+    if (atspi_accessible_get_action_iface(node(app_it, 0))) { g_failed++; fprintf(stderr, "a label has an action\n"); }
-+}
-+
-+static void check_places(AtspiAccessible *app_it) {
-+    char out[128];
-+    AtspiAccessible *row = atspi_accessible_get_child_at_index(node(app_it, 4), 0, NULL);
-+    AtspiRect *in_window = atspi_component_get_extents(atspi_accessible_get_component_iface(row), ATSPI_COORD_TYPE_WINDOW, NULL);
-+    AtspiComponent *frame = atspi_accessible_get_component_iface(atspi_accessible_get_child_at_index(app_it, 0, NULL));
-+    AtspiAccessible *under = atspi_component_get_accessible_at_point(frame, 25, 225, ATSPI_COORD_TYPE_WINDOW, NULL);
-+    GHashTable *more = atspi_accessible_get_attributes(row, NULL);
-+    snprintf(out, sizeof out, "%d %d %d %d under=%s %s/%s", in_window->x, in_window->y, in_window->width, in_window->height,
-+             under ? atspi_accessible_get_name(under, NULL) : "-", (char *)g_hash_table_lookup(more, "posinset"), (char *)g_hash_table_lookup(more, "setsize"));
-+    same("places", out, "20 220 100 30 under=one 5/200");
-+}
-+
-+static void check_events(AtspiAccessible *app_it) {
-+    same("typing", step('t'), "object:text-changed:delete 1 1 '\u00e9' <Name>\nobject:text-changed:insert 1 1 '\u00ea' <Name>\n");
-+    same("caret", step('c'), "object:text-caret-moved 13 0 <Name>\n");
-+    AtspiRange *sel = atspi_text_get_selection(atspi_accessible_get_text_iface(node(app_it, 3)), 0, NULL);
-+    char out[64];
-+    snprintf(out, sizeof out, "%d-%d", sel->start_offset, sel->end_offset);
-+    same("selection", out, "12-13");
-+    same("a new one, one gone, focus", step('i'),
-+         "object:children-changed:remove 6 0 <>\nobject:children-changed:add 1 0 <>\n"
-+         "object:property-change:accessible-name 0 0 'Save as' <Save as>\n"
-+         "object:state-changed:focused 0 0 <Name>\nobject:state-changed:focused 1 0 <Save as>\n");
-+    same("a switch", step('f'), "object:state-changed:checked 0 0 <Dark>\nobject:state-changed:indeterminate 1 0 <Dark>\nobject:bounds-changed 0 0 <Dark>\n");
-+    same("said", step('s'), "object:announcement 2 0 'Copied' <phux>\n");
-+}
-+
-+static void check_terminal(AtspiAccessible *app_it) {
-+    same("a terminal gets the keys", step('k'),
-+         "object:property-change:accessible-name 0 0 'zsh' <zsh>\nobject:children-changed:add 0 0 <zsh>\n"
-+         "object:children-changed:add 0 0 <one>\nobject:state-changed:focused 0 0 <Save as>\nobject:state-changed:focused 1 0 <zsh>\n");
-+    AtspiAccessible *term = node(app_it, 6);
-+    AtspiText *text = atspi_accessible_get_text_iface(term);
-+    char out[128];
-+    snprintf(out, sizeof out, "%s '%s' %d", atspi_accessible_get_role_name(term, NULL), atspi_text_get_text(text, 0, -1, NULL), atspi_text_get_caret_offset(text, NULL));
-+    same("terminal", out, "terminal '$ ls' 4");
-+    same("output", step('l'), "object:text-changed:insert 4 4 '\na b' <zsh>\n");
-+}
-+
-+static void check_window(AtspiAccessible *app_it) {
-+    same("the window", step('b'), "object:property-change:accessible-name 0 0 'phux: two' <phux: two>\nwindow:deactivate 0 0 'phux: two' <phux: two>\nobject:state-changed:active 0 0 <phux: two>\n");
-+    AtspiRect *r = atspi_component_get_extents(atspi_accessible_get_component_iface(node(app_it, 2)), ATSPI_COORD_TYPE_SCREEN, NULL);
-+    char out[64];
-+    snprintf(out, sizeof out, "%d %d %d %d", r->x, r->y, r->width, r->height);
-+    same("on the screen", out, "1020 620 200 60");
-+    (void)step('r');
-+    same("another order, and a parent after its child", tree(app_it),
-+         "application 'atspi_tests'\n  frame 'phux: two'\n    label 'Hello'\n    panel '' focused focusable\n      label 'x'\n      label 'x'\n      label 'x'\n"
-+         "      label 'x'\n      label 'x'\n        label 'x'\n          label 'x'\n      label 'x'\n        label 'x'\n          label 'x'\n          label 'x'\n");
-+    same("closed", step('x'), "object:children-changed:remove 0 0 <atspi_tests>\nwindow:destroy 0 0 'phux: two' <>\n");
-+    same("no window", tree(app_it), "application 'atspi_tests'\n");
-+}
-+
-+static int reader(pid_t pid) {
-+    static const char *EVENTS[] = { "object:children-changed", "object:text-changed", "object:text-caret-moved", "object:state-changed",
-+                                    "object:property-change", "object:bounds-changed", "object:announcement", "window" };
-+    if (atspi_init() > 1) return 1;
-+    AtspiEventListener *ear = atspi_event_listener_new(heard, NULL, NULL);
-+    for (size_t i = 0; i < sizeof EVENTS / sizeof EVENTS[0]; i++) if (!atspi_event_listener_register(ear, EVENTS[i], NULL)) return 1;
-+    (void)step('o');
-+    AtspiAccessible *app_it = NULL;
-+    for (int i = 0; i < 40 && !app_it; i++) { settle(); app_it = find_app(pid); }
-+    if (!app_it) { fprintf(stderr, "the app is not on the bus\n"); return 1; }
-+    same("tree", tree(app_it),
-+         "application 'atspi_tests'\n  frame 'phux' active\n    panel ''\n      label 'Hello'\n      button 'Save' focusable\n      check box 'Dark' checked focusable\n"
-+         "      entry 'Name' editable focused focusable\n      list 'Panes'\n        list item 'one' selected focusable\n      panel 'Pane' (Terminal: zsh, 24x80) focusable\n"
-+         "      button 'Gone soon' focusable disabled\n");
-+    check_text(atspi_accessible_get_text_iface(node(app_it, 3)));
-+    check_places(app_it);
-+    check_acts(app_it);
-+    check_events(app_it);
-+    check_terminal(app_it);
-+    check_window(app_it);
-+    return g_failed != 0;
-+}
-+
-+int main(void) {
-+    int to[2], from[2];
-+    if (pipe(to) != 0 || pipe(from) != 0) return 1;
-+    pid_t pid = fork();
-+    if (pid == 0) {
-+        close(to[1]); close(from[0]);
-+        g_out = from[1];
-+        _exit(app(to[0]));
-+    }
-+    close(to[0]); close(from[1]);
-+    g_to = to[1]; g_from = from[0];
-+    int failed = reader(pid), status = 1;
-+    close(g_to);
-+    waitpid(pid, &status, 0);
-+    if (status != 0) { fprintf(stderr, "the app ended with %d\n", status); failed = 1; }
-+    if (failed == 0) puts("atspi: ok");
-+    return failed;
-+}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445cc73e752 100644
+index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41e45ed22a 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -374,6 +374,7 @@ UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
@@ -2018,10 +1699,10 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
 +#endif
 +}
 +
- UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns) {
-     push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = t_ns });
+ UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt) {
+     push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = mono_ns() });
  }
-@@ -1906,8 +1918,7 @@ uint64_t blood_ui_capabilities(void) {
+@@ -1919,8 +1931,7 @@ uint64_t blood_ui_capabilities(void) {
      const char *wl = getenv("WAYLAND_DISPLAY");
      const char *x = getenv("DISPLAY");
      if (x && *x && !(wl && *wl)) caps |= UI_CAP_PANEL_ORIGIN;
@@ -2031,7 +1712,7 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
  #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
      caps |= UI_CAP_A11Y;
  #endif
-@@ -2047,6 +2058,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
+@@ -2060,6 +2071,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
      s->title[tl] = '\0';
      if (s->kind == UI_SURFACE_WAYLAND) wayland_set_title(s);
      else if (s->kind == UI_SURFACE_XCB) x11_set_title(s);
@@ -2039,7 +1720,7 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
      return s->dead ? 0u : 1u;
  }
  
-@@ -2321,6 +2333,18 @@ uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t
+@@ -2334,6 +2346,18 @@ uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t
  uint64_t blood_ui_shader_reload_status(uint64_t host, uint8_t *msg_out, uint64_t msg_cap) {
      (void)host; (void)msg_out; (void)msg_cap; return 0u;
  }
@@ -2058,7 +1739,7 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
  uint64_t blood_ui_a11y_update(
      uint64_t host,
      const UiA11yNode *nodes, uint64_t node_count,
-@@ -2332,7 +2356,7 @@ uint64_t blood_ui_a11y_update(
+@@ -2345,7 +2369,7 @@ uint64_t blood_ui_a11y_update(
      BORROW_SHELL(s, host);
      if (!s || s->dead) return 0u;
      pthread_mutex_lock(&g_linux_a11y_mu);
@@ -2067,7 +1748,7 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
      uint64_t ok = 0u;
      if (s->a11y) {
          ok = ui_linux_a11y_update(
-@@ -2355,7 +2379,7 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
+@@ -2368,7 +2392,7 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
      BORROW_SHELL(s, host);
      if (!s || s->dead || !text || text_len == 0u) return 0u;
      pthread_mutex_lock(&g_linux_a11y_mu);
@@ -2076,7 +1757,7 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
      uint64_t ok = 0u;
      if (s->a11y) ok = ui_linux_a11y_announce(s->a11y, text, text_len, polite != 0uLL) ? 1u : 0u;
      pthread_mutex_unlock(&g_linux_a11y_mu);
-@@ -2371,6 +2395,9 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
+@@ -2384,6 +2408,9 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
  uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint64_t count) {
      BORROW_SHELL(s, host);
      if (!s || s->dead || !cursor || count == 0u) return 0u;
@@ -2087,18 +1768,18 @@ index 10eb70ac3a0e303149b8f92d7a06f710bf7228a2..8a073705865cbf4512e3dd974efad445
      UiImeCursor next = cursor[0];
      if (next.active == 0u) {
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 60b149f97718040fef933f7ebd8b091517443714..b5a9a29fa7a0490c079709192f48cee2f4d7904a 100644
+index 59a6e1e4977a46472e95e77258561e0c1b239269..1405de2ecd2667306e3dc7ff1ffbc46192fb7f1f 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -341,6 +341,7 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
+@@ -340,6 +340,7 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
  UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
  UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
  UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
 +UI_LINUX_INTERNAL void     a11y_window(const LinuxShell *s);
- UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt, uint64_t t_ns);
- UI_LINUX_INTERNAL uint64_t input_ns(LinuxShell *s, uint32_t ms);
+ UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);
  UI_LINUX_INTERNAL float    ui_scale_of(const LinuxShell *s);
-@@ -379,6 +380,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
+ UI_LINUX_INTERNAL float    effective_scale(const LinuxShell *s);
+@@ -377,6 +378,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
  // X11/XCB backend (x11_linux.c).
  UI_LINUX_INTERNAL void     configure_x11_window_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     x11_panel_origin(LinuxShell *s, float *xy);
@@ -2109,7 +1790,7 @@ index 60b149f97718040fef933f7ebd8b091517443714..b5a9a29fa7a0490c079709192f48cee2
  UI_LINUX_INTERNAL void     sync_x11_min_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     open_x11(LinuxShell *s);
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index afff16ab8075dbf2f93c6871cbb56dcacbf9cf4d..0252f106cde8939dbaac7ac0f3ddd5a4c4ee0dee 100644
+index 011bc867c4a885cddfa158c257f215e047be34a8..1c058e9acc66efb81b564101b08869ff778fd643 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
 @@ -138,9 +138,10 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
@@ -2136,7 +1817,7 @@ index afff16ab8075dbf2f93c6871cbb56dcacbf9cf4d..0252f106cde8939dbaac7ac0f3ddd5a4
  // Text (text_linux.c, for wgpu_linux.c): an R8 2048x2048 glyph atlas in 4 subpixel bins, rasterized
  // by FreeType from the faces Fontconfig finds, shaped by HarfBuzz.
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 5a792e120b88dd6af598a4d263c60aa0c49c1858..5be03935abc311b74f2758f53a49667d432557cd 100644
+index 794978877feee0479c83a3692ab1039639767f8f..e4f6e67d7fe2b31420b3d3f820c1f66e2f6f3178 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -134,6 +134,14 @@ UI_LINUX_INTERNAL bool x11_panel_origin(LinuxShell *s, float *xy) {
@@ -2154,7 +1835,7 @@ index 5a792e120b88dd6af598a4d263c60aa0c49c1858..5be03935abc311b74f2758f53a49667d
  UI_LINUX_INTERNAL bool x11_set_panel_origin(LinuxShell *s, float x, float y) {
      // Match display metrics: UI zoom changes content size, not screen coordinates.
      float px = roundf(x * s->scale), py = roundf(y * s->scale);
-@@ -1319,6 +1327,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1321,6 +1329,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              if (x11_configure_size_pt(cn->width, cn->height, effective_scale(s), &nw, &nh)) {
                  set_size(s, nw, nh);
              }
@@ -2164,77 +1845,6 @@ index 5a792e120b88dd6af598a4d263c60aa0c49c1858..5be03935abc311b74f2758f53a49667d
          } else if (type == XCB_KEY_PRESS) {
              xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
              bool is_rep = x11_repeat_consume_press(
-diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 9839b895fa7ae8e6da67933ebe9060c9a054f19c..4769f89f737d496d91669acc2d770e92c262503c 100644
---- a/pkg/ui/linux_shell_tests.blood
-+++ b/pkg/ui/linux_shell_tests.blood
-@@ -79,6 +79,28 @@ int main(void) {
-     }
- }
- 
-+test "a screen reader on the real accessibility bus reads, hears and presses what a window shows" {
-+    if std.os.target_os() != 0u8 { return }
-+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-+        for need in ["/usr/include/at-spi-2.0/atspi/atspi.h", "/usr/bin/dbus-run-session", "/usr/libexec/at-spi-bus-launcher"] {
-+            if !std.sys.Fs.exists(need)? { return }
-+        }
-+        let shell = match pkg_flags("--cflags")? { .Some(value) => value, .None => return }
-+        let td = std.r#test.TempDir.with_prefix("ui_linux_atspi")?
-+        defer std.r#test.TempDir.close_quiet(move td)
-+        let exe: str = td.join("atspi_tests")?
-+        let argv: Vec<str> = [cc_bin(), "-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror"]
-+        for f in shell { argv.push(f.clone()) }
-+        let atspi = run(["pkg-config", "--cflags", "--libs", "atspi-2", "gobject-2.0"])?
-+        for f in std.text.split_whitespace(atspi.stdout) { argv.push(f.clone()) }
-+        for f in ["pkg/ui/linux/a11y_linux.c", "pkg/ui/linux/atspi_tests.c", "-lm", "-o"] { argv.push(f.clone()) }
-+        argv.push(exe.clone())
-+        assert run(argv)?.status is std.sys.Exit.Code { code: 0 }
-+        let ran = run(["env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "AT_SPI_BUS_ADDRESS", "dbus-run-session", "--", exe])?
-+        assert ran.stdout.contains("atspi: ok")
-+    }
-+}
-+
- test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
-     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
-     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)
-@@ -367,12 +389,13 @@ test "Slice 4 Linux a11y & IME: optional AT-SPI/text-input-v3 guards, 64B/32B _S
-         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
-         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
-         let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
-+        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
-         let p: str = std.sys.Fs.read_text("pkg/ui/linux/protocols_linux.c")?
-         assert h.contains("UI_LINUX_HAS_ATSPI") && h.contains("UI_LINUX_HAS_TEXT_INPUT")
-         assert wl.contains("zwp_text_input_manager_v3_interface")
-         assert wl.contains("zwp_text_input_v3_set_cursor_rectangle")
-         assert ax.contains("org.a11y.atspi.Event.Object")
--        assert ax.contains("UI_LINUX_DEP_LIB(\"dbus-1\");")
-+        assert bus.contains("dlopen(\"libdbus-1.so.3\"") && !ax.contains("UI_LINUX_DEP_LIB(")
-         assert !ax.contains("blood_mac_") && !ax.contains("Knife") && !ax.contains("knife")
-         assert p.contains("UI_LINUX_HAS_TEXT_INPUT")
-     }
-@@ -487,7 +510,7 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
-         let c: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.c")?
-         let wl: str = std.sys.Fs.read_text("pkg/ui/linux/wayland_linux.c")?
-         let x11: str = std.sys.Fs.read_text("pkg/ui/linux/x11_linux.c")?
--        let ax: str = std.sys.Fs.read_text("pkg/ui/linux/a11y_linux.c")?
-+        let bus: str = std.sys.Fs.read_text("pkg/ui/linux/atspi_linux.c")?
-         let h: str = std.sys.Fs.read_text("pkg/ui/linux/ui_linux.h")?
-         let pkg: str = std.sys.Fs.read_text("pkg/ui/package.blood")?
-         assert !c.contains("(LinuxShell *)(uintptr_t)") && !wl.contains("(LinuxShell *)(uintptr_t)") && !x11.contains("(LinuxShell *)(uintptr_t)")
-@@ -500,11 +523,11 @@ test "W1-A: shell_linux.c eliminates raw pointer casts, gates off UI_CAP_A11Y, c
-         assert c.contains("s->wl_comp_ver >= 3u")
-         assert wl.contains("fstat(fd, &st)")
-         assert c.contains("snap_pt_for_buffer_scale(")
--        assert ax.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
-+        assert bus.contains("dbus_connection_set_exit_on_disconnect(conn, FALSE);")
-         assert h.contains("%0x6fff4c04")
-         for opt in [
-             "optional=wayland-client", "optional=xkbcommon", "optional=xcb", "optional=xcb-randr",
--            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype", "optional=dbus-1",
-+            "optional=wgpu_native", "optional=harfbuzz", "optional=fontconfig", "optional=freetype",
-         ] {
-             assert pkg.contains(opt)
-         }
 diff --git a/pkg/ui/package.blood b/pkg/ui/package.blood
 index ce009341439ea478a4fcab94e0c07c9dad8eacd3..7f2e0cbd00a627be0aad9c5bc838ed509cc5d8da 100644
 --- a/pkg/ui/package.blood
