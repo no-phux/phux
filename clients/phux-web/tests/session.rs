@@ -41,6 +41,8 @@ mod organization;
 mod path_query;
 #[path = "session/splits.rs"]
 mod splits;
+#[path = "session/switching.rs"]
+mod switching;
 #[path = "session/viewport.rs"]
 mod viewport;
 

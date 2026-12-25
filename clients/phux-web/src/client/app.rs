@@ -197,7 +197,9 @@ impl App {
         let reconnect = self.reconnect.get_mut().take();
         self.self_owner.get_mut().take();
         // A protocol-major refusal answers every redial the same way.
-        if let Some(config) = reconnect.filter(|_| !refused) {
+        if let Some(mut config) = reconnect.filter(|_| !refused) {
+            // A switch moved the session a redial should attach again.
+            config.session = self.session.session_pin().cloned();
             spawn_reconnect(config);
         }
     }
