@@ -1,6 +1,5 @@
 // The Blood terminal client (blood/client) as a release of the `blood` channel carries it.
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -20,21 +19,12 @@ export function bloodClient(directory: string, file: string, root = ROOT): numbe
   const build = [blood, "build", "bphux.main", "--release"];
   status("info", "building phux's Blood terminal client");
   step([blood, "pkg", "fetch"], source, env);
-  if (process.platform === "linux") {
-    // The program has the C library's start code too, so the check reads the client's own.
-    const stage = mkdtempSync(join(tmpdir(), "phux-blood-client."));
-    try {
-      const archive = join(stage, "client.a");
-      step([...build, "--emit", "staticlib", "-o", archive], source, env);
-      step(["sh", join(root, "blood/ghostty/baseline.sh"), archive], root);
-    } finally {
-      rmSync(stage, { recursive: true, force: true });
-    }
-  }
   // A crash names its functions with the symbols. What a debugger needs besides is four times the program.
   step([...build, "--symbols", "-o", dest], source, env);
   step(["strip", "-S", dest], root);
   chmodSync(dest, 0o755);
+  if (process.platform === "linux")
+    step(["sh", join(root, "blood/ghostty/baseline.sh"), dest], root);
   step([dest, "--version"], root);
   return 0;
 }
