@@ -1,59 +1,41 @@
 # Installs and updates the published blood channel on a Mac, as a person does. For the branch
 # bloodtui/channel-proof only. No secrets, and nothing is published.
 name: channel-published
-
 on:
   push:
     branches: [bloodtui/channel-proof]
-
-permissions:
-  contents: read
-
+permissions: {}
 env:
   OLD: 11113c3f8a3961e6d20e61ea19656b20edea7232
   NEW: 7d01a4897e7ffb2ece50ac89c5b15285d0d35f47
-
 jobs:
   mac:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - name: Fetch both builds
-        run: |
-          mkdir -p "$RUNNER_TEMP/a" "$RUNNER_TEMP/old"
-          for sha in "$OLD" "$NEW"; do
-            name="phux-blood.$sha-aarch64-apple-darwin.tar.gz"
-            for file in "$name" "$name.sha256"; do
-              curl -fsSLo "$RUNNER_TEMP/a/$file" "https://github.com/no-phux/phux/releases/download/blood/$file"
-            done
-            (cd "$RUNNER_TEMP/a" && shasum -a 256 -c "$name.sha256")
-          done
-          tar -xzf "$RUNNER_TEMP/a/phux-blood.$OLD-aarch64-apple-darwin.tar.gz" -C "$RUNNER_TEMP/old" --strip-components=1
-      - name: Update, go back, update again
-        run: |
-          home=$(mktemp -d /tmp/u.XXXX); mkdir -p "$home/bin" "$home/run" "$home/.config/phux"; chmod 700 "$home/run"
+      - run: |
+          home=/private/tmp/u; bin=$home/.local/bin; mkdir -p "$home/run" "$home/.config/phux" old; chmod 700 "$home/run"
           printf '[defaults]\nshell = "/bin/sh"\n' > "$home/.config/phux/config.toml"
-          cp "$RUNNER_TEMP"/old/phux "$RUNNER_TEMP"/old/phux-mcp "$home/bin/"; echo blood > "$home/bin/.phux-channel"
-          p() { env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin:/usr/sbin" SHELL=/bin/sh XDG_RUNTIME_DIR="$home/run" PHUX_SOCKET="$home/run/s" PHUX_INSTALL_DIR="$home/bin" PHUX_NO_SERVICE=1 TERM=xterm-256color "$@"; }
-          p phux --version | grep -F "${OLD:0:7}"
-          p phux update; p phux --version | grep -F "${NEW:0:7}"
-          p phux update --rollback; p phux --version | grep -F "${OLD:0:7}"
-          p phux update; p phux --version | grep -F "${NEW:0:7}"
-          # What Apple says of the programs, the client inside phux too, which an attach writes out.
-          (sleep 8; printf '\001d'; sleep 2) | p script -q /dev/null phux new check > "$RUNNER_TEMP/attach" 2>&1 || true
-          client=$(ls "$home"/.local/state/phux/blood-ui/bphux-*)
-          for program in "$home/bin/phux" "$home/bin/phux-mcp" "$client"; do
-            echo "== $program"
+          p() { env -i HOME="$home" PATH="$bin:/usr/bin:/bin:/usr/sbin" SHELL=/bin/sh XDG_RUNTIME_DIR="$home/run" PHUX_SOCKET="$home/run/s" PHUX_NO_SERVICE=1 TERM=xterm-256color LANG=en_US.UTF-8 "$@"; }
+          is() { p phux --version | grep -F "${1:0:7}"; }
+          attach() {
+            (sleep 6; printf 'echo typed-$((40+2))\r'; sleep 3; ps -axo args= | grep -E '^[^ ]*bphux-[^ ]* attach' | head -1 >&3; printf '\001d'; sleep 2) 3> client | p script -q /dev/null phux new "$1" > screen 2>&1; code=$?
+            echo "attach ended $code with $(cat client)"; grep -aq typed-42 screen; test $code = 0; grep -q bphux client
+          }
+          echo "== the installer"; curl -fsSL https://phux.sh/install | p sh -s -- --channel blood; is "$NEW"; attach one
+          echo "== an update from the build before"
+          name="phux-blood.$OLD-aarch64-apple-darwin.tar.gz"
+          curl -fsSLO "https://github.com/no-phux/phux/releases/download/blood/$name"; tar -xzf "$name" -C old --strip-components=1
+          p phux server stop || true
+          for program in phux phux-mcp; do rm "$bin/$program"; cp "old/$program" "$bin/"; done; is "$OLD"
+          p phux update; is "$NEW"; p phux update --rollback; is "$OLD"; p phux update; is "$NEW"; attach two
+          echo "== Apple"
+          for program in "$bin/phux" "$bin/phux-mcp" "$(ls "$home"/.local/state/phux/blood-ui/bphux-* | head -1)"; do
             codesign --verify --strict --verbose=2 "$program"
-            codesign -dv --verbose=2 "$program" 2>&1 | grep -E "Authority|TeamIdentifier|flags|Timestamp"
-            codesign --verify --test-requirement="=notarized" --verbose=2 "$program" && echo "notarized" || echo "NOT NOTARIZED"
-            otool -l "$program" | awk '$1 == "minos" { print "minos", $2 }'
+            codesign -dv --verbose=2 "$program" 2>&1 | grep -E "Authority=Dev|TeamIdentifier|flags"
+            codesign --verify --test-requirement="=notarized" "$program" && echo notarized
+            spctl --assess -vv --type install "$program"
           done
-          p phux kill --help > /dev/null 2>&1 || true
-          p phux server stop > /dev/null 2>&1 || true
-      - name: Attach with the published archive
-        run: bun tools/main.ts blood-packed "$RUNNER_TEMP/a/phux-blood.$NEW-aarch64-apple-darwin.tar.gz"
+          # As a browser would leave it.
+          cp "$bin/phux" old/quarantined; xattr -w com.apple.quarantine "0083;65000000;Safari;" old/quarantined; ./old/quarantined --version
+          p phux server stop || true
