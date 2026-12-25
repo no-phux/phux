@@ -14,6 +14,8 @@ import { withLock } from "./lock.ts";
 
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
+/** Makes the Wayland bindings that the patches include. */
+const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
 /**
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
@@ -96,7 +98,7 @@ function cacheDirectory(): string {
 /** Blood's packages in the workspace, with phux's patches. Kept until the pin or a patch changes. */
 function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
-  const text = patches.map((name) => readFileSync(name, "utf8"));
+  const text = [...patches, BINDINGS].map((name) => readFileSync(name, "utf8"));
   const stamp = Bun.hash(
     [commit, asMember.toString(), ...PACKAGES, ...LEFT_OUT, ...text].join("\0"),
   ).toString();
@@ -111,6 +113,7 @@ function packages(cache: string, commit: string): void {
     done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
   }
   applyPatches(WORK, patches, UNPATCHED);
+  done(["sh", BINDINGS, "pkg/ui"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
     const path = join(WORK, file);
     writeFileSync(path, asMember(readFileSync(path, "utf8")));

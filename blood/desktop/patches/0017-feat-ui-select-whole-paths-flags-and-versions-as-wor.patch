@@ -7,7 +7,7 @@ A word in a terminal ends at space, quotes, brackets and ` | : ; , < > $ and the
 line of a box, no longer at any other sign, and goes on over a wrapped line.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index a9522bdf271992ccaa03f1c9b065c6486804bc3c..833edceababbc2020ae355ac699b5a6530fd8498 100644
+index 0cb902694d8041efcc71d3f4973347390d227004..3028ab051375d8f71c65e8b549e8a7b700686244 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -153,17 +153,6 @@ fn rn_viewport_abs_row(snap: vt.Snapshot, row: u64) -> u64 {
@@ -136,31 +136,6 @@ index a9522bdf271992ccaa03f1c9b065c6486804bc3c..833edceababbc2020ae355ac699b5a65
      }
  }
  
-diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index c20b60886c38d2d828d29c350edfd6511e1646df..1aea2abb5049d5a95e2e032524ec4b03199e60a9 100644
---- a/pkg/ui/terminal/render_tests.blood
-+++ b/pkg/ui/terminal/render_tests.blood
-@@ -88,6 +88,20 @@ test "own_overlays leaves the find bar and the paste card to the app" {
-     }
- }
- 
-+test "a word that wrapped is marked in each of its rows" {
-+    let s: PaneState = PaneState.new(6u64, 5u64, .Dark)
-+    rnt_feed(mut s, "a bcdefghijkl m\r\nabcde\r\nfg")
-+    for at in [vt.AbsPoint.new(0u64, 3u64), vt.AbsPoint.new(1u64, 0u64), vt.AbsPoint.new(2u64, 2u64)] {
-+        let sel: vt.Selection = vt.Selection { anchor: at, focus: at, kind: .Word }
-+        assert rn_selection_span(s, sel, 0u64, 0u64, 5u64, 0u64, 0u64) == .Some((2u64, 5u64))
-+        assert rn_selection_span(s, sel, 1u64, 1u64, 5u64, 0u64, 0u64) == .Some((0u64, 5u64))
-+        assert rn_selection_span(s, sel, 2u64, 2u64, 5u64, 0u64, 0u64) == .Some((0u64, 3u64))
-+        assert rn_selection_span(s, sel, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
-+    }
-+    let next: vt.Selection = vt.Selection { anchor: vt.AbsPoint.new(4u64, 0u64), focus: vt.AbsPoint.new(4u64, 0u64), kind: .Word }
-+    assert rn_selection_span(s, next, 3u64, 3u64, 5u64, 0u64, 0u64) is .None
-+}
-+
- test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
-     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
-     s.min_contrast = 4.5
 diff --git a/pkg/vt/screen/select.blood b/pkg/vt/screen/select.blood
 index f1cf49f88cfec01413b262523cdb0a5dc4a95723..c069e8cc6584a13df2385f865780264970882418 100644
 --- a/pkg/vt/screen/select.blood
@@ -261,40 +236,3 @@ index 0000000000000000000000000000000000000000..979ab4b82954e1382ad3352c8506e590
 +        col = 0u64
 +    }
 +}
-diff --git a/pkg/vt/select_tests.blood b/pkg/vt/select_tests.blood
-index 2e09442e1814501b3a3c68688d8f1e23978f5ec6..3046a3bb58602a6956f9b568baf012ad83ebbb69 100644
---- a/pkg/vt/select_tests.blood
-+++ b/pkg/vt/select_tests.blood
-@@ -60,13 +60,29 @@ test "selection line joins soft-wrapped logical lines" {
- test "selection word expansion obeys terminal word boundaries" {
-     let t = sl_t_term(2u64, 20u64)
-     t.feed_str("foo bar-baz  qux")
--    assert sl_t_text(t, sl_t_sel(0u64, 5u64, 0u64, 5u64, .Word)) == "bar"
--    assert sl_t_text(t, sl_t_sel(0u64, 4u64, 0u64, 6u64, .Word)) == "bar"
--    assert sl_t_text(t, sl_t_sel(0u64, 7u64, 0u64, 7u64, .Word)) == "-"
-+    assert sl_t_text(t, sl_t_sel(0u64, 5u64, 0u64, 5u64, .Word)) == "bar-baz"
-+    assert sl_t_text(t, sl_t_sel(0u64, 1u64, 0u64, 6u64, .Word)) == "foo bar-baz"
-+    assert sl_t_text(t, sl_t_sel(0u64, 7u64, 0u64, 7u64, .Word)) == "bar-baz"
-     assert sl_t_text(t, sl_t_sel(0u64, 11u64, 0u64, 11u64, .Word)) == "  "
-     let q = sl_t_term(2u64, 20u64)
-     q.feed_str("one two")
-     assert sl_t_text(q, sl_t_sel(0u64, 6u64, 0u64, 6u64, .Word)) == "two"
-+    // Paths, flags and versions are whole; quotes, brackets, `:` and lines of a box end a word.
-+    let w = sl_t_term(2u64, 60u64)
-+    w.feed_str("(src/main.rs:12) --flag=v1.2 'a b' │x│")
-+    assert sl_t_text(w, sl_t_sel(0u64, 5u64, 0u64, 5u64, .Word)) == "src/main.rs"
-+    assert sl_t_text(w, sl_t_sel(0u64, 13u64, 0u64, 13u64, .Word)) == "12"
-+    assert sl_t_text(w, sl_t_sel(0u64, 17u64, 0u64, 17u64, .Word)) == "--flag=v1.2"
-+    assert sl_t_text(w, sl_t_sel(0u64, 30u64, 0u64, 30u64, .Word)) == "a"
-+    assert sl_t_text(w, sl_t_sel(0u64, 36u64, 0u64, 36u64, .Word)) == "x"
-+}
-+
-+test "a selected word goes on over a wrapped line, and not over the end of one" {
-+    let t = sl_t_term(6u64, 5u64)
-+    t.feed_str("a bcdefghijkl m\r\nabcde\r\nfg")
-+    for row in 0u64..3u64 { assert sl_t_text(t, sl_t_sel(row, 2u64, row, 2u64, .Word)) == "bcdefghijkl" }
-+    assert sl_t_text(t, sl_t_sel(3u64, 1u64, 3u64, 1u64, .Word)) == "abcde"
-+    assert sl_t_text(t, sl_t_sel(4u64, 0u64, 4u64, 0u64, .Word)) == "fg"
- }
- 
- test "selection block extracts rectangles regardless of anchor direction" {

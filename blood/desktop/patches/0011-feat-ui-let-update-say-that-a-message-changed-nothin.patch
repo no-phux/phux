@@ -36,10 +36,10 @@ index 6d95f9bdb2b0644e280abfb6d2ffc438c4553cc4..43682d8127394c68034f408050f3c29d
  pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
      c.items.push(ui.Effect<Msg>.Send { msg: move msg })
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 77f7ee123d9a82c95aa598172c73f5c03723944f..d123a35976845c066c76500bec8a6e927c334b26 100644
+index 61f81a5550563fdeb0ed3d4962bbabd7ee60893c..d15374aad96dcd9d7fa02b4136932c41c3b08ff0 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -2475,8 +2475,9 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
+@@ -2461,8 +2461,9 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
  }
  
  pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, slot: u64, move sink: ui.Cmds<Msg>) -> ui.app.TurnPump<Msg> {
@@ -50,67 +50,8 @@ index 77f7ee123d9a82c95aa598172c73f5c03723944f..d123a35976845c066c76500bec8a6e92
      if r.phase is .Shell {
          r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
          r.measure_passes = 0u8
-diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index 78cc404dfc4a5a6ce32559fdcffa27b86f1532cb..49c16747e324daaa4662293609ed49ba1dc0b38a 100644
---- a/pkg/ui/app/runner_internal_tests.blood
-+++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -299,6 +299,54 @@ test "wake_fd and wake_at end a turn's wait without a message or a frame, a dead
-     }
- }
- 
-+@derive(Copy)
-+priv struct KeyApp { said: u64 = 0u64 }
-+
-+/// Reads `keys` events of `kind` and draws what they changed. How many frames both windows had until then.
-+priv fn frames_after_keys(mut r: ui.app.Runner<TWin, TMsg>, mut app: KeyApp, keys: u64, kind: u32 = ui.engine.EV_KEY, key: i32 = 13i32) -> (u64, u64) needs { ui.WindowHost } {
-+    if keys > 0u64 {
-+        r.ev_i = 0u64
-+        r.ev_n = 0u64
-+        r.ev_win.clear()
-+        for _k in 0u64..keys { push_ev_ab(mut r, r.live[0u64].seq, kind, key, 0i32, r.now_ns()) }
-+    }
-+    for _turn in 0u64..3u64 {
-+        let more = r.next(mut app,
-+            |_a, mut sh| { sh.window(.Main, "A", 320.0, 200.0); sh.window(.Aux, "B", 320.0, 200.0) },
-+            |_w, a, mut v| {
-+                v.key(.Enter, ui.Mods {}, .A)
-+                v.col("keys", ui.Box { w: .Fixed(100.0), h: .Fixed(20.0) }, |mut v| { v.text("t", "${a.said}", ui.StyleId.none()) })
-+                v.on_input(|move e| if e.kind is .KeyUp { key: .Escape } { .Send(.B) } else { .Pass })
-+            },
-+            |mut a, move _m, mut c| {
-+                a.said += 1u64
-+                if a.said == 1u64 || a.said == 4u64 { c.unseen() }
-+                if a.said == 2u64 { c.focus(ui.key("keys")) }
-+            })
-+        assert more
-+    }
-+    (r.live[0u64].session.scene.frames, r.live[1u64].session.scene.frames)
-+}
-+
-+test "a message that says it is unseen causes no frame in any window, and takes none from another" {
-+    provide { ui.WindowHost } {
-+        let r = ui.app.Runner.open_headless<TWin, TMsg>()
-+        defer r.close()
-+        let app = KeyApp {}
-+        let _ = frames_after_keys(mut r, mut app, 0u64)
-+        let before = frames_after_keys(mut r, mut app, 0u64)
-+        assert frames_after_keys(mut r, mut app, 1u64) == before && app.said == 1u64
-+        let seen = frames_after_keys(mut r, mut app, 1u64)
-+        assert seen.0 > before.0 && seen.1 > before.1 && app.said == 2u64
-+        let both = frames_after_keys(mut r, mut app, 2u64)
-+        assert both.0 > seen.0 && both.1 > seen.1 && app.said == 4u64
-+        // macOS tells of every key that is let go. One that nobody reads draws nothing.
-+        assert frames_after_keys(mut r, mut app, 1u64, ui.engine.EV_KEY_UP) == both && app.said == 4u64
-+        let _ = frames_after_keys(mut r, mut app, 1u64, ui.engine.EV_KEY_UP, ui.engine.HOST_KEY_ESCAPE)
-+        assert app.said == 5u64
-+    }
-+}
-+
- test "take_slot, restore_slot, and with_window preserve order across 3 windows" {
-     provide { ui.WindowHost } {
-         let r = ui.app.Runner.open_headless<TWin, TMsg>()
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02cb46cc9c 100644
+index ceec1a72d6f0ba9afceb3a82c1eab5d88c8b8c11..627d8f9bd0187fdc77aafce78d5685f589d3c8b9 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -154,6 +154,9 @@ pub struct Scene<Msg> {
@@ -123,7 +64,7 @@ index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02
      later: Vec<ui.engine.Later<Msg>>
      priv cmd_buf: ui.Cmds<Msg>
      priv cmd_pending: Vec<ui.Effect<Msg>>
-@@ -979,6 +982,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
+@@ -982,6 +985,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
  /// host mismatch, unlike `RouteDriver`/`RunDriver` which retry first), stages the fallback
  /// declaration normally and marks `Rebuild` via `note_measure_stale()` for the next host `step`.
  fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
@@ -132,7 +73,7 @@ index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02
      w.draft.finish_build()
      w.draft.prune_simple_fields()
      w.draft.springs.commit(w.draft.now_ns)
-@@ -1001,6 +1006,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
+@@ -1004,6 +1009,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
      let _ = ui.engine.reconcile_field_selection(mut w)
      w.live_routes_hash = members_fingerprint(w.members, w.draft.fields.view_of())
      if w.draft.has_pending_measure() { w.note_measure_stale() }
@@ -140,7 +81,7 @@ index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02
  }
  
  /// Internal step state carried between `step_begin` and `step_finish*`.
-@@ -1627,9 +1633,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
+@@ -1630,9 +1636,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
  /// Internal to `pkg/ui`: marks a rebuild and takes the reusable `Cmds` sink before calling `on`.
  fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      w.hover_only_paint = false
@@ -152,7 +93,7 @@ index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02
      sink
  }
  
-@@ -1637,6 +1645,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
+@@ -1640,6 +1648,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
  /// and prepares `w.draft` for `draw(app, mut w.draft)`.
  fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
@@ -160,7 +101,7 @@ index 1bdfcc8191e69313632dab4f0ae218412caa4041..9e0bf8502aa06d0dca2388f2a3dacf02
      w.cmd_buf = move sink
      begin_draft(mut w)
      w.draft.clear_simple_field_rollback()
-@@ -1664,6 +1673,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
+@@ -1667,6 +1676,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
          w.cmd_pending.truncate(floor)
      }
      w.staged = false

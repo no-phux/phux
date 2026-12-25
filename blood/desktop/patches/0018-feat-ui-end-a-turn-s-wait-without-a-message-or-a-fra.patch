@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): end a turn's wait without a message or a frame
 between two turns. With `fd` and `at` it had to draw a frame before it had read.
 
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index faeb69da1a89b251bad21f688e8979bdc8e4d9cf..77f7ee123d9a82c95aa598172c73f5c03723944f 100644
+index e5966439708c3555c733b19a901da34c24a6b545..6bbbae1119bb4137fee4427f25714b60ac56b06f 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
 @@ -357,6 +357,8 @@ pub struct Runner<WinId, Msg> {
@@ -48,58 +48,6 @@ index faeb69da1a89b251bad21f688e8979bdc8e4d9cf..77f7ee123d9a82c95aa598172c73f5c0
      }
      r.shell_then_step = false
      advance_shell(mut r)
-diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index 9c83d86d4b107b73314d1f2ce83461a7eb62aa5c..78cc404dfc4a5a6ce32559fdcffa27b86f1532cb 100644
---- a/pkg/ui/app/runner_internal_tests.blood
-+++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -258,6 +258,47 @@ test "drops from other apps are kept in order with their window and point, and a
-     }
- }
- 
-+@derive(Copy)
-+priv struct WakeApp { said: u64 = 0u64, wake_ns: u64 = 0u64 }
-+
-+test "wake_fd and wake_at end a turn's wait without a message or a frame, a deadline only once" {
-+    provide { ui.WindowHost } {
-+        let r = ui.app.Runner.open_headless<TWin, TMsg>()
-+        defer r.close()
-+        let app = WakeApp {}
-+        let turn = 0u64
-+        let frames = 0u64
-+        while turn < 8u64 {
-+            if turn == 4u64 { app.wake_ns = r.now_ns() }
-+            if turn > 3u64 { frames = r.live[0u64].session.scene.frames }
-+            let more = r.next(mut app,
-+                |a, mut sh| { sh.window(.Main, "A", 320.0, 200.0); sh.wake_fd(77i32); if a.wake_ns > 0u64 { sh.wake_at(a.wake_ns + 9u64); sh.wake_at(a.wake_ns) } },
-+                |_w, _a, mut v| { v.text("t", "x", ui.StyleId.none()) },
-+                |mut a, move _m, mut _c| { a.said += 1u64 })
-+            assert more
-+            if turn > 3u64 { assert r.live[0u64].session.scene.frames == frames && !r.live[0u64].session.dirty }
-+            turn += 1u64
-+        }
-+        assert app.said == 0u64 && r.pending_shell.is_empty()
-+        assert r.fds.len() == 1u64 && r.fds[0u64].fired_last
-+        // With a watch, only the deadline is left to end a wait: at once, in time, and not again.
-+        r.degraded_fd = false
-+        r.set_idle_wait_ms(5_000u64)
-+        r.sh.wake_ns = .Some(app.wake_ns)
-+        r.woke_ns = .None
-+        assert compute_wait_ms(r) == 0u64
-+        r.woke_ns = .Some(app.wake_ns)
-+        assert compute_wait_ms(r) == 5_000u64
-+        r.sh.wake_ns = .Some(r.now_ns() + 40_000_000u64)
-+        assert compute_wait_ms(r) <= 40u64
-+        // The last declaration of an fd counts, with or without a message.
-+        r.sh.fd(77i32, TMsg.Fd { fd: 77i32 })
-+        assert lookup_fd_msg_idx(r, 77i32) is .Some(_)
-+        r.sh.wake_fd(77i32)
-+        assert lookup_fd_msg_idx(r, 77i32) is .None && r.sh.fd_len() == 1u64
-+    }
-+}
-+
- test "take_slot, restore_slot, and with_window preserve order across 3 windows" {
-     provide { ui.WindowHost } {
-         let r = ui.app.Runner.open_headless<TWin, TMsg>()
 diff --git a/pkg/ui/app/sinks.blood b/pkg/ui/app/sinks.blood
 index 6b4d3789b4afb4195c1ad8ef7e743094663e6330..c7c299eeef328f5568ecaf0fbf7f88be12ce85e2 100644
 --- a/pkg/ui/app/sinks.blood
