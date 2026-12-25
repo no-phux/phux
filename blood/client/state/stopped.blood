@@ -2,6 +2,9 @@
 /// given as a command, and phux runs a saved command only when a person has seen it and says so.
 namespace bphux.state
 
+/// The server answers before it has started the shells again. So long a pane may still come back by itself.
+priv const RETURNS_NS: u64 = 2000000000
+
 pub struct Stopped {
     /// Its lasting name.
     pub key: Vec<u8>,
@@ -15,6 +18,10 @@ pub struct Stopped {
     /// Why it cannot be started from here.
     pub fault: str = "",
     priv revision: u64,
+    /// Since when it is known.
+    priv since_ns: u64 = 0,
+    /// Nothing is likely to start it any more.
+    priv stays: bool = false,
     /// The server's own words of what it would run. They go back to it as they are.
     priv proposal: str = "",
 }
@@ -30,7 +37,7 @@ pub fn Core.watch_stopped(mut c: Core) {
     for i in 0..c.members.len() {
         let m: view Member = c.members[i]
         if m.kind != 0 || !m.stopped || m.live is .Some(_) || c.dismissed.contains(m.key) { continue }
-        let one = Stopped { key: m.key.clone(), session: m.session.clone(), title: m.name.clone(), revision: m.revision }
+        let one = Stopped { key: m.key.clone(), session: m.session.clone(), title: m.name.clone(), revision: m.revision, since_ns: c.now_ns }
         if old.find_index({ o => o.key == one.key && o.revision == one.revision }) is .Some(k) {
             c.stopped.push(Stopped { title: one.title.clone(), session: one.session.clone(), ..old.remove(k) ?? { continue } })
             continue
@@ -94,6 +101,16 @@ pub fn Core.dismiss_stopped(mut c: Core, key: [u8]) {
     bphux.remove_pane(mut c.out, n, op, one.key)
 }
 
+/// Calls a pane lost once it had its time to come back.
+pub fn Core.settle_stopped(mut c: Core) { for s in mut c.stopped { if c.now_ns >= s.since_ns + RETURNS_NS { s.stays = true } } }
+
+/// Whether the server has a pane of that lasting name and it is not lost: it may be about to be started again.
+pub fn Core.still_has(c: Core, key: str) -> bool {
+    c.members.any({ m => key_text(m.key) == key }) && !c.stopped.any({ s => s.stays && s.name() == key })
+}
+
+pub fn Core.stopped_wake(c: Core) -> Option<u64> { for s in c.stopped { if !s.stays { return .Some(s.since_ns + RETURNS_NS) } }; .None }
+
 /// The live pane with that lasting name, in whatever session.
 pub fn Core.pane_keyed(c: Core, key: [u8]) -> Option<PaneId> {
     for m in c.members { if m.key == key { return m.live.clone() } }
@@ -106,8 +123,8 @@ pub fn Stopped.name(s: Stopped) -> str { key_text(s.key) }
 /// The same for a pane of any session, or empty.
 pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.member_of(id) is .Some(m) { key_text(m.key) } else { "" } }
 
-/// Those of one session.
+/// Those of one session that did not come back.
 pub fn Core.stopped_in(c: Core, session: u32) -> Vec<Stopped> {
     let key = c.key_of(session) ?? { return [] }
-    [s.clone() for s in c.stopped if s.session == key]
+    [s.clone() for s in c.stopped if s.session == key && s.stays]
 }

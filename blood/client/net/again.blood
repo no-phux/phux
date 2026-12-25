@@ -16,7 +16,7 @@ pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], 
     bphux.hello(mut core.out, "bphux/0.1.0", bphux.Offer { opens: offer.opens, native: !core.plain, packs: offer.packs }, resumes)
     bphux.attach_to(mut core.out, target, 1, core.role)
     // The answer follows the attach's own, and saves a far server's line a round trip.
-    core.refresh()
+    core.follow_all()
 }
 
 /// The client of the next connection, with what of `old` outlives one: what the person saw and set,

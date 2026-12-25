@@ -3,7 +3,7 @@
 //! - `phux://pane/@N` (`phux://pane/HOST/@N` for a hub's satellite pane)
 //! - `phux://session/NAME`, that session's focused terminal
 //! - `phux://tab/NAME/N`, the Nth tab of session NAME, counting from 1
-//! - `phux://folder/PATH`, a new tab in that local folder
+//! - `phux://folder/PATH`, a new tab in that local folder, once agreed to
 //!
 //! A link reaches this process the way pairing links do, through
 //! `open`/`xdg-open` and the single-instance hand-off, so no second window
@@ -275,7 +275,11 @@ impl Desk {
                 self.show_revealed(pane, &session, intent);
             }
             Step::Session(name) => self.show_session(&name),
-            Step::Folder(path) => self.terminal_at_folder(&path),
+            Step::Folder(_) if self.pending.is_some() => self.say(
+                NoticeKind::Info,
+                "Answer the open question first, then open the folder link again.",
+            ),
+            Step::Folder(path) => self.pending = Some(super::Pending::Folder(path)),
             Step::Wait(_) => {}
         }
         false

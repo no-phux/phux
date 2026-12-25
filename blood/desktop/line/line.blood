@@ -33,7 +33,7 @@ pub struct Line {
 pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
 
 /// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
-pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activation: u64, pub name: str = "" }
+pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activation: u64, pub name: str = "", pub key: str = "" }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -99,8 +99,8 @@ pub fn Line.look_for_new(mut l: Line) {
     let n: u64 = 0
     for p in l.core.client.panes {
         let .Some((instance, activation)) = l.core.run_of(p.id) else { continue }
-        let run = Run { pane: p.id.clone(), instance, activation }
-        match l.runs.find_index({ r => r.pane == p.id }) {
+        let run = Run { pane: p.id.clone(), instance, activation, key: l.core.key_name(p.id) }
+        match l.runs.find_index({ r => r.pane == p.id || !r.key.is_empty() && r.key == run.key }) {
             .Some(i) => if l.runs[i].instance != run.instance || l.runs[i].activation != run.activation {
                 n += 1
                 l.runs[i] = move run
@@ -108,7 +108,8 @@ pub fn Line.look_for_new(mut l: Line) {
             .None => l.runs.push(move run),
         }
     }
-    l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) }
+    // One that is not there is gone, unless the server has not said yet what it has, or is starting it again.
+    if !l.core.members.is_empty() { l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) || l.core.still_has(r.key) } }
     if n > 0 { l.say(started_again(n)) }
 }
 

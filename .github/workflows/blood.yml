@@ -67,6 +67,7 @@ jobs:
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
+      desk: ${{ steps.desk.outputs.desk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +81,15 @@ jobs:
         run: |
           if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
           else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
+      - id: desk
+        if: github.ref == 'refs/heads/BLOOD'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP: ${{ vars.BLOOD_DESKTOP }}
+        run: |
+          options=()
+          if [ "$DESKTOP" = on ]; then options+=(--published); fi
+          bun tools/main.ts desk-plan "$GITHUB_SHA" "${options[@]}"
       - id: lanes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -340,7 +350,7 @@ jobs:
 
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, browser, rune, cli]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli]
     if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -348,16 +358,24 @@ jobs:
       actions: read
       contents: write
     # next.yml's: one publish of a channel at a time.
-    concurrency:
+    concurrency: &channel
       group: next-blood
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      # It once hung. Then it is tried again.
+      - id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with: &history
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        with: *history
       - uses: ./.github/actions/setup-bun
       # Another run may have published a newer commit meanwhile.
       - id: plan
@@ -378,6 +396,60 @@ jobs:
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist
+
+  # Phux Blood, the desktop app, when it has changed since the last one. The client never waits for it.
+  # Until the variable BLOOD_DESKTOP is `on` it is not published, and its failures leave the run green.
+  desk:
+    needs: plan
+    if: needs.plan.outputs.desk == 'true' && github.ref == 'refs/heads/BLOOD'
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      sign: true
+      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
+    secrets:
+      APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+      APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+  desk-proof:
+    needs: desk
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ github.sha }}
+      signed: true
+      trial: ${{ vars.BLOOD_DESKTOP != 'on' }}
+
+  # After the client. A test that failed holds back both.
+  publish-desk:
+    name: publish the desktop app
+    needs: [publish, desktop, desk, desk-proof]
+    if: >-
+      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    concurrency: *channel
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with: *history
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desk-*
+          path: dist
+          merge-multiple: true
+      - run: bash packaging/sign-release.sh dist/*.sha256
+      - run: bun tools/main.ts release-manifest blood-desktop --sha "$GITHUB_SHA" --dist dist
 
   tip:
     name: tip

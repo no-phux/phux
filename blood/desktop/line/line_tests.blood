@@ -49,9 +49,23 @@ test "a server that was started anew is said to have" {
 test "a pane that is closed while its server runs is not missed" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     let id = bphux.state.PaneId.local(1)
+    l.core.members = [runs_in(bphux.state.PaneId.local(2), 1)]
     l.runs = [Run { pane: id, instance: [1], activation: 1 }]
     l.look_for_new()
     assert l.note.is_empty() && l.runs.is_empty()
+}
+
+test "a program that is started anew is told of though its pane was gone in between" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    let id = bphux.state.PaneId.local(1)
+    l.runs = [Run { pane: id.clone(), instance: [1], activation: 1 }]
+    // The server has answered, and not said yet what it has.
+    l.look_for_new()
+    assert l.runs.len() == 1 && l.note.is_empty()
+    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "sh", replica: bphux.Replica.new(80, 24) })
+    l.core.members = [runs_in(id, 2)]
+    l.look_for_new()
+    assert l.note.contains("started again")
 }
 
 test "a text with a dot in it is taken back whole, and the others stay" {
