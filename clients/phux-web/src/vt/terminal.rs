@@ -57,8 +57,7 @@ impl Terminal {
     }
 
     fn set_usize_option(&self, option: f64, value: usize) -> Result<(), NativeCodecError> {
-        self.vt
-            .w_word(self.scratch, to_wasm_usize(value.max(1))?);
+        self.vt.w_word(self.scratch, to_wasm_usize(value.max(1))?);
         let args = [f64::from(self.term), option, f64::from(self.scratch)];
         check_status(self.vt.call_i32(&self.vt.terminal_set, &args)?, 0)
     }
