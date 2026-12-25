@@ -60,7 +60,7 @@
   choice made here when it stops, and reads the file at its next start.
 - **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
   Notices can be switched off in the settings of one.
-- **The quick terminal** opens on its key under X11 and on a Mac (there untried). Wayland gives no program such a key:
+- **The quick terminal** opens on its key under X11 and on a Mac. Wayland gives no program such a key:
   the desktop has to run `phux-blood --quick`. The portal for this (GlobalShortcuts) is not used; wlroots has none.
   - On Wayland it opens in the middle of the screen, not at the top, and stays until it is asked for again, since it
     holds the keyboard. A desktop without layer shell (GNOME) shows an ordinary window.
