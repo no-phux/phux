@@ -64,6 +64,22 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 All others are under **Keys** (Ctrl+Shift+/ or Cmd+/). There you can change each of
 them. The app writes them to `desktop.toml`, beside `config.toml`.
 
+## Your Lua file
+
+The app loads your [Lua file](./lua.md), and again each time it is saved:
+
+- Actions are in Find, and keys without a mode work, as above. A key of the
+  file goes before one the app ships with; the app's own `[keys]` go before
+  both.
+- Server calls work. An action runs against the server of the pane it was
+  started from, also on another computer.
+- `pane.send_key`, `session.focus_block` and `session.focus_window` work. A
+  floating pane opens as a tab, and closing it brings you back to where you
+  were.
+- A mistake shows on a card with its file and line. The actions and keys of the
+  last good file stay until you mend it.
+- An action that fails says why and offers **Run Again**.
+
 ## Not there yet
 
 - Under X11 the app does not open without a Vulkan driver. Wayland does without.

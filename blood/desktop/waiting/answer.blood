@@ -1,0 +1,99 @@
+/// Sends what the person answers, and takes in what became of it.
+namespace desk.waiting
+
+priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let id = s.chosen.clone()
+    if id.is_empty() { return }
+    let all = cards(s, f)
+    let .Some(row) = card_of(all, id) else { return }
+    if row.about is .Approval { s.fault = "An approval is not sent with Return. Use its own key."; return }
+    if row.about != .Question { return }
+    let text = draft_text(s, id).trim()
+    if text.is_empty() { return }
+    if text.len() > 4096 { s.fault = "The answer is too long. The limit is 4096 bytes."; return }
+    if text.contains("\n") { s.fault = "The answer has a line break, so it was not sent."; return }
+    if !still(f, row) {
+        // A row is kept, so that the words have a place.
+        if !f.waiting.any({ w => w.is(id) }) { s.moved.push(Left { id: id.clone(), name: row.name.clone(), text: row.text.clone() }) }
+        clear_draft(mut s, id)
+        s.fault = ""
+        return
+    }
+    if row.doubtful { s.fault = DOUBT.clone(); return }
+    let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
+    // The draft of this id goes only to this id. A card that moved into its place is not it.
+    out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: id.clone(), text: .Some(text.clone()) } })
+    // Told stays, so the next redraw does not tell it again while the server still lists it.
+    out.asks.push(.Withdraw { id: id.clone() })
+    s.answered.push(id.clone())
+    s.done.push(id.clone())
+    clear_draft(mut s, id)
+    s.fault = ""
+}
+
+/// The question is still the one on that pane, and the program has not gone back to its prompt.
+priv fn still(f: desk.base.Facts, row: Card) -> bool {
+    f.waiting.any({ w => w.is(row.id) && w.place.pane == row.pane && w.open() })
+}
+
+/// Acts on the approval that was shown. If the held list is no longer `shown`, nothing is sent.
+priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.base.Out) {
+    if s.fresh { s.pressed = true; return }
+    if id.is_empty() { return }
+    let now = held_ids(s)
+    if now != shown {
+        if now.any({ x => x == id }) { s.stale = id.clone(); s.fault = "" }
+        else { s.fault = "That approval is no longer held. Nothing was sent." }
+        return
+    }
+    if !now.any({ x => x == id }) { return }
+    if yes && s.held.any({ h => h.id == id && h.credential }) { s.fault = "A credential is approved in the terminal client: run phux and open Approvals. Nothing was sent."; return }
+    let args: Vec<str> = if yes { ["phux", "approve", "--yes", "--json", id.clone()] } else { ["phux", "deny", "--json", id.clone()] }
+    out.asks.push(.Exec { area: "waiting", what: "decide", args, cwd: "" })
+    s.done.push(id.clone())
+    s.stale = ""
+    s.fault = ""
+}
+
+/// More than this may not be seen whole in a notice.
+priv const NOTICE_MOST: u64 = 120
+
+/// It can be approved there only when all of it is there to be read. A no is always safe.
+priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
+    let whole = body.len() <= NOTICE_MOST && !body.contains("\n")
+    let answers: Vec<str> = if whole && !h.credential { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
+    desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
+}
+
+priv const DENY: str = "Deny"
+
+priv const APPROVE: str = "Approve"
+
+/// An answer that was given in a notice. It is for that question or approval alone, and only while it waits.
+pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply, mut out: desk.base.Out) {
+    settle(mut s, f.waiting)
+    if s.held.find_index({ h => h.id == id }) is .Some(i) {
+        let .Chose { at } = reply else { return }
+        let answers = approval_notice(s.held[i], with_names(f, s.held[i].title)).answers
+        // What was read in the notice is what is decided, whatever else has come since.
+        if at >= answers.len() { return }
+        let fresh = std.mem.replace(mut s.fresh, false)
+        decide(mut s, id, answers[at] == APPROVE, held_ids(s), mut out)
+        s.fresh = fresh
+        return
+    }
+    let i = f.waiting.find_index({ w => w.is(id) }) ?? { return }
+    let text = match reply {
+        .Typed { text } => text.clone(),
+        .Chose { at } => if at < f.waiting[i].answers.len() { f.waiting[i].answers[at].clone() } else { return },
+        .Opened => return,
+    }
+    // What was being typed for another question stays as it is.
+    let chosen = s.chosen.clone()
+    put_draft(mut s, f, id, text)
+    s.chosen = id.clone()
+    send(mut s, f, mut out)
+    s.chosen = chosen
+    // It came to look like that after the notice did, which is where one looks.
+    if f.waiting[i].doubtful { out.asks.push(.Notice { note: desk.base.Notice { id: "unsent", title: "Nothing was sent", body: DOUBT.clone() } }) }
+}
