@@ -65,5 +65,5 @@ pub fn Core.ring(mut c: Core, i: u64) {
 pub fn Core.rang(mut c: Core, i: u64) {
     c.bells += 1
     let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
-    if !seen { c.client.panes[i].bell = true }
+    if !seen && !c.client.panes[i].bell { c.client.panes[i].bell = true; c.touched = true }
 }
