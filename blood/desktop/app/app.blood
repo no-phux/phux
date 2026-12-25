@@ -65,6 +65,7 @@ pub struct App {
     pub asked_sign: Option<desk.base.Sign> = .None,
     pub widgets: Widgets = Widgets {},
     pub updates: Updates = Updates {},
+    pub greeting: Greeting = .Known,
     pub plugins: Plugins = Plugins {},
     /// Where the Rust desktop app keeps its choices, for the settings to take over.
     pub old_app: str = "",

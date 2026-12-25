@@ -29,7 +29,7 @@ The same command does it when you have phux already. It then moves that phux to 
 
 ## What it does
 
-One window has a list on the left and your panes beside it. The list has every
+On the left is a list, and your panes are beside it. The list has every
 computer, session and pane, also those of other computers.
 
 - **What waits for you** stands above the list: questions of agents, on every
@@ -39,7 +39,7 @@ computer, session and pane, also those of other computers.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Changes** shows what Git says of the folder of a pane, and whole files.
-- **Nothing is lost by closing.** Undo brings a pane back. A window that closes ends
+- **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,
   and starts it again when you say so.
 
@@ -67,10 +67,9 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 ## Not there yet
 
 - On Linux, a middle click does not paste what is selected.
-- On X11 the window is drawn at 100 %. Wayland follows the scale of your screen.
-- Under X11 no window opens without a Vulkan driver. Wayland does without.
+- Under X11 the app does not open without a Vulkan driver. Wayland does without.
 - No quick terminal on a key of the whole system.
-- No menu bar icon, and no start at login.
+- On Linux, no icon in the bar and no start at login.
 - `phux://` links go on opening the app that had them, until you choose **Open phux
   Links with Phux Blood** in Find.
 - On a Mac the app is young: it is tested there by machines, and by few people.
