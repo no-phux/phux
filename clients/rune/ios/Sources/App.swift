@@ -87,6 +87,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         root?.setSceneActive(false)
     }
     func sceneDidEnterBackground(_ scene: UIScene) { root?.surface?.setActive(false) }
+    // A quarter second before it is active: the link starts back meanwhile.
+    func sceneWillEnterForeground(_ scene: UIScene) { root?.surface?.bridge?.foreground() }
     func sceneDidDisconnect(_ scene: UIScene) { root?.surface?.close() }
 }
 

@@ -39,11 +39,48 @@ pub const NOTIFY_BODY: &str = "terminal.notify/1";
 /// The event of a program that rings. The server makes it
 /// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
 pub const BELL: &str = "bell";
+/// The method that sends a program a signal it can go on after. Its arguments
+/// are [`SIGNAL_ARGS`].
+pub const SIGNAL: &str = "signal";
+/// The method that sends one to end it, so it has to be confirmed. Its
+/// arguments are the same.
+pub const END: &str = "end";
+/// How the arguments of both are written: [`SignalArgs`] as JSON.
+pub const SIGNAL_ARGS: &str = "terminal.signal/1";
+/// What both return, with no bytes: the signal was sent. What the program does
+/// with it is not known.
+pub const SENT: &str = "terminal.sent/1";
+/// The note in the status of a terminal whose program is frozen.
+pub const FROZEN: &str = "frozen";
 /// What [`older_bytes`] starts with.
 const OLDER: u8 = 1;
 
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
+
+/// What to send a program, and what it started that is still in its process
+/// group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalArgs {
+    /// Which.
+    pub signal: Signal,
+}
+
+/// A signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Signal {
+    /// As control and C would, for [`SIGNAL`].
+    Interrupt,
+    /// Stop where it is, for [`SIGNAL`].
+    Freeze,
+    /// Go on from there, for [`SIGNAL`].
+    Resume,
+    /// Ask it to end, for [`END`].
+    Terminate,
+    /// End it, for [`END`].
+    Kill,
+}
 
 /// What a program wants a person to be told: plain text, one line each.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

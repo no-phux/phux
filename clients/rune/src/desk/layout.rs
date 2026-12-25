@@ -329,10 +329,13 @@ impl Desk {
 
     /// The length a divider at `path` travels along.
     pub fn split_span(&self, path: &SplitPath, horizontal: bool) -> f32 {
-        self.connection.split_sizes
+        self.connection
+            .split_sizes
             .get(path)
             // The divider's own width is not either side's.
-            .map_or(0.0, |size| (if horizontal { size[0] } else { size[1] }) - phux_design::tokens::SPACE.card_gap)
+            .map_or(0.0, |size| {
+                (if horizontal { size[0] } else { size[1] }) - phux_design::tokens::SPACE.card_gap
+            })
     }
 }
 

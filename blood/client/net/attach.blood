@@ -33,6 +33,20 @@ pub struct Far {
     pub handoff: str = "",
 }
 
+/// Where in the session the keyboard goes first.
+@derive(Eq, Show)
+pub enum Start { Pane { pane: bphux.state.PaneId }, Tab { index: u64 } }
+
+/// `@2`, or `HOST/@2` of a machine that the server is linked to. `on` is the machine the server is on.
+pub fn start_of(text: str, on: str) -> Option<Start> {
+    let at = text.rfind("@") ?? return .None
+    let host = if at == 0 { "" } else if text[at - 1..at] == "/" { text[..at - 1] } else { return .None }
+    if at == 1 { return .None }
+    let id = std.num.parse_u64(text[at + 1..]) ?? return .None
+    if id > 4294967295 { return .None }
+    .Some(.Pane { pane: bphux.state.PaneId { host: if host == on { "" } else { host.clone() }, id: id.to_u32() } })
+}
+
 /// Why the loop over one connection stopped.
 priv enum Next {
     /// The client is done; `why` is empty when the person asked for it.
@@ -46,10 +60,10 @@ priv enum Next {
 }
 
 
-bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym }
+bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym, ParentSym }
 
 /// How a person comes to a session.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct Way {
     /// `bphux.VIEWER`, `bphux.TAKE` or 0.
     pub role: u8 = 0,
@@ -57,6 +71,7 @@ pub struct Way {
     pub locked: bool = false,
     /// Standard output is a pipe that leads to the terminal.
     pub recorded: bool = false,
+    pub start: Option<Start> = .None,
 }
 
 /// Attaches the terminal on standard input and output until the person leaves. Answers the exit
@@ -92,6 +107,8 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
     let ui = Ui.open()
     ui.moment = moment(ui.state)
+    ui.parent = ParentSym.parent()
+    ui.start = way.start.clone()
     // Somewhere other programs hardly number their pictures.
     let r = std.sys.Random.bytes(3) ?? [80, 72, 85]
     ui.look.screen.pictures.base = 0x10_0000 + (((r[0].to_u32() << 16) | (r[1].to_u32() << 8) | r[2].to_u32()) % 0xE0_0000)
@@ -305,6 +322,8 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         let wait = ui.wait_until(core, now, active_ns, until)
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
+        // Killed, it left the terminal to the shell, which must not share it with this client.
+        if ParentSym.parent() != ui.parent { return .Over { why: "phux ended" } }
         // Packing goes on a little each round.
         if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 

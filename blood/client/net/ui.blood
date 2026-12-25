@@ -5,6 +5,10 @@ namespace bphux.net
 priv const PATIENCE_NS: u64 = 2000000000
 
 pub linear struct Ui {
+    /// Who started this client.
+    parent: i32 = 0,
+    /// Until the session is there.
+    start: Option<Start> = .None,
     priv input: bphux.input.Input,
     /// The person's own config, to which `look`'s adds what plugins put on the bar.
     priv layers: Vec<str>,
@@ -182,6 +186,10 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
     if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
+    if core.placed { if std.mem.take(mut ui.start) is .Some(s) {
+        core.act(match s { .Pane { pane } => .FocusPane { pane: pane.clone() }, .Tab { index } => .SelectTab { index } })
+        ui.dirty = true
+    } }
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }

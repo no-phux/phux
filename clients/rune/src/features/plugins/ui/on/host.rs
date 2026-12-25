@@ -296,7 +296,9 @@ pub(crate) fn options(reg: &Rc<Reg>) -> ScriptOptions {
         .strict_props(false)
         .palette(Rc::new(move |name, _dark| {
             let ink = ink.ink.borrow();
-            ink.iter().find(|(n, _)| *n == name).map(|(_, color)| *color)
+            ink.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, color)| *color)
         }))
         .setup(move |host| {
             let plugin = plugin_module(host.ctx(), &setup);
@@ -310,7 +312,11 @@ pub(crate) fn options(reg: &Rc<Reg>) -> ScriptOptions {
         })
         .start(move |ctx, module, _vm| start(ctx, module, &start_reg))
         .around(move |state, mut tx, run| {
-            if let Some(desk) = state.downcast_mut::<Desk>() && !super::admission::current(desk, &around) { return; }
+            if let Some(desk) = state.downcast_mut::<Desk>()
+                && !super::admission::current(desk, &around)
+            {
+                return;
+            }
             let gesture = is_gesture(tx.as_deref());
             let ((), asked) = around.during(gesture, || run(tx.as_deref_mut()));
             if let Some(desk) = state.downcast_mut::<Desk>() {

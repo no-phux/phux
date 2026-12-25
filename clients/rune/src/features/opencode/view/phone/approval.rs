@@ -263,7 +263,14 @@ fn actions(desk: &Desk, id: &str, can_save: bool, is_automation: bool, t: &Token
         .key(crate::features::opencode::compose::permission_key(desk, id))
         .w_full()
         .gap(t.space.s2)
-        .child(row().flex_wrap().justify_end().gap(t.space.s2).child(deny).child(once))
+        .child(
+            row()
+                .flex_wrap()
+                .justify_end()
+                .gap(t.space.s2)
+                .child(deny)
+                .child(once),
+        )
         // The persistent decision is separate from the two one-time actions.
         .children(can_save.then(|| {
             row().justify_end().child(answer(

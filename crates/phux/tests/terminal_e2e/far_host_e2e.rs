@@ -477,7 +477,9 @@ fn an_attach_works_after_one_that_was_killed() {
     client.signal(libc::SIGKILL);
     // The Blood client is a process of its own, and ends with its launcher.
     // The built-in one is that process, and leaves the terminal as it was.
-    if with_blood() {
+    // macOS takes the terminal from everyone when the process that led its
+    // session dies, which is the launcher here and the shell elsewhere.
+    if with_blood() && !cfg!(target_os = "macos") {
         common::await_value(
             "the terminal to be given back",
             DEADLINE,

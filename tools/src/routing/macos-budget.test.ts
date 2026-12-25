@@ -1,13 +1,14 @@
 // macOS runner budget and the cancel-in-progress guards for release runs.
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
-import { runInNewContext } from "node:vm";
 import { list, str, table, type Table } from "../lib/value.ts";
 import {
   asStrings,
+  evaluate,
   events,
   job,
   jobs,
+  needs,
   uses,
   workflow,
   workflowNames,
@@ -23,27 +24,20 @@ const MACOS_BUDGET = [
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify quic on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify wss on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-qualify quic on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-qualify wss on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group",
+  "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group",
   "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
-  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
-  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
+  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
+  // The second schedule builds only when GitHub dropped the first: still one build in four hours.
+  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
@@ -171,7 +165,8 @@ test("selecting iOS adds six required Apple legs including four qualification sh
         if (legs.length === 0) return [];
         const gate = str(lane["if"]);
         const inputs = { ios, hosts: "macos", qualify: true };
-        if (gate !== undefined && runInNewContext(gate, { inputs }) !== true) return [];
+        if (gate !== undefined && evaluate(gate, { inputs, cancelled: () => false }) !== true)
+          return [];
         return legs.map((leg) => leg.leg ?? id);
       })
       .toSorted();
@@ -192,11 +187,21 @@ test("selecting iOS adds six required Apple legs including four qualification sh
     const lane = job(build, id);
     expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
     expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
-    expect([id, str(lane["if"])]).toEqual([
-      id,
+    expect(str(lane["if"])).toContain(
       "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    ]);
+    );
   }
+});
+
+test("a run of rune-build holds two of the five Mac runners, so a publish finds one", () => {
+  const build = workflow("rune-build.yml");
+  const first = Object.entries(jobs(build))
+    .filter(([id, lane]) => appleLegs(id, lane).length > 0 && needs(lane).length === 0)
+    .map(([id]) => id);
+  expect(first).toEqual(["macos", "ios-native"]);
+  const chain = ["macos-motion", "ios-qualify", "ios-device"].map((id) => needs(job(build, id)));
+  expect(chain).toEqual([["macos"], ["ios-native"], ["ios-qualify"]]);
+  expect(table(job(build, "ios-qualify")["strategy"])["max-parallel"]).toBe(1);
 });
 
 type MacBudget = {
@@ -287,9 +292,6 @@ function calledIos(lane: Table): boolean {
 /** A caller that refuses pull_request does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
-  if (gate.includes("needs.plan.outputs.release_qualify")) {
-    return triggers.filter((label) => label === "merge_group" || label === "pull_request");
-  }
   if (gate === "github.event_name == 'merge_group'") {
     return triggers.filter((label) => label === "merge_group");
   }
