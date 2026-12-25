@@ -59,8 +59,17 @@ priv fn take_over(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         .Err(why) => { tell_soon(mut s, f, why, mut out); return },
     }
     write_desk(mut s, f, m.edits, mut out)
-    let rest = if m.left.is_empty() { "." } else { ", and ${m.left.len()} did not." }
-    tell_soon(mut s, f, "What you chose in the old phux app is here: ${m.took.len()} came along${rest} Settings lists them.", mut out)
+    let rest = if m.left.is_empty() { "" } else { " and ${m.left.len()} did not" }
+    s.came = "Your settings from the old phux app are here: ${m.took.len()} came along${rest}. Settings lists them."
+}
+
+/// Whether it is still to be seen if something comes along. The app says nothing about itself until then.
+pub fn State.still_looking(s: State) -> bool {
+    match s.old {
+        .Asked => true,
+        .Read { .. } => s.fault.is_empty() && (s.config.how is .Waiting || s.own.how is .Waiting),
+        .Unknown | .Done => false,
+    }
 }
 
 /// Says it once there is a pane to say it above. A new window has none yet.
