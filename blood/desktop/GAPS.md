@@ -92,8 +92,7 @@
   Alt, and files and pictures from the clipboard. CI tests the native parts and `ui` alone.
 - Not tried with an input method that people use, only with stand-ins on X11 and Wayland: composing, committing,
   and that Return and Escape stay with it. Windows and the Mac were not tried.
-- Emoji that only a coloured font has are not drawn on Linux.
-- No space can be set around the text of a pane.
+- Emoji on Linux need a font of bitmaps or of COLRv0, such as Noto Color Emoji. With one of COLRv1 alone they are outlines.
 
 Changed by our patches: buttons other than the left one, sideways scrolling, Mac menus, dropped files, and
 reading the accessibility tree as text.

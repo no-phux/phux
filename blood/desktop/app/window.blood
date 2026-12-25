@@ -160,6 +160,15 @@ pub fn over_keys(o: desk.base.Over) -> ui.Id {
     id
 }
 
+/// What the list of all windows calls it: the pane with the keyboard, and where that is.
+pub fn Window.title(w: Window) -> str {
+    let f: view desk.base.Facts = w.facts
+    if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() { return "phux" }
+    let place = f.frames[f.at].place()
+    let .Some(on) = f.focus else { return place }
+    if f.tile(on) is .Some(t) && !t.name.is_empty() { "${t.name} — ${place}" } else { place }
+}
+
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     let id = w.id
     v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
@@ -217,7 +226,13 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
     // The changes stay beside the panes, so every command goes on working there.
-    if !f.over.is_empty() && !desk.changes.has_keys(f) { v.key(.Escape, ui.Mods {}, .Away); return }
+    if !f.over.is_empty() && !desk.changes.has_keys(f) {
+        v.key(.Escape, ui.Mods {}, .Away)
+        if w.top() is .Some(o) && o.is_panel() {
+            for k in f.keys { if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
+        }
+        return
+    }
     for k in f.keys { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) }
     for c in f.firsts() { v.key(c.key, c.mods, .Settings(.First { chord: c })) }
 }

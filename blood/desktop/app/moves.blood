@@ -26,11 +26,13 @@ pub fn Undo.said(u: Undo) -> str {
 }
 
 /// As much of a name as fits a corner of a small window.
-priv fn short(name: str) -> str {
+priv fn short(name: str) -> str { cut(name, 36) }
+
+priv fn cut(name: str, most: u64) -> str {
     let out = ""
     let n: u64 = 0
     for c in name.chars() {
-        if n == 36 { return "${out}\u{2026}" }
+        if n == most { return "${out}\u{2026}" }
         out.push(std.text.from_scalar(c))
         n += 1
     }

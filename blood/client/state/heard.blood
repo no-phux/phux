@@ -189,12 +189,26 @@ pub fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str
         }
         // At its prompt the shell would run the answer as a command.
         if gone { c.say(.Warning, "The program that asked has finished, so your answer was not typed") }
+        else if c.pane_at(pane) is .None { c.answer_elsewhere(pane, id, t); return }
         else {
             bphux.send_paste(mut c.out, pane, std.bytes.of_str(t), true)
             bphux.send_key(mut c.out, pane, Key { code: bphux.KEY_ENTER})
         }
     }
+    c.withdraw(pane, id)
+    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .None } else { c.asked_elsewhere(pane, .None) }
+}
+
+/// The server drops what is typed plainly into a pane that this client does not show, and says nothing.
+priv fn Core.answer_elsewhere(mut c: Core, pane: PaneId, id: str, text: str) {
+    if !c.can.receipts { c.say(.Warning, "This server cannot type into a pane that is not shown. Open it and answer there"); return }
+    let n = c.ask(.Answered { pane: pane.clone(), id: id.clone() })
+    bphux.apply_line(mut c.out, n, c.operation(n), pane, std.bytes.of_str(text))
+    c.asked_elsewhere(pane, .None)
+}
+
+/// Tells the server that the question is answered.
+pub fn Core.withdraw(mut c: Core, pane: PaneId, id: str) {
     let n = c.ask(.Plain { what: "Could not withdraw the question" })
     bphux.withdraw_question(mut c.out, n, pane, id)
-    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .None } else { c.asked_elsewhere(pane, .None) }
 }

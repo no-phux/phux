@@ -12,6 +12,13 @@ priv fn here_and_there() -> (Core, Vec<SessionRecord>) {
 
 priv fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
 
+/// How many changes wait for the server's word: to take a question back is one.
+priv fn plain(c: Core) -> u64 {
+    let n: u64 = 0
+    for w in c.waiting { if w.why is .Plain { .. } { n += 1 } }
+    n
+}
+
 priv fn their_layout() -> Layout {
     Layout { key: id16(211), revision: 1, doc: Doc { groups: [DocGroup { id: id16(90), name: .Some("work"), root: .Split { dir: .Vertical, ratio: 0.5, first: one(8), second: one(9) } }] } }
 }
@@ -69,10 +76,32 @@ test "a question of another session is answered there, and only while it stands"
     c.asked_before(at(9), "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}")
     assert c.client.waiting == [(at(9), "there")]
     c.out.clear()
+    let before = plain(c)
     c.act(.Answer { pane: at(9), id: "older", text: .Some("no") })
     assert c.out.len() == 0
     c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    assert c.out.len() == 0 && c.question_of(at(9)) is .Some(_)
+    c.can.receipts = true
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
     assert c.out.len() > 0 && c.client.waiting.is_empty() && c.question_of(at(9)) is .None
+    assert plain(c) == before
+    let arrived: Option<bool> = try { c.answer(c.request, b"\x00")?; true }
+    assert arrived is .Some(_) && plain(c) == before + 1
+}
+
+test "an answer that did not arrive in another session leaves its question" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    c.can.receipts = true
+    let asked = "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}"
+    c.asked_before(at(9), asked)
+    let before = plain(c)
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    c.refused(.Answered { pane: at(9), id: "q" }, false, "someone else is typing")
+    assert last(c) == "Answer not typed: someone else is typing"
+    assert c.waiting.any({ w => w.why is .Asked { .. } }) && plain(c) == before
 }
 
 test "what runs in a pane that was taken off the screen here is still known" {

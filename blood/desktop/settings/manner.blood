@@ -28,6 +28,19 @@ pub fn Read.look(mut r: Read, config: str, rune: toml.Value) {
     }
 }
 
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number(own, doc, "padding", (0.0, 40.0), 0.0) }
+
+/// The steps of the room around the text.
+priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]
+
+/// The next or the last step, as the file has it.
+priv fn pad_beside(pad: f32, by: i64) -> str {
+    let at: u64 = 0
+    for i in 0..PADS.len() { if PADS[i].to_f32() <= pad { at = i } }
+    let next = if by < 0 { if at == 0 { 0 } else { at - 1 } } else { std.num.min(at + 1, PADS.len() - 1) }
+    "${PADS[next]}"
+}
+
 /// A number between the two, or `usual` with a word about it.
 priv fn Read.number(mut r: Read, config: str, rune: toml.Value, key: str, range: (f64, f64), usual: f32) -> f32 {
     let given: f64 = match rune.get(key) {

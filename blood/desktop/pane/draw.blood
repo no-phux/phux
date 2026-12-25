@@ -9,6 +9,10 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
                 at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, mut v) }
             }
+            for k in 0..f.frames[i].still.len() {
+                let t: view desk.base.Tile = f.frames[i].still[k]
+                at(mut v, "still", k, t.at) { mut v => still(f, t, panes, mut v) }
+            }
         }
     }
 }
@@ -30,6 +34,15 @@ pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
         _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
     } }
+}
+
+/// The last picture of a pane whose server is not reached now, paler than one that lives.
+priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+    v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
+        if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+        v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(0.5) }) }
+        v.describe(0, "${t.name}, not connected")
+    }
 }
 
 /// Says that there is more below while the person reads further up.

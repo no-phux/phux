@@ -17,6 +17,21 @@ priv fn findings_of(said: str) -> Vec<Finding> {
     out
 }
 
+/// Whether a phone hears of a question while its app is closed. The phone turns that on, and the server sends it.
+priv fn phones_of(said: str) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    let list = v.get_view("checklist") ?? { return "" }
+    let all = list.get_view("items") ?? { return "" }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(c) {
+        n += 1
+        if text_at(c, "id") != "notifications" { continue }
+        let how = if text_at(c, "status") == "off" { ". Turn them on in the phone's app" } else { "" }
+        return "Phones: ${text_at(c, "reason")}${how}."
+    }
+    ""
+}
+
 /// "remote-listeners" is "Remote listeners".
 priv fn named_well(name: str) -> str {
     let words = name.replace("-", " ")
@@ -45,6 +60,7 @@ priv fn check_rows(s: State) -> Vec<Row> {
 priv fn check_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let shown = [x.clone() for x in s.findings if x.bad]
     for x in s.findings { if !x.bad && !x.good { shown.push(x.clone()) } }
+    if !s.phones.is_empty() { words_box(mut v, "phones", s.phones, 12.0, f.look.quiet) }
     if shown.is_empty() { return }
     v.scroll("found", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
         for x in shown {

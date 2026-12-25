@@ -18,6 +18,8 @@ pub struct Line {
     /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
     pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
     pub evicted: u64 = 0,
+    /// What a program posted last.
+    priv posted: str = "",
     /// This computer's ssh-agent, when the panes there may use it over this connection.
     pub agent: Option<bphux.net.Serving> = .None,
 }
@@ -37,25 +39,36 @@ pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) ->
 pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, move core: bphux.state.Core) -> Line {
     // No terminal answers here: the pane itself asks the person.
     core.reads = .Ask
+    core.gives_notes = true
     core.client.away = computer.clone()
     Line { id: desk.base.LineId { n, gen: 0 }, computer: computer.clone(), core: move core, server: Server.at(path, computer, move target) }
 }
 
 /// Serves it once. A new connection gets another `gen`.
 pub fn Line.turn(mut l: Line) -> bool needs { Io } {
-    if l.core.placed { l.last = l.keyed() }
+    let shown = l.core.placed
+    if shown { l.last = l.keyed() }
     let dials = l.server.dials
     // Something of the core's own is over now, which only the picture has to say.
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
     let changed = l.server.turn(mut l.core) || due
     if l.server.dials != dials { l.id.gen += 1 }
     l.keep_failures()
+    if !shown { l.back_to_last() }
     if l.core.placed {
         if changed { l.look_for_new() }
         l.say(std.mem.take(mut l.server.typing.said))
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
     }
     changed
+}
+
+/// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
+pub fn Line.back_to_last(mut l: Line) {
+    if !l.core.placed { return }
+    let .Some(k) = l.last else { return }
+    if k.pane == l.lasting_focus() { return }
+    if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
 }
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
@@ -112,6 +125,12 @@ pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() {
 pub fn Line.say(mut l: Line, text: str) {
     if text.is_empty() || l.note.contains(text) { return }
     l.note = if l.note.is_empty() { text.clone() } else { "${l.note} ${text}" }
+}
+
+/// Says what a program posted, in place of what one posted before: "90%" becomes "done".
+pub fn Line.post(mut l: Line, text: str) {
+    let before = std.mem.replace(mut l.posted, text.clone())
+    if !before.is_empty() && l.note.contains(before) { l.note = l.note.replace(before, text) } else { l.say(text) }
 }
 
 /// The lasting name of the pane that has the keyboard here, or empty.

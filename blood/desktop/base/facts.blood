@@ -71,6 +71,8 @@ pub struct Frame {
     /// Where the panes are.
     pub body: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub tiles: Vec<Tile> = [],
+    /// What it showed last, while there is no connection. It can be read, and takes nothing.
+    pub still: Vec<Tile> = [],
     /// Its session is on its way. What is typed waits for it.
     pub opening: bool = false,
     /// What is wrong with the connection, or empty. It says so until it is no longer so.
@@ -295,6 +297,10 @@ pub struct Over {
     pub keys: str = "keys",
 }
 
+/// A panel that the person looks something up in. Its key and those of the others go from one to the next, and
+/// what is typed after one of them never goes to the panel that was left.
+pub fn Over.is_panel(o: Over) -> bool { o.area == "finder" || o.area == "waiting" || o.area == "settings" }
+
 pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
@@ -302,6 +308,9 @@ pub fn Facts.panes_shown(f: Facts) -> u64 {
     for x in f.frames { n += x.tiles.len() }
     n
 }
+
+/// Its session, and the computer when that is not this one.
+pub fn Frame.place(x: Frame) -> str { if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" } }
 
 pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     let i = f.frames.find_index({ x => x.tiles.any({ t => t.pane == pane }) })?

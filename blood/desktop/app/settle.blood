@@ -24,7 +24,10 @@ pub fn App.settle(mut a: App) -> bool {
         if a.arrange(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
+    for w in a.windows { for f in w.facts.frames {
+        for t in f.tiles { kept.push(t.pane.clone()) }
+        for t in f.still { kept.push(t.pane.clone()) }
+    } }
     a.panes.keep(kept)
     a.busy = a.seek_on()
     // What was found comes bit by bit.
@@ -64,7 +67,7 @@ pub fn App.settle(mut a: App) -> bool {
         desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
-        a.tell_notes(computers, shown)
+        a.tell_notes(front, computers, shown)
     }
     if a.checked() { changed = true }
     for w in 0..a.windows.len() {
@@ -191,6 +194,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
         let frame = a.frame(n, head, body, a.windows[w].facts.window.scale, mut dividers)
+        if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
         for t in frame.tiles {
@@ -221,6 +225,14 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     changed
 }
 
+/// What that session showed before its connection was lost.
+priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.base.Tile> {
+    for x in before {
+        if x.line.n == now.line.n && x.session == now.session { return if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } }
+    }
+    []
+}
+
 /// The lines between sessions end where those between the panes of one do: below the last row.
 priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
     let end: f32 = 0.0
@@ -230,11 +242,13 @@ priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-priv fn App.frame(mut a: App, n: u64, head: ui.Rect, body: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.metrics
+    let pad = a.manner.pad
+    let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body, notice, help, note: a.lines[n].note.clone(), in_step: a.lines[n].core.client.sync_panes }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body: whole, notice, help, note: a.lines[n].note.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()

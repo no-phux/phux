@@ -159,6 +159,8 @@ pub struct Manner {
     pub contrast: f32 = 1.0,
     /// The height of a row in text sizes. 0 is what the font wants.
     pub line: f32 = 0.0,
+    /// The room between the text and the edge of its frame, in points.
+    pub pad: f32 = 0.0,
     /// The cursor blinks where the program wants it to.
     pub blinks: bool = true,
     /// A bell is heard.

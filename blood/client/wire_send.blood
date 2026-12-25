@@ -181,19 +181,37 @@ priv fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
 
 /// The same, and the server says whether the program got it. `operation` lets it refuse a repeat.
 pub fn apply_paste(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: bphux.state.PaneId, text: [u8]) {
-    let ev = std.bytes.Bytes.new()
-    ev.push_byte(3)
-    ev.push_byte(1)
-    ev.push_u32_be(text.len().to_u32())
-    ev.push_bytes(text)
+    let c = applying(operation, p, 1)
+    put_paste(mut c, text, false)
+    command(mut out, request, c)
+}
+
+/// Types a line that the person wrote, and Return, as one, into any pane of the server: also one that this client
+/// does not show, for which `send_paste` does nothing.
+pub fn apply_line(mut out: std.bytes.Bytes, request: u32, operation: [u8], p: bphux.state.PaneId, text: [u8]) {
+    let c = applying(operation, p, 2)
+    put_paste(mut c, text, true)
+    let key = key_event(bphux.state.Key { code: bphux.KEY_ENTER })
+    c.push_u32_be(key.len().to_u32() + 1)
+    c.push_byte(0)
+    c.push_bytes(key)
+    command(mut out, request, c)
+}
+
+priv fn applying(operation: [u8], p: bphux.state.PaneId, events: u16) -> std.bytes.Bytes {
     let c = std.bytes.Bytes.new()
     c.push_byte(DO_APPLY_INPUT)
     c.push_bytes(operation)
     put_pane(mut c, p)
-    c.push_u16_be(1)
-    c.push_u32_be(ev.len().to_u32())
+    c.push_u16_be(events)
+    c
+}
+
+priv fn put_paste(mut c: std.bytes.Bytes, text: [u8], trusted: bool) {
+    let ev = paste_event(text, trusted)
+    c.push_u32_be(ev.len().to_u32() + 1)
+    c.push_byte(3)
     c.push_bytes(ev)
-    command(mut out, request, c)
 }
 
 /// The middle of the cell, in the server's pixels.

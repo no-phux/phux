@@ -13,6 +13,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
     if w.why is .Talk { c.talk_answered(request, ""); return }
     if w.why is .Open { pane, berth } { c.berthed(pane, berth); return }
     if w.why is .Send { c.sent_pane(request, false, ""); return }
+    if w.why is .Answered { pane, id } { c.withdraw(pane, id); return }
     if tag != 1 { return }
     let kind = bphux.read_uint(r, mut at, 1)?
     if w.why is .Checkout {
@@ -77,7 +78,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout => {},
     }
 }
 
@@ -169,6 +170,12 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
         .FindText { run } => { if run == c.finding_run { c.find_text("") } },
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
+        .Answered { pane, .. } => {
+            c.say(.Failure, "Answer not typed: ${text}")
+            // The question waits still.
+            let n = c.ask(.Asked { pane: pane.clone() })
+            bphux.get_question(mut c.out, n, pane)
+        },
     }
 }
 

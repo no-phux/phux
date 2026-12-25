@@ -153,7 +153,7 @@ test "a question on screen is not told until that pane leaves" {
     assert out.asks.len() == 1
 }
 
-test "a choice fills the card it came from, not the one the key is on" {
+test "a choice answers the card it came from, not the one the key is on" {
     let f = open_facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.waiting = [wait(line, 1, "first", "One?"), wait(line, 2, "second", "Two?")]
@@ -161,7 +161,6 @@ test "a choice fills the card it came from, not the one the key is on" {
     let out = desk.base.Out {}
     saw(mut s, f.waiting, [], mut desk.base.Out {})
     update(mut s, f, .Choice { id: "q2", text: "Yes" }, mut out)
-    update(mut s, f, .Send, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("Yes") })
     assert !out.asks.any({ a => a is .Input { act: .Answer { id, .. }, .. } && id == "q1" })
 }

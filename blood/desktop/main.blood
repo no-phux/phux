@@ -353,7 +353,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
         let kind: ui.app.WindowKind = .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, initial_origin: origin }
-        sh.window_with(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { "phux" }, ui.app.WindowSpec { kind })
+        sh.window_with(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { w.title() }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }

@@ -5,7 +5,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let _ = s
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
-        if x.tiles.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
+        if x.tiles.is_empty() && x.still.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
     }
     for i in 0..f.dividers.len() {
         let d: view desk.base.Divider = f.dividers[i]
@@ -46,7 +46,7 @@ priv fn message(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
         let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(CARD, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
             let lasts = x.notice.is_empty()
-            v.text_box("text", if lasts { x.note.clone() } else { x.notice.clone() }, .Fill, .Hug, v.style(small(f.look.warn)))
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", if lasts { x.note.clone() } else { x.notice.clone() }, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.warn) })) }
             if lasts { button(f, "away", "OK", "put-away", mut v) }
             else if !x.help.is_empty() { button(f, "help", x.help, "start-server", mut v) }
         }

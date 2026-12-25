@@ -14,6 +14,7 @@ pub struct State {
     pub signing: Option<Signing> = .None,
     pub update: Update = .Unknown,
     pub findings: Vec<Finding> = [],
+    pub phones: str = "",
     /// The computer of a link that waits for a yes.
     pub offer: Option<Offer> = .None,
 }
@@ -161,7 +162,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Ran { what, status, out: said, err } => {
             s.doing = ""
-            if what == "checked" { s.findings = findings_of(said) }
+            if what == "checked" { s.findings = findings_of(said); s.phones = phones_of(said) }
             let ok = status == .Some(0) || what == "checked" && !s.findings.is_empty()
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }

@@ -269,3 +269,41 @@ test "a message is drawn once more with what became of it, and only once" {
     assert a.settle()
     assert !a.settle()
 }
+
+test "a window is called by the pane with the keyboard and its session" {
+    let a = app_with(TWO)
+    with_panes(mut a, 0, [1, 2])
+    a.windows[0].facts.at = 0
+    let _ = a.settle()
+    let on = a.windows[0].facts.focus.clone()
+    assert !(on is .None)
+    let place = a.windows[0].facts.frames[0].place()
+    assert !place.is_empty()
+    for t in mut a.windows[0].facts.frames[0].tiles { if on == .Some(t.pane.clone()) { t.name = "vim" } }
+    assert a.windows[0].title() == "vim — ${place}"
+    a.windows[0].facts.frames.clear()
+    assert a.windows[0].title() == "phux"
+}
+
+test "a session whose connection is lost can still be read, takes no keys, and gives way to the new picture" {
+    let a = app_with("")
+    with_panes(mut a, 0, [1, 2])
+    for p in mut a.lines[0].core.client.panes { p.replica.gen = bphux.Generation { stream: 1, bootstrap: 1 }; p.replica.phase = .Live }
+    let _ = a.settle()
+    let was = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    let tabs = std.mem.take(mut a.lines[0].core.client.tabs)
+    a.lines[0].core.placed = false
+    a.lines[0].id.gen += 1
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].tiles.is_empty()
+    assert a.windows[0].facts.frames[0].still.len() == 2
+    assert a.windows[0].facts.focus is .None
+    assert a.panes.of(was) is .Some(_)
+    a.lines[0].core.placed = true
+    a.lines[0].core.client.tabs = move tabs
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].still.is_empty()
+    assert a.windows[0].facts.frames[0].tiles.len() == 2
+    assert a.panes.of(was) is .None
+}
