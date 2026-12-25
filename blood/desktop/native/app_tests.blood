@@ -42,6 +42,7 @@ test "a menu text with a control character, an unnamed item and endless nesting 
 }
 
 test "app events are read back, and broken ones refused" {
+    assert decode_app_event(app_texts("d", ["still"]).view_of())? == AppEvent.Still { on: true }
     assert decode_app_event(app_texts("m", ["tab.new"]).view_of())? == AppEvent.Menu { command: "tab.new" }
     assert decode_app_event(app_texts("o", ["phux://a", "/tmp/ü"]).view_of())? == AppEvent.Open { items: ["phux://a", "/tmp/ü"] }
     assert decode_app_event(app_texts("s", ["new-tab", "/tmp"]).view_of())? == AppEvent.Service { name: "new-tab", items: ["/tmp"] }
