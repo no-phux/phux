@@ -358,6 +358,13 @@ test "how a pane looks is read as the Rust app reads it, and a wrong number is n
     assert odd.manner.line == 0.0 && odd.fault.starts_with("Line 2: line-height")
 }
 
+test "the room around the text goes up and down in steps, and a wrong number is named" {
+    assert read_of("", "padding = 8\n").manner.pad == 8.0 && read_of("", "").manner.pad == 0.0
+    assert pad_beside(8.0, 1) == "12" && pad_beside(8.0, -1) == "4" && pad_beside(0.0, -1) == "0" && pad_beside(30.0, 1) == "20"
+    let odd = read_of("", "start = \"home\"\npadding = 90\n")
+    assert odd.manner.pad == 0.0 && odd.fault.starts_with("Line 2: padding")
+}
+
 test "the arrow keys move in every page that is picked from" {
     let s = State { fonts: ["Menlo", "Monaco"] }
     let f = facts()

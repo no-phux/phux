@@ -162,7 +162,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "font" => open_fonts(mut s, mut out),
-        "scrollback" | "size" => {},
+        "scrollback" | "size" | "padding" => {},
         "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", if read.manner.bell { "false" } else { "true" })], mut out),
         "meta" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
@@ -213,6 +213,7 @@ priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out)
         "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),
         "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
         "scrollback" => step_scroll(mut s, f, by, mut out),
+        "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),
         _ => {},
     }
 }
@@ -340,7 +341,7 @@ priv fn picked_theme(s: State, read: Read) -> u64 {
 /// The settings a person can name, in the order they are drawn.
 /// The rows of the settings. Only a Mac has an Option key.
 pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "scrollback", "copy", "bell", "notes", "ended", "awake", "meta", "start", "keys"].to_vec()
+    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "awake", "meta", "start", "keys"].to_vec()
     if !mac { rows.retain { r => r != "meta" } }
     rows
 }
@@ -350,6 +351,7 @@ pub fn label(name: str) -> str {
     else if name == "font" { "Font" }
     else if name == "size" { "Text size" }
     else if name == "cursor" { "Cursor" }
+    else if name == "padding" { "Space around text" }
     else if name == "scrollback" { "Scrollback" }
     else if name == "copy" { "Copy on select" }
     else if name == "bell" { "Sound at a bell" }
@@ -369,6 +371,7 @@ pub fn value_of(name: str, read: Read) -> str {
     } else if name == "font" { if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() } }
     else if name == "size" { "${read.size} pt" }
     else if name == "cursor" { if read.cursor is .Bar { "Bar" } else if read.cursor is .Underline { "Underline" } else { "Block" } }
+    else if name == "padding" { if read.manner.pad > 0.0 { "${read.manner.pad.round().to_i64()} pt" } else { "None" } }
     else if name == "scrollback" { "${read.scrollback} lines" }
     else if name == "copy" { if read.copy { "On" } else { "Off" } }
     else if name == "bell" { if read.manner.bell { "On" } else { "Off" } }
