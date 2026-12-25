@@ -10,6 +10,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         c.refused_with(move w, tag, r)?
         return
     }
+    if c.reach is .Some(asked) { if asked.asked == .Some(request) { c.reach = .None } }
     if w.why is .Talk { c.talk_answered(request, ""); return }
     if w.why is .Open { pane, berth } { c.berthed(pane, berth); return }
     if w.why is .Send { c.sent_pane(request, false, ""); return }
@@ -30,6 +31,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 2 {
             let s = bphux.read_snapshot(r[at..r.len()])?
             c.client.machines = s.machines.clone()
+            c.machines_known = true
             c.used_lately(s)
             c.watch_peers()
         }

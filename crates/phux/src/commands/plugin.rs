@@ -27,12 +27,11 @@ use registry::{
 
 pub(super) const fn socketless(action: &PluginAction) -> Option<&'static str> {
     match action {
-        PluginAction::List { .. }
-        | PluginAction::Inspect { .. }
-        | PluginAction::Enable { .. }
-        | PluginAction::Disable { .. }
-        | PluginAction::Remove { .. } => None,
-        _ => Some("plugin"),
+        PluginAction::New { .. }
+        | PluginAction::StatePath { .. }
+        | PluginAction::Validate { .. }
+        | PluginAction::Log { .. } => Some("plugin"),
+        _ => None,
     }
 }
 
@@ -77,33 +76,50 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
             disabled,
             yes,
             json,
-        } => install::run_install(
-            reference,
-            rev.as_deref(),
-            subdir.as_deref(),
-            *disabled,
-            *yes,
+        } => then_reload(
+            install::run_install(
+                reference,
+                rev.as_deref(),
+                subdir.as_deref(),
+                *disabled,
+                *yes,
+                *json,
+            ),
             *json,
+            socket,
         ),
         PluginAction::Update {
             name,
             latest,
             yes,
             json,
-        } => install::run_update(name.as_deref(), *latest, *yes, *json),
+        } => then_reload(
+            install::run_update(name.as_deref(), *latest, *yes, *json),
+            *json,
+            socket,
+        ),
         PluginAction::Restore { name, yes, json } => {
-            install::run_restore(name.as_deref(), *yes, *json)
+            let done = install::run_restore(name.as_deref(), *yes, *json);
+            then_reload(done, *json, socket)
         }
         PluginAction::Remove { id, json } => install::run_remove(id, *json, socket),
         PluginAction::Link {
             manifest,
             disabled,
             json,
-        } => run_link(manifest, !disabled, *json),
-        PluginAction::Unlink { id, json } => run_unlink(id, *json),
+        } => then_reload(run_link(manifest, !disabled, *json), *json, socket),
+        PluginAction::Unlink { id, json } => then_reload(run_unlink(id, *json), *json, socket),
         PluginAction::Enable { id, json } => run_set_enabled(id, true, *json, socket),
         PluginAction::Disable { id, json } => run_set_enabled(id, false, *json, socket),
     }
+}
+
+/// A server that runs takes up what changed, and tells its attached clients.
+fn then_reload(done: ExitCode, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    if done == ExitCode::SUCCESS {
+        signal_startup_reload(json, socket);
+    }
+    done
 }
 
 const fn mutation_json(action: &PluginAction) -> Option<bool> {

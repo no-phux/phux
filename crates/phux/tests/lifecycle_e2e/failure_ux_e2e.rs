@@ -294,6 +294,26 @@ fn enabling_builtin_reloads_the_attached_palette() {
     assert_agent_tools_action(&mut client);
 }
 
+#[test]
+#[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
+fn linking_a_plugin_reloads_the_attached_palette() {
+    let iso = Isolation::new();
+    let server = start_server(&iso);
+    let mut client = attach(&server, &iso, SESSION);
+    client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
+
+    iso.write_config("[status]\nleft = [{ kind = 'windows', format = 'LinkedMarker' }]\n");
+    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/usage");
+    let (code, _, stderr) = run_captured(&mut server.cmd_in(&iso, &["plugin", "link", plugin]));
+    assert_eq!(code, 0, "plugin link failed: {stderr}");
+    client.await_painted(&["LinkedMarker"], CLIENT_DEADLINE);
+    client.send(b"\x01 ");
+    client.await_painted(&["Commands"], CLIENT_DEADLINE);
+    client.send(b"plan usage");
+    // The 100-column fixture clips the rest.
+    client.await_painted(&["phux Plan Usage:"], CLIENT_DEADLINE);
+}
+
 fn assert_agent_tools_action(client: &mut PtyAttach) {
     client.send(b"\x01 ");
     client.await_painted(&["Commands"], CLIENT_DEADLINE);

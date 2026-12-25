@@ -10,6 +10,9 @@ priv const T_SIGNAL: u64 = 3
 priv const RETRY_NS: u64 = 500000000
 priv const TRIES: u64 = 20
 
+/// The status that tells the launcher that the server did not come back. The launcher says the rest.
+priv const GONE: u8 = 69
+
 /// How long a server on another machine is waited for, and the most between two tries. It is most
 /// often this machine that changed networks or slept.
 priv const FAR_NS: u64 = 60000000000
@@ -71,7 +74,7 @@ pub fn attach(path: str, move target: bphux.Target, way: Way, move far: Far) -> 
     if why.is_empty() { return status }
     if clean { std.sys.Stdio.eprintln("phux: ${why}"); return 0 }
     std.sys.Stdio.eprintln("bphux: ${why}")
-    1
+    if status == GONE { status } else { 1 }
 }
 
 priv fn window(recorded: bool, input: std.os.Fd, output: std.os.Fd) -> std.sys.Winsize needs { std.sys.Tty } fails { std.sys.IoError } {
@@ -103,7 +106,8 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     core.locked = way.locked
     core.client.recorded = way.recorded
     ui.path = path.clone()
-    ui.typing.on = !far.name.is_empty()
+    let away = !far.name.is_empty()
+    ui.typing.on = away
     if far.agent { ui.agent = Serving.to(far.name, if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, AGENT) }
     ui.far = move far
     ui.settle(mut core)
@@ -125,7 +129,8 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     if clean && why.is_empty() && !core.client.session.name.is_empty() {
         left(state)
         let name = core.client.session.name.clone()
-        why = if core.two is .Some(_) { "detached from ${name}, still running" } else { "detached from ${name}, still running; come back with `phux attach ${name}`" }
+        let back = if core.two is .Some(_) { "" } else if away { "; rerun the same phux command to come back" } else { "; come back with `phux attach ${name}`" }
+        why = "detached from ${name}, still running${back}"
     }
     t.leave(input, output, mut asked)
     std.sys.Signals.close(move signals) ?? {}
@@ -195,7 +200,8 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             at_once = true
             let pause = if ui.far.name.is_empty() { RETRY_NS } else { std.num.min(RETRY_NS << std.num.min(tries, 4), FAR_RETRY_NS) }
             tries += 1
-            if std.sys.Clock.now() >= lost_ns + patience { return "the server ${if ui.far.name.is_empty() { "at ${path}" } else { "on ${ui.far.name}" }} went away" }
+            if core.client.connection is .Lost { why, .. } { let same = why.clone(); core.client.connection = .Lost { why: same, tries } }
+            if std.sys.Clock.now() >= lost_ns + patience { ui.status = GONE; return "the server ${if ui.far.name.is_empty() { "at ${path}" } else { "on ${ui.far.name}" }} went away" }
             core.go = .None
             ui.dirty = true
             let until = std.sys.Clock.now() + pause
@@ -235,7 +241,7 @@ priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
 /// Sends what is waiting for the server. One on its way out may take no more and still have said
 /// why: the next read tells.
 priv fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
-    typing.leaves(mut core.out, server is .Some(_))
+    typing.leaves(mut core.out, server is .Some(_), core.now_ns)
     if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
     core.out.clear()
 }
@@ -265,6 +271,8 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         core.settle()
         if core.placed && !ui.typing.said.is_empty() { core.say(.Warning, std.mem.take(mut ui.typing.said)); ui.dirty = true }
         ui.announce(mut core)
+        let silent: Option<(str, u64)> = if ui.typing.silent(core.now_ns) is .Some(n) { .Some((ui.far.name.clone(), n)) } else { core.silent_far() }
+        if silent != core.client.silent { core.client.silent = move silent; ui.dirty = true }
         if std.mem.take(mut core.opening) is .Some(o) { ui.open_for(o, mut core) }
         if ui.far.name.is_empty() && name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
@@ -322,6 +330,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
                 if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
             } else if e.token.raw == T_SERVER { if server is .Some(fd) {
                 if rx.read_from_fd_upto(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
+                ui.typing.heard_ns = core.now_ns
                 ui.hear(mut rx, mut core)?
             } }
         }
@@ -336,6 +345,7 @@ priv fn Ui.wait_until(ui: Ui, core: bphux.state.Core, now: u64, active_ns: u64, 
     if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
     if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
     if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.typing.wake(now) is .Some(t) { wait = std.num.min(wait, t) }
     if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
     if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
     if until is .Some(t) { wait = std.num.min(wait, t) }
@@ -364,7 +374,7 @@ priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core)
         let kind = rx.view_of()[at + 4]
         let body = rx.view_of()[at + 5..at + 4 + n]
         if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
-        if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out) } else { core.apply(kind, body)? }
+        if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
         at += 4 + n
     }
     rx.consume(at)
