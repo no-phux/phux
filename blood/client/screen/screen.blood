@@ -20,26 +20,19 @@ pub struct Screen {
 /// One line of the key list. Rows of one `group` stand together, in the order they are to be shown.
 pub struct KeyRow { pub keys: str, pub label: str, pub group: str }
 
-/// `config` is the config file's text, "" for none.
-pub fn Screen.new(config: str, outer: Outer) -> Screen {
-    Screen { look: Look.read(config, outer), shown: Frame.new(0, 0), next: Frame.new(0, 0) }
+/// `layers` are the texts of the config and of those it extends, oldest first.
+pub fn Screen.new(layers: Vec<str>, outer: Outer) -> Screen {
+    Screen { look: Look.read(layers, outer), shown: Frame.new(0, 0), next: Frame.new(0, 0) }
 }
 
-/// Takes a changed config file, or a terminal that has said more about its colors.
-pub fn Screen.restyle(mut s: Screen, config: str, outer: Outer) { s.look = Look.read(config, outer) }
-
-/// `new` and `restyle` for a config that extends others: their texts, oldest first.
-pub fn Screen.layered(layers: Vec<str>, outer: Outer) -> Screen {
-    Screen { look: Look.layered(layers, outer), shown: Frame.new(0, 0), next: Frame.new(0, 0) }
-}
-
-pub fn Screen.restyle_layers(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = Look.layered(layers, outer) }
+/// Takes a changed config, or a terminal that has said more about its colors.
+pub fn Screen.restyle(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = Look.read(layers, outer) }
 
 /// Forgets what the terminal shows, so that the next draw clears it and draws everything.
 pub fn Screen.reset(mut s: Screen) { s.fresh = true }
 
 pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
-    let w = strip_width(c.cols, s.look.width, s.look.min_pane_cols, c.sidebar, s.look.rail)
+    let w = strip_width(c.cols, s.look, c.sidebar)
     share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
 }
 
@@ -79,14 +72,8 @@ pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut ou
     s.shown = std.mem.replace(mut s.next, move old)
 }
 
-/// The frame `draw` would show, for tests and snapshots.
-pub fn Screen.frame(mut s: Screen, c: bphux.state.Client, local_secs: i64) -> view Frame {
-    s.compose(c, local_secs)
-    s.next
-}
-
-fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
-    let t = s.look.theme
+pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
+    let t: view Theme = s.look.theme
     let a = s.areas(c)
     let tiling = s.tiling(c)
     s.next.clear(c.cols, c.rows)
@@ -117,7 +104,7 @@ fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
 }
 
 /// The rows where the rail and the horizontal rules run into the sidebar's rule.
-fn tees(tiling: Tiling, a: Areas, side: Side) -> Vec<u64> {
+priv fn tees(tiling: Tiling, a: Areas, side: Side) -> Vec<u64> {
     let out: Vec<u64> = []
     if a.content.w == 0 { return out }
     if a.rail is .Some(y) { out.push(y) }
@@ -126,7 +113,7 @@ fn tees(tiling: Tiling, a: Areas, side: Side) -> Vec<u64> {
     out
 }
 
-fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
+priv fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
     let lines = [("Empty session", t.bold(TEXT)), ("Open a new tab to start a terminal.", t.fg(DIM))]
     if r.h < 2 { return }
     let y = r.y + (r.h - 2) / 2
@@ -136,7 +123,7 @@ fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
     }
 }
 
-fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
+priv fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
     let cwd = ""
     let exit: Option<i64> = .None
     // The bar speaks of the pane under a popup.
@@ -148,14 +135,14 @@ fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
     }
     Bar {
         session: c.session.name.clone(), cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
-        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme, exit, outputs: c.outputs.clone(),
+        tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme.clone(), exit, outputs: c.outputs.clone(),
     }
 }
 
 /// The chips over the bar's right end, right to left, and the columns the widgets are left with.
-struct Chips { key: str = "", standing: str = "", waiting: str = "", widgets: u64, notices: u64 }
+priv struct Chips { key: str = "", standing: str = "", waiting: str = "", widgets: u64, notices: u64 }
 
-fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
+priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     let k = Chips { widgets: w, notices: w }
     if !c.pending.is_empty() { k.key = " ${c.pending} " } else if !c.mode.is_empty() { k.key = " ${c.mode} " }
     if c.tab() is .Some(tab) {
@@ -181,13 +168,15 @@ fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     k
 }
 
-fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
+priv fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
 
-fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
-    let t = look.theme
+priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
+    let t: view Theme = look.theme
     let end = r.x + r.w
     // The whole row, so that a frozen screen is never taken for a quiet one.
-    let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" } else { look.problem.clone() }
+    let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" }
+        else if c.silent is .Some(q) { "no answer from ${q.0} for ${q.1} s; what you type may be lost" }
+        else { look.problem.clone() }
     if !alarm.is_empty() {
         f.fill(r, t.chip(ERROR))
         let _ = f.write(r.x, r.y, end, clip(alarm, r.w), t.chip(ERROR))
@@ -217,7 +206,7 @@ fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect
 }
 
 /// Writes a chip that ends before column `end` and returns where it starts.
-fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, slot: u64) -> u64 {
+priv fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Theme, slot: u64) -> u64 {
     if text.is_empty() { return end }
     let w = std.num.min(width(text), end - r.x)
     let s = vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], attrs: vt.ATTR_BOLD | vt.ATTR_REVERSE, ..vt.Style.default() }
@@ -267,10 +256,10 @@ pub fn Screen.side_stops(s: Screen, c: bphux.state.Client) -> Vec<(u64, Hit)> {
 
 /// Whether the full sidebar has room, shown or not.
 pub fn Screen.side_fits(s: Screen, c: bphux.state.Client) -> bool {
-    strip_width(c.cols, s.look.width, s.look.min_pane_cols, true, s.look.rail) > RAIL_WIDTH
+    strip_width(c.cols, s.look, true) > RAIL_WIDTH
 }
 
-fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
+priv fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
     if !look.problem.is_empty() { return .Nothing }
     let k = chips_of(look, c, r.w)
     for part in compose_bar(bar_of(look, c, 0), look, k.widgets) {
@@ -284,7 +273,7 @@ fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> 
     .Nothing
 }
 
-fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) -> Hit {
+priv fn side_hit(look: Look, d: SideData, r: bphux.state.Rect, col: u64, row: u64) -> Hit {
     let y = row - r.y
     let toggle = Hit.Button { action: "toggle-sidebar" }
     if r.w <= RAIL_WIDTH { return toggle }

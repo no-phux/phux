@@ -2,7 +2,7 @@
 namespace bphux.input
 
 /// A name as it may be drawn: a file may be called anything, codes for the terminal included.
-fn shown(name: str) -> str {
+priv fn shown(name: str) -> str {
     let out = ""
     for c in name.chars() {
         let n: u32 = c
@@ -21,18 +21,18 @@ fn shown(name: str) -> str {
 }
 
 /// `path` for a shell, whatever is in it.
-fn shell_quoted(path: str) -> str { "'${path.replace("'", "'\\''")}'" }
+priv fn shell_quoted(path: str) -> str { "'${path.replace("'", "'\\''")}'" }
 
-fn from_home(path: str, home: str) -> str {
+priv fn from_home(path: str, home: str) -> str {
     let h = if home.ends_with("/") { home[..home.len() - 1].clone() } else { home.clone() }
     if h.is_empty() || !path.starts_with(h) { return path.clone() }
     let rest = path[h.len()..].clone()
     if rest.is_empty() || rest.starts_with("/") { "~${rest}" } else { path.clone() }
 }
 
-fn child_of(dir: str, name: str) -> str { if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
+priv fn child_of(dir: str, name: str) -> str { if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
 
-fn listing(path: str, host: str) -> bphux.state.Action { .ListFolder { path: path.clone(), host: host.clone() } }
+priv fn listing(path: str, host: str) -> bphux.state.Action { .ListFolder { path: path.clone(), host: host.clone() } }
 
 /// The list for one answer to `ListFolder`: this directory first, then the way up, then what is in
 /// it, dot directories last.
@@ -67,7 +67,7 @@ pub fn folder(f: bphux.state.Folder, home: str) -> bphux.state.Action {
 }
 
 /// Where `a` is about: its own `key`, else the directory the pane is in when it is on that machine.
-fn place_of(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named, key: str) -> (str, str) {
+priv fn place_of(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named, key: str) -> (str, str) {
     let here = if focus is .Some(id) { id.host.clone() } else { "" }
     let host = a.str_arg("host") ?? here
     let cwd = ""
@@ -82,7 +82,7 @@ pub enum PathPick { Nothing, Insert { path: str }, Open { path: str } }
 pub struct PathRow { pub label: str, pub detail: str = "", pub pick: PathPick = .Nothing }
 
 /// `path` as it is named under `root`.
-fn beneath(path: str, root: str) -> str {
+priv fn beneath(path: str, root: str) -> str {
     if !path.starts_with(root) { return path.clone() }
     let rest = path[root.len()..]
     if !root.ends_with("/") {
@@ -121,7 +121,7 @@ pub fn path_at(rows: [PathRow], chosen: u64) -> Option<u64> {
 }
 
 /// Types `path` into `pane`, quoted and without Enter, or says why not.
-fn insert_path(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, path: str) -> bphux.state.Action {
+priv fn insert_path(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, path: str) -> bphux.state.Action {
     if !path.starts_with("/") || shown(path) != path { return .Say { text: "that path cannot be typed into a shell as it is; nothing was typed" } }
     let .Some(id) = focus else { return .Say { text: "no pane to type the path into" } }
     let .Some(p) = c.pane(id) else { return .Say { text: "that pane is gone; nothing was typed" } }
@@ -130,13 +130,13 @@ fn insert_path(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, path: s
     .PasteTo { pane: id.clone(), text: shell_quoted(path) }
 }
 
-fn Input.search_paths(mut i: Input, pane: bphux.state.PaneId, root: str, line: Line) {
+pub fn Input.search_paths(mut i: Input, pane: bphux.state.PaneId, root: str, line: Line) {
     i.show(.Paths { pane: pane.clone(), root: root.clone(), query: line.text.clone(), cursor: line.at, chosen: 0, found: .None })
     i.out.push(.FindPaths { root: root.clone(), query: line.text.clone(), host: pane.host.clone() })
 }
 
 /// Goes `by` rows on, over the notes and no further than the ends.
-fn path_step(rows: [PathRow], chosen: u64, by: i64) -> u64 {
+priv fn path_step(rows: [PathRow], chosen: u64, by: i64) -> u64 {
     let picks = [k for k in 0..rows.len() if !(rows[k].pick is .Nothing)]
     if picks.is_empty() { return chosen }
     let now = path_at(rows, chosen) ?? chosen
@@ -144,7 +144,7 @@ fn path_step(rows: [PathRow], chosen: u64, by: i64) -> u64 {
     picks[std.num.clamp(at.to_i64() + by, 0, picks.len().to_i64() - 1).to_u64()]
 }
 
-fn Input.paths_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
+pub fn Input.paths_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overlay, k: bphux.state.Key) {
     let .Paths { pane, root, query, cursor, chosen, found } = o else { return }
     let rows = path_rows(query, found)
     if k.code == K_ENTER {

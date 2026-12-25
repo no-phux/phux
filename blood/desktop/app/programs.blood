@@ -1,9 +1,12 @@
-/// What programs want of the person's own computer: its clipboard.
+/// What programs want of the person's own computer: its clipboard, and links opened.
 namespace desk.app
 
 /// Carries out what came from the programs of each connection.
 pub fn App.hear_programs(mut a: App) {
     for i in 0..a.lines.len() {
+        if std.mem.take(mut a.lines[i].core.opening) is .Some(o) {
+            a.effects.push(.Reach { to: Reach { line: a.lines[i].id.n, computer: a.lines[i].computer.clone(), url: o.url.clone(), port: o.port, endpoint: a.endpoint(a.lines[i].computer), asked: .Some((o.pane.clone(), o.id)) } })
+        }
         let said = std.mem.replace(mut a.lines[i].core.tty, std.bytes.Bytes.new())
         if said.len() == 0 { continue }
         let win = a.typed_in(a.lines[i].id) ?? { continue }
@@ -11,19 +14,35 @@ pub fn App.hear_programs(mut a: App) {
             match c {
                 .Read => a.effects.push(.Paste { to: Asker { win, area: "program", what: "${a.lines[i].id.n}" } }),
                 .Write { text } => a.effects.push(.Copy { text: text.clone() }),
+                .Open { .. } => {},
             }
         }
     }
 }
 
+/// Opens a link that a pane shows. `localhost` in it is the pane's own computer.
+pub fn App.reach(mut a: App, on: desk.base.PaneRef, url: str) {
+    let n = a.line(on.line) ?? { return }
+    let computer = a.lines[n].computer.clone()
+    let back: Option<bphux.state.WayBack> = if computer.is_empty() || !on.pane.host.is_empty() { .None } else { bphux.state.way_back(url) }
+    let to = Reach { line: on.line.n, computer, url: url.clone() }
+    if back is .Some(w) { to.url = w.url.clone(); to.port = .Some(w.port); to.endpoint = a.endpoint(to.computer) }
+    a.effects.push(.Reach { to })
+}
+
+priv fn App.endpoint(a: App, computer: str) -> str {
+    for h in a.hosts { if h.name == computer { return h.endpoint.clone() } }
+    ""
+}
+
 /// The window in use, when it has the keyboard in a pane of that connection.
-fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
-    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) { if p.line == line { return .Some(w.id) } } } }
+priv fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
+    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) && p.line == line { return .Some(w.id) } } }
     .None
 }
 
 /// The clipboard's part in what the client has for a terminal: `52;c;BASE64`, or `?` to read it.
-fn clips(said: str) -> Vec<desk.base.Wants> {
+priv fn clips(said: str) -> Vec<desk.base.Wants> {
     let out: Vec<desk.base.Wants> = []
     let parts = said.split("\x1b]52;c;")
     for i in 1..parts.len() {
@@ -37,14 +56,17 @@ fn clips(said: str) -> Vec<desk.base.Wants> {
 }
 
 /// The clipboard, for the program that waits for it.
-fn App.answer(mut a: App, line: str, text: str) {
+pub fn App.answer(mut a: App, line: str, text: str) {
     let n = std.num.parse_u64(line) ?? { return }
     let k = a.numbered(n.to_u32()) ?? { return }
     a.lines[k].core.clipboard(std.bytes.of_str(std.enc.base64_str(std.bytes.of_str(text), .Standard)))
 }
 
 /// What the program in a pane waits to be allowed. The connection has one such question at a time.
-fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
+priv fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
+    if c.client.overlay is .Some(.Link { link }) {
+        return if link.pane == pane { .Some(.Open { url: link.url.clone(), host: link.host.clone(), note: link.note.clone(), ready: c.now_ns >= link.ready_ns() }) } else { .None }
+    }
     let .Some(.Confirm { yes, .. }) = c.client.overlay else { return .None }
     if yes is .ReadClipboard { pane: p } { if p == pane { return .Some(.Read) } }
     if yes is .CopyText { text } { if c.client.focus() == .Some(pane) { return .Some(.Write { text: text.clone() }) } }
@@ -52,7 +74,7 @@ fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Want
 }
 
 /// How the program of a pane ended, or why it is out of reach. True when nothing went wrong.
-fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
+priv fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (str, bool) {
     if ended is .Some(e) { return (bphux.screen.ended_text(e), e.status == .Some(0)) }
     if down { return (if host.is_empty() { "its computer does not answer" } else { "${host} does not answer" }, false) }
     ("", true)
@@ -64,7 +86,7 @@ pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, text: str) {
     let on: Option<desk.base.PaneRef> = .None
     for f in a.windows[w].facts.frames { for t in f.tiles { if t.at.contains(x, y) { on = .Some(t.pane.clone()) } } }
     let .Some(on) = on else { return }
-    if !a.windows[w].facts.over.is_empty() { return }
+    if a.windows[w].facts.over.any({ o => !desk.base.is_beside(o.area) }) { return }
     a.told(w, .Pane(.Dropped { on, text: text.clone() }))
     if a.over_of(win) is .Some(_) { a.opened = .Some(win) }
 }

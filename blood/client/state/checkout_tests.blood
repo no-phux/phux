@@ -1,0 +1,50 @@
+namespace bphux.state
+
+test "the changes of a checkout come back in words that a person can read" {
+    let v = std.json.decode<std.json.Value>("{\"kind\":\"status\",\"root\":\"/r\",\"branch\":null,\"head\":\"abc\",\"ahead\":2,\"entries\":[{\"path\":\"a b\",\"area\":\"staged\",\"code\":\"M\",\"added\":3,\"deleted\":0},{\"path\":\"pic\",\"area\":\"later\",\"code\":\"?\",\"added\":null,\"binary\":true}],\"new\":1}") ?? std.json.Value.Null
+    let .Status(s) = read_checkout(v) else { assert false; return }
+    assert s.branch is .None && s.ahead == 2 && s.files.len() == 2 && !s.cut
+    assert s.files[0].area == .Staged && s.files[0].added == .Some(3) && s.files[1].added is .None && s.files[1].area == .Unknown
+    let no = std.json.decode<std.json.Value>("{\"kind\":\"refused\",\"code\":\"git_failed\",\"message\":\"bad\\u001b[2J\"}") ?? std.json.Value.Null
+    let .Refused { why } = read_checkout(no) else { assert false; return }
+    assert why == "Git failed. bad [2J"
+}
+
+test "a server that cannot say gets no question, and the person an answer" {
+    let c = able()
+    let n = c.check_out(at(1), .Status)
+    assert c.checked.len() == 1 && c.checked[0].request == n && c.checked[0].answer is .Refused { .. }
+    c.checked.clear()
+    c.can.checkout = true
+    let m = c.check_out(at(1), .Diff { path: "a\"b", area: .Untracked })
+    assert c.checked.is_empty()
+    c.answer(m, b"\x02\x00\x04\x00\x00\x00\x02no") ?? {}
+    assert c.checked.len() == 1 && c.checked[0].request == m
+}
+
+test "a file comes as text, and what is cut or is no text says so" {
+    let c = able()
+    c.can.files = true
+    let n = c.check_out(PaneId { host: "far", id: 3 }, .File { path: "/tmp/a" })
+    let r = std.bytes.Bytes.new()
+    r.push_bytes(b"\x01\x0a\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x03a\nb\x01")
+    r.push_bytes(std.crypto.sha256(b"a\nb"))
+    c.answer(n, r) ?? {}
+    let .File(got) = c.checked[0].answer else { assert false; return }
+    assert got.text == "a\nb" && !got.cut && !got.binary
+    // Half a character at the end is not shown as a broken one.
+    let part = read_file(b"one\ntw\xc3", 90)
+    assert part.cut && !part.binary && part.text == "one\n"
+    assert read_file(b"\x89PNG\x00", 5).binary && read_file(b"\xff\xfe", 2).binary && !read_file(b"", 0).binary
+}
+
+test "a file that changed while it was read is not shown" {
+    let c = able()
+    c.can.files = true
+    let n = c.check_out(at(1), .File { path: "/tmp/a" })
+    let r = std.bytes.Bytes.new()
+    r.push_bytes(b"\x01\x0a\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x03a\nb\x01")
+    r.push_bytes(std.crypto.sha256(b"a\nc"))
+    c.answer(n, r) ?? {}
+    assert c.checked.len() == 1 && c.checked[0].answer is .Refused { .. }
+}

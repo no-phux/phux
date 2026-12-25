@@ -1,8 +1,8 @@
 namespace bphux.state
 
-fn view_at(id: str, place: PluginPlace) -> PluginPane { PluginPane { id: id.clone(), title: "View", place, command: ["sh", "x"] } }
+priv fn view_at(id: str, place: PluginPlace) -> PluginPane { PluginPane { id: id.clone(), title: "View", place, command: ["sh", "x"] } }
 
-fn with_plugin() -> Core fails { std.Malformed } {
+priv fn with_plugin() -> Core fails { std.Malformed } {
     let c = met()?
     open_first(mut c)?
     c.state_dir = "/s"

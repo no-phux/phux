@@ -2,7 +2,7 @@
 /// Written by `crates/phux-vt/tests/blood_client.rs`.
 namespace bphux.snap
 
-fn made_by_libghostty() -> Vec<Made> {
+priv fn made_by_libghostty() -> Vec<Made> {
     let made: Vec<Made> = []
     made.push(Made { name: "libghostty: colors", program: unhex([
         "1b5d343b313b233130323033303b3230383b23343035303630071b5d343b323b23666666666666071b5d3130343b32071b5d31303b23616162626363071b5d31313b23323233333434071b5b33316d6f",

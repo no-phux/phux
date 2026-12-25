@@ -1,0 +1,33 @@
+# Tabs, sessions and panes one after the other, and the end of a session.
+focus
+wait $
+type echo first-$((1+1)); cat
+key enter
+wait first-2
+sh phux new -s other --json
+wait ended 0
+run next-session
+gone first-2
+type echo other-$((1+2)); cat
+key enter
+wait other-3
+key ctrl-alt-pageup
+wait first-2
+run new-pane
+gone first-2
+wait $
+key alt-1
+wait first-2
+key ctrl-shift-pagedown
+gone first-2
+run next-session
+wait other-3
+run end-session
+wait End other? Its pane closes
+key enter
+wait other-3
+run end-session
+wait This cannot be undone
+key left
+key enter
+gone other-3

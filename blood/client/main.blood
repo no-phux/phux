@@ -3,7 +3,7 @@ namespace bphux
 priv const READ: u64 = 65536
 
 /// Reads what is ready within `wait_ns` and applies every whole frame. False when nothing came.
-fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r: Replica, wait_ns: u64, trace: bool) -> bool needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r: Replica, wait_ns: u64, trace: bool) -> bool needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let ready: Vec<std.sys.PollEvent> = []
     if std.sys.Poll.wait(mut poll, mut ready, .Some(wait_ns))? == 0 { return false }
     if rx.read_from_fd(fd, READ)? == 0 {
@@ -22,7 +22,7 @@ fn pump(fd: std.os.Fd, mut poll: std.sys.Poller, mut rx: std.bytes.Bytes, mut r:
 }
 
 /// Attaches, types `text`, waits for the screen to go quiet and returns the replica.
-fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64, trace: bool) -> Replica needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+priv fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64, trace: bool) -> Replica needs { std.os.Libc, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let fd = std.os.unix_connect(path)?
     defer std.os.close_quiet(move fd)
     let poll = std.sys.Poll.open()?
@@ -30,7 +30,7 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
     let rx = std.bytes.Bytes.with_capacity(READ)
     let tx = std.bytes.Bytes.new()
     let r = Replica.new(cols.to_u64(), rows.to_u64())
-    hello(mut tx, "bphux/0.1.0", false, false, [], false)
+    hello(mut tx, "bphux/0.1.0", Offer {}, [])
     attach(mut tx, session, cols, rows, 1)
     std.os.write_all(fd, tx)?
     let tries: u64 = 0
@@ -51,7 +51,7 @@ fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms: u64
 /// `bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size]
 /// [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]`: the terminal client. `--host`:
 /// SOCKET leads to a server on the machine NAME. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
-fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
+priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
     let locked = false
@@ -82,10 +82,10 @@ fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
         i += 2
     }
     if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--viewer | --take] [--lock-size] [--recorded] [--host NAME --transport HOW] [--agent] [--handoff FILE]") }
-    bphux.net.attach(a[1], target, role, locked, recorded, move far)
+    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded }, move far)
 }
 
-fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
+priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("bphux: ${why}")
     2
 }
@@ -94,6 +94,8 @@ fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym } {
         let a = std.os.args()
+        // Asked before each attach, to see whether this system can run the client.
+        if a.len() == 1 && a[0] == "--version" { std.sys.Stdio.write_out("bphux\n") ?? {}; return 0 }
         if a.len() > 0 && a[0] == "attach" { return attach_command(a) }
         if a.len() < 2 {
             std.sys.Stdio.eprintln("usage: bphux SOCKET SESSION [COLSxROWS] [QUIET_MS] [TEXT]")

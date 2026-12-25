@@ -1,0 +1,50 @@
+namespace desk.app
+
+priv fn at_work() -> App {
+    let a = App.new(false)
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    a.lines.push(desk.line.Line.with(1, "", "", .Last, move core))
+    a.now = 100000000000
+    a
+}
+
+priv fn note(mut a: App, title: str) { a.lines[0].core.notes.push(bphux.state.PaneNote { pane: bphux.state.PaneId.local(3), title: title.clone(), body: "all well" }) }
+
+/// What the system is told next.
+priv fn heard_of(mut a: App, shown: [desk.base.PaneRef]) -> str {
+    a.tell_notes(0, marked(.Quiet), shown)
+    let out = ""
+    for e in std.mem.take(mut a.effects) { if e is .Notice { note } { out.push("${note.title}: ${note.body} ") }; if e is .Withdraw { .. } { out.push("gone ") } }
+    out
+}
+
+test "a program's notice comes once while nobody looks at its pane, and goes when somebody does" {
+    let a = at_work()
+    note(mut a, "built")
+    note(mut a, "built")
+    assert heard_of(mut a, []) == "claude: built: all well "
+    assert heard_of(mut a, [pane(3)]) == "gone " && heard_of(mut a, [pane(3)]) == ""
+    note(mut a, "again")
+    assert heard_of(mut a, [pane(3)]) == ""
+    a.notices = .None
+    note(mut a, "again")
+    assert heard_of(mut a, []) == ""
+}
+
+test "what a program says is above the panes, and a quiet word is not for the system" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.effects.clear()
+    let from = bphux.state.PaneId.local(1)
+    a.lines[0].core.notes = [bphux.state.PaneNote { pane: from.clone(), title: "90%", loud: false }]
+    let _ = a.settle()
+    assert a.lines[0].note.contains("90%")
+    a.windows[0].facts.window.focused = false
+    a.lines[0].core.notes = [bphux.state.PaneNote { pane: from.clone(), title: "95%", loud: false }]
+    let _ = a.settle()
+    assert a.lines[0].note.contains("95%") && !a.lines[0].note.contains("90%")
+    assert !a.effects.any({ e => e is .Notice { .. } })
+    a.lines[0].core.notes = [bphux.state.PaneNote { pane: from, title: "Failed", body: "3 tests" }]
+    let _ = a.settle()
+    assert a.effects.any({ e => e is .Notice { note } && note.body == "3 tests" })
+}

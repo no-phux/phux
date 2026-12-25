@@ -1,0 +1,31 @@
+# needs agent doc
+# What a program publishes is shown beside its pane: a document, which follows the newest, and a picture.
+focus
+size 1100 700
+wait $
+type clear; mkfifo "$HOME/feed"; phux agent doc serve --type text/markdown --name plan < "$HOME/feed"
+key enter
+sh until [ -p "$HOME/feed" ]; do sleep 0.1; done; (printf '%s\n' '{"text":"# The plan\n\n- [ ] first step\n\nSee [the site](https://far.example/x)."}'; while [ ! -e "$HOME/go" ]; do sleep 0.1; done; printf '%s\n' '{"text":"# The plan\n\n- [x] all done"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
+wait Document
+click Document
+wait first step
+shot published.png
+click the site
+wait Open this link to far.example?
+key escape
+gone Open this link
+sh touch "$HOME/go"
+wait all done
+key m
+wait [x] all done
+key m
+gone [x] all done
+# The changes and this are in the same place.
+run changes
+wait not in a Git repository
+gone all done
+run pages
+wait all done
+key escape
+gone all done
+sh touch "$HOME/stop"

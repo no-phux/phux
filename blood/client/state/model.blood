@@ -78,21 +78,25 @@ pub struct Pane {
     /// Its agent wants attention, whatever its state.
     pub urgent: bool = false,
     /// The two reasons for that.
-    high: bool = false,
-    asks_there: bool = false,
+    pub high: bool = false,
+    pub asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
-    /// Someone searches it, and so wants every older row.
+    /// Someone searches it or selects all of it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,
+    /// Its program reads a password: the terminal does not show what is typed.
+    pub password: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,
     /// Its own shell is at its prompt, so whatever asked is gone.
     pub asker_gone: bool = false,
     /// Nothing but its own shell is in front, at a prompt or reading a line.
     pub own_shell: bool = false,
+    /// The file that an interpreter runs, as "build.sh" for a `bash`.
+    pub script: str = "",
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
     /// Its programs are stopped.
@@ -157,7 +161,8 @@ pub enum Connection {
 @derive(Copy, Eq, Show)
 pub enum Level { Info, Warning, Failure }
 
-pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
 
 /// Zero-based cells of the whole terminal.
 @derive(Copy, Eq, Show)
@@ -234,6 +239,8 @@ pub struct Client {
     pub away: str = "",
     /// The launcher records this attach (`--rec`).
     pub recorded: bool = false,
+    /// The machine that has said nothing to what was typed there, and for how many seconds.
+    pub silent: Option<(str, u64)> = .None,
     /// How it is reached, in the words of a plugin's context.
     pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
@@ -333,6 +340,10 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
+    /// For a pane that a restart ended, by its lasting name: runs its command again, which the person has
+    /// seen, or drops the record of it.
+    StartStopped { key: Vec<u8> },
+    DismissStopped { key: Vec<u8> },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.
@@ -448,6 +459,10 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// A yes by a button, from a client that showed the whole link itself and never answers by a key.
+    LinkAgree,
+    /// Whether the server keeps its computer from sleeping: `off`, `while-agents-work` or `always`.
+    KeepAwake { mode: str },
     /// The same on "Use your ssh key?".
     SignLeft,
     SignEnter,
@@ -491,7 +506,7 @@ pub fn Node.slots(n: Node) -> Vec<view Slot> {
 }
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
-    for i in 0..c.panes.len() { if c.panes[i].id == id { return .Some(c.panes[i]) } }
+    for p in c.panes { if p.id == id { return .Some(p) } }
     .None
 }
 

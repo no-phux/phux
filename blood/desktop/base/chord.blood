@@ -28,6 +28,24 @@ pub fn parse_chord(text: str, mac: bool) -> Option<Chord> {
     .Some(Chord { key: key?, mods })
 }
 
+/// Reads `ctrl-b v`: keys one after the other. A capital is its letter with Shift, as it is typed.
+pub fn parse_chords(text: str, mac: bool) -> Option<Vec<Chord>> {
+    let out: Vec<Chord> = []
+    for part in text.split(" ") { if !part.is_empty() { out.push(typed_as(parse_chord(part, mac)?)) } }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+priv fn typed_as(c: Chord) -> Chord {
+    let .Char { ch } = c.key else { return c }
+    if ch >= 'A' && ch <= 'Z' { Chord { key: .Char { ch: ch + 32 }, mods: ui.Mods { shift: true, ..c.mods } } } else { c }
+}
+
+/// Whether that press is this key.
+pub fn Chord.is_press(c: Chord, key: bphux.state.Key, mac: bool) -> bool {
+    let .Some(own) = key_press(c.key, c.mods, .Down, mac) else { return false }
+    own.code == key.code && own.mods == key.mods && own.text == key.text
+}
+
 /// As a menu writes it: `Ctrl+Shift+D`.
 pub fn Chord.shown(c: Chord, mac: bool) -> str {
     let out = ""
@@ -38,12 +56,14 @@ pub fn Chord.shown(c: Chord, mac: bool) -> str {
     match c.key {
         .Char { ch } => out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })),
         .F { n } => out.push("F${n}"),
+        .PageUp => out.push("Page Up"),
+        .PageDown => out.push("Page Down"),
         other => for k in KEYS { if k.1 == other { out.push(std.text.from_scalar(k.0.byte(0).to_u32() - 32)); out.push(k.0[1..]) } },
     }
     out
 }
 
-fn key_named(part: str) -> Option<ui.KeyIn> {
+priv fn key_named(part: str) -> Option<ui.KeyIn> {
     for k in KEYS { if k.0 == part { return .Some(k.1) } }
     if part.len() == 1 { return .Some(.Char { ch: part.byte(0).to_u32() }) }
     if part.byte(0) != 'f' { return .None }
@@ -88,7 +108,7 @@ pub fn key_press(key: ui.KeyIn, mods: ui.Mods, press: bphux.state.Press, mac: bo
 }
 
 /// The key that types `ch`. With Control, Alt or Super it types nothing.
-fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.Key {
+priv fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.Key {
     let k = bphux.state.Key { press, mods: bits, unshifted: .Some(bphux.input.ascii_unshifted(ch)) }
     let shifted = bits & bphux.input.SHIFT != 0
     if bphux.input.ascii_key(ch) is .Some(found) {

@@ -1,6 +1,6 @@
 namespace bphux.input
 
-fn fleet_rig() -> Rig {
+priv fn fleet_rig() -> Rig {
     let r = Rig.new("")
     r.core.client.panes[0].agent = "wizard"
     r.core.client.panes[0].agent_state = "working"

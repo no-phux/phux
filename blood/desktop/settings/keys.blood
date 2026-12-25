@@ -1,0 +1,112 @@
+/// The keys of the commands, and commands with several keys one after the other: `split-right = "ctrl-b v"`
+/// in the `[keys]` of `desktop.toml`, or a list of such texts for more than one way.
+namespace desk.settings
+
+/// What is open while a key is waited for, and the time after which it shows what can come.
+priv const NEXT: str = "next"
+priv const GUIDE_MS: u64 = 400
+
+/// What the keys do: those of one press, and those of several.
+priv struct Bound { one: Vec<(desk.base.Chord, str)>, more: Vec<(Vec<desk.base.Chord>, str)> }
+
+/// Whether what is open waits for the next of several keys.
+pub fn waits_for_key(o: desk.base.Over) -> bool { o.area == "settings" && o.what == NEXT }
+
+/// The shipped keys, with what the file has in their place.
+priv fn keys_of(f: desk.base.Facts, text: str) -> Bound {
+    let one: Vec<(desk.base.Chord, str)> = []
+    let more: Vec<(Vec<desk.base.Chord>, str)> = []
+    for c in f.commands {
+        if desk.base.parse_chord(if f.mac { c.mac } else { c.linux }, f.mac) is .Some(k) { one.push((k, c.name.clone())) }
+    }
+    let doc = toml.parse(text) ?? { return Bound { one, more } }
+    let .Some(.Table { entries }) = doc.get_table("keys") else { return Bound { one, more } }
+    for e in entries {
+        let ways = ways_of(e.value, f.mac)
+        // One that cannot be read leaves the usual key.
+        if ways.is_empty() && !is_none(e.value) { continue }
+        one.retain { k => k.1 != e.key }
+        for way in ways {
+            if way.len() == 1 { one.retain { k => k.0 != way[0] }; one.push((way[0], e.key.clone())) } else { more.push((way.clone(), e.key.clone())) }
+        }
+    }
+    one.retain { k => !more.any({ m => m.0[0] == k.0 }) }
+    Bound { one, more }
+}
+
+priv fn is_none(v: toml.Value) -> bool { if v is .Str(s) { s.is_empty() || s == "none" } else { false } }
+
+priv fn ways_of(v: toml.Value, mac: bool) -> Vec<Vec<desk.base.Chord>> {
+    let out: Vec<Vec<desk.base.Chord>> = []
+    if v is .Str(s) && !is_none(v) { if desk.base.parse_chords(s, mac) is .Some(way) { out.push(move way) } }
+    if v is .Array { items } { for x in items { if x is .Str(s) { if desk.base.parse_chords(s, mac) is .Some(way) { out.push(move way) } } } }
+    out
+}
+
+priv fn first(mut s: State, chord: desk.base.Chord, mut out: desk.base.Out) {
+    s.typed = [chord]
+    s.guides = false
+    out.asks.push(.Open { over: desk.base.Over { area: "settings", what: NEXT } })
+    out.asks.push(.After { area: "settings", what: NEXT, ms: GUIDE_MS })
+}
+
+/// What can come after the keys so far, and the command each leads to. None: more keys follow.
+priv struct Follow { chord: desk.base.Chord, name: Option<str> }
+
+priv fn follows(s: State, f: desk.base.Facts) -> Vec<Follow> {
+    let out: Vec<Follow> = []
+    let n = s.typed.len()
+    for k in f.after {
+        if k.0.len() <= n || k.0[..n] != s.typed.view_of() { continue }
+        let name: Option<str> = if k.0.len() == n + 1 { .Some(k.1.clone()) } else { .None }
+        if out.find_index({ x => x.chord == k.0[n] }) is .Some(i) { if out[i].name is .None { out[i].name = name } }
+        else { out.push(Follow { chord: k.0[n], name }) }
+    }
+    out
+}
+
+/// A key that leads nowhere ends it, and no pane gets it. The first key once more goes to the program.
+priv fn next(mut s: State, f: desk.base.Facts, key: bphux.state.Key, mut out: desk.base.Out) {
+    if !(key.press is .Down) { return }
+    if follows(s, f).find({ x => x.chord.is_press(key, f.mac) }) is .Some(x) { step(mut s, f, x.chord, mut out); return }
+    let again = s.typed.len() == 1 && s.typed[0].is_press(key, f.mac)
+    s.typed = []
+    out.asks.push(.Close)
+    if again { out.asks.push(.Type { key: key.clone() }) }
+}
+
+priv fn step(mut s: State, f: desk.base.Facts, chord: desk.base.Chord, mut out: desk.base.Out) {
+    let .Some(x) = follows(s, f).find({ x => x.chord == chord }) else { return }
+    let .Some(name) = x.name else { s.typed.push(chord); return }
+    s.typed = []
+    out.asks.push(.Close)
+    out.run(name)
+}
+
+/// The page of what can come next, low in the window, where it hides the least of what one reads.
+priv fn guide(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
+        if !s.guides { return }
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: std.num.min(360.0, f.window.w - 32.0) }, h: .Hug, max_h: f.window.h - 32.0, style: box }) { mut v =>
+            let small = ui.Style { pad: ui.Insets.xy(8.0, 5.0), text_trim: .Cap, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }
+            v.text("so-far", "${std.text.join([c.shown(f.mac) for c in s.typed], " ")}, then", v.style(small))
+            for x in follows(s, f) {
+                let title = if x.name is .Some(name) { title_of(f, name) } else { "More keys" }
+                v.stack(x.chord.shown(f.mac), ui.Box { h: .Fixed { pt: 28.0 } }) { mut v =>
+                    v.button_box("take", title, .Fill, .Fill, v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), hover_bg: .Some(f.look.picked), ..small }), .Chosen { chord: x.chord })
+                    v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => v.text("key", x.chord.shown(f.mac), v.style(small)) }
+                }
+            }
+        }
+    }
+    let mac = f.mac
+    v.on_input { move e => match e.kind {
+        .Key { key: .Escape, .. } => .Pass,
+        .Key { key, repeat } => if repeat { .Take } else if desk.base.key_press(key, e.mods, .Down, mac) is .Some(k) { .Send(.Next { key: k }) } else { .Pass },
+        .Text { text } => .Send(.Next { key: desk.base.text_key(text) }),
+        _ => .Pass,
+    } }
+}
+
+priv fn title_of(f: desk.base.Facts, name: str) -> str { if desk.base.find_command(f.commands, name) is .Some(c) { c.title.clone() } else { name.clone() } }

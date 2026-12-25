@@ -3,33 +3,33 @@
 namespace bphux.net
 
 /// How soon a running job is looked at again, while it is new and later.
-const SOON_NS: u64 = 5000000
-const LATER_NS: u64 = 50000000
-const SELDOM_NS: u64 = 2000000000
+priv const SOON_NS: u64 = 5000000
+priv const LATER_NS: u64 = 50000000
+priv const SELDOM_NS: u64 = 2000000000
 
-linear struct Job {
-    child: std.sys.IoChild,
+pub linear struct Job {
+    priv child: std.sys.IoChild,
     /// What the starter knows it by.
-    tag: u64,
-    out: std.bytes.Bytes,
-    err: std.bytes.Bytes,
-    started_ns: u64,
-    limit_ns: u64,
-    most: u64,
+    priv tag: u64,
+    priv out: std.bytes.Bytes,
+    priv err: std.bytes.Bytes,
+    priv started_ns: u64,
+    priv limit_ns: u64,
+    priv most: u64,
     /// What it is still to read, and whether its input ends after that.
-    unsent: std.bytes.Bytes,
-    hangs_up: bool = false,
+    priv unsent: std.bytes.Bytes,
+    priv hangs_up: bool = false,
     /// It has nothing more to say, and is looked at now and then only to see that it runs.
-    rests: bool = false,
+    priv rests: bool = false,
     /// Nobody waits for it: it is looked at when something else happens.
-    still: bool = false,
+    priv still: bool = false,
 }
 
 /// How a job ended. `status` is `.None` for one that was stopped, by a signal or here: `late`, or
 /// `flooded` when it printed too much.
 pub struct Done { pub tag: u64, pub status: Option<i64>, pub late: bool = false, pub out: str, pub err: str = "", pub flooded: bool = false, pub ran_ns: u64 = 0 }
 
-pub linear struct Jobs { all: Vec<Job> }
+pub linear struct Jobs { priv all: Vec<Job> }
 
 pub fn Jobs.new() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
 
@@ -61,7 +61,7 @@ pub fn Jobs.start(mut j: Jobs, t: Task, now_ns: u64) -> bool needs { std.sys.Pro
     true
 }
 
-fn Jobs.busy(j: Jobs, tag: u64) -> bool { j.all.any { x => x.tag == tag } }
+pub fn Jobs.busy(j: Jobs, tag: u64) -> bool { j.all.any { x => x.tag == tag } }
 
 /// When to look at the jobs again.
 pub fn Jobs.wake(j: Jobs, now_ns: u64) -> Option<u64> {
@@ -100,7 +100,7 @@ pub fn Jobs.look(mut j: Jobs, now_ns: u64) -> Vec<Done> needs { std.sys.Process 
 }
 
 /// Writes as much of what waits as the job takes now. One that has closed its input is not told.
-fn Job.write(mut x: Job) needs { std.sys.Process } {
+pub fn Job.write(mut x: Job) needs { std.sys.Process } {
     while x.unsent.len() > 0 {
         let took: Option<u64> = try { .Some(x.child.write_some(x.unsent)?) } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { return } else { .None } }
         match took { .Some(n) => { x.unsent.consume(n) }, .None => { x.unsent.clear() } }
@@ -109,19 +109,30 @@ fn Job.write(mut x: Job) needs { std.sys.Process } {
 }
 
 /// Sends `line` to a job that listens, when it has room. `last` ends its input after that.
-fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) needs { std.sys.Process } {
+pub fn Jobs.tell(mut j: Jobs, tag: u64, line: str, last: bool) needs { std.sys.Process } {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { j.all[i].unsent.push_str(line); if last { j.all[i].hangs_up = true }; j.all[i].write() }
 }
 
 /// Takes what a running job has printed since the last time.
-fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
+pub fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { std.mem.take(mut j.all[i].out) } else { std.bytes.Bytes.new() }
 }
 
+/// The lines that are whole once `more` has come. The rest of the last one stays in `heard`.
+pub fn lines_of(mut heard: std.bytes.Bytes, more: std.bytes.Bytes) -> Vec<str> {
+    let out: Vec<str> = []
+    heard.push_bytes(more)
+    while heard.view_of().find_index({ b => b == 10 }) is .Some(end) {
+        out.push(std.text.from_utf8_lossy(heard.view_of()[0..end]))
+        heard.consume(end + 1)
+    }
+    out
+}
+
 /// Lets a job run for as long as this client does.
-fn Jobs.keep(mut j: Jobs, tag: u64) {
+pub fn Jobs.keep(mut j: Jobs, tag: u64) {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { j.all[i].limit_ns = 1 << 62; j.all[i].rests = true }
 }
@@ -133,22 +144,22 @@ pub fn Jobs.leave(mut j: Jobs, tag: u64) {
     if at is .Some(i) { j.all[i].still = true }
 }
 
-fn Jobs.rest(mut j: Jobs, tag: u64, rests: bool) {
+pub fn Jobs.rest(mut j: Jobs, tag: u64, rests: bool) {
     let at = j.all.find_index { x => x.tag == tag }
     if at is .Some(i) { j.all[i].rests = rests }
 }
 
 @derive(Copy, Eq)
-enum Pipe { Open, Ended, Broken }
+priv enum Pipe { Open, Ended, Broken }
 
-fn Job.read(mut x: Job) -> Pipe {
+pub fn Job.read(mut x: Job) -> Pipe {
     let said = x.read_one(false)
     let err = x.read_one(true)
     if said is .Broken || err is .Broken { .Broken } else if said is .Open || err is .Open { .Open } else { .Ended }
 }
 
 /// Reads what is there of one of the two.
-fn Job.read_one(mut x: Job, errors: bool) -> Pipe {
+priv fn Job.read_one(mut x: Job, errors: bool) -> Pipe {
     loop {
         let got: Option<u64> = try { .Some(if errors { x.child.read_stderr_within(mut x.err, 0)? } else { x.child.read_stdout_within(mut x.out, 0)? }) } catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { return .Open } else { .None } }
         let .Some(n) = got else { return .Broken }
@@ -158,7 +169,7 @@ fn Job.read_one(mut x: Job, errors: bool) -> Pipe {
 }
 
 /// Ends the jobs with that tag, whatever they are doing.
-fn Jobs.stop(mut j: Jobs, tag: u64) needs { std.sys.Process } {
+pub fn Jobs.stop(mut j: Jobs, tag: u64) needs { std.sys.Process } {
     let keep = Vec.new_linear<Job>()
     while (try j.all.pop_linear()) is .Ok(x) {
         if x.tag == tag { let Job { child, .. } = move x; child.abort() } else { keep.push_linear(move x) }

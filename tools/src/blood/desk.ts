@@ -1,14 +1,6 @@
 // Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
 // can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -18,17 +10,17 @@ import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
 import { applyPatches, patchFiles } from "./desk-patches.ts";
 import { trimStore } from "./desk-store.ts";
+import { withLock } from "./lock.ts";
 
 const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
-const WORK = join(ROOT, "blood/.work/desk");
+export const WORK = join(ROOT, "blood/.work/desk");
 /**
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
  */
-const PACKAGES = ["abi", "html", "http", "image", "pty", "schedule", "tls", "toml", "ui", "vt"].map(
-  (name) => `pkg/${name}`,
-);
+const PACKAGES =
+  "abi ansi html http image md pty schedule tls toml ui vt".split(" ").map((name) => `pkg/${name}`);
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
 /** The same, as a patch names them: Blood's patches change its tests too. */
@@ -44,7 +36,8 @@ function done(argv: readonly string[], cwd: string): void {
 /** Blood's own packages at the pinned commit, fetched once for this machine. */
 function source(cache: string, commit: string): string {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
-  if (existsSync(join(directory, "pkg/ui/package.blood"))) return directory;
+  // One that an older phux fetched may lack a package.
+  if (PACKAGES.every((name) => existsSync(join(directory, name, "package.blood")))) return directory;
   status("info", `fetching Blood's packages at ${commit.slice(0, 10)}`);
   mkdirSync(directory, { recursive: true });
   done(["git", "init", "-q"], directory);
@@ -102,7 +95,7 @@ function cacheDirectory(): string {
 function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
   const text = patches.map((name) => readFileSync(name, "utf8"));
-  const stamp = Bun.hash([commit, asMember.toString(), ...LEFT_OUT, ...text].join("\0")).toString();
+  const stamp = Bun.hash([commit, asMember.toString(), ...PACKAGES, ...LEFT_OUT, ...text].join("\0")).toString();
   const mark = join(WORK, "packages");
   if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
   const from = source(cache, commit);
@@ -121,31 +114,57 @@ function packages(cache: string, commit: string): void {
   writeFileSync(mark, stamp);
 }
 
-/** Puts the workspace together and runs the compiler in it. Answers its status. */
-export function desk(args: string[]): number {
-  const commit = pinned();
-  const cache = cacheDirectory();
-  const compiler = process.env["BLOOD"] ?? join(cache, `blood-${commit.slice(0, 10)}`, "blood");
-  if (!existsSync(compiler)) throw new Failure(`no compiler at ${compiler}; set BLOOD`);
+/** The pinned compiler, or the one in BLOOD. It may not be there. */
+export function compilerPath(): string {
+  return process.env["BLOOD"] ?? join(cacheDirectory(), `blood-${pinned().slice(0, 10)}`, "blood");
+}
+
+/** Does `act` while nothing else of this worktree changes or uses the workspace. */
+export function exclusively<T>(act: () => T, patience = Infinity): T {
   mkdirSync(WORK, { recursive: true });
-  trimStore(join(WORK, "desktop/.blood"), commit);
-  trimStore(join(ROOT, "blood/client/.blood"), commit);
-  packages(cache, commit);
+  // Not inside: a new file at its root makes the compiler look at everything again.
+  return withLock(join(ROOT, "blood/.work/desk.lock"), act, patience);
+}
+
+/** Puts the workspace together. */
+export function workspace(): void {
+  if (!existsSync(compilerPath())) throw new Failure(`no compiler at ${compilerPath()}; set BLOOD`);
+  const commit = pinned();
+  mkdirSync(WORK, { recursive: true });
+  trimStore(join(WORK, "desktop"));
+  trimStore(join(ROOT, "blood/client"));
+  packages(cacheDirectory(), commit);
   const out = [
     "--exclude=.blood",
     "--exclude=package.lock",
     "--exclude=workspace",
     "--exclude=patches",
+    "--exclude=/client/package.blood",
   ];
   done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
-  const client = join(WORK, "client/package.blood");
-  writeFileSync(client, withMembers(readFileSync(client, "utf8")));
-  cpSync(join(DESKTOP, "workspace/workspace.blood"), join(WORK, "workspace.blood"));
-  const run = Bun.spawnSync(["nice", "-n", "10", compiler, ...args], {
-    cwd: join(WORK, "desktop"),
-    // Several of these run on one machine.
-    env: { BLOOD_JOBS: "4", ...process.env },
-    stdio: ["inherit", "inherit", "inherit"],
+  const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
+  settle("client/package.blood", withMembers(text("client/package.blood")));
+  settle("workspace.blood", text("desktop/workspace/workspace.blood"));
+  // The compiler looks for it at the root of the workspace only.
+  settle("blood-lint.json", text("desktop/blood-lint.json"));
+}
+
+/** Writes a file of the workspace. One that is written again, even the same, makes the compiler check all. */
+export function settle(path: string, text: string): void {
+  const file = join(WORK, path);
+  if (!existsSync(file) || readFileSync(file, "utf8") !== text) writeFileSync(file, text);
+}
+
+/** Runs the compiler in the workspace. Answers its status. */
+export function desk(args: string[]): number {
+  return exclusively(() => {
+    workspace();
+    const run = Bun.spawnSync(["nice", "-n", "10", compilerPath(), ...args], {
+      cwd: join(WORK, "desktop"),
+      // Several of these run on one machine.
+      env: { BLOOD_JOBS: "4", ...process.env },
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+    return run.exitCode;
   });
-  return run.exitCode;
 }

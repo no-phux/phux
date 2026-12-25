@@ -1,7 +1,7 @@
 /// Plugins' panes in a 2.0 session.
 namespace bphux.state
 
-fn Core.open_plugin_pane_two(mut c: Core, plugin: str, pane: str) {
+pub fn Core.open_plugin_pane_two(mut c: Core, plugin: str, pane: str) {
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
     let entry = p.panes[i].clone()

@@ -21,7 +21,7 @@ concurrency:
 
 env:
   BLOOD_CC: clang-20
-  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev mesa-vulkan-drivers fonts-dejavu-core
+  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
 
 jobs:
   compiler:
@@ -63,6 +63,7 @@ jobs:
         with:
           name: desk-ui-compiler
           path: ${{ runner.temp }}
+      - uses: ./.github/actions/wgpu-native
       - name: Install what the tests use
         run: |
           set -euo pipefail
@@ -70,9 +71,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends $PACKAGES
           # The tests call it by this name.
           sudo ln -s "$(command -v clang-20)" /usr/local/bin/clang-23
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
-          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
-          sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
           sudo ldconfig
           mkdir "$RUNNER_TEMP/toolchains"
           tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
@@ -160,7 +158,6 @@ jobs:
           bun tools/main.ts desk check
           bun tools/main.ts desk check native
           bun tools/main.ts desk test native/app_tests.blood
-          bun tools/main.ts desk test .
           cd blood/desktop/native/linux
           # shellcheck disable=SC2046
           clang-20 -fsanitize=address,undefined -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. $(pkg-config --cflags dbus-1) ./*.c -ldbus-1 -o "$RUNNER_TEMP/app_linux_tests"

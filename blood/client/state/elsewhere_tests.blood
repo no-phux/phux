@@ -1,6 +1,6 @@
 namespace bphux.state
 
-fn here_and_there() -> (Core, Vec<SessionRecord>) {
+priv fn here_and_there() -> (Core, Vec<SessionRecord>) {
     let c = a_core()
     c.session = id16(200)
     c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
@@ -10,9 +10,16 @@ fn here_and_there() -> (Core, Vec<SessionRecord>) {
     (c, [SessionRecord { key: id16(200), name: "here", live: .Some(1), layout: id16(210) }, SessionRecord { key: id16(201), name: "there", live: .Some(2), layout: id16(211) }])
 }
 
-fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
+priv fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
 
-fn their_layout() -> Layout {
+/// How many changes wait for the server's word: to take a question back is one.
+priv fn plain(c: Core) -> u64 {
+    let n: u64 = 0
+    for w in c.waiting { if w.why is .Plain { .. } { n += 1 } }
+    n
+}
+
+priv fn their_layout() -> Layout {
     Layout { key: id16(211), revision: 1, doc: Doc { groups: [DocGroup { id: id16(90), name: .Some("work"), root: .Split { dir: .Vertical, ratio: 0.5, first: one(8), second: one(9) } }] } }
 }
 
@@ -49,6 +56,18 @@ test "the tabs and panes of another session are known, and asked for once" {
     assert c.pane_elsewhere(at(9)) is .None && c.tabs_elsewhere(2).is_empty()
 }
 
+test "a pane of another session that no tab shows is hidden there, once the layout is known" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    assert c.hidden_elsewhere(2).is_empty()
+    let l = their_layout()
+    l.doc.groups[0].root = one(8)
+    c.layout_elsewhere(2, l)
+    assert c.hidden_elsewhere(2) == [at(9)]
+}
+
 test "a question of another session is answered there, and only while it stands" {
     let (c, all) = here_and_there()
     c.look_everywhere()
@@ -57,8 +76,42 @@ test "a question of another session is answered there, and only while it stands"
     c.asked_before(at(9), "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}")
     assert c.client.waiting == [(at(9), "there")]
     c.out.clear()
+    let before = plain(c)
     c.act(.Answer { pane: at(9), id: "older", text: .Some("no") })
     assert c.out.len() == 0
     c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    assert c.out.len() == 0 && c.question_of(at(9)) is .Some(_)
+    c.can.receipts = true
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
     assert c.out.len() > 0 && c.client.waiting.is_empty() && c.question_of(at(9)) is .None
+    assert plain(c) == before
+    let arrived: Option<bool> = try { c.answer(c.request, b"\x00")?; true }
+    assert arrived is .Some(_) && plain(c) == before + 1
+}
+
+test "an answer that did not arrive in another session leaves its question" {
+    let (c, all) = here_and_there()
+    c.look_everywhere()
+    c.watch_peers()
+    c.watch_elsewhere(all, id16(0))
+    c.can.receipts = true
+    let asked = "{\"questions\":[{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\"]}]}"
+    c.asked_before(at(9), asked)
+    let before = plain(c)
+    c.act(.Answer { pane: at(9), id: "q", text: .Some("yes") })
+    c.refused(.Answered { pane: at(9), id: "q" }, false, "someone else is typing")
+    assert last(c) == "Answer not typed: someone else is typing"
+    assert c.waiting.any({ w => w.why is .Asked { .. } }) && plain(c) == before
+}
+
+test "what runs in a pane that was taken off the screen here is still known" {
+    let c = a_core()
+    for m in mut c.members { m.session = c.session.clone() }
+    c.placed = true
+    c.elsewhere.on = true
+    c.act(.HidePane { pane: at(4) })
+    c.record(at(4), OCCUPANT_KEY, b"{\"foreground\":\"make\"}")
+    assert c.pane_elsewhere(at(4)) is .Some(p) && p.foreground == "make"
+    c.act(.ShowPane { pane: at(4) })
+    assert c.pane_elsewhere(at(4)) is .None
 }

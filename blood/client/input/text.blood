@@ -2,11 +2,11 @@
 /// text a copy takes (crates/phux-tui/src/attach/copy.rs).
 namespace bphux.input
 
-fn screen_of(t: vt.Terminal) -> view vt.Screen from { t } {
+priv fn screen_of(t: vt.Terminal) -> view vt.Screen from { t } {
     match t.modes.screen { .Primary => t.primary, .Alternate => t.alt }
 }
 
-fn cell_at(t: vt.Terminal, row: u64, col: u64) -> vt.Cell {
+priv fn cell_at(t: vt.Terminal, row: u64, col: u64) -> vt.Cell {
     if row < t.scrollback_len() { return t.scrollback_cell(row, col) }
     let s = screen_of(t)
     if row >= s.pages.total_rows || col >= s.cols { return vt.Cell.empty() }
@@ -15,7 +15,7 @@ fn cell_at(t: vt.Terminal, row: u64, col: u64) -> vt.Cell {
 }
 
 /// The scalar in each cell, 0 for an empty one. A cluster of several scalars reads as a letter.
-fn row_cells(t: vt.Terminal, row: u64) -> Vec<u32> {
+priv fn row_cells(t: vt.Terminal, row: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     for col in 0..t.cols() {
         let c = cell_at(t, row, col)
@@ -25,11 +25,11 @@ fn row_cells(t: vt.Terminal, row: u64) -> Vec<u32> {
 }
 
 /// Row `row` runs on into the next one.
-fn runs_on(t: vt.Terminal, row: u64) -> bool { row + 1 < t.total_rows() && screen_of(t).row_meta(row).is_wrapped() }
+priv fn runs_on(t: vt.Terminal, row: u64) -> bool { row + 1 < t.total_rows() && screen_of(t).row_meta(row).is_wrapped() }
 
 /// The text between two cells, both included. A line the terminal wrapped comes back whole, and
 /// blanks at the ends of lines and blank lines at the end are left out.
-fn text_between(t: vt.Terminal, a: bphux.state.Pos, b: bphux.state.Pos, kind: vt.SelectionKind) -> str {
+priv fn text_between(t: vt.Terminal, a: bphux.state.Pos, b: bphux.state.Pos, kind: vt.SelectionKind) -> str {
     let sel = vt.Selection { anchor: vt.AbsPoint.new(a.row, a.col), focus: vt.AbsPoint.new(b.row, b.col), kind }
     let text = vt.selection_extract_text(screen_of(t), sel)
     let end = text.len()
@@ -37,7 +37,7 @@ fn text_between(t: vt.Terminal, a: bphux.state.Pos, b: bphux.state.Pos, kind: vt
     text[..end].clone()
 }
 
-fn selected_text(t: vt.Terminal, copy: bphux.state.Copy) -> str {
+priv fn selected_text(t: vt.Terminal, copy: bphux.state.Copy) -> str {
     let a = copy.anchor ?? copy.cursor
     let b = copy.cursor
     match copy.shape {
@@ -52,18 +52,18 @@ fn selected_text(t: vt.Terminal, copy: bphux.state.Copy) -> str {
     }
 }
 
-fn all_text(t: vt.Terminal) -> str {
+priv fn all_text(t: vt.Terminal) -> str {
     text_between(t, bphux.state.Pos {}, bphux.state.Pos { row: t.total_rows() - 1, col: t.cols() - 1 }, .Char)
 }
 
 /// Ghostty's word: what a double click takes. Paths and addresses stay whole.
-fn ends_word(c: u32) -> bool {
+priv fn ends_word(c: u32) -> bool {
     if c == 0 || c == 0x2502 { return true }
     for b in b" \t'\"`|:;,()[]{}<>$" { if b.to_u32() == c { return true } }
     false
 }
 
-fn word_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
+priv fn word_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
     let row = row_cells(t, at.row)
     if at.col >= row.len() || row[at.col] == 0 { return "" }
     let edge = ends_word(row[at.col])
@@ -99,11 +99,11 @@ fn word_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
     text_between(t, from, to, .Char)
 }
 
-fn before(a: bphux.state.Pos, b: bphux.state.Pos) -> bool { a.row < b.row || (a.row == b.row && a.col < b.col) }
+priv fn before(a: bphux.state.Pos, b: bphux.state.Pos) -> bool { a.row < b.row || (a.row == b.row && a.col < b.col) }
 
 /// The last shell mark at or before `at` and the first after it. `prompt` looks only at the start of
 /// a prompt for the second.
-fn marks_around(t: vt.Terminal, at: bphux.state.Pos, prompt: bool) -> (Option<vt.PromptMark>, Option<vt.PromptMark>) {
+priv fn marks_around(t: vt.Terminal, at: bphux.state.Pos, prompt: bool) -> (Option<vt.PromptMark>, Option<vt.PromptMark>) {
     let back: Option<vt.PromptMark> = .None
     for i in 0..t.prompt_marks_len() {
         let m = t.prompt_mark_at(i) ?? break
@@ -114,7 +114,7 @@ fn marks_around(t: vt.Terminal, at: bphux.state.Pos, prompt: bool) -> (Option<vt
 }
 
 /// The cell before `p`.
-fn step_back(t: vt.Terminal, p: bphux.state.Pos) -> bphux.state.Pos {
+priv fn step_back(t: vt.Terminal, p: bphux.state.Pos) -> bphux.state.Pos {
     if p.col > 0 { bphux.state.Pos { row: p.row, col: p.col - 1 } }
     else if p.row > 0 { bphux.state.Pos { row: p.row - 1, col: t.cols() - 1 } }
     else { p }
@@ -122,7 +122,7 @@ fn step_back(t: vt.Terminal, p: bphux.state.Pos) -> bphux.state.Pos {
 
 /// The whole line at `at`, however many rows it takes. With `by_shell` only the shell's part of it:
 /// a prompt and the command typed at it are two.
-fn line_text(t: vt.Terminal, at: bphux.state.Pos, by_shell: bool) -> str {
+priv fn line_text(t: vt.Terminal, at: bphux.state.Pos, by_shell: bool) -> str {
     let from = bphux.state.Pos { row: at.row, col: 0 }
     let to = bphux.state.Pos { row: at.row, col: t.cols() - 1 }
     while from.row > 0 && runs_on(t, from.row - 1) { from.row -= 1 }
@@ -142,7 +142,7 @@ fn line_text(t: vt.Terminal, at: bphux.state.Pos, by_shell: bool) -> str {
 }
 
 /// What the command whose output holds `at` printed; empty without a shell that marks it.
-fn output_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
+priv fn output_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
     let (back, next) = marks_around(t, at, true)
     let .Some(m) = back else { return "" }
     let .Output { exit_code } = m.phase else { return "" }
@@ -153,7 +153,7 @@ fn output_text(t: vt.Terminal, at: bphux.state.Pos) -> str {
 }
 
 /// The hit a search from `at` lands on, going round the ends.
-fn next_hit(hits: Vec<vt.SearchMatch>, at: bphux.state.Pos, back: bool) -> Option<vt.SearchMatch> {
+priv fn next_hit(hits: Vec<vt.SearchMatch>, at: bphux.state.Pos, back: bool) -> Option<vt.SearchMatch> {
     if hits.is_empty() { return .None }
     if back {
         let i = hits.len()
@@ -167,6 +167,6 @@ fn next_hit(hits: Vec<vt.SearchMatch>, at: bphux.state.Pos, back: bool) -> Optio
     .Some(hits[0])
 }
 
-fn find(t: vt.Terminal, needle: str, at: bphux.state.Pos, back: bool) -> Option<vt.SearchMatch> {
+priv fn find(t: vt.Terminal, needle: str, at: bphux.state.Pos, back: bool) -> Option<vt.SearchMatch> {
     next_hit(vt.search_find_all_icase(screen_of(t), needle), at, back)
 }

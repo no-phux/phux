@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// The last thing asked, answered with success, or refused with `code`.
-fn told(mut c: Core, request: u32, code: Option<u64>) {
+priv fn told(mut c: Core, request: u32, code: Option<u64>) {
     let r = std.bytes.Bytes.new()
     if code is .Some(n) {
         r.push_byte(2)
@@ -13,18 +13,18 @@ fn told(mut c: Core, request: u32, code: Option<u64>) {
 }
 
 /// The request that waits to open a pane, or 0.
-fn opening_now(c: Core) -> u32 {
+priv fn opening_now(c: Core) -> u32 {
     for w in c.waiting { if w.why is .Open { .. } { return w.request } }
     0
 }
 
-fn tabs_with(c: Core, id: PaneId) -> u64 {
+priv fn tabs_with(c: Core, id: PaneId) -> u64 {
     let n: u64 = 0
     for t in c.client.tabs { if t.root.holds(id) { n += 1 } }
     n
 }
 
-const FAR: PaneId = PaneId { host: "edge", id: 5 }
+priv const FAR: PaneId = PaneId { host: "edge", id: 5 }
 
 test "a pane of a linked machine opens in a tab once it answers" {
     let c = a_core()
@@ -105,7 +105,7 @@ test "a pane on a linked machine is not kept after its program, and a popup's is
     }
 }
 
-fn two_sessions() -> Page {
+priv fn two_sessions() -> Page {
     Page { sessions: [SessionRecord { key: id16(1), name: "a", live: .Some(1) }, SessionRecord { key: id16(2), name: "b", live: .Some(2) }] }
 }
 

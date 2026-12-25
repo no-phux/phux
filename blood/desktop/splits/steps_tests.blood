@@ -1,0 +1,52 @@
+namespace desk.splits
+
+priv fn line(n: u32) -> desk.base.LineId { desk.base.LineId { n, gen: 0 } }
+
+priv fn pane_of(n: u32, id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(n), pane: bphux.state.PaneId.local(id) } }
+
+priv fn tile_of(n: u32, id: u32) -> desk.base.Tile { desk.base.Tile { pane: pane_of(n, id), at: ui.Rect.new(0.0, 0.0, 10.0, 10.0) } }
+
+/// Two panes of `work` beside one of `notes`, which is on another computer; `old` is on one that is away.
+priv fn two_frames() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.frames = [
+        desk.base.Frame { line: line(1), session: "work", tiles: [tile_of(1, 1), tile_of(1, 2)] },
+        desk.base.Frame { line: line(2), computer: "box", session: "notes", tiles: [tile_of(2, 1)] },
+    ]
+    f.computers = [
+        desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line: line(1) }, desk.base.Session { name: "play", line: line(1) }] },
+        desk.base.Computer { name: "gone", up: false, sessions: [desk.base.Session { name: "old", line: line(3) }] },
+        desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "notes", line: line(2) }] },
+    ]
+    f.focus = .Some(pane_of(1, 2))
+    f
+}
+
+priv fn asked(f: desk.base.Facts, name: str) -> desk.base.Out {
+    let out = desk.base.Out {}
+    let s = State {}
+    command(mut s, f, desk.base.named(name), f.focus, mut out)
+    out
+}
+
+priv fn went(f: desk.base.Facts, name: str) -> str {
+    let out = asked(f, name)
+    if out.asks.is_empty() { return "nowhere" }
+    if out.asks[0] is .Show { place, put: .Here } { "${place.session} by ${place.line.n}" } else if out.asks[0] is .Focus { on } { "${on.line.n}/${on.pane.id}" } else { "?" }
+}
+
+test "the next pane is the next in view, whosever it is, and round the ends" {
+    let f = two_frames()
+    assert went(f, "next-pane") == "2/1" && went(f, "previous-pane") == "1/1"
+    f.focus = .Some(pane_of(2, 1))
+    assert went(f, "next-pane") == "1/1"
+}
+
+test "the next session is the next in the list that is there" {
+    let f = two_frames()
+    assert went(f, "next-session") == "play by 1" && went(f, "previous-session") == "notes by 2"
+    f.at = 1
+    assert went(f, "next-session") == "work by 1" && went(f, "previous-session") == "play by 1"
+    f.computers = [desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "notes", line: line(2) }] }]
+    assert went(f, "next-session") == "nowhere"
+}

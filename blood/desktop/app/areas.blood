@@ -12,6 +12,9 @@ pub struct Areas {
     pub make: desk.make.State = desk.make.State {},
     pub settings: desk.settings.State = desk.settings.State {},
     pub places: desk.places.State = desk.places.State {},
+    pub plugins: desk.plugins.State = desk.plugins.State {},
+    pub changes: desk.changes.State = desk.changes.State {},
+    pub pages: desk.pages.State = desk.pages.State {},
 }
 
 pub enum Msg {
@@ -32,6 +35,9 @@ pub enum Msg {
     Make(desk.make.Msg),
     Settings(desk.settings.Msg),
     Places(desk.places.Msg),
+    Plugins(desk.plugins.Msg),
+    Changes(desk.changes.Msg),
+    Pages(desk.pages.Msg),
 }
 
 /// Every command of every area.
@@ -45,16 +51,19 @@ pub fn all_commands() -> Vec<desk.base.Command> {
     add(mut out, "make", desk.make.commands())
     add(mut out, "settings", desk.settings.commands())
     add(mut out, "places", desk.places.commands())
+    add(mut out, "plugins", desk.plugins.commands())
+    add(mut out, "changes", desk.changes.commands())
+    add(mut out, "pages", desk.pages.commands())
     out
 }
 
-fn add(mut out: Vec<desk.base.Command>, area: str, move of: Vec<desk.base.Command>) {
+priv fn add(mut out: Vec<desk.base.Command>, area: str, move of: Vec<desk.base.Command>) {
     for c in mut of { c.area = area.clone() }
     out.append_move(move of)
 }
 
 /// Gives a command to the area it belongs to.
-fn Areas.command(mut a: Areas, f: desk.base.Facts, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+pub fn Areas.command(mut a: Areas, f: desk.base.Facts, area: str, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if area == "pane" { desk.pane.command(mut a.pane, f, act, on, mut out) }
     else if area == "splits" { desk.splits.command(mut a.splits, f, act, on, mut out) }
     else if area == "list" { desk.list.command(mut a.list, f, act, on, mut out) }
@@ -63,13 +72,16 @@ fn Areas.command(mut a: Areas, f: desk.base.Facts, area: str, act: bphux.input.N
     else if area == "make" { desk.make.command(mut a.make, f, act, on, mut out) }
     else if area == "settings" { desk.settings.command(mut a.settings, f, act, on, mut out) }
     else if area == "places" { desk.places.command(mut a.places, f, act, on, mut out) }
+    else if area == "plugins" { desk.plugins.command(mut a.plugins, f, act, on, mut out) }
+    else if area == "changes" { desk.changes.command(mut a.changes, f, act, on, mut out) }
+    else if area == "pages" { desk.pages.command(mut a.pages, f, act, on, mut out) }
 }
 
 /// A pane is dragged by its header, wherever that is drawn.
-fn Areas.carry(mut a: Areas, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) { desk.splits.carry(mut a.splits, f, on, drag, mut out) }
+pub fn Areas.carry(mut a: Areas, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) { desk.splits.carry(mut a.splits, f, on, drag, mut out) }
 
 /// Gives a message to its area.
-fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
         .Pane(m) => desk.pane.update(mut a.pane, f, move m, mut out),
         .Splits(m) => desk.splits.update(mut a.splits, f, move m, mut out),
@@ -79,12 +91,15 @@ fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.b
         .Make(m) => desk.make.update(mut a.make, f, move m, mut out),
         .Settings(m) => desk.settings.update(mut a.settings, f, move m, mut out),
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
+        .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
+        .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
+        .Pages(m) => desk.pages.update(mut a.pages, f, move m, mut out),
         .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away => {},
     }
 }
 
 /// Tells an area what became of what it asked for.
-fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.base.News, mut out: desk.base.Out) {
+pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.base.News, mut out: desk.base.Out) {
     if area == "pane" { desk.pane.heard(mut a.pane, f, move news, mut out) }
     else if area == "splits" { desk.splits.heard(mut a.splits, f, move news, mut out) }
     else if area == "list" { desk.list.heard(mut a.list, f, move news, mut out) }
@@ -93,10 +108,13 @@ fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.base
     else if area == "make" { desk.make.heard(mut a.make, f, move news, mut out) }
     else if area == "settings" { desk.settings.heard(mut a.settings, f, move news, mut out) }
     else if area == "places" { desk.places.heard(mut a.places, f, move news, mut out) }
+    else if area == "plugins" { desk.plugins.heard(mut a.plugins, f, move news, mut out) }
+    else if area == "changes" { desk.changes.heard(mut a.changes, f, move news, mut out) }
+    else if area == "pages" { desk.pages.heard(mut a.pages, f, move news, mut out) }
 }
 
 /// Draws what an area has open over the window. The node of it that takes the keys is called `keys`.
-fn draw_over(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+priv fn draw_over(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.area == "pane" { v.scope("area", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.over(a.pane, f, o, mut v)) }
     else if o.area == "splits" { v.scope("area", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.over(a.splits, f, o, mut v)) }
     else if o.area == "list" { v.scope("area", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.over(a.list, f, o, mut v)) }
@@ -105,4 +123,5 @@ fn draw_over(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     else if o.area == "make" { v.scope("area", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.over(a.make, f, o, mut v)) }
     else if o.area == "settings" { v.scope("area", |move m: desk.settings.Msg| -> Msg { .Settings(move m) }, |mut v: ui.View<desk.settings.Msg>| desk.settings.over(a.settings, f, o, mut v)) }
     else if o.area == "places" { v.scope("area", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.over(a.places, f, o, mut v)) }
+    else if o.area == "plugins" { v.scope("area", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.over(a.plugins, f, o, mut v)) }
 }

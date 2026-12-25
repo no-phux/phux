@@ -9,6 +9,8 @@ test.each<[string[], boolean]>([
   [["packaging/pack-release.sh"], true],
   [["packaging/make-server-app.sh"], true],
   [["blood/ghostty/screen.blood"], true],
+  [["blood/client/main.blood"], true],
+  [["blood/parity/results.json"], false],
   [[".config/blood-toolchain.json"], true],
   [["blood/desktop/main.blood"], true],
   [["packaging/blood-desktop/Info.plist"], true],

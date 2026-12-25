@@ -74,7 +74,7 @@ pub(super) fn source(frames: Frames) -> String {
          namespace bphux.screen\n",
     );
     for (name, lines) in frames {
-        let _ = write!(out, "\nfn golden_{name}() -> Vec<str> {{\n    [\n");
+        let _ = write!(out, "\npriv fn golden_{name}() -> Vec<str> {{\n    [\n");
         for line in lines {
             out.push_str("        \"");
             for c in line.chars() {

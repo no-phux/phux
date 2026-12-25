@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// How often `out` says of a pane that it is, or is not, in view.
-fn reports(c: Core, value: str) -> u64 {
+priv fn reports(c: Core, value: str) -> u64 {
     let n: u64 = 0
     let want = std.bytes.of_str(IN_VIEW_KEY)
     let b = c.out.view_of()
@@ -20,7 +20,7 @@ test "marks keep the time of the first, and name the session their pane is in" {
     c.client.session.name = "here"
     c.client.sessions = [SessionRow { id: 1, name: "here" }, SessionRow { id: 2, name: "there" }]
     c.keys = [(1, id16(200)), (2, id16(201))]
-    for m in 0..c.members.len() { c.members[m].session = id16(200) }
+    for member in mut c.members { member.session = id16(200) }
     c.members.push(Member { session: id16(201), ..member(8) })
     c.watch_peers()
     c.now_ns = 5

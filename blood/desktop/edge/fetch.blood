@@ -1,0 +1,61 @@
+/// Has the person pick a part of the screen, or files.
+namespace desk.edge
+
+/// They may take their time to pick.
+priv const SHOOT_NS: u64 = 600000000000
+
+/// Says `taken` when there is a picture and `none` when nothing here can take one.
+priv const SHOOT: str = "umask 077
+if [ -x /usr/sbin/screencapture ]; then /usr/sbin/screencapture -i -x -t png \"$$1\"
+elif [ -n \"$$WAYLAND_DISPLAY\" ] && command -v slurp >/dev/null && command -v grim >/dev/null; then at=$$(slurp) && grim -g \"$$at\" \"$$1\"
+elif [ -n \"$$DISPLAY\" ] && command -v maim >/dev/null; then maim -s \"$$1\"
+elif command -v gnome-screenshot >/dev/null; then gnome-screenshot -a -f \"$$1\"
+elif command -v spectacle >/dev/null; then spectacle -b -n -r -o \"$$1\"
+else echo none; exit 0; fi
+code=$$?
+[ -s \"$$1\" ] && echo taken && exit 0
+exit $$code"
+
+priv const NO_TOOL: str = "No program for screenshots was found. Install slurp and grim for Wayland, or maim for X11."
+
+priv fn fetched(what: str, news: desk.base.News) -> desk.app.Event { .Heard { to: desk.app.Asker { win: 0, area: desk.app.FETCHED, what: what.clone() }, news: news.clone() } }
+
+pub fn Edge.shoot(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+    let path = "${private_dir()}/phux-shot-${now_ns}.png"
+    let tag = e.asked.len()
+    let argv: Vec<str> = ["/bin/sh", "-c", SHOOT.clone(), "sh", path.clone()]
+    if !e.jobs.start(bphux.net.Task { tag, argv, limit_ns: SHOOT_NS, errors: true }, now_ns) {
+        out.push(fetched(desk.app.SHOT, .Loaded { what: "", text: .None, fault: "/bin/sh cannot be started" }))
+        return
+    }
+    e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+    e.shots.push((tag, path.clone()))
+    e.pictures.push(path)
+}
+
+/// True when that was the program of a screenshot.
+pub fn Edge.shot(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -> bool needs { std.sys.Fs } {
+    let i = e.shots.find_index({ x => x.0 == d.tag }) ?? { return false }
+    let path = e.shots[i].1.clone()
+    e.shots.retain { x => x.0 != d.tag }
+    let said = d.out.trim()
+    if said == "taken" { out.push(fetched(desk.app.SHOT, .Copied { what: "", items: .Picture { path } })); return true }
+    e.forget(path)
+    // Who presses Escape has changed their mind, and some of the programs call that a failure.
+    let why = first_line(d.err)
+    let fault = if said == "none" { NO_TOOL.clone() } else if d.status == .Some(0) || why.is_empty() || why.contains("cancel") { "" } else { "The screenshot was not taken: ${why}" }
+    out.push(fetched(desk.app.SHOT, .Loaded { what: "", text: .None, fault }))
+    true
+}
+
+pub fn Edge.choose(mut e: Edge, mut out: Vec<desk.app.Event>) needs { native.AppHost } {
+    if e.dry { e.said.push("choose a file\n"); return }
+    let ask = native.Choice { request: desk.app.CHOSEN, kind: .Files, title: "Insert a File", button: "Insert" }
+    try { native.AppHost.choose(ask)? } catch { why => out.push(chosen_not("${why}")) }
+}
+
+pub fn chosen(items: [str]) -> desk.app.Event {
+    fetched(desk.app.CHOSEN, if items.is_empty() { .Loaded { what: "", text: .None, fault: "" } } else { .Copied { what: "", items: .Files { paths: items.to_vec() } } })
+}
+
+pub fn chosen_not(why: str) -> desk.app.Event { fetched(desk.app.CHOSEN, .Loaded { what: "", text: .None, fault: "The system could not ask for a file: ${why}" }) }

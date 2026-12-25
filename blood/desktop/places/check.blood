@@ -1,0 +1,88 @@
+/// "Check This Computer": what `phux doctor` finds, and a text of it to send to someone.
+namespace desk.places
+
+pub struct Finding { pub name: str, pub good: bool, pub bad: bool, pub detail: str, pub hint: str = "" }
+
+/// What it found, or nothing when that could not be read. It ends with 1 when a check failed.
+priv fn findings_of(said: str) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    let v = std.json.decode<std.json.Value>(said) ?? { return out }
+    let all = v.get_view("checks") ?? { return out }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(c) {
+        n += 1
+        let status = text_at(c, "status")
+        out.push(Finding { name: named_well(text_at(c, "name")), good: status == "pass", bad: status == "fail", detail: text_at(c, "detail"), hint: text_at(c, "hint") })
+    }
+    out
+}
+
+/// Whether a phone hears of a question while its app is closed. The phone turns that on, and the server sends it.
+priv fn phones_of(said: str) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    let list = v.get_view("checklist") ?? { return "" }
+    let all = list.get_view("items") ?? { return "" }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(c) {
+        n += 1
+        if text_at(c, "id") != "notifications" { continue }
+        let how = if text_at(c, "status") == "off" { ". Turn them on in the phone's app" } else { "" }
+        return "Phones: ${text_at(c, "reason")}${how}."
+    }
+    ""
+}
+
+/// "remote-listeners" is "Remote listeners".
+priv fn named_well(name: str) -> str {
+    let words = name.replace("-", " ")
+    if words.is_empty() { words } else { "${words[..1].upper()}${words[1..]}" }
+}
+
+priv fn check_words(s: State) -> str {
+    if s.findings.is_empty() { return "" }
+    let bad: u64 = 0
+    let good: u64 = 0
+    for x in s.findings { if x.bad { bad += 1 }; if x.good { good += 1 } }
+    let warn = s.findings.len() - bad - good
+    if bad + warn == 0 { return "All ${good} checks are good" }
+    "${if bad == 0 { "Nothing is broken" } else { "${bad} broken" }}, ${warn} to look at, ${good} good"
+}
+
+priv fn check_rows(s: State) -> Vec<Row> {
+    if !s.doing.is_empty() { return [] }
+    let out: Vec<Row> = []
+    if !s.findings.is_empty() { out.push(Row { title: "Copy the Report", detail: "it names your computers and folders", run: .Some(desk.base.named("copy-diagnostics")) }) }
+    out.push(Row { title: "Check Again", run: .Some(desk.base.named("check-computer")) })
+    out
+}
+
+/// What is not good, the broken first.
+priv fn check_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let shown = [x.clone() for x in s.findings if x.bad]
+    for x in s.findings { if !x.bad && !x.good { shown.push(x.clone()) } }
+    if !s.notified.is_empty() { words_box(mut v, "phones", s.notified, 12.0, f.look.quiet) }
+    if shown.is_empty() { return }
+    v.scroll("found", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
+        for x in shown {
+            v.col(x.name, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) }) }) { mut v =>
+                words_box(mut v, "name", x.name, 13.0, if x.bad { f.look.bad } else { f.look.warn })
+                words_box(mut v, "detail", x.detail, 12.0, f.look.text)
+                if !x.hint.is_empty() { words_box(mut v, "hint", x.hint, 12.0, f.look.quiet) }
+            }
+        }
+    }
+}
+
+/// The whole of it as text, with the person's folder as `~`.
+priv fn report(s: State, f: desk.base.Facts) -> str {
+    let out = "phux-blood ${desk.base.VERSION}, ${if f.mac { "macOS" } else { "Linux" }}\n"
+    for x in s.findings {
+        out.push("${if x.good { "good" } else if x.bad { "BROKEN" } else { "look at" }}  ${x.name}: ${x.detail}\n")
+        if !x.good && !x.hint.is_empty() { out.push("    ${x.hint}\n") }
+    }
+    for c in f.computers { if c.name.is_empty() && c.home.len() > 1 { return out.replace(c.home, "~") } }
+    out
+}
+
+/// Where the changes of this version are told.
+priv const NEWS: str = "https://github.com/no-phux/phux/releases"

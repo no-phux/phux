@@ -56,6 +56,30 @@ fn a_wrapped_agent_is_the_foreground_not_its_wrapper() {
     assert_eq!(foreground(&["-zsh"]), "zsh");
 }
 
+/// `bash` says nothing about a pane that builds, so its record has the name of
+/// the script; never a folder, an argument or code, which may be private.
+#[test]
+fn an_interpreter_tells_the_file_name_of_its_script() {
+    let script =
+        |parts: &[&str]| pane_occupant(42, Some(42), &argv(parts), kind(parts).as_deref()).script;
+    let named = |name: &str| Some(name.to_owned());
+    assert_eq!(
+        script(&["bash", "/home/me/build.sh", "key"]),
+        named("build.sh")
+    );
+    assert_eq!(
+        script(&["bash", "-euo", "pipefail", "./build.sh"]),
+        named("build.sh")
+    );
+    assert_eq!(script(&["python3", "-u", "tools/gen.py"]), named("gen.py"));
+    assert_eq!(script(&["bun", "run", "dev"]), named("dev"));
+    assert_eq!(script(&["bash", "-lc", "deploy secret"]), None);
+    assert_eq!(script(&["node", "-e", "run(1)"]), None);
+    assert_eq!(script(&["-zsh"]), None);
+    assert_eq!(script(&["vim", "notes.md"]), None);
+    assert_eq!(script(&["node", "/opt/claude-code/cli.js"]), None);
+}
+
 /// A shell or interpreter running a program is a host the server may name
 /// after the agent declared in the pane; the pane's own shell and a program
 /// that names itself are not.

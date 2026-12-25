@@ -1,16 +1,16 @@
 namespace desk.places
 
-fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
+priv fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.computers = [desk.base.Computer { name: "", up: true }, desk.base.Computer { name: "box", up: false, stands, why: why.clone() }]
     f
 }
 
-fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
+priv fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
 
 test "a computer offers what can be done as it stands" {
-    std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Remove")
-    std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Remove")
+    std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Lend Your SSH Keys, Remove")
+    std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Lend Your SSH Keys, Remove")
     std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached: no route to host")
 }
 
@@ -44,5 +44,44 @@ test "a new version is offered, and the app says when it is the old one" {
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"failed\",\"detail\":\"read-only\"}}", err: "" }, mut out)
     assert s.failed && s.said.contains("read-only")
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
-    assert titles(rows(s, f, "update")) == "Open the App Again"
+    assert titles(rows(s, f, "update")) == "Open the App Again, What Is New"
+}
+
+test "a password goes to ssh once and stays nowhere, and a second question says that it was wrong" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    assert out.asks[out.asks.len() - 1] is .SignIn { computer } && computer == "box"
+    // Typed before ssh asked: it is for nobody.
+    update(mut s, f, .Secret { text: "early" }, mut out)
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    update(mut s, f, .Secret { text: "s3c" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks[out.asks.len() - 2] is .Answer { text } && text == "s3c"
+    assert s.signing is .Some(x) && x.secret.is_empty() && x.given
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    assert s.signing is .Some(x) && sign_words(x).starts_with("That was not accepted")
+}
+
+test "whether a computer is the right one is not answered by a key" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    s.hear_sign_in("asked", "\nThe key of box is SHA256:abc.\nAre you sure (yes/no/[fingerprint])? ")
+    let before = out.asks.len()
+    update(mut s, f, .Secret { text: "yes" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks.len() == before
+    update(mut s, f, .Answer { yes: false }, mut out)
+    assert out.asks[before] is .Answer { text } && text == "no"
+}
+
+priv fn signs_in(name: str) -> bphux.input.Named {
+    let act = desk.base.named("sign-in")
+    act.args.push(toml.Entry { key: "name", value: .Str(name.clone()) })
+    act
 }

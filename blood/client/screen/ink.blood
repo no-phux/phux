@@ -4,7 +4,7 @@
 namespace bphux.screen
 
 /// The first sixteen of libghostty's palette. The rest is xterm's.
-const ENGINE16: [vt.Rgb; 16] = [
+priv const ENGINE16: [vt.Rgb; 16] = [
     vt.Rgb { r: 0x1D, g: 0x1F, b: 0x21 }, vt.Rgb { r: 0xCC, g: 0x66, b: 0x66 },
     vt.Rgb { r: 0xB5, g: 0xBD, b: 0x68 }, vt.Rgb { r: 0xF0, g: 0xC6, b: 0x74 },
     vt.Rgb { r: 0x81, g: 0xA2, b: 0xBE }, vt.Rgb { r: 0xB2, g: 0x94, b: 0xBB },
@@ -15,7 +15,7 @@ const ENGINE16: [vt.Rgb; 16] = [
     vt.Rgb { r: 0x70, g: 0xC0, b: 0xB1 }, vt.Rgb { r: 0xEA, g: 0xEA, b: 0xEA },
 ]
 
-fn in_ink(p: vt.Palette, c: vt.PackedColor) -> vt.PackedColor {
+priv fn in_ink(p: vt.Palette, c: vt.PackedColor) -> vt.PackedColor {
     let .Indexed(n) = c.to_color() else { return c }
     let i = n.to_u64()
     if i < p.overrides.len() { if p.overrides[i] is .Some(x) { return vt.PackedColor.rgb(x.r, x.g, x.b) } }
@@ -24,4 +24,4 @@ fn in_ink(p: vt.Palette, c: vt.PackedColor) -> vt.PackedColor {
 }
 
 /// `s` with its text and ground in ink. The color of an underline keeps its number, as Rust leaves it.
-fn inked_cell(p: vt.Palette, s: vt.Style) -> vt.Style { vt.Style { fg: in_ink(p, s.fg), bg: in_ink(p, s.bg), ..s } }
+priv fn inked_cell(p: vt.Palette, s: vt.Style) -> vt.Style { vt.Style { fg: in_ink(p, s.fg), bg: in_ink(p, s.bg), ..s } }

@@ -12,6 +12,9 @@ pub enum Touch {
     /// The pointer, or a copy.
     Input { input: ui.terminal.PaneInput },
     Deselect,
+    SelectAll,
+    /// Copying with the keyboard begins there, or ends.
+    CopyMode,
     /// Scrolls by points, back in time when positive.
     By { points: f32 },
     /// Marks what is searched for, and goes to the newest match that is not below what was in view.
@@ -29,18 +32,34 @@ pub enum Touch {
 /// One change applied to a file at the moment it is written, not to a copy read earlier.
 pub struct Edit {
     pub key: str,
-    pub value: str = "",
-    /// A quoted string, rather than a bare value such as `14` or `true`.
-    pub as_string: bool = false,
-    /// Take the key out. A missing key is left missing.
-    pub drop: bool = false,
+    pub to: To,
 }
+
+pub enum To {
+    /// Written in quotes.
+    Text { value: str },
+    /// Written as it is, such as `14` or `true`.
+    Bare { value: str },
+    /// The key is taken out. A missing key is left missing.
+    Gone,
+}
+
+/// A notice of the system. Each answer is a button, and `typed` is the title of a field for any other.
+/// A click on a button comes back with its number.
+pub struct Notice { pub id: str, pub title: str, pub body: str, pub answers: Vec<str> = [], pub typed: Option<str> = .None }
+
+/// What the person did with a notice.
+pub enum Reply { Opened, Chose { at: u64 }, Typed { text: str } }
 
 pub enum Ask {
     /// Does a command, on that pane or the one with the keyboard.
     Run { act: bphux.input.Named, on: Option<PaneRef> },
     /// What no command names: a key, the mouse, an answer. For the connection's server.
     Input { line: LineId, act: bphux.state.Action },
+    /// A key for the pane that has the keyboard, or gets it as soon as it is there.
+    Type { key: bphux.state.Key },
+    /// A paste that may go to that pane as it is. The keyboard stays where it is.
+    Give { on: PaneRef, text: str },
     Touch { on: PaneRef, touch: Touch },
     /// Gives the keyboard to a pane in view.
     Focus { on: PaneRef },
@@ -55,7 +74,7 @@ pub enum Ask {
     Carry { on: PaneRef, drag: ui.DragEvent },
     /// Opens a pane in a session of a computer, which is made when there is none of that name, and goes
     /// there. Without `argv` it runs the shell.
-    Make { computer: str, session: str, cwd: str, argv: Vec<str> },
+    Make { computer: str, session: str, cwd: str, argv: Vec<str>, put: Put },
     /// Puts a pane on that side of another, whatever session or computer each is on.
     Move { on: PaneRef, beside: PaneRef, side: bphux.state.Direction },
     /// Ends a pane. With `undo` it can be brought back for a while, where the server can do that.
@@ -74,19 +93,42 @@ pub enum Ask {
     Paste { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
-    /// Runs a program. The area hears of it in `heard`, under the name `what`.
-    Exec { area: str, what: str, args: Vec<str>, cwd: str },
+    /// The same for one that a pane shows. It may be to a port of that pane's computer.
+    Reach { on: PaneRef, url: str },
+    /// Runs a program. The area hears of it in `heard`, under the name `what`. `tell` is written to its input.
+    Exec { area: str, what: str, args: Vec<str>, cwd: str, tell: Option<str> = .None },
+    /// A system notice. `id` comes back when it is clicked. A second one with the same id replaces the first.
+    Notice { note: Notice },
+    /// Takes that notice away. A gone id does no harm.
+    Withdraw { id: str },
     /// Reads a file. `heard` gets `Loaded`. `text` is None when it is not there
     /// (`fault` empty) or could not be read (`fault` says why).
     Load { area: str, what: str, path: str },
+    /// Reads a file now, and again whenever there is something else in it. `heard` gets `Loaded` each time.
+    Watch { area: str, what: str, path: str },
     /// Reads the file again, applies `edits` to that text, and writes it. A file that
     /// does not parse, or that could not be read, is left as it was. `heard` gets `Saved`.
     Save { area: str, what: str, path: str, edits: Vec<Edit> },
     /// `heard` gets `Due` after that time.
     After { area: str, what: str, ms: u64 },
+    /// Asks Git about the checkout that a pane is in. `heard` of `changes` gets `Checkout` with the same `turn`.
+    Checkout { on: PaneRef, of: bphux.state.CheckoutAsk, turn: u64 },
+    /// What the person does with a page that a program publishes, and that someone else may go on with it.
+    Drive { on: PaneRef, input: bphux.state.MirrorInput },
+    HandBack { on: PaneRef },
     /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
     /// does closing the finder.
     Search { text: str },
+    /// Signs in to a computer over ssh. What it says and asks comes to `heard` of the places as `Loaded`, under
+    /// `said`, `asked` and `unasked`, and how it ended as `Ran`, under `signed`.
+    SignIn { computer: str },
+    /// The answer to what ssh asks. It is kept nowhere.
+    Answer { text: str },
+    /// Ends the sign-in that is going on.
+    EndSignIn,
+    /// Runs the command of a pane that did not come back, or drops it. `key` is its lasting name.
+    StartLost { computer: str, key: str },
+    DismissLost { computer: str, key: str },
     /// Tries to reach a computer again, now.
     Connect { computer: str },
     /// The registry of computers was changed.
@@ -97,12 +139,70 @@ pub enum Ask {
     Paint { ink: Ink },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
-    /// `block`, `bar` or `underline`. Empty leaves the program's shape.
-    Cursor { shape: str },
-    Rebind { keys: Vec<(Chord, str)> },
+    /// The cursor where a program did not choose one.
+    Cursor { shape: vt.CursorShape },
+    Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
+    /// The computers whose panes may use this one's ssh-agent.
+    Lend { to: Vec<str> },
+    /// What each plugin may do, by its id, as the settings say.
+    Grant { rights: Vec<(str, Vec<str>)> },
+    /// The settings changed, and with them maybe the plugins that are on.
+    ListPlugins,
+    /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
+    PluginCard { yes: bool },
+    /// Shows once more how it failed last.
+    PluginFailure { id: str },
+    /// Finds out what is under the pointer there, for `Facts.under`.
+    Under { on: PaneRef, col: u64, row: u64 },
+    /// Opens that with one of a plugin.
+    OpenWith { plugin: str, id: str },
+    /// The answer to what an action asks: the rows by their id, or a line of text. With neither there is none.
+    AnswerPlugin { picked: Vec<str>, text: Option<str> },
+    /// Whether the app may look for a new version by itself.
+    LookForUpdates { on: bool },
+    /// The families for the text in the panes; the first that is there counts. None is the system's own.
+    Font { names: Vec<str> },
+    Manner { manner: Manner },
+    /// Which families have letters of one width. The answer is `Ran` with a line for each.
+    Fonts { area: str, what: str },
+    /// What the system is to show a notice for.
+    Notify { notices: Notices },
+}
+
+/// Which Option key of a Mac types Alt, and no letter of its own.
+@derive(Copy, Eq)
+pub enum Meta { Off, Both, Left, Right }
+
+/// How the panes look and behave, besides colours and text size.
+@derive(Copy, Eq)
+pub struct Manner {
+    pub meta: Meta = .Off,
+    /// Text differs at least this much from what is behind it. 1 leaves all as it is.
+    pub contrast: f32 = 1.0,
+    /// The height of a row in text sizes. 0 is what the font wants.
+    pub line: f32 = 0.0,
+    /// The room between the text and the edge of its frame, in points.
+    pub pad: f32 = 0.0,
+    /// The cursor blinks where the program wants it to.
+    pub blinks: bool = true,
+    /// A bell is heard.
+    pub bell: bool = false,
+    /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
+    pub secure: bool = true,
+}
+
+/// What makes a notice while nobody looks at the pane.
+@derive(Copy, Eq)
+pub enum Notices {
+    None,
+    /// An agent asks something.
+    Questions,
+    /// It also says when it has finished or failed.
+    All,
 }
 
 /// Colours taken from a theme file. The pane's own colours still win where it set them.
+@derive(Copy)
 pub struct Ink {
     pub fg: vt.Rgb,
     pub bg: vt.Rgb,
@@ -111,15 +211,27 @@ pub struct Ink {
     pub dark: bool,
 }
 
+/// What there is on the clipboard besides text.
+pub enum Copied {
+    Files { paths: Vec<str> },
+    /// A picture, written to a file for this.
+    Picture { path: str },
+}
+
 /// What became of something that an area asked for.
 pub enum News {
     /// `status` is None for a program that could not be started, or was stopped.
     Ran { what: str, status: Option<i64>, out: str, err: str },
     /// None when it is not there, or could not be read. `fault` is empty only when it is not there.
     Loaded { what: str, text: Option<str>, fault: str },
+    /// The clipboard had something else than text.
+    Copied { what: str, items: Copied },
     /// What became of a `Save`. An empty `fault` means `text` was written.
     Saved { what: str, text: str, fault: str },
     Due { what: str },
+    Checkout { turn: u64, answer: bphux.state.CheckoutAnswer },
+    /// A newer document. No text when it has none.
+    Published { on: PaneRef, version: u64, media: str, text: Option<str> },
     /// What the area had open over the window was closed.
     Shut { what: str },
 }

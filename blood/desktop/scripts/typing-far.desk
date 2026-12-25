@@ -1,0 +1,26 @@
+# Types at once into sessions of another computer with a slow way there.
+# Its ssh is not one: it takes half a second, and the way is cut by ending what it runs.
+# needs host-pipe
+focus
+size 1000 640
+wait $
+run toggle-list
+type old=old
+key enter
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nsleep 0.5\necho $$ >> "$HOME/box/ways"\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do phux new -s r$n --json; done; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run toggle-list
+run reconnect
+# They come together, and the list shows as many as it has room for.
+wait r1, text
+run toggle-list
+repeat 20
+run show session=r{n}
+type echo "[$old]f{n}x$((1+1))"
+key enter
+wait []f{n}x2
+run show session=work
+type echo "[$old]w{n}x$((1+1))"
+key enter
+wait [old]w{n}x2
+end

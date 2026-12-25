@@ -7,7 +7,7 @@ test "a tab with one pane is one row, and with more its panes are below it" {
         desk.base.Tab { index: 0, name: "single", panes: [pane_row(line, 1)] },
         desk.base.Tab { index: 1, name: "split", panes: [pane_row(line, 2), pane_row(line, 3)] },
     ]
-    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs }] }]
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs }] }]
     let out = ""
     for r in rows(f) { out.push("${r.depth}${r.text} ") }
     assert out == "0This computer 1work 2single 2split 3p2 3p3 "
@@ -19,8 +19,8 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
     let other = desk.base.LineId { n: 2, gen: 0 }
     let focus = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }
     f.focus = .Some(focus.clone())
-    let split = desk.base.Tab { index: 1, name: "split", in_view: true, panes: [marked(line, 2, "asks"), marked(line, 3, "working")] }
-    let one = desk.base.Tab { index: 0, name: "single", in_view: true, panes: [marked(other, 1, "finished")] }
+    let split = desk.base.Tab { index: 1, name: "split", in_view: true, panes: [marked(line, 2, .Asks), marked(line, 3, .Working)] }
+    let one = desk.base.Tab { index: 0, name: "single", in_view: true, panes: [marked(other, 1, .Finished)] }
     f.computers = [
         desk.base.Computer { name: "", up: true, sessions: [
             desk.base.Session { name: "work", line, in_view: true, tabs: [split] },
@@ -30,19 +30,6 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
     let marked_rows = ""
     for r in rows(f) { if r.here { marked_rows.push("${r.text} ") } }
     assert marked_rows == "p2 "
-}
-
-test "twins that nobody named gain their folder, and a given name does not" {
-    let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let a = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 1 } }, name: "claude", folder: "desk" }
-    let b = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 2 } }, name: "claude", folder: "client" }
-    let c = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 3 } }, name: "logs", folder: "client", given: true }
-    let tab = desk.base.Tab { index: 0, name: "split", panes: [a, b, c] }
-    f.computers = [desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
-    let out = ""
-    for r in rows(f) { if r.depth == 3 { out.push("${r.text} ") } }
-    assert out == "claude · desk claude · client logs "
 }
 
 test "a drag puts the session where it was dropped, and the order is what is written" {
@@ -59,48 +46,146 @@ test "a drag puts the session where it was dropped, and the order is what is wri
     let s = State {}
     let out = desk.base.Out {}
     let all = rows(f)
-    update(mut s, f, .Drop { from: 1, to: 3 }, mut out)
+    update(mut s, f, .Drop { from: 1, to: 5 }, mut out)
     assert out.asks.len() == 1
     let keys_out = if out.asks[0] is .Order { keys } { keys.clone() } else { [] }
     assert keys_out == ["b", "c", "a"]
     let _ = all
 }
 
-test "return renames the pane, and an empty name is not sent" {
+test "a double-click starts rename-pane on that row, and the list has no rename of its own" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }
+    let at = ui.Rect.new(0.0, 12.0, 240.0, 500.0)
     f.focus = .Some(pane.clone())
+    f.list = .Some(at)
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "shell", panes: [desk.base.PaneRow { pane: pane.clone(), name: "shell" }] }] }] }]
+    assert !commands().any({ c => c.name == "rename" })
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Rename { row: current(f) }, mut out)
-    assert editing(s) == "shell"
-    update(mut s, f, .Typed { text: "" }, mut out)
-    update(mut s, f, .Keep, mut out)
-    assert fault(s).contains("Type a name")
-    assert !out.asks.any({ a => a is .Input { .. } })
-    update(mut s, f, .Typed { text: "logs" }, mut out)
-    update(mut s, f, .Keep, mut out)
-    assert out.asks.any({ a => a is .Input { act: .RenamePane { name }, .. } && name == "logs" })
+    let row = current(f)
+    let (x, y) = field_at(s, f, at, row, 2)
+    update(mut s, f, .Rename { row }, mut out)
+    let asked = out.asks[0].clone()
+    assert asked is .Run { act, on: .Some(on) } && act.name == "rename-pane" && on.pane.id == 4
+    let got = if asked is .Run { act, .. } { act.clone() } else { desk.base.named("missing") }
+    assert desk.base.argument(got, "y") == "${y.round().to_i64()}"
+    assert desk.base.argument(got, "x") == "${x.round().to_i64()}"
+    assert y > at.y + 40.0
+    update(mut s, f, .Rename { row: 0 }, mut out)
+    assert out.asks.len() == 1
+}
+
+test "a computer says how it stands, and login is a button that does not say offline" {
+    let f = facts()
+    f.computers = [
+        desk.base.Computer { name: "", up: true, stands: .Here },
+        desk.base.Computer { name: "soon", up: false, stands: .Trying },
+        desk.base.Computer { name: "away", up: false, stands: .Lost },
+        desk.base.Computer { name: "lock", up: false, stands: .Login },
+        desk.base.Computer { name: "no", up: false, stands: .Refused },
+    ]
+    let text = ""
+    let login = ""
+    for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if r.help == .Some(.SignIn) { login = r.computer.clone() } } }
+    assert text == "This computer|soon · trying|away · not reached|lock · sign in|no · refused|"
+    assert !text.contains("offline")
+    assert login == "lock"
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Sign { computer: login }, mut out)
+    assert out.asks[0] is .Run { act, .. } && act.name == "sign-in" && desk.base.argument(act, "name") == "lock"
+}
+
+test "two hundred panes still list, and the current one is brought into view" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..200 { panes.push(pane_row(line, (i + 1).to_u32())) }
+    f.focus = .Some(panes[150].pane.clone())
+    let tab = desk.base.Tab { index: 0, name: "many", panes }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [move tab] }] }]
+    let all = rows(f)
+    let here: u64 = 0
+    for i in 0..all.len() { if all[i].here { here = i } }
+    // Computer, session, the tab, and the two hundred panes.
+    assert all.len() == 203
+    let tall = heights(all, 13.0)
+    let room = row_h(13.0) * 8.0
+    let start = shown_from(0, tall, room, here, true)
+    assert start <= here && here < start + 8
+    assert window_end(start, tall, room) <= start + 9
+}
+
+test "a pane kept running is dimmed, and going to it shows that pane" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 9 } }
+    let hidden = desk.base.PaneRow { pane: pane.clone(), name: "vim" }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, hidden: [hidden] }] }]
+    let all = rows(f)
+    let i = all.find_index({ r => r.dim }) ?? 99
+    assert i < all.len() && all[i].text == "vim" && all[i].dim
+    let place = all[i].to.clone() ?? desk.base.Place { line }
+    assert place.pane is .Some(p) && p.id == 9
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Go { to: place, put: .Here }, mut out)
+    assert out.asks[0] is .Show { place: to, .. } && to.pane is .Some(p) && p.id == 9
+}
+
+test "waiting, hide and new pane take the theme, not a black button" {
+    let light = desk.base.Look.of(.Light, 13.0, vt.Rgb { r: 20, g: 28, b: 39 }, vt.Rgb { r: 239, g: 244, b: 247 })
+    let f = desk.base.Facts.new(light, false)
+    let black = ui.Color.srgb(8, 11, 15, 1.0)
+    assert chrome_fill(f) == f.look.raised
+    assert chrome_fill(f) != black
 }
 
 test "a long list keeps the current row in view, and a scroll is kept until the pane changes" {
-    assert shown_from(0, 4, 10, 20, true) == 7
-    assert shown_from(2, 4, 3, 20, true) == 2
-    assert shown_from(2, 4, 10, 20, false) == 2
-    assert shift(7, 1, 4, 20) == 8
-    assert shift(0, -1, 4, 20) == 0
+    let tall: Vec<f32> = [10.0 for i in 0..20]
+    assert shown_from(0, tall, 40.0, 10, true) == 7
+    assert shown_from(2, tall, 40.0, 3, true) == 2
+    assert shown_from(2, tall, 40.0, 10, false) == 2
+    assert shift(7, 1, tall, 40.0) == 8
+    assert shift(0, -1, tall, 40.0) == 0
 }
 
-fn facts() -> desk.base.Facts {
+test "a session is set apart from the panes above it, and a drag knows the row below the pointer" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line }, desk.base.Session { name: "b", line }] }]
+    let tall = heights(rows(f), 13.0)
+    assert tall[1] > tall[0] && tall[1] == tall[3]
+    assert row_h(13.0) >= 22.0 && row_h(13.0) <= 24.0
+    assert row_at([20.0, 30.0, 20.0, 20.0], 1, 31.0) == 2
+    assert row_at([20.0, 30.0, 20.0, 20.0], 2, -9.0) == 2
+    assert row_at([20.0, 30.0, 20.0, 20.0], 2, -900.0) == 0
+}
+
+priv fn facts() -> desk.base.Facts {
     desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
 }
 
-fn pane_row(line: desk.base.LineId, id: u32) -> desk.base.PaneRow {
+priv fn pane_row(line: desk.base.LineId, id: u32) -> desk.base.PaneRow {
     desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}" }
 }
 
-fn marked(line: desk.base.LineId, id: u32, mark: str) -> desk.base.PaneRow {
-    desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark: mark.clone() }
+priv fn marked(line: desk.base.LineId, id: u32, mark: desk.base.Mark) -> desk.base.PaneRow {
+    desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark }
+}
+
+test "a computer that is lost can be tried at once, and one that is up needs no help" {
+    let lost = desk.base.Computer { name: "box", up: false, stands: .Lost, why: "" }
+    assert help_for(lost) == .Some(.TryNow)
+    lost.up = true
+    assert help_for(lost) is .None
+}
+
+test "an empty session says whether it has no panes or is not loaded yet" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
+    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
 }

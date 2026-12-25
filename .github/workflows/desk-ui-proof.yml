@@ -1,15 +1,10 @@
 # Tries phux's patches to Blood's window kit (blood/desktop/patches) on a Mac: its tests of them, and the
-# probe in a real window. Runs by hand, or on a push to the branch they are made on. No secrets.
+# probe in a real window. Runs by hand only, as all of phux shares five Mac runners:
+# `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
 name: desk-ui-proof
 
 on:
   workflow_dispatch:
-  push:
-    branches: [blooddesk/ui]
-    paths:
-      - .github/workflows/desk-ui-proof.yml
-      - blood/desktop/native/**
-      - blood/desktop/patches/probe/**
 
 permissions:
   actions: read
@@ -49,6 +44,8 @@ jobs:
           "$RUNNER_TEMP/app_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UniformTypeIdentifiers -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
           "$RUNNER_TEMP/ask_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
+          "$RUNNER_TEMP/signs_mac_tests"
       - name: Blood's smoke test, without and with the patches
         if: ${{ !cancelled() }}
         run: |

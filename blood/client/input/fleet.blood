@@ -3,14 +3,14 @@
 /// Rust client's list has a heading.
 namespace bphux.input
 
-fn fleet_mark(s: bphux.screen.State) -> (str, str) {
+priv fn fleet_mark(s: bphux.screen.State) -> (str, str) {
     match s {
         .NeedsYou => ("●", "needs you"), .Failed => ("×", "failed"), .Done => ("✓", "done"), .Working => ("◔", "working"),
         .Idle => ("○", "idle"), .Ended => ("–", "ended"), .Unknown | .Bell => ("·", ""),
     }
 }
 
-fn far_state(a: bphux.state.FarAgent) -> bphux.screen.State {
+priv fn far_state(a: bphux.state.FarAgent) -> bphux.screen.State {
     if a.asks || a.state == "blocked" { .NeedsYou }
     else if a.state == "working" { .Working }
     else if a.state == "done" { if a.seen { .Idle } else { .Done } }
@@ -18,12 +18,12 @@ fn far_state(a: bphux.state.FarAgent) -> bphux.screen.State {
     else { .Unknown }
 }
 
-fn listed_words(parts: Vec<str>) -> str { std.text.join([p.clone() for p in parts if !p.is_empty()], " · ") }
+priv fn listed_words(parts: Vec<str>) -> str { std.text.join([p.clone() for p in parts if !p.is_empty()], " · ") }
 
-fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) || p.urgent }
+priv fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) || p.urgent }
 
 /// Opens on the first pane that waits for the person.
-fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
+priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     let first: Option<u64> = .None
     for t in 0..c.tabs.len() {
@@ -51,7 +51,7 @@ fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
             let mark = fleet_mark(far_state(a))
             rows.push(bphux.state.Choice { label: "${mark.0} ${a.name} · ${s.name}", detail: listed_words([a.pane.host.clone(), mark.1.clone()]), action: .FindJump { pane: a.pane.clone(), session: s.name.clone(), text: "", nth: 0 } })
         }
-        if rows.len() == before { rows.push(bphux.state.Choice { label: "Switch to ${s.name}", detail: if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }, action: .SwitchSession { name: s.name.clone() } }) }
+        if rows.len() == before { rows.push(bphux.state.Choice { label: "Switch to ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) }
     }
     if rows.is_empty() { return .Say { text: "there is no pane to list" } }
     menu("Agents", move rows, first ?? 0)

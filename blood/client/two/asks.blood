@@ -2,8 +2,8 @@
 /// that it never answers another question than that.
 namespace bphux.two
 
-const ASK_ANSWER: u8 = 0x6B
-const ANSWERED: u8 = 0xE8
+pub const ASK_ANSWER: u8 = 0x6B
+pub const ANSWERED: u8 = 0xE8
 
 /// How a question is answered, as far as this client can. `Other` is only shown.
 @derive(Eq, Show)
@@ -30,7 +30,7 @@ pub struct Ask {
 /// A person is at this client, so who may answer makes no difference to it.
 pub fn Ask.takes_answer(a: Ask) -> bool { a.answerable && !(a.form is .Other) }
 
-fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
+priv fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
     let a = Ask { id: c.field("id")?.as_str()?, title: c.opt_str("title")? ?? "", body: c.opt_str("body")? ?? "" }
     a.revision = c.u64_or("revision", 0)?
     a.open_in = c.opt_str("open_in")? ?? ""
@@ -39,7 +39,7 @@ fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
     a
 }
 
-fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
+priv fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
     let word = word_of(f)?
     if word == "confirm" { return .Confirm }
     if word == "text" { return .Text }
@@ -72,7 +72,7 @@ pub struct Asked { pub block: Key, pub ask: str, pub revision: u64 }
 
 /// An answer that nothing was heard of yet. `operation` is its id: the server gives the block no more
 /// than one answer with it, so that it can go out again. `again`: it did, on another connection.
-struct Answering { request: u32, to: Asked, operation: Key, reply: str, again: bool = false }
+priv struct Answering { request: u32, to: Asked, operation: Key, reply: str, again: bool = false }
 
 pub fn Link.reply(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], to: Asked, reply: str) {
     // The server takes one at a time.
@@ -84,7 +84,7 @@ pub fn Link.reply(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], to: Asked, 
     l.replies.push(move a)
 }
 
-fn put_reply(mut out: std.bytes.Bytes, host: Key, a: Answering) {
+priv fn put_reply(mut out: std.bytes.Bytes, host: Key, a: Answering) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, a.request.to_u64(), 4)
     let at = host.bytes()
@@ -98,7 +98,7 @@ fn put_reply(mut out: std.bytes.Bytes, host: Key, a: Answering) {
 }
 
 /// Sends the answers again whose verdict was lost with the connection, each with the id it had.
-fn Link.reply_again(mut l: Link, mut out: std.bytes.Bytes) {
+pub fn Link.reply_again(mut l: Link, mut out: std.bytes.Bytes) {
     for i in 0..l.replies.len() {
         let request = l.number()
         l.replies[i].request = request
@@ -107,13 +107,13 @@ fn Link.reply_again(mut l: Link, mut out: std.bytes.Bytes) {
     }
 }
 
-fn Link.take_reply(mut l: Link, request: u32) -> Option<Answering> {
+pub fn Link.take_reply(mut l: Link, request: u32) -> Option<Answering> {
     let i = l.replies.find_index({ r => r.request == request })?
     .Some(l.replies.remove(i) ?? { return .None })
 }
 
 /// What became of an answer. The server takes the question away itself when it was taken.
-fn Link.answered(mut l: Link, body: [u8]) -> News {
+pub fn Link.answered(mut l: Link, body: [u8]) -> News {
     let .Some(a) = l.take_reply(bphux.uint(body, 1).to_u32()) else { return .Nothing }
     let verdict = bphux.uint(body, 4)
     if verdict == 1 { return .Changed }
@@ -134,14 +134,14 @@ pub fn Link.is_answering(l: Link, to: Asked) -> bool { l.replies.any { a => a.to
 pub fn Link.is_unsure(l: Link, to: Asked) -> bool { l.unsure.contains(to) }
 
 /// Whether a block still asks just that.
-fn View.is_open(v: View, a: Asked) -> bool {
+pub fn View.is_open(v: View, a: Asked) -> bool {
     let .Some(r) = v.row(a.block) else { return false }
     r.live.asks.any { q => q.id == a.ask && q.revision == a.revision }
 }
 
 /// Why an answer did not get as far as the block. The question stays.
-fn not_answered(body: [u8]) -> str {
+priv fn not_answered(body: [u8]) -> str {
     let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
-    let reason = try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? ?? "" } catch { std.json.Bad => "" }
-    if reason == "not_yet" { "This phux server cannot pass on answers yet. The question is still open; answer it in the program that asks" } else { "Your answer was not sent: ${why}" }
+    let reason: Option<str> = try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? } catch { std.json.Bad => .None }
+    if reason == .Some("not_yet") { "This phux server cannot pass on answers yet. The question is still open; answer it in the program that asks" } else { "Your answer was not sent: ${why}" }
 }

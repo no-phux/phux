@@ -1,0 +1,155 @@
+/// Folders and `phux://` links that the system opens this app with. Any program can open a link. It only
+/// shows what is there, opens a shell in a folder, or asks whether to add a computer; it names no program.
+namespace desk.app
+
+/// What the person opened, once it has been looked at.
+@derive(Eq, Show)
+pub enum Asked {
+    /// A new pane in that folder, which is there. `apart` in a session of its own.
+    Folder { path: str, apart: bool = false },
+    Pane { pane: bphux.state.PaneId },
+    Session { name: str },
+    /// Tabs count from 0 here, and from 1 in the link.
+    Tab { session: str, index: u64 },
+    /// One more window.
+    Window,
+    /// Asks whether to add the computer that this link of `phux pair` is of.
+    Pair { link: str },
+    /// Why nothing is opened.
+    Not { why: str },
+}
+
+/// Something that waits for this computer's sessions to be known.
+pub struct Opening { pub what: Asked, pub since: u64 }
+
+/// How long it waits. Later the person has gone on to something else.
+priv const ASKED_NS: u64 = 10000000000
+
+priv const SCHEME: str = "phux://"
+
+/// What a link means. A folder has yet to be looked for. None when it is no link of phux.
+pub fn read_asked(url: str) -> Option<Asked> {
+    let link = url.trim()
+    if desk.base.pair_fields(link) is .Some(_) { return .Some(.Pair { link: link.clone() }) }
+    if !link.starts_with(SCHEME) { return .None }
+    let rest = link[SCHEME.len..]
+    let cut = rest.find("/") ?? rest.len
+    let kind = rest[..cut]
+    let to = bare(rest[cut..])
+    .Some(match kind {
+        "pane" => if pane_named(to) is .Some(pane) { .Pane { pane } } else { .Not { why: "This link does not name a pane." } },
+        "session" => if name_of(to) is .Some(name) { .Session { name } } else { .Not { why: "This link does not name a session." } },
+        "tab" => tab_named(to) ?? .Not { why: "This link does not name a tab." },
+        "folder" => if desk.base.unescaped(rest[cut..]) is .Some(path) { .Folder { path: if path.is_empty() { "/" } else { path } } } else { .Not { why: "This link does not name a folder." } },
+        _ => .Not { why: "This version cannot open that phux link." },
+    })
+}
+
+/// Without the slash before it and those after it.
+pub fn bare(text: str) -> str {
+    let from: u64 = if text.starts_with("/") { 1 } else { 0 }
+    let to: u64 = text.len
+    while to > from && text[to - 1..to] == "/" { to -= 1 }
+    text[from..to].clone()
+}
+
+/// `@3`, or `HOST/@3` for a pane of a linked computer.
+priv fn pane_named(text: str) -> Option<bphux.state.PaneId> {
+    let parts = text.split("/")
+    if parts.len() > 2 { return .None }
+    let host = if parts.len() == 2 { parts[0].clone() } else { "" }
+    let id = parts[parts.len() - 1].clone()
+    if !id.starts_with("@") || parts.len() == 2 && host.is_empty() { return .None }
+    for b in std.bytes.of_str(host).view_of() { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.' || b == ':') { return .None } }
+    let n = std.num.parse_u64(id[1..]) ?? { return .None }
+    if n > 0xFFFFFFFF { return .None }
+    .Some(bphux.state.PaneId { host: host.clone(), id: n.to_u32() })
+}
+
+priv fn tab_named(text: str) -> Option<Asked> {
+    let cut = text.rfind("/") ?? { return .None }
+    let session = name_of(text[..cut])?
+    let n = std.num.parse_u64(text[cut + 1..]) ?? { return .None }
+    if n == 0 { return .None }
+    .Some(.Tab { session, index: n - 1 })
+}
+
+priv fn name_of(text: str) -> Option<str> {
+    let name = desk.base.unescaped(text)?
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+pub fn App.ask(mut a: App, what: Asked) { a.asked.push(Opening { what: what.clone(), since: a.now }) }
+
+/// Opens what waits, in the window in front, once the sessions of this computer are known.
+pub fn App.open_asked(mut a: App) {
+    if a.asked.is_empty() { return }
+    let w = a.front() ?? { return }
+    let up = a.lines.any({ l => l.computer.is_empty() && !l.server.left && l.core.placed })
+    for o in std.mem.take(mut a.asked) {
+        if o.what is .Not { why } { a.say_here(w, why); continue }
+        if up || o.what is .Pair { .. } | .Window { a.open_one(w, o.what); continue }
+        if a.now >= o.since + ASKED_NS { a.say_here(w, "The phux server on this computer is not reached, so nothing was opened."); continue }
+        a.asked.push(o.clone())
+    }
+}
+
+/// Says it in the window in front.
+pub fn App.say(mut a: App, text: str) { if a.front() is .Some(w) { a.say_here(w, text) } }
+
+priv fn App.say_here(mut a: App, w: u64, text: str) { if a.keyed(w) is .Some(line) && a.numbered(line) is .Some(n) { a.lines[n].say(text) } }
+
+priv fn App.open_one(mut a: App, w: u64, what: Asked) {
+    let all = a.computers()
+    let here = all.find_index({ c => c.name.is_empty() }) ?? { return }
+    let place: Option<desk.base.Place> = .None
+    let why = ""
+    match what {
+        .Folder { path, apart } => { a.open_pane(w, "", if apart { free_name(all[here].sessions, path) } else { a.session_here(w, all[here].sessions) }, path, [], .Here); return },
+        .Pane { pane } => {
+            for s in all[here].sessions { for t in s.tabs { for p in t.panes { if p.pane.pane == pane { place = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }) } } } }
+            why = "That pane is not on this computer, so nothing was opened."
+        },
+        .Session { name } => {
+            for s in all[here].sessions { if s.name == name { place = .Some(desk.base.Place { line: s.line, session: name.clone() }) } }
+            why = "There is no session \"${name}\" on this computer, so nothing was opened."
+        },
+        .Tab { session, index } => {
+            for s in all[here].sessions { if s.name == session && index < s.tabs.len() { place = .Some(desk.base.Place { line: s.line, session: session.clone(), tab: .Some(s.tabs[index].index) }) } }
+            why = "Session \"${session}\" has no tab ${index + 1} on this computer, so nothing was opened."
+        },
+        .Window => { a.own(w, "new-window", .None); return },
+        .Pair { link } => { a.offer_pair(w, link); return },
+        .Not { why: said } => { why = said.clone() },
+    }
+    if place is .Some(p) { a.show(w, p, .Here) } else { a.say_here(w, why) }
+}
+
+priv fn App.offer_pair(mut a: App, w: u64, link: str) {
+    let act = desk.base.named("open-link")
+    act.args.push(toml.Entry { key: "link", value: .Str(link.clone()) })
+    let out = desk.base.Out {}
+    a.run(w, act, .None, mut out)
+    a.carry_out(w, mut out)
+    // The keys go to the question from now on, not to the pane below it.
+    a.opened = .Some(a.windows[w].id)
+}
+
+/// The session of this computer that the window shows, or else its first.
+priv fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
+    let at = a.windows[w].facts.at
+    let frames = a.windows[w].facts.frames
+    if at < frames.len() { if frames[at].computer.is_empty() && !frames[at].session.is_empty() { return frames[at].session.clone() } }
+    for f in frames { if f.computer.is_empty() && !f.session.is_empty() { return f.session.clone() } }
+    if all.is_empty() { "shell" } else { all[0].name.clone() }
+}
+
+/// The folder's name, with a number when there is such a session.
+priv fn free_name(all: [desk.base.Session], path: str) -> str {
+    let cut = path.rfind("/") ?? 0
+    let name = if path.len > 1 { path[cut + 1..].clone() } else { "shell" }
+    let n: u64 = 1
+    let out = name.clone()
+    while all.any({ s => s.name == out }) { n += 1; out = "${name}-${n}" }
+    out
+}

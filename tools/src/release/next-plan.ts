@@ -22,7 +22,8 @@ const BUILDERS = [
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
-  "blood/ghostty/**",
+  "blood/{client,ghostty}/**",
+  "tools/src/dev/blood-client.ts",
 ];
 
 /** Why the CLI needs a build, or undefined when `paths` cannot change it. */

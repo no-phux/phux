@@ -3,19 +3,19 @@
 /// that had the focus when it began, and never about a later one.
 namespace bphux.state
 
-const MOST_OPENED: u64 = 16
-const MOST_SCREEN: u64 = 8192
-const MOST_FOUND: u64 = 128
-const MOST_PATH: u64 = 1024
+priv const MOST_OPENED: u64 = 16
+priv const MOST_SCREEN: u64 = 8192
+priv const MOST_FOUND: u64 = 128
+priv const MOST_PATH: u64 = 1024
 /// What the server takes of one paste that it says it got.
-const MOST_PASTE: u64 = 65000
+priv const MOST_PASTE: u64 = 65000
 
 /// What an open request waits for. `request` is that to the server.
 @derive(Eq)
-enum Waits { Nothing, Dialog { line: bool }, Paths { request: u32, root: str }, Paste { request: u32 }, Open { request: u32 }, Close { request: u32, handle: str } }
+priv enum Waits { Nothing, Dialog { line: bool }, Paths { request: u32, root: str }, Paste { request: u32 }, Open { request: u32 }, Close { request: u32, handle: str } }
 
 /// `number` is 0 while no action talks.
-struct Talking {
+priv struct Talking {
     number: u64 = 0,
     plugin: str = "",
     anchor: Option<PaneId> = .None,
@@ -36,7 +36,7 @@ struct Talking {
 }
 
 /// Begins a dialogue in the place of any other.
-fn Core.begin_talk(mut c: Core, plugin: str) -> u64 {
+pub fn Core.begin_talk(mut c: Core, plugin: str) -> u64 {
     c.end_talk()
     c.talks += 1
     let t = Talking { number: c.talks, plugin: plugin.clone(), anchor: c.focused() }
@@ -56,7 +56,7 @@ pub fn Core.end_talk(mut c: Core) {
 }
 
 /// Closes a pane that the action opened.
-fn Core.shut(mut c: Core, pane: PaneId, move why: Why) -> u32 {
+pub fn Core.shut(mut c: Core, pane: PaneId, move why: Why) -> u32 {
     if c.is_popup(pane) {
         c.client.popup = .None
         c.client.panes.retain { x => x.id != pane }
@@ -67,7 +67,7 @@ fn Core.shut(mut c: Core, pane: PaneId, move why: Why) -> u32 {
     n
 }
 
-fn asks_for_plugin(o: Option<Overlay>) -> bool {
+priv fn asks_for_plugin(o: Option<Overlay>) -> bool {
     match o {
         .Some(.Menu { rows, .. }) => rows.len() > 0 && rows[0].action is .TellPlugin { .. },
         .Some(.Prompt { ask, .. }) => ask == .Plugin,
@@ -80,12 +80,12 @@ pub fn Core.talk_reply(mut c: Core) -> Option<(str, bool)> {
     match std.mem.take(mut c.talking.reply) { .Some(r) => .Some((r, c.talking.over)), .None => .None }
 }
 
-fn Core.replies(mut c: Core, move result: str) { c.talking.reply = .Some(result); c.talking.waits = .Nothing }
-fn Core.well(mut c: Core, value: str) { c.replies("{\"status\":\"success\",\"value\":${value}}") }
-fn Core.no(mut c: Core, how: Unmet, why: str) { c.replies(unmet(how, why)) }
+pub fn Core.replies(mut c: Core, move result: str) { c.talking.reply = .Some(result); c.talking.waits = .Nothing }
+pub fn Core.well(mut c: Core, value: str) { c.replies("{\"status\":\"success\",\"value\":${value}}") }
+pub fn Core.no(mut c: Core, how: Unmet, why: str) { c.replies(unmet(how, why)) }
 
 /// Why the pane it is about is not the one it was; empty while it is.
-fn Core.moved_on(c: Core) -> str {
+priv fn Core.moved_on(c: Core) -> str {
     let .Some(p) = c.talking.anchor else { return "" }
     if c.pane_at(p) is .None || (c.entry_of(p) is .None && !c.is_popup(p)) { return "captured pane presentation was removed or replaced" }
     if c.talking.instance.is_empty() { return "" }
@@ -94,7 +94,7 @@ fn Core.moved_on(c: Core) -> str {
 }
 
 /// A question put away without an answer is answered so, and a pane that is gone ends the dialogue.
-fn Core.settle_talk(mut c: Core) {
+pub fn Core.settle_talk(mut c: Core) {
     if c.talking.number == 0 || c.talking.reply is .Some(_) { return }
     let asking = c.talking.waits is .Dialog { .. }
     if asking && !asks_for_plugin(c.client.overlay) { c.no(.Cancelled, "dialog dismissed") }
@@ -107,13 +107,13 @@ fn Core.settle_talk(mut c: Core) {
 }
 
 /// The person's answer.
-fn Core.tell_plugin(mut c: Core, text: str) {
+pub fn Core.tell_plugin(mut c: Core, text: str) {
     let .Dialog { line } = c.talking.waits else { return }
     c.well(if line { "{\"kind\":\"input\",\"text\":${std.json.encode(text)}}" } else { "{\"kind\":\"pick\",\"id\":${std.json.encode(text)}}" })
 }
 
 /// The server's answer to a request of the dialogue: `why` is empty when it did it.
-fn Core.talk_answered(mut c: Core, request: u32, why: str) {
+pub fn Core.talk_answered(mut c: Core, request: u32, why: str) {
     match c.talking.waits.clone() {
         .Paste { request: n } if n == request => { if why.is_empty() { c.well("{\"kind\":\"pasted\"}") } else { c.no(.Refused, why) } },
         .Close { request: n, handle } if n == request => {
@@ -123,12 +123,12 @@ fn Core.talk_answered(mut c: Core, request: u32, why: str) {
             c.talking.owned.retain { o => o.0 != handle }
             c.well("{\"kind\":\"closed\"}")
         },
-        _ => {},
+        .Nothing | .Dialog | .Paths | .Paste | .Open | .Close => {},
     }
 }
 
 /// A pane that was asked for is there, or `why` it is not. One for a dialogue that is over goes again.
-fn Core.talk_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
+pub fn Core.talk_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
     let .Open { request: n } = c.talking.waits else { return }
     if n != request { return }
     let .Some(p) = pane else { c.no(.Refused, why); return }
@@ -139,7 +139,7 @@ fn Core.talk_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
 }
 
 /// What was found, when it was the action that asked. False when it was not.
-fn Core.talk_found(mut c: Core, request: u32, f: PathsFound) -> bool {
+pub fn Core.talk_found(mut c: Core, request: u32, f: PathsFound) -> bool {
     let .Paths { request: n, root } = c.talking.waits.clone() else { return false }
     if n != request { return false }
     if !f.refused.is_empty() { c.no(.Refused, "ordinary path search: ${f.refused}"); return true }
@@ -215,19 +215,21 @@ pub fn Core.effect(mut c: Core, e: Effect) {
         .Notify { text, failure } => {
             let line = clean(text, 4096)
             if failure { c.say(.Failure, "Plugin error: ${line}") } else { c.say(.Info, "Plugin: ${line}") }
+            let last = c.client.notices.len() - 1
+            c.client.notices[last].from = .Some(c.talking.plugin.clone())
             c.well("{\"kind\":\"notified\"}")
         },
     }
 }
 
-fn Core.may_ask(mut c: Core) -> bool {
-    let free = match c.client.overlay { .None | .Some(.Card { .. }) | .Some(.Toast { .. }) | .Some(.WhichKey) => true, _ => false }
+priv fn Core.may_ask(mut c: Core) -> bool {
+    let free = c.client.may_be_asked()
     if !free { c.no(.Refused, "another question is already open") }
     free
 }
 
 /// A plugin's words, on one line and with an end.
-fn clean(text: str, most: u64) -> str {
+priv fn clean(text: str, most: u64) -> str {
     let line = harmless_line(text)
     let end = line.len()
     let n: u64 = 0
@@ -236,14 +238,14 @@ fn clean(text: str, most: u64) -> str {
 }
 
 /// The first `most` bytes, to the end of a whole character.
-fn head(text: str, most: u64) -> str {
+priv fn head(text: str, most: u64) -> str {
     if text.len() <= most { return text.clone() }
     let end = most
     while end > 0 && text.byte(end) >= 0x80 && text.byte(end) < 0xC0 { end -= 1 }
     text[0..end].clone()
 }
 
-fn Core.tell_panes(mut c: Core) {
+priv fn Core.tell_panes(mut c: Core) {
     let ids: Vec<PaneId> = []
     for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { ids.push(e.pane.clone()) } } }
     if c.client.popup is .Some(p) { ids.push(p.pane.clone()) }
@@ -260,7 +262,7 @@ fn Core.tell_panes(mut c: Core) {
     c.well("{\"kind\":\"panes\",\"panes\":[${std.text.join(all, ",")}],\"captured\":${captured}}")
 }
 
-fn Core.pane_fact(c: Core, id: PaneId) -> str {
+priv fn Core.pane_fact(c: Core, id: PaneId) -> str {
     let .Some(i) = c.pane_at(id) else { return "null" }
     let p = c.client.panes[i]
     let agent = if p.agent.is_empty() { "null" } else { std.json.encode(clean(p.agent, 64)) }
@@ -269,7 +271,7 @@ fn Core.pane_fact(c: Core, id: PaneId) -> str {
     "{\"pane\":${std.json.encode(pane_name_of(id))},\"target\":${c.target_json(.Some(id.clone()), false)},\"title\":${std.json.encode(clean(p.program_title, 256))},\"cwd\":${cwd},\"agent\":${agent},\"state\":${state}}"
 }
 
-fn Core.tell_screen(mut c: Core) {
+priv fn Core.tell_screen(mut c: Core) {
     let .Some(p) = c.talking.anchor else { c.no(.Refused, "no captured pane to observe"); return }
     let .Some(i) = c.pane_at(p) else { c.no(.Refused, "captured pane no longer exists"); return }
     if !c.client.panes[i].replica.drawable() { c.no(.Refused, "captured pane has no committed terminal publication"); return }
@@ -280,7 +282,8 @@ fn Core.tell_screen(mut c: Core) {
     c.well("{\"kind\":\"screen\",\"text\":${std.json.encode(text)},\"truncated\":${text.len() < all.len()}}")
 }
 
-fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
+priv fn Core.open_for_plugin(mut c: Core, name: str, wish: PluginPlace) {
+    let place = c.placed_as(wish)
     let .Some(from) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane anchor"); return }
     if !from.host.is_empty() || !c.client.away.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
     if c.talking.owned.len() >= MOST_OPENED { c.no(.Refused, "invocation pane limit reached"); return }
@@ -303,7 +306,7 @@ fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
 
 /// Types into the pane it is about, and into no other that is in step with it. Nobody is asked, so
 /// what could run a command is refused.
-fn Core.paste_for_plugin(mut c: Core, text: str) {
+priv fn Core.paste_for_plugin(mut c: Core, text: str) {
     let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured execution"); return }
     let .Some(i) = c.pane_at(p) else { c.no(.Refused, "captured pane no longer exists"); return }
     if c.client.panes[i].holder == .Some(false) { c.no(.Refused, "another client holds the input lease"); return }

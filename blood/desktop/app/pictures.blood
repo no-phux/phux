@@ -1,0 +1,59 @@
+/// Pasting what is not text. The path of a file is typed into the pane; a picture, and a file for a pane on
+/// another computer, is sent to the computer of the pane first, and what is typed after it waits for that.
+namespace desk.app
+
+/// So long may it take until it is there. Less than `phux upload` waits by itself.
+priv const SEND_NS: u64 = 50000000000
+
+/// The clipboard had files or a picture for the paste at place `i`.
+pub fn App.pasted_items(mut a: App, i: u64, items: desk.base.Copied) {
+    let line = a.early[i].line
+    let n = a.numbered(line) ?? { a.no_paste(i, ""); return }
+    match items {
+        .Files { paths } => {
+            if a.lines[n].computer.is_empty() { a.early[i].what = .Text { text: .Some(desk.pane.quoted(paths)) }; return }
+            if paths.len() > 1 { a.no_paste(i, "Only one file at a time can be pasted into a pane on another computer."); return }
+            a.send(i, n, paths[0])
+        },
+        .Picture { path } => a.send(i, n, path),
+    }
+}
+
+priv fn App.send(mut a: App, i: u64, n: u64, path: str) {
+    let p = a.pane_of(n, a.early[i].to) ?? {
+        a.effects.push(.Forget { path: path.clone() })
+        a.no_paste(i, "The pane is not there yet, so the picture was not pasted.")
+        return
+    }
+    let args: Vec<str> = ["phux", "upload", "--json", "--timeout", "45s"]
+    if !a.lines[n].computer.is_empty() { args.push("--remote"); args.push(a.lines[n].computer.clone()) }
+    args.push("--")
+    args.push(if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" })
+    args.push(path.clone())
+    a.early[i].sends = path.clone()
+    a.early[i].since = a.now + SEND_NS
+    a.effects.push(.Exec { to: Asker { win: a.early[i].win, area: EARLY, what: path.clone() }, args, cwd: "" })
+}
+
+/// `phux upload` ended. What it wrote is the path on the other side, or why there is none.
+pub fn App.sent(mut a: App, path: str, status: Option<i64>, said: str, err: str) {
+    a.effects.push(.Forget { path: path.clone() })
+    let i = a.early.find_index({ e => e.sends == path }) ?? { return }
+    let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
+    let there = text_at(v, "receipt", "path")
+    if status == .Some(0) && !there.is_empty() { a.early[i].what = .Text { text: .Some(desk.pane.quoted([there])) }; a.early[i].since = a.now; return }
+    let why = text_at(v, if v.get_view("error") is .Some(_) { "error" } else { "receipt" }, "message")
+    if why.is_empty() { why = err[..err.find("\n") ?? err.len].clone() }
+    a.no_paste(i, "It could not be sent to the computer of the pane, so nothing was pasted. ${why}")
+}
+
+/// Gives up the paste at place `i`, and what comes after it goes on.
+priv fn App.no_paste(mut a: App, i: u64, why: str) {
+    let e = a.early.remove(i) ?? { return }
+    if a.numbered(e.line) is .Some(n) { a.lines[n].say(why) }
+}
+
+priv fn text_at(v: std.json.Value, part: str, key: str) -> str {
+    if v.get_view(part) is .Some(x) { if x.get_view(key) is .Some(y) { return y.as_str() ?? "" } }
+    ""
+}

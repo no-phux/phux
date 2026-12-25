@@ -3,18 +3,20 @@
 /// terminal as more than text.
 namespace bphux.state
 
-const NOTE_KEY: str = "phux.note/v1"
-const NOTIFY_KEY: str = "phux.notify/v1"
-const MOST_NOTE: u64 = 4096
+priv const NOTE_KEY: str = "phux.note/v1"
+priv const NOTIFY_KEY: str = "phux.notify/v1"
+priv const MOST_NOTE: u64 = 4096
 
 /// A note that is also for whoever does not see its pane.
-pub struct PaneNote { pub pane: PaneId, pub title: str, pub body: str = "" }
+/// `from` is how its pane is called in a command, or empty for a note of 2.0.
+/// One that is not `loud` is only for whoever looks at the window.
+pub struct PaneNote { pub pane: PaneId, pub from: str = "", pub title: str, pub body: str = "", pub loud: bool = true }
 
 /// `text` on one line, without control characters and without those that reorder what follows.
 pub fn one_line(text: str) -> str { harmless_line(text).trim().clone() }
 
 /// The same with the blanks around it.
-fn harmless_line(text: str) -> str {
+priv fn harmless_line(text: str) -> str {
     let out = ""
     for ch in text.chars() {
         if ch < 32 || (ch >= 127 && ch < 160) { std.text.push_scalar(mut out, 32); continue }
@@ -25,10 +27,10 @@ fn harmless_line(text: str) -> str {
 }
 
 /// How a pane is called in a command: `@7`, or `edge/@7` on another machine.
-fn selector(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${one_line(id.host)}/@${id.id}" } }
+priv fn selector(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${one_line(id.host)}/@${id.id}" } }
 
 /// Shows a note, unless its pane is kept quiet.
-fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
+pub fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
     if json.len() == 0 || json.len() > MOST_NOTE || c.muted.contains(id) { return }
     let v = std.json.decode_bytes<std.json.Value>(json) ?? { return }
     let title = one_line(word(v, "title"))
@@ -37,6 +39,7 @@ fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
     let level = word(v, "level")
     let loud = level == "warn" || level == "error"
     let from = selector(id)
+    if c.gives_notes { c.notes.push(PaneNote { pane: id.clone(), from, title, body, loud: loud || yes(v, "notify") }); return }
     // A box, unless the person is in the middle of something.
     if c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
         let lines: Vec<str> = if body.is_empty() { [] } else { [body.clone()] }
@@ -46,11 +49,11 @@ fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
         let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
         c.say(if loud { .Warning } else { .Info }, text)
     }
-    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), title: "${from}: ${title}", body }) }
+    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), from, title, body }) }
 }
 
 /// A pane's own setting; one that is no word phux knows is as none.
-fn Core.set_quiet(mut c: Core, id: PaneId, mode: [u8]) {
+pub fn Core.set_quiet(mut c: Core, id: PaneId, mode: [u8]) {
     c.muted.retain { p => p != id }
     if mode == b"off" || mode == b"unread-only" { c.muted.push(id.clone()) }
 }

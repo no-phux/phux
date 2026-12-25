@@ -1,12 +1,12 @@
 namespace desk.drive
 
-fn steps_of(text: str) -> Vec<Step> { match read_script(text, false) { .Ok(s) => s.clone(), .Err(_) => [] } }
+priv fn steps_of(text: str) -> Vec<Step> { match read_script(text, false) { .Ok(s) => s.clone(), .Err(_) => [] } }
 
-fn posted(s: Step) -> (u32, u32, i32, i32) {
+priv fn posted(s: Step) -> (u32, u32, i32, i32) {
     if s is .Post { kind, mods, a, b } { (kind, mods, a, b) } else { (0, 0, 0, 0) }
 }
 
-fn done(d: Do) -> (u32, u32, i32, i32) { if d is .Now(step) { posted(step) } else { (0, 0, 0, 0) } }
+priv fn done(d: Do) -> (u32, u32, i32, i32) { if d is .Now(step) { posted(step) } else { (0, 0, 0, 0) } }
 
 test "a script is read line by line, without its comments" {
     assert steps_of("# first\n\ntype ab\nsleep 20\n").len() == 3
@@ -42,6 +42,16 @@ test "a click on a name finds the middle of what is called so" {
     let _ = s.next(seen, 0)
     let when = if s.next(seen, 7) is .Later { ns } { ns } else { 0 }
     assert when == 5000007
+}
+
+test "two clicks at one place come at once, and what is not a click waits for the picture" {
+    let s = Script.new(steps_of("click cell 1 1\nclick cell 1 1\nmove 5 5\ntype a"))
+    let g = Grid { x: 0.0, y: 0.0, cell_w: 10.0, cell_h: 20.0 }
+    let n: u64 = 0
+    loop { let _ = s.next("", 0, .Some(g)); n += 1; if !s.goes_on() { break } }
+    // Two lines of three steps each, and the way on.
+    assert n == 9
+    assert posted(s.steps[s.at]).0 == ui.engine.EV_TEXT
 }
 
 test "a text that does not come ends the script" {

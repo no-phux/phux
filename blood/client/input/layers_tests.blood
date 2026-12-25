@@ -10,7 +10,7 @@ test "a config's layers are read oldest first and lie over each other" {
         assert layers.len() == 4 && layers[0].contains("C-s") && layers[1].contains("C-b") && layers[2].starts_with("extends")
         assert problems.len() == 2
         assert problems[0].contains("golden/config/config.toml extends itself through") && problems[1].contains("layers/gone.toml, which")
-        let map = Input.layered(layers).map
+        let map = Input.new(layers).map
         for (keys, want) in [("C-b C-z", "next-tab()"), ("C-b m", "last-tab()"), ("C-b z", "none"), ("C-b X", "toggle-zoom()"), ("C-s", "none"), ("C-b d", "detach()")] {
             std.test.assert_eq(keys, runs(mut map, keys), want)
         }

@@ -11,38 +11,35 @@ namespace bphux.input
 pub struct Input {
     /// What of the config is not in use, in words for the person.
     pub problems: Vec<str>,
-    map: Keymap,
-    copy_keys: CopyKeys,
-    decoder: Decoder,
+    priv map: Keymap,
+    priv copy_keys: CopyKeys,
+    priv decoder: Decoder,
     /// Read and not yet handled, from `done` on.
-    queue: Vec<Event> = [],
-    done: u64 = 0,
-    out: Vec<bphux.state.Action> = [],
+    priv queue: Vec<Event> = [],
+    priv done: u64 = 0,
+    priv out: Vec<bphux.state.Action> = [],
     /// When silence settles a lone Escape, and when the which-key list opens.
-    escape_at: Option<u64> = .None,
-    which_at: Option<u64> = .None,
+    priv escape_at: Option<u64> = .None,
+    priv which_at: Option<u64> = .None,
     /// Keys the pane saw go down, whose release it should see too.
-    held: Vec<u32> = [],
-    drag: Drag = .None,
-    click: Click = Click {},
-    visits: Visits = Visits {},
-    trip: Option<Trip> = .None,
-    pick: Option<Pick> = .None,
-    origin: Option<Place> = .None,
-    landed: Option<Landed> = .None,
+    priv held: Vec<u32> = [],
+    priv drag: Drag = .None,
+    priv click: Click = Click {},
+    priv visits: Visits = Visits {},
+    priv trip: Option<Trip> = .None,
+    priv pick: Option<Pick> = .None,
+    priv origin: Option<Place> = .None,
+    priv landed: Option<Landed> = .None,
     /// Panes that take no mouse, and what the terminal was last told to report.
-    quiet: Vec<bphux.state.PaneId> = [],
-    sent: Reports = .None,
+    priv quiet: Vec<bphux.state.PaneId> = [],
+    priv sent: Reports = .None,
     /// An action that waits for the popup to be gone, so that it is about the pane beneath.
-    after: Option<Named> = .None,
-    now_ns: u64 = 0,
+    priv after: Option<Named> = .None,
+    priv now_ns: u64 = 0,
 }
 
-/// `config` is the text of config.toml, empty when there is none.
-pub fn Input.new(config: str) -> Input { Input.layered([config.clone()]) }
-
-/// The same for a config that extends others, oldest first.
-pub fn Input.layered(layers: [str]) -> Input {
+/// `layers` are the texts of config.toml and of those it extends, oldest first.
+pub fn Input.new(layers: [str]) -> Input {
     let map = Keymap.read(layers)
     let problems = std.mem.take(mut map.problems)
     let remaps = read_copy_keys(map.copy_rows, mut problems)
@@ -53,7 +50,7 @@ pub fn Input.layered(layers: [str]) -> Input {
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept.
 pub fn Input.reload(mut i: Input, layers: [str]) {
-    let new = Input.layered(layers)
+    let new = Input.new(layers)
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
@@ -114,7 +111,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
 }
 
 /// What one thing typed came to, with the key mode and the keys so far as they are now.
-fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
+priv fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.Action> {
     if i.map.mode != c.mode { i.out.push(.SetMode { name: i.map.mode.clone() }) }
     let pending = i.map.pending()
     if pending != c.pending { i.out.push(.SetPending { keys: pending }) }
@@ -162,7 +159,7 @@ pub fn Input.serve_two(mut i: Input, two: bool) -> bool {
 
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
 
-fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
+pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
     if k.press is .Release {
         if i.held.contains(k.code) {
             i.held.retain { code => code != k.code }
@@ -175,7 +172,7 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
         if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
-        if o is .WhichKey && k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
+        if k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
     } else if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
     if k.press is .Down {
         i.which_at = .None
@@ -200,13 +197,13 @@ fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bph
     i.out.push(.SendKey { key: k.clone() })
 }
 
-fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
+priv fn focus_of(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.focus() is .Some(p) { .Some(p.to_owned()) } else { .None } }
 
 /// The focused pane of the tab in view, whatever stands over it.
-fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
+priv fn tab_focus(c: bphux.state.Client) -> Option<bphux.state.PaneId> { if c.tab() is .Some(t) { .Some(t.focus.clone()) } else { .None } }
 
 /// Runs a bound action. The key modes, copy mode and where the client has been are this side's own.
-fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
+pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>, a: Named) {
     // Every action closes the popup first but a plugin's and those that only look something up, and
     // for kill-pane that is all of it.
     if c.popup is .Some(_) && !(a.name == "copy-text" || a.name == "answer-pick" || a.name == "plugin-action") {
@@ -243,7 +240,7 @@ fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.PaneId>
     }
 }
 
-fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) {
+pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) {
     if a is .SetCopy { copy } {
         i.copy_keys.selecting = false
         i.copy_keys.object = .None
@@ -267,7 +264,7 @@ fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Action) 
     i.out.push(move a)
 }
 
-fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k: bphux.state.Key) {
+priv fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k: bphux.state.Key) {
     let .Some(p) = c.pane(was.pane) else { i.out.push(.LeaveCopy); return }
     let copy = was.clone()
     let eye = Eye.of(p, p.scroll)
@@ -285,19 +282,19 @@ fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Copy, k:
     }
 }
 
-fn Input.scroll_to(mut i: Input, p: bphux.state.Pane, eye: Eye) {
-    let rows = eye.scroll.to_i64() - p.scroll.to_i64()
+pub fn Input.scroll_to(mut i: Input, p: bphux.state.Pane, eye: Eye) {
+    let rows = eye.moved(p)
     if rows != 0 { i.out.push(.Scroll { pane: p.id.clone(), rows }) }
 }
 
-fn takes_whole_pastes(c: bphux.state.Client, id: bphux.state.PaneId) -> bool {
+priv fn takes_whole_pastes(c: bphux.state.Client, id: bphux.state.PaneId) -> bool {
     let .Some(p) = c.pane(id) else { return false }
     // What an ended program asked for says nothing of the next one.
     if p.ended is .Some(_) { return false }
     p.replica.screen.modes().bracketed_paste
 }
 
-fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
+pub fn Input.paste(mut i: Input, c: bphux.state.Client, data: Vec<u8>) {
     if c.overlay is .Some(o) {
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_paste(o, std.text.from_utf8_lossy(data)); return }
         i.out.push(.Dismiss)

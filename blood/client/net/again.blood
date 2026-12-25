@@ -10,10 +10,10 @@ pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, s
 }
 
 /// Asks a 1.x server for `target`. A 2.0 link greets for itself. `resumes` names the connection before
-/// this one to a server that counts what was typed, and `far` is for a server on another machine.
-pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], far: bool) needs { std.sys.Env } {
+/// this one to a server that counts what was typed. What the client can show for itself is left out of `offer`.
+pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], offer: bphux.Offer) {
     if !(core.two is .None) { return }
-    bphux.hello(mut core.out, "bphux/0.1.0", opens_here(), !core.plain, resumes, far)
+    bphux.hello(mut core.out, "bphux/0.1.0", bphux.Offer { opens: offer.opens, native: !core.plain, packs: offer.packs }, resumes)
     bphux.attach_to(mut core.out, target, 1, core.role)
 }
 
@@ -25,6 +25,12 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core.role = role
     core.locked = old.locked
     core.plain = old.plain
+    core.reads = old.reads
+    core.copies = old.copies
+    core.gives_notes = old.gives_notes
+    core.kind = old.kind
+    core.state_dir = old.state_dir.clone()
+    core.client.plugins = std.mem.take(mut old.client.plugins)
     if old.looks_everywhere() { core.look_everywhere() }
     core.visited = old.seen_here()
     core.marks = std.mem.take(mut old.marks)

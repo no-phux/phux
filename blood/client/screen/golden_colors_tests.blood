@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_colors_16() -> Vec<str> {
+priv fn golden_colors_16() -> Vec<str> {
     [
         "80 12 cursor 41 3",
         " 0 edit   1 ● logs  +                                 work noon  + session   ●1 ",
@@ -32,7 +32,7 @@ fn golden_colors_16() -> Vec<str> {
     ]
 }
 
-fn golden_colors() -> Vec<str> {
+priv fn golden_colors() -> Vec<str> {
     [
         "80 12 cursor 41 3",
         " 0 edit   1 ● logs  +                                 work noon  + session   ●1 ",

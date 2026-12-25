@@ -9,32 +9,65 @@ priv const LIMIT_NS: u64 = 600000000000
 priv const MOST: u64 = 4194304
 
 pub linear struct Edge {
-    jobs: bphux.net.Jobs,
+    priv jobs: bphux.net.Jobs,
     /// Who asked for each program that runs. Its place is the tag.
-    asked: Vec<desk.app.Asker>,
+    pub asked: Vec<desk.app.Asker>,
     /// What is due, and when.
-    timers: Vec<(u64, desk.app.Asker)>,
+    priv timers: Vec<(u64, desk.app.Asker)>,
+    /// Files that are looked at every second while a window is in front, and how they were then.
+    priv watched: Vec<Watched> = [],
+    priv looked: u64 = 0,
+    pub front: bool = false,
     /// The programs that are the way to another computer, by tag, and the line each is for.
-    ways: Vec<(u64, u32)>,
+    priv ways: Vec<(u64, u32)>,
+    /// Ports of other computers that are here, for links.
+    priv carried: Vec<Carried> = [],
+    /// The sign-in that is going on.
+    priv signs: Option<SignIn> = .None,
+    /// The programs that speak for the ssh-agent, by tag, and the line each is for.
+    priv agents: Vec<(u64, u32)> = [],
+    /// The actions of plugins, by tag, and the line each is for.
+    priv acts: Vec<(u64, u32)> = [],
+    /// The Lua of the person, one for each computer.
+    priv engines: Vec<Engine> = [],
     /// The server of this computer.
-    socket: str,
+    priv socket: str,
     /// Where phux itself is.
-    phux: str,
+    pub phux: str,
     /// Runs under a script: nothing is copied or opened, and it is said instead.
-    dry: bool,
+    priv dry: bool,
     /// For the clipboard, which only a window can write.
     pub copied: Option<str>,
     /// Who waits for what is on it.
     pub pasting: Vec<desk.app.Asker> = [],
     /// What a dry run copied last.
-    clip: str = "",
+    priv clip: str = "",
     /// What a dry run would have done, for the script to look at.
-    said: str,
+    pub said: str,
+    /// What the system refused, for whoever started the app.
+    pub refused: Vec<str> = [],
+    /// Pictures that were written for a paste, to be taken away again.
+    priv pictures: Vec<str> = [],
+    /// The screenshots that are being taken: the program, and the file it writes.
+    priv shots: Vec<(u64, str)> = [],
+    /// What the system was told of the app.
+    priv shown: Shown = Shown {},
+    /// The menu bar that the system has.
+    priv menus: Vec<native.Menu> = [],
 }
+
+/// `open` counts what it was told to do and has not said the end of. It is looked at often only then, and
+/// not while it waits for the person.
+priv struct Engine { tag: u64, computer: str, open: u64 = 0, heard: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub struct Watched { pub to: desk.app.Asker, pub path: str, priv stamp: Option<str> = .None }
+
+priv const WATCH_NS: u64 = 1000000000
 
 pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
 
-pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
+pub fn Edge.close(move e: Edge) needs { std.os.Libc, std.sys.Process } {
+    e.end_sign_in()
     let Edge { jobs, .. } = move e
     jobs.close()
 }
@@ -42,6 +75,7 @@ pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
 /// When a program that runs is looked at again.
 pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
     let at = e.jobs.wake(now_ns)
+    if e.front && !e.watched.is_empty() { at = .Some(std.num.min(at ?? e.looked + WATCH_NS, e.looked + WATCH_NS)) }
     for t in e.timers { at = .Some(std.num.min(at ?? t.0, t.0)) }
     at
 }
@@ -49,39 +83,78 @@ pub fn Edge.wake(e: Edge, now_ns: u64) -> Option<u64> {
 pub fn Edge.told(e: Edge) -> str { e.said.clone() }
 
 /// Does what the app asked for. What came of it is in the answer.
-pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io } {
+pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.Event> needs { Io, native.AppHost, native.AppSys } {
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) {
         match x {
             .Dial { n, computer, target } => a.lines.push(desk.line.Line.open(n, computer, e.socket, target.clone())),
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
             .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()), fault: "" } }) } else { e.pasting.push(to.clone()) },
-            .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", now_ns, mut out) },
-            .Exec { to, args, cwd } => e.start(to, args, cwd, now_ns, mut out),
+            .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", .None, now_ns, mut out) },
+            .SignIn { to, computer } => e.sign_in(to, computer, now_ns, mut out),
+            .Answer { text } => e.answer(text),
+            .EndSignIn => e.end_sign_in(),
+            .Reach { to } => e.reach(mut a, to, now_ns),
+            .Exec { to, args, cwd, tell, within_ns } => e.start_for(within_ns ?? LIMIT_NS, to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
             .Save { to, path, edits } => {
                 let (text, fault) = commit(path, edits)
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
+            .Watch { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone() }); e.looked = 0 },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
+            .Notice { note } => e.notice(note),
+            .Withdraw { id } => e.withdraw(id),
+            .Act { line, run } => e.act(mut a, line, run),
+            .Lua { computer, text } => e.tell_lua(computer, text, now_ns),
+            .Forget { path } => e.forget(path),
+            .Shoot => e.shoot(now_ns, mut out),
+            .Choose => e.choose(mut out),
+            .Ring => e.ring(now_ns, mut out),
+            .Fonts { to } => e.fonts(to, now_ns, mut out),
         }
     }
+    e.front = e.dry || a.windows.any({ w => w.facts.window.focused })
+    e.look_at_files(now_ns, mut out)
     for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
     e.timers.retain { t => t.0 > now_ns }
     for l in mut a.lines {
         let .Some((host, door)) = std.mem.take(mut l.server.calls) else { continue }
         let tag = e.asked.len()
-        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
+        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", "--", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
         if !e.jobs.start(task, now_ns) { l.never_called(""); continue }
         e.jobs.leave(tag)
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
         e.ways.push((tag, l.id.n))
     }
-    for d in e.jobs.look(now_ns) {
+    let done = e.jobs.look(now_ns)
+    e.hear_lua(mut out)
+    e.speak_for_agent(mut a)
+    for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }
+    e.tend_ports(mut a)
+    e.tend_sign_in(mut out)
+    for d in done {
+        if e.engines.find_index({ x => x.tag == d.tag }) is .Some(i) {
+            let gone = e.engines.remove(i) ?? { continue }
+            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: gone.computer }, news: .Ran { what: "", status: d.status, out: "", err: d.err.clone() } })
+            continue
+        }
+        if e.acts.find_index({ x => x.0 == d.tag }) is .Some(i) {
+            let n = e.acts[i].1
+            e.acts.retain { x => x.0 != d.tag }
+            for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
+            continue
+        }
+        if e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
+        if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
+            let n = e.agents[i].1
+            for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
+            continue
+        }
         if e.ways.find_index({ w => w.0 == d.tag }) is .Some(i) {
             let n = e.ways[i].1
-            let _ = try e.ways.remove(i)
+            e.ways.retain { w => w.0 != d.tag }
             // It did call, and what it said may still have to be read.
             if d.status == .Some(0) { continue }
             let said = first_line(d.err)
@@ -95,10 +168,88 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     out
 }
 
-fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }
+/// Runs an action of a plugin, whose files are on this computer whatever the pane is on.
+priv fn Edge.act(mut e: Edge, mut a: desk.app.App, line: desk.base.LineId, run: bphux.state.PluginRun) needs { Io } {
+    let i = a.line(line) ?? { return }
+    let tag = e.asked.len()
+    e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+    e.acts.push((tag, line.n))
+    a.lines[i].acting.phux = e.phux.clone()
+    with_acting(mut a.lines[i]) { mut x, mut core => x.begin(run, tag, mut e.jobs, mut core) }
+}
+
+priv fn Edge.tell_lua(mut e: Edge, computer: str, text: str, now_ns: u64) needs { std.sys.Process } {
+    let at = e.engines.find_index({ x => x.computer == computer })
+    if text.is_empty() {
+        if at is .Some(i) { let gone = e.engines.remove(i) ?? { return }; e.jobs.stop(gone.tag) }
+        return
+    }
+    if at is .None {
+        let tag = e.asked.len()
+        let argv: Vec<str> = if computer.is_empty() { [e.phux.clone(), "--socket", e.socket.clone(), "lua", "serve"] } else { [e.phux.clone(), "lua", "serve", "--host", computer.clone()] }
+        if !e.jobs.start(bphux.net.Task { tag, argv, limit_ns: 1 << 62, errors: true, listens: true }, now_ns) { return }
+        e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+        e.engines.push(Engine { tag, computer: computer.clone() })
+        at = .Some(e.engines.len() - 1)
+    }
+    let i = at ?? { return }
+    if !text.starts_with("{\"did\"") && !text.starts_with("{\"answer\"") { e.engines[i].open += 1 }
+    e.jobs.tell(e.engines[i].tag, "${text}\n", false)
+    e.jobs.rest(e.engines[i].tag, false)
+}
+
+priv fn Edge.hear_lua(mut e: Edge, mut out: Vec<desk.app.Event>) {
+    for x in mut e.engines {
+        for line in bphux.net.lines_of(mut x.heard, e.jobs.hear(x.tag)) {
+            if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && x.open > 0 { x.open -= 1 }
+            e.jobs.rest(x.tag, x.open == 0 || line.starts_with("{\"ask\""))
+            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: x.computer.clone() }, news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } })
+        }
+    }
+}
+
+/// Lends both parts of a connection at once.
+priv fn with_acting(mut l: desk.line.Line, body: |mut bphux.net.Acting, mut bphux.state.Core| -> ()) {
+    let x = std.mem.replace(mut l.acting, bphux.net.Acting.new())
+    body(mut x, mut l.core)
+    l.acting = move x
+}
+
+/// Passes on between each connection that lends the ssh-agent and the program that knows it.
+priv fn Edge.speak_for_agent(mut e: Edge, mut a: desk.app.App) needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    for x in e.agents { if !a.lines.any({ l => l.id.n == x.1 && l.agent is .Some(_) }) { e.jobs.stop(x.0) } }
+    e.agents.retain { x => a.lines.any({ l => l.id.n == x.1 && l.agent is .Some(_) }) }
+    for l in mut a.lines {
+        let .Some(s) = std.mem.take(mut l.agent) else { continue }
+        if !e.agents.any({ x => x.1 == l.id.n }) {
+            let tag = e.asked.len()
+            e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+            e.agents.push((tag, l.id.n))
+            s = bphux.net.Serving.to(l.computer, e.phux, tag)
+        }
+        let _ = s.tend(mut e.jobs, mut l.core)
+        l.agent = .Some(move s)
+    }
+}
+
+/// Says so of each file that has something else in it than it had.
+priv fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Fs } {
+    // The first look does not wait for a window to be in front.
+    let known = !e.watched.any({ f => f.stamp is .None })
+    if known && (!e.front || now_ns < e.looked + WATCH_NS) { return }
+    e.looked = now_ns
+    for f in mut e.watched {
+        let now = stamp_of(f.path)
+        if f.stamp == .Some(now.clone()) { continue }
+        f.stamp = .Some(now)
+        out.push(.Heard { to: f.to.clone(), news: read_file(f.path, f.to.what) })
+    }
+}
+
+priv fn first_line(said: str) -> str { said[..said.find("\n") ?? said.len].trim() }
 
 /// Where phux is. An app that the Dock or a menu starts has a short PATH.
-fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     let given = std.sys.Env.var("PHUX_BIN") ?? ""
     if !given.is_empty() { return given }
     let home = std.sys.Env.var("HOME") ?? ""
@@ -108,26 +259,56 @@ fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     "phux"
 }
 
-fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
+priv fn Edge.notice(mut e: Edge, n: desk.base.Notice) needs { native.AppHost } {
+    if e.dry { e.said.push("notice: ${n.id} ${n.title}\n"); return }
+    let buttons: Vec<native.NoticeButton> = []
+    for title in n.answers { if buttons.len() < native.MAX_NOTICE_BUTTONS { buttons.push(native.NoticeButton { id: "${buttons.len()}", title: title.clone() }) } }
+    try { native.AppHost.show_notice(native.Notice { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), reply: n.typed.clone() ?? "", buttons })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
+}
 
-fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process } {
+priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
+    if e.dry { e.said.push("withdraw: ${id}\n"); return }
+    try { native.AppHost.withdraw_notice(id)? } catch { why => e.refused.push("A notice could not be taken away: ${why}") }
+}
+
+/// What the system says of a notice. `button` is empty for a click on the notice itself.
+pub fn reply_of(button: str, text: str) -> desk.base.Reply {
+    if button == "reply" { return .Typed { text: text.clone() } }
+    .Chose { at: std.num.parse_u64(button) ?? { return .Opened } }
+}
+
+priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
+
+pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } { e.start_for(LIMIT_NS, to, args, cwd, tell, now_ns, mut out) }
+
+priv fn Edge.start_for(mut e: Edge, limit_ns: u64, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
-    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update"
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && !is_list(args) && !args.any({ a => a == "--remote" })
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
-    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: cwd.clone(), limit_ns: LIMIT_NS, errors: true, most: MOST }
-    if e.jobs.start(task, now_ns) { e.asked.push(to.clone()) }
+    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns, errors: true, most: MOST, listens: tell is .Some(_) }
+    if e.jobs.start(task, now_ns) {
+        if tell is .Some(text) { e.jobs.tell(e.asked.len(), text, true) }
+        e.asked.push(to.clone())
+    }
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
 
-/// The same program with the same arguments, on its own from here on.
-pub fn start_again(args: [str]) needs { std.sys.Process } {
-    let rest: Vec<str> = []
-    for i in 1..args.len() { rest.push(args[i].clone()) }
-    let cmd = std.sys.Command { program: args[0].clone(), args: rest, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+/// What phux reads and writes in files only. `phux pair` without a word after it makes a code, and asks the server.
+priv fn is_list(args: [str]) -> bool { args.len() > 2 && (args[1] == "plugin" && args[2] == "list" || args[1] == "pair" && !args[2].starts_with("-")) }
+
+/// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
+pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
+    let program = own_path()
+    if program.is_empty() { return false }
+    let cmd = std.sys.Command { program, args: args.to_vec(), cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
     let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
-    let _ = try { let c = std.sys.spawn_io(cmd, opts)?; match move c.detach() { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() } } } catch { std.sys.IoError { .. } => {} }
+    let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
+    match move c.detach() {
+        .Ok(_) => true,
+        .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort(); false },
+    }
 }
 
 /// Writes `text` through a symbolic link, so the link stays and its target changes.
@@ -151,33 +332,45 @@ pub fn commit(path: str, edits: [desk.base.Edit]) -> (str, str) needs { std.sys.
     (next, "")
 }
 
-fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
-    let (text, fault) = read_known(path)
-    if !fault.is_empty() { return .Loaded { what: what.clone(), text: .None, fault } }
-    if text.is_empty() && missing(path) { return .Loaded { what: what.clone(), text: .None, fault: "" } }
-    .Loaded { what: what.clone(), text: .Some(text), fault: "" }
-}
-
-/// An empty fault means the file may be written. A missing file is an empty text.
-fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
-    let (text, fault) = read_known(path)
-    if !fault.is_empty() { return ("", "Could not read ${path}. ${fault} The file was left as it was.") }
-    (text, "")
-}
-
-fn read_known(path: str) -> (str, str) needs { std.sys.Fs } {
-    try { (std.sys.Fs.read_text(path)?, "") } catch {
-        std.sys.IoError { kind, .. } => if kind is .NotFound { ("", "") } else { ("", why_of(kind)) },
-        _ => ("", "it is not text"),
+/// Size and time. `missing` when the file is not there, empty when it could not be looked at.
+priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
+    try { let st = std.sys.Fs.stat(path)?; "${st.len}:${st.modified}" } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "" },
     }
 }
 
-fn missing(path: str) -> bool needs { std.sys.Fs } {
-    let there = try { std.sys.Fs.exists(path)? } catch { _ => return false }
-    !there
+priv fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
+    match look(path) {
+        .Text { text } => .Loaded { what: what.clone(), text: .Some(text), fault: "" },
+        .Missing => .Loaded { what: what.clone(), text: .None, fault: "" },
+        .Unread { why } => .Loaded { what: what.clone(), text: .None, fault: why },
+    }
 }
 
-fn why_of(kind: std.sys.IoKind) -> str {
+/// An empty fault means the file may be written. A missing file is an empty text.
+priv fn read_for_write(path: str) -> (str, str) needs { std.sys.Fs } {
+    match look(path) {
+        .Text { text } => (text, ""),
+        .Missing => ("", ""),
+        .Unread { why } => ("", "Could not read ${path}. ${why} The file was left as it was."),
+    }
+}
+
+/// What a look at a file finds.
+priv enum Found {
+    Text { text: str },
+    Missing,
+    Unread { why: str },
+}
+
+priv fn look(path: str) -> Found needs { std.sys.Fs } {
+    try { .Text { text: std.sys.Fs.read_text(path)? } } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { .Missing } else { .Unread { why: why_of(kind) } },
+        std.Malformed { .. } => .Unread { why: "it is not text" },
+    }
+}
+
+priv fn why_of(kind: std.sys.IoKind) -> str {
     match kind {
         .NotFound => "it is not there",
         .Denied => "permission denied",
@@ -187,12 +380,12 @@ fn why_of(kind: std.sys.IoKind) -> str {
     }
 }
 
-fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
+priv fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
     let (dest, fault) = destination(path, 8)
     if !fault.is_empty() { return fault.clone() }
     let mode = mode_of(dest)
     let cut = dest.rfind("/") ?? 0
-    if cut > 0 { bphux.net.make_dirs(dest[..cut]) }
+    if cut > 0 { bphux.net.create_dirs(dest[..cut]) }
     let wrote = try { std.sys.Fs.write_atomic(dest, std.bytes.of_str(text))?; "" } catch { std.sys.IoError { kind, .. } => why_of(kind) }
     if !wrote.is_empty() { return "Could not write ${dest}. ${wrote} The file was left as it was." }
     let kept = try { keep_mode(dest, mode)?; true } catch { std.sys.IoError { .. } => false }
@@ -201,7 +394,7 @@ fn put_text(path: str, text: str) -> str needs { std.sys.Fs } {
 }
 
 /// The file whose bytes should change. A symbolic link stays; the write goes to its target.
-fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
+priv fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
     if left == 0 { return (path.clone(), "Could not follow ${path}. The link repeats. The file was left as it was.") }
     let st = try { std.sys.Fs.lstat(path)? } catch {
         std.sys.IoError { kind, .. } => {
@@ -218,19 +411,19 @@ fn destination(path: str, left: u64) -> (str, str) needs { std.sys.Fs } {
     destination(next, left - 1)
 }
 
-fn parent_of(path: str) -> str {
+priv fn parent_of(path: str) -> str {
     let cut = path.rfind("/") ?? 0
     if cut == 0 { "" } else { path[..cut].clone() }
 }
 
 /// The permission bits to put back, or `0600` for a file that is not there yet.
-fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { _ => return 0o600 }
+priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return 0o600 }
     let bits = (st.mode & 0o777).to_u32()
     if bits == 0 { 0o600 } else { bits }
 }
 
-fn keep_mode(path: str, mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn keep_mode(path: str, mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .ReadWrite)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.set_file_mode(fd, mode)?

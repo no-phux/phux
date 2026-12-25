@@ -441,7 +441,7 @@ index 5e07dfb27b87524b4b36070251786debc84bc3b7..aa02d2a7936d808ac91d1eb62b268923
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index bfda3b3156031e26280cc0871fbfdcbe95faf723..c894a6151399cdc5eb92e24c8ec493f18a9041ad 100644
+index dbd11d67c30afc7619adbe9865f8a36423b339a5..58a970d85db618d1b82e07a83b7af995af86da93 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
 @@ -274,8 +274,27 @@ test "view_pane attaches accessibility descriptions for root, find bar, and Safe

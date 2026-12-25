@@ -5,9 +5,9 @@ namespace bphux.screen
 /// bg, fg, the accent, the selection (0xFFFFFFFF when the theme names none), dark, the palette, and
 /// the colors expected: surface, text, dim, faint, accent, needs you, working, done, failed, idle,
 /// selection background and text.
-struct Vector { name: str, bg: u32, fg: u32, accent: u32, selection: u32, dark: bool, ansi: [u32; 16], want: [u32; 12] }
+priv struct Vector { name: str, bg: u32, fg: u32, accent: u32, selection: u32, dark: bool, ansi: [u32; 16], want: [u32; 12] }
 
-const NONE: u32 = 0xFFFF_FFFF
+priv const NONE: u32 = 0xFFFF_FFFF
 
 test "the solver gives every shared vector's colors" {
     let cases: Vec<Vector> = [

@@ -59,15 +59,15 @@ pub fn run_in_box(session: Key, client: u64, what: bphux.Launch, title: str, kee
     with_options(move w, options)
 }
 
-fn put_program(mut w: std.json.Writer, title: str, options: [u8], keep: bool) { put_new(mut w, Made { flavor: COMMAND, name: name_of(title), keep }, options) }
+priv fn put_program(mut w: std.json.Writer, title: str, options: [u8], keep: bool) { put_new(mut w, Made { flavor: COMMAND, name: name_of(title), keep }, options) }
 
-fn with_options(move w: std.json.Writer, options: [u8]) -> Request {
+priv fn with_options(move w: std.json.Writer, options: [u8]) -> Request {
     let r = done(move w)
     r.options = [options.to_vec()]
     r
 }
 
-fn launch_options(what: bphux.Launch) -> Vec<u8> {
+priv fn launch_options(what: bphux.Launch) -> Vec<u8> {
     let w = std.json.Writer.new()
     w.begin_object()
     w.key("terminal")

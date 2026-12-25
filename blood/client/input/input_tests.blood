@@ -185,11 +185,15 @@ test "any bytes, in any pieces, over the whole client" (seed: u64) {
         for _ in 0..t.pick(4) + 1 { text.push(parts[t.pick(parts.len())]) }
         r.send(text)
         if t.pick(6) == 0 { r.wait(500) }
-        if r.core.client.copy is .Some(c) {
-            let p = r.core.client.pane(c.pane) ?? break
-            assert c.cursor.row < p.replica.screen.total_rows() && c.cursor.col < p.replica.screen.cols()
-        }
+        assert r.cursor_is_inside()
     }
+}
+
+/// Whether copy mode's cursor, if there is one, is on a cell its pane has.
+priv fn Rig.cursor_is_inside(r: Rig) -> bool {
+    let .Some(c) = r.core.client.copy else { return true }
+    let .Some(p) = r.core.client.pane(c.pane) else { return true }
+    c.cursor.row < p.replica.screen.total_rows() && c.cursor.col < p.replica.screen.cols()
 }
 
 test "a plugin's question takes the line as it is typed, and nothing too" {

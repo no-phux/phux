@@ -1,7 +1,7 @@
 /// What a draw costs on a large terminal: 200 columns by 60 rows, two full panes and the sidebar.
 namespace bphux.screen
 
-fn busy() -> bphux.state.Client {
+priv fn busy() -> bphux.state.Client {
     let c = bphux.state.Client.new(200, 60)
     c.connection = .Attached
     c.sidebar = true
@@ -26,7 +26,7 @@ fn busy() -> bphux.state.Client {
 /// Nothing changed.
 pub fn bench_draw_idle(mut b: std.perf.Bencher) -> u64 {
     let c = busy()
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let out = std.bytes.Bytes.new()
     while b.step() { s.draw(c, 0, mut out) }
     out.len()
@@ -35,7 +35,7 @@ pub fn bench_draw_idle(mut b: std.perf.Bencher) -> u64 {
 /// One letter typed.
 pub fn bench_draw_letter(mut b: std.perf.Bencher) -> u64 {
     let c = busy()
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let out = std.bytes.Bytes.new()
     while b.step() {
         c.panes[0].replica.screen.feed_str("x\x08y\x08")
@@ -48,7 +48,7 @@ pub fn bench_draw_letter(mut b: std.perf.Bencher) -> u64 {
 /// A line of output, which scrolls a pane.
 pub fn bench_draw_scroll(mut b: std.perf.Bencher) -> u64 {
     let c = busy()
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let out = std.bytes.Bytes.new()
     let n: u64 = 0
     while b.step() {
@@ -63,7 +63,7 @@ pub fn bench_draw_scroll(mut b: std.perf.Bencher) -> u64 {
 /// The whole screen, as after a resize.
 pub fn bench_draw_all(mut b: std.perf.Bencher) -> u64 {
     let c = busy()
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let out = std.bytes.Bytes.new()
     while b.step() {
         s.reset()
@@ -74,7 +74,7 @@ pub fn bench_draw_all(mut b: std.perf.Bencher) -> u64 {
 }
 
 /// Twelve panes, four in each of three columns.
-fn crowd() -> bphux.state.Client {
+priv fn crowd() -> bphux.state.Client {
     let c = busy()
     c.panes.clear()
     let ids: Vec<bphux.state.Node> = []
@@ -104,7 +104,7 @@ fn crowd() -> bphux.state.Client {
 /// One letter typed beside eleven panes that are still.
 pub fn bench_draw_crowd_letter(mut b: std.perf.Bencher) -> u64 {
     let c = crowd()
-    let s = Screen.new("", Outer {})
+    let s = Screen.new([], Outer {})
     let out = std.bytes.Bytes.new()
     while b.step() {
         c.panes[0].replica.screen.feed_str("x\x08y\x08")

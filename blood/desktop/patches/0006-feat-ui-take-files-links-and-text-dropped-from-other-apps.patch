@@ -9,14 +9,14 @@ NSDraggingDestination on macOS. Windows has none.
 
 diff --git a/pkg/ui/drop_tests.blood b/pkg/ui/drop_tests.blood
 new file mode 100644
-index 0000000000000000000000000000000000000000..04195365bf2495d2c0c6f15dffeafa626c61e837
+index 0000000000000000000000000000000000000000..224859ca181f0acc9339670860062814429da84a
 --- /dev/null
 +++ b/pkg/ui/drop_tests.blood
 @@ -0,0 +1,24 @@
 +/// Tests of what is dropped on a window: the event, the wire form and the C slot behind it.
 +namespace ui
 +
-+priv fn wire_drop(text: str) -> Option<ui.Dropped> { ui.dropped_from_wire(text) }
++priv fn wire_drop(text: str) -> Option<ui.Dropped> { dropped_from_wire(text) }
 +
 +test "a drop is a list of paths and links, or text" {
 +    assert wire_drop("ufile:///tmp/a%20b\r\n# a comment\r\nfile://host/tmp/%C3%BC\r\nphux://x/%20\r\n") == .Some(ui.Dropped.Items(["/tmp/a b", "/tmp/ü", "phux://x/%20"]))
@@ -608,7 +608,7 @@ index 0000000000000000000000000000000000000000..02a01b24361f5c327c4a03c54e6b367d
 +#endif
 diff --git a/pkg/ui/window/drop.blood b/pkg/ui/window/drop.blood
 new file mode 100644
-index 0000000000000000000000000000000000000000..a4d58a29411c3e004e507143179ab3b39f809ea3
+index 0000000000000000000000000000000000000000..8361964f1f68e1070ed48c1c30dae85b63dae0b3
 --- /dev/null
 +++ b/pkg/ui/window/drop.blood
 @@ -0,0 +1,100 @@
@@ -625,7 +625,7 @@ index 0000000000000000000000000000000000000000..a4d58a29411c3e004e507143179ab3b3
 +pub const DROP_DONE: u32 = 3u32
 +
 +/// Where a drag from another app is.
-+@derive(Eq, Show)
++@derive(Copy, Eq, Show)
 +pub enum DropPhase {
 +    /// Over the window: show where it would go.
 +    Over,
@@ -683,7 +683,7 @@ index 0000000000000000000000000000000000000000..a4d58a29411c3e004e507143179ab3b3
 +}
 +
 +/// Decodes what a shell keeps: `u` and a `text/uri-list`, or `t` and text.
-+fn dropped_from_wire(raw: [u8]) -> Option<Dropped> {
++priv fn dropped_from_wire(raw: [u8]) -> Option<Dropped> {
 +    if raw.len() < 2u64 || !std.bytes.is_valid_utf8(raw) { return .None }
 +    let bytes = std.bytes.Bytes.new()
 +    bytes.push_bytes(raw[1..raw.len()])

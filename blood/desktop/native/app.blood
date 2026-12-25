@@ -34,18 +34,18 @@ pub const MAX_MENU_DEPTH: u64 = 8u64
 /// An item that sends its `command` back as `AppEvent.Menu`.
 @derive(Eq, Show)
 pub struct MenuCommand {
-    title: str,
-    command: str,
+    pub title: str,
+    pub command: str,
     /// One character, or `left`, `right`, `up`, `down`, `enter`, `tab`, `escape`, `backspace`, `space`;
     /// empty for no key. The menu bar takes the key only with Command. Another key is shown here, and
     /// reaches the window as `EV_KEY`.
-    key: str = "",
-    with_command: bool = true,
-    with_shift: bool = false,
-    with_option: bool = false,
-    with_control: bool = false,
-    enabled: bool = true,
-    checked: bool = false,
+    pub key: str = "",
+    pub with_command: bool = true,
+    pub with_shift: bool = false,
+    pub with_option: bool = false,
+    pub with_control: bool = false,
+    pub enabled: bool = true,
+    pub checked: bool = false,
 }
 
 /// One entry of a menu.
@@ -64,8 +64,8 @@ pub enum MenuItem {
 /// has already, such as `View`, puts the items at that menu's top.
 @derive(Eq, Show)
 pub struct Menu {
-    title: str,
-    items: Vec<MenuItem>,
+    pub title: str,
+    pub items: Vec<MenuItem>,
 }
 
 /// Something the system asked of the app.
@@ -108,8 +108,12 @@ pub service AppHost {
     fn wake_fd() -> Option<i32>
 }
 
-priv fn app_check_label(field: str, text: str, allow_empty: bool) fails { Error } {
-    if text.is_empty() && !allow_empty {
+/// Whether a text may be empty.
+@derive(Copy)
+priv enum Blank { Allowed, Refused }
+
+priv fn app_check_label(field: str, text: str, blank: Blank) fails { Error } {
+    if text.is_empty() && blank is .Refused {
         fail .InvalidInput { message: "$field must not be empty" }
     }
     let bs: [u8] = text
@@ -126,9 +130,9 @@ priv fn app_push_field(mut out: std.bytes.Bytes, text: str) {
 }
 
 priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error } {
-    app_check_label("menu title", c.title, false)?
-    app_check_label("menu command", c.command, false)?
-    app_check_label("menu key", c.key, true)?
+    app_check_label("menu title", c.title, .Refused)?
+    app_check_label("menu command", c.command, .Refused)?
+    app_check_label("menu key", c.key, .Allowed)?
     let mods = std.bytes.Bytes.new()
     if c.with_command { mods.push_byte('c') }
     if c.with_shift { mods.push_byte('s') }
@@ -155,7 +159,7 @@ priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>, depth: u6
             .About => app_push_field(mut out, "about")
             .Services => app_push_field(mut out, "services")
             .Submenu(m) => {
-                app_check_label("menu title", m.title, false)?
+                app_check_label("menu title", m.title, .Refused)?
                 app_push_field(mut out, "menu")
                 app_push_field(mut out, m.title)
             }
@@ -170,7 +174,7 @@ priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>, depth: u6
 pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
     let out = std.bytes.Bytes.new()
     for m in menus {
-        app_check_label("menu title", m.title, true)?
+        app_check_label("menu title", m.title, .Allowed)?
         out.push_str("0")
         app_push_field(mut out, "menu")
         app_push_field(mut out, m.title)
@@ -184,19 +188,13 @@ pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
 }
 
 /// Reads one event as the C side writes it: a kind byte, then texts that each end in NUL.
-fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
+priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
     if raw.len() < 2u64 || raw[raw.len() - 1u64] != 0u8 || !std.bytes.is_valid_utf8(raw) {
         fail .Failed { message: "malformed app event" }
     }
-    let texts: Vec<str> = []
-    let from: u64 = 1u64
-    for i in 1u64..raw.len() {
-        if raw[i] != 0u8 { continue }
-        let one = std.bytes.Bytes.new()
-        one.push_bytes(raw[from..i])
-        texts.push(one.to_str() ?? "")
-        from = i + 1u64
-    }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(raw[1u64..raw.len() - 1u64])
+    let texts: Vec<str> = std.text.split(body.to_str() ?? "", "\0")
     match raw[0] {
         'm' => AppEvent.Menu { command: texts[0].clone() }
         'o' => AppEvent.Open { items: texts }
@@ -209,9 +207,7 @@ fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
 }
 
 priv fn app_after_first(texts: Vec<str>) -> Vec<str> {
-    let items: Vec<str> = []
-    for i in 1u64..texts.len() { items.push(texts[i].clone()) }
-    items
+    [text.clone() for text in texts[1u64..]]
 }
 
 /// Low-level C ABI (`app_native.h`) backing `AppHost.Live`.
@@ -236,6 +232,20 @@ pub extern service AppSys {
     priv fn title_room(window: u64, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
     @target(os = "macos")
     priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
+    @target(os = "macos")
+    priv fn beep() = "phux_native_beep"
+    @target(os = "macos")
+    priv fn dock_number(n: u64) = "phux_native_dock_number"
+    @target(os = "macos")
+    priv fn keep_secret(on: u32) = "phux_native_keep_secret"
+    @target(os = "macos")
+    priv fn option_is_alt(sides: u32) = "phux_native_option_is_alt"
+    @target(os = "macos")
+    priv fn fixed_fonts(mut out: [u8]) -> u64 = "phux_native_fixed_fonts"
+    @target(os = "macos")
+    priv fn clipboard_files(mut out: [u8]) -> u64 = "phux_native_clipboard_files"
+    @target(os = "macos", os = "linux")
+    priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
 }
 
 /// Live platform provider for `AppHost`. Call it on the thread that owns the windows.
@@ -313,9 +323,7 @@ priv struct MemoryAppState {
 }
 
 priv fn app_other_notices(all: Vec<Notice>, id: str) -> Vec<Notice> {
-    let out: Vec<Notice> = []
-    for n in all { if n.id != id { out.push(n.clone()) } }
-    out
+    [n.clone() for n in all if n.id != id]
 }
 
 /// Deterministic `AppHost` for tests.
@@ -332,12 +340,8 @@ pub layer AppHost.Memory: AppHost, MemoryAppCtrl {
 
     fn poll_app_event() -> Option<AppEvent> fails { Error } {
         std.sync.Shared.with_mutex<MemoryAppState, Option<AppEvent>>(state, |mut st: MemoryAppState| -> Option<AppEvent> {
-            if st.events.is_empty() { return .None }
-            let head = st.events[0].clone()
-            let rest: Vec<AppEvent> = []
-            for i in 1u64..st.events.len() { rest.push(st.events[i].clone()) }
-            st.events = rest
-            .Some(head)
+            let .Ok(oldest) = try st.events.remove(0u64) else { return .None }
+            .Some(oldest)
         })
     }
 

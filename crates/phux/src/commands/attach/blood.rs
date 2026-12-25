@@ -1,12 +1,14 @@
 //! Attaching with the Blood terminal client (`blood/client`) in place of the
 //! TUI built into this binary. Only a build with the `blood-tui` feature has
-//! it, and only a process that sets [`CLIENT_ENV`] uses it.
+//! it: the `blood` channel, which carries the client and uses it by itself
+//! ([`client`]), and a developer's, which is told one by [`CLIENT_ENV`].
 //!
 //! phux does everything up to the attach (the socket, the server, the session)
 //! and hands the client a cooked terminal. The client is a child and not an
 //! exec, so a client that crashes does not take the way back to a usable
-//! terminal with it. A client that cannot be used ends the attach with the
-//! reason: falling back to the built-in TUI would hide which one ran.
+//! terminal with it. A client that was named and cannot be used ends the
+//! attach with the reason: falling back to the built-in TUI would hide which
+//! one ran. The one phux carries gives way to it, and says so.
 //!
 //! It only connects to Unix sockets. For a server on another machine this
 //! process keeps the link and gives the client a socket of its own ([`bridge`]).
@@ -14,8 +16,9 @@
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::os::unix::process::ExitStatusExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitStatus;
+use std::time::{Duration, Instant};
 
 use bridge::{Bridge, Ending};
 use phux_client::attach::{AttachEnd, AttachError, Dial};
@@ -25,13 +28,17 @@ use phux_tui::attach::hosts;
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::reconnect::{reconnect_failure_lines, reconnect_policy};
+use super::reconnect::{ReconnectOutcome, reconnect_failure_lines, reconnect_policy};
 use crate::commands::rec::RecordSpec;
 
 mod bridge;
+mod client;
 mod record;
+mod words;
 
-/// The Blood client's executable. Unset or empty means the built-in TUI.
+pub(super) use client::{Client, chosen};
+
+/// The executable of a Blood client to use in place of the one phux chooses.
 pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
 
 /// What a client that died without cleaning up may have left on: the
@@ -42,46 +49,50 @@ pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
 const RESET: &[u8] = b"\x1b[?2026l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[?1003l\x1b[?1002l\
 \x1b[?1000l\x1b[?1006l\x1b[<u\x1b[0m\x1b]112\x07\x1b[?25h\x1b7\x1b[?1049l";
 
-/// The client this process was asked to attach with.
-pub(super) fn requested() -> Option<PathBuf> {
-    std::env::var_os(CLIENT_ENV)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-}
+/// A client that failed sooner than this never showed the session.
+const EARLY: Duration = Duration::from_secs(2);
 
 /// Run `client` until it ends. A named session the server does not hold is
 /// refused first, so the caller says so as it does for the built-in TUI. A
-/// client that fails is reported on the restored terminal and exits the process.
+/// client that fails is reported on the restored terminal and exits the
+/// process. None: phux's own client could not attach, which has been said, and
+/// the caller goes on with the built-in TUI.
 pub(super) async fn attach(
-    client: &Path,
+    client: &Client,
     dial: &Dial,
     target: &AttachTarget,
     rec: Option<&RecordSpec>,
-) -> Result<AttachEnd, AttachError> {
-    let (tap, recording) = match rec {
-        Some(spec) => {
-            let (tap, recording) = record::start(&spec.cast_path)?;
-            (Some(tap), Some(recording))
-        }
+) -> Option<Result<AttachEnd, AttachError>> {
+    let (tap, recording) = match rec.map(|spec| record::start(&spec.cast_path)) {
+        Some(Ok((tap, recording))) => (Some(tap), Some(recording)),
+        Some(Err(error)) => return Some(Err(error)),
         None => (None, None),
     };
-    let end = attached(client, dial, target, tap).await;
+    let end = attached(client.path(), dial, target, tap).await;
     // The person has the terminal back, and hears of it once.
     if let Some(why) = recording.and_then(record::Recording::finish) {
         warn!("the recording is not complete: {why}");
     }
     match end {
-        Err(NotOver::Refused(error)) => Err(error),
+        Err(NotOver::Refused(error)) => Some(Err(error)),
         // This process becomes another, which knows nothing of the recording.
         Err(NotOver::Elsewhere(to)) => {
             super::finalize_recording(rec);
             go_to(&to)
         }
-        Err(NotOver::Client(reason)) => {
-            super::finalize_recording(rec);
-            fail(&reason)
+        // The built-in TUI records from the start again.
+        Err(NotOver::Client {
+            reason,
+            early: true,
+        }) if matches!(client, Client::Own(_)) => {
+            warn!("the Blood UI cannot attach ({reason}); using the Rust UI");
+            None
         }
-        Ok(end) => Ok(end),
+        Err(NotOver::Client { reason, .. }) => {
+            super::finalize_recording(rec);
+            fail(client, &reason)
+        }
+        Ok(end) => Some(Ok(end)),
     }
 }
 
@@ -89,10 +100,19 @@ pub(super) async fn attach(
 enum NotOver {
     /// What the caller reports as it does for the built-in TUI.
     Refused(AttachError),
-    /// The client cannot do it, or failed.
-    Client(String),
+    /// The client cannot do it, or failed: `early` before it showed anything.
+    Client { reason: String, early: bool },
     /// It goes on as an attach to another machine.
     Elsewhere(String),
+}
+
+impl NotOver {
+    const fn cannot(reason: String) -> Self {
+        Self::Client {
+            reason,
+            early: true,
+        }
+    }
 }
 
 impl From<AttachError> for NotOver {
@@ -114,7 +134,7 @@ async fn attached(
         return Err(AttachError::Refused(format!("no session named {name}")).into());
     }
     // Refused before anything is dialed.
-    let asked = arguments(target).map_err(NotOver::Client)?;
+    let asked = arguments(target).map_err(NotOver::cannot)?;
     // Dialed before anything else, so that a server that cannot be reached is
     // said on an untouched terminal.
     let first = match dial {
@@ -133,7 +153,7 @@ async fn attached(
         (Some(bridge), _) => (bridge.socket(), host_arguments(dial)),
         (None, _) => {
             let reason = "it only attaches over a Unix socket";
-            return Err(NotOver::Client(reason.to_owned()));
+            return Err(NotOver::cannot(reason.to_owned()));
         }
     };
     let mut args: Vec<OsString> = vec!["attach".into(), socket.into()];
@@ -145,34 +165,49 @@ async fn attached(
     let handoff = phux_config::instance::state_dir()
         .join(format!("switch-{}", uuid::Uuid::new_v4().simple()));
     args.extend(["--handoff".into(), handoff.clone().into()]);
+    let started = Instant::now();
     // The socket is gone from here on, whatever is said next.
-    let (ran, ending) = run(client, &args, bridge, signals, tap).await;
+    let (ran, crash, ending) = run(client, &args, bridge, signals, tap).await;
     let elsewhere = std::fs::read_to_string(&handoff).ok();
     let _ = std::fs::remove_file(&handoff);
     match ending {
         Some(Ending::NeverAttached(error)) => return Err(error.into()),
-        Some(Ending::Over(outcome)) => {
-            let lines = reconnect_failure_lines(&outcome, reconnect_policy(dial).deadline);
-            crate::output::error_block(lines.iter().map(String::as_str));
-            return Err(AttachError::Disconnected.into());
-        }
+        Some(Ending::Over(outcome)) => return Err(lost(dial, &outcome)),
         None => {}
     }
     if let Some(elsewhere) = elsewhere {
         return Err(NotOver::Elsewhere(elsewhere));
     }
     match ran {
+        // It waited as long as the built-in TUI does.
+        Ok(status) if status.code() == Some(words::SERVER_GONE) => {
+            let gone = matches!(dial, Dial::Uds(socket) if !socket.exists());
+            Err(lost(
+                dial,
+                &if gone {
+                    ReconnectOutcome::SocketGone
+                } else {
+                    ReconnectOutcome::TimedOut
+                },
+            ))
+        }
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
-        Ok(status) => Err(NotOver::Client(format!(
-            "{} {}",
-            client.display(),
-            ending_of(status)
-        ))),
-        Err(err) => Err(NotOver::Client(format!(
+        Ok(status) => Err(NotOver::Client {
+            reason: crash.unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),
+            early: started.elapsed() < EARLY && !ended_by_request(status),
+        }),
+        Err(err) => Err(NotOver::cannot(format!(
             "could not run {}: {err}",
             client.display()
         ))),
     }
+}
+
+/// Says why the server is of no more use, as for the built-in TUI.
+fn lost(dial: &Dial, outcome: &ReconnectOutcome) -> NotOver {
+    let lines = reconnect_failure_lines(outcome, reconnect_policy(dial).deadline);
+    crate::output::error_block(lines.iter().map(String::as_str));
+    AttachError::Disconnected.into()
 }
 
 /// Become `phux attach` for the machine and its session that the client was
@@ -184,7 +219,8 @@ fn go_to(elsewhere: &str) -> ! {
     let error = std::process::Command::new(phux)
         .args(hosts::switch_args(host, session))
         .exec();
-    fail(&format!("could not go to {session} on {host}: {error}"))
+    error!("could not go to {session} on {host}: {error}");
+    std::process::exit(1)
 }
 
 /// What the client is told of a server on another machine: its name, how it
@@ -234,21 +270,27 @@ fn arguments(target: &AttachTarget) -> Result<Vec<OsString>, String> {
 }
 
 /// Run the client on this terminal and put the terminal back if it failed.
-/// The second is why the server on another machine is of no more use, which
-/// ends the client.
+/// The second is what is to be said of a crash. The third is why the server on
+/// another machine is of no more use, which ends the client.
 async fn run(
     client: &Path,
     args: &[OsString],
     mut bridge: Option<Bridge>,
     signals: Signals,
     tap: Option<record::Tap>,
-) -> (io::Result<ExitStatus>, Option<Ending>) {
-    let mut ending = None;
-    let status = drive(client, args, &mut bridge, signals, tap, &mut ending).await;
+) -> (io::Result<ExitStatus>, Option<String>, Option<Ending>) {
+    let (mut crash, mut ending) = (None, None);
+    let status = match drive(client, args, &mut bridge, signals, tap, &mut ending).await {
+        Ok((status, words)) => {
+            crash = words.over(status).await;
+            Ok(status)
+        }
+        Err(error) => Err(error),
+    };
     if let Some(bridge) = bridge {
         bridge.finish().await;
     }
-    (status, ending)
+    (status, crash, ending)
 }
 
 async fn drive(
@@ -258,7 +300,7 @@ async fn drive(
     mut signals: Signals,
     tap: Option<record::Tap>,
     ending: &mut Option<Ending>,
-) -> io::Result<ExitStatus> {
+) -> io::Result<(ExitStatus, words::Words)> {
     let stdin = io::stdin();
     let before = tcgetattr(&stdin)?;
     // Which build started it decides where its state is, and it cannot tell.
@@ -279,7 +321,11 @@ async fn drive(
         .args(args)
         .env("PHUX_PROFILE", phux_config::instance::profile())
         .env("PHUX_BIN", std::env::current_exe()?)
+        .stderr(std::process::Stdio::piped())
         .spawn()?;
+    let words = (child.stderr.take())
+        .map(words::Words::hear)
+        .ok_or(io::ErrorKind::BrokenPipe)?;
     let relay = (child.stdout.take().zip(tap)).map(|(from, tap)| record::Relay::start(from, tap));
     let status = loop {
         let caught = tokio::select! {
@@ -303,7 +349,7 @@ async fn drive(
         let _ = stdout.write_all(RESET);
         let _ = stdout.flush();
     }
-    Ok(status)
+    Ok((status, words))
 }
 
 /// The signals that end an attach. The client gets them passed on.
@@ -347,9 +393,28 @@ fn ending_of(status: ExitStatus) -> String {
     }
 }
 
-fn fail(reason: &str) -> ! {
-    error!("the Blood client ({CLIENT_ENV}) cannot attach: {reason}");
-    hint!("the session is still on the server; unset {CLIENT_ENV} to attach with the built-in UI");
+/// Whether the client left because it was told to: what a shell calls the end by
+/// one of the [`Signals`], and the two signals nobody can catch or that ask.
+fn ended_by_request(status: ExitStatus) -> bool {
+    matches!(status.code(), Some(129 | 130 | 143)) || matches!(status.signal(), Some(9 | 15))
+}
+
+fn fail(client: &Client, reason: &str) -> ! {
+    match client {
+        Client::Named(_) => {
+            error!("the Blood client ({CLIENT_ENV}) cannot attach: {reason}");
+            hint!(
+                "the session is still on the server; unset {CLIENT_ENV} to attach with the built-in UI"
+            );
+        }
+        Client::Own(_) => {
+            error!("the Blood UI failed: {reason}");
+            hint!(
+                "the session is still on the server; attach again, or with {}=rust for the Rust UI",
+                client::UI_ENV
+            );
+        }
+    }
     std::process::exit(1)
 }
 

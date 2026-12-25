@@ -2307,9 +2307,9 @@ Show or switch the release channel
 
 Bare `phux channel` reports the rail this install follows and what is published
 there. `phux channel next` follows green `main`; `phux channel blood` the same
-phux on the Blood terminal engine; `phux channel latest` (also `stable`) the
-numbered releases. Switching persists the choice and updates as `phux update
---channel` does.
+phux on the Blood terminal engine and terminal UI; `phux channel latest` (also
+`stable`) the numbered releases. Switching persists the choice and updates as
+`phux update --channel` does.
 
 Usage: phux channel [--json] [CHANNEL]
 
@@ -6415,8 +6415,8 @@ Examples:
 ```text
 Manage plugin manifests in the config
 
-Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable` and
-`disable` also signal a running server to start or stop that plugin's
+Validates `phux-plugin.toml` and edits `[[plugins]]` entries. A running server
+and its attached clients take up each change at once, with the plugins'
 `[[startup]]` sidecars.
 
 Usage: phux plugin <SUBCOMMAND>
@@ -9763,8 +9763,9 @@ Flags:
                               if none is saved. `stable` (also `latest`) selects
                               numbered releases (`vX.Y.Z`). `next` tracks green
                               `main` via the moving prerelease, and `blood` the
-                              same for phux on the Blood terminal engine. `lts`
-                              follows the promoted long-term-support release.
+                              same for phux on the Blood terminal engine and UI.
+                              `lts` follows the promoted long-term-support
+                              release.
                               [possible values: stable, next, blood, lts]
       --rollback              Restore the binaries saved by the previous `phux
                               update`.

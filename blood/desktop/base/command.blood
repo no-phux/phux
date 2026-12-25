@@ -2,12 +2,15 @@
 /// these, and each area lists its own in `commands()`.
 namespace desk.base
 
+/// This app's own, not that of phux.
+pub const VERSION: str = "0.1.0"
+
 @derive(Copy, Eq, Show)
-pub enum Group { Pane, Session, Window, App }
+pub enum Group { Pane, Session, Window, App, Plugin }
 
 /// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
 @derive(Copy, Eq, Show)
-pub enum Needs { Nothing, Pane, Split, Selection, Undo }
+pub enum Needs { Nothing, Pane, Split, Selection, Undo, Kept, Lost, Waiting, Sign, Ended, PluginAsks, PluginFailed }
 
 pub struct Command {
     /// As a config and a script write it: `split-right`.
@@ -15,6 +18,8 @@ pub struct Command {
     /// As a menu shows it.
     pub title: str,
     pub group: Group,
+    /// Other words that a person may look for it by. They are not shown.
+    pub also: str = "",
     /// Its shipped keys, as `parse_chord` reads them. Empty for none.
     pub mac: str = "",
     pub linux: str = "",
@@ -28,6 +33,8 @@ pub struct Command {
     /// The action of phux's shared client that carries it out, such as `split-pane direction=vertical`.
     /// Empty: `command()` of its area does.
     pub does: str = "",
+    /// The plugin that has it.
+    pub from: str = "",
 }
 
 /// The name and arguments in `split-pane direction=vertical`. A number is passed as one.
@@ -52,8 +59,8 @@ pub fn argument(act: bphux.input.Named, name: str) -> str {
 }
 
 pub fn find_command(all: [Command], name: str) -> Option<view Command> {
-    for i in 0..all.len() { if all[i].name == name { return .Some(all[i]) } }
-    .None
+    let i = all.find_index({ c => c.name == name })?
+    .Some(all[i])
 }
 
 /// Why it cannot be done now, or empty.
@@ -63,6 +70,13 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Pane => if f.focus is .Some(_) { "" } else { "no pane has the focus" },
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
         .Undo => if f.undo.is_empty() { "nothing was closed or moved" } else { "" },
+        .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
+        .Lost => if f.lost() { "" } else { "every pane came back" },
+        .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },
+        .Ended => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
+        .Sign => if f.sign is .Some(_) { "" } else { "nothing asks for a key" },
+        .PluginAsks => if f.plugin_card is .Some(.May { .. }) { "" } else { "no plugin asks for anything" },
+        .PluginFailed => if f.plugin_card is .Some(.Failed { .. }) { "" } else { "no plugin failed" },
         .Selection => if f.selection is .Some(_) { "" } else { "nothing is selected" },
     }
 }

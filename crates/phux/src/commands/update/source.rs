@@ -177,11 +177,12 @@ impl Probe {
     pub(crate) fn from_process() -> std::io::Result<Self> {
         let raw = std::env::current_exe()?;
         // An unresolvable path stays as is and falls through to `Unknown`.
-        let executable = std::fs::canonicalize(&raw).unwrap_or(raw);
+        let executable = resolved(raw);
+        let directory = |name| std::env::var_os(name).map(|dir| resolved(PathBuf::from(dir)));
         Ok(Self {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: directory("HOME"),
             cargo_home: std::env::var_os("CARGO_HOME").map(PathBuf::from),
-            install_dir: std::env::var_os("PHUX_INSTALL_DIR").map(PathBuf::from),
+            install_dir: directory("PHUX_INSTALL_DIR"),
             nix_store: std::env::var_os("NIX_STORE").map(PathBuf::from),
             homebrew_prefix: std::env::var_os("HOMEBREW_PREFIX").map(PathBuf::from),
             mise_data_dir: std::env::var_os("MISE_DATA_DIR")
@@ -195,6 +196,12 @@ impl Probe {
             executable,
         })
     }
+}
+
+/// Compared with a resolved executable, so a folder reached through a symlink
+/// (`/tmp` on macOS, a linked home) has to be resolved too.
+fn resolved(path: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&path).unwrap_or(path)
 }
 
 /// Apt or Dnf when dpkg or rpm owns `executable`. Only `/usr/bin` is asked
@@ -408,7 +415,7 @@ fn looks_like_build_directory(path: &Path) -> bool {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{InstallSource, Probe, UnknownReason, detect};
+    use super::{InstallSource, Probe, UnknownReason, detect, resolved};
 
     /// A probe for a plausible Linux/macOS user with nothing unusual set.
     fn probe(exe: &str) -> Probe {
@@ -436,6 +443,28 @@ mod tests {
             assert!(install.source.is_mutable());
             assert!(install.native_command().is_none());
         }
+    }
+
+    #[test]
+    fn an_install_dir_behind_a_symlink_is_recognized_and_its_neighbor_is_not() -> std::io::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let real = root.path().join("real");
+        std::fs::create_dir_all(real.join("bin"))?;
+        std::fs::create_dir_all(real.join("other"))?;
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&real, &link)?;
+        let source = |folder: &str| {
+            detect(&Probe {
+                executable: resolved(real.join(folder)).join("phux"),
+                install_dir: Some(resolved(link.join("bin"))),
+                ..Probe::default()
+            })
+            .source
+        };
+        assert_eq!(source("bin"), InstallSource::DirectRelease);
+        assert_eq!(source("other"), InstallSource::Unknown);
+        Ok(())
     }
 
     #[test]

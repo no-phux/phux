@@ -1,0 +1,66 @@
+/// The panes that run on out of sight, by name, to bring one back.
+namespace desk.make
+
+priv const KEPT_W: f32 = 460.0
+priv const KEPT_ROW: f32 = 30.0
+priv const MOST_KEPT: u64 = 12
+
+/// One of them. `where` is its session, and the computer when that is another.
+priv struct Kept { place: desk.base.Place, name: str, where: str }
+
+priv fn all_kept(f: desk.base.Facts) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    for c in f.computers { for s in c.sessions { for p in s.hidden {
+        let name = if p.name.is_empty() { p.runs.clone() } else { p.name.clone() }
+        out.push(Kept {
+            place: desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) },
+            name: if name.is_empty() { "shell" } else { name }, where: if c.name.is_empty() { s.name.clone() } else { "${s.name} on ${c.name}" },
+        })
+    } } }
+    out
+}
+
+priv fn bring_back(mut s: State, f: desk.base.Facts, row: Option<u64>, mut out: desk.base.Out) {
+    let all = all_kept(f)
+    let i = row ?? s.kept
+    if i >= all.len() { return }
+    out.asks.push(.Close)
+    out.asks.push(.Show { place: all[i].place.clone(), put: .Here })
+}
+
+/// Round the ends. One may have ended since the last key.
+priv fn stepped(at: u64, n: u64, way: Way) -> u64 {
+    if n == 0 { return 0 }
+    let here = std.num.min(at, n - 1)
+    match way { .Back => (here + n - 1) % n, .On => (here + 1) % n }
+}
+
+priv fn kept_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let all = all_kept(f)
+    let wide = std.num.min(KEPT_W, f.window.w - 16.0)
+    let room = std.num.max((f.window.h * 0.8 - 60.0) / KEPT_ROW, 1.0).to_u64()
+    let shown = std.num.min(std.num.min(all.len(), MOST_KEPT), room)
+    let picked = if all.is_empty() { 0 } else { std.num.min(s.kept, all.len() - 1) }
+    let first = if picked < shown { 0 } else { picked + 1 - shown }
+    at(mut v, "keys", (f.window.w - wide) / 2.0, f.window.h / 8.0) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
+        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: box }) { mut v =>
+            let title = if all.is_empty() { "Every pane that runs is on the screen" } else if all.len() > shown { "Out of sight, ${picked + 1} of ${all.len()}" } else { "Out of sight" }
+            v.text("title", title, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), font: font(), color: .Some(f.look.quiet) }))
+            for i in first..first + shown { kept_row(f, all[i], i, i == picked, mut v) }
+        }
+    }
+    v.key(.Enter, ui.Mods {}, .Back { row: .None })
+    v.key(.Down, ui.Mods {}, .Next { way: .On })
+    v.key(.Up, ui.Mods {}, .Next { way: .Back })
+}
+
+priv fn kept_row(f: desk.base.Facts, k: Kept, i: u64, picked: bool, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 5.0, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
+    v.row_at("kept", i, ui.Box { w: .Fill, h: .Fixed { pt: KEPT_ROW }, gap: 12.0, align: .Center, style: look }) { mut v =>
+        v.on_click(.Back { row: .Some(i) })
+        // One line of it, when it is long.
+        v.text_box("name", k.name, .Fill, .Fixed { pt: 18.0 }, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
+        v.text("where", k.where, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
+    }
+}

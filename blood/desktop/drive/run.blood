@@ -2,14 +2,17 @@
 namespace desk.drive
 
 priv const PATIENCE_NS: u64 = 5000000000
+
+/// The same for a command beside the app, which may start twenty servers.
+priv const COMMAND_NS: u64 = 40000000000
 /// How soon a text that is waited for is looked for again.
 priv const LOOK_NS: u64 = 10000000
 
 pub struct Script {
-    steps: Vec<Step>,
-    at: u64 = 0,
+    priv steps: Vec<Step>,
+    pub at: u64 = 0,
     /// When the step at `at` was first looked at.
-    since: Option<u64> = .None,
+    pub since: Option<u64> = .None,
     pub failed: str = "",
 }
 
@@ -34,8 +37,9 @@ pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .Non
     }
     if s.steps[s.at] is .Wait { text, gone } {
         if seen.contains(text) == gone {
-            if now < since + PATIENCE_NS { return .Later { ns: now + LOOK_NS } }
-            s.failed = if gone { "still there after 5 s: ${text}" } else { "not there after 5 s: ${text}" }
+            let patience = if text.starts_with("ended ") { COMMAND_NS } else { PATIENCE_NS }
+            if now < since + patience { return .Later { ns: now + LOOK_NS } }
+            s.failed = "${if gone { "still" } else { "not" }} there after ${patience / 1000000000} s: ${text}"
             return .Over
         }
     }
@@ -59,14 +63,26 @@ pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .Non
 }
 
 /// Has these steps done next.
-fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
+/// Whether the next step belongs to the one just done: a press, its release, and another click right after
+/// it. A hand is not slower because a picture takes long.
+pub fn Script.goes_on(s: Script) -> bool {
+    if s.at == 0 || s.at >= s.steps.len() { return false }
+    let let_go = kind_of(s.steps[s.at - 1]) == ui.engine.EV_UP
+    if s.steps[s.at] is .Cells { .. } { return let_go }
+    let next = kind_of(s.steps[s.at])
+    next == ui.engine.EV_DOWN || next == ui.engine.EV_UP || next == ui.engine.EV_MOVE && (let_go || s.steps[s.at - 1] is .Cells { .. })
+}
+
+priv fn kind_of(s: Step) -> u32 { if s is .Post { kind, .. } { kind } else { 0 } }
+
+priv fn Script.put(mut s: Script, steps: Vec<Step>) { for i in 0..steps.len() { s.steps.insert(s.at + i, steps[i].clone()) ?? {} } }
 
 /// The middle of the first node of the tree whose line has `name` in it.
-fn place(tree: str, name: str) -> Option<(i32, i32)> {
+priv fn place(tree: str, name: str) -> Option<(i32, i32)> {
     if placed(tree, name, true) is .Some(p) { .Some(p) } else { placed(tree, name, false) }
 }
 
-fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
+priv fn placed(tree: str, name: str, exact: bool) -> Option<(i32, i32)> {
     for line in tree.split("\n") {
         let end: Option<u64> = try line.find(" @ ")
         let .Some(end) = end else { continue }

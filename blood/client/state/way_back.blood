@@ -8,10 +8,10 @@ namespace bphux.state
 pub struct WayBack { pub port: u16, pub url: str, pub returns: bool = false }
 
 /// The query parameters a sign-in names its way back in, in lower case.
-const REDIRECTS: Vec<str> = ["redirect_uri", "redirecturi", "redirect_url", "redirecturl", "redirect", "redirect_to", "callback", "callback_url", "callbackurl", "return_to", "returnto", "return_url", "returnurl", "next", "continue"]
+priv const REDIRECTS: Vec<str> = ["redirect_uri", "redirecturi", "redirect_url", "redirecturl", "redirect", "redirect_to", "callback", "callback_url", "callbackurl", "return_to", "returnto", "return_url", "returnurl", "next", "continue"]
 
 /// What `url` needs, or `.None` when it is the same wherever it is opened.
-fn way_back(url: str) -> Option<WayBack> {
+pub fn way_back(url: str) -> Option<WayBack> {
     let u = std.url.parse(url) ?? { return .None }
     if sent_back(u) is .Some(port) { return .Some(WayBack { port, url: url.clone(), returns: true }) }
     if !loops(u.host) { return .None }
@@ -20,7 +20,7 @@ fn way_back(url: str) -> Option<WayBack> {
 }
 
 /// The port a sign-in comes back to, when it names one.
-fn sent_back(u: std.url.Url) -> Option<u16> {
+priv fn sent_back(u: std.url.Url) -> Option<u16> {
     let .Some(query) = u.query else { return .None }
     let at: u64 = 0
     loop {
@@ -34,11 +34,11 @@ fn sent_back(u: std.url.Url) -> Option<u16> {
 }
 
 /// The host a forward listens on, for one that names this machine.
-fn listens_on(host: str) -> str {
+priv fn listens_on(host: str) -> str {
     if host == "0.0.0.0" || host == "[::]" { "localhost" } else if host.starts_with("127.") { "127.0.0.1" } else { host.clone() }
 }
 
-fn reached(u: std.url.Url) -> str {
+priv fn reached(u: std.url.Url) -> str {
     let out = "${u.scheme}://${listens_on(u.host)}"
     if u.port is .Some(p) { out.push(":${p}") }
     out.push(u.path)
@@ -48,6 +48,6 @@ fn reached(u: std.url.Url) -> str {
 }
 
 /// What the question says about it.
-fn WayBack.note(w: WayBack, away: str) -> str {
+pub fn WayBack.note(w: WayBack, away: str) -> str {
     "${if w.returns { "It comes back to" } else { "It opens" }} port ${w.port} on this machine. Opening it forwards that port from ${plain_name(away)} first."
 }

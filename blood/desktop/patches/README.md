@@ -29,8 +29,25 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | terminal by points | `PaneState.scroll_by(points, now)` in `ui.terminal`, for the scrollback; stops between two rows |
 | a terminal's overlays | `PaneState.own_overlays`: the app draws the find bar and the paste question itself |
 | words in a terminal | two clicks select a whole path, flag or version, also over a wrapped line; `:`, quotes and brackets end it |
+| the time of a click | The time the person pressed, not when the app read it, so that a double click stays one while the app is busy |
 | wakes without a frame | `Shell.wake_fd` and `Shell.wake_at` end the wait of `Runner.next`; nothing is sent or drawn |
 | drops through `Runner` | `Runner.next_drop` after each turn, `Runner.post_drop` in scripts |
+| screen readers on Linux | A window's tree on the accessibility bus (AT-SPI), where D-Bus's headers are at build time |
+| `Cmds.unseen` | A message that changed nothing to be seen, such as a key for a program, causes no frame |
+| only one graphics driver | Linux starts Vulkan alone, which takes less memory and time; a Wayland window falls back to OpenGL |
+| a picture on the clipboard | `blood_linux_clipboard_read_png`: a copied picture as a PNG on X11 and Wayland; text programs get text as before |
+| fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width |
+| letters apart | Linux: a font with letters of one width joins no "fi", which would take one cell instead of two |
+| chords | Linux: Ctrl+Shift+comma is the key of the comma, as on a Mac, and not "<" |
+| Option as Alt | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on |
+| pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
+| input methods on Wayland | The place of the cursor is sent when it moved, not on each turn, which lost what was typed; Escape ends the composed text |
+| letters of any script | Linux: what neither the font nor DejaVu Sans has comes from an installed font that has it (Blood #2861) |
+| emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
+| monospace is measured | The cells of a pane on Linux are as wide as the letters when no font is chosen |
+| a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
+| start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
+| no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
@@ -51,5 +68,4 @@ workflow `desk-ui-proof` runs that.
 
 - Drops: on Windows, and X11 sources that send in pieces (INCR).
 - Releases of keys on Linux, which the kitty keyboard protocol can report.
-- Linux: accessibility is off, because nothing gives the compiler the path of D-Bus's headers. `ui.desktop` is
-  a stub there: use `AppHost` for notices and dialogs. Nothing stores credentials.
+- Linux: `ui.desktop` is a stub: use `AppHost` for notices and dialogs. Nothing stores credentials.

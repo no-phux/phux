@@ -14,6 +14,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+mod crash;
+mod quotes;
+pub use crash::keep_client_crash;
+
 /// Leaf name of the pointer at the newest report.
 pub const LATEST_NAME: &str = "latest";
 
@@ -90,8 +94,10 @@ pub fn write_bundle_in(root: &Path, draft: &ReportDraft) -> io::Result<WrittenRe
     let state = phux_config::instance::state_dir();
     let server_log = state.join("server.log");
     let client_log = state.join(format!("client-{}.log", std::process::id()));
-    let server_tail = tail_file(&server_log, LOG_TAIL_LINES);
-    let client_tail = tail_file(&client_log, LOG_TAIL_LINES);
+    let server_tail = tail_file(&server_log, LOG_TAIL_LINES).map(|tail| quotes::without(&tail));
+    let client_tail = tail_file(&client_log, LOG_TAIL_LINES).map(|tail| quotes::without(&tail));
+    let crash_tail = tail_file(&crash::path_in(&state), LOG_TAIL_LINES);
+    let crash_tail = crash_tail.map(|tail| quotes::without(&tail));
 
     let meta = Meta {
         schema_version: 1,
@@ -129,6 +135,9 @@ pub fn write_bundle_in(root: &Path, draft: &ReportDraft) -> io::Result<WrittenRe
     }
     if let Some(ref tail) = client_tail {
         write_owner_only(&dir.join("client.log.tail"), tail.as_bytes())?;
+    }
+    if let Some(ref tail) = crash_tail {
+        write_owner_only(&dir.join("client-crash.log.tail"), tail.as_bytes())?;
     }
     if let Some(ref screen) = draft.screen {
         write_owner_only(&dir.join("screen.txt"), screen.as_bytes())?;
@@ -282,7 +291,7 @@ fn render_markdown(meta: &Meta, draft: &ReportDraft, root: &Path) -> String {
     if draft.screen.is_some() {
         body.push_str("- `screen.txt` — focused pane dump at capture time\n");
     }
-    body.push_str("- `server.log.tail` / `client.log.tail` — last log lines, when present\n");
+    body.push_str("- `server.log.tail` / `client.log.tail` / `client-crash.log.tail` — last lines, when present; what a crash quotes is left out\n");
     let _ = writeln!(body, "- server log path: {}", meta.server_log);
     let _ = writeln!(body, "- client log path: {}", meta.client_log);
     if let Some(ref screen) = draft.screen {

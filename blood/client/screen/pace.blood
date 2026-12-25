@@ -3,14 +3,14 @@
 namespace bphux.screen
 
 /// One frame at 60 Hz.
-const GAP_NS: u64 = 16000000
+priv const GAP_NS: u64 = 16000000
 /// The gap while an answer goes on, so that a flood in the pane typed into is not drawn piece by piece.
-const ANSWER_GAP_NS: u64 = 4000000
+priv const ANSWER_GAP_NS: u64 = 4000000
 /// Output this soon after a key is the answer to it, however fast the link.
-const LEAST_GRACE_NS: u64 = 20000000
-const MOST_GRACE_NS: u64 = 250000000
+priv const LEAST_GRACE_NS: u64 = 20000000
+priv const MOST_GRACE_NS: u64 = 250000000
 /// An answer later than this is a slow command and says nothing about the link.
-const MOST_TRIP_NS: u64 = 500000000
+priv const MOST_TRIP_NS: u64 = 500000000
 
 @derive(Copy)
 pub struct Pace {

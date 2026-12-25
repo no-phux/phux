@@ -9,16 +9,21 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import { checkBloodNotice } from "./blood-notice.ts";
+import { dropDeadStores } from "./blood-stores.ts";
 import { output, sh } from "./shell.ts";
 
 const REPO = "anomalyco/blood";
+/** Its CI keeps the compilers it built. */
+const OURS = "no-phux/phux";
 const PIN = ".config/blood-toolchain.json";
+/** How often, in seconds, to ask for a compiler that is being built, and for how long. */
+const PATIENCE = { seconds: 30, limit: 1800 };
 const ENGINE = "blood/ghostty";
 /** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
 const PACKAGES = [`${ENGINE}/package.blood`, "blood/client/package.blood"];
@@ -57,7 +62,7 @@ export function parseBloodPin(text: string): BloodPin {
 }
 
 /** Run a step quietly; on failure show what it printed. Stdout is only for the result. */
-function step(argv: readonly string[], cwd: string, env: Record<string, string> = {}): void {
+export function step(argv: readonly string[], cwd: string, env: Record<string, string> = {}): void {
   const ran = sh(
     ["env", ...Object.entries(env).map(([key, value]) => `${key}=${value}`), ...argv],
     { cwd },
@@ -71,9 +76,13 @@ function sha256(path: string): string {
   return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 }
 
+function hostName(): string | undefined {
+  return HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
+}
+
 /** The release compiler, checked against the pinned digest and unpacked under `stage`. */
 function bootstrapCompiler(pin: BloodPin, stage: string): string {
-  const host = HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
+  const host = hostName();
   const digest = host === undefined ? undefined : pin.bootstrap.archives[host];
   if (host === undefined || digest === undefined)
     throw new Failure("Blood publishes no compiler for this host");
@@ -108,8 +117,9 @@ function bootstrapCompiler(pin: BloodPin, stage: string): string {
   return join(directory, binary);
 }
 
-/** Build the pinned commit under DIRECTORY and print ONLY the directory that holds `blood`. */
+/** Get the pinned commit's compiler under DIRECTORY and print ONLY the directory that holds `blood`. */
 export function installBlood(directory: string): number {
+  for (const folder of dropDeadStores()) status("info", `dropped the store of ${folder}`);
   console.log(compiler(directory));
   return 0;
 }
@@ -126,14 +136,104 @@ export function place(built: string, dest: string, proof: string): void {
   }
 }
 
+/**
+ * The newest run that kept the artifact NAME. Any fork can upload one by this name in a pull request,
+ * so only runs of this repository's own branches count, as in .github/actions/blood-engine.
+ */
+export function runWith(name: string, answer: unknown): string | undefined {
+  const own = list(table(answer)["artifacts"])
+    .map(table)
+    .find((artifact) => {
+      const run = table(artifact["workflow_run"]);
+      const from = run["head_repository_id"];
+      const isOwn = from !== undefined && from === run["repository_id"];
+      return artifact["name"] === name && artifact["expired"] === false && isOwn;
+    });
+  const id = table(own?.["workflow_run"])["id"];
+  return typeof id === "number" ? id.toString() : undefined;
+}
+
+/** Unpacks the compiler that our CI built, which takes seconds and not an hour, if gh finds one. */
+function fetched(directory: string, stage: string): boolean {
+  if (hostName() === undefined) return false;
+  const name = `${basename(directory)}-${output(["uname", "-m"])}`;
+  const found = sh(["gh", "api", `repos/${OURS}/actions/artifacts?name=${name}&per_page=100`]);
+  const run = found.code === 0 ? runWith(name, JSON.parse(found.stdout)) : undefined;
+  if (run === undefined) return false;
+  const archive = join(stage, "toolchain.tar");
+  const download = ["gh", "run", "download", run, "-R", OURS, "--name", name, "--dir", stage];
+  const unpack = ["tar", "-xf", archive, "-C", stage, `./${basename(directory)}`];
+  if (sh(download).code !== 0 || sh(unpack).code !== 0) return false;
+  const built = join(stage, basename(directory));
+  if (sh([join(built, "blood"), "--version"]).code !== 0) return false;
+  place(built, directory, "blood");
+  status("ok", `took ${name} from run ${run}`);
+  return true;
+}
+
+const NOT_BUILT = `our CI has no build of the pinned Blood compiler for this kind of machine, or gh is not signed in.
+Start the blood workflow on a branch with this pin; it takes about ten minutes. To build it here, which
+can take over an hour and 10 GB, set PHUX_BUILD_BLOOD=1`;
+
+/** Those runs of this repository's own branches in ANSWER that are not over. */
+export function unfinished(answer: unknown): { id: string; sha: string }[] {
+  return list(table(answer)["workflow_runs"])
+    .map(table)
+    .flatMap((run) => {
+      const { id, head_sha: sha } = run;
+      const from = table(run["head_repository"])["id"];
+      const isOwn = from !== undefined && from === table(run["repository"])["id"];
+      const isOver = run["status"] === "completed";
+      return isOwn && !isOver && typeof id === "number" && typeof sha === "string"
+        ? [{ id: id.toString(), sha }]
+        : [];
+    });
+}
+
+/** A run of the blood workflow that is making the compiler of COMMIT now. */
+function making(commit: string): string | undefined {
+  const runs = sh(["gh", "api", `repos/${OURS}/actions/workflows/blood.yml/runs?per_page=30`]);
+  if (runs.code !== 0) return undefined;
+  const raw = "Accept: application/vnd.github.raw";
+  return unfinished(JSON.parse(runs.stdout)).find(({ sha }) => {
+    const pin = sh(["gh", "api", "-H", raw, `repos/${OURS}/contents/${PIN}?ref=${sha}`]);
+    return pin.code === 0 && parseBloodPin(pin.stdout).commit === commit;
+  })?.id;
+}
+
+/** Waits for the compiler while a run of our CI is making it, and takes it then. */
+function awaited(directory: string, stage: string, commit: string, patience = PATIENCE): boolean {
+  const { seconds, limit } = patience;
+  let run = making(commit);
+  if (run === undefined) return false;
+  const minutes = Math.ceil(limit / 60);
+  status("info", `run ${run} is building ${basename(directory)}; waiting up to ${minutes} minutes`);
+  for (let waited = 0; run !== undefined && waited < limit; waited += seconds) {
+    Bun.sleepSync(seconds * 1000);
+    if (fetched(directory, stage)) return true;
+    run = making(commit);
+  }
+  return false;
+}
+
+/** Only CI builds the compiler unasked. */
+function mayBuild(env = process.env): boolean {
+  return Boolean(env["CI"]) || env["PHUX_BUILD_BLOOD"] === "1";
+}
+
 /** The directory is named by commit, so an existing one is reused as it is. */
-function compiler(directory: string, pin = readBloodPin()): string {
+export function compiler(directory: string, pin = readBloodPin(), patience = PATIENCE): string {
   mkdirSync(directory, { recursive: true });
   const base = resolve(directory);
   const dest = join(base, `blood-${pin.commit.slice(0, 10)}`);
   if (existsSync(join(dest, "blood"))) return dest;
   const stage = mkdtempSync(join(base, ".blood-build."));
   try {
+    if (fetched(dest, stage)) return dest;
+    if (!mayBuild()) {
+      if (awaited(dest, stage, pin.commit, patience)) return dest;
+      throw new Failure(NOT_BUILT);
+    }
     status("info", `building Blood ${pin.commit.slice(0, 10)} with ${pin.bootstrap.version}`);
     const bootstrap = bootstrapCompiler(pin, stage);
     const source = join(stage, "source");
@@ -219,18 +319,22 @@ export function bloodEngine(directory: string, target: string | undefined, root 
 
 /**
  * The oldest systems phux supports. Blood would ask for AVX2 on x86-64, and a program that uses it
- * dies on a processor without it. On a Mac it asks for an M1, as phux does.
+ * dies on a processor without it. On a Mac it asks for an M1, as phux does, and may wait with a call
+ * that macOS has since 14.4: asked for anything older, it builds for 15.0 and does not say so.
  */
-function oldest(target: string | undefined, platform = process.platform): Record<string, string> {
+export function oldest(
+  target: string | undefined,
+  platform = process.platform,
+): Record<string, string> {
   const mac = target === undefined ? platform === "darwin" : target.startsWith("macos");
-  return mac ? { MACOSX_DEPLOYMENT_TARGET: "11.0" } : { BLOOD_CPU: "generic" };
+  return mac ? { MACOSX_DEPLOYMENT_TARGET: "14.4" } : { BLOOD_CPU: "generic" };
 }
 
 function isIos(target: string | undefined): boolean {
   return target?.startsWith("ios") === true;
 }
 
-function jobs(): Record<string, string> {
+export function jobs(): Record<string, string> {
   const value = process.env["BLOOD_JOBS"];
   return value === undefined ? {} : { BLOOD_JOBS: value };
 }
@@ -304,10 +408,14 @@ function released(version: string): BloodPin["bootstrap"] {
  * Right after a release a commit calls itself the next one, which has no tag and no archives yet.
  * Then nothing is moved and nothing is printed.
  */
-export function rollBlood(root = ROOT): number {
+function newestCommit(): string {
   const query = ["run", "list", "-R", REPO, "--branch", "dev", "--workflow", "ci.yml"];
   const newest = ["--status", "success", "--limit", "1", "--json", "headSha"];
-  const commit = newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+  return newestGreen(JSON.parse(gh("list Blood's CI runs", [...query, ...newest])));
+}
+
+/** To COMMIT, or Blood's newest green one: jobs of one run must all move to the same. */
+export function rollBlood(root = ROOT, commit = newestCommit()): number {
   const file = `repos/${REPO}/contents/compiler/ir/version.blood?ref=${commit}`;
   const raw = ["api", "-H", "Accept: application/vnd.github.raw", file];
   const version = bloodVersion(gh("read Blood's version", raw));

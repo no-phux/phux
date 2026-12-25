@@ -12,7 +12,7 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `line/` | One connection to one session. Only `app` reads it. |
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
-| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` | The areas. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `plugins` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
@@ -33,7 +33,7 @@ sees a connection or another area. Every area has these, and `app/areas.blood` c
 | `commands()` | Its commands: a name, a title, keys, what it `needs`. |
 | `command(...)` | Does one of them. Not called for one with `does`, which names an action of the shared client. |
 | `update(...)` | Changes `State` for a `Msg`, or asks for something. |
-| `heard(...)` | What became of an `Exec`, a `Load` or an `After` that it asked for. |
+| `heard(...)` | What became of an `Exec`, a `Load`, a `Watch` or an `After` that it asked for. |
 | `over(...)` | Draws what it has open over the window. |
 | `draw(...)` | Draws its place in the window, if `app/window.blood` gives it one. |
 
@@ -47,15 +47,33 @@ Rules:
   far it looked; it goes on for some turns. An empty text or closing the finder ends it.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
   the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
+- A key goes to the pane that has the keyboard on screen: ask `Type`. When that pane is still coming, or away with its
+  connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
+  asks `Give`.
+- Keys are in the `[keys]` of `desktop.toml`: `split-right = "ctrl-shift-d"`, several one after the other as `"ctrl-b v"`, a list for
+  more than one way, and `"none"`. After the first of several the next one goes to `settings/keys.blood`, never to a pane.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
+- The app starts a server for this computer once, when it finds none at its own start (`app/start.blood`). One that stops later
+  is started only by the person, with `start-server`. A session that a returning server does not have yet is looked for
+  again for ten seconds.
+- What a pane is called is worked out in `app/names.blood` alone: program and folder, and for twins the folder above, or a
+  number that stays while the pane lives.
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
-  full, and open it only after a yes.
+  full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
+- `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
+  the keys of all commands go on working, and any of them gives the keyboard back to the panes.
+- What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
+  nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
+- What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
+  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` shows them.
+- `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
+  and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
 - A person must not see whether a split is the server's or this window's.
 
@@ -71,12 +89,22 @@ From the root of the repo. The first build takes some minutes, later ones second
 bun tools/main.ts desk check                 # types, all of it
 bun tools/main.ts desk test .                # the tests of this package
 bun tools/main.ts desk run SCRIPT [CONFIG]   # builds, and drives the app
+bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the client and the engine too
 ```
+
+Every finding of the linter fails, advice too, and so does an item without `pub` or `priv`. Lint a file before you
+go on to the next one. `desk check` lints the files that differ from `origin/blooddesk/main`. CI lints all,
+and looks for exports that nobody uses. Fix the cause.
+`blood-lint.json` turns on the rules for names and allows nothing: `allow` is for a rule that is wrong for all of our
+code, with the reason here. The findings from before the gate are counts in `blood/lint-known.json`. The command
+lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
+`desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
+
 `desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
-program to use for it. CONFIG is more for that server's config. Never start the app by hand without
+program to use for it. CONFIG is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.
 
 A script has one step a line. `#` starts a comment.
@@ -93,8 +121,13 @@ A script has one step a line. `#` starts a comment.
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `run COMMAND` | `run show-beside session=other` |
+| `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
+| `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
+| `# ssh agent` | The app runs with an ssh-agent that has one key, whose public half is `~/id.pub`. |
+| `# keeps windows` | The app has a file of windows, `$DESK_STATE`. `sh` can start a second one on it as `$DESK`. |
+| `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |
 | `sleep MS` | Only when there is nothing to wait for. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |
 | `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |

@@ -5,33 +5,69 @@ namespace desk.app
 pub struct App {
     pub lines: Vec<desk.line.Line> = [],
     /// The number of the next connection, and of the next window.
-    next: u32 = 1,
+    pub next: u32 = 1,
     pub windows: Vec<Window> = [],
+    /// The one that had the keyboard last. It gives the size to what other windows show too.
+    pub keyed_win: u32 = 0,
     pub panes: desk.pane.Panes,
     pub look: desk.base.Look,
+    /// The families for the text in the panes, or none for the system's own.
+    pub fonts: Vec<str> = [],
+    pub manner: desk.base.Manner = desk.base.Manner {},
+    /// When a bell was heard last.
+    priv rang_ns: u64 = 0,
     /// The keymap of the shared client, which carries out what a command `does`.
-    shared: bphux.input.Keymap,
-    mac: bool,
+    priv shared: bphux.input.Keymap,
+    pub mac: bool,
     pub effects: Vec<Effect> = [],
     /// Where to go in the connections that are still to be made.
-    goals: Vec<(u32, desk.base.Place)> = [],
-    hosts: Vec<Host> = [],
-    seeking: Option<Search> = .None,
+    priv goals: Vec<(u32, desk.base.Place)> = [],
+    /// What was typed for a pane that is not there yet.
+    pub early: Vec<Early> = [],
+    /// What the system opened this app with, until it can be shown.
+    pub asked: Vec<Opening> = [],
+    priv hosts: Vec<Host> = [],
+    pub local: Local = .New,
+    /// Which panes are told apart by a number.
+    priv numbers: Vec<Number> = [],
+    priv seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
-    seek: Vec<(u32, str)> = [],
-    /// Panes to open in connections that are still to be made.
-    births: Vec<Birth> = [],
+    priv seek: Vec<(u32, str)> = [],
     /// What was closed and moved, the newest last.
-    undo: Vec<Undo> = [],
+    pub undo: Vec<Undo> = [],
+    /// The lasting names of the panes that were closed. The server still has them for a while.
+    priv gone: Vec<str> = [],
+    /// Those of the panes that did not come back, once the person has been told.
+    priv told: Vec<str> = [],
+    priv awaited: Vec<Awaited> = [],
+    /// What was said of them.
+    priv missing: Vec<str> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
+    /// Something was told since the last `settle`, which works out what is drawn of it.
+    priv behind: bool = false,
     pub quit: bool = false,
     /// The app is to be started once more when it has ended.
     pub again: bool = false,
     /// Copy a selection when the button comes up.
-    copy_select: bool = false,
+    priv copy_select: bool = false,
+    pub notices: desk.base.Notices = .All,
+    /// The panes whose agents do something, for the notice when they end.
+    priv marks: Vec<Marked> = [],
+    /// The notices of programs that nobody has looked at yet, and those told last.
+    priv notes: Vec<Noted> = [],
+    /// Which window asked Git about a checkout, and as which turn.
+    priv checking: Vec<Checking> = [],
     /// The window where something was opened though the person did nothing just then.
     pub opened: Option<u32> = .None,
+    /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
+    pub lent: Vec<str> = [],
+    pub asked_sign: Option<desk.base.Sign> = .None,
+    pub widgets: Widgets = Widgets {},
+    pub updates: Updates = Updates {},
+    pub plugins: Plugins = Plugins {},
+    pub lua: Lua = Lua {},
+    fetching: Option<Fetching> = .None,
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -43,13 +79,36 @@ pub enum Effect {
     Copy { text: str },
     Paste { to: Asker },
     Link { url: str },
-    Exec { to: Asker, args: Vec<str>, cwd: str },
+    SignIn { to: Asker, computer: str },
+    Answer { text: str },
+    EndSignIn,
+    Reach { to: Reach },
+    /// It is stopped after `within_ns`, or else after ten minutes.
+    Exec { to: Asker, args: Vec<str>, cwd: str, tell: Option<str> = .None, within_ns: Option<u64> = .None },
     /// Line `n` is of no more use.
     Leave { n: u32 },
     Load { to: Asker, path: str },
     Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
+    Watch { to: Asker, path: str },
     After { to: Asker, ms: u64 },
+    Notice { note: desk.base.Notice },
+    Withdraw { id: str },
+    /// Run an action of a plugin, for that connection.
+    Act { line: desk.base.LineId, run: bphux.state.PluginRun },
+    /// Says a line to the Lua of that computer, which is started for it. An empty one ends it.
+    Lua { computer: str, text: str },
+    Fonts { to: Asker },
+    /// A bell is to be heard.
+    Ring,
+    /// The picture that was written for a paste is of no more use.
+    Forget { path: str },
+    /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.
+    Shoot,
+    Choose,
 }
+
+/// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
+pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "", pub asked: Option<(bphux.state.PaneId, u64)> = .None }
 
 /// Who hears what became of it.
 @derive(Eq, Show)
@@ -57,11 +116,11 @@ pub struct Asker { pub win: u32, pub area: str, pub what: str }
 
 pub enum Event {
     In { win: u32, msg: Msg },
-    /// A server said something, or a time came.
-    Wake,
     Heard { to: Asker, news: desk.base.News },
     /// Gives the keyboard to what was opened there, now that it is drawn.
     Focus { win: u32 },
+    /// A click on a system notice. `id` is the question or the approval.
+    Notice { id: str, reply: desk.base.Reply },
     Quit,
 }
 
@@ -74,13 +133,22 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
+    // A frame now would show nothing new, and make the program's answer wait.
+    if only_types(a, e) { cmds.unseen() } else { a.behind = true }
     match move e {
-        .Wake => {},
         .Quit => { a.quit = true },
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
+            if to.area == START { a.heard_start(news); return }
+            if to.area == PLUGINS { a.heard_plugins(news); return }
+            if to.area == LUA { a.heard_lua(to.what, news); return }
+            if to.area == WIDGET { a.heard_widget(to.what, news); return }
+            if to.area == UPDATES { a.heard_updates(to.what, news); return }
+            if to.area == EARLY { a.pasted(to, news); return }
+            if to.area == FETCHED { a.fetched(to.what, news); return }
             let w = a.window(to.win) ?? { return }
+            if to.area == OPENED { a.heard_opener(w, to.what, news); return }
             let top = a.windows[w].top()
             a.heard(w, to, move news)
             // What came may have opened or closed something. The keyboard follows once it is drawn.
@@ -90,6 +158,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             let w = a.window(win) ?? { return }
             if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)) } else { cmds.focus(keyboard()) }
         },
+        .Notice { id, reply } => a.heard_notice(id, reply),
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
             let top = a.windows[w].top()
@@ -102,41 +171,61 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     if a.quit { cmds.quit() }
 }
 
+/// Whether all that this does is to send a key to a program. The picture changes when the program answers.
+priv fn only_types(a: App, e: Event) -> bool {
+    let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
+    let w = a.window(win) ?? { return false }
+    let line = a.keyed(w) ?? { return false }
+    if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) { return false }
+    let n = a.numbered(line) ?? { return false }
+    let on = a.lines[n].core.client.focus() ?? { return false }
+    // Typing goes back to the newest rows.
+    if a.copies(n, on) { return false }
+    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
+}
+
 /// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
 /// open over the panes they share one node.
-fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
+priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
-    if now is .Some(o) { if now != top { cmds.focus(over_keys(o)) } }
+    // A button of the changes that was pressed may be gone, and the keyboard with it.
+    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
 }
 
-fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
+pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
 
-fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
+pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
     let out = desk.base.Out {}
     a.windows[w].heard(to.area, move news, mut out)
     a.carry_out(w, mut out)
 }
 
-fn App.told(mut a: App, w: u64, move msg: Msg) {
+pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
     match move msg {
         .Window { info } => {
             a.windows[w].facts.window = info
+            if info.focused { a.keyed_win = a.windows[w].id }
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
+        // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
+        .Pane(.Key { key }) => {
+            let waits = if a.windows[w].top() is .Some(o) { desk.settings.waits_for_key(o) } else { false }
+            a.windows[w].update(if waits { Msg.Settings(.Next { key: key.clone() }) } else { Msg.Pane(.Key { key: key.clone() }) }, mut out)
+        },
         other => a.windows[w].update(move other, mut out),
     }
     a.carry_out(w, mut out)
 }
 
 /// Does what an area asked for, and what that asks for in turn.
-fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
+pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
     let i: u64 = 0
     let win = a.windows[w].id
     while i < out.asks.len() && i < 1000 {
@@ -145,20 +234,29 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
         match move ask {
             .Run { act, on } => a.run(w, act, on, mut out),
             .Input { line, act } => if a.line(line) is .Some(n) { a.lines[n].core.act(act) },
+            .Type { key } => a.typed(w, key),
+            .Give { on, text } => if a.line(on.line) is .Some(n) { a.type_into(n, on.pane, .Paste { text: [b for b in std.bytes.of_str(text).view_of()] }) },
             .Touch { on, touch } => a.touch(w, on, touch, mut out),
             .Focus { on } => a.focus(w, on),
             .Show { place, put } => a.show(w, place, put),
             .Visit { computer, session, put } => a.visit(w, computer, session, .None, put),
             .Drop { at } => a.drop_frame(w, at),
-            .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].note = text },
+            .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].say(text) },
             .Carry { on, drag } => a.windows[w].carry(on, drag, mut out),
-            .Make { computer, session, cwd, argv } => a.make(w, computer, session, cwd, argv),
+            .Make { computer, session, cwd, argv, put } => a.open_pane(w, computer, session, cwd, argv, put),
             .Move { on, beside, side } => a.move_beside(w, on, beside, side),
             .Shut { on, undo } => a.shut(w, on, undo),
-            .Hide { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.act(.HidePane { pane: on.pane.clone() }) },
+            .Hide { on } => a.keep_running(w, on),
             .Divide { of, ratio } => a.divide(w, of, ratio),
             .Order { line, keys } => if a.line(line) is .Some(n) { a.lines[n].core.keep_order(keys) },
-            .Open { over } => { if a.windows[w].top() != .Some(over.clone()) { a.windows[w].facts.over.push(over) } },
+            .Open { over } => {
+                let top = a.windows[w].top()
+                // The same thing, open again, moves the keyboard. It does not stack.
+                if top is .Some(t) && t.area == over.area && t.what == over.what {
+                    let n = a.windows[w].facts.over.len()
+                    a.windows[w].facts.over[n - 1] = over
+                } else if top != .Some(over.clone()) { a.windows[w].facts.over.push(over) }
+            },
             .Close => {
                 let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
                 if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
@@ -166,40 +264,101 @@ fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Copy { text } => a.effects.push(.Copy { text }),
             .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),
-            .Exec { area, what, args, cwd } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd }),
+            .SignIn { computer } => a.effects.push(.SignIn { to: Asker { win, area: "places", what: "signed" }, computer }),
+            .Answer { text } => a.effects.push(.Answer { text }),
+            .EndSignIn => a.effects.push(.EndSignIn),
+            .Reach { on, url } => a.reach(on, url),
+            .Exec { area, what, args, cwd, tell } => a.effects.push(.Exec { to: Asker { win, area, what }, args, cwd, tell }),
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
+            .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
+            .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
+            .Withdraw { id } => a.effects.push(.Withdraw { id }),
+            .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
+            .HandBack { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.hand_back(on.pane) },
+            .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
+            .StartLost { computer, key } => a.start_lost(w, computer, key),
+            .DismissLost { computer, key } => a.dismiss_lost(computer, key),
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
             .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
+            .Lend { to } => a.lend(to),
+            .Grant { rights } => { a.plugins.rights = rights.clone() },
+            .ListPlugins => { a.list_plugins(); a.load_lua() },
+            .AnswerPlugin { picked, text } => a.answer_ask(picked, text),
+            .Under { on, col, row } => a.look_under(w, on, col, row),
+            .OpenWith { plugin, id } => a.open_by(w, plugin, id),
+            .PluginCard { yes } => a.answer_card(yes, mut out),
+            .PluginFailure { id } => a.plugins.shows_again(id),
+            .LookForUpdates { on } => { a.updates.wanted = on },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
-            .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
+            .Notify { notices } => { a.notices = notices },
+            .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
+            .Font { names } => a.fonts = names,
+            .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
+            .Manner { manner } => { a.manner = manner; a.panes.behave(manner) },
         }
     }
 }
 
+/// A button or a field of a notice answers what it was about, and the window stays as it is.
+priv fn App.heard_notice(mut a: App, id: str, reply: desk.base.Reply) {
+    if reply is .Opened { a.open_notice(id); return }
+    let w = a.front() ?? { return }
+    let facts = a.windows[w].facts.clone()
+    let out = desk.base.Out {}
+    desk.waiting.replied(mut a.windows[w].areas.waiting, facts, id, reply, mut out)
+    a.carry_out(w, mut out)
+}
+
+/// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
+priv fn App.open_notice(mut a: App, id: str) {
+    let w = a.front() ?? { return }
+    for item in a.windows[w].facts.waiting {
+        if item.id == id && item.place.pane is .Some(_) {
+            a.show(w, item.place.clone(), .Here)
+            return
+        }
+    }
+    if a.ended_at(w, id) is .Some(place) { a.show(w, place, .Here); return }
+    let out = desk.base.Out {}
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list" } })
+    a.carry_out(w, mut out)
+}
+
 /// Where that connection is. None for one that another has taken the place of.
-fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_index({ l => l.id == id }) }
+pub fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_index({ l => l.id == id }) }
 
-fn App.numbered(a: App, n: u32) -> Option<u64> { a.lines.find_index({ l => l.id.n == n }) }
+pub fn App.numbered(a: App, n: u32) -> Option<u64> { a.lines.find_index({ l => l.id.n == n }) }
 
-fn App.window(a: App, id: u32) -> Option<u64> { a.windows.find_index({ w => w.id == id }) }
+pub fn App.window(a: App, id: u32) -> Option<u64> { a.windows.find_index({ w => w.id == id }) }
 
 /// The window with the focus, or the last one.
-fn App.front(a: App) -> Option<u64> {
+pub fn App.front(a: App) -> Option<u64> {
     if a.windows.is_empty() { return .None }
     .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
 }
 
-fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
+    a.windows[w].clear_dock(act.name)
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
+    let shared = if command is .Some(c) { !c.does.is_empty() } else { true }
+    if act.name == "check-update" { a.updates.seen() }
+    if act.name == "paste" && where == a.windows[w].facts.focus {
+        // What is copied may be the password, and must not go to the pane below the dialog.
+        if a.signs_in(w) { out.asks.push(.Paste { area: "places", what: "secret" }) } else { a.paste(w) }
+        return
+    }
+    if on is .None {
+        if shared && a.keep_run(w, act, command) { return }
+    }
     if command is .Some(c) {
         if !desk.base.why_not(a.windows[w].facts, c.needs).is_empty() { return }
         if !c.does.is_empty() {
@@ -211,7 +370,10 @@ fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.Pane
     let at: Option<u64> = if a.windows[w].facts.at < a.windows[w].frames.len() { a.numbered(a.windows[w].frames[a.windows[w].facts.at].line) } else { .None }
     let n = if where is .Some(p) { a.line(p.line) } else { at }
     let .Some(n) = n else { return }
-    let pane: Option<bphux.state.PaneId> = if where is .Some(p) { .Some(p.pane.clone()) } else { .None }
+    a.perform(n, if where is .Some(p) { .Some(p.pane.clone()) } else { .None }, does)
+}
+
+pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
 }
 

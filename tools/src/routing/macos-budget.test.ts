@@ -9,6 +9,9 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
+  "blood.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | push branches BLOOD, workflow_dispatch",
+  // Only when Blood's newest commit has passed and is another than the pinned one.
+  "blood.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
@@ -30,14 +33,12 @@ const MACOS_BUDGET = [
   "desk-mac-proof.yml build-mac → desk-build.yml mac on macos-26 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-15 | push branches blooddesk/pack",
   "desk-mac-proof.yml mac on macos-26 | push branches blooddesk/pack",
-  "desk-ui-proof.yml mac on macos-26 | push branches blooddesk/ui, workflow_dispatch",
+  "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
   "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * *, workflow_dispatch",
-  "next.yml cli → build-cli.yml engine aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
-  "release.yml cli-build → build-cli.yml engine aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
@@ -135,8 +136,8 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
 test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
-  // The engine and the build, for each of the caller's two shards.
-  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
+  // The build, for each of the caller's two shards.
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27"]);
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 

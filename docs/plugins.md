@@ -225,6 +225,15 @@ from the client's working directory.
 | `[[panes]]` | palette, keys | no |
 | `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
+The Blood app has `[[actions]]` and `[[panes]]` in Find, with their keys. The
+first time an action would type, copy, open a link or notify, the app asks
+whether that plugin may; `desktop.toml` keeps the answer under `[plugins]`. An
+action that fails shows its last lines and offers **Run Again**. Its `[[links]]`
+work as above, and a right click on a link lists every plugin that matches, also
+for a plain word such as `EGG-12`. Its session list shows `[[sidebar]]` sections
+for the panes of every session and computer, and the words of `exec` and `text`
+widgets. **Plugins** in Find turns a plugin on or off and changes what it may do.
+
 The desktop app runs plugins on Linux and macOS. Its phone form draws actions
 only, and the iOS app runs no plugin commands.
 

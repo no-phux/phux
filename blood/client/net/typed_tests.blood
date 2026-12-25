@@ -1,14 +1,14 @@
 namespace bphux.net
 
-fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
+priv fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     bphux.send_key(mut out, bphux.state.PaneId { id: 1 }, bphux.state.Key { text: "a" })
-    t.leaves(mut out, up)
+    t.leaves(mut out, up, 0)
     out
 }
 
 /// A greeting by the server `who`, for the connection `token`, that says `came` of the one before.
-fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
+priv fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     bphux.put_field(mut b, 5, [who])
     bphux.put_field(mut b, 10, [token])
@@ -16,7 +16,7 @@ fn greeting(who: u8, token: u8, came: Option<u64>) -> std.bytes.Bytes {
     b
 }
 
-fn started() -> Typing {
+priv fn started() -> Typing {
     let t = Typing { on: true }
     t.greeted(greeting(1, 1, .None))
     t
@@ -29,13 +29,28 @@ test "one probe at a time vouches for what went before it" {
     let n = first.len()
     assert typed(mut t, true).len() < n
     let out = std.bytes.Bytes.new()
-    t.answered(1, mut out)
+    t.answered(1, mut out, 0)
     assert t.sure == 1 && t.probe == .Some(2) && out.len() > 0
     out.clear()
-    t.answered(2, mut out)
+    t.answered(2, mut out, 0)
     assert t.sure == 2 && t.probe is .None && out.len() == 0
     t.lost()
     assert t.resumes().is_empty()
+}
+
+test "a line that says nothing after a key is silent, and one that is only busy is not" {
+    let t = started()
+    let s = SECOND_NS
+    assert t.silent(100 * s) is .None && t.wake(100 * s) is .None
+    let _ = typed(mut t, true)
+    assert t.silent(2 * s) is .None && t.wake(2 * s) == .Some(3 * s)
+    assert t.silent(7 * s + 1) == .Some(7) && t.wake(7 * s + 1) == .Some(8 * s)
+    // Output still comes: the answer waits behind it.
+    t.heard_ns = 7 * s
+    assert t.silent(9 * s) is .None && t.silent(10 * s) == .Some(3)
+    let out = std.bytes.Bytes.new()
+    t.answered(1, mut out, 11 * s)
+    assert t.silent(60 * s) is .None
 }
 
 test "a broken link's keys are asked about once" {
@@ -68,7 +83,7 @@ test "keys and pastes to a 2.0 server count, its pointer does not" {
     for act in [bphux.two.TYPED, bphux.two.PASTED, bphux.two.POINTER, bphux.two.FOCUS] { bphux.two.input(mut out, 1, 1, act, 0, [1]) }
     assert typed_in(out) == 2
     let t = started()
-    t.leaves(mut out, true)
+    t.leaves(mut out, true, 0)
     assert t.sent == 2 && t.probe == .Some(2)
 }
 

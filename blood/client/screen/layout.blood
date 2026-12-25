@@ -59,8 +59,8 @@ pub fn Tiling.rect_of(t: Tiling, pane: bphux.state.PaneId) -> Option<bphux.state
 
 /// The pane drawn at a cell.
 pub fn Tiling.pane_at(t: Tiling, x: u64, y: u64) -> Option<view bphux.state.PaneId> {
-    for i in 0..t.tiles.len() {
-        if holds(t.tiles[i].rect, x, y) { return .Some(t.tiles[i].pane) }
+    for tile in t.tiles {
+        if holds(tile.rect, x, y) { return .Some(tile.pane) }
     }
     .None
 }
@@ -79,7 +79,7 @@ pub const MIN_ROWS: u64 = 1
 
 /// `total * ratio`, rounded half up, in single precision: the Rust client keeps ratios as `f32`,
 /// and a double can round the other way.
-fn share(total: u64, ratio: f64) -> u64 {
+priv fn share(total: u64, ratio: f64) -> u64 {
     let raw = total.to_f32() * ratio.to_f32()
     if !(raw > 0.0) { return 0 }
     if raw >= total.to_f32() { return total }
@@ -88,10 +88,10 @@ fn share(total: u64, ratio: f64) -> u64 {
 }
 
 @derive(Copy)
-struct Size { cols: u64, rows: u64 }
+priv struct Size { cols: u64, rows: u64 }
 
 /// The smallest size that gives every pane under `node` its minimum.
-fn least(node: bphux.state.Node) -> Size {
+priv fn least(node: bphux.state.Node) -> Size {
     match node {
         .Leaf { .. } => Size { cols: MIN_COLS, rows: MIN_ROWS },
         .Split { dir, first, second, .. } => {
@@ -107,13 +107,13 @@ fn least(node: bphux.state.Node) -> Size {
 }
 
 /// The first side's share of `room`, held so both sides keep their minimum while they can.
-fn cut(room: u64, ratio: f64, first: u64, second: u64) -> u64 {
+priv fn cut(room: u64, ratio: f64, first: u64, second: u64) -> u64 {
     let low = share(room, ratio)
     if room < first + second { return low }
     std.num.clamp(low, first, room - second)
 }
 
-fn walk(node: bphux.state.Node, area: bphux.state.Rect, mut path: Vec<bool>, mut out: Tiling) {
+priv fn walk(node: bphux.state.Node, area: bphux.state.Rect, mut path: Vec<bool>, mut out: Tiling) {
     match node {
         .Leaf { slot } => { out.tiles.push(Placed { pane: slot.pane().to_owned(), rect: area }) },
         .Split { dir, ratio, first, second } => {
@@ -156,15 +156,15 @@ pub fn tile(root: bphux.state.Node, content: bphux.state.Rect, cols: u64, rows: 
     out
 }
 
-const NORTH: u8 = 1
-const EAST: u8 = 2
-const SOUTH: u8 = 4
-const WEST: u8 = 8
-const LINE: u8 = 16
+priv const NORTH: u8 = 1
+priv const EAST: u8 = 2
+priv const SOUTH: u8 = 4
+priv const WEST: u8 = 8
+priv const LINE: u8 = 16
 
 /// The line for each set of edges. Light lines only: junctions of mixed weight are missing or
 /// misdrawn in most terminal fonts.
-const JUNCTIONS: [u32; 16] = [
+priv const JUNCTIONS: [u32; 16] = [
     0x20, // none
     0x2502, 0x2500, 0x2514, // │ ─ └
     0x2502, 0x2502, 0x250C, 0x251C, // │ │ ┌ ├
@@ -172,7 +172,7 @@ const JUNCTIONS: [u32; 16] = [
     0x2510, 0x2524, 0x252C, 0x253C, // ┐ ┤ ┬ ┼
 ]
 
-fn draw_rules(mut t: Tiling, cols: u64, rows: u64) {
+priv fn draw_rules(mut t: Tiling, cols: u64, rows: u64) {
     if t.grabs.is_empty() { return }
     let grid = Vec.filled<u8>(cols * rows, 0)
     for g in t.grabs {

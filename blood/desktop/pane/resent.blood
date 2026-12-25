@@ -1,0 +1,76 @@
+/// A server sends a pane anew after a resize. What the person looked at and had selected stays, as far as it
+/// is still there.
+namespace desk.pane
+
+/// What was in view of a terminal, to be found again in the one that takes its place.
+pub struct Hold {
+    pub gen: bphux.Generation,
+    /// Rows between the view and the end.
+    pub back: u64 = 0,
+    pub picked: Option<Picked> = .None,
+}
+
+pub struct Picked { priv sel: vt.Selection, pub text: str, priv from_end: u64 }
+
+/// A selection of more than this is not looked for again.
+priv const MOST_PICKED: u64 = 100000
+/// How many places a text is looked for in, nearest first.
+priv const TRIES: u64 = 6
+
+/// Remembers what is in view, for when the terminal is replaced.
+pub fn Glass.hold(mut g: Glass, t: vt.Terminal, gen: bphux.Generation) {
+    let picked: Option<Picked> = .None
+    if t.selection() is .Some(sel) {
+        let had: Option<Picked> = if std.mem.take(mut g.held) is .Some(h) { h.picked } else { Option<Picked>.None }
+        picked = if had is .Some(p) && p.sel == sel { had } else { pick(t, sel) }
+    }
+    g.held = .Some(Hold { gen, back: t.viewport_offset(), picked: move picked })
+}
+
+priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
+    let text = text_of(t, sel)
+    if text.is_empty() || text.len() > MOST_PICKED { return .None }
+    .Some(Picked { sel, text, from_end: t.primary.pages.total_rows.saturating_sub(std.num.min(sel.anchor.abs_row, sel.focus.abs_row)) })
+}
+
+/// Puts back what was held, in a terminal that came in place of another. Its older rows may still be on
+/// their way: until then nothing is let go.
+pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
+    let gen = pane.replica.gen
+    if g.held is .Some(h) && h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) }
+    let .Some(l) = std.mem.take(mut g.lost) else { return }
+    if pane.replica.screen.is_alt_screen() { return }
+    pane.replica.screen.scroll(.Bottom)
+    if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
+    pane.scroll = pane.replica.screen.viewport_offset()
+    g.left = if pane.scroll > 0 { .Some(ever(pane.replica.screen).saturating_sub(g.below)) } else { .None }
+    if l.picked is .Some(p) {
+        if again(pane.replica.screen, p) is .Some(s) { pane.replica.screen.set_selection(s); l.picked = .None }
+    }
+    let more = pane.replica.older is .Some(_)
+    if more && (pane.scroll < l.back || l.picked is .Some(_)) { g.lost = .Some(move l) }
+}
+
+/// Where the text is now: of the places nearest to the one it had, counted from the end.
+priv fn again(t: vt.Terminal, p: Picked) -> Option<vt.Selection> {
+    let lines = p.text.trim_end().split("\n")
+    if lines[0].trim().is_empty() { return .None }
+    let want = t.primary.pages.total_rows.saturating_sub(p.from_end)
+    let heads = near(t.find_all(lines[0]), want)
+    let tails = if lines.len() == 1 { heads.clone() } else { near(t.find_all(lines[lines.len() - 1]), want + lines.len() - 1) }
+    for h in heads { for l in tails {
+        let to = if lines.len() == 1 { h } else { l }
+        let s = vt.Selection { anchor: vt.AbsPoint.new(h.abs_row, h.start_col), focus: vt.AbsPoint.new(to.abs_row, std.num.max(to.end_col, 1) - 1), kind: p.sel.kind }
+        if to.abs_row >= h.abs_row && text_of(t, s).trim_end() == p.text.trim_end() { return .Some(s) }
+    } }
+    .None
+}
+
+/// The nearest few.
+priv fn near(move all: Vec<vt.SearchMatch>, row: u64) -> Vec<vt.SearchMatch> {
+    all.sort_by { (a: vt.SearchMatch, b: vt.SearchMatch) -> std.Ordering => apart(a.abs_row, row).cmp(apart(b.abs_row, row)) }
+    all.truncate(TRIES)
+    all
+}
+
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }

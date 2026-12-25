@@ -14,7 +14,7 @@ For a normal install, [one command is enough](./install.md).
 
 | OS | Architecture | Notes |
 | --- | --- | --- |
-| macOS 11+ | Apple silicon | no Intel build |
+| macOS 11+ | Apple silicon | no Intel build; the **Blood** channel needs macOS 14.4 |
 | Linux | x86_64, arm64 | glibc 2.35+ (Debian 12, Ubuntu 22.04); no musl |
 | Windows | x64, arm64 | the Linux build in [WSL 2](#windows-wsl) |
 
@@ -233,10 +233,17 @@ For a direct archive install:
 ```sh
 phux update            # install from the saved channel and hand off the server
 phux channel next      # switch to a published green main build
-phux channel blood     # the same, on the Blood terminal engine
+phux channel blood     # the same, on the Blood terminal engine and terminal UI
 phux channel stable    # return to numbered releases
 phux update --rollback # restore the saved binaries and their recorded channel
 ```
+
+On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
+To go back to the Rust one, set `blood-ui = false` under `[labs]` in
+`config.toml`, or `PHUX_UI=rust` for one command. phux also uses the Rust one,
+and says why, when the Blood one cannot start. On a Mac this channel needs
+macOS 14.4 or newer; on an older one, the installer and `phux update` stop
+before they replace anything.
 
 For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a

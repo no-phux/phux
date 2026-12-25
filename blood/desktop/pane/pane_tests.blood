@@ -1,8 +1,8 @@
 namespace desk.pane
 
-fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
+priv fn on() -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } } }
 
-fn pull(kind: ui.DragKind) -> Msg {
+priv fn pull(kind: ui.DragKind) -> Msg {
     .Pull { on: on(), drag: ui.DragEvent { kind, x: 1.0, y: 1.0, start_x: 1.0, start_y: 1.0, dx: 0.0, dy: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0) } }
 }
 
@@ -18,7 +18,7 @@ test "a press on a name gives its pane the keyboard, and pulling it carries the 
     assert out.asks[2] is .Carry { .. }
 }
 
-fn facts(t: desk.base.Tile) -> desk.base.Facts {
+priv fn facts(t: desk.base.Tile) -> desk.base.Facts {
     let panes = desk.pane.Panes.new()
     let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), false)
     f.focus = .Some(t.pane.clone())
@@ -26,13 +26,13 @@ fn facts(t: desk.base.Tile) -> desk.base.Facts {
     f
 }
 
-fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
+priv fn tile_of() -> desk.base.Tile { desk.base.Tile { pane: on(), at: ui.Rect.new(0.0, 0.0, 800.0, 480.0), cols: 80, rows: 24 } }
 
-fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
+priv fn event(move kind: ui.InputKind, x: f32, y: f32, shift: bool) -> Msg {
     .Mouse { on: on(), event: ui.InputEvent { kind, x, y, rect: ui.Rect.new(0.0, 0.0, 800.0, 480.0), mods: ui.Mods { shift }, time_ns: 0 } }
 }
 
-fn sent(out: desk.base.Out) -> str {
+priv fn sent(out: desk.base.Out) -> str {
     let s = ""
     for a in out.asks { if a is .Input { act: .SendMouse { mouse, .. }, .. } { s.push("${mouse.kind}${mouse.button}@${mouse.col},${mouse.row} ") } }
     s
@@ -95,12 +95,12 @@ test "whoever types is done with what they selected" {
     let f = facts(tile_of())
     f.selection = .Some(on())
     let out = desk.base.Out {}
-    update(mut s, f, .Key { on: on(), key: desk.base.text_key("a") }, mut out)
+    update(mut s, f, .Key { key: desk.base.text_key("a") }, mut out)
     assert out.asks[0] is .Touch { touch: .Deselect, .. }
-    assert out.asks[1] is .Input { .. }
+    assert out.asks[1] is .Type { .. }
 }
 
-fn pasted(whole: bool, text: str) -> desk.base.Out {
+priv fn pasted(whole: bool, text: str) -> desk.base.Out {
     let s = State {}
     let t = tile_of()
     t.whole = whole
@@ -119,12 +119,12 @@ test "a paste asks only when the program would run it" {
     assert pasted(false, "\n").asks.is_empty()
 }
 
-fn followed(target: ui.terminal.LinkTarget) -> Link {
+priv fn followed(target: ui.terminal.LinkTarget) -> Link {
     let s = State {}
     let t = tile_of()
     t.cwd = "/work"
     let out = desk.base.Out {}
-    follow(mut s, facts(t), on(), target, mut out)
+    follow(mut s, facts(t), on(), target, false, mut out)
     (move s.link) ?? Link { on: on(), shown: "", opens: false }
 }
 
@@ -134,6 +134,49 @@ test "only links of the web open, and a file is shown with its folder" {
     assert !followed(.Url("file:///etc/passwd")).opens
     let l = followed(.File { path: "src/a.rs", line: .Some(3), col: .None })
     assert l.shown == "/work/src/a.rs" && l.line == .Some(3)
+}
+
+test "a link that was shown in full opens at once, but not one that would open as another" {
+    for (url, asks) in [("https://example.com/a", false), ("https://example.com", false), ("https://example.com/a/../b", true), ("file:///etc/passwd", true)] {
+        let s = State {}
+        let out = desk.base.Out {}
+        follow(mut s, facts(tile_of()), on(), .Url(url.clone()), true, mut out)
+        assert out.asks.len() == 1 && (out.asks[0] is .Open { .. }) == asks
+    }
+}
+
+test "the text of a link may say anything but another address" {
+    let url = "https://good.example.com/a/b?c=1"
+    for text in ["click here", "(see v1.2.3)", "good.example.com", "https://good.example.com/a", "good.example.com/a/b,", "HTTPS://GOOD.example.com/"] { assert !names_another(text, url) }
+    for text in ["https://bank.com", "go to bank.com now", "example.com", "good.example.co", "http://good.example.com", "www.good.example.com", "10.0.0.1", "good.example.com:81/a"] { assert names_another(text, url) }
+}
+
+/// A pane of a server whose terminal shows `text`.
+priv fn pane_with(text: str, gen: u64) -> bphux.state.Pane {
+    let p = bphux.state.Pane { id: on().pane, replica: bphux.Replica.new(20, 4) }
+    p.replica.screen.feed(std.bytes.of_str(text))
+    p.replica.gen = bphux.Generation { stream: 1, bootstrap: gen }
+    p.replica.phase = .Live
+    p
+}
+
+test "a pane that is sent anew stays where the person was, with what is selected" {
+    let panes = Panes.new()
+    let old = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 1)
+    let _ = panes.look_at(on(), mut old, true, 0)
+    let _ = panes.touch(on(), mut old, .By { points: 40.0 }, 0)
+    let back = old.replica.screen.viewport_offset()
+    assert back > 0
+    old.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 1), focus: vt.AbsPoint.new(3, 1), kind: .Char })
+    let _ = panes.look_at(on(), mut old, false, 0)
+    // Two more lines came first, so the text is at other rows.
+    let new = pane_with("a\r\nb\r\none\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight", 2)
+    let _ = panes.look_at(on(), mut new, false, 0)
+    assert new.replica.screen.viewport_offset() == back && new.scroll == back
+    assert new.replica.screen.selected_text() == "hree\nfo"
+    let other = pane_with("a\r\nb\r\nc\r\nd\r\ne\r\nf", 3)
+    let _ = panes.look_at(on(), mut other, false, 0)
+    assert !panes.selected(on())
 }
 
 test "what shows nothing is written out" {
@@ -155,7 +198,7 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
     assert s.find is .None
 }
 
-fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
+priv fn moved(a: desk.base.Ask) -> f32 { if a is .Touch { touch: .By { points }, .. } { points } else { 0.0 } }
 
 test "a dropped path is quoted when a shell would read it otherwise" {
     assert quoted(["/a/b.txt", "/a b", "/it's", "-rf"]) == "/a/b.txt '/a b' '/it'\\''s' '-rf' "
@@ -172,4 +215,33 @@ test "a program reads the clipboard only after a yes, and a no lets it know" {
     let yes = desk.base.Out {}
     update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
     assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
+}
+
+test "a link that a program asks for opens only by the button" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Open { url: "https://a.test/x", host: "a.test", note: "", ready: true })
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut out)
+    update(mut s, f, .Allow { on: on(), yes: false }, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
+}
+
+test "rows that the person scrolled up to are not drawn again for each new one below" {
+    let panes = Panes.new()
+    let p = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    let _ = panes.look_at(on(), mut p, true, 0)
+    let _ = panes.touch(on(), mut p, .By { points: 1000.0 }, 0)
+    let _ = panes.look_at(on(), mut p, true, 0)
+    let at = p.replica.screen.viewport_offset()
+    assert at >= 4
+    p.replica.screen.feed(b"\r\neleven")
+    p.replica.seq += 1
+    assert p.replica.screen.viewport_offset() == at + 1
+    assert !panes.look_at(on(), mut p, true, 1000)
+    assert panes.wake() is .Some(_)
+    assert panes.look_at(on(), mut p, true, BAR_NS)
+    p.replica.screen.scroll(.Bottom)
+    assert panes.look_at(on(), mut p, true, BAR_NS + 1)
 }

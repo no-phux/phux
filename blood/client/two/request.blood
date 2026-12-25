@@ -5,7 +5,7 @@ namespace bphux.two
 @derive(Eq, Show)
 pub struct Shell { pub cwd: str = "" }
 
-fn Shell.options(s: Shell) -> Vec<u8> {
+pub fn Shell.options(s: Shell) -> Vec<u8> {
     if s.cwd.is_empty() { return [] }
     let w = std.json.Writer.new()
     w.begin_object()
@@ -18,11 +18,11 @@ fn Shell.options(s: Shell) -> Vec<u8> {
 }
 
 /// What a new terminal runs, its name, and whether it stays once that ended.
-struct Made { flavor: str = SHELL, name: str = "", keep: bool = false }
+priv struct Made { flavor: str = SHELL, name: str = "", keep: bool = false }
 
-fn put_new_block(mut w: std.json.Writer, options: [u8]) { put_new(mut w, Made {}, options) }
+priv fn put_new_block(mut w: std.json.Writer, options: [u8]) { put_new(mut w, Made {}, options) }
 
-fn put_new(mut w: std.json.Writer, m: Made, options: [u8]) {
+priv fn put_new(mut w: std.json.Writer, m: Made, options: [u8]) {
     w.begin_object()
     w.key("made_by")
     w.begin_object()
@@ -39,7 +39,7 @@ fn put_new(mut w: std.json.Writer, m: Made, options: [u8]) {
     w.end_object()
 }
 
-fn put_new_tab(mut w: std.json.Writer, options: [u8]) {
+priv fn put_new_tab(mut w: std.json.Writer, options: [u8]) {
     w.begin_object()
     w.field_bool("locked", false)
     w.key("layout")

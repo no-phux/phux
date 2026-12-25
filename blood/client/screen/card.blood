@@ -3,7 +3,7 @@ namespace bphux.screen
 
 pub const WELCOME: str = "Your session is live"
 
-fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, foot: str) {
+priv fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, foot: str) {
     let r = centered_panel(area, look, 5, 32, 6)
     let room = r.w - std.num.min(r.w, 4)
     let body: Vec<str> = []
@@ -30,7 +30,7 @@ pub fn Screen.welcome(s: Screen, sidebar: bool) -> Vec<str> {
 }
 
 /// The first key of the row `label`, or `unbound`, and what it is for.
-fn Screen.key_line(s: Screen, label: str, unbound: str, does: str) -> str {
+priv fn Screen.key_line(s: Screen, label: str, unbound: str, does: str) -> str {
     let keys = unbound.clone()
     for k in s.keys { if k.label == label { keys = "${s.look.prefix} ${first_word(k.keys)}" } }
     "  ${keys}${" ".repeat(10 - std.num.min(10, width(keys)))} ${does}"

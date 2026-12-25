@@ -1,0 +1,22 @@
+# The server starts again and brings its sessions back one after the other. The window stays with its own.
+focus
+size 1000 640
+wait $
+sh for i in 1 2 3 4 5 6 7 8 9 10 11 12; do phux new -s other$i --json > /dev/null; done; phux new -s mine --json > /dev/null
+wait ended 0
+key ctrl-shift-k
+type mine
+wait session
+key enter
+gone Return to open
+type echo in-$((40+2))
+key enter
+wait in-42
+sh phux server restart
+wait ended 0
+gone in-42
+wait mine
+type echo $(phux ls | grep -c mine)-$((6*7))
+key enter
+wait -42
+shot returns.png

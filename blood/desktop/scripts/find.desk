@@ -5,13 +5,13 @@ wait $
 type clear; seq 1 400; echo Needle; seq 401 420
 key enter
 wait 420
-key ctrl-shift-f
-wait Find
+run find-in-pane
+wait Older match
 type needle
 wait 1 of 1
 key escape
 gone Older match
-key ctrl-shift-f
+run find-in-pane
 wait Older match
 type 39
 wait 1 of 14
@@ -26,7 +26,7 @@ wait none
 key escape
 gone Older match
 wait 420
-key ctrl-shift-f
+run find-in-pane
 wait Older match
 type Needles
 wait none

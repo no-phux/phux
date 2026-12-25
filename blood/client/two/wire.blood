@@ -29,18 +29,18 @@ pub const VIEW_END: u8 = 0xE6
 pub const TERMINAL: str = "phux.terminal"
 pub const SHELL: str = "shell"
 pub const COMMAND: str = "command"
-const LAUNCH: str = "v1.launch/1"
-const SCREEN: str = "screen"
-const VT: str = "terminal.vt/1"
-const TERMINAL_EVENT: str = "terminal.event/1"
+priv const LAUNCH: str = "v1.launch/1"
+priv const SCREEN: str = "screen"
+priv const VT: str = "terminal.vt/1"
+priv const TERMINAL_EVENT: str = "terminal.event/1"
 
 /// The capabilities of a 1.x client. 2.0 asks for the field and reads nothing in it, and a 1.x server
 /// can tell from it that this is a hello.
-const CAPS_1X: [u8; 28] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0]
+priv const CAPS_1X: [u8; 28] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0]
 
-fn put_uint(mut body: std.bytes.Bytes, id: u64, value: u64, width: u64) { bphux.put_field(mut body, id, bphux.be(value, width)) }
+priv fn put_uint(mut body: std.bytes.Bytes, id: u64, value: u64, width: u64) { bphux.put_field(mut body, id, bphux.be(value, width)) }
 
-fn put_key(mut body: std.bytes.Bytes, id: u64, k: Key) { bphux.put_field(mut body, id, k.bytes()) }
+priv fn put_key(mut body: std.bytes.Bytes, id: u64, k: Key) { bphux.put_field(mut body, id, k.bytes()) }
 
 pub fn hello(mut out: std.bytes.Bytes, name: str) {
     let body = std.bytes.Bytes.new()
@@ -83,7 +83,7 @@ pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key
 }
 
 /// So many cells, and the pixels of one if they are known.
-fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
+priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
     let (w, h) = cell ?? (0, 0)
     let b = std.bytes.Bytes.new()
     b.push_u32_be(cols.to_u32())
@@ -109,7 +109,7 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     bphux.put_frame(mut out, VIEW_OPEN, body)
 }
 
-fn put_word(mut out: std.bytes.Bytes, word: str) {
+priv fn put_word(mut out: std.bytes.Bytes, word: str) {
     out.push_u16_be(word.len().to_u16())
     out.push_str(word)
 }

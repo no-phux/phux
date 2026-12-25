@@ -7,7 +7,7 @@ namespace gvt
 
 /// An image or frame that still shows blank pixels, by the number its store gave them.
 @derive(Copy)
-pub struct Awaited { alternate: bool, generation: u64 }
+pub struct Awaited { priv alternate: bool, priv generation: u64 }
 
 pub fn is_awaited(term: Term, alternate: bool, generation: u64) -> bool {
     for a in term.awaited { if a.alternate == alternate && a.generation == generation { return true } }
@@ -30,10 +30,11 @@ priv struct Pending {
     loops: u32,
     current: u32,
 }
+@derive(Copy)
 priv struct PendingFrame { gap: u32, len: u64, generation: u64 }
 
 /// Every image the snapshot restored.
-pub struct PixelPlan { waiting: Vec<Pending> }
+pub struct PixelPlan { priv waiting: Vec<Pending> }
 pub fn PixelPlan.new() -> PixelPlan { PixelPlan { waiting: [] } }
 
 priv fn PixelPlan.find(plan: PixelPlan, alternate: bool, id: u32) -> Option<u64> {
@@ -43,7 +44,7 @@ priv fn PixelPlan.find(plan: PixelPlan, alternate: bool, id: u32) -> Option<u64>
 
 priv fn depth_of(format: u8) -> u64 { match format { 0 => 3, 1 => 4, 3 => 2, 4 => 1, _ => 0 } }
 
-priv fn read_image(mut r: SnapIn, alternate: bool) -> Option<Pending> fails { SnapError } {
+priv fn read_image(mut r: Payload, alternate: bool) -> Option<Pending> fails { Error } {
     let (id, number, width, height) = (r.r32()?, r.r32()?, r.r32()?, r.r32()?)
     let format = r.r8()?
     let _ = r.r8()?
@@ -68,8 +69,8 @@ priv fn read_image(mut r: SnapIn, alternate: bool) -> Option<Pending> fails { Sn
 
 /// Reads one screen's images and visible placements. Returns how many images it has and how many
 /// bytes of pixels are still to come.
-pub fn read_images(mut r: SnapIn, mut term: Term, alternate: bool, heights: Vec<u64>, mut plan: PixelPlan) -> (u32, u64) fails { SnapError } {
-    if (r.r16()? == 1) != alternate { fail SnapError.Corrupt }
+pub fn read_images(mut r: Payload, mut term: Term, alternate: bool, heights: Vec<u64>, mut plan: PixelPlan) -> (u32, u64) fails { Error } {
+    if (r.r16()? == 1) != alternate { fail Error.Corrupt }
     let next = r.r32()?
     if next != 0 { term.next_image = next }
     let _ = r.r32()?
@@ -114,13 +115,13 @@ priv fn sum_of(v: Vec<u64>) -> u64 { let n: u64 = 0; for x in v { n += x }; n }
 priv struct WirePlacement { valid: bool, image: u32, id: u32, location: u8, page: u16, y: u64, x: u32, parent: u32, parent_id: u32, right: i32, down: i32, numbers: Vec<u32>, z: i32 }
 
 /// An image and a placement on it: 0 for one the terminal named itself, `None` for a bad name.
-priv fn read_placement_key(mut r: SnapIn) -> (u32, Option<u32>) fails { SnapError } {
+priv fn read_placement_key(mut r: Payload) -> (u32, Option<u32>) fails { Error } {
     let (image, tag, id) = (r.r32()?, r.r8()?, r.r32()?)
     (image, match tag { 0 => .Some(0), 1 => if id == 0 { .None } else { .Some(id) }, _ => .None })
 }
 
 /// `valid` is false for a placement that is read but not kept.
-priv fn read_placement(mut r: SnapIn, paged: bool) -> WirePlacement fails { SnapError } {
+priv fn read_placement(mut r: Payload, paged: bool) -> WirePlacement fails { Error } {
     let (image, own) = read_placement_key(mut r)?
     let p = WirePlacement {
         valid: own is .Some(_), image, id: own ?? 0, location: r.r8()?, page: 0, y: 0, x: 0, parent: 0, parent_id: 0,
@@ -164,7 +165,7 @@ priv fn place(mut term: Term, alternate: bool, p: WirePlacement, row: Option<u64
         },
         1 => .Virtual,
         _ => {
-            if find_placement(images_on(term, alternate), alternate, p.parent, p.parent_id, false) is .None { return }
+            if find_placement(images_on(term, alternate), alternate, p.parent, p.parent_id) is .None { return }
             .Relative { parent_image_id: p.parent, parent_placement_id: p.parent_id, offset_col: p.right, offset_row: p.down }
         },
     }
@@ -195,8 +196,8 @@ priv fn covered(asked: u32, other: u32, cell: u64, other_cell: u64, src: u32, ot
 }
 
 /// Placements on the history page that was just read, `rows` of whose `height` rows were kept.
-pub fn read_page_placements(mut r: SnapIn, plan: PixelPlan, alternate: bool, rows: u64, height: u64, t: Any) needs { std.Unsafe } fails { SnapError } {
-    if (r.r16()? == 1) != alternate { fail SnapError.Corrupt }
+pub fn read_page_placements(mut r: Payload, plan: PixelPlan, alternate: bool, rows: u64, height: u64, t: Any) needs { std.Unsafe } fails { Error } {
+    if (r.r16()? == 1) != alternate { fail Error.Corrupt }
     let all: Vec<WirePlacement> = []
     for _ in 0..r.r32()? { all.push(read_placement(mut r, false)?) }
     r.done()?
@@ -208,10 +209,10 @@ pub fn read_page_placements(mut r: SnapIn, plan: PixelPlan, alternate: bool, row
 }
 
 /// One image or frame. It reports no bytes when the image it belongs to is gone.
-pub fn read_pixels(move body: SnapIn, screens: Vec<Option<Restored>>, mut plan: PixelPlan, t: Any) -> Progress needs { std.Unsafe } fails { SnapError } {
+pub fn read_pixels(move body: Payload, screens: Vec<Option<Restored>>, mut plan: PixelPlan, t: Any) -> Progress needs { std.Unsafe } fails { Error } {
     let r = move body
     let (key, id, frame, len) = (r.r16()?, r.r32()?, r.r32()?, r.r64()?)
-    if key > 1 || (screens[key.to_u64()] is .None) { fail SnapError.Corrupt }
+    if key > 1 || (screens[key.to_u64()] is .None) { fail Error.Corrupt }
     let alternate = key == 1
     let nothing: Progress = .Image { alternate, id, frame, bytes: 0 }
     let .Some(i) = plan.find(alternate, id) else { return nothing }

@@ -3,39 +3,75 @@ namespace desk.pane
 
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
-fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
-    // A message of the connection has the strip.
-    let taken = !x.notice.is_empty() || !x.note.is_empty()
+priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
     v.stack_at("names", i, ui.Box.fill()) { mut v =>
+        if x.opening && x.still.is_empty() { at(mut v, "opening", 0, x.head) { mut v =>
+            v.row("strip", ui.Box { w: .Fill, h: .Fixed { pt: x.head.h }, align: .Center }) { mut v => v.text("name", x.session, v.style(small(f.look.quiet))) }
+        } }
+        for k in 0..x.still.len() {
+            let t: view desk.base.Tile = x.still[k]
+            at(mut v, "was", k, t.head) { mut v =>
+                v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, align: .Center }) { mut v => v.text_box("name", t.name, .Fill, .Hug, v.style(small(f.look.quiet))) }
+            }
+        }
         for k in 0..x.tiles.len() {
             let t: view desk.base.Tile = x.tiles[k]
-            if taken && t.head.y == x.head.y { continue }
             at(mut v, "name", k, t.head) { mut v => head(f, x, t, mut v) }
         }
     }
 }
 
-fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: ui.View<Msg>) {
+priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: ui.View<Msg>) {
     let here = f.focus == .Some(t.pane.clone())
+    // Something is said at its end.
+    let taken = if x.aside() is .Some(r) { r.y == t.head.y && r.x > t.head.x && r.x < t.head.x + t.head.w } else { false }
     v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
         name(f, t, here, mut v)
-        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { mut v => }
+        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
+        if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
+        shares(f, t, mut v)
+        if f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) {
+            v.button_styled("answer", "Answer", button_look(f, f.look.warn, mut v), .Answer { on: t.pane.clone() })
+            v.describe(0, "Answer what this pane asks")
+        }
         if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
         if !t.over.is_empty() {
             v.text("over", t.over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
-            v.button_styled("shut", "Close", v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), hover_bg: .Some(f.look.picked), ..small(f.look.text) }), .Shut { on: t.pane.clone() })
+            let look = button_look(f, f.look.text, mut v)
+            if t.ended { v.button_styled("again", "New Shell", look, .Again { on: t.pane.clone() }) }
+            v.button_styled("shut", "Close", look, .Shut { on: t.pane.clone() })
         }
-        if here {
+        if !t.copying.is_empty() {
+            let room = t.head.w - std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) - 20.0
+            v.text("copying", ui.tokens.fit(t.copying, (std.num.max(room, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))
+        } else if here && !taken {
+            if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
             if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
-            v.text("session", if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" }, v.style(small(f.look.quiet)))
+            v.text("session", x.place(), v.style(small(f.look.quiet)))
+            // The next name begins right beside it.
+            if t.head.x + t.head.w < x.body.x + x.body.w - desk.base.LETTER { v.col("end", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } }) { _ => } }
         }
     }
 }
 
+/// A button for what its program publishes, whoever has the keyboard.
+priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let all = f.shares_of(t.pane)
+    if all.is_empty() { return }
+    let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
+    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
+    v.describe(0, "Show what the program in this pane publishes")
+}
+
+priv fn button_look(f: desk.base.Facts, ink: ui.Color, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(f.look.raised), hover_bg: .Some(f.look.picked), ..small(ink) })
+}
+
 /// Only the name takes the pointer. What is beside it in the row is still the line between two panes.
-fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<Msg>) {
+priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<Msg>) {
     v.col("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, t.head.w), max_w: t.head.w * 0.7, justify: .Center }) { mut v =>
-        v.text("name", t.name, v.style(small(if here { f.look.text } else { f.look.quiet })))
+        // About as many letters as there is room for: a text that does not fit would wrap.
+        v.text("name", ui.tokens.fit(t.name, (t.head.w * 0.7 / desk.base.LETTER).to_u64(), .Right), v.style(small(if here { f.look.text } else { f.look.quiet })))
     }
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
@@ -45,4 +81,4 @@ fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, mut v: ui.View<Msg>) 
     } }
 }
 
-fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
+priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }

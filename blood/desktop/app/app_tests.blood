@@ -1,7 +1,7 @@
 namespace desk.app
 
 /// Connects what the app wants to be connected, without a server.
-fn connect(mut a: App) {
+priv fn connect(mut a: App) {
     for e in std.mem.take(mut a.effects) {
         let .Dial { n, computer, target } = e else { continue }
         let name = if target is .Name { name } { name.clone() } else { "last" }
@@ -13,7 +13,7 @@ fn connect(mut a: App) {
     let _ = a.settle()
 }
 
-fn app_with(text: str) -> App {
+priv fn app_with(text: str) -> App {
     let a = App.new(false)
     if !a.restore(text) { a.open_window("", .Last) }
     for w in mut a.windows { w.facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true } }
@@ -21,22 +21,29 @@ fn app_with(text: str) -> App {
     a
 }
 
-fn sessions(a: App, w: u64) -> str {
+priv fn sessions(a: App, w: u64) -> str {
     let out = ""
     for f in a.windows[w].facts.frames { out.push("${f.computer}/${f.session} ") }
     out
 }
 
 /// Runs a command in the window that has the focus, as a key would.
-fn App.command(mut a: App, name: str) {
+pub fn App.command(mut a: App, name: str) {
     let out = desk.base.Out {}
     out.run(name)
     if a.front() is .Some(w) { a.carry_out(w, mut out) }
 }
 
-fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
+priv fn place_of(a: App, session: str) -> desk.base.Place { desk.base.Place { line: a.lines[0].id, session: session.clone() } }
 
-const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
+priv const TWO: str = "{\"windows\":[{\"at\":1,\"list\":false,\"list_width\":200,\"frames\":[{\"computer\":\"\",\"session\":\"a\",\"share\":1},{\"computer\":\"far\",\"session\":\"b\",\"share\":3}]}]}"
+
+test "this computer is reached also when the window shows only a far one" {
+    let a = App.new(false)
+    assert a.restore("{\"windows\":[{\"frames\":[{\"computer\":\"far\",\"session\":\"b\"}]}]}")
+    let _ = a.settle()
+    assert a.effects.any({ e => e is .Dial { computer, .. } && computer.is_empty() })
+}
 
 test "the windows come back as they were written down" {
     let a = app_with(TWO)
@@ -74,6 +81,8 @@ test "another session takes the frame, and one beside gets its own" {
 test "what was meant for a connection that is gone goes nowhere" {
     let a = app_with("")
     let old = place_of(a, "b")
+    // The first `settle` asks what is waiting.
+    a.effects.clear()
     a.lines[0].id.gen += 1
     a.show(0, old, .Here)
     assert a.effects.is_empty()
@@ -170,10 +179,10 @@ test "one goes below another, and takes its place when that goes" {
     assert a.windows[0].facts.frames[0].body.y == a.windows[0].facts.frames[1].body.y
 }
 
-fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
+priv fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
 
 /// Gives a line one tab with these panes beside each other. The first has the keyboard.
-fn with_panes(mut a: App, n: u64, ids: [u32]) {
+priv fn with_panes(mut a: App, n: u64, ids: [u32]) {
     let root = leaf(ids[0])
     for i in 1..ids.len() { root = .Split { dir: .Horizontal, ratio: 0.5, first: root, second: leaf(ids[i]) } }
     for id in ids { a.lines[n].core.client.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(id), key: [id.to_u8()], replica: bphux.Replica.new(80, 24) }) }
@@ -181,7 +190,7 @@ fn with_panes(mut a: App, n: u64, ids: [u32]) {
     let _ = a.settle()
 }
 
-fn focused(a: App) -> u32 { if a.windows[0].facts.focus is .Some(p) { p.pane.id } else { 0 } }
+priv fn focused(a: App) -> u32 { if a.windows[0].facts.focus is .Some(p) { p.pane.id } else { 0 } }
 
 test "a pane fills the window again when one comes back to it" {
     let a = app_with(TWO)
@@ -247,4 +256,91 @@ test "the clipboard's part of what a program sends is found" {
     let got = clips("\x07\x1b]52;c;aGk=\x07x\x1b]52;c;?\x1b\\")
     assert got.len() == 2
     assert got[0] == .Write { text: "hi" } && got[1] == .Read
+}
+
+test "closing the only pane goes to the next session without waiting for the server" {
+    let a = app_with("")
+    let pane = bphux.state.PaneId.local(1)
+    a.windows[0].facts.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "next", line: a.lines[0].id, tabs: [desk.base.Tab { index: 0, name: "x" }] }] }]
+    a.shut(0, desk.base.PaneRef { line: a.lines[0].id, pane }, true)
+    assert a.windows[0].frames[0].line != a.lines[0].id.n
+    assert a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "next" })
+}
+
+test "a message is drawn once more with what became of it, and only once" {
+    let a = app_with("")
+    let _ = a.settle()
+    assert !a.settle()
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.Heard { to: Asker { win: 1, area: "program", what: "" }, news: .Due { what: "" } }, mut c)
+    assert a.settle()
+    assert !a.settle()
+}
+
+test "a window is called by the pane with the keyboard and its session" {
+    let a = app_with(TWO)
+    with_panes(mut a, 0, [1, 2])
+    a.windows[0].facts.at = 0
+    let _ = a.settle()
+    let on = a.windows[0].facts.focus.clone()
+    assert !(on is .None)
+    let place = a.windows[0].facts.frames[0].place()
+    assert !place.is_empty()
+    for t in mut a.windows[0].facts.frames[0].tiles { if on == .Some(t.pane.clone()) { t.name = "vim" } }
+    assert a.windows[0].title() == "vim — ${place}"
+    a.windows[0].facts.frames.clear()
+    assert a.windows[0].title() == "phux"
+}
+
+test "a session whose connection is lost can still be read, takes no keys, and gives way to the new picture" {
+    let a = app_with("")
+    with_panes(mut a, 0, [1, 2])
+    for p in mut a.lines[0].core.client.panes { p.replica.gen = bphux.Generation { stream: 1, bootstrap: 1 }; p.replica.phase = .Live }
+    let _ = a.settle()
+    let was = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    let tabs = std.mem.take(mut a.lines[0].core.client.tabs)
+    a.lines[0].core.placed = false
+    a.lines[0].id.gen += 1
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].tiles.is_empty()
+    assert a.windows[0].facts.frames[0].still.len() == 2
+    assert a.windows[0].facts.focus is .None
+    assert a.panes.of(was) is .Some(_)
+    a.lines[0].core.placed = true
+    a.lines[0].core.client.tabs = move tabs
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].still.is_empty()
+    assert a.windows[0].facts.frames[0].tiles.len() == 2
+    assert a.panes.of(was) is .None
+}
+
+test "the window with the keyboard sizes a tab that two show, and the other leaves it" {
+    let both = "{\"windows\":[{\"list\":false,\"frames\":[{\"session\":\"a\"}]},{\"list\":false,\"frames\":[{\"session\":\"a\"}]}]}"
+    let a = app_with(both)
+    attached(mut a, 0, [1])
+    attached(mut a, 1, [1])
+    a.told(1, .Window { info: ui.WindowInfo { w: 600.0, h: 400.0, scale: 2.0, focused: true } })
+    assert a.gives_size(1, 0) && !a.gives_size(0, 0)
+    a.told(0, .Window { info: ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true } })
+    assert a.gives_size(0, 0) && !a.gives_size(1, 0)
+    // It is no matter for one that shows something else.
+    a.lines[1].core.client.tabs[0].id = [2]
+    assert a.gives_size(1, 0)
+}
+
+test "a pane that was closed is not shown at the next start, though the server has it still" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
+    a.gone = [a.lines[0].core.key_name(bphux.state.PaneId.local(2))]
+    let again = app_with(a.kept())
+    attached(mut again, 0, [1])
+    again.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: "last" }]
+    again.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
+    let _ = again.settle()
+    assert !again.windows[0].facts.kept()
+    again.gone = []
+    let _ = again.settle()
+    assert again.windows[0].facts.kept()
 }

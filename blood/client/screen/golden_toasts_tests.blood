@@ -2,7 +2,7 @@
 /// (`BLOOD_GOLDEN=write`). Do not edit.
 namespace bphux.screen
 
-fn golden_toast() -> Vec<str> {
+priv fn golden_toast() -> Vec<str> {
     [
         "80 24 cursor none",
         "                                                                                ",
@@ -56,7 +56,7 @@ fn golden_toast() -> Vec<str> {
     ]
 }
 
-fn golden_toast_cut() -> Vec<str> {
+priv fn golden_toast_cut() -> Vec<str> {
     [
         "60 9 cursor none",
         "╭ Plugin action failed ────────────────────────────────────╮",
@@ -80,7 +80,7 @@ fn golden_toast_cut() -> Vec<str> {
     ]
 }
 
-fn golden_toast_short() -> Vec<str> {
+priv fn golden_toast_short() -> Vec<str> {
     [
         "30 8 cursor none",
         "                              ",

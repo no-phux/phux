@@ -1,10 +1,10 @@
 namespace desk.finder
 
-fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
+priv fn line() -> desk.base.LineId { desk.base.LineId { n: 1, gen: 1 } }
 
-fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
+priv fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: line(), pane: bphux.state.PaneId { id } } }
 
-fn some_facts() -> desk.base.Facts {
+priv fn some_facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.commands = [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, needs: .Selection, menu: true, mac: "cmd-c", linux: "ctrl-shift-c" },
@@ -31,19 +31,19 @@ fn some_facts() -> desk.base.Facts {
             ] }],
         }],
     }]
-    f.waiting = [desk.base.Waiting { place: desk.base.Place.of(pane(2)), computer: "gcp", name: "desk", text: "which file?" }]
+    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: "which file?" }]
     f.recent = [pane(2), pane(1)]
     f
 }
 
-fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
+priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
 
-fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
+priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
 
-test "an empty finder shows what waits, then recent panes, and not the one already open" {
+test "an empty finder shows what waits, then sessions, panes and commands, and not the pane already open" {
     let f = some_facts()
     let all = rows(State {}, f, open_all())
-    assert names(all) == "Waiting desk Recent desk"
+    assert names(all) == "Waiting desk Sessions work Panes desk Commands Split Right"
     assert all[1].go is .Show { .. }
 }
 
@@ -113,6 +113,83 @@ test "the keys page is the commands that have a key" {
     assert rows(State { query: "quit" }, f, page)[0].title == "Quit"
 }
 
-test "the history of panes is asked for, and is empty until the server can search" {
+test "a pressed key spells as the chord that was written" {
+    let linux = desk.base.parse_chord("ctrl-shift-k", false) ?? { assert false; return }
+    assert spell_of(linux, false) == "ctrl-shift-k"
+    let mac = desk.base.parse_chord("cmd-,", true) ?? { assert false; return }
+    assert spell_of(mac, true) == "cmd-,"
+}
+
+test "the history of panes is asked for, and sits below the rest" {
+    let f = some_facts()
+    f.over = [open_all()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "needle" }, mut out)
+    let asked = false
+    for a in out.asks { if a is .Search { text } { if text == "needle" { asked = true } } }
+    assert asked
     assert history(some_facts(), "needle").is_empty()
+    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
+    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
+    let all = rows(State { query: "needle" }, f, open_all())
+    let head = all.len()
+    for i in 0..all.len() { if all[i].title == "In panes" { head = i } }
+    assert head < all.len() && all[all.len() - 1].title == "needle here"
+    assert all[0].title != "needle here"
+}
+
+test "a Mac shows Cmd, and five hundred panes stay a short list" {
+    let f = some_facts()
+    f.mac = true
+    f.keys = [
+        (desk.base.parse_chord("cmd-c", true) ?? desk.base.Chord { key: .Char { ch: 'c' } }, "copy"),
+        (desk.base.parse_chord("cmd-d", true) ?? desk.base.Chord { key: .Char { ch: 'd' } }, "split-right"),
+        (desk.base.parse_chord("cmd-q", true) ?? desk.base.Chord { key: .Char { ch: 'q' } }, "quit"),
+        (desk.base.parse_chord("cmd-k", true) ?? desk.base.Chord { key: .Char { ch: 'k' } }, "find"),
+    ]
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    assert rows(State {}, f, page)[3].keys == "Cmd+K"
+    let panes: Vec<desk.base.PaneRow> = []
+    for i in 0..500 { panes.push(desk.base.PaneRow { pane: pane(i.to_u32() + 10), name: "pane ${i}" }) }
+    f.computers[0].sessions[0].tabs[0].panes = move panes
+    f.mac = false
+    assert rows(State { query: "pane" }, f, open_all()).len() <= 49
+}
+
+priv fn chord(text: str, mac: bool) -> desk.base.Chord {
+    desk.base.parse_chord(text, mac) ?? desk.base.Chord { key: .Char { ch: 'x' } }
+}
+
+test "a key can be changed, a conflict is named, and backspace puts the usual one back" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    assert armed(s) && out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-d", false) }, mut out)
+    assert fault_of(s).contains("Split Right")
+    assert out.asks.is_empty()
+    update(mut s, f, .Bind { chord: chord("ctrl-shift-g", false) }, mut out)
+    assert !armed(s)
+    let wrote = ""
+    for a in out.asks { if a is .Run { act, .. } { wrote = desk.base.argument(act, "chord") } }
+    assert wrote == "ctrl-shift-g"
+    let again = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut again)
+    update(mut s, f, .Bind { chord: desk.base.Chord { key: .Backspace } }, mut again)
+    let back = ""
+    for a in again.asks { if a is .Run { act, .. } { back = desk.base.argument(act, "chord") } }
+    assert back == "usual"
+}
+
+test "a command is found by what a person calls it" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    for (query, title) in [("resize", "Move the Divider Left"), ("new session", "New Pane in Another Place"), ("kill", "Close Pane"), ("sidebar", "Show or Hide the List")] {
+        let all = rows(State { query: query.clone() }, f, open_all())
+        assert all.any({ r => r.title == title })
+    }
 }

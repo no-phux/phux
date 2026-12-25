@@ -51,7 +51,7 @@ pub fn is_action(name: str) -> bool {
     false
 }
 
-fn suggest_action(name: str) -> Option<str> {
+priv fn suggest_action(name: str) -> Option<str> {
     let all: Vec<str> = []
     for n in ACTION_NAMES { all.push(n.clone()) }
     for old in OLD_NAMES { all.push(old.0.clone()) }
@@ -72,7 +72,7 @@ pub fn did_you_mean(name: str, among: Vec<str>) -> Option<str> {
     best
 }
 
-fn edits(a: str, b: str) -> u64 {
+priv fn edits(a: str, b: str) -> u64 {
     let other: Vec<u32> = []
     for c in b.chars() {
         let n: u32 = c

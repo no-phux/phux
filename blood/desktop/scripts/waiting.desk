@@ -1,0 +1,45 @@
+# A question the asker is still reading, then one whose asker has ended.
+# The first pane is work:0.0. An answer must not run as a shell command.
+focus
+size 1100 700
+wait This computer
+type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer && echo heard:$answer
+key enter
+wait reported ask
+wait Waiting 1
+click Answer
+wait Return sends an answer
+type Yes
+key enter
+wait heard:Yes
+gone not found
+gone Return sends an answer
+sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
+wait ended 0
+# This shell does not say that it is back at its prompt, so the question stays and an answer is not typed.
+wait Waiting 1
+run waiting
+wait looks like a shell prompt
+type No
+key enter
+wait Nothing is sent from here
+gone not found
+click Dismiss
+gone Waiting 1
+gone asks
+# One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
+sh phux new -s far --json -- bash -c 'phux ask --id far-q --suggest Blue . "Which colour?"; read answer; echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
+wait Waiting 1
+run waiting
+wait Which colour?
+key ctrl-shift-k
+wait Split Right
+key escape
+wait Which colour?
+click Blue
+gone Waiting 1
+sh until [ -s "$HOME/heard" ]; do sleep 0.1; done; phux ls --json > /dev/null; mv "$HOME/heard" "$HOME/heard-$(cat "$HOME/heard")"; ls "$HOME" | grep heard
+wait ended 0
+type ls ~ | grep heard
+key enter
+wait heard-Blue

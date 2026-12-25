@@ -22,7 +22,7 @@ pub fn Chord.of(k: bphux.state.Key) -> Chord { Chord { mods: k.mods & ~(CAPS_LOC
 
 pub fn parse_chord(s: str) -> Chord fails { BadBinding } { parse_chord_at(s, 0)? }
 
-fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
+priv fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
     if s.is_empty() { fail BadBinding { why: "invalid chord syntax at ${base}: empty chord" } }
     let mods: u16 = 0
     let at: u64 = 0
@@ -42,7 +42,7 @@ fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
 }
 
 /// A key's code, and whether its name already means Shift.
-fn key_named(name: str) -> (u32, bool) fails { BadBinding } {
+priv fn key_named(name: str) -> (u32, bool) fails { BadBinding } {
     if name.len() == 1 && name != " " && ascii_key(name.byte(0).to_u32()) is .Some(k) { return k }
     if name.starts_with("F") && name.len() > 1 {
         let n = std.num.parse_u64(name[1..]) ?? 0
@@ -68,7 +68,7 @@ pub fn parse_chords(s: str) -> Vec<Chord> fails { BadBinding } {
     out
 }
 
-fn is_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
+priv fn is_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
 
 /// How a config would write `c`: `C-a`, `X`, `|`, `S-Left`.
 pub fn Chord.name(c: Chord) -> str {

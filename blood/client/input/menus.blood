@@ -1,12 +1,12 @@
 /// The lists a person picks from, and which rows a filter leaves.
 namespace bphux.input
 
-fn menu(title: str, move rows: Vec<bphux.state.Choice>, chosen: u64) -> bphux.state.Action {
+priv fn menu(title: str, move rows: Vec<bphux.state.Choice>, chosen: u64) -> bphux.state.Action {
     .Show { overlay: .Menu { title: title.clone(), filter: "", chosen, rows } }
 }
 
 /// The named action with its arguments, `amount=5 direction=left`.
-fn bound_as(name: str, args: str) -> Named {
+pub fn bound_as(name: str, args: str) -> Named {
     let out = Named.bare(name)
     for part in args.split_whitespace() {
         let cut = part.find("=") ?? continue
@@ -18,10 +18,10 @@ fn bound_as(name: str, args: str) -> Named {
 }
 
 /// What only `Input.run` can do.
-const OWN: [str; 5] = ["navigate-back", "navigate-forward", "next-unseen", "return-from-attention", "set-pane"]
+priv const OWN: [str; 5] = ["navigate-back", "navigate-forward", "next-unseen", "return-from-attention", "set-pane"]
 
 /// Every action this client can do, with its keys. The palette offers nothing it cannot.
-fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
+priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
@@ -33,11 +33,13 @@ fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap
         if !carried_out(act) { continue }
         rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
     }
+    for i in 0..c.tabs.len() { if i != c.active { rows.push(bphux.state.Choice { label: "Tab ${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: "", action: .SelectTab { index: i } }) } }
+    for s in bphux.state.picker_order(c, true) { if s.id != c.session.id { rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) } }
     for row in plugin_choices(c.plugins, map) { rows.push(row.clone()) }
     menu("Commands", move rows, 0)
 }
 
-fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap) -> bphux.state.Action {
+priv fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap) -> bphux.state.Action {
     let zoomed = if c.tab() is .Some(t) { t.zoomed } else { false }
     let rows: Vec<bphux.state.Choice> = []
     for r in [("Split right", "split-pane", "direction=vertical"), ("Split below", "split-pane", "direction=horizontal"), ("Move…", "move-pane", ""),
@@ -50,7 +52,7 @@ fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keym
 }
 
 /// A row runs as its key would, on what is there when it is chosen.
-fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.state.Action {
+priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for r in names { if map.offers(r.1) { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) } }
     menu(title, move rows, 0)
@@ -58,7 +60,7 @@ fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.st
 
 /// What a right press on a tab offers. The press went to the tab first, so the rows are about the
 /// active one.
-fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Action {
+priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Action {
     let t = c.tabs[index]
     let names: Vec<(str, str, str)> = [("New tab", "new-tab", ""), ("Rename…", "rename-tab", ""), ("Move left", "move-tab", "delta=-1"), ("Move right", "move-tab", "delta=1")]
     if t.locked { names.push(("Unlock", "unlock-tab", "")) } else {
@@ -71,7 +73,7 @@ fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.state.Ac
 }
 
 /// What a right press on the bar or the sidebar offers beside a tab or a session.
-fn chrome_actions(c: bphux.state.Client, map: Keymap) -> bphux.state.Action {
+priv fn chrome_actions(c: bphux.state.Client, map: Keymap) -> bphux.state.Action {
     chrome_menu(if c.session.name.is_empty() { "session" } else { c.session.name }, map, [
         ("New tab", "new-tab", ""), ("Sessions", "session-picker", ""), ("Rename…", "rename-session", ""), ("Organize", "organize", ""),
         ("Kill session…", "kill-session", ""), ("Delete empty session…", "delete-empty-session", ""), ("Agents", "agent-fleet", ""),
@@ -79,7 +81,7 @@ fn chrome_actions(c: bphux.state.Client, map: Keymap) -> bphux.state.Action {
     ])
 }
 
-fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
+priv fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for i in 0..c.tabs.len() {
         rows.push(bphux.state.Choice { label: "${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: if i == c.active { "here" } else { "" }, action: .SelectTab { index: i } })
@@ -87,11 +89,13 @@ fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
     menu("Go to tab", move rows, c.active)
 }
 
-fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
+/// Nothing for a session whose tabs were never laid out: `phux new` made it and nobody looked yet.
+priv fn tab_count(n: u64) -> str { if n == 0 { "" } else if n == 1 { "1 tab" } else { "${n} tabs" } }
+
+priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for s in bphux.state.picker_order(c, true) {
-        let tabs = if s.tabs == 1 { "1 tab" } else { "${s.tabs} tabs" }
-        rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tabs }, action: .SwitchSession { name: s.name.clone() } })
+        rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tab_count(s.tabs) }, action: .SwitchSession { name: s.name.clone() } })
     }
     for m in c.machines {
         if m.away { continue }
@@ -104,15 +108,15 @@ fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
 }
 
 /// The panes `source` can go beside. `.None` when it is the only one.
-fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
+priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let rows: Vec<bphux.state.Choice> = []
-    for i in 0..c.tabs.len() {
+    for t in c.tabs {
         let n: u64 = 0
-        for s in c.tabs[i].root.slots() {
+        for s in t.root.slots() {
             n += 1
             let beside = s.pane()
             if beside == source || !beside.host.is_empty() { continue }
-            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, c.tabs[i])} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
+            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
         }
     }
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }
@@ -121,7 +125,7 @@ fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<bphux.
 /// The question of the next pane that waits, in tab order and round again, as the answers it
 /// suggests. `Input.start` goes to that pane. A question without any is answered in the pane.
 /// A pane that waits and asks nothing is gone to.
-fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
+priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) -> Option<bphux.state.Action> {
     let first: Option<bphux.state.PaneId> = .None
     let next: Option<bphux.state.PaneId> = .None
     let past = focus is .None

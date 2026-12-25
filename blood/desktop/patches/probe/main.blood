@@ -1,8 +1,8 @@
 namespace uiprobe
 
-pub struct State { presses: u64 }
+@derive(Copy) pub struct State { presses: u64 }
 
-pub enum Msg { Press }
+@derive(Copy) pub enum Msg { Press }
 
 fn draw(_s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
@@ -87,7 +87,7 @@ fn menus() -> Vec<native.Menu> {
 
 fn show_app_events() needs { native.AppHost, std.sys.Stdio } {
     while true {
-        let next = try { native.AppHost.poll_app_event()? } catch { _ => .None }
+        let next = try { native.AppHost.poll_app_event()? } catch { _ => { std.sys.Stdio.eprintln("app events failed"); .None } }
         match next {
             .Some(ev) => std.sys.Stdio.eprintln("app ${ev}")
             .None => return
@@ -108,6 +108,8 @@ pub fn main() -> u8 {
         // A long wait below: the system's answers must end it.
         let bus: Option<ui.FdWake> = match native.AppHost.wake_fd() { .Some(fd) => sh.watch_fd(fd), .None => .None }
         let ev = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 16]
+        // After `u`, that many more turns change what is shown and tell whether it was drawn.
+        let busy = 0u64
         let barred = (try native.AppHost.set_menus(menus())) is .Ok(_)
         std.sys.Stdio.eprintln("app events ${started}, menus ${barred}, drops ${sh.accept_drops(true)}")
         let cursor_x: f32 = 10.0
@@ -115,9 +117,14 @@ pub fn main() -> u8 {
         std.sys.Stdio.eprintln("app chords ${sh.app_chords(true)}")
         std.sys.Stdio.eprintln("ready")
         while true {
+            if busy > 0 { w.invalidate() }
             let kind = w.step_with(app, mut sh, text, draw)
-            if !(kind is .Idle) { let _ = sh.present(mut w, kind, true) }
-            let n = sh.poll(if w.wants_frame() { 10u64 } else { 5000u64 }, mut ev)
+            if !(kind is .Idle) {
+                let took = sh.present(mut w, kind, busy == 0)
+                if busy > 0 { std.sys.Stdio.eprintln(if took > 0 { "frame drawn" } else { "frame skipped" }) }
+            }
+            let n = sh.poll(if busy > 0 { 100u64 } else if w.wants_frame() { 10u64 } else { 5000u64 }, mut ev)
+            busy = busy.saturating_sub(1)
             show_app_events()
             if bus is .Some(fd) { let _ = fd.rearm() }
             for i in 0u64..n {
@@ -130,7 +137,10 @@ pub fn main() -> u8 {
                 }
                 if ui.drop_phase(e) is .Some(.Done) { show_drop(sh) }
                 // A Mac gives a letter as text an input method is done with; `b` is its first character in both.
-                if e.kind == ui.engine.EV_TEXT || e.kind == ui.engine.EV_COMMIT { ask(e.b) }
+                if e.kind == ui.engine.EV_TEXT || e.kind == ui.engine.EV_COMMIT {
+                    if e.b == 117i32 { busy = 100 }
+                    ask(e.b)
+                }
                 let pressed = app.presses
                 let _ = sh.route_event_with(e, mut w, mut app, draw, on)
                 if app.presses != pressed { std.sys.Stdio.eprintln("pressed ${app.presses}") }

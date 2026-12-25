@@ -2,7 +2,7 @@
 /// events they gave.
 namespace bphux.input
 
-const DECODE_GOLDEN: str = """
+priv const DECODE_GOLDEN: str = """
 00 k63,2,0,,-
 01 k20,2,2,,97
 02 k21,2,2,,98

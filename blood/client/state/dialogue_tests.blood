@@ -1,7 +1,7 @@
 namespace bphux.state
 
 /// A client in which the plugin of `LIST` talks about pane 1.
-fn talking() -> Core {
+priv fn talking() -> Core {
     let c = plugged()
     c.can.paths = true
     c.can.receipts = true
@@ -10,12 +10,12 @@ fn talking() -> Core {
     c
 }
 
-fn asks(mut c: Core, e: Effect) -> str {
+priv fn asks(mut c: Core, e: Effect) -> str {
     c.effect(e)
     match c.talk_reply() { .Some(r) => if r.1 { "last ${r.0}" } else { r.0 }, .None => "waits" }
 }
 
-fn done_with(mut c: Core, bytes: [u8]) {
+priv fn done_with(mut c: Core, bytes: [u8]) {
     let ok: Option<bool> = try { c.answer(c.request, bytes)?; true }
     assert ok == .Some(true)
 }

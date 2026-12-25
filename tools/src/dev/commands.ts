@@ -1,4 +1,5 @@
 import { UsageError, type Command } from "../lib/command.ts";
+import { bloodClient } from "./blood-client.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
@@ -43,7 +44,8 @@ export const commands: Record<string, Command> = {
     },
   },
   "install-blood": {
-    summary: "Build the pinned Blood compiler under DIRECTORY; prints only its directory.",
+    summary:
+      "Take the pinned Blood compiler from our CI into DIRECTORY; prints only the compiler's directory.",
     usage: "DIRECTORY",
     run(args) {
       const [directory, ...rest] = args;
@@ -64,9 +66,27 @@ export const commands: Record<string, Command> = {
       return bloodEngine(directory, target);
     },
   },
+  "blood-client": {
+    summary: "Build the Blood terminal client for a release, with the compiler under DIRECTORY.",
+    usage: "DIRECTORY FILE",
+    run(args) {
+      const [directory, file, ...rest] = args;
+      if (directory === undefined || file === undefined || rest.length > 0) {
+        throw new UsageError("takes the compiler's DIRECTORY and the FILE to write");
+      }
+      return bloodClient(directory, file);
+    },
+  },
   "roll-blood": {
     summary: "Move the Blood pin to its newest green commit and print it; nothing if unreleased.",
-    run: () => rollBlood(),
+    usage: "[COMMIT]",
+    help: "COMMIT is one that an earlier roll-blood printed, for another machine of the same run.",
+    run(args) {
+      const [commit, ...rest] = args;
+      const isOne = commit === undefined || /^[0-9a-f]{40}$/.test(commit);
+      if (rest.length > 0 || !isOne) throw new UsageError("takes one full COMMIT at most");
+      return rollBlood(undefined, commit);
+    },
   },
   "native-smoke": {
     summary: "Native contributor smoke: doctor, codec and VT tests, CLI and MCP build.",

@@ -18,8 +18,15 @@ cat > "$tmp/bin/cargo" <<'EOF'
 mkdir -p target/release
 printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
-chmod +x "$tmp/bin/cargo"
+printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
+# The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
+mkdir -p "$tmp/engine/lib"
+printf 'vt.blood:1' > "$tmp/engine/lib/libghostty-vt.a"
+# shellcheck disable=SC2016 # expands when the fake runs
+printf '#!/bin/sh\nfor minos in ${MINOS:-14.4}; do echo " minos $minos"; done\n' > "$tmp/bin/otool"
+chmod +x "$tmp/bin/otool"
 check_target() {
   output="$(build "$1")"
   grep -Fxq -- "$2" <<<"$output"
@@ -29,7 +36,38 @@ check_target() {
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
+# The names of functions stay in a Linux program.
+grep -Fxq 'strip none --strip-debug target/release/phux target/release/phux-mcp' <<<"$output"
+# The archive is checked as on a Mac.
+printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
+chmod +x "$tmp/bin/uname"
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
+# A Mac's program with the Blood engine says 14.4, no less and no more; one without it keeps 11.0.
+printf 'vt.blood:1' > "$tmp/with"
+touch "$tmp/without"
+portable() { MINOS="$1" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/check-binary-portability.sh" "${@:2}" >/dev/null 2>&1; }
+if ! portable 14.4 "$tmp/with" "$tmp/without" || ! portable '11.0 14.4' "$tmp/engine/lib/libghostty-vt.a" ||
+  ! portable 11.0 "$tmp/without" || portable 11.0 "$tmp/with" || portable 15.0 "$tmp/with" ||
+  portable 14.4 "$tmp/without" || portable '14.4 15.0' "$tmp/engine/lib/libghostty-vt.a"; then
+  phux_error 'the macOS floor of a Blood build is not held'
+  exit 1
+fi
+command rm "$tmp/bin/uname"
+
+# Only the blood channel carries the Blood terminal client.
+if grep -Fq blood-tui <<<"$(build x86_64-unknown-linux-gnu)"; then
+  phux_error 'a build outside the blood channel asked for the Blood client'
+  exit 1
+fi
+mkdir -p "$tmp/engine/bin"
+touch "$tmp/engine/bin/bphux"
+# What the portability check asks about a client that needs nothing.
+printf '#!/bin/sh\n' > "$tmp/bin/readelf"
+chmod +x "$tmp/bin/readelf"
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+  build aarch64-unknown-linux-gnu)"
+grep -Fq -- '--bin phux --bin phux-mcp --features phux/blood-tui' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

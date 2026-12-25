@@ -1,6 +1,6 @@
 namespace bphux.input
 
-fn held(method: str, signal: str, subjects: Vec<str>) -> str {
+priv fn held(method: str, signal: str, subjects: Vec<str>) -> str {
     held_words(Approval { id: "0", who: Who {}, method: method.clone(), signal: if signal.is_empty() { .None } else { .Some(signal.clone()) }, subjects: subjects.clone() })
 }
 
@@ -24,13 +24,13 @@ test "a held action says what it does to what" {
     for c in cases { std.test.assert_eq("${c.0} ${held(c.0, c.1, c.2)}", held(c.0, c.1, c.2), c.3) }
 }
 
-const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
-const SECRET: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"desktop\",\"references\":[\"op://vault/item/field\"],\"purpose\":\"Run tests\"},\"provider\":{\"client\":2}},\"requested_at_ms\":1,\"expires_at_ms\":2}"
+priv const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
+priv const SECRET: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"desktop\",\"references\":[\"op://vault/item/field\"],\"purpose\":\"Run tests\"},\"provider\":{\"client\":2}},\"requested_at_ms\":1,\"expires_at_ms\":2}"
 
-fn listed() -> str { "{\"schema_version\":1,\"approvals\":[${PLAIN},${SECRET}]}" }
+priv fn listed() -> str { "{\"schema_version\":1,\"approvals\":[${PLAIN},${SECRET}]}" }
 
 /// The errands an action asks for, one to a line.
-fn Rig.errands(mut r: Rig) -> str {
+pub fn Rig.errands(mut r: Rig) -> str {
     let out: Vec<str> = []
     for e in r.core.errands { out.push(std.text.join(e.args, " ")) }
     r.core.errands.clear()
@@ -145,4 +145,4 @@ test "a sheet scrolls to its last row and no further" {
     assert r.sheet_at() == 1
 }
 
-fn Rig.sheet_at(r: Rig) -> u64 { if r.core.client.overlay is .Some(.Sheet { scroll, .. }) { scroll } else { 999 } }
+priv fn Rig.sheet_at(r: Rig) -> u64 { if r.core.client.overlay is .Some(.Sheet { scroll, .. }) { scroll } else { 999 } }

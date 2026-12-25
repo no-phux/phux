@@ -1,0 +1,249 @@
+namespace desk.app
+
+priv fn pane_no(id: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(id) }
+
+/// The first session is attached and shows panes 1 and 2. The first has the keyboard.
+priv fn typing_app() -> App {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a
+}
+
+pub fn attached(mut a: App, n: u64, ids: [u32]) {
+    a.lines[n].core.placed = true
+    a.lines[n].core.client.connection = .Attached
+    with_panes(mut a, n, ids)
+    a.lines[n].core.out.clear()
+    let _ = a.settle()
+}
+
+/// Makes the connections that were asked for. None of them has answered.
+priv fn dialled(mut a: App) {
+    let had = a.lines.len()
+    connect(mut a)
+    for n in had..a.lines.len() { a.lines[n].core.placed = false }
+    let _ = a.settle()
+}
+
+priv fn tap(mut a: App, text: str) {
+    let out = desk.base.Out {}
+    out.asks.push(.Type { key: desk.base.text_key(text) })
+    a.carry_out(0, mut out)
+}
+
+/// The keys and pastes that left for the server of this line, as `PANE:TEXT`, and no longer wait there.
+pub fn left(mut a: App, n: u64) -> str {
+    let out = ""
+    let at: u64 = 0
+    let frames = a.lines[n].core.out.view_of().to_vec()
+    a.lines[n].core.out.clear()
+    while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
+        let frame: Vec<u8> = frames[at..at + 4 + len].to_vec()
+        for id in [1u32, 2, 3] { for text in ["a", "b", "c", "d", "word"] {
+            let key = std.bytes.Bytes.new()
+            bphux.send_key(mut key, pane_no(id), desk.base.text_key(text))
+            if key.view_of() == frame { out.push("${id}:${text} ") }
+            let paste = std.bytes.Bytes.new()
+            bphux.send_paste(mut paste, pane_no(id), std.bytes.of_str(text), true)
+            if paste.view_of() == frame { out.push("${id}:paste-${text} ") }
+        } }
+        at += 4 + len
+    }
+    out
+}
+
+test "keys go to the pane that is on screen, and from the change on to the new one" {
+    let a = typing_app()
+    tap(mut a, "a")
+    std.test.assert_eq("before", left(mut a, 0), "1:a ")
+    a.show(0, place_of(a, "b"), .Here)
+    dialled(mut a)
+    // The old session is gone from the screen at once, and no pane has the keyboard yet.
+    assert sessions(a, 0) == "/b " && a.windows[0].facts.focus is .None && a.windows[0].facts.frames[0].opening
+    tap(mut a, "b")
+    tap(mut a, "c")
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && left(mut a, 1) == ""
+    attached(mut a, 1, [3])
+    tap(mut a, "d")
+    std.test.assert_eq("after", left(mut a, 1), "3:d ")
+    assert left(mut a, 0) == "" && a.early.is_empty()
+}
+
+test "what waited is sent in order as soon as the pane is there" {
+    let a = typing_app()
+    a.show(0, place_of(a, "b"), .Right)
+    dialled(mut a)
+    for text in ["a", "b", "c"] { tap(mut a, text) }
+    // The person goes on elsewhere meanwhile, and types there.
+    a.show(0, place_of(a, "last"), .Here)
+    tap(mut a, "d")
+    a.lines[1].core.placed = true
+    a.lines[1].core.client.connection = .Attached
+    with_panes(mut a, 1, [3])
+    std.test.assert_eq("new", left(mut a, 1), "3:a 3:b 3:c ")
+    std.test.assert_eq("old", left(mut a, 0), "1:d ")
+}
+
+test "a session that is not reached gets nothing later, and says so" {
+    let a = typing_app()
+    a.show(0, place_of(a, "b"), .Right)
+    dialled(mut a)
+    tap(mut a, "a")
+    a.lines[1].core.client.connection = .Lost { why: "no", tries: 1 }
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[1].note == LEFT_OUT
+    attached(mut a, 1, [3])
+    assert left(mut a, 1) == ""
+}
+
+/// Types once the connection of the first line is lost.
+priv fn typed_away(mut a: App) {
+    a.lines[0].core.client.connection = .Lost { why: "gone", tries: 1 }
+    tap(mut a, "a")
+    let _ = a.settle()
+}
+
+test "keys for a pane that is away wait for that pane and its program" {
+    let a = typing_app()
+    let key: Vec<u8> = [1]
+    a.lines[0].core.members = [bphux.state.Member { key, session: [9], live: .Some(pane_no(1)), instance: [7], activation: 1 }]
+    typed_away(mut a)
+    assert a.early.len() == 1 && left(mut a, 0) == ""
+    // It comes back with another pane in front.
+    a.lines[0].core.client.tabs[0].focus = pane_no(2)
+    a.lines[0].core.client.connection = .Attached
+    let _ = a.settle()
+    std.test.assert_eq("back", left(mut a, 0), "1:a ")
+    a.lines[0].core.client.tabs[0].focus = pane_no(1)
+    typed_away(mut a)
+    // Another shell has its place: what was typed for the old one could run anything there.
+    a.lines[0].core.members[0].activation = 2
+    a.lines[0].core.client.connection = .Attached
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && a.lines[0].note == LEFT_OUT
+}
+
+test "what waits has a limit in number and in time" {
+    let a = typing_app()
+    a.show(0, place_of(a, "b"), .Right)
+    dialled(mut a)
+    for _ in 0..MOST + 5 { tap(mut a, "a") }
+    assert a.early.len() == MOST && a.lines[1].note == LEFT_OUT
+    assert a.early_wake() == .Some(REACH_NS)
+    a.now = REACH_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.early_wake() is .None
+}
+
+test "a paste keeps its place among the keys" {
+    let a = typing_app()
+    tap(mut a, "a")
+    a.command("paste")
+    tap(mut a, "b")
+    let _ = a.settle()
+    std.test.assert_eq("first", left(mut a, 0), "1:a ")
+    let to = Asker { win: a.windows[0].id, area: EARLY, what: "${a.lines[0].id.n}" }
+    a.pasted(to, .Loaded { what: "", text: .Some("word"), fault: "" })
+    // It waits until the picture of the pane says how its program takes a paste.
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && a.early.len() == 2
+    a.pasted(to, .Loaded { what: "", text: .Some("word"), fault: "" })
+    a.now = BACK_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[0].note == LEFT_OUT
+}
+
+test "a paste that could run something is asked about before the keys after it go" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].replica.phase = .Live
+    a.lines[0].core.client.panes[0].replica.gen.bootstrap = 1
+    let to = Asker { win: a.windows[0].id, area: EARLY, what: "${a.lines[0].id.n}" }
+    a.command("paste")
+    tap(mut a, "a")
+    a.pasted(to, .Loaded { what: "", text: .Some("word"), fault: "" })
+    let _ = a.settle()
+    std.test.assert_eq("safe", left(mut a, 0), "1:paste-word 1:a ")
+    a.command("paste")
+    tap(mut a, "b")
+    a.pasted(to, .Loaded { what: "", text: .Some("c\nd"), fault: "" })
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows[0].top() is .Some(o) && o.what == "paste"
+    assert left(mut a, 0) == "" && a.early.len() == 1 && a.early_wake() is .None
+    let out = desk.base.Out {}
+    out.asks.push(.Close)
+    a.carry_out(0, mut out)
+    let _ = a.settle()
+    std.test.assert_eq("refused", left(mut a, 0), "1:b ")
+}
+
+test "a key for the program alone is not to be seen, and one that brings the picture back is" {
+    let a = typing_app()
+    let win = a.windows[0].id
+    let key: Event = .In { win, msg: .Pane(.Key { key: desk.base.text_key("a") }) }
+    assert only_types(a, key)
+    for p in mut a.lines[0].core.client.panes { p.scroll = 3 }
+    assert !only_types(a, key)
+    for p in mut a.lines[0].core.client.panes { p.scroll = 0 }
+    // It waits for a pane that is on its way, which may have to be said.
+    a.show(0, place_of(a, "b"), .Here)
+    dialled(mut a)
+    assert !only_types(a, key)
+    assert !only_types(a, .In { win, msg: .Bar { clicks: 1 } })
+}
+
+test "the second of two keys never reaches the pane, however fast it comes" {
+    let a = typing_app()
+    let first = desk.base.parse_chord("ctrl-b", false) ?? { assert false; return }
+    let then = desk.base.parse_chord("v", false) ?? { assert false; return }
+    a.windows[0].facts.after = [([first, then], "fill-window")]
+    a.told(0, .Settings(.First { chord: first }))
+    // The page is not drawn yet, so the panes still have the keyboard.
+    a.told(0, .Pane(.Key { key: desk.base.text_key("v") }))
+    assert a.lines[0].core.out.is_empty() && a.windows[0].top() is .None
+    let _ = a.settle()
+    assert a.windows[0].facts.filled
+}
+
+test "a question stays however its pane looks, and goes when the server knows that its program is gone" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    assert a.waiting().len() == 1 && !a.waiting()[0].doubtful
+    // A script that reads an answer, and an agent whose name is not known yet.
+    for (row, program) in [("Ship it? > ", "sh"), ("> ", "sh"), ("Ship it? > ", ""), ("> ", "")] {
+        a.lines[0].core.client.panes[0].foreground = program.clone()
+        a.lines[0].core.client.panes[0].replica = bphux.Replica.new(80, 24)
+        prints(mut a, row)
+        assert a.waiting().len() == 1 && a.waiting()[0].doubtful && a.windows[0].facts.waiting_n() == 1 && tabs_of(a.lines[0])[0].panes[0].mark is .Asks
+    }
+    a.lines[0].core.client.panes[0].asker_gone = true
+    assert a.waiting().is_empty()
+    let p = tabs_of(a.lines[0])[0].panes[0].clone()
+    assert !p.asks && !(p.mark is .Asks)
+}
+
+test "a question of another session is answered from here only when its program is known to be no shell" {
+    let a = typing_app()
+    let there = bphux.state.PaneId.local(9)
+    a.lines[0].core.members.push(bphux.state.Member { key: [9], session: [2], live: .Some(there.clone()) })
+    a.lines[0].core.look_everywhere()
+    a.lines[0].core.watch_elsewhere([], [])
+    a.lines[0].core.asked_elsewhere(there, .Some(bphux.state.Question { id: "q", text: "Ship it?" }))
+    a.lines[0].core.client.far_agents = [bphux.state.FarAgent { pane: there.clone(), session: "there", session_id: 2, name: "", state: "", asks: true }]
+    assert a.waiting().len() == 1 && a.waiting()[0].text == "Ship it?" && a.waiting()[0].doubtful
+    for (program, doubtful) in [("dash", true), ("claude", false)] {
+        let said = std.json.decode<std.json.Value>("{\"foreground\":\"${program}\"}") ?? { assert false; return }
+        a.lines[0].core.occupied_elsewhere(there, said)
+        assert a.waiting()[0].doubtful == doubtful
+    }
+}
+
+test "after a new connection the pane that had the keyboard has it again, though the server names another" {
+    let a = typing_app()
+    a.lines[0].last = .Some(desk.line.Keyed { pane: a.lines[0].core.lasting(pane_no(2)), run: .None })
+    assert a.lines[0].lasting_focus() == a.lines[0].core.lasting(pane_no(1))
+    a.lines[0].back_to_last()
+    assert a.lines[0].lasting_focus() == a.lines[0].core.lasting(pane_no(2))
+}

@@ -1,0 +1,171 @@
+/// What the text of the two files says, and how a line of it is changed.
+namespace desk.settings
+
+/// What a new window begins with.
+@derive(Copy, Eq)
+pub enum Start {
+    /// What was open last.
+    Last,
+    /// A shell at home.
+    Home,
+}
+
+/// What the files say. A bad line is in `fault` and that one setting stays at its usual value.
+pub struct Read {
+    /// The first that is there counts.
+    pub fonts: Vec<str> = [],
+    pub manner: desk.base.Manner = desk.base.Manner {},
+    pub size: i64 = SIZE_USUAL,
+    pub cursor: vt.CursorShape = .Block,
+    pub scrollback: i64 = SCROLL_USUAL,
+    pub copy: bool = false,
+    pub notes: bool = true,
+    pub updates: bool = true,
+    /// As phux writes it: `off`, `while-agents-work` or `always`.
+    pub awake: str = "off",
+    /// Also when an agent has finished or failed.
+    pub ended: bool = true,
+    pub start: Start = .Last,
+    pub theme_name: str = "",
+    pub theme_file: str = "",
+    pub theme_dark: Option<bool> = .None,
+    pub ink: Option<desk.base.Ink> = .None,
+    pub keys: Vec<(desk.base.Chord, str)> = [],
+    pub after: Vec<(Vec<desk.base.Chord>, str)> = [],
+    /// The computers that may use the ssh-agent.
+    pub lent: Vec<str> = [],
+    /// What each plugin may do, by its id.
+    pub rights: Vec<(str, Vec<str>)> = [],
+    pub fault: str = "",
+}
+
+pub fn read_of(config: str, desk: str) -> Read {
+    let r = Read {}
+    if !config.trim().is_empty() {
+        let doc = try { toml.parse(config)? } catch {
+            toml.Error { line, msg, .. } => {
+                r.fault = "Line ${line}: ${msg}. Fix that line in the file. The app keeps going."
+                return r
+            },
+        }
+        let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
+        let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
+        let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
+        let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
+        r.fonts = fonts_of(rune)
+        r.look(config, rune)
+        if rune.get("font-size") is .Some(_) {
+            if rune.get_int("font-size") is .Some(n) && n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
+            else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
+        }
+        match rune.get_str("cursor-style") ?? "block" {
+            "block" | "program" => {},
+            "bar" => { r.cursor = .Bar },
+            "underline" => { r.cursor = .Underline },
+            _ => { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." },
+        }
+        if defaults.get("history-limit") is .Some(_) {
+            if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
+            else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
+        }
+        r.awake = defaults.get_str("keep-awake") ?? "off"
+        r.copy = rune.get_bool("copy-on-select") ?? false
+        let mode = notes.get_str("mode") ?? "system"
+        r.notes = mode != "off"
+        if doc.get_table("update") is .Some(t) { r.updates = t.get_bool("check") ?? true }
+        r.theme_name = theme.get_str("name") ?? ""
+        r.theme_file = theme.get_str("file") ?? ""
+        if doc.get("remote") is .Some(.Array { items }) {
+            for x in items { if x.get_bool("forward-agent") == .Some(true) && x.get_str("name") is .Some(name) { r.lent.push(name) } }
+        }
+    }
+    if !desk.trim().is_empty() {
+        let doc = try { toml.parse(desk)? } catch {
+            toml.Error { line, msg, .. } => {
+                r.fault = "Line ${line} of desktop.toml: ${msg}. Fix that line. The app keeps going."
+                return r
+            },
+        }
+        if doc.get_str("start") == .Some("home") { r.start = .Home }
+        r.ended = doc.get_bool("notify-ended") ?? true
+        r.room(desk, doc)
+        // What was chosen here counts, whatever config.toml has for the terminal client.
+        if doc.get_table("lend-keys") is .Some(.Table { entries }) {
+            for e in entries {
+                r.lent.retain { name => name != e.key }
+                if e.value is .Bool(true) { r.lent.push(e.key.clone()) }
+            }
+        }
+        if doc.get_table("plugins") is .Some(.Table { entries }) {
+            for e in entries { if e.value is .Array { items } { r.rights.push((e.key.clone(), [s.clone() for x in items if x is .Str(s)])) } }
+        }
+        let look = doc.get_str("appearance") ?? ""
+        if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
+    }
+    r
+}
+
+priv fn line_of(text: str, key: str) -> u64 {
+    let n: u64 = 1
+    for line in text.split("\n") {
+        if line.contains(key) { return n }
+        n += 1
+    }
+    1
+}
+
+/// Applies `edits` to `text`, keeping comments. The edge calls this on the text it just read.
+pub fn patch(text: str, edits: [desk.base.Edit]) -> str {
+    let out = text.clone()
+    for e in edits {
+        out = match e.to {
+            .Text { value } => set_path(out, e.key, value),
+            .Bare { value } => set_bare(out, e.key, value),
+            .Gone => drop_path(out, e.key),
+        }
+    }
+    out
+}
+
+priv fn set_string(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Text { value: value.clone() } } }
+
+priv fn set_value(key: str, value: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Bare { value: value.clone() } } }
+
+priv fn drop_key(key: str) -> desk.base.Edit { desk.base.Edit { key: key.clone(), to: .Gone } }
+
+priv fn set_path(text: str, key: str, value: str) -> str {
+    toml.set_string_with(text, key, value, .V1_1) ?? text.clone()
+}
+
+priv fn set_bare(text: str, key: str, value: str) -> str {
+    toml.set_value(text, key, value) ?? text.clone()
+}
+
+priv fn drop_path(text: str, key: str) -> str {
+    toml.delete_path_with(text, key, true, .V1_1) ?? text.clone()
+}
+
+priv fn has_desktop(text: str) -> bool {
+    let doc = toml.parse(text) ?? { return false }
+    doc.get_table("desktop") is .Some(_)
+}
+
+/// What a `[desktop]` table held that still means something: its keys, and where a window starts.
+pub fn carried(text: str) -> Vec<desk.base.Edit> {
+    let out: Vec<desk.base.Edit> = []
+    let doc = toml.parse(text) ?? { return out }
+    let desktop = doc.get_table("desktop") ?? { return out }
+    if desktop.get_str("start") is .Some(start) { out.push(set_string("start", start)) }
+    let table = desktop.get_table("keys") ?? { return out }
+    let .Table { entries } = table else { return out }
+    for e in entries {
+        let spell = match e.value { .Str(s) => s.clone(), _ => "" }
+        out.push(set_string("keys.${e.key}", spell))
+    }
+    out
+}
+
+pub fn beside(path: str, name: str) -> str {
+    let cut = path.rfind("/") ?? 0
+    if cut == 0 { name.clone() } else { "${path[..cut]}/${name}" }
+}

@@ -1,0 +1,117 @@
+/// The settings of how a pane looks and behaves, and the lists that some are picked from.
+namespace desk.settings
+
+/// One family, or several of which the first that is there counts.
+priv fn fonts_of(rune: toml.Value) -> Vec<str> {
+    match rune.get("font-family") {
+        .Some(.Str { v }) => if v.is_empty() { [] } else { [v.clone()] },
+        .Some(.Array { items }) => [v.clone() for x in items if x is .Str { v }],
+        .Some(_) | .None => [],
+    }
+}
+
+pub fn Read.look(mut r: Read, config: str, rune: toml.Value) {
+    r.manner.blinks = rune.get_str("cursor-blink") != .Some("off")
+    r.manner.secure = rune.get_bool("secure-input") ?? true
+    r.manner.contrast = r.number(config, rune, "minimum-contrast", (1.0, 21.0), 1.0)
+    r.manner.line = r.number(config, rune, "line-height", (1.0, 2.0), 0.0)
+    let bell: Option<toml.Value> = if rune.get_table("activity") is .Some(t) { t.get_table("bell") } else { .None }
+    // A name or a file instead of a yes is a sound as well.
+    if bell is .Some(b) { r.manner.bell = b.get_bool("sound") ?? b.get_str("sound") is .Some(_) }
+    r.manner.meta = match rune.get("option-as-meta") {
+        .Some(.Bool { v }) => if v { .Both } else { .Off },
+        .Some(.Str { v }) => meta_named(v) ?? {
+            r.fault = "Line ${line_of(config, "option-as-meta")}: Option as Alt must be off, both, left or right. It is off."
+            .Off
+        },
+        .Some(_) | .None => .Off,
+    }
+}
+
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number(own, doc, "padding", (0.0, 40.0), 0.0) }
+
+/// The steps of the room around the text.
+priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]
+
+/// The next or the last step, as the file has it.
+priv fn pad_beside(pad: f32, by: i64) -> str {
+    let at: u64 = 0
+    for i in 0..PADS.len() { if PADS[i].to_f32() <= pad { at = i } }
+    let next = if by < 0 { if at == 0 { 0 } else { at - 1 } } else { std.num.min(at + 1, PADS.len() - 1) }
+    "${PADS[next]}"
+}
+
+/// A number between the two, or `usual` with a word about it.
+priv fn Read.number(mut r: Read, config: str, rune: toml.Value, key: str, range: (f64, f64), usual: f32) -> f32 {
+    let given: f64 = match rune.get(key) {
+        .Some(.Float { v }) => v,
+        .Some(.Int { v }) => v.to_f64(),
+        .Some(_) => 0.0,
+        .None => return usual,
+    }
+    if given >= range.0 && given <= range.1 { return given.to_f32() }
+    r.fault = "Line ${line_of(config, key)}: ${key} must be a number from ${range.0} to ${range.1}. The usual one is in use."
+    usual
+}
+
+priv const METAS: [(desk.base.Meta, str, str); 4] = [(.Off, "off", "Off"), (.Both, "both", "Both"), (.Left, "left", "Left"), (.Right, "right", "Right")]
+
+priv fn meta_named(name: str) -> Option<desk.base.Meta> {
+    for m in METAS { if m.1 == name { return .Some(m.0) } }
+    .None
+}
+
+/// What the settings say for it.
+pub fn meta_label(meta: desk.base.Meta) -> str {
+    for m in METAS { if m.0 == meta { return m.2.clone() } }
+    ""
+}
+
+/// The next or the last one, as the file has it.
+priv fn meta_beside(meta: desk.base.Meta, by: i64) -> str {
+    let at = METAS.find_index({ m => m.0 == meta }) ?? 0
+    METAS[step_of(at, METAS.len(), by)].1.clone()
+}
+
+/// The page with the fonts. The one in use is picked, and the first is the system's own.
+priv fn open_fonts(mut s: State, mut out: desk.base.Out) {
+    s.pick = 0
+    s.fonts = []
+    out.asks.push(.Fonts { area: "settings", what: "fonts" })
+    out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "fonts" } })
+}
+
+/// The families that this computer has, a line for each.
+priv fn got_fonts(mut s: State, text: str) {
+    let names = [n.trim() for n in text.split("\n") if !n.trim().is_empty()]
+    names.sort()
+    names.dedup()
+    s.fonts = names
+    let now = read_now(s).fonts
+    if !now.is_empty() { if s.fonts.find_index({ n => n == now[0] }) is .Some(i) { s.pick = i + 1 } }
+}
+
+priv fn keep_font(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if s.pick > s.fonts.len() { return }
+    let edit = if s.pick == 0 { drop_key("rune.font-family") } else { set_string("rune.font-family", s.fonts[s.pick - 1]) }
+    write_config(mut s, f, [edit], mut out)
+    out.asks.push(.Close)
+}
+
+/// A page to pick from, with its title and how many rows it has. None for the settings themselves.
+pub fn page(s: State, what: str) -> Option<(str, u64)> {
+    match what {
+        "themes" => .Some(("Theme", s.themes.len())),
+        "cursors" => .Some(("Cursor", 3)),
+        "fonts" => .Some(("Font", s.fonts.len() + 1)),
+        _ => .None,
+    }
+}
+
+/// The row of such a page: what it is, and a word about it.
+pub fn choice(s: State, what: str, i: u64) -> (str, str) {
+    if what == "cursors" { return (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "") }
+    if what == "fonts" { return (if i == 0 { "System" } else { s.fonts[i - 1].clone() }, "") }
+    let t: view Theme = s.themes[i]
+    (t.title.clone(), if t.dark { "dark" } else { "light" })
+}
