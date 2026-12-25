@@ -65,6 +65,14 @@ jobs:
           grep -q before-the-update screen.txt; grep -q while-the-old-one-is-open screen.txt
           phux update | tee again.txt
           screencapture -x "$RUNNER_TEMP/app.png"
+      - name: The new one says yes when it is asked to quit
+        run: |
+          set -euo pipefail
+          osascript -e 'tell application id "sh.phux.blood" to quit'
+          for _ in $(seq 20); do pgrep -f "MacOS/phux-blood" >/dev/null || break; sleep 1; done
+          if pgrep -fl "MacOS/phux-blood"; then exit 1; fi
+          phux ls
+          echo "it said yes and is gone"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
