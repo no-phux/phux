@@ -21,8 +21,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - PAD, style: box }) { mut v =>
             if !menu { field(s, f, o, mut v) }
             let list_h = shown.to_f32() * ROW
-            v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
-                for i in 0..all.len() { row(f, all[i], i, i == s.at, mut v) }
+            // Around the picked one: `ui` has no call that brings a row into view.
+            let first = desk.base.first_shown(all.len(), room, s.at)
+            v.col("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
+                for i in first..std.num.min(first + room, all.len()) { row(f, all[i], i, i == s.at, mut v) }
             }
             if !menu { hint(s, f, all, mut v) }
         }
@@ -47,6 +49,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             }
         },
         .Text { text } => .Send(.Typed { text: "${s.query}${text}" }),
+        .Wheel { dy, .. } => if dy > 0.0 && s.at + 1 < all.len() { .Send(.Step { by: 1 }) } else if dy < 0.0 && s.at > 0 { .Send(.Step { by: -1 }) } else { .Pass },
         _ => .Pass,
     } }
 }
