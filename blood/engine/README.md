@@ -21,8 +21,9 @@ just blood just test                # phux's tests on this engine; they judge it
 bun tools/main.ts blood-engine DIR  # builds it and prints what GHOSTTY_DIR takes
 ```
 
-Only what phux or the browser client calls is here. When a new version of the Rust bindings needs
-another function, the link fails and names it.
+Only what phux or the browser client calls is here. When a change in phux calls another function, the
+link fails and names it. A static library links every wrapper of the Rust bindings that is not generic
+or `#[inline]`, called or not, which only the iOS library's build shows.
 
 ## Where it runs
 
