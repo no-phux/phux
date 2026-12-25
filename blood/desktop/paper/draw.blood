@@ -54,8 +54,7 @@ priv fn part(p: Paper, f: desk.base.Facts, x: Part, k: u64, mut v: ui.View<Msg>)
     let at = place(f, x)
     let face = match x.ink { .Strong | .Head => f.faces.bold, .Slant => f.faces.slanted, .Plain | .Quiet | .Struck | .Code => f.faces.plain }
     let (font, color) = (ui.Font.sized(f.look.size, face), Option.Some(colour(f, x)))
-    let inset = v.style(ui.Style { pad: ui.Insets { left: at.x, top: 0.0, right: 0.0, bottom: 0.0 } })
-    v.row_at("part", k, ui.Box { w: .Hug, h: .Fixed { pt: at.h }, style: inset }) { mut v =>
+    v.row_at("part", k, ui.Box { w: .Hug, h: .Fixed { pt: at.h }, style: v.style(ui.Style { pad: ui.Insets { left: at.x, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         let hover_bg: Option<ui.Color> = if x.link > 0 { .Some(f.look.picked) } else { .None }
         v.text_box("text", text, .Fixed { pt: at.w + 1.0 }, .Fixed { pt: at.h }, v.style(ui.Style { font, color, hover_bg, skip_text_measure: true }))
         if x.link > 0 { v.on_click(.Follow { n: x.link }) } else if x.ink is .Head { v.describe_heading() }

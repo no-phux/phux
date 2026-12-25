@@ -22,7 +22,6 @@ pub enum Kind {
 }
 
 /// A paragraph, a line of code or a row of a table. `line` is where it begins in the source, from 1.
-@derive(Copy)
 priv struct Item { kind: Kind, line: u64, quotes: u64 = 0, indent: u64 = 0, mark: Option<Run> = .None, from: u64 = 0, to: u64 = 0 }
 
 @derive(Copy)
@@ -230,7 +229,7 @@ priv fn Builder.code(mut b: Builder, mut p: Paper, line: u64, text: [u8], ink: I
 
 priv fn Builder.table(mut b: Builder, mut p: Paper, line: u64, text: [u8], head: [md.TableColumn], body: u64, mut inlines: md.Inlines) {
     b.set_off(mut p, line)
-    let t = Table { aligns: [c.align for c in head] }
+    let t = Table { widths: Vec.filled(head.len(), 1), aligns: [c.align for c in head] }
     let first = p.cells.len()
     for c in head { p.cell(mut t, c.cell.slice(text), .Head, p.cells.len() - first, mut inlines) }
     b.cells(mut p, line, first)
@@ -263,7 +262,6 @@ priv fn Paper.cell(mut p: Paper, mut t: Table, text: [u8], base: Ink, column: u6
     let wide: u64 = 0
     for i in from..p.runs.len() { wide += bphux.screen.width(p.text[p.runs[i].from..p.runs[i].to]) }
     p.cells.push(Cell { from, to: p.runs.len(), wide })
-    while t.widths.len() <= column { t.widths.push(1) }
     t.widths[column] = std.num.max(t.widths[column], wide)
 }
 
@@ -302,7 +300,9 @@ pub fn Paper.fit(mut p: Paper, cols: u64) -> bool {
     p.cols = wide
     p.rows.clear()
     p.parts.clear()
-    for i in 0..p.items.len() { p.place(p.items[i], wide) }
+    let items = std.mem.take(mut p.items)
+    for x in items { p.place(x, wide) }
+    p.items = move items
     true
 }
 
