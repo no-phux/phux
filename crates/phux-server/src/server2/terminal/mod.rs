@@ -13,6 +13,7 @@
 mod last;
 mod run;
 mod says;
+mod signals;
 mod start;
 mod typing;
 
@@ -32,7 +33,7 @@ use phux_terminal_api::TerminalEngineFactory;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+    BELL, COMMAND, CREATOR, EVENT, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
 
 /// See the [module](self).
@@ -124,7 +125,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: vec![named(TYPED), named(EVENT)],
-            methods: Vec::new(),
+            methods: signals::methods(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.

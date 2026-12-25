@@ -106,7 +106,7 @@ esac
       stderr: "pipe",
     });
     return {
-      code: ran.exitCode,
+      code: ran.exitCode ?? 1,
       out: ran.stdout.toString(),
       err: ran.stderr.toString(),
       files: files.map((file) => readFileSync(join(root, file), "utf8")).join(""),
@@ -237,7 +237,7 @@ esac`;
       stderr: "pipe",
     });
     const out = ran.stdout.toString().replace(root, "");
-    return { code: ran.exitCode, out, err: ran.stderr.toString() };
+    return { code: ran.exitCode ?? 1, out, err: ran.stderr.toString() };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

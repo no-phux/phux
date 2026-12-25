@@ -10,6 +10,7 @@
 
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,6 +22,19 @@ use sha2::{Digest, Sha256};
 
 use super::{APP, CURL, EXECUTABLE, FORMER_APP, Release, api_url, fetch};
 use crate::diag;
+
+// ponytail: no detached update helper on Windows yet (no Windows release to
+// install either); `process_group` is a no-op there until the updater ports.
+#[cfg(not(unix))]
+trait CommandExt {
+    fn process_group(&mut self, _: i32) -> &mut Self;
+}
+#[cfg(not(unix))]
+impl CommandExt for Command {
+    fn process_group(&mut self, _: i32) -> &mut Self {
+        self
+    }
+}
 
 const STAGING: &str = ".phux-rune-update";
 const LOCK: &str = ".phux-rune-update.lock";

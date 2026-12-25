@@ -25,7 +25,7 @@ changed paths → plan → selected jobs → ci (required)
 | ----- | ----- |
 | draft pull request | none; reports `ci (draft)` ([arming](#drafts-and-automated-arming)) |
 | pull request | what the diff affects, Linux only; native setup and rust icount path-scoped |
-| release bot PR (`release-please--*`, `rune-release/*`) | full qualification, Apple included |
+| release bot PR (`release-please--*`, `rune-release/*`) | full Linux qualification; Apple once, on `main` |
 | merge group, `main` push | full Rust pool plus what the diff needs; native setup and rust icount mandatory |
 
 The `ci` job aggregates the lanes and is the required check; a skipped lane
@@ -97,17 +97,33 @@ pass on its own diff; the slow lanes first run on the `main` push. A red
 `ci/main-red` issue listing the suspect commits and closes it once every
 tracked workflow is green again. Fix forward or revert the suspect.
 
+## The Linux packages of Rune
+
+A `main` push that touches Rune packages it for both Linux hosts and launches
+the archive. The build is optimized, as it ships, only when the push changes
+what decides the package: Rune's `Cargo.toml` or `Cargo.lock` (so each version
+bump), its packaging, the workflow or the toolchain
+([`RUNE_PACKAGE_PATHS`](../tools/src/routing/plan.ts)). Any other push takes an
+unoptimized build through the same steps, about ten minutes faster. The
+release train's PR, at most every two hours, and the tag always build what
+ships, and the tag publishes only after its own archives have launched.
+
 ## Native Apple qualification
 
 `ci.yml` tests Rune on Linux. [Apple checks](../.github/workflows/rune-macos.yml)
-run on `main`, nightly and on demand. Merge groups and release PRs affecting
-Rune or release metadata require the Apple workflow to pass. It runs
-read-only without signing secrets. The standalone `rune-macos` check on
-other PRs doesn't exercise Apple builds.
+run on `main` and on demand; at night only the frame times are measured. A
+merge group requires the Apple workflow to pass. A pull request never waits
+for a Mac, a release PR included: its merge commit is qualified once, on
+`main`, and nothing ships before that. The run is read-only, without signing
+secrets.
+
+All workflows share five Mac runners, and a publish must always find one. So
+a Rune run holds two of them (desktop then lint, simulator then device), and
+`nix-package` holds one, every six hours and when the Nix files change.
 
 ```text
-iOS ┬─ ios-native (simulator) → ios-qualify (QUIC and WSS, with and without OpenCode)
-    └─ ios-device (unsigned device bundle)
+macos (tests, package, launch) → macos-motion (lint; frame times at night)
+ios-native (simulator) → ios-qualify (QUIC, WSS, with and without OpenCode) → ios-device (unsigned)
 ```
 
 What a release needs:
@@ -132,7 +148,7 @@ Missing or expired proof holds a draft; rerun the qualified push.
   Docs-only pushes and receipt hits cannot displace native work. A displaced
   SHA gets no validation receipt and cannot ship without fresh proof.
   Release metadata, release-manifest pushes, Rune bumps with release notes,
-  release PRs, merge groups and dispatches have independent build groups.
+  merge groups and dispatches have independent build groups.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.
@@ -153,9 +169,13 @@ itself or be cancelled by the cheap check.
 nextest archive and run in the `test-archive` Nix shell. It includes Bun
 for the native chat test.
 
-Rune runs lint and tests in parallel. On macOS, only the frame timing
-measurement is advisory. Use `just rune-check` for the local checks.
+Rust lint runs in two halves. Rune runs lint and two shards of its tests in
+parallel, on x86_64; aarch64 is packaged and launched. On macOS the frame times are measured
+in the nightly `rune-macos` run only, and by dispatch; when they pass the
+budget twice, the run fails and `train-alert.yml` opens an issue. Use `just rune-check` for the local checks.
 
 Pull requests only restore caches. Pushes to `main` and the
-[cache warmer](../.github/workflows/cache-warm.yml) save them. Rune caches
-omit Cargo's Git history and installed binaries.
+[cache warmer](../.github/workflows/cache-warm.yml) save them. GitHub keeps
+10 GB in all and drops what was not used longest, so only a job that pull
+requests or a release wait for keeps one, and the Mac desktop job. Rune caches omit Cargo's Git
+history and installed binaries.

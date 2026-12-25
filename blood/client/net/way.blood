@@ -1,0 +1,41 @@
+/// How a person comes to a session: from where, as what, and with the keyboard in which pane.
+namespace bphux.net
+
+/// A server on another machine. The launcher holds the link to it and takes this client's connections
+/// on a socket here.
+pub struct Far {
+    /// Empty for this machine's own server.
+    pub name: str = "",
+    pub transport: str = "uds",
+    /// Whether this machine's ssh-agent is served there.
+    pub agent: bool = false,
+    /// The file in which the launcher looks for another machine's session to go to, once this client
+    /// has ended. Empty when there is no launcher.
+    pub handoff: str = "",
+}
+
+/// Where in the session the keyboard goes first.
+@derive(Eq, Show)
+pub enum Start { Pane { pane: bphux.state.PaneId }, Tab { index: u64 } }
+
+/// `@2`, or `HOST/@2` of a machine that the server is linked to. `on` is the machine the server is on.
+pub fn start_of(text: str, on: str) -> Option<Start> {
+    let at = text.rfind("@") ?? return .None
+    let host = if at == 0 { "" } else if text[at - 1..at] == "/" { text[..at - 1] } else { return .None }
+    if at == 1 { return .None }
+    let id = std.num.parse_u64(text[at + 1..]) ?? return .None
+    if id > 4294967295 { return .None }
+    .Some(.Pane { pane: bphux.state.PaneId { host: if host == on { "" } else { host.clone() }, id: id.to_u32() } })
+}
+
+/// How a person comes to a session.
+@derive(Eq, Show)
+pub struct Way {
+    /// `bphux.VIEWER`, `bphux.TAKE` or 0.
+    pub role: u8 = 0,
+    /// As in `Core.locked`.
+    pub locked: bool = false,
+    /// Standard output is a pipe that leads to the terminal.
+    pub recorded: bool = false,
+    pub start: Option<Start> = .None,
+}

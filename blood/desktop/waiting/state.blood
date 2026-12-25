@@ -399,5 +399,4 @@ pub fn held_ids(s: State) -> Vec<str> {
 
 pub fn chosen(s: State) -> str { s.chosen.clone() }
 pub fn draft_for(s: State, id: str) -> str { draft_text(s, id) }
-pub fn draft(s: State) -> str { draft_text(s, s.chosen) }
 pub fn fault(s: State) -> str { s.fault.clone() }

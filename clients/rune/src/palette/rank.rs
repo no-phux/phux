@@ -39,6 +39,8 @@ fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<Match> {
         }
         Target::Action(Shortcut::LastPane) => &["back", "go back", "previous pane"],
         Target::Action(Shortcut::JumpToAttention) => &["unread", "next unread"],
+        Target::Action(Shortcut::CloseTerminal) => &["kill pane", "kill terminal", "close pane"],
+        Target::Action(Shortcut::CloseTab) => &["kill tab"],
         Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
     };

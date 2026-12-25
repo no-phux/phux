@@ -227,7 +227,7 @@ fn a_signal_to_end_restores_the_terminal_until_it_is_handled() {
 #[test]
 fn a_crash_restores_the_terminal_when_stderr_is_elsewhere() {
     use std::io::Read;
-    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
     let (mut master, mut slave) = (-1, -1);
     // SAFETY: the two out-pointers are valid, and the rest may be null.
@@ -249,13 +249,19 @@ fn a_crash_restores_the_terminal_when_stderr_is_elsewhere() {
         )
     };
 
+    // macOS throws away what is unread once nobody holds the terminal.
+    let held = slave.try_clone().expect("a second handle");
     let mut child = scenario_command("sigsegv_tui");
     child.stdout(slave);
     let output = child.output().expect("failed to spawn subprocess");
     drop(child);
+    // SAFETY: `master` is open, and this only sets a flag of it.
+    let set = unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
     let mut painted = Vec::new();
-    // Linux ends a terminal that nobody holds with an error.
+    // Ends with an error when all is read, as the terminal is still held.
     let _ = master.read_to_end(&mut painted);
+    drop(held);
     let restore = phux_crash::terminal::RESTORE_SEQ;
     let holds = |bytes: &[u8]| bytes.windows(restore.len()).any(|part| part == restore);
     assert!(holds(&painted), "{:?}", String::from_utf8_lossy(&painted));
