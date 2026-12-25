@@ -1,0 +1,17 @@
+# A computer that wants a password: the button in the list opens a tab where ssh asks, and then its panes are here.
+# The ssh here is not one: it lets a person in who gave the password once.
+# The server starts again to have that ssh too.
+# needs host-pipe
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; esac\nif [ ! -e "$HOME/let-in" ]; then\n[ -t 0 ] || { echo "vault: Permission denied (password)." >&2; exit 255; }\nprintf "password: "; read word; [ "$word" = open ] || exit 255; touch "$HOME/let-in"; exit 0\nfi\ncase "$*" in *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault; phux server restart
+wait ended 0
+run reconnect
+wait Sign in
+click Sign in
+wait password:
+type open
+key enter
+gone Sign in
+gone vault \u00B7 not reached
+shot sign-in.png

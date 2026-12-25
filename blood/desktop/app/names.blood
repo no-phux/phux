@@ -40,30 +40,47 @@ pub fn tell_apart(mut all: Vec<Called>, numbers: [Number], mut out: Vec<Number>)
         if spread.contains(c.name) { c.name = placed_name(c) }
         seen.insert(c.name.clone(), (seen.get(c.name) ?? 0) + 1)
     }
+    let kept = keep_numbers(all, numbers)
+    let taken: Map<str, bool> = Map.new()
+    for k in kept { taken.insert(number_key(k.stem, k.n), true) }
+    // Where the search for a free number goes on, for each name.
+    let next: Map<str, u64> = Map.new()
+    let at: u64 = 0
+    for c in mut all {
+        if c.given { continue }
+        let n: u64 = 1
+        if at < kept.len() && kept[at].pane == c.pane { n = kept[at].n; out.push(kept[at].clone()); at += 1 }
+        else if (seen.get(c.name) ?? 0) < 2 { continue }
+        else {
+            n = next.get(c.name) ?? 1
+            while taken.contains(number_key(c.name, n)) { n += 1 }
+            next.insert(c.name.clone(), n + 1)
+            out.push(Number { pane: c.pane.clone(), stem: c.name.clone(), n })
+        }
+        if n > 1 { c.name = "${c.name} · ${n}" }
+    }
+}
+
+priv fn number_key(stem: str, n: u64) -> str { "${n} ${stem}" }
+
+/// The numbers of before that still hold, in the order of the panes.
+priv fn keep_numbers(all: [Called], numbers: [Number]) -> Vec<Number> {
+    let had: Map<str, u64> = Map.new()
+    for i in 0..numbers.len() { had.insert(numbers[i].pane.clone(), i) }
     let kept: Vec<Number> = []
     for c in all {
         if c.given { continue }
-        if numbers.find_index({ x => x.pane == c.pane && x.stem == c.name }) is .Some(i) { kept.push(Number { pane: c.pane.clone(), stem: c.name.clone(), n: numbers[i].n }) }
+        if (try had.get(c.pane)) is .Ok(i) && numbers[i].stem == c.name { kept.push(numbers[i].clone()) }
     }
-    for c in mut all {
-        if c.given { continue }
-        let had = kept.find_index({ x => x.pane == c.pane })
-        if had is .None && (seen.get(c.name) ?? 0) < 2 { continue }
-        let n = if had is .Some(i) { kept[i].n } else { free_number(kept, c.name) }
-        if had is .None { kept.push(Number { pane: c.pane.clone(), stem: c.name.clone(), n }) }
-        if n > 1 { c.name = "${c.name} · ${n}" }
-    }
-    for k in move kept { out.push(k) }
+    kept
 }
 
-priv fn free_number(taken: [Number], stem: str) -> u64 {
-    let n: u64 = 1
-    while taken.any({ x => x.stem == stem && x.n == n }) { n += 1 }
-    n
-}
+/// A pane of which nothing is known yet. It gets no number, since it is called something else in a moment.
+priv const UNKNOWN: str = "Pane"
 
 priv fn called_of(computer: str, p: desk.base.PaneRow) -> Called {
-    Called { pane: key_of(computer, p.pane.pane), name: p.name.clone(), path: p.path.clone(), given: p.given }
+    let known = !p.name.trim().is_empty()
+    Called { pane: key_of(computer, p.pane.pane), name: if known { p.name.clone() } else { UNKNOWN }, path: p.path.clone(), given: p.given || !known }
 }
 
 priv fn panes_of(c: desk.base.Computer) -> Vec<Called> {

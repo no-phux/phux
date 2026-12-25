@@ -19,6 +19,10 @@ priv const OPENS_NS: u64 = 60000000000
 /// While it is waited for, whether it still runs is looked at this often.
 priv const LOOK_NS: u64 = 200000000
 
+/// How long a session that is not there is looked for once its server has come back. A server that starts
+/// again brings its sessions back one after the other.
+priv const RETURNS_NS: u64 = 10000000000
+
 pub struct Server {
     pub path: str,
     /// The computer it is on, or empty for this one.
@@ -55,6 +59,10 @@ pub struct Server {
     pub away: bool = false,
     /// Nothing was there at the last try to connect to this computer's own server.
     pub absent: bool = false,
+    /// The server was gone, so its session may still be on its way.
+    priv returns: bool = false,
+    /// Until when a session that is not there is looked for again.
+    priv looks_until_ns: Option<u64> = .None,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
 }
@@ -106,6 +114,7 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
         .Err(_) => {
             let first = !s.absent
             s.absent = true
+            s.returns = true
             s.wait(core.now_ns)
             s.stands = .Lost
             core.client.connection = .Lost { why: "no phux server answers at ${s.path}", tries: s.tries }
@@ -186,6 +195,7 @@ priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
     s.stands = .Lost
+    s.returns = true
     s.wait(core.now_ns)
     core.client.connection = .Lost { why: why.clone(), tries: s.tries }
     true
@@ -218,7 +228,7 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here }
+    if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
     if core.other_version {
         if s.refused {
             core.other_version = false
@@ -239,8 +249,31 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     }
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
     if core.stopping { return s.lose(mut core, "the server has stopped") }
-    if core.client.connection is .Ended { .. } { s.close(); s.left = true; return true }
+    if core.client.connection is .Ended { .. } {
+        if s.may_return(core) { return s.look_again(mut core) }
+        s.close()
+        s.left = true
+        return true
+    }
     false
+}
+
+/// The server came back a moment ago and does not have the session yet.
+priv fn Server.may_return(mut s: Server, core: bphux.state.Core) -> bool {
+    if !s.returns || core.clean || core.placed || s.goes_to().is_empty() { return false }
+    let until = s.looks_until_ns ?? core.now_ns + RETURNS_NS
+    s.looks_until_ns = .Some(until)
+    core.now_ns < until
+}
+
+/// Asks for the same session again in a moment, and does not count it as a server that does not answer.
+priv fn Server.look_again(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
+    s.close()
+    s.forget_keys(mut core)
+    s.stands = .Trying
+    s.retry_ns = core.now_ns + RETRY_NS
+    core.client.connection = .Lost { why: "the session is not back yet", tries: s.tries }
+    true
 }
 
 /// Another connection, at once.

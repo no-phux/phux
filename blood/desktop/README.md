@@ -51,6 +51,11 @@ Rules:
   connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
   asks `Give`.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
+- The app starts a server for this computer once, when it finds none at its own start (`app/start.blood`). One that stops later
+  is started only by the person, with `start-server`. A session that a returning server does not have yet is looked for
+  again for ten seconds.
+- What a pane is called is worked out in `app/names.blood` alone: program and folder, and for twins the folder above, or a
+  number that stays while the pane lives.
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
