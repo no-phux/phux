@@ -39,6 +39,8 @@ pub fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
             c.client.panes[i].frozen = life == 1
             let status = bphux.read_opt_i32(v, mut from)?
             if life == 2 && c.is_popup(id) { c.popup_ended(status, .None); return }
+            // A pane that is kept after its end is never closed, and the event does not name a signal.
+            if life == 2 { c.missed_events() }
             c.client.panes[i].holder = if bphux.read_some(v, mut from)? { .Some(bphux.read_uint(v, mut from, 4)? == c.me) } else { .None }
         } else {
             c.client.panes[i].typed_by = bphux.read_text(v, mut from)?
