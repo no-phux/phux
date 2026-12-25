@@ -1,5 +1,5 @@
 //! The terminal engine the app links: phux's, written in Blood
-//! (blood/README.md). The Rust bindings take it from `GHOSTTY_DIR`; without
+//! (blood/ghostty/README.md). The Rust bindings take it from `GHOSTTY_DIR`; without
 //! one they build libghostty instead, so a build here names it or stops.
 
 use std::ffi::OsString;

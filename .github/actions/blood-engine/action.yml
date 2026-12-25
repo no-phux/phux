@@ -1,4 +1,4 @@
-# phux's terminal engine built with Blood (blood/README.md). Sets GHOSTTY_DIR, which the Rust
+# phux's terminal engine built with Blood (blood/ghostty/README.md). Sets GHOSTTY_DIR, which the Rust
 # bindings link in place of libghostty, and BLOOD, the compiler. Linux and macOS. Both are kept where
 # the packaging scripts look, so an engine for a phone built later in the job reuses the compiler.
 name: blood-engine

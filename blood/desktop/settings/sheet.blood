@@ -1,0 +1,43 @@
+/// The rows of the settings, their groups and what each is called.
+namespace desk.settings
+
+/// Whether a row is the name of the group below it, which cannot be picked.
+pub fn is_group(row: str) -> bool { row.starts_with("group-") }
+
+pub fn group_title(row: str) -> str {
+    match row { "group-look" => "Look", "group-terminal" => "Terminal", "group-alerts" => "Alerts", _ => "App" }
+}
+
+/// The rows of the settings, in groups. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
+pub fn sheet(mac: bool) -> Vec<str> {
+    let rows = [
+        "group-look", "theme", "font", "size", "cursor", "padding",
+        "group-terminal", "scrollback", "copy", "meta", "keys",
+        "group-alerts", "notes", "ended", "bell",
+        "group-app", "start", "quick", "icon", "login", "awake", "updates",
+    ].to_vec()
+    if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
+    rows
+}
+
+pub fn label(name: str) -> str {
+    if name == "theme" { "Theme" }
+    else if name == "font" { "Font" }
+    else if name == "size" { "Text size" }
+    else if name == "cursor" { "Cursor" }
+    else if name == "padding" { "Space around text" }
+    else if name == "scrollback" { "Scrollback" }
+    else if name == "copy" { "Copy on select" }
+    else if name == "bell" { "Sound at a bell" }
+    else if name == "meta" { "Option key types Alt" }
+    else if name == "notes" { "Notifications" }
+    else if name == "updates" { "Look for new versions" }
+    else if name == "ended" { "When an agent finishes" }
+    else if name == "icon" { "Icon in the menu bar" }
+    else if name == "quick" { "Quick terminal" }
+    else if name == "login" { "Open at login" }
+    else if name == "awake" { "Keep the computer awake" }
+    else if name == "start" { "Window start" }
+    else if name == "old" { "From the old app" }
+    else { "Keys" }
+}

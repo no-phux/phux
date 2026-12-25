@@ -16,7 +16,7 @@
 # nothing here renames them back.
 #
 # This still links libghostty, on purpose: Blood builds no static library for
-# Android, and nothing for x86_64 Android (blood/README.md).
+# Android, and nothing for x86_64 Android (blood/ghostty/README.md).
 #
 # Usage: packaging/build-mobile-ffi-android.sh [--out DIR]
 set -euo pipefail
