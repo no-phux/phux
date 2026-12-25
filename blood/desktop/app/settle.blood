@@ -349,7 +349,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.name = called(p)
             tile.state = desk.base.if_any(p.agent_state)
             tile.runs = runs_of(p)
-            tile.folder = p.cwd.clone()
+            tile.folder = folder_of(a.lines[n].core.client, p)
             let cursor = p.replica.screen.cursor()
             tile.left = beyond(cursor.col, t.rect.w, p.replica.screen.cols())
             tile.top = beyond(cursor.row, t.rect.h, p.replica.screen.rows())
