@@ -7,37 +7,28 @@ inputs:
   prefix:
     description: The folder that gets include/webgpu, lib, and the notices in share/wgpu-native
     default: /usr/local
-outputs:
-  built:
-    description: Whether it was built now, so that desk-wgpu.yml, the only one that may, keeps it
-    value: ${{ steps.build.outputs.built }}
-  key:
-    description: What it is kept under
-    value: ${{ steps.cache.outputs.cache-primary-key }}
+  ready:
+    description: Takes the ready-made one, which a test is as good with, in seconds instead of a minute
+    default: "false"
 runs:
   using: composite
   steps:
     - id: pin
       shell: bash
+      env:
+        READY: ${{ inputs.ready }}
       run: |
         set -euo pipefail
         pin=.config/wgpu-native.json
         arch="$(uname -m)"
         {
           echo "arch=$arch"
-          echo "use=$(jq -er .use "$pin")"
+          echo "use=$(jq -er --arg ready "$READY" 'if $ready == "true" then "ready" else .use end' "$pin")"
           echo "tag=$(jq -er .tag "$pin")"
           echo "commit=$(jq -er .commit "$pin")"
           echo "digest=$(jq -er --arg arch "$arch" '.ready[$arch]' "$pin")"
         } >>"$GITHUB_OUTPUT"
-    - id: cache
-      if: steps.pin.outputs.use == 'built'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/wgpu-native
-        key: wgpu-native-${{ steps.pin.outputs.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('.github/actions/wgpu-native/*') }}
-    - id: build
-      if: steps.pin.outputs.use == 'built' && steps.cache.outputs.cache-hit != 'true'
+    - if: steps.pin.outputs.use == 'built'
       shell: bash
       env:
         COMMIT: ${{ steps.pin.outputs.commit }}
@@ -65,7 +56,6 @@ runs:
         mkdir -p "$legal"
         bash "$NOTICES" "$src" "${what[@]}" >"$legal/NOTICES.md"
         cp "$(cd "$src" && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$legal/RUST-LIBRARY-COPYRIGHT.html"
-        echo "built=true" >>"$GITHUB_OUTPUT"
         (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
     - if: steps.pin.outputs.use == 'ready'
       shell: bash

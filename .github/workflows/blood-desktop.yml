@@ -56,6 +56,19 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && matrix.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
+      # What the window kit lacks, in C, also on a machine without libdbus.
+      - name: The app's own C
+        if: "!cancelled() && matrix.part == 'tests'"
+        run: |
+          bun tools/main.ts desk check native
+          bun tools/main.ts desk test native/app_tests.blood
+          cd blood/desktop/native/linux
+          read -ra dbus <<<"$(pkg-config --cflags dbus-1)"
+          strict=(clang-20 "-fsanitize=address,undefined" -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. "${dbus[@]}" ./*.c)
+          "${strict[@]}" -ldbus-1 -o "$RUNNER_TEMP/with-bus"
+          dbus-run-session -- "$RUNNER_TEMP/with-bus"
+          "${strict[@]}" '-DNATIVE_BUS_LIBRARY="libnone.so.0"' -o "$RUNNER_TEMP/without-bus"
+          "$RUNNER_TEMP/without-bus"
       - name: The client's state and its connections
         if: "!cancelled() && matrix.part == 'tests'"
         working-directory: blood/client

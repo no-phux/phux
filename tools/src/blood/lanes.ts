@@ -93,7 +93,7 @@ export function lanes(
     windows,
     browser,
     rune,
-    engine: pool || client || desktop || browser || rune || released,
+    engine: pool || client || desktop || windows || browser || rune || released,
     ...archive,
   };
 }

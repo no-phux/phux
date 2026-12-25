@@ -43,15 +43,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "desk-plan": {
-    summary: "Decide whether blood.yml builds the desktop app for a commit of BLOOD (outputs).",
-    usage: "SHA [--published]",
-    help: "With --published, against the app that the channel publishes; else the last that was built.",
-    run(args) {
-      const options = { published: { type: "boolean" } } as const;
-      const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
-      const [sha, ...extra] = positionals;
+    summary: "Decide whether blood.yml builds the desktop app for a commit (outputs).",
+    usage: "SHA",
+    help: "It does when what the app is made of changed since the one that the channel offers. On another branch a changed proof counts too.",
+    run([sha, ...extra]) {
       if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return deskPlan(sha, values.published === true);
+      return deskPlan(sha);
     },
   },
   "dispatch-integration-publishes": {
