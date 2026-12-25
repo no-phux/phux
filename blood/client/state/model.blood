@@ -130,7 +130,7 @@ pub struct Pane {
 }
 
 /// A question and the answers it suggests, which may be none.
-/// `choices` are rows for a question that is not answered by typing.
+/// `choices` are rows for a question that is not answered by typing. They say all that `answers` say.
 pub struct Question { pub id: str, pub text: str, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
 
 /// A session this client could switch to.

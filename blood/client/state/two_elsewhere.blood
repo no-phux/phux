@@ -1,0 +1,67 @@
+/// What is in the sessions of a 2.0 server that this client does not show. The same as `elsewhere` has of
+/// 1.x, of which the server tells all of it together.
+namespace bphux.state
+
+/// Makes tabs, panes and agents of them. Those who count and list them are told by `count_elsewhere`.
+pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
+    if !c.elsewhere.on { return }
+    c.peers.clear()
+    c.elsewhere.sessions.clear()
+    c.elsewhere.panes.clear()
+    for o in l.others {
+        let .Some(v) = o.mirror.view else { continue }
+        c.elsewhere.sessions.push(other_session(v))
+        for r in v.blocks {
+            if v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
+            let p = c.other_pane(l, v, r)
+            c.peers.push(peer_of(p, r))
+            c.mark_two(p.id, r.live.unseen)
+            c.elsewhere.panes.push(move p)
+        }
+    }
+}
+
+/// After the sessions are listed: which of them wait for the person, and which finished.
+pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on && c.two is .Some(_) { c.count_peers() } }
+
+priv fn other_session(v: bphux.two.View) -> OtherSession {
+    let s = OtherSession { id: id_of_two(v.session.key), layout: [], known: true }
+    for key in v.session.tabs {
+        let .Some(t) = v.tab(key) else { continue }
+        let .Some(drawn) = v.drawn(key) else { continue }
+        s.tabs.push(OtherTab { name: t.name.clone(), panes: [PaneId.local(number_of(v, b)) for b in drawn.blocks()] })
+    }
+    for r in v.blocks {
+        if r.block.detached is .Some(.Other { .. }) && v.closing(r.block.key) is .None { s.hidden.push(PaneId.local(number_of(v, r.block.key))) }
+    }
+    s
+}
+
+priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.two.Row) -> OtherPane {
+    let status = if r.live.status is .Some(s) { s.clone() } else { bphux.two.Status {} }
+    OtherPane {
+        id: PaneId.local(number_of(v, r.block.key)),
+        key: .Some(r.block.key),
+        session: v.session.key.bytes().view_of().to_vec(),
+        title: r.block.name.clone(),
+        program_title: status.title.clone(),
+        cwd: status.directory.clone(),
+        foreground: status.occupant.foreground.clone(),
+        script: status.occupant.script.clone(),
+        own_shell: status.occupant.own_shell,
+        asker_gone: status.occupant.shell_waits(),
+        ask: c.question_two(l, r.block.key, r.live.asks),
+    }
+}
+
+priv fn peer_of(p: OtherPane, r: bphux.two.Row) -> Peer {
+    let (name, state) = agent_two(r)
+    Peer {
+        pane: p.id.clone(),
+        session: p.session.clone(),
+        name,
+        state,
+        question: match p.ask { .Some(q) => q.text.clone(), .None => "" },
+        seen: seen_two(r),
+    }
+}

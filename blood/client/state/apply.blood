@@ -22,7 +22,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
     else if kind == bphux.METADATA_CHANGED { c.metadata_changed(body)? }
     else if kind == bphux.RESOURCE_SPAWNED { c.spawned(body)? }
-    else if kind == bphux.DIRECTORY_LISTING || kind == bphux.PATH_RESULTS { c.place_frame(kind, body)? }
+    else if kind == bphux.DIRECTORY_LISTING || kind == bphux.PATH_RESULTS { c.place_frame(kind, bphux.uint(body, 1).to_u32(), body)? }
     else if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)) }
     else if kind == bphux.ERROR {
         // An older server does not know every key, which leaves nothing to show.

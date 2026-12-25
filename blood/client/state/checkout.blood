@@ -98,13 +98,14 @@ priv fn question_json(ask: CheckoutAsk) -> str {
 /// The same questions as methods of a 2.0 terminal.
 priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let block = c.block_of(pane)
-    let .Some(l) = std.mem.take(mut c.two) else { return 0 }
-    let n = l.number()
+    let n = c.ask(.Checkout)
+    let .Some(l) = c.two else { return n }
     if block is .Some(k) {
-        bphux.two.ask_block(mut c.out, n, l.host, k, if ask is .File { .. } { "GET_FILE" } else { "CHECKOUT" }, question_json(ask))
-        c.waiting.push(Waiting { request: n, why: .Checkout })
-    } else { c.checked.push(CheckedOut { request: n, answer: .Refused { why: "That pane is gone." } }) }
-    c.two = .Some(move l)
+        bphux.two.ask_method(mut c.out, n, .Block { host: l.host, block: k }, if ask is .File { .. } { "GET_FILE" } else { "CHECKOUT" }, question_json(ask))
+        return n
+    }
+    c.waiting.retain { w => w.request != n }
+    c.checked.push(CheckedOut { request: n, answer: .Refused { why: "That pane is gone." } })
     n
 }
 
@@ -120,7 +121,7 @@ pub fn Core.checked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.M
     }
     let (form, bytes) = bphux.two.block_result(body)?
     let at: u64 = 0
-    if form == "terminal.file/1" { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) }
+    if form == bphux.two.FILE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) }
     true
 }
 

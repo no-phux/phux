@@ -27,6 +27,9 @@ pub struct Ask {
     pub answerable: bool = false,
 }
 
+/// Names it as it is asked now. One that changed has another name, so that an answer never goes to it.
+pub fn Ask.name(a: Ask) -> str { "${a.revision}:${a.id}" }
+
 /// A person is at this client, so who may answer makes no difference to it.
 pub fn Ask.takes_answer(a: Ask) -> bool { a.answerable && !(a.form is .Other) }
 

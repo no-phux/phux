@@ -26,12 +26,21 @@ test "what nobody has seen is marked until somebody looks" {
 
 test "what a block does and asks is said of its pane" {
     let c = met()?
-    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"activity\":\"needs_you\"}}}")?
-    assert c.client.panes[0].agent == "agent" && c.client.panes[0].agent_state == "blocked"
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"activity\":\"needs_you\",\"agent\":\"claude\"}}}")?
+    assert c.client.panes[0].agent == "claude" && c.client.panes[0].agent_state == "blocked"
     said_two(mut c, 2, "{\"ask\":{\"block\":\"${A.text()}\",\"ask\":{\"id\":\"q\",\"title\":\"Go\\u001b on?\"}}}")?
     assert c.client.panes[0].ask is .Some(q) && q.text == "Go  on?"
     said_two(mut c, 3, "{\"ask_over\":{\"block\":\"${A.text()}\",\"ask\":\"q\"}}")?
     assert c.client.panes[0].ask is .None
+}
+
+test "what runs in a block is asked about before it closes" {
+    let c = met()?
+    assert c.client.panes[0].runs() == "a program"
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"occupant\":{\"foreground\":\"zsh\",\"is_pane_shell\":true}}}}")?
+    assert c.client.panes[0].runs() == ""
+    said_two(mut c, 2, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"occupant\":{\"foreground\":\"node\",\"script\":\"build.js\",\"password\":true}}}}")?
+    assert c.client.panes[0].runs() == "node" && c.client.panes[0].script == "build.js" && c.client.panes[0].password
 }
 
 test "a program's note goes to the person as plain text" {

@@ -108,9 +108,26 @@ test "an answer whose verdict is lost with the link goes out once more under its
 test "a question put away here stays away until it changes" {
     let c = met()?
     asks_two(mut c, 1, 1, "")?
-    c.act(.Answer { pane: PaneId.local(1), id: "q", text: .None })
+    c.act(.Answer { pane: PaneId.local(1), id: "1:q", text: .None })
     assert c.client.panes[0].ask is .None
     assert sent_reply(mut c).is_empty()
     asks_two(mut c, 2, 2, "")?
     assert c.client.panes[0].ask is .Some(_)
+}
+
+test "an answer in words is one of the choices, and never for a question that changed" {
+    let c = met()?
+    let form = ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"a\",\"label\":\"Yes\"},{\"id\":\"b\",\"label\":\"Same\"},{\"id\":\"c\",\"label\":\"Same\"}],\"many\":false,\"custom\":false}}"
+    asks_two(mut c, 1, 1, form)?
+    let .Some(q) = c.client.panes[0].ask.clone() else { assert false; return }
+    assert q.answers == ["Yes", "Same", "Same"]
+    for text in ["No", "Same"] { c.act(.Answer { pane: PaneId.local(1), id: q.id.clone(), text: .Some(text.clone()) }) }
+    assert sent_reply(mut c).is_empty()
+    asks_two(mut c, 2, 2, form)?
+    c.act(.Answer { pane: PaneId.local(1), id: q.id.clone(), text: .Some("Yes") })
+    assert sent_reply(mut c).is_empty()
+    asks_two(mut c, 3, 3, form)?
+    c.act(.Answer { pane: PaneId.local(1), id: "3:q", text: .Some("Yes") })
+    let out = sent_reply(mut c)
+    assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\"]}}"
 }

@@ -12,23 +12,16 @@
   key it does not know. `RESIZE_TERMINAL` with 0 by 0 will not do: an older server makes that 1 by 1.
 - **Which agents are installed.** The server does not say. The form for a new pane looks on this computer itself;
   for another one it proposes the agents that run there now.
-- **2.0: a program for a new pane.** This client only knows how to start the shell there, and says so.
-- **2.0: what runs in a pane.** The server does not say, so closing always asks. Its undo takes back the newest
-  close only.
 - **Panes that did not come back** after a restart of the server are started again only when the person says so. That is
   phux's own rule (`docs/recovery.md`): it starts shells and trusted agents by itself, and a saved command never.
 - **Two views on one tab** have one size: that of the one that had the keyboard last. The other shows the end of it when
   it is smaller.
 - **Panes of two computers** share a window, never a tab: such a move is kept by this window.
   Not yet tried with two live servers: `scripts/computers.desk` has the stand-in `ssh` for a script that does.
-- **Tabs of other sessions on a 2.0 server.** It says how many tabs a session has, but not what is in them, to
-  a client that shows another session. The list has only the names there.
 
 - **Opened folders and links.** The window is not brought to the front for a link, nor when the app is started a second time,
   since `ui.Window` has no call for it. On Linux a link is an argument. A link waits ten seconds for the server,
   also when the person has gone on to something else.
-- **2.0: changes and files.** That server has no question for what Git says of a pane, nor for a file, so the panel says
-  so.
 - **Files are read as text**, the first megabyte of them: Markdown is drawn, and its pictures are links. A path that begins
   with `~` cannot be read, as only the shell there knows whose home it is.
 - **A path without a line number is no link.** `ui` finds `plan.md:1` in a pane and not `plan.md`. `view-file` and
@@ -43,7 +36,6 @@
   folder is another, it is opened, or the person asks.
 - **Old text after `phux server restart`** is gone: the server keeps it only with `[restore] scrollback`, which is off by
   default. The app shows what the server has.
-- **2.0: a session that is not there yet** is made anew by its name, also when the server is still bringing it back.
 - **"Sign in" is tried with a stand-in `ssh` only** (`scripts/sign-in.desk`): it refuses once and lets one in after the
   dialog was answered. How a real computer asks for a password or a new key is not tried.
 - **The port of an ssh computer is brought here by its open login** (`ssh -O forward`). That is tried with the
@@ -57,7 +49,7 @@
   not, so such a question stays until it is dismissed. Wanted: the shell's own prompt mark, or the end of the program
   that asked.
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
-  choice made here when it stops, and reads the file at its next start.
+  choice made here when it stops, and reads the file at its next start. A 2.0 server does not do it yet.
 - **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
   Notices can be switched off in the settings of one.
 - **The quick terminal** opens on its key under X11 and on a Mac. Wayland gives no program such a key:

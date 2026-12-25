@@ -68,7 +68,15 @@ pub struct Block {
 
 /// What a block says it does. Empty texts are absent.
 @derive(Eq, Show)
-pub struct Status { pub title: str = "", pub activity: str = "unknown", pub directory: str = "", pub note: str = "" }
+pub struct Status {
+    pub title: str = "",
+    pub activity: str = "unknown",
+    pub directory: str = "",
+    pub note: str = "",
+    /// The agent that runs in a block which is not an agent itself.
+    pub agent: str = "",
+    pub occupant: bphux.state.Occupant = bphux.state.Occupant {},
+}
 
 @derive(Eq, Show)
 pub struct Down { pub why: str, pub note: str = "" }

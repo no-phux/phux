@@ -127,6 +127,19 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
         activity: c.opt_str("activity")? ?? "unknown",
         directory: c.opt_str("directory")? ?? "",
         note: c.opt_str("note")? ?? "",
+        agent: c.opt_str("agent")? ?? "",
+        occupant: if inside(c, "occupant")? is .Some(o) { read_occupant(o)? } else { bphux.state.Occupant {} },
+    }
+}
+
+priv fn read_occupant(c: std.json.Cursor) -> bphux.state.Occupant fails { std.json.Bad } {
+    bphux.state.Occupant {
+        foreground: c.opt_str("foreground")? ?? "",
+        icon: c.opt_str("icon")? ?? "",
+        script: c.opt_str("script")? ?? "",
+        own_shell: c.bool_or("is_pane_shell", false)?,
+        password: c.bool_or("password", false)?,
+        line_mode: c.bool_or("line_mode", false)?,
     }
 }
 

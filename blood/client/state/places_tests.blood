@@ -110,3 +110,25 @@ test "a size lock lasts" {
     c.act(.LockSize { locked: false })
     assert !c.locked
 }
+
+test "a 2.0 server lists folders, and one that cannot says why" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.Browse { path: "" })
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"{\"creator\":\"phux.terminal\"}"
+    assert (bphux.field(out[0].1, 5) ?? b"") == b"LIST_DIRECTORY"
+    let said = std.bytes.Bytes.new()
+    said.push_bytes(b"\x00\x10terminal.reply/1")
+    bphux.put_field(mut said, 1, num(0, 4))
+    bphux.put_field(mut said, 2, b"/home/me")
+    bphux.put_field(mut said, 4, b"\x00\x00\x00\x01\x00\x00\x00\x08\x00\x00\x00\x03src\x00")
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, said.view_of().to_vec())]))?
+    let .Some(got) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert got.0.is_empty() && got.1.entries.len() == 1 && got.1.entries[0].0 == "src" && c.client.home == "/home/me"
+    c.act(.Browse { path: "/x" })
+    let again = gone_out(mut c)
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(again[0].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, b"not here".to_vec())]))?
+    let .Some(no) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert no.1.refused == .Some((3, "not here"))
+}

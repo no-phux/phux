@@ -91,7 +91,7 @@ test "what a session is asked for with is as on the Rust side" {
         ask_session(mut out, 4, ONES)
         assert_like("SESSION_READ", out, SESSION_READ, [])
         let sub = std.bytes.Bytes.new()
-        subscribe(mut sub, 8, HOST, ONES)
+        subscribe(mut sub, 8, HOST, ONES, false)
         assert_like("SUBSCRIBE", sub, SUBSCRIBE, [4])
         let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
         assert json == b"{\"host\":true,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
@@ -257,10 +257,13 @@ test "a layout that could not be drawn is refused" {
     }
 }
 
-test "a size is claimed as on the Rust side" {
+test "a size and the keyboard are claimed as on the Rust side" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        claim_size(mut out, 11, HOST, ONES, PIN)
+        put_claim(mut out, SIZE_CLAIM, 11, HOST, ONES, PIN)
         assert_like("SIZE_CLAIM", out, SIZE_CLAIM, [])
+        let keyboard = std.bytes.Bytes.new()
+        put_claim(mut keyboard, LEASE_CLAIM, 12, HOST, ONES, TAKE)
+        assert_like("LEASE_CLAIM", keyboard, LEASE_CLAIM, [])
     }
 }

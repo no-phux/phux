@@ -88,8 +88,12 @@ pub fn close(what: Target) -> Request { close_if(what, false, 0) }
 /// The same, but for so long it can be undone.
 pub fn close_for(what: Target, undo_for_ms: u64) -> Request { close_if(what, false, undo_for_ms) }
 
-/// Undoes this person's newest close.
-pub fn undo_close() -> Request { done(begun("undo_close")) }
+/// Undoes a close that has not landed yet.
+pub fn undo_close(close: Key) -> Request {
+    let w = begun("undo_close")
+    w.field_str("close", close.text())
+    done(move w)
+}
 
 /// Ends a session, or with `empty` only one that holds nothing.
 pub fn end_session(session: Key, empty: bool) -> Request { close_if(.Session { key: session }, empty, 0) }

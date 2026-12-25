@@ -161,7 +161,8 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
     match a {
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
-        .Reopen { panes } => { for p in panes { c.want = .Some(p.clone()); if c.pane_at(p) is .Some(i) { c.client.panes[i].going.clear() }; c.ask_two(bphux.two.undo_close()) } },
+        .Reopen { panes } => c.reopen_two(panes),
+        .KeepAwake { .. } => c.say(.Warning, "A 2.0 server does not keep the computer awake yet"),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
         .PaneToTab { pane } | .ShowPane { pane } => { if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) } },
         .NewTab => {
@@ -205,6 +206,26 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Takes back the closes that these panes go with. A tab's panes have one together.
+priv fn Core.reopen_two(mut c: Core, panes: Vec<PaneId>) {
+    let closes: Vec<bphux.two.Key> = []
+    for p in panes {
+        let .Some(close) = c.closing_two(p) else { continue }
+        c.want = .Some(p.clone())
+        if c.pane_at(p) is .Some(i) { c.client.panes[i].going.clear() }
+        if !closes.contains(close) { closes.push(close) }
+    }
+    if closes.is_empty() { c.say(.Warning, "It has ended already and cannot come back"); return }
+    for k in closes { c.ask_two(bphux.two.undo_close(k)) }
+}
+
+priv fn Core.closing_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> {
+    let block = c.block_of(pane)?
+    let .Some(l) = c.two else { return .None }
+    let .Some(v) = l.mirror.view else { return .None }
+    v.closing(block)
 }
 
 /// Where the config wants a new tab: right after the one in view, or at the end.

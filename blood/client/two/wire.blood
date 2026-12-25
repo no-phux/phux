@@ -11,6 +11,7 @@ pub const INPUT: u8 = 0x61
 pub const RESIZE: u8 = 0x62
 pub const VIEW_UP: u8 = 0x63
 pub const SIZE_CLAIM: u8 = 0x65
+pub const LEASE_CLAIM: u8 = 0x66
 pub const SHOWING: u8 = 0x67
 pub const BLOCK_READ: u8 = 0x69
 
@@ -38,6 +39,8 @@ priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
 /// A method of a terminal is asked in the JSON of the 1.x command of its name.
 priv const COMMAND_JSON: str = "terminal.command/1"
+/// A piece of a file, as 1.x has it. Other answers are JSON too, or the fields of the 1.x message.
+pub const FILE: str = "terminal.file/1"
 
 /// The capabilities of a 1.x client. 2.0 asks for the field and reads nothing in it, and a 1.x server
 /// can tell from it that this is a hello.
@@ -64,12 +67,12 @@ pub fn ask_session(mut out: std.bytes.Bytes, request: u32, session: Key) {
     bphux.put_frame(mut out, SESSION_READ, body)
 }
 
-/// Hears of every change of one session, and of the server's list of all.
-pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key) {
+/// Hears of every change of one session, or with `every` of them all, and of the server's list of them.
+pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key, every: bool) {
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_bool("host", true)
-    w.field_bool("every_session", false)
+    w.field_bool("every_session", every)
     w.key("sessions")
     w.begin_array()
     w.begin_object()
@@ -170,17 +173,26 @@ pub fn showing(mut out: std.bytes.Bytes, s: Showing) {
     bphux.put_frame(mut out, SHOWING, body)
 }
 
-/// Asks a method that only reads of a block.
-pub fn ask_block(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, method: str, args: str) {
+/// Whom a method is asked of.
+@derive(Copy)
+pub enum Whom { Block { host: Key, block: Key }, Terminals }
+
+/// Asks a method that only reads of a block, or of whoever makes the terminals there.
+pub fn ask_method(mut out: std.bytes.Bytes, request: u32, whom: Whom, method: str, args: str) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let w = std.json.Writer.new()
     w.begin_object()
-    w.key("block")
-    w.begin_object()
-    w.field_str("host", host.text())
-    w.field_str("block", block.text())
-    w.end_object()
+    match whom {
+        .Block { host, block } => {
+            w.key("block")
+            w.begin_object()
+            w.field_str("host", host.text())
+            w.field_str("block", block.text())
+            w.end_object()
+        },
+        .Terminals => w.field_str("creator", TERMINAL),
+    }
     w.end_object()
     bphux.put_field(mut body, 4, w.view_of())
     bphux.put_field(mut body, 5, std.bytes.of_str(method))
