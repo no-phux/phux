@@ -1,0 +1,982 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 12:55:27 +0000
+Subject: [PATCH] perf(ui): draw only what changed where the processor draws
+
+Without a graphics card every pixel of a window was drawn again for each
+letter. The window is now cut into tiles, and a tile is drawn when what
+reaches it is not what reached it in the last frame. A window keeps its
+last frame in a texture of its own for that and copies it to the
+swapchain. With a graphics card nothing changes.
+
+A program in C draws 600 random changes both ways and compares every
+byte.
+
+diff --git a/pkg/ui/linux/damage_linux.h b/pkg/ui/linux/damage_linux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..153fb458b29878a51ea344d74f68349c4ec8fb14
+--- /dev/null
++++ b/pkg/ui/linux/damage_linux.h
+@@ -0,0 +1,252 @@
++// What of a window looks different from the last frame, for a renderer that pays for every pixel.
++//
++// The window is cut into tiles. Everything a frame draws is told here first, in the order it is drawn: each
++// instance goes into the hash of every tile it reaches. The shaders have no other input than the instance, its
++// clip and the atlas, so a tile with the hash it had looks as it did. The other tiles are gathered into a few
++// boxes, and only the instances that reach a box are drawn, cut to it. What the hashes cannot see, such as an
++// image replaced under its own number, asks for the whole window with `whole`.
++#ifndef UI_DAMAGE_LINUX_H
++#define UI_DAMAGE_LINUX_H
++
++#include "../mac/ui_types.h"
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define UI_TILE_PX 32u
++#define UI_DAMAGE_BOXES 48u
++
++// In pixels, without x1 and y1.
++typedef struct { int32_t x0, y0, x1, y1; } UiBox;
++
++typedef enum { UI_DRAW_QUAD, UI_DRAW_TRI, UI_DRAW_IMAGE, UI_DRAW_STROKE, UI_DRAW_GLYPH } UiDrawKind;
++
++typedef struct {
++    uint64_t *was, *now;
++    uint32_t  w, h, cols, rows;
++    float     scale;
++    // The last frame says nothing about this one.
++    bool      whole;
++    UiBox     boxes[UI_DAMAGE_BOXES];
++    uint32_t  count;
++} UiDamage;
++
++static inline uint64_t ui_mix(uint64_t h, uint64_t v) {
++    h = (h ^ v) * 0x9E3779B97F4A7C15uLL;
++    return h ^ (h >> 32);
++}
++
++static uint64_t ui_hash(uint64_t h, const void *data, size_t len) {
++    const uint8_t *p = data;
++    for (; len >= 8u; p += 8, len -= 8u) {
++        uint64_t v;
++        memcpy(&v, p, 8);
++        h = ui_mix(h, v);
++    }
++    return h;
++}
++
++// Starts a frame of w by h pixels. False without memory: then the frame is drawn whole.
++static bool ui_damage_begin(UiDamage *d, uint32_t w, uint32_t h, float scale) {
++    uint32_t cols = (w + UI_TILE_PX - 1u) / UI_TILE_PX, rows = (h + UI_TILE_PX - 1u) / UI_TILE_PX;
++    if (!d->now || cols != d->cols || rows != d->rows) {
++        free(d->was);
++        free(d->now);
++        d->was = calloc((size_t)cols * rows, sizeof(uint64_t));
++        d->now = calloc((size_t)cols * rows, sizeof(uint64_t));
++        if (!d->was || !d->now) {
++            free(d->was);
++            free(d->now);
++            d->was = d->now = NULL;
++            d->whole = true;
++            return false;
++        }
++        d->cols = cols;
++        d->rows = rows;
++        d->whole = true;
++    }
++    if (w != d->w || h != d->h || scale != d->scale) d->whole = true;
++    d->w = w;
++    d->h = h;
++    d->scale = scale;
++    memset(d->now, 0, (size_t)cols * rows * sizeof(uint64_t));
++    return true;
++}
++
++static int32_t ui_px(float v, float hi) {
++    // Also for what is no number.
++    if (!(v > 0.0f)) return 0;
++    return (int32_t)(v < hi ? v : hi);
++}
++
++// The pixels that a rect in points can touch.
++static UiBox ui_box_of(const UiDamage *d, float x0, float y0, float x1, float y1) {
++    return (UiBox){
++        ui_px(floorf(x0 * d->scale) - 1.0f, (float)d->w), ui_px(floorf(y0 * d->scale) - 1.0f, (float)d->h),
++        ui_px(ceilf(x1 * d->scale) + 1.0f, (float)d->w), ui_px(ceilf(y1 * d->scale) + 1.0f, (float)d->h),
++    };
++}
++
++static inline UiBox ui_box_cut(UiBox a, UiBox b) {
++    return (UiBox){ a.x0 > b.x0 ? a.x0 : b.x0, a.y0 > b.y0 ? a.y0 : b.y0, a.x1 < b.x1 ? a.x1 : b.x1, a.y1 < b.y1 ? a.y1 : b.y1 };
++}
++
++static inline UiBox ui_box_join(UiBox a, UiBox b) {
++    return (UiBox){ a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1 };
++}
++
++static inline bool ui_box_none(UiBox b) { return b.x0 >= b.x1 || b.y0 >= b.y1; }
++
++// Cuts a box to a clip, for which a rect of zeros is none.
++static UiBox ui_box_clipped(const UiDamage *d, UiBox b, blood_f32x4 c) {
++    if (c.x == 0.0f && c.y == 0.0f && c.z == 0.0f && c.w == 0.0f) return b;
++    return ui_box_cut(b, ui_box_of(d, c.x, c.y, c.x + c.z, c.y + c.w));
++}
++
++// One instance: the pixels it can touch, and, when `hash` is asked for, all that decides how it looks. Slots
++// of clips move from frame to frame, so the clip itself counts and its slot does not.
++static UiBox ui_instance(const UiDamage *d, UiDrawKind kind, const void *at, const ClipRect *clips, uint32_t clip_cap, uint64_t *hash) {
++    UiBox b = { 0, 0, 0, 0 };
++    uint32_t slot = UINT32_MAX;
++    union { QuadInst quad; TriInst tri; ImageInst image; StrokeInst stroke; GlyphInst glyph; } it;
++    size_t len = 0;
++    switch (kind) {
++    case UI_DRAW_QUAD: {
++        len = sizeof(QuadInst);
++        memcpy(&it.quad, at, len);
++        const QuadInst *q = &it.quad;
++        // As quad_vs has it.
++        float pad = 1.5f, blur = (float)q->shadow.x;
++        if (q->kind == 0u && blur > 0.01f && (float)q->shadow.w > 0.001f) pad = blur * 2.4f + fabsf((float)q->shadow.y) + 2.0f;
++        b = ui_box_of(d, q->rect.x - pad, q->rect.y - pad, q->rect.x + q->rect.z + pad, q->rect.y + q->rect.w + pad);
++        if ((q->flags & 32u) != 0u) { slot = q->flags >> 16u; it.quad.flags &= 0xFFFFu; }
++        else b = ui_box_clipped(d, b, q->clip);
++        break;
++    }
++    case UI_DRAW_IMAGE: {
++        len = sizeof(ImageInst);
++        memcpy(&it.image, at, len);
++        const ImageInst *m = &it.image;
++        b = ui_box_of(d, m->rect.x, m->rect.y, m->rect.x + m->rect.z, m->rect.y + m->rect.w);
++        if ((m->flags & 32u) != 0u) { slot = m->flags >> 16u; it.image.flags &= 0xFFFFu; }
++        else b = ui_box_clipped(d, b, m->clip);
++        break;
++    }
++    case UI_DRAW_TRI: {
++        len = sizeof(TriInst);
++        memcpy(&it.tri, at, len);
++        const TriInst *t = &it.tri;
++        b = ui_box_of(d, fminf(t->a.x, fminf(t->b.x, t->c.x)), fminf(t->a.y, fminf(t->b.y, t->c.y)),
++            fmaxf(t->a.x, fmaxf(t->b.x, t->c.x)), fmaxf(t->a.y, fmaxf(t->b.y, t->c.y)));
++        if (t->meta.x != UINT32_MAX) { slot = t->meta.x & 0xFFFFu; it.tri.meta.x &= 0xFFFF0000u; }
++        break;
++    }
++    case UI_DRAW_STROKE: {
++        len = sizeof(StrokeInst);
++        memcpy(&it.stroke, at, len);
++        const StrokeInst *s = &it.stroke;
++        // As stroke_vs has it.
++        float pad = s->end_w.z + 2.0f;
++        if (s->meta.w == 2u) {
++            float r = s->end_w.x + pad;
++            b = ui_box_of(d, s->ctrl.x - r, s->ctrl.y - r, s->ctrl.x + r, s->ctrl.y + r);
++        } else {
++            b = ui_box_of(d, fminf(s->ctrl.x, fminf(s->ctrl.z, s->end_w.x)) - pad, fminf(s->ctrl.y, fminf(s->ctrl.w, s->end_w.y)) - pad,
++                fmaxf(s->ctrl.x, fmaxf(s->ctrl.z, s->end_w.x)) + pad, fmaxf(s->ctrl.y, fmaxf(s->ctrl.w, s->end_w.y)) + pad);
++        }
++        if (s->meta.x != UINT32_MAX) { slot = s->meta.x & 0xFFFFu; it.stroke.meta.x &= 0xFFFF0000u; }
++        break;
++    }
++    case UI_DRAW_GLYPH: {
++        len = sizeof(GlyphInst);
++        memcpy(&it.glyph, at, len);
++        // In pixels already.
++        const GlyphInst *g = &it.glyph;
++        float k = d->scale > 0.0f ? 1.0f / d->scale : 1.0f;
++        b = ui_box_of(d, g->pos.x * k, g->pos.y * k, (g->pos.x + (float)g->size.x + 1.0f) * k, (g->pos.y + (float)g->size.y + 1.0f) * k);
++        slot = g->clip_ix & 0xFFFFu;
++        it.glyph.clip_ix &= 0xFFFF0000u;
++        break;
++    }
++    }
++    const ClipRect *clip = slot < clip_cap ? &clips[slot] : NULL;
++    if (clip) b = ui_box_clipped(d, b, clip->rect);
++    if (hash) {
++        uint64_t h = ui_hash(ui_mix(1u, (uint64_t)kind + 1u), &it, len);
++        *hash = clip ? ui_hash(h, clip, sizeof(*clip)) : h;
++    }
++    return b;
++}
++
++// Tells of one instance that this frame draws.
++static void ui_damage_note(UiDamage *d, UiDrawKind kind, const void *at, const ClipRect *clips, uint32_t clip_cap) {
++    uint64_t hash;
++    UiBox b = ui_instance(d, kind, at, clips, clip_cap, &hash);
++    if (ui_box_none(b)) return;
++    for (uint32_t y = (uint32_t)b.y0 / UI_TILE_PX; y <= (uint32_t)(b.y1 - 1) / UI_TILE_PX; y++) {
++        for (uint32_t x = (uint32_t)b.x0 / UI_TILE_PX; x <= (uint32_t)(b.x1 - 1) / UI_TILE_PX; x++) {
++            uint64_t *t = &d->now[(size_t)y * d->cols + x];
++            *t = ui_mix(*t, hash);
++        }
++    }
++}
++
++static int64_t ui_box_area(UiBox b) { return (int64_t)(b.x1 - b.x0) * (b.y1 - b.y0); }
++
++// Adds a box of tiles: to the one above it when it is as wide, else as another, making room for it by joining
++// the two boxes that together cover the least more than each alone.
++static void ui_damage_add(UiDamage *d, UiBox b) {
++    for (uint32_t i = 0; i < d->count; i++) {
++        UiBox *o = &d->boxes[i];
++        if (o->x0 == b.x0 && o->x1 == b.x1 && o->y1 == b.y0) { o->y1 = b.y1; return; }
++    }
++    if (d->count == UI_DAMAGE_BOXES) {
++        uint32_t bi = 0, bj = 1;
++        int64_t best = INT64_MAX;
++        for (uint32_t i = 0; i < d->count; i++) {
++            for (uint32_t j = i + 1; j < d->count; j++) {
++                int64_t more = ui_box_area(ui_box_join(d->boxes[i], d->boxes[j])) - ui_box_area(d->boxes[i]) - ui_box_area(d->boxes[j]);
++                if (more < best) { best = more; bi = i; bj = j; }
++            }
++        }
++        d->boxes[bi] = ui_box_join(d->boxes[bi], d->boxes[bj]);
++        d->boxes[bj] = d->boxes[--d->count];
++    }
++    d->boxes[d->count++] = b;
++}
++
++// Finds the boxes that differ, after all has been told.
++static void ui_damage_find(UiDamage *d) {
++    d->count = 0;
++    if (d->whole) {
++        d->boxes[d->count++] = (UiBox){ 0, 0, (int32_t)d->w, (int32_t)d->h };
++        return;
++    }
++    UiBox all = { 0, 0, (int32_t)d->w, (int32_t)d->h };
++    for (uint32_t y = 0; y < d->rows; y++) {
++        const uint64_t *was = d->was + (size_t)y * d->cols, *now = d->now + (size_t)y * d->cols;
++        for (uint32_t x = 0; x < d->cols; x++) {
++            if (was[x] == now[x]) continue;
++            uint32_t from = x;
++            while (x < d->cols && was[x] != now[x]) x++;
++            UiBox b = { (int32_t)(from * UI_TILE_PX), (int32_t)(y * UI_TILE_PX), (int32_t)(x * UI_TILE_PX), (int32_t)((y + 1u) * UI_TILE_PX) };
++            ui_damage_add(d, ui_box_cut(b, all));
++        }
++    }
++}
++
++// The frame is drawn: the next one is compared with it.
++static void ui_damage_done(UiDamage *d) {
++    uint64_t *t = d->was;
++    d->was = d->now;
++    d->now = t;
++    d->whole = false;
++}
++
++static void ui_damage_free(UiDamage *d) {
++    free(d->was);
++    free(d->now);
++    d->was = d->now = NULL;
++}
++
++#endif
+diff --git a/pkg/ui/linux/damage_tests.c b/pkg/ui/linux/damage_tests.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..779f216b4d8356048d434b0c65534df95da77bf9
+--- /dev/null
++++ b/pkg/ui/linux/damage_tests.c
+@@ -0,0 +1,182 @@
++// Frames drawn as only what changed look, to the byte, like the same frames drawn whole. It draws hundreds of
++// random changes twice, on two offscreen windows: one goes on from its last frame, the other forgets it each
++// time. Needs a Vulkan driver that draws with the processor (lavapipe); with another it says so and ends with 77.
++//   cc damage_tests.c wgpu_linux.c text_linux.c $(pkg-config --cflags --libs freetype2 harfbuzz fontconfig) -lwgpu_native -lm
++#define _POSIX_C_SOURCE 200809L
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "ui_linux.h"
++#include "../ui_clips.h"
++
++enum { W = 360, H = 260, QUADS = 60, RUNS = 80, STROKES = 24, TRIS = 16, IMAGES = 6, CLIPS = 12 };
++
++typedef struct {
++    QuadInst   quads[QUADS];
++    TextRun    runs[RUNS];
++    StrokeInst strokes[STROKES];
++    TriInst    tris[TRIS];
++    ImageInst  images[IMAGES];
++    ClipRect   clips[CLIPS];
++    uint8_t    text[RUNS * 40];
++    uint32_t   quad, run, stroke, tri, image;
++} Scene;
++
++static uint64_t seed;
++static uint32_t any(uint32_t n) {
++    seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
++    return (uint32_t)(seed >> 20) % n;
++}
++static float f(float lo, float hi) { return lo + (hi - lo) * (float)any(4096) / 4095.0f; }
++static _Float16 h(float lo, float hi) { return (_Float16)f(lo, hi); }
++static uint32_t band(void) { return any(3) ? 0u : any(4); }
++static blood_f16x4 ink(void) { float a = any(3) ? 1.0f : f(0.1f, 1.0f); return (blood_f16x4){ (_Float16)f(0, a), (_Float16)f(0, a), (_Float16)f(0, a), (_Float16)a }; }
++
++static void new_quad(Scene *s, uint32_t i) {
++    QuadInst q;
++    memset(&q, 0, sizeof(q));
++    q.rect = (blood_f32x4){ f(-20, W), f(-20, H), f(1, 260), f(1, 120) };
++    static const uint32_t kinds[8] = { 0, 0, 0, 0, 1, 2, 3, 4 };
++    q.kind = kinds[any(8)];
++    q.flags = any(2) | band() << UI_FLAG_DRAW_BAND_SHIFT | (any(5) ? 0u : UI_FLAG_OVERLAY);
++    if (any(3) == 0) q.flags |= UI_FLAG_CLIP_INDEX | any(CLIPS) << 16;
++    else if (any(3) == 0) q.clip = (blood_f32x4){ f(0, W), f(0, H), f(0, 200), f(0, 200) };
++    if (any(2)) q.radii = (blood_f16x4){ h(0, 20), h(0, 20), h(0, 20), h(0, 20) };
++    q.fill = ink();
++    q.second_ink = ink();
++    if (any(3) == 0) q.border = (blood_f16x4){ h(0, 3), h(0, 8), h(0, 1), 0 };
++    if (any(3) == 0) q.shadow = (blood_f16x4){ h(0, 24), h(-8, 8), 0, h(0, 1) };
++    s->quads[i] = q;
++}
++
++static void new_run(Scene *s, uint32_t i) {
++    TextRun t;
++    memset(&t, 0, sizeof(t));
++    t.rect = (blood_f32x4){ f(-10, W), f(-10, H), f(20, 400), f(10, 40) };
++    uint32_t len = 1u + any(38);
++    for (uint32_t k = 0; k < len; k++) s->text[i * 40u + k] = (uint8_t)(' ' + any(95));
++    t.byte_off = i * 40u;
++    t.byte_len = len;
++    t.size_milli = (uint16_t)((9u + any(9)) * 16u);
++    t.align = any(6) ? 0u : UI_RUN_OVERLAY;
++    if (any(4) == 0) t.clip = (blood_f32x4){ t.rect.x, t.rect.y, f(5, 100), f(5, 30) };
++    if (any(6) == 0) t.shift = (blood_f32x2){ f(0, 1), f(0, 1) };
++    if (any(8) == 0) t.fade_y = f(1, 6);
++    for (int k = 0; k < 4; k++) t.rgba[k] = (uint8_t)(80u + any(176));
++    s->runs[i] = t;
++}
++
++static void new_stroke(Scene *s, uint32_t i) {
++    StrokeInst k;
++    memset(&k, 0, sizeof(k));
++    bool arc = any(3) == 0;
++    k.ctrl = (blood_f32x4){ f(0, W), f(0, H), f(0, W), f(0, H) };
++    k.end_w = arc ? (blood_f32x4){ f(5, 60), 0, f(0.5f, 4), f(10, 300) } : (blood_f32x4){ f(0, W), f(0, H), f(0.5f, 4), f(10, 500) };
++    k.arc = (blood_f16x4){ h(0, 0.3f), h(0.6f, 1), h(0, 20), h(0, 6) };
++    k.ink = ink();
++    k.meta = (blood_u32x4){ any(3) ? UI_NO_CLIP : any(CLIPS), 255, (any(5) ? 0u : UI_STROKE_OVERLAY) | band() << UI_STROKE_BAND_SHIFT | any(2) | (any(2) << 4), arc ? 2u : 1u };
++    s->strokes[i] = k;
++}
++
++static void new_tri(Scene *s, uint32_t i) {
++    TriInst t;
++    memset(&t, 0, sizeof(t));
++    float x = f(0, W), y = f(0, H);
++    t.a = (blood_f32x2){ x, y };
++    t.b = (blood_f32x2){ x + f(-80, 80), y + f(-80, 80) };
++    t.c = (blood_f32x2){ x + f(-80, 80), y + f(-80, 80) };
++    t.ink_a = ink(); t.ink_b = ink(); t.ink_c = ink();
++    t.meta = (blood_u32x4){ any(2) ? UI_NO_CLIP : any(CLIPS), 0, 0, 0 };
++    s->tris[i] = t;
++}
++
++static void new_image(Scene *s, uint32_t i) {
++    ImageInst m;
++    memset(&m, 0, sizeof(m));
++    m.rect = (blood_f32x4){ f(-10, W), f(-10, H), f(4, 120), f(4, 120) };
++    m.uv = (blood_f32x4){ 0, 0, 1, 1 };
++    m.tint = (blood_f16x4){ 1, 1, 1, 1 };
++    m.image = 1u + any(3);
++    if (any(2)) m.flags = UI_FLAG_CLIP_INDEX | any(CLIPS) << 16;
++    s->images[i] = m;
++}
++
++static void new_clip(Scene *s, uint32_t i) {
++    ClipRect c;
++    memset(&c, 0, sizeof(c));
++    if (i) c.rect = (blood_f32x4){ f(0, W), f(0, H), f(0, 300), f(0, 300) };
++    if (any(2)) c.radii = (blood_f32x4){ f(0, 30), f(0, 30), f(0, 30), f(0, 30) };
++    s->clips[i] = c;
++}
++
++// One thing that an app does between two frames.
++static void change(Scene *s) {
++    switch (any(12)) {
++    case 0: new_quad(s, any(QUADS)); break;
++    case 1: new_stroke(s, any(STROKES)); break;
++    case 2: new_tri(s, any(TRIS)); break;
++    case 3: new_image(s, any(IMAGES)); break;
++    case 4: if (any(4) == 0) new_clip(s, any(CLIPS)); break;
++    case 5: s->quad = any(QUADS + 1); break;
++    case 6: s->run = any(RUNS + 1); break;
++    case 7: { uint32_t a = any(QUADS), b = any(QUADS); QuadInst q = s->quads[a]; s->quads[a] = s->quads[b]; s->quads[b] = q; break; }
++    case 8: s->runs[any(RUNS)].rect.y += 17.0f; break;
++    default: new_run(s, any(RUNS)); break;
++    }
++}
++
++static void draw(UiGpu *g, const Scene *s) {
++    ui_gpu_render_scene(g, s->tris, s->tri, s->quads, s->quad, s->runs, s->run, s->text, sizeof(s->text),
++        s->strokes, s->stroke, s->images, s->image, s->clips, CLIPS, 0.0f);
++}
++
++static void upload(UiGpu *g, uint32_t image, uint8_t shade) {
++    uint8_t px[8 * 8 * 4];
++    for (size_t i = 0; i < sizeof(px); i++) px[i] = (uint8_t)(i * 7u + shade);
++    ui_gpu_upload_image(g, image, px, sizeof(px), 8, 8);
++}
++
++int main(int argc, char **argv) {
++    uint32_t frames = argc > 1 ? (uint32_t)atoi(argv[1]) : 3000u;
++    seed = argc > 2 ? strtoull(argv[2], NULL, 10) : 88172645463325252uLL;
++    UiSurface none = { .kind = UI_SURFACE_HEADLESS };
++    static const float scales[3] = { 1.0f, 1.25f, 2.0f };
++    static Scene s;
++    size_t cap = (size_t)W * 2u * H * 2u * 4u;
++    uint8_t *a = malloc(cap), *b = malloc(cap);
++    UiGpu *on = ui_gpu_create(&none, W, H, 1.0f), *anew = ui_gpu_create(&none, W, H, 1.0f);
++    if (!a || !b || !on || !anew) { fprintf(stderr, "damage: no renderer\n"); return 77; }
++    for (uint32_t i = 0; i < QUADS; i++) new_quad(&s, i);
++    for (uint32_t i = 0; i < RUNS; i++) new_run(&s, i);
++    for (uint32_t i = 0; i < STROKES; i++) new_stroke(&s, i);
++    for (uint32_t i = 0; i < TRIS; i++) new_tri(&s, i);
++    for (uint32_t i = 0; i < IMAGES; i++) new_image(&s, i);
++    for (uint32_t i = 0; i < CLIPS; i++) new_clip(&s, i);
++    s.quad = QUADS; s.run = RUNS; s.stroke = STROKES; s.tri = TRIS; s.image = IMAGES;
++    uint64_t parts = 0;
++    for (uint32_t n = 0; n < frames; n++) {
++        for (uint32_t k = any(4); k > 0; k--) change(&s);
++        if (any(150) == 0) { uint32_t w = W - any(60), t = H - any(60); float z = scales[any(3)]; ui_gpu_resize(on, w, t, z); ui_gpu_resize(anew, w, t, z); }
++        if (any(60) == 0) { uint32_t im = 1u + any(3); uint8_t shade = (uint8_t)any(256); upload(on, im, shade); upload(anew, im, shade); }
++        if (any(90) == 0) { uint32_t im = 1u + any(3); ui_gpu_release_image(on, im); ui_gpu_release_image(anew, im); }
++        if (any(120) == 0) { bool light = any(2); ui_gpu_set_theme(on, light); ui_gpu_set_theme(anew, light); }
++        draw(on, &s);
++        parts += ui_gpu_drew_part(on);
++        ui_gpu_forget_frame(anew);
++        draw(anew, &s);
++        uint64_t la = ui_gpu_read_pixels(on, a, cap), lb = ui_gpu_read_pixels(anew, b, cap);
++        if (la == 0 || la != lb || memcmp(a, b, la) != 0) {
++            uint64_t at = 0;
++            while (at < la && at < lb && a[at] == b[at]) at++;
++            fprintf(stderr, "damage: frame %u differs at byte %llu of %llu\n", n, (unsigned long long)at, (unsigned long long)la);
++            ui_gpu_save_png(on, "damage-part.png");
++            ui_gpu_save_png(anew, "damage-whole.png");
++            return 1;
++        }
++    }
++    ui_gpu_destroy(on);
++    ui_gpu_destroy(anew);
++    if (parts == 0) { fprintf(stderr, "damage: this driver draws every frame whole\n"); return 77; }
++    printf("damage: %u frames the same, %llu of them drawn in parts\n", frames, (unsigned long long)parts);
++    return 0;
++}
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index ab7aad404cc7eecfc3774077cf40637dd89e9d6b..b6a27e68b33548236714247ce4d8bf1e2a39fa7c 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -130,6 +130,7 @@ struct UiText {
+     uint32_t     colour_y0, colour_y1;
+     // Set when a glyph did not fit: ui_text_begin_frame starts the atlas over.
+     bool         atlas_full;
++    uint32_t     atlas_age;
+     hb_buffer_t *buf;
+     Shaped      *shaped;
+     uint32_t     shaped_cap;
+@@ -202,6 +203,7 @@ static void forget_glyphs(UiText *t) {
+     t->colour_x = 1; t->colour_y = 1; t->colour_h = 0;
+     t->colour_y0 = UI_COLOUR_DIM; t->colour_y1 = 0;
+     t->atlas_full = false;
++    t->atlas_age++;
+ }
+ 
+ static void forget_shapes(UiText *t) {
+@@ -276,6 +278,8 @@ bool ui_text_begin_frame(UiText *t) {
+     return true;
+ }
+ 
++uint32_t ui_text_atlas_age(const UiText *t) { return t ? t->atlas_age : 0u; }
++
+ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
+     if (!t || face < UI_FACE_USER || face >= UI_FACE_SLOTS || !spec || spec_len == 0 || spec_len >= PATH_CAP) return false;
+     if (memchr(spec, 0, (size_t)spec_len) != NULL) return false;
+@@ -1051,6 +1055,8 @@ bool ui_text_begin_frame(UiText *t) {
+     return false;
+ }
+ 
++uint32_t ui_text_atlas_age(const UiText *t) { (void)t; return 0u; }
++
+ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
+     (void)t; (void)face; (void)spec; (void)spec_len; (void)weight;
+     errno = ENOSYS;
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index 82596b7b3bea9bbbe8f7e3ab202589785760d68c..6ce05e79c3d25a925f9583137c6da3d74772302f 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -193,6 +193,8 @@ uint32_t       ui_text_shape_band(
+     ClipRect *clips, uint32_t *clip_count, uint32_t clip_cap, uint32_t frame_clips,
+     int32_t want_band
+ );
++// Goes up when the atlas starts over: a glyph's place in it may hold another one from then on.
++uint32_t       ui_text_atlas_age(const UiText *t);
+ // The atlas rows written since the last call, [*y0, *y1); false when there are none.
+ bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
+ const uint8_t *ui_text_atlas(const UiText *t);
+@@ -232,6 +234,10 @@ void     ui_gpu_warm_end(void);
+ UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
+ // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
+ uint32_t ui_gpu_max_dim(const UiGpu *g);
++// Whether the last frame was drawn on the one before, only where it differs. Drivers that draw with the
++// processor do that, and so may any frame but the first. The next one after ui_gpu_forget_frame is drawn whole.
++bool     ui_gpu_drew_part(const UiGpu *g);
++void     ui_gpu_forget_frame(UiGpu *g);
+ // Called once after the native backend chooses an alpha-capable window, before first present.
+ void     ui_gpu_enable_transparency(UiGpu *g);
+ // Sets the opaque background clear theme (false = dark, true = light), matching macOS content_bg.
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 9673d682bee71354ef66167109449123a1bd2432..7cb9ffd8f56c0487cad74f81cf3141968ac3d22b 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -41,6 +41,7 @@ UI_LINUX_DEP_LIB("wgpu_native");
+ // C23 embeds shaders.wgsl.inc as the NUL-terminated ui_shaders_wgsl array.
+ #include "shaders_wgsl.h"
+ #include "../ui_clips.h"
++#include "damage_linux.h"
+ 
+ // Instances each buffer starts with; reserve_instances grows it for a larger frame.
+ #define INITIAL_QUADS   4096u
+@@ -159,6 +160,18 @@ struct UiGpu {
+     StrokeInst         *strokes;
+     ImageInst          *imgs;
+     uint32_t            icon_run_prefix;
++    // The processor draws, so each pixel costs: a frame draws only what changed, on the last one. A window
++    // keeps that one in `kept`, since the swapchain hands out another texture each time.
++    bool                frugal;
++    bool                surface_copies;
++    WGPUTexture         kept_tex;
++    WGPUTextureView     kept_view;
++    UiDamage            damage;
++    bool                drew_part;
++    uint32_t            atlas_age;
++    // The box being drawn, and the strokes of this frame, which may still be the caller's.
++    const UiBox        *only;
++    const StrokeInst   *stroke_src;
+ };
+ 
+ static WGPUStringView sv(const char *s) {
+@@ -339,6 +352,9 @@ static void choose_surface_format(UiGpu *g, UiSurfaceKind kind) {
+         g->surface_fmt = pick;
+         g->view_fmt = srgb_of(pick);
+     }
++    // wgpu-native 29 says CopySrc for a surface that is copied to, and a surface asked for more than it can
++    // ends the program. Mesa's swapchains can be copied to and from, those of OpenGL neither.
++    g->surface_copies = (caps.usages & (WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst)) != 0;
+     g->alpha_mode = WGPUCompositeAlphaMode_Auto;
+     g->panel_alpha_mode = WGPUCompositeAlphaMode_Auto;
+     for (size_t i = 0; i < caps.alphaModeCount; i++) {
+@@ -443,6 +459,29 @@ static bool probe_device_lost(UiGpu *g) {
+     return is_device_lost(g);
+ }
+ 
++static void drop_kept(UiGpu *g) {
++    if (g->kept_view) wgpuTextureViewRelease(g->kept_view);
++    if (g->kept_tex) wgpuTextureRelease(g->kept_tex);
++    g->kept_view = NULL;
++    g->kept_tex = NULL;
++    g->damage.whole = true;
++}
++
++// Makes the texture that a window's last frame stays in. Without one every frame is drawn whole.
++static void make_kept(UiGpu *g, uint32_t w, uint32_t h) {
++    drop_kept(g);
++    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
++    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
++    td.size = (WGPUExtent3D){ w, h, 1 };
++    td.format = g->view_fmt;
++    bool failed = false;
++    push_scopes(g);
++    g->kept_tex = wgpuDeviceCreateTexture(g->device, &td);
++    g->kept_view = g->kept_tex ? wgpuTextureCreateView(g->kept_tex, NULL) : NULL;
++    pop_scopes(g, &failed);
++    if (failed || !g->kept_view) drop_kept(g);
++}
++
+ // Sizes the swapchain (windowed) or the offscreen target (headless) to the window in pixels.
+ static bool configure_targets(UiGpu *g) {
+     if (is_device_lost(g)) return false;
+@@ -451,6 +490,7 @@ static bool configure_targets(UiGpu *g) {
+     uint32_t ph = !(fh >= 1.0f) ? 1u : (fh > (float)g->max_dim ? g->max_dim : (uint32_t)fh);
+     if (g->headless) {
+         if (g->target_tex && g->px_w == pw && g->px_h == ph) return true;
++        g->damage.whole = true;
+         if (g->target_view) wgpuTextureViewRelease(g->target_view);
+         if (g->target_tex) wgpuTextureRelease(g->target_tex);
+         WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+@@ -482,6 +522,10 @@ static bool configure_targets(UiGpu *g) {
+     cfg.viewFormats = &g->view_fmt;
+     cfg.alphaMode = g->alpha_mode;
+     cfg.presentMode = WGPUPresentMode_Fifo;
++    if (g->frugal && g->surface_copies) {
++        if (!g->kept_tex || g->px_w != pw || g->px_h != ph) make_kept(g, pw, ph);
++        cfg.usage |= WGPUTextureUsage_CopyDst;
++    }
+     wgpuSurfaceConfigure(g->surface, &cfg);
+     g->px_w = pw; g->px_h = ph;
+     g->surface_ok = true;
+@@ -959,6 +1003,11 @@ static UiGpu *create_on(
+         ui_gpu_destroy(g);
+         return NULL;
+     }
++    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++    if (wgpuAdapterGetInfo(g->adapter, &info) == WGPUStatus_Success) {
++        g->frugal = info.adapterType == WGPUAdapterType_CPU && info.backendType == WGPUBackendType_Vulkan;
++        wgpuAdapterInfoFreeMembers(info);
++    }
+     WGPULimits want = WGPU_LIMITS_INIT;
+     want.maxTextureDimension2D = lim.maxTextureDimension2D < UI_MAX_IMAGE_DIM ? lim.maxTextureDimension2D : UI_MAX_IMAGE_DIM;
+     DeviceWait *dw = calloc(1, sizeof(*dw));
+@@ -1024,6 +1073,7 @@ void ui_gpu_enable_transparency(UiGpu *g) {
+     if (!g) return;
+     if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
+         g->alpha_mode = g->panel_alpha_mode;
++        g->damage.whole = true;
+         // A resize may have configured the swapchain already: the next frame does it again.
+         g->surface_ok = false;
+     }
+@@ -1031,6 +1081,8 @@ void ui_gpu_enable_transparency(UiGpu *g) {
+ 
+ void ui_gpu_set_theme(UiGpu *g, bool light) {
+     if (!g) return;
++    // The colour under everything is another one.
++    if (light != g->theme_light) g->damage.whole = true;
+     g->theme_light = light;
+ }
+ 
+@@ -1059,6 +1111,12 @@ void ui_gpu_retire_swapchain(UiGpu *g) {
+     if (g) g->surface_ok = false;
+ }
+ 
++bool ui_gpu_drew_part(const UiGpu *g) { return g && g->drew_part; }
++
++void ui_gpu_forget_frame(UiGpu *g) {
++    if (g) g->damage.whole = true;
++}
++
+ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight) {
+     if (!g) return false;
+     bool ok = ui_text_register_face(g->text, face, spec, spec_len, weight);
+@@ -1155,18 +1213,55 @@ uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint
+     if (failed || !im.group || !fill_texture(g, im.tex, rgba, w, h)) { drop_image(&im); return 0; }
+     drop_image(&g->images[slot]);
+     g->images[slot] = im;
++    g->damage.whole = true;
+     return image ? image : slot + 1;
+ }
+ 
+ void ui_gpu_release_image(UiGpu *g, uint32_t image) {
+     uint32_t slot = image_index(image);
+-    if (g && slot != UINT32_MAX) drop_image(&g->images[slot]);
++    if (!g || slot == UINT32_MAX) return;
++    drop_image(&g->images[slot]);
++    g->damage.whole = true;
++}
++
++// One instance as it is in memory, for what the window's damage has to know of it.
++static const void *instance_at(const UiGpu *g, UiDrawKind kind, uint32_t i) {
++    switch (kind) {
++    case UI_DRAW_QUAD:   return &g->quads[i];
++    case UI_DRAW_TRI:    return &g->tris[i];
++    case UI_DRAW_IMAGE:  return &g->imgs[i];
++    case UI_DRAW_STROKE: return &g->stroke_src[i];
++    case UI_DRAW_GLYPH:  return &g->glyphs[i];
++    }
++    return NULL;
++}
++
++// Every draw of a frame comes through here. Without a pass it only tells the damage what will be drawn. With
++// a box it draws the runs of instances that reach into it; a run goes on over a few that do not, since a
++// draw of its own costs more than they do.
++static void emit(UiGpu *g, WGPURenderPassEncoder rp, UiDrawKind kind, uint32_t first, uint32_t count) {
++    uint32_t end = first + count, corners = kind == UI_DRAW_TRI ? 3u : 6u;
++    if (!rp) {
++        for (uint32_t i = first; i < end; i++) ui_damage_note(&g->damage, kind, instance_at(g, kind, i), g->clips, MAX_CLIPS);
++        return;
++    }
++    if (!g->only) { wgpuRenderPassEncoderDraw(rp, corners, count, 0, first); return; }
++    uint32_t from = 0u, to = 0u;
++    for (uint32_t i = first; i < end; i++) {
++        UiBox b = ui_instance(&g->damage, kind, instance_at(g, kind, i), g->clips, MAX_CLIPS, NULL);
++        if (ui_box_none(ui_box_cut(b, *g->only))) continue;
++        if (to > from && i - to > 8u) { wgpuRenderPassEncoderDraw(rp, corners, to - from, 0, from); from = i; }
++        if (to == from) from = i;
++        to = i + 1u;
++    }
++    if (to > from) wgpuRenderPassEncoderDraw(rp, corners, to - from, 0, from);
+ }
+ 
+ // Draws 'count' image instances from 'first', one draw per run of instances naming the same image;
+ // an instance whose image is not uploaded draws nothing.
+ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint32_t count) {
+     if (count == 0 || !image_pso(g)) return;
++    if (!rp) { emit(g, NULL, UI_DRAW_IMAGE, first, count); return; }
+     wgpuRenderPassEncoderSetPipeline(rp, g->image_pso);
+     wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
+     uint32_t i = first, end = first + count;
+@@ -1177,22 +1272,20 @@ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint
+         uint32_t slot = image_index(img);
+         if (slot != UINT32_MAX && g->images[slot].group) {
+             wgpuRenderPassEncoderSetBindGroup(rp, 1, g->images[slot].group, 0, NULL);
+-            wgpuRenderPassEncoderDraw(rp, 6, j - i, 0, i);
++            emit(g, rp, UI_DRAW_IMAGE, i, j - i);
+         }
+         i = j;
+     }
+ }
+ 
+-static void draw(WGPURenderPassEncoder rp, WGPURenderPipeline pso, uint32_t first, uint32_t count) {
++static void draw(UiGpu *g, WGPURenderPassEncoder rp, WGPURenderPipeline pso, UiDrawKind kind, uint32_t first, uint32_t count) {
+     if (count == 0 || !pso) return;
+-    wgpuRenderPassEncoderSetPipeline(rp, pso);
+-    wgpuRenderPassEncoderDraw(rp, 6, count, 0, first);
++    if (rp) wgpuRenderPassEncoderSetPipeline(rp, pso);
++    emit(g, rp, kind, first, count);
+ }
+ 
+ static void draw_tris(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint32_t count) {
+-    if (count == 0 || !tri_pso(g)) return;
+-    wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
+-    wgpuRenderPassEncoderDraw(rp, 3, count, 0, first);
++    draw(g, rp, count ? tri_pso(g) : NULL, UI_DRAW_TRI, first, count);
+ }
+ 
+ // Coalesces contiguous runs of regular quads vs QUAD_VIBRANCY (kind == 1) hole punches while
+@@ -1204,7 +1297,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
+         bool is_vib = g->quads[i].kind == 1u;
+         uint32_t j = i + 1;
+         while (j < end && (g->quads[j].kind == 1u) == is_vib) j++;
+-        draw(rp, is_vib ? vibrancy_pso(g) : g->quad_pso, i, j - i);
++        draw(g, rp, is_vib ? vibrancy_pso(g) : g->quad_pso, UI_DRAW_QUAD, i, j - i);
+         i = j;
+     }
+ }
+@@ -1297,9 +1390,9 @@ static void draw_layer(
+         draw_quads(g, rp, q_start, q_count);
+         draw_tris(g, rp, t_start, t_count);
+         draw_images(g, rp, i_start, i_count);
+-        draw(rp, s_count ? stroke_pso(g) : NULL, s_start, s_count);
+-        draw(rp, g->glyph_pso, ig_start, ig_count);
+-        draw(rp, g->glyph_pso, g_start, g_count);
++        draw(g, rp, s_count ? stroke_pso(g) : NULL, UI_DRAW_STROKE, s_start, s_count);
++        draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, ig_start, ig_count);
++        draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, g_start, g_count);
+         return;
+     }
+     uint32_t qi = q_start, qe = q_start + q_count;
+@@ -1324,18 +1417,56 @@ static void draw_layer(
+         }
+         if (si < se) {
+             uint32_t s_end = ui_stroke_band_end(s_src, si, se, b);
+-            draw(rp, s_end > si ? stroke_pso(g) : NULL, si, s_end - si);
++            draw(g, rp, s_end > si ? stroke_pso(g) : NULL, UI_DRAW_STROKE, si, s_end - si);
+             si = s_end;
+         }
+         if (ig_first && ui_band_mask_has(ig_mask, b)) {
+-            draw(rp, g->glyph_pso, ig_first[b], ig_count_by_band[b]);
++            draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, ig_first[b], ig_count_by_band[b]);
+         }
+         if (ui_band_mask_has(g_mask, b)) {
+-            draw(rp, g->glyph_pso, g_first[b], g_count_by_band[b]);
++            draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, g_first[b], g_count_by_band[b]);
+         }
+     }
+ }
+ 
++// Where the instances of one layer of a frame are.
++typedef struct {
++    uint32_t q, qn, t, tn, i, in, s, sn, ig, ign, g, gn, max_band;
++    const uint32_t *mask, *ig_mask, *ig_first, *ig_count, *g_mask, *g_first, *g_count;
++} Layer;
++
++static void draw_layers(UiGpu *g, WGPURenderPassEncoder rp, const Layer layers[2]) {
++    for (int k = 0; k < 2; k++) {
++        const Layer *l = &layers[k];
++        draw_layer(g, rp, l->q, l->qn, l->t, l->tn, l->i, l->in, g->stroke_src, l->s, l->sn, l->ig, l->ign, l->g, l->gn,
++            l->max_band, l->mask, l->ig_mask, l->ig_first, l->ig_count, l->g_mask, l->g_first, l->g_count);
++    }
++}
++
++// Finds what of the frame differs from the last one, which is still there. False when all has to be drawn.
++static bool find_damage(UiGpu *g, const Layer layers[2]) {
++    uint32_t age = ui_text_atlas_age(g->text);
++    if (age != g->atlas_age) g->damage.whole = true;
++    g->atlas_age = age;
++    if (!ui_damage_begin(&g->damage, g->px_w, g->px_h, g->scale)) return false;
++    draw_layers(g, NULL, layers);
++    bool part = !g->damage.whole;
++    ui_damage_find(&g->damage);
++    return part;
++}
++
++// Draws each changed box anew, from the colour under everything up: the quad at `ground`.
++static void draw_boxes(UiGpu *g, WGPURenderPassEncoder rp, const Layer layers[2], uint32_t ground) {
++    for (uint32_t k = 0; k < g->damage.count; k++) {
++        const UiBox *b = &g->damage.boxes[k];
++        wgpuRenderPassEncoderSetScissorRect(rp, (uint32_t)b->x0, (uint32_t)b->y0, (uint32_t)(b->x1 - b->x0), (uint32_t)(b->y1 - b->y0));
++        g->only = b;
++        draw_quads(g, rp, ground, 1u);
++        draw_layers(g, rp, layers);
++    }
++    g->only = NULL;
++}
++
+ void ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count) {
+     if (g) g->icon_run_prefix = count;
+ }
+@@ -1414,7 +1545,7 @@ uint64_t ui_gpu_render_scene(
+     if (ic_prefix > run_count) ic_prefix = run_count;
+     if (!g->device || is_device_lost(g) || !configure_targets(g)) return 0;
+     bool sidebar = isfinite(sidebar_w_pt) && sidebar_w_pt > 0.0f;
+-    reserve_frame(g, (quads ? (uint64_t)quad_count : 0u) + sidebar, tris ? tri_count : 0u, strokes ? stroke_count : 0u);
++    reserve_frame(g, (quads ? (uint64_t)quad_count : 0u) + sidebar + g->frugal, tris ? tri_count : 0u, strokes ? stroke_count : 0u);
+     if (is_device_lost(g)) return 0;
+     bool fresh = ui_text_begin_frame(g->text);
+ 
+@@ -1618,7 +1749,28 @@ uint64_t ui_gpu_render_scene(
+     push_scopes(g);
+     // After the small fixed-size writes above, which cannot fail safely, so these never starve them.
+     const StrokeInst *s_src = strokes_sorted ? strokes : g->strokes;
+-    if (qn && !upload_instances(g, enc, g->quad_buf, g->quads, (size_t)qn * sizeof(QuadInst), "quads")) base_q = ov_q = 0u;
++    g->stroke_src = s_src;
++    bool transparent = g->alpha_mode == WGPUCompositeAlphaMode_Premultiplied ||
++                       g->alpha_mode == WGPUCompositeAlphaMode_Inherit;
++    WGPUColor under = (transparent || g->post_next) ? (WGPUColor){0}
++        : g->theme_light
++            ? (WGPUColor){ srgb_to_lin(236), srgb_to_lin(236), srgb_to_lin(236), 1.0 }
++            : (WGPUColor){ srgb_to_lin(22), srgb_to_lin(22), srgb_to_lin(24), 1.0 };
++    bool keeps = g->frugal && !g->post_next && (g->headless || g->kept_view) && qn < g->quad_cap;
++    if (keeps) {
++        // A part of a frame cannot be cleared, so a quad larger than the window does it. One of kind 1 takes
++        // away all that is there.
++        QuadInst ground;
++        memset(&ground, 0, sizeof(ground));
++        ground.rect = (blood_f32x4){ -8.0f, -8.0f, (float)g->width_pt + 16.0f, (float)g->height_pt + 16.0f };
++        ground.kind = transparent ? 1u : 0u;
++        ground.fill = (blood_f16x4){ (_Float16)under.r, (_Float16)under.g, (_Float16)under.b, (_Float16)1.0f };
++        g->quads[qn] = ground;
++    }
++    if ((qn || keeps) && !upload_instances(g, enc, g->quad_buf, g->quads, (size_t)(qn + keeps) * sizeof(QuadInst), "quads")) {
++        base_q = ov_q = 0u;
++        keeps = false;
++    }
+     if (tn && !upload_instances(g, enc, g->tri_buf, g->tris, (size_t)tn * sizeof(TriInst), "triangles")) base_t = ov_t = 0u;
+     if (sn && !upload_instances(g, enc, g->stroke_buf, s_src, (size_t)sn * sizeof(StrokeInst), "strokes")) base_s = ov_s = 0u;
+     if (is_device_lost(g)) {
+@@ -1628,16 +1780,28 @@ uint64_t ui_gpu_render_scene(
+         return 0;
+     }
+ 
+-    bool transparent = g->alpha_mode == WGPUCompositeAlphaMode_Premultiplied ||
+-                       g->alpha_mode == WGPUCompositeAlphaMode_Inherit;
++    const Layer layers[2] = {
++        { .q = 0u, .qn = base_q, .t = 0u, .tn = base_t, .i = 0u, .in = base_i, .s = 0u, .sn = base_s,
++          .ig = base_g + ov_g, .ign = base_ig, .g = 0u, .gn = base_g,
++          .max_band = base_max_band, .mask = base_mask, .ig_mask = base_ig_mask,
++          .ig_first = ic_prefix ? base_ig_first : NULL, .ig_count = ic_prefix ? base_ig_count : NULL,
++          .g_mask = base_g_mask, .g_first = base_g_first, .g_count = base_g_count },
++        { .q = base_q, .qn = ov_q, .t = base_t, .tn = ov_t, .i = base_i, .in = ov_i, .s = base_s, .sn = ov_s,
++          .ig = base_g + ov_g + base_ig, .ign = ov_ig, .g = base_g, .gn = ov_g,
++          .max_band = ov_max_band, .mask = ov_mask, .ig_mask = ov_ig_mask,
++          .ig_first = ic_prefix ? ov_ig_first : NULL, .ig_count = ic_prefix ? ov_ig_count : NULL,
++          .g_mask = ov_g_mask, .g_first = ov_g_first, .g_count = ov_g_count },
++    };
++    bool part = keeps && find_damage(g, layers);
++    g->drew_part = part;
++    bool to_kept = !g->headless && keeps;
++    // Until this frame is sent, what the texture holds is in doubt.
++    if (!keeps) g->damage.whole = true;
+     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+-    ca.view = view;
+-    ca.loadOp = WGPULoadOp_Clear;
++    ca.view = to_kept ? g->kept_view : view;
++    ca.loadOp = part ? WGPULoadOp_Load : WGPULoadOp_Clear;
+     ca.storeOp = WGPUStoreOp_Store;
+-    ca.clearValue = (transparent || g->post_next) ? (WGPUColor){0}
+-        : g->theme_light
+-            ? (WGPUColor){ srgb_to_lin(236), srgb_to_lin(236), srgb_to_lin(236), 1.0 }
+-            : (WGPUColor){ srgb_to_lin(22), srgb_to_lin(22), srgb_to_lin(24), 1.0 };
++    ca.clearValue = under;
+     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+     rpd.colorAttachmentCount = 1;
+     rpd.colorAttachments = &ca;
+@@ -1649,20 +1813,17 @@ uint64_t ui_gpu_render_scene(
+         return 0;
+     }
+     wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
+-    draw_layer(g, rp, 0u, base_q, 0u, base_t, 0u, base_i, s_src, 0u, base_s,
+-        base_g + ov_g, base_ig, 0u, base_g,
+-        base_max_band, base_mask, base_ig_mask,
+-        (ic_prefix && base_max_band) ? base_ig_first : NULL, (ic_prefix && base_max_band) ? base_ig_count : NULL,
+-        base_g_mask,
+-        base_max_band ? base_g_first : NULL, base_max_band ? base_g_count : NULL);
+-    draw_layer(g, rp, base_q, ov_q, base_t, ov_t, base_i, ov_i, s_src, base_s, ov_s,
+-        base_g + ov_g + base_ig, ov_ig, base_g, ov_g,
+-        ov_max_band, ov_mask, ov_ig_mask,
+-        (ic_prefix && ov_max_band) ? ov_ig_first : NULL, (ic_prefix && ov_max_band) ? ov_ig_count : NULL,
+-        ov_g_mask,
+-        ov_max_band ? ov_g_first : NULL, ov_max_band ? ov_g_count : NULL);
++    if (part) draw_boxes(g, rp, layers, qn);
++    else draw_layers(g, rp, layers);
+     wgpuRenderPassEncoderEnd(rp);
+     wgpuRenderPassEncoderRelease(rp);
++    if (to_kept) {
++        WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT, to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++        from.texture = g->kept_tex;
++        to.texture = frame_tex;
++        WGPUExtent3D ext = { g->px_w, g->px_h, 1 };
++        wgpuCommandEncoderCopyTextureToTexture(enc, &from, &to, &ext);
++    }
+     if (g->post_next && !is_device_lost(g)) {
+         UiLinuxPostPass fn = g->post_next;
+         void *ctx = g->post_ctx;
+@@ -1680,6 +1841,7 @@ uint64_t ui_gpu_render_scene(
+     }
+     wgpuQueueSubmit(g->queue, 1, &cb);
+     wgpuCommandBufferRelease(cb);
++    if (keeps && g->damage.now) ui_damage_done(&g->damage);
+     bool presented = true;
+     if (!g->headless) {
+         if (is_device_lost(g)) {
+@@ -2118,6 +2280,8 @@ void ui_gpu_destroy(UiGpu *g) {
+     if (g->tri_buf) wgpuBufferRelease(g->tri_buf);
+     if (g->tri_pso) wgpuRenderPipelineRelease(g->tri_pso);
+     free(g->quads); free(g->glyphs); free(g->clips); free(g->strokes); free(g->imgs);
++    ui_damage_free(&g->damage);
++    drop_kept(g);
+     if (g->readback_buf) wgpuBufferRelease(g->readback_buf);
+     if (g->target_view) wgpuTextureViewRelease(g->target_view);
+     if (g->target_tex) wgpuTextureRelease(g->target_tex);
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 58b3564d1c3d687e788aaee96fccf8f160f8aa2b..9b7d3faf4b153bb4d3d48f0cddb7d65d8cb6570b 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -7451,7 +7451,7 @@ test "Linux shell lowers IconRun entries to centered TextRuns with safe clip/tex
+ 
+         assert gpu.contains("uint32_t            icon_run_prefix;")
+         assert gpu.contains("uint32_t ic_prefix = g->icon_run_prefix;\n    g->icon_run_prefix = 0u;")
+-        assert gpu.contains("draw(rp, g->glyph_pso, ig_start, ig_count);\n        draw(rp, g->glyph_pso, g_start, g_count);")
++        assert gpu.contains("draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, ig_start, ig_count);\n        draw(g, rp, g->glyph_pso, UI_DRAW_GLYPH, g_start, g_count);")
+         let sh_caller = gpu.find("shape_layer_glyphs(g->text, caller_runs, caller_rn, text_bytes, text_len, false,") ?? 0
+         let sh_icon = gpu.find("shape_layer_glyphs(g->text, runs, ic_prefix, text_bytes, text_len, false,") ?? 0
+         assert sh_caller > 0 && sh_icon > sh_caller
+@@ -8573,3 +8573,24 @@ int main(void) {
+         assert run_wayland_probe(probe)?
+     }
+ }
++
++test "a frame drawn as only what changed is, to the byte, the frame drawn whole" {
++    if std.os.target_os() != 0u8 { return }
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        let flags = match pkg_flags("--cflags")? { .Some(value) => value, .None => return }
++        if !std.sys.Fs.exists("/usr/local/lib/libwgpu_native.so")? { return }
++        let td = std.r#test.TempDir.with_prefix("ui_linux_damage")?
++        defer std.r#test.TempDir.close_quiet(move td)
++        let exe: str = td.join("damage_tests")?
++        let argv: Vec<str> = [cc_bin(), "-std=c23", "-O1", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-I/usr/local/include"]
++        for f in flags { argv.push(f.clone()) }
++        for f in ["damage_tests", "wgpu_linux", "text_linux"] { argv.push("pkg/ui/linux/${f}.c") }
++        for f in pkg_flags("--libs")? ?? [] { argv.push(f.clone()) }
++        for f in ["-L/usr/local/lib", "-Wl,-rpath,/usr/local/lib", "-lwgpu_native", "-lm", "-o"] { argv.push(f.clone()) }
++        argv.push(exe.clone())
++        assert run(argv)?.status is std.sys.Exit.Code { code: 0 }
++        let ran = run([exe, "600"])?
++        // 77: no driver here that draws with the processor.
++        assert ran.stdout.contains("frames the same") || ran.status is std.sys.Exit.Code { code: 77 }
++    }
++}
