@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { emitBloodThemes } from "./emit/blood.ts";
 import { emitColorsets } from "./emit/colorset.ts";
 import { emitCss } from "./emit/css.ts";
 import { emitKotlin, emitKotlinThemes } from "./emit/kotlin.ts";
@@ -29,6 +30,7 @@ export interface Export {
 const COMMITTED: Record<string, string> = {
   "rust/phux_tokens.rs": "crates/phux-design/src/generated/tokens.rs",
   "derive-vectors.subset.json": "crates/phux-design/tokens/derive-vectors.subset.json",
+  "blood/catalog.blood": "blood/desktop/settings/catalog.blood",
   "css/phux-tokens.css": "clients/phux-web/assets/phux-tokens.css",
   "ios/AccentColor.colorset/Contents.json":
     "clients/rune/ios/Assets/AccentColor.colorset/Contents.json",
@@ -46,6 +48,7 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
   const sha = paramsSha256(R.params);
   const model = { R, S, sha };
   const mobileThemes = R.catalog.themes.filter((t) => t.ships.includes("mobile"));
+  const desktopThemes = R.catalog.themes.filter((t) => t.ships.includes("rune"));
   return [
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
@@ -60,6 +63,7 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
       bytes: emitXml(R.house.dark, "dark", S.version),
     },
     { path: "android/values/phux_plurals.xml", bytes: emitPlurals(S.vocabulary, S.version) },
+    { path: "blood/catalog.blood", bytes: emitBloodThemes(desktopThemes, R.catalog.aliases) },
     { path: "css/phux-tokens.css", bytes: emitCss(model) },
     ...emitColorsets(R),
   ];

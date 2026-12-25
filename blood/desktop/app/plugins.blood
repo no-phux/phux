@@ -23,6 +23,8 @@ pub struct Plugins {
     pub card: Option<Card> = .None,
     /// What it is told after the question that is open.
     later: Option<Card> = .None,
+    /// The card that the windows were told of. Another one has to be drawn.
+    drawn: Option<desk.base.PluginCard> = .None,
     /// Whose question is shown.
     pub asking: Option<Asking> = .None,
     /// How often in a row the person put away what the dialogue `noes_to` asked.
@@ -181,12 +183,16 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let other = a.plugins.asking != had
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
-    a.windows[w].facts.plugin_card = a.plugins.shown()
-    a.windows[w].facts.plugin_ask = move ask
+    let card = a.plugins.shown()
     // Only the page shows it.
-    a.windows[w].facts.plugins = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
+    let infos: Vec<desk.base.PluginInfo> = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
+    let news = card != a.plugins.drawn || infos != a.windows[w].facts.plugins
+    a.plugins.drawn = card.clone()
+    a.windows[w].facts.plugin_card = move card
+    a.windows[w].facts.plugin_ask = move ask
+    a.windows[w].facts.plugins = move infos
     if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts) }
-    if shows == open { return shows && other }
+    if shows == open { return news || shows && other }
     if shows {
         a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask" })
     } else { a.windows[w].facts.over.retain { o => o.area != "plugins" || o.what != "ask" } }

@@ -71,12 +71,17 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Loaded { what, text, fault } => {
             if which(what) is .Some(w) { got_file(mut s, f, w, text, fault, mut out); catch_up(mut s, f, mut out) }
-            else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "") }
+            else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "", mut out) }
+            else if what == "old" { if fault.is_empty() { s.old = .Read { text } } else { s.old = .Done; tell_soon(mut s, f, "Could not read what the old phux app kept. ${fault} The app looks again when it starts.", mut out) } }
+            take_over(mut s, f, mut out)
         },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Copied { .. } | .Shut { .. } => {},
         .Checkout { .. } => {},
-        .Due { what } => if what == NEXT && !s.typed.is_empty() { s.guides = true },
+        .Due { what } => {
+            if what == NEXT && !s.typed.is_empty() { s.guides = true }
+            if what == UNSAID && !s.unsaid.is_empty() { tell_soon(mut s, f, s.unsaid.clone(), mut out) }
+        },
     }
 }
 

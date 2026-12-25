@@ -130,7 +130,7 @@ pub enum Ask {
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.
-    Paint { ink: Ink },
+    Paint { ink: Option<Ink> },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
     /// The cursor where a program did not choose one.

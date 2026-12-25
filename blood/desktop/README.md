@@ -121,6 +121,7 @@ A script has one step a line. `#` starts a comment.
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
 | `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
+| `# before SHELL COMMAND` | Runs before the app starts, such as to write a file that it reads then. |
 | `# ssh agent` | The app runs with an ssh-agent that has one key, whose public half is `~/id.pub`. |
 | `# keeps windows` | The app has a file of windows, `$DESK_STATE`. `sh` can start a second one on it as `$DESK`. |
 | `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |

@@ -30,7 +30,8 @@ pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.
     Look {
         kind, size, text: ink
         ground: ui.Color.srgb(ground.r, ground.g, ground.b, 1.0)
-        raised: from_bits(spec.tone_rgb(.Overlay))
+        // A little off the ground, whatever the theme: towards the text in the dark, and towards white in the light.
+        raised: if kind is .Dark { between(ground, text, 0.06) } else { between(ground, vt.Rgb { r: 255, g: 255, b: 255 }, 0.6) }
         picked: between(ground, text, if kind is .Light { 0.14 } else { 0.12 })
         line: between(ground, text, 0.20)
         quiet: from_bits(spec.ink_rgb(.Quiet))

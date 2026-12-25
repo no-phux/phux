@@ -161,7 +161,7 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     a.windows.push(Window { id, frames, facts, list, list_w })
     let w = a.windows.len() - 1
     let out = desk.base.Out {}
-    desk.settings.begin(mut a.windows[w].areas.settings, mut out)
+    desk.settings.begin(mut a.windows[w].areas.settings, a.old_app, mut out)
     a.carry_out(w, mut out)
     w
 }

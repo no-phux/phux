@@ -337,7 +337,7 @@ priv fn Glass.only_grew(mut g: Glass, now: Seen, now_ns: u64) -> bool {
 }
 
 /// All rows that a terminal has had, those it let go of too.
-priv fn ever(t: vt.Terminal) -> u64 { t.primary.evicted_rows + t.primary.pages.total_rows }
+pub fn ever(t: vt.Terminal) -> u64 { t.primary.evicted_rows + t.primary.pages.total_rows }
 
 priv fn Glass.count_below(mut g: Glass, t: vt.Terminal) {
     if t.viewport_offset() == 0 { g.left = .None; g.below = 0; return }

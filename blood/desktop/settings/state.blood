@@ -29,6 +29,10 @@ pub struct State {
     pub moved: Vec<desk.base.Edit> = [],
     /// The keys pressed so far of a command that has several, one after the other.
     pub typed: Vec<desk.base.Chord> = [],
+    /// What the old app kept, until it is taken over.
+    pub old: Old = .Unknown,
+    /// What is said once the window has a pane.
+    pub unsaid: str = "",
     /// The page of what can come next is up. Someone who knows the keys is done before it.
     pub guides: bool = false,
 }
@@ -59,21 +63,6 @@ pub enum Early {
     Again { act: bphux.input.Named },
 }
 
-/// Where a theme comes from: our own three, a name phux knows, or a file.
-@derive(Copy, Eq)
-pub enum Origin { System, Dark, Light, Name, File }
-
-pub struct Theme {
-    pub title: str,
-    pub from: Origin,
-    pub id: str = "",
-    pub bg: vt.Rgb = vt.Rgb { r: 11, g: 19, b: 27 },
-    pub fg: vt.Rgb = vt.Rgb { r: 236, g: 233, b: 226 },
-    pub accent: vt.Rgb = vt.Rgb { r: 90, g: 207, b: 208 },
-    pub dark: bool = true,
-    pub ansi: [vt.Rgb; 16] = [vt.Rgb { r: 236, g: 233, b: 226 }; 16],
-}
-
 pub enum Msg {
     Step { by: i64 },
     Take,
@@ -96,16 +85,19 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, mac: "cmd-minus", linux: "ctrl-shift-minus" },
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
         desk.base.Command { name: "bind-key", title: "Change a Key", group: .App, given: "chord" },
+        desk.base.Command { name: "old-app", title: "What Came from the Old App", group: .App, also: "rust rune settings moved migrate import" },
         desk.base.Command { name: "lend-keys", title: "Lend Your SSH Keys", group: .App, given: "name" },
         desk.base.Command { name: "let-plugin", title: "Let a Plugin Do More", group: .Plugin, given: "id" },
     ]
 }
 
 /// Starts reading the files. Called once when a window opens, and safe to call again.
-pub fn begin(mut s: State, mut out: desk.base.Out) {
+/// `old` is where the old app keeps its choices, or nothing.
+pub fn begin(mut s: State, old: str, mut out: desk.base.Out) {
     if s.watching { return }
     s.watching = true
     if s.themes.is_empty() { s.themes = house() }
+    if !old.is_empty() { s.old = .Asked; out.asks.push(.Load { area: "settings", what: "old", path: old.clone() }) }
     out.asks.push(.Exec { area: "settings", what: "path", args: ["phux", "config", "path"], cwd: "" })
 }
 
@@ -113,6 +105,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
     if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
     if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
+    if act.name == "old-app" { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }); return }
     if act.name == "settings" {
         if !f.over.is_empty() {
             let top: view desk.base.Over = f.over[f.over.len() - 1]
@@ -137,7 +130,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if o.area != "settings" { return }
     match move msg {
         .Step { by } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by) } else { s.at = step_of(s.at, sheet(f.mac).len(), by) }
+            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by) } else { s.at = step_of(s.at, rows_of(s, f.mac).len(), by) }
         },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
@@ -155,9 +148,10 @@ priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
 
 priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
     if o.what == "themes" { keep_theme(mut s, f, mut out); return }
+    if o.what == "old" { return }
     if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
     if o.what == "fonts" { keep_font(mut s, f, mut out); return }
-    let rows = sheet(f.mac)
+    let rows = rows_of(s, f.mac)
     if s.at >= rows.len() { return }
     let read = read_now(s)
     match rows[s.at] {
@@ -173,6 +167,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
+        "old" => { s.pick = 1; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
         _ => {},
     }
@@ -184,33 +179,8 @@ priv fn keep_awake(mut s: State, f: desk.base.Facts, mode: str, mut out: desk.ba
     for c in f.computers { if c.name.is_empty() && c.up { out.input(c.line, .KeepAwake { mode: mode.clone() }) } }
 }
 
-priv fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    if s.themes.is_empty() || s.pick >= s.themes.len() { return }
-    let t = s.themes[s.pick].clone()
-    let edits: Vec<desk.base.Edit> = []
-    match t.from {
-        .File => { edits.push(set_string("theme.file", t.id)); edits.push(drop_key("theme.name")) },
-        .Name => { edits.push(set_string("theme.name", t.id)); edits.push(drop_key("theme.file")) },
-        .System | .Dark | .Light => { edits.push(drop_key("theme.name")); edits.push(drop_key("theme.file")) },
-    }
-    write_config(mut s, f, edits, mut out)
-    let appearance = match t.from {
-        .System => set_string("appearance", "system"),
-        .Dark => set_string("appearance", "dark"),
-        .Light => set_string("appearance", "light"),
-        .Name | .File => drop_key("appearance"),
-    }
-    write_desk(mut s, f, [appearance], mut out)
-    let kind: ui.terminal.ThemeKind = if t.dark { .Dark } else { .Light }
-    out.asks.push(.Restyle { kind, size: f.look.size })
-    if t.from is .Name || t.from is .File {
-        out.asks.push(.Paint { ink: desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.accent, ansi: t.ansi, dark: t.dark } })
-    }
-    out.asks.push(.Close)
-}
-
 priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
-    let rows = sheet(f.mac)
+    let rows = rows_of(s, f.mac)
     if s.at >= rows.len() { return }
     match rows[s.at] {
         "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),
@@ -280,7 +250,7 @@ priv fn show(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     read.after = move keys.more
     if read.fault != had && !read.fault.is_empty() { s.fault = read.fault.clone(); tell(f, s.fault, mut out) }
     let theme_file = read.theme_file.clone()
-    apply(f, read, mut out)
+    apply(s, f, read, mut out)
     if !theme_file.is_empty() { out.asks.push(.Load { area: "settings", what: "theme:${theme_file}", path: theme_file.clone() }) }
     if s.themes.len() < 3 { s.themes = house() }
 }
@@ -290,12 +260,13 @@ priv fn tell(f: desk.base.Facts, fault: str, mut out: desk.base.Out) {
     out.asks.push(.Say { line, text: fault.clone() })
 }
 
-priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
+priv fn apply(s: State, f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     let kind = if read.theme_dark is .Some(dark) { if dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { f.look.kind }
     out.asks.push(.Restyle { kind, size: read.size.to_f32() })
     out.asks.push(.Font { names: read.fonts.clone() })
     out.asks.push(.Manner { manner: read.manner })
-    if read.ink is .Some(ink) { out.asks.push(.Paint { ink }) }
+    // One that is still to be read paints itself.
+    if worn(s, read) is .Some(t) { out.asks.push(.Paint { ink: .Some(t.ink()) }) } else if read.theme_named() is .None { out.asks.push(.Paint { ink: .None }) }
     out.asks.push(.CopySelect { on: read.copy })
     out.asks.push(.Lend { to: read.lent.clone() })
     out.asks.push(.LookForUpdates { on: read.updates })
@@ -306,59 +277,16 @@ priv fn apply(f: desk.base.Facts, read: Read, mut out: desk.base.Out) {
     out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })
 }
 
-priv fn got_theme(mut s: State, name: str, text: str) {
-    let light = false
-    let .Some(p) = bphux.screen.Palette.read(text, light) else { return }
-    let title = name.clone()
-    let from: Origin = if name.starts_with("/") || name.starts_with("~") { .File } else { .Name }
-    let theme = Theme { title, from, id: name.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), dark: p.dark, ansi: ansi_of(p.ansi) }
-    if s.themes.find_index({ t => t.id == name }) is .Some(i) { s.themes[i] = theme } else { s.themes.push(theme) }
-}
-
-priv fn ask_themes(text: str, mut out: desk.base.Out) {
-    let v = std.json.decode<std.json.Value>(text) ?? { return }
-    let list = v.get_view("themes") ?? { return }
-    let n: u64 = 0
-    while n < 24 && list.at_view(n) is .Some(a) {
-        let name = match a.get_view("name") { .Some(x) => x.as_str() ?? "", .None => "" }
-        let dir = match a.get_view("dir") { .Some(x) => x.as_str() ?? "", .None => "" }
-        n += 1
-        if name.is_empty() || dir.is_empty() { continue }
-        out.asks.push(.Load { area: "settings", what: "theme:${name}", path: "${dir}/colors.toml" })
-    }
-}
-
-priv fn rgb(c: bphux.screen.Rgb) -> vt.Rgb { vt.Rgb { r: c.r, g: c.g, b: c.b } }
-
-priv fn ansi_of(all: [bphux.screen.Rgb; 16]) -> [vt.Rgb; 16] {
-    let out = [vt.Rgb { r: 0, g: 0, b: 0 }; 16]
-    for i in 0..16 { out[i] = rgb(all[i]) }
-    out
-}
-
 /// Whether a new window should be a shell at home, rather than what was open last.
 pub fn wants_home(text: str) -> bool { read_of("", text).start is .Home }
 
-priv fn house() -> Vec<Theme> {
-    let dark = vt.Palette.default_dark()
-    let out: Vec<Theme> = []
-    out.push(Theme { title: "System", from: .System })
-    out.push(Theme { title: "Dark", from: .Dark, bg: dark.base_bg, fg: dark.base_fg, accent: dark.base_cursor, ansi: dark.base_ansi })
-    out.push(Theme { title: "Light", from: .Light, dark: false, bg: vt.Rgb { r: 239, g: 244, b: 247 }, fg: vt.Rgb { r: 20, g: 28, b: 39 }, accent: vt.Rgb { r: 0, g: 83, b: 86 } })
-    out
+/// The rows now: who had the old app has one more.
+priv fn rows_of(s: State, mac: bool) -> Vec<str> {
+    let rows = sheet(mac)
+    if !came(s).is_empty() { rows.push("old") }
+    rows
 }
 
-priv fn picked_theme(s: State, read: Read) -> u64 {
-    for i in 0..s.themes.len() {
-        let t = s.themes[i].clone()
-        if !read.theme_file.is_empty() && t.from is .File && t.id == read.theme_file { return i }
-        if !read.theme_name.is_empty() && t.from is .Name && t.id == read.theme_name { return i }
-        if read.theme_file.is_empty() && read.theme_name.is_empty() && t.from is .System { return i }
-    }
-    0
-}
-
-/// The settings a person can name, in the order they are drawn.
 /// The rows of the settings. Only a Mac has an Option key.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "awake", "meta", "start", "keys"].to_vec()
@@ -381,13 +309,14 @@ pub fn label(name: str) -> str {
     else if name == "ended" { "When an agent finishes" }
     else if name == "awake" { "Keep the computer awake" }
     else if name == "start" { "Window start" }
+    else if name == "old" { "From the old app" }
     else { "Keys" }
 }
 
 pub fn value_of(name: str, read: Read) -> str {
     if name == "theme" {
-        if !read.theme_file.is_empty() { read.theme_file.clone() }
-        else if !read.theme_name.is_empty() { read.theme_name.clone() }
+        if read.theme_named() is .Some((from, id)) { if from is .House { title_of_house(id) } else { id } }
+        else if read.theme_dark is .Some(dark) { if dark { "Dark" } else { "Light" } }
         else { "System" }
     } else if name == "font" { if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() } }
     else if name == "size" { "${read.size} pt" }
@@ -402,6 +331,7 @@ pub fn value_of(name: str, read: Read) -> str {
     else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
     else if name == "awake" { if read.awake == "always" { "Always" } else if read.awake == "while-agents-work" { "While an agent works" } else { "Off" } }
     else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }
+    else if name == "old" { "What came along" }
     else { "All keys" }
 }
 

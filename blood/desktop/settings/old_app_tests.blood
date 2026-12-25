@@ -1,0 +1,106 @@
+namespace desk.settings
+
+priv const PREFS: str = """
+{"font_size": 15.4, "font_family": "Iosevka, Menlo", "cursor_style": "bar", "copy_on_select": true, "glass": 40, "smooth_scroll": true,
+ "theme": "midnight", "notifications": false, "line_height": 1.4, "onboarding_done": true, "window_frame": [1, 2], "density": "compact"}
+"""
+
+priv fn all_facts() -> desk.base.Facts {
+    let f = facts()
+    f.commands.push(desk.base.Command { name: "split-right", title: "Split Right", group: .Pane, mac: "cmd-d", linux: "ctrl-shift-d" })
+    f.commands.push(desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, mac: "cmd-shift-enter", linux: "ctrl-shift-enter" })
+    f.commands.push(desk.base.Command { name: "changes", title: "Changes", group: .Pane, mac: "cmd-shift-g", linux: "ctrl-shift-g" })
+    f
+}
+
+/// What `desktop.toml` is after it, and what came along and what did not.
+priv fn after(prefs: Option<str>, config: str, own: str) -> (str, Vec<(str, str)>, Vec<(str, str)>) {
+    match moves(prefs, config, own, all_facts()) {
+        .Ok(.Some(m)) => (patch(own, m.edits), m.took.clone(), m.left.clone()),
+        .Ok(.None) => (own.clone(), [], []),
+        .Err(why) => (why, [], []),
+    }
+}
+
+test "the choices of the old app hold here until another is made" {
+    let (own, took, left) = after(.Some(PREFS), "", "")
+    let r = read_of("", own)
+    assert r.fault.is_empty() && r.size == 15 && r.fonts == ["Iosevka", "Menlo"] && r.cursor is .Bar && r.copy && !r.notes && r.manner.line == 1.4
+    assert r.theme_house == "phux" && r.theme_dark is .None
+    assert read_of("[rune]\nfont-size = 20\n[notifications]\nmode = \"system\"\n", own).size == 20
+    assert read_of("[notifications]\nmode = \"system\"\n", own).notes
+    assert took.contains(("Text size", "15 pt")) && took.contains(("Theme", "phux")) && took.contains(("Line height", "1.4"))
+    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Glass, Density")
+}
+
+test "it is done once, and never over what was chosen here" {
+    let (own, _, _) = after(.Some(PREFS), "", "appearance = \"light\"\n")
+    assert own.contains("[old-app]") && read_of("", own).theme_dark == .Some(false) && read_of("", own).theme_house.is_empty()
+    assert after(.Some("{\"font_size\": 30}"), "", own).0 == own
+}
+
+test "someone who never had the old app is told nothing" {
+    let (own, _, _) = after(.None, "[rune]\nfont-size = 20\n", "")
+    assert own.is_empty()
+    assert !came(loaded("", own)).any({ x => x.0 == "Came along" }) && !rows_of(loaded("", ""), false).contains("old")
+}
+
+test "a file that is no list of choices is said and changes nothing" {
+    let said = moves(.Some("{ not json"), "", "", all_facts())
+    assert if said is .Err(why) { why.contains("could not be read") } else { false }
+}
+
+test "the keys of the old app work beside the usual ones, and a key taken away is away" {
+    let config = "[rune.keys]\n\"cmd+shift+r\" = \"split-right\"\n\"ctrl+b>v\" = \"split-right\"\n\"ctrl+shift+d\" = \"zoom-pane\"\n\"ctrl+shift+g\" = \"none\"\n\"ctrl+alt+p\" = \"popup\"\n\"ctrl+b>V\" = \"plugin:ex.pick/fruit\"\n\"f20\" = \"settings\"\n"
+    let (own, took, left) = after(.None, config, "")
+    let keys = keys_of(all_facts(), own)
+    let of = [k.1.clone() for k in keys.one if k.0.shown(false) == "Ctrl+Shift+D"]
+    assert of == ["fill-window"]
+    assert keys.one.any({ k => k.1 == "fill-window" && k.0.shown(false) == "Ctrl+Shift+Enter" })
+    assert keys.one.any({ k => k.1 == "split-right" && k.0.shown(false) == "Shift+Super+R" })
+    assert !keys.one.any({ k => k.1 == "changes" })
+    assert keys.more.any({ k => k.1 == "split-right" }) && keys.more.any({ k => k.1 == "plugin:ex.pick:fruit" })
+    assert took.contains(("Changes", "no key"))
+    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Key ctrl+alt+p, Key f20")
+}
+
+test "a key of the old app is spelled as this app has it, on both systems" {
+    std.test.assert_eq("named", old_chord("Ctrl+Shift+BracketLeft", false) ?? "", "ctrl-shift-[")
+    std.test.assert_eq("mod", "${old_chord("mod+-", true) ?? ""} ${old_chord("mod+-", false) ?? ""}", "cmd-minus ctrl-minus")
+    std.test.assert_eq("way", old_way("ctrl+b>%", false) ?? "", "ctrl-b %")
+    assert old_chord("a+b", false) is .None && old_chord("ctrl+", false) is .None && old_chord("ctrl+ctrl+a", false) is .None
+}
+
+test "a wrong value of the old app is named and left out" {
+    let (own, _, left) = after(.Some("{\"font_size\": 60, \"cursor_style\": \"ring\", \"theme\": \"file:mine\"}"), "", "")
+    assert read_of("", own).size == 13 && read_of("", own).fault.is_empty()
+    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Theme mine, Text size, Cursor")
+}
+
+test "what a state does is one choice here, and the rest of it is named" {
+    let (own, _, left) = after(.None, "[rune.activity.done]\nnotify = false\n[rune.activity.failed]\nnotify = false\nsound = \"Glass\"\n[rune]\nglass = 10\n", "")
+    assert !read_of("", own).ended
+    std.test.assert_eq("left", std.text.join(["${x.0}: ${x.1}" for x in left], "; "), "What \"failed\" does: sound; Glass: 10, not in this app")
+}
+
+test "a theme of the app is worn from the start, and goes when the usual look is chosen" {
+    let s = loaded("[theme]\nname = \"mine\"\n", "theme = \"nord\"\n")
+    let t = worn(s, read_now(s)) ?? { assert false; return }
+    assert t.title == "Nord" && t.bg == vt.Rgb { r: 46, g: 52, b: 64 } && t.ansi[1] == vt.Rgb { r: 191, g: 97, b: 106 }
+    s.pick = 1
+    let out = desk.base.Out {}
+    keep_theme(mut s, facts(), mut out)
+    assert out.asks.any({ a => a is .Paint { ink: .None } })
+    assert !out.asks.any({ a => a is .Save { what: "desk", edits, .. } && patch("theme = \"nord\"\n", edits).contains("nord") })
+}
+
+test "a theme that phux knows is worn once its file has been read" {
+    let s = loaded("[theme]\nname = \"mine\"\n", "")
+    let out = desk.base.Out {}
+    let file = "background = \"#101010\"\nforeground = \"#e0e0e0\"\nred = \"#a00000\"\ngreen = \"#00a000\"\nyellow = \"#a0a000\"\nblue = \"#0000a0\"\nmagenta = \"#a000a0\"\ncyan = \"#00a0a0\"\n"
+    heard(mut s, facts(), .Loaded { what: "theme:mine", text: .Some(file), fault: "" }, mut out)
+    let ink: Option<desk.base.Ink> = .None
+    for a in out.asks { if a is .Paint { ink: .Some(i) } { ink = .Some(i) } }
+    let i = ink ?? { assert false; return }
+    assert i.bg.r == 16 && i.ansi[5] == vt.Rgb { r: 160, g: 0, b: 160 } && i.ansi[13] == vt.Rgb { r: 179, g: 51, b: 179 }
+}

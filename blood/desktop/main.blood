@@ -57,6 +57,7 @@ pub fn main() -> u8 needs { Io } {
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         a.plugins.dir = bphux.net.state_dir()
+        a.old_app = old_app(mac)
         begin(mut a, args, kept.text)
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
@@ -303,6 +304,14 @@ priv fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
     std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
+}
+
+/// Where the Rust desktop app keeps its choices.
+priv fn old_app(mac: bool) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let given = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let folder = if mac { "${home}/Library/Application Support" } else if given.starts_with("/") { given } else { "${home}/.config" }
+    "${folder}/sh.phux.rune/prefs.json"
 }
 
 /// Writes to a file, or to standard output for `-`.

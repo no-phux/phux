@@ -57,6 +57,8 @@ pub struct App {
     pub widgets: Widgets = Widgets {},
     pub updates: Updates = Updates {},
     pub plugins: Plugins = Plugins {},
+    /// Where the Rust desktop app keeps its choices, for the settings to take over.
+    pub old_app: str = "",
     pub lua: Lua = Lua {},
     fetching: Option<Fetching> = .None,
     /// The clock of this turn.
@@ -270,7 +272,10 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
-            .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
+            .Paint { ink } => {
+                let kind: ui.terminal.ThemeKind = if ink is .Some(c) { if c.dark { .Dark } else { .Light } } else { a.look.kind }
+                a.look = a.panes.wear(kind, a.look.size, ink)
+            },
             .Lend { to } => a.lend(to),
             .Grant { rights } => { a.plugins.rights = rights.clone() },
             .ListPlugins => { a.list_plugins(); a.load_lua() },

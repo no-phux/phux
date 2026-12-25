@@ -103,6 +103,11 @@ export async function deskRun(args: readonly string[]): Promise<number> {
       env["SSH_AUTH_SOCK"] = join(folder, "agent");
       agent = startAgent(server, env["SSH_AUTH_SOCK"]);
     }
+    // What is there before the app starts: `# before SHELL COMMAND`.
+    for (const [, before] of text.matchAll(/^# before (.+)$/gm)) {
+      const did = Bun.spawnSync(["sh", "-c", before ?? ""], { env, stdio: ["ignore", "inherit", "inherit"], timeout: 10_000 });
+      if (!did.success) throw new Failure(`could not do before the script: ${before}`);
+    }
     const app = Bun.spawn(
       [program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path],
       {

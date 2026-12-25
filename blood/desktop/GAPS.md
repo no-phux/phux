@@ -86,6 +86,7 @@
   longer than 0.4 s two clicks may count as one each.
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
+- The theme "System" is always the dark one: `ui` does not say whether the system is light.
 - One cell size for all windows: on two screens of different scale, one of them is measured for the other.
 - `ui` needs wgpu-native, which a package cannot bring.
 - Not tried in the whole app on a Mac: the menu bar, the number on the Dock, secure input at a password, Option as
