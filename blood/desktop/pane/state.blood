@@ -101,7 +101,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         }
     }
     let .Some(p) = on else { return }
-    if act.name == "find-in-pane" { find(mut s, p, mut out); return }
+    if act.name == "find-in-pane" { find(mut s, p, desk.base.argument(act, "text"), mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
     if act.name == "select-all" { out.asks.push(.Touch { on: p.clone(), touch: .SelectAll }); return }
     if act.name == "ask-link" { follow(mut s, f, p, .Url(desk.base.argument(act, "url")), false, mut out); return }

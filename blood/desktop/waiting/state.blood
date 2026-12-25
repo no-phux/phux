@@ -57,6 +57,8 @@ pub enum Msg {
     Visit { id: str },
     /// Escape. Closes the list and keeps the draft.
     Close,
+    /// Writes the next suggested answer into the field, or the one before it.
+    Suggest { by: i64 },
     /// Shift+Return. Stays in the field and makes no line.
     Hold,
 }
@@ -108,6 +110,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Dismiss { id } => dismiss(mut s, f, id, mut out),
         .Visit { id } => for w in f.waiting { if w.is(id) && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
         .Close => { out.asks.push(.Close) },
+        .Suggest { by } => suggest_next(mut s, f, by),
         .Hold => {},
     }
 }

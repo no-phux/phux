@@ -50,7 +50,7 @@ pub fn read_asked(url: str) -> Option<Asked> {
 pub fn bare(text: str) -> str {
     let from: u64 = if text.starts_with("/") { 1 } else { 0 }
     let to: u64 = text.len
-    while to > from && text[to - 1..to] == "/" { to -= 1 }
+    while to > from && text.byte(to - 1) == '/' { to -= 1 }
     text[from..to].clone()
 }
 

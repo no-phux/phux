@@ -240,6 +240,8 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     // The changes stay beside the panes, so every command goes on working there.
     if !f.over.is_empty() && !f.beside_has_keys() {
         v.key(.Escape, ui.Mods {}, .Away)
+        // `ui` would move the keyboard to a button that nothing marks, or to the panes behind this.
+        for shift in [false, true] { v.key(.Tab, ui.Mods { shift }, .Stay) }
         if w.top() is .Some(o) && o.is_panel() {
             for k in f.keys { if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
         }

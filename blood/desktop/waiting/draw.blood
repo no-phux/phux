@@ -15,10 +15,17 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-            if answering(s, all) { v.text("how", if s.held.is_empty() { "Return sends an answer." } else { "Return sends an answer. An approval has its own key." }, v.style(ink(f, f.look.quiet))) }
+            if answering(s, all) { v.text("how", how(s, all), v.style(ink(f, f.look.quiet))) }
         }
     }
     bind(s, f, mut v)
+}
+
+/// What the keys do, for the chosen card.
+priv fn how(s: State, all: [Card]) -> str {
+    let tab = if all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { "Tab writes a suggested answer. " } else { "" }
+    let own = if s.held.is_empty() { "" } else { " An approval has its own key." }
+    "${tab}Return sends an answer.${own}"
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
@@ -118,6 +125,12 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<
     v.on_key(.Escape, ui.Mods {}, .Close)
     v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
     v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+    suggest(mut v)
+}
+
+priv fn suggest(mut v: ui.View<Msg>) {
+    v.on_key(.Tab, ui.Mods {}, .Suggest { by: 1 })
+    v.on_key(.Tab, ui.Mods { shift: true }, .Suggest { by: -1 })
 }
 
 priv fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {

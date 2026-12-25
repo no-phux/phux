@@ -97,3 +97,14 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     // It came to look like that after the notice did, which is where one looks.
     if f.waiting[i].doubtful { out.asks.push(.Notice { note: desk.base.Notice { id: "unsent", title: "Nothing was sent", body: DOUBT.clone() } }) }
 }
+
+/// Writes the suggested answer after the one in the field, or before it. Words of the person's own stay.
+priv fn suggest_next(mut s: State, f: desk.base.Facts, by: i64) {
+    let .Some(c) = card_of(cards(s, f), s.chosen) else { return }
+    if c.choices.is_empty() || c.doubtful { return }
+    let n = c.choices.len()
+    let now = c.choices.find_index({ x => x == draft_for(s, c.id) })
+    if now is .None && !draft_for(s, c.id).trim().is_empty() { return }
+    let i = if now is .Some(i) { if by < 0 { (i + n - 1) % n } else { (i + 1) % n } } else if by < 0 { n - 1 } else { 0 }
+    put_draft(mut s, f, c.id, c.choices[i])
+}

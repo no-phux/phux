@@ -177,11 +177,8 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Notice { id, reply } => a.heard_notice(id, reply),
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
-            let top = a.windows[w].top()
-            // A press on the pane under an open search took the keyboard away from it.
-            let aside = msg is .Pane(.Mouse { .. })
             a.told(w, move msg)
-            a.give_keys(w, if aside { .None } else { top }, mut cmds)
+            a.give_keys(w, mut cmds)
         },
     }
     if std.mem.take(mut a.fills) { cmds.fullscreen() }
@@ -201,14 +198,11 @@ priv fn only_types(a: App, e: Event) -> bool {
     if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
 }
 
-/// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
-/// open over the panes they share one node.
-priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
+/// Gives the keyboard to what is open now, and else to the panes, which share one node. A press gave it to what
+/// it hit, so this is done after each: what is marked has the keys.
+priv fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
-    let now = a.windows[w].top()
-    if now is .None { cmds.focus(keyboard()) }
-    // A button of the changes that was pressed may be gone, and the keyboard with it.
-    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
+    cmds.focus(if a.windows[w].top() is .Some(o) { over_keys(o) } else { keyboard() })
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -231,6 +225,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
+        .Stay => {},
         // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
         .Pane(.Key { key }) => {
             let waits = if a.windows[w].top() is .Some(o) { desk.settings.waits_for_key(o) } else { false }

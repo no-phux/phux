@@ -36,7 +36,15 @@ priv fn keys_of(f: desk.base.Facts, text: str) -> Bound {
 
 priv fn is_none(v: toml.Value) -> bool { if v is .Str(s) { s.is_empty() || s == "none" } else { false } }
 
-priv fn ways_of(v: toml.Value, mac: bool) -> Vec<Vec<desk.base.Chord>> {
+/// The commands whose key a pane cannot do without, such as `space`. They keep the usual one.
+priv fn typing_keys(doc: toml.Value) -> Vec<str> {
+    let .Some(.Table { entries }) = doc.get_table("keys") else { return [] }
+    [e.key.clone() for e in entries if written(e.value, false).any({ way => !way[0].is_free() })]
+}
+
+priv fn ways_of(v: toml.Value, mac: bool) -> Vec<Vec<desk.base.Chord>> { written(v, mac).filter({ way => way[0].is_free() }) }
+
+priv fn written(v: toml.Value, mac: bool) -> Vec<Vec<desk.base.Chord>> {
     let out: Vec<Vec<desk.base.Chord>> = []
     if v is .Str(s) && !is_none(v) { if desk.base.parse_chords(s, mac) is .Some(way) { out.push(move way) } }
     if v is .Array { items } { for x in items { if x is .Str(s) { if desk.base.parse_chords(s, mac) is .Some(way) { out.push(move way) } } } }

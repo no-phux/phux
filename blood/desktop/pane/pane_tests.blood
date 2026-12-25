@@ -164,6 +164,7 @@ test "a link that was shown in full opens at once, but not one that would open a
 test "the text of a link may say anything but another address" {
     let url = "https://good.example.com/a/b?c=1"
     for text in ["click here", "(see v1.2.3)", "good.example.com", "https://good.example.com/a", "good.example.com/a/b,", "HTTPS://GOOD.example.com/"] { assert !names_another(text, url) }
+    for text in ["ä", "漢 bank ü", "\"é\"", "👩‍👩‍👧"] { assert !names_another(text, url) }
     for text in ["https://bank.com", "go to bank.com now", "example.com", "good.example.co", "http://good.example.com", "www.good.example.com", "10.0.0.1", "good.example.com:81/a"] { assert names_another(text, url) }
 }
 
@@ -294,7 +295,7 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
     let s = State {}
     let f = facts(tile_of())
     let out = desk.base.Out {}
-    find(mut s, on(), mut out)
+    find(mut s, on(), "", mut out)
     update(mut s, f, .Look { text: "err" }, mut out)
     update(mut s, f, .Look { text: "Err" }, mut out)
     assert out.asks[1] is .Touch { touch: .Find { exact: false, .. }, .. }

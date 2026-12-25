@@ -16,7 +16,7 @@ priv const WRITES: [str; 24] = [
 
 /// The server's end of the views that the app has open.
 priv struct Stream { block: Vec<u8>, n: u64, next: u64 }
-priv struct Fake { app: App, streams: Vec<Stream> = [], opened: u64 = 0, live: u64 = 0, printed: u64 = 0 }
+pub struct Fake { app: App, streams: Vec<Stream> = [], opened: u64 = 0, live: u64 = 0, printed: u64 = 0 }
 
 priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
@@ -55,7 +55,7 @@ priv fn met() -> Fake fails { std.Malformed } {
 }
 
 /// Says what changed in the session, or in what runs.
-priv fn Fake.tell(mut s: Fake, change: str) fails { std.Malformed } {
+pub fn Fake.tell(mut s: Fake, change: str) fails { std.Malformed } {
     s.live += 1
     s.app.lines[0].core.apply(bphux.two.EVENT, frame([(4, raw(HOST)), (5, raw(HOST)), (7, num(s.live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
 }
@@ -100,7 +100,7 @@ priv fn Fake.open(mut s: Fake, asked: [u8]) fails { std.Malformed } {
 }
 
 /// One turn of the main loop. True when the window is to be drawn.
-priv fn Fake.turn(mut s: Fake, step: u64) -> bool fails { std.Malformed } {
+pub fn Fake.turn(mut s: Fake, step: u64) -> bool fails { std.Malformed } {
     s.answer()?
     // Longer than output may wait for the scroll bar.
     s.app.now = (step + 1) * 1_000_000_000
