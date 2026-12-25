@@ -123,9 +123,11 @@ class Attach {
     if (after !== this.before) {
       throw new Failure(`the terminal was not given back: ${this.before}; now ${after}`);
     }
-    if (this.output.lastIndexOf(LEFT) < this.output.lastIndexOf("\x1b[?1049h")) {
-      throw new Failure("the alternate screen was not left");
-    }
+    // What a program writes last can be read here a moment after its exit.
+    await until(
+      () => this.output.lastIndexOf(LEFT) >= this.output.lastIndexOf("\x1b[?1049h"),
+      () => "the end of the alternate screen",
+    );
   }
 
   async close(): Promise<void> {
