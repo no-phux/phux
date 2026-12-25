@@ -151,7 +151,11 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
     assert_eq!(program(&app)?, "old\n");
 
     let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
-    assert_eq!(outcome.desktop, Some(Desktop::Updated));
+    let moved = format!(
+        "desktop:  Phux Blood updated from before to {}; quit it and open it again",
+        &APP_SHA[..7]
+    );
+    assert_eq!(outcome.lines().last(), Some(&moved));
     assert_eq!(outcome.document()["desktop"]["result"], "updated");
     assert_eq!(program(&app)?, "new\n");
     // Beside it stays only the one it replaced.
@@ -160,7 +164,8 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
     // The next run finds it current and downloads no app again.
     let before = fake.downloads.borrow().len();
     let again = update(&fake, &bin, Some(app), &to_blood())?;
-    assert_eq!(again.desktop, Some(Desktop::Current));
+    let current = format!("desktop:  Phux Blood is current ({})", &APP_SHA[..7]);
+    assert_eq!(again.lines().last(), Some(&current));
     let later = fake.downloads.borrow();
     assert!(
         !later[before..]
@@ -209,7 +214,7 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     assert!(offline.downloads.borrow().is_empty());
     // And on to the newer one again.
     let onward = update(&fake, &bin, Some(app.clone()), &to_blood())?;
-    assert_eq!(onward.desktop, Some(Desktop::Updated));
+    assert!(matches!(onward.desktop, Some(Desktop::Updated { .. })));
     assert_eq!(program(&app)?, "new\n");
     Ok(())
 }

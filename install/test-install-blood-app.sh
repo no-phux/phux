@@ -97,6 +97,10 @@ grep -q first "$app/phux-blood" && [[ -f $app/lib/libwgpu_native.so ]] || fail "
 grep -q blood "$TMP/cli/phux" || fail "no CLI of the channel"
 [[ "$(cat "$TMP/cli/.phux-channel")" == blood ]] || fail "the CLI does not follow the channel"
 grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
+# The SHA-256 alone is said, in one line, and not when minisign checked the signature too.
+if ! PATH="$TMP/bin:/usr/bin:/bin" command -v minisign >/dev/null; then
+  [[ "$(tail -n 1 "$TMP/out")" == 'minisign is not installed, so the downloads were checked by their SHA-256'* ]] || fail "did not say what was not checked: $(cat "$TMP/out")"
+fi
 entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
 grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
 grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
