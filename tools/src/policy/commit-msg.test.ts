@@ -64,7 +64,10 @@ test("CRLF line endings are handled without false positives or misses", () => {
 
 test("the local rules accept recent history on main", () => {
   // On another branch HEAD has its own commits too, which no pull request has checked.
-  const main = git(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/main"], ROOT).trim();
+  const main = git(
+    ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/main"],
+    ROOT,
+  ).trim();
   const from = main === "" ? "HEAD" : main;
   const subjects = git(["log", "--no-merges", "--format=%s", "-500", from], ROOT)
     .split("\n")
