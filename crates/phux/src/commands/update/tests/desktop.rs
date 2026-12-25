@@ -516,17 +516,20 @@ fn an_app_is_found_where_the_installer_noted_that_it_put_it() -> Tested {
     let (bin, place) = (scratch.path().join("bin"), scratch.path().join("my apps"));
     fs::create_dir_all(&bin)?;
     let app = seed_app(&place, "app", "blood.x")?;
-    assert_eq!(desktop::noted(&bin), None);
+    let usual = desktop::places(None);
+    assert_eq!(desktop::places(Some(&bin)), usual);
     let note = bin.join(".phux-blood-app");
     fs::write(&note, format!("{}\n", place.display()))?;
     assert_eq!(desktop::installed(Some(&bin)), Some(app.clone()));
     let installer = include_str!("../../../../../../scripts/install.sh");
     assert!(installer.contains("/.phux-blood-app\""));
-    // It was removed, or the note is no place.
+    // Once it is removed, the app of another install is not taken for it.
     fs::remove_dir_all(&app)?;
-    assert_eq!(desktop::noted(&bin), None);
+    assert_eq!(desktop::places(Some(&bin)), [place]);
+    assert_eq!(desktop::installed(Some(&bin)), None);
+    // A note that is no place says nothing.
     fs::write(&note, "my apps\n")?;
-    assert_eq!(desktop::noted(&bin), None);
+    assert_eq!(desktop::places(Some(&bin)), usual);
     Ok(())
 }
 
