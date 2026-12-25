@@ -88,17 +88,19 @@ priv const MOST_NEW: u64 = 4000
 /// the screen then. Returns how many rows further down everything is now.
 pub fn Replica.go_where(mut r: Replica, was: Rows, had: u64) -> Option<i64> {
     r.screen.scroll(.Bottom)
+    let top = r.finds(was, had)?
+    r.screen.scroll(.Delta((r.screen.scrollback_len() - top).to_i64()))
+    .Some(top.to_i64() - was.top.to_i64())
+}
+
+/// The row where `was` begins in this picture. The viewport is at the bottom.
+pub fn Replica.finds(r: Replica, was: Rows, had: u64) -> Option<u64> {
     let now = r.screen.scrollback_len()
     // With nothing written since, all that is new is in front.
-    let guess = was.top + now
-    if guess < had { return .None }
-    let start = std.num.min(guess - had, now)
-    for back in 0..std.num.min(MOST_NEW, start) + 1 {
-        let top = start - back
-        if !r.reads(was.rows, top) { continue }
-        r.screen.scroll(.Delta((now - top).to_i64()))
-        return .Some(top.to_i64() - was.top.to_i64())
-    }
+    let start = std.num.min((was.top + now).saturating_sub(had), now)
+    // Lines below that were written since or wrap in a narrower window push it up, and in a wider one it comes down.
+    for back in 0..std.num.min(MOST_NEW, start) + 1 { if r.reads(was.rows, start - back) { return .Some(start - back) } }
+    for on in start + 1..std.num.min(start + MOST_NEW, now) + 1 { if r.reads(was.rows, on) { return .Some(on) } }
     .None
 }
 
