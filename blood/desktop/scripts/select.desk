@@ -23,15 +23,15 @@ shift click cell 6 5
 shot select.png
 run copy
 wait copied: 4
-# Past the edge the pane scrolls.
-type clear; seq 1 300
+# Past the edge the pane scrolls. It may go on by a line before the drop, so each of these begins alike.
+type clear; seq 1001 1300
 key enter
-wait 299
+wait 1299
 hold cell 10 1 240 20
-wait 250
+wait 1250
 drop 240 20
 run copy
-wait copied: 5
+wait copied: 2
 # Looking further up, with more coming below.
 sh phux send-keys work 'echo more' Enter
 wait New output below
