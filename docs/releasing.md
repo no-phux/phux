@@ -101,9 +101,9 @@ out what the change cannot affect. These builds use thin LTO, which takes less
 time than the full LTO of `next` and stable.
 
 GitHub runs schedules from `main` only, so `next.yml` there starts `blood.yml`
-every four hours with everything in it, and Blood's newest compiler. `next.yml`
-run on `BLOOD` publishes the newest commit with a green `blood` run, if that
-run did not. By hand: `gh workflow run blood.yml --ref BLOOD`.
+every four hours with everything in it, and Blood's newest compiler. By
+hand: `gh workflow run blood.yml --ref BLOOD`. For one commit that is on
+`BLOOD`: `gh workflow run next.yml --ref BLOOD -f sha=COMMIT`.
 
 ## LTS
 
