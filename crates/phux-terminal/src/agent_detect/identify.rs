@@ -18,6 +18,11 @@ const RUNTIME_WRAPPERS: [&str; 14] = [
 ];
 /// A longer file name than this is not worth the room on the wire.
 const MAX_SCRIPT_NAME: usize = 64;
+/// What a script's file name ends in, where nothing else tells it from a
+/// flag's value.
+const SCRIPT_FILES: [&str; 9] = [
+    ".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".tsx", ".jsx",
+];
 const PANE_SHELLS: [&str; 4] = ["sh", "bash", "zsh", "fish"];
 
 /// Suffixes stripped from a script name before matching (`cli.js` -> `cli`).
@@ -174,36 +179,85 @@ fn pane_occupant(
     }
 }
 
-/// The file name of the script an interpreter was started with. Only the name:
-/// folders and arguments may be private. None when it runs a string of code.
+/// The file name of the script an interpreter was started with, or the name
+/// after `run` or `-m`. Only that name: folders and arguments may be private,
+/// so where a flag leaves it open which word is the script, there is none.
+/// None also when it runs a string of code or its own input.
 fn script_name(argv: &[String]) -> Option<String> {
     let leader = basename(argv.first()?).trim_start_matches('-');
-    if !RUNTIME_WRAPPERS.contains(&leader) {
+    // `env` becomes the program, and what comes first may be `TOKEN=...`.
+    if !RUNTIME_WRAPPERS.contains(&leader) || leader == "env" {
         return None;
     }
-    let mut after_flag = false;
-    for arg in argv.iter().skip(1) {
-        if arg.starts_with('-') {
-            if runs_a_string(leader, arg) {
-                return None;
-            }
-            after_flag = true;
-            continue;
-        }
-        // `bun run dev`, `uv run tool.py`.
-        if arg == "run" && ["bun", "deno", "uv"].contains(&leader) {
-            continue;
-        }
-        // What follows a flag may be its value: `bash -o pipefail build.sh`.
-        if after_flag && !arg.contains(['/', '.']) {
-            continue;
-        }
-        let name = basename(arg);
-        let is_plain =
-            (1..=MAX_SCRIPT_NAME).contains(&name.len()) && !name.chars().any(char::is_control);
-        return is_plain.then(|| name.to_owned());
+    let mut words = argv.iter().skip(1).map(String::as_str).peekable();
+    if ["bun", "deno", "uv"].contains(&leader) {
+        words.next_if_eq(&"run");
     }
-    None
+    let mut unsure = false;
+    while let Some(flag) = words.next_if(|arg| arg.starts_with(['-', '+'])) {
+        match after_flag(leader, flag)? {
+            AfterFlag::Script => {}
+            AfterFlag::Value => drop(words.next()),
+            AfterFlag::Unsure => unsure = true,
+            AfterFlag::Operand => {
+                unsure = false;
+                break;
+            }
+        }
+    }
+    let word = words.next()?;
+    let name = basename(word);
+    let is_script = !unsure || SCRIPT_FILES.iter().any(|suffix| name.ends_with(suffix));
+    let is_plain =
+        (1..=MAX_SCRIPT_NAME).contains(&name.len()) && !name.chars().any(char::is_control);
+    // An address can carry a password.
+    (is_script && is_plain && !word.contains("://")).then(|| name.to_owned())
+}
+
+/// What the word after an interpreter's flag is.
+enum AfterFlag {
+    /// The script, or another flag.
+    Script,
+    /// The flag's value.
+    Value,
+    /// Either of these.
+    Unsure,
+    /// The script or module, also if it looks like a flag.
+    Operand,
+}
+
+/// None when no script follows at all: code, or the program's own input.
+fn after_flag(leader: &str, flag: &str) -> Option<AfterFlag> {
+    if flag == "-" || runs_a_string(leader, flag) {
+        return None;
+    }
+    if flag == "--" {
+        return Some(AfterFlag::Operand);
+    }
+    if flag.starts_with("--") {
+        return Some(AfterFlag::Unsure);
+    }
+    match leader {
+        "sh" | "bash" | "zsh" if flag.contains('s') => None,
+        "sh" | "bash" | "zsh" if flag.contains(['o', 'O']) => Some(AfterFlag::Value),
+        "sh" | "bash" | "zsh" => Some(AfterFlag::Script),
+        "python" | "python3" => after_python_flag(flag),
+        _ => Some(AfterFlag::Unsure),
+    }
+}
+
+/// `-W` and `-X` take a value and `-m` a module, in the same word or the next.
+fn after_python_flag(flag: &str) -> Option<AfterFlag> {
+    let Some(at) = flag.find(['W', 'X', 'm']) else {
+        return Some(AfterFlag::Script);
+    };
+    let is_last = at + 1 == flag.len();
+    match (flag[at..].starts_with('m'), is_last) {
+        (true, true) => Some(AfterFlag::Operand),
+        (true, false) => None,
+        (false, true) => Some(AfterFlag::Value),
+        (false, false) => Some(AfterFlag::Script),
+    }
 }
 
 /// `bash -lc CODE`, `python -c CODE`, `node -e CODE`, `node --eval=CODE`.

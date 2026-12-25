@@ -3,6 +3,7 @@ import { required, UsageError, type Command } from "../lib/command.ts";
 import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { isCommitChannel } from "./manifest.ts";
+import { main as deskPlan } from "./desk-plan.ts";
 import { main as nextPlan } from "./next-plan.ts";
 import { ciGreen, main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
@@ -39,6 +40,18 @@ export const commands: Record<string, Command> = {
         throw new UsageError("expected next or blood, then one SHA");
       }
       return nextPlan(channel, sha);
+    },
+  },
+  "desk-plan": {
+    summary: "Decide whether blood.yml builds the desktop app for a commit of BLOOD (outputs).",
+    usage: "SHA [--published]",
+    help: "With --published, against the app that the channel publishes; else the last that was built.",
+    run(args) {
+      const options = { published: { type: "boolean" } } as const;
+      const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
+      const [sha, ...extra] = positionals;
+      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
+      return deskPlan(sha, values.published === true);
     },
   },
   "dispatch-integration-publishes": {

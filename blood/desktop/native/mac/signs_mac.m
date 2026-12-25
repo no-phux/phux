@@ -10,6 +10,30 @@ __attribute__((weak)) void blood_ui_set_option_is_alt(uint32_t sides) { (void)si
 
 void phux_native_beep(void) { NSBeep(); }
 
+static NSString *text_of(const uint8_t *at, uint64_t len) {
+    return [[NSString alloc] initWithBytes:at length:len encoding:NSUTF8StringEncoding];
+}
+
+int32_t phux_native_give_links(const uint8_t *scheme, uint64_t scheme_len, const uint8_t *app, uint64_t app_len) {
+    @autoreleasepool {
+        NSString *links = text_of(scheme, scheme_len), *name = text_of(app, app_len);
+        if (links.length == 0 || name.length == 0) return NATIVE_ERR_INVALID_ARG;
+        /* The one that runs: another copy of it may lie elsewhere. */
+        NSURL *at = [name isEqualToString:NSBundle.mainBundle.bundleIdentifier]
+            ? NSBundle.mainBundle.bundleURL
+            : [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:name];
+        if (at == nil) return NATIVE_ERR_FAILED;
+        __block int32_t done = NATIVE_ERR_FAILED;
+        dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+        [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:at toOpenURLsWithScheme:links completionHandler:^(NSError *why) {
+            done = why == nil ? NATIVE_OK : NATIVE_ERR_FAILED;
+            dispatch_semaphore_signal(answered);
+        }];
+        if (dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0) return NATIVE_ERR_FAILED;
+        return done;
+    }
+}
+
 void phux_native_dock_number(uint64_t n) {
     NSApp.dockTile.badgeLabel = n == 0 ? nil : [NSString stringWithFormat:@"%llu", (unsigned long long)n];
 }
