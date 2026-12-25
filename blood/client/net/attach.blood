@@ -32,7 +32,7 @@ priv enum Next {
     Other,
 }
 
-bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym, ParentSym }
+bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym, ParentSym, ModeSym }
 
 /// Attaches the terminal on standard input and output until the person leaves. Answers the exit
 /// status.
@@ -283,7 +283,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
         // Killed, it left the terminal to the shell, which must not share it with this client.
-        if ParentSym.parent() != ui.parent { return .Over { why: "phux ended" } }
+        if ParentSym.parent() != ui.parent { may_put_back(input); return .Over { why: "phux ended" } }
         // Packing goes on a little each round.
         if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 
