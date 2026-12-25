@@ -1,13 +1,19 @@
 namespace desk.app
 
-test "a change after a quiet moment is drawn at once, and what follows it with the next picture" {
+test "text after a quiet moment is drawn at once, and what follows it with the next picture" {
     let p = Pace {}
-    assert !p.draws(false, 1000) && p.wake() is .None
-    assert p.draws(true, 1000) && p.wake() is .None
-    assert !p.draws(true, 2000)
+    assert !p.draws(.Nothing, 1000) && p.wake() is .None
+    assert p.draws(.Text, 1000) && p.wake() is .None
+    assert !p.draws(.Text, 2000)
     assert p.wake() == .Some(1000 + PICTURE_NS) && p.reads_at(2000) == 1000 + PICTURE_NS
-    assert !p.draws(false, PICTURE_NS)
-    assert p.draws(false, 1000 + PICTURE_NS) && p.wake() is .None
-    assert !p.draws(false, 1000 + 3 * PICTURE_NS)
+    assert !p.draws(.Nothing, PICTURE_NS)
+    assert p.draws(.Nothing, 1000 + PICTURE_NS) && p.wake() is .None
+    assert !p.draws(.Nothing, 1000 + 3 * PICTURE_NS)
     assert p.reads_at(1000 + 3 * PICTURE_NS) == 1000 + 4 * PICTURE_NS
+}
+
+test "what is not text never waits, and takes the text along" {
+    let p = Pace {}
+    assert p.draws(.Text, 1000) && !p.draws(.Text, 2000)
+    assert p.draws(.More, 3000) && p.wake() is .None
 }
