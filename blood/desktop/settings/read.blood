@@ -20,6 +20,8 @@ pub struct Read {
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
     pub notes: bool = true,
+    /// As phux writes it: `off`, `while-agents-work` or `always`.
+    pub awake: str = "off",
     /// Also when an agent has finished or failed.
     pub ended: bool = true,
     pub start: Start = .Last,
@@ -28,6 +30,7 @@ pub struct Read {
     pub theme_dark: Option<bool> = .None,
     pub ink: Option<desk.base.Ink> = .None,
     pub keys: Vec<(desk.base.Chord, str)> = [],
+    pub after: Vec<(Vec<desk.base.Chord>, str)> = [],
     /// The computers that may use the ssh-agent.
     pub lent: Vec<str> = [],
     pub fault: str = "",
@@ -62,6 +65,7 @@ pub fn read_of(config: str, desk: str) -> Read {
             if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
             else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
         }
+        r.awake = defaults.get_str("keep-awake") ?? "off"
         r.copy = rune.get_bool("copy-on-select") ?? false
         let mode = notes.get_str("mode") ?? "system"
         r.notes = mode != "off"

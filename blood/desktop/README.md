@@ -50,6 +50,8 @@ Rules:
 - A key goes to the pane that has the keyboard on screen: ask `Type`. When that pane is still coming, or away with its
   connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
   asks `Give`.
+- Keys are in the `[keys]` of `desktop.toml`: `split-right = "ctrl-shift-d"`, several one after the other as `"ctrl-b v"`, a list for
+  more than one way, and `"none"`. After the first of several the next one goes to `settings/keys.blood`, never to a pane.
 - Focus moves only when the person asks for it: `Focus`, `Show`, `Visit`.
 - The app starts a server for this computer once, when it finds none at its own start (`app/start.blood`). One that stops later
   is started only by the person, with `start-server`. A session that a returning server does not have yet is looked for
