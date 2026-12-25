@@ -143,6 +143,8 @@ pub enum Ask {
     Manner { manner: Manner },
     /// Which families have letters of one width. The answer is `Ran` with a line for each.
     Fonts { area: str, what: str },
+    /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.
+    Login { area: str, what: str, change: Option<bool> },
     /// What the system is to show a notice for.
     Notify { notices: Notices },
 }
@@ -167,6 +169,8 @@ pub struct Manner {
     pub bell: bool = false,
     /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
     pub secure: bool = true,
+    /// An icon in the menu bar says how much waits. Only a Mac has it.
+    pub icon: bool = false,
 }
 
 /// What makes a notice while nobody looks at the pane.
@@ -208,6 +212,8 @@ pub enum News {
     Saved { what: str, text: str, fault: str },
     Due { what: str },
     Checkout { turn: u64, answer: bphux.state.CheckoutAnswer },
+    /// How it stands with opening at login. `why` says why it could not be changed, or is empty.
+    AtLogin { state: native.AtLogin, why: str },
     /// What the area had open over the window was closed.
     Shut { what: str },
 }

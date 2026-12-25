@@ -81,14 +81,14 @@ pub fn main() -> u8 needs { Io } {
             if front is .Some(win) {
                 waits = std.mem.take(mut early)
                 for e in edge.turn(mut a, now) { waits.push(e.clone()) }
-                if hosted { waits.append_move(hear_system(mut a, win)) }
+                if hosted { waits.append_move(hear_system(mut a, mut edge, win)) }
                 for l in mut a.lines { if l.turn() { changed = true } }
                 if dress(mut r, mut a, mut worn) { measured = 0.0; changed = true }
                 measured = measured_again(mut r, win, measured, mut a)
                 clipped(mut r, win, now, mut edge, mut waits)
             }
             if titled(r, mut a) { changed = true }
-            if hosted && mac && front is .Some(_) { edge.show_menus(a) }
+            if hosted && mac && front is .Some(_) { edge.show_menus(a); edge.show_outside(a) }
             if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
             if deliver(mut r, mut a, front, waits) { changed = true }
@@ -240,7 +240,7 @@ priv fn started() -> bool needs { native.AppHost } {
 }
 
 /// Takes all that the system has for the app. The answer is what the window in front, `win`, has to be told.
-priv fn hear_system(mut a: desk.app.App, win: u32) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
+priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
     let heard: Vec<desk.app.Event> = []
     loop {
         let got = native.AppHost.poll_app_event() ?? .None
@@ -249,7 +249,10 @@ priv fn hear_system(mut a: desk.app.App, win: u32) -> Vec<desk.app.Event> needs 
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
+            .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
             .Menu { command } => {
+                if desk.edge.only_front(command) { continue }
+                if edge.led_to(command) is .Some(place) { a.go_to(place); continue }
                 // What it opens has the keyboard once it is drawn.
                 a.opened = .Some(win)
                 heard.push(.In { win, msg: .Run { name: command.clone() } })

@@ -27,6 +27,8 @@ pub struct State {
     pub early: Vec<Early> = [],
     /// Keys found in a `[desktop]` table, kept until `desktop.toml` can take them.
     pub moved: Vec<desk.base.Edit> = [],
+    /// Whether the app opens at login, once the system has said so.
+    pub login: Option<native.AtLogin> = .None,
     /// The keys pressed so far of a command that has several, one after the other.
     pub typed: Vec<desk.base.Chord> = [],
     /// The page of what can come next is up. Someone who knows the keys is done before it.
@@ -117,6 +119,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
             if top.area == "settings" { out.asks.push(.Close); return }
         }
         s.at = 0
+        if f.mac { ask_login(.None, mut out) }
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
     }
@@ -168,6 +171,8 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
         "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
+        "icon" => write_config(mut s, f, [set_value("rune.menu-bar-icon", if read.manner.icon { "false" } else { "true" })], mut out),
+        "login" => change_login(s, mut out),
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
         "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
@@ -339,10 +344,10 @@ priv fn picked_theme(s: State, read: Read) -> u64 {
 }
 
 /// The settings a person can name, in the order they are drawn.
-/// The rows of the settings. Only a Mac has an Option key.
+/// The rows of the settings. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
 pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "awake", "meta", "start", "keys"].to_vec()
-    if !mac { rows.retain { r => r != "meta" } }
+    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "icon", "awake", "meta", "login", "start", "keys"].to_vec()
+    if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
     rows
 }
 
@@ -358,6 +363,8 @@ pub fn label(name: str) -> str {
     else if name == "meta" { "Option key types Alt" }
     else if name == "notes" { "Notifications" }
     else if name == "ended" { "When an agent finishes" }
+    else if name == "icon" { "Icon in the menu bar" }
+    else if name == "login" { "Open at login" }
     else if name == "awake" { "Keep the computer awake" }
     else if name == "start" { "Window start" }
     else { "Keys" }
@@ -378,6 +385,7 @@ pub fn value_of(name: str, read: Read) -> str {
     else if name == "meta" { meta_label(read.manner.meta) }
     else if name == "notes" { if read.notes { "On" } else { "Off" } }
     else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
+    else if name == "icon" { if read.manner.icon { "On" } else { "Off" } }
     else if name == "awake" { if read.awake == "always" { "Always" } else if read.awake == "while-agents-work" { "While an agent works" } else { "Off" } }
     else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }
     else { "All keys" }

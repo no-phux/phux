@@ -88,6 +88,15 @@ static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *
     if (texts.count > 0) native_push_event('o', texts);
 }
 
+/* The menu of the picture in the Dock. */
+static NSMenu *g_dock = nil;
+
+/* -[NSApplicationDelegate applicationDockMenu:] */
+static NSMenu *app_dock_menu(id self, SEL _cmd, NSApplication *app) {
+    (void)self; (void)_cmd; (void)app;
+    return g_dock;
+}
+
 @interface PhuxNativeApp : NSObject
 @end
 
@@ -106,12 +115,19 @@ static void app_opened(id self, SEL _cmd, NSApplication *app, NSArray<NSURL *> *
                                                    forEventClass:kInternetEventClass andEventID:kAEGetURL];
     id<NSApplicationDelegate> delegate = NSApp.delegate;
     if (delegate == nil || !class_addMethod([delegate class], @selector(application:openURLs:), (IMP)app_opened, "v@:@@")) return;
+    class_addMethod([delegate class], @selector(applicationDockMenu:), (IMP)app_dock_menu, "@@:@");
     NSApp.delegate = nil;
     NSApp.delegate = delegate;
 }
 
 - (void)menuCommand:(NSMenuItem *)item {
     if ([item.representedObject isKindOfClass:[NSString class]]) native_push_event('m', @[ item.representedObject ]);
+}
+
+/* A command that was picked while another app may be in front. */
+- (void)outsideCommand:(NSMenuItem *)item {
+    native_come_forward();
+    [self menuCommand:item];
 }
 
 /* Entries of NSServices name this with NSMessage `phuxService`. */
@@ -310,6 +326,54 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
         app_hide_replaced(bar, menus);
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
         NSApp.servicesMenu = services;
+        return NATIVE_OK;
+    }
+}
+
+/* ---- Outside of the windows ---- */
+
+void native_come_forward(void) {
+    [NSApp unhide:nil];
+    bool seen = false;
+    NSWindow *away = nil;
+    for (NSWindow *window in NSApp.windows) {
+        /* The icon in the menu bar has a window too, without a title. */
+        if (!(window.styleMask & NSWindowStyleMaskTitled)) continue;
+        if (window.isMiniaturized) away = window;
+        else if (window.isVisible) seen = true;
+    }
+    if (!seen) [away deminiaturize:nil];
+    /* `activate` waits for the app in front to give way, which it does not do for a menu. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+}
+
+static void app_mark_outside(NSMenu *menu) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu != nil) app_mark_outside(item.submenu);
+        if (item.action == @selector(menuCommand:)) item.action = @selector(outsideCommand:);
+    }
+}
+
+NSMenu *native_outside_menu(const uint8_t *encoded, uint64_t len) {
+    if (encoded == NULL || len > NATIVE_MAX_INPUT_BYTES) return nil;
+    NSString *text = [[NSString alloc] initWithBytes:encoded length:(NSUInteger)len encoding:NSUTF8StringEncoding];
+    NSMenu *services = nil;
+    NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
+    if (menus.count != 1) return nil;
+    NSMenu *menu = menus[0].submenu;
+    app_mark_outside(menu);
+    return menu;
+}
+
+int32_t phux_native_app_set_dock(const uint8_t *encoded, uint64_t len) {
+    if (![NSThread isMainThread] || g_app == nil) return NATIVE_ERR_FAILED;
+    @autoreleasepool {
+        NSMenu *menu = len == 0 ? nil : native_outside_menu(encoded, len);
+        if (menu == nil && len > 0) return NATIVE_ERR_INVALID_ARG;
+        g_dock = menu;
         return NATIVE_OK;
     }
 }

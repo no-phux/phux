@@ -54,7 +54,7 @@ func mouse() {
 }
 
 func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14]
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14, "l": 37, "k": 40]
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
     event.flags = flags
@@ -113,6 +113,36 @@ func notice(_ wanted: String?) -> Bool {
     print("\(wanted) said \(AXUIElementPerformAction(element, action as CFString).rawValue)")
     return true
   }
+}
+func role(_ element: AXUIElement) -> String { attribute(element, kAXRoleAttribute) as? String ?? "" }
+func find(_ element: AXUIElement, _ depth: Int = 6, _ right: (AXUIElement) -> Bool) -> AXUIElement? {
+  if right(element) { return element }
+  if depth == 0 { return nil }
+  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] { if let found = find(child, depth - 1, right) { return found } }
+  return nil
+}
+/// Opens the menu of `owner` as a person does, and picks `title` in it.
+func pick(_ title: String, from owner: AXUIElement, by action: String) {
+  // Opening a menu keeps the app busy until it closes, so this call does not come back in time.
+  DispatchQueue.global().async { AXUIElementPerformAction(owner, action as CFString) }
+  for _ in 0..<30 {
+    pause(200)
+    guard let item = find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, kAXTitleAttribute) as? String == title }) else { continue }
+    print("picked \(title): \(AXUIElementPerformAction(item, kAXPressAction as CFString).rawValue)")
+    return
+  }
+  fail("no \(title) in the menu")
+}
+func dockMenu(_ app: String, _ title: String) {
+  guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { fail("no Dock") }
+  guard let picture = find(AXUIElementCreateApplication(dock.processIdentifier), 4, { role($0) == "AXDockItem" && attribute($0, kAXTitleAttribute) as? String == app }) else { fail("no \(app) in the Dock") }
+  pick(title, from: picture, by: kAXShowMenuAction)
+}
+func iconMenu(_ title: String) {
+  guard let bar = attribute(AXUIElementCreateApplication(pid), "AXExtrasMenuBar") else { fail("no icon in the menu bar") }
+  guard let icon = (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first else { fail("nothing in it") }
+  print("icon \(attribute(icon, kAXTitleAttribute) as? String ?? "") \(attribute(icon, kAXDescriptionAttribute) as? String ?? "")")
+  pick(title, from: icon, by: kAXPressAction)
 }
 func menus(_ element: AXUIElement, _ depth: Int) {
   for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -180,6 +210,12 @@ case "dock", "full":
   let name = args[1] == "dock" ? kAXMinimizedAttribute : "AXFullScreen"
   let set = windows.map { AXUIElementSetAttributeValue($0, name as CFString, args[3] == "in" ? kCFBooleanTrue : kCFBooleanFalse) }
   if set.isEmpty || set.contains(where: { $0 != .success }) { fail("\(name): \(set.map(\.rawValue))") }
+case "dockmenu": dockMenu(args[3], args[4])
+case "iconmenu": iconMenu(args[3])
+case "front": print("front \(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)")
+case "away":
+  let windows = attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+  print("away \(windows.filter { attribute($0, kAXMinimizedAttribute) as? Bool == true }.count)")
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "notices": _ = notice(nil)

@@ -170,7 +170,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if what == "check" && ok { s.update = checked(said) }
             if what == "install" { s.installed(ok, said) }
         },
-        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .AtLogin { .. } => {},
     }
 }
 

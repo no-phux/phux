@@ -52,6 +52,8 @@ sleep 2
 check "a link that starts the app" 'phux://at-launch/1'
 open -a "$app" "phux://running/2" && check "a link while it runs" 'phux://running/2'
 open -a "$app" "$out/a folder" && check "a folder opened with it" "$out/a folder"
+echo hello >"$out/a file.txt"
+open -a "$app" "$out/a file.txt" && check "a file opened with it" "$out/a file.txt"
 osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
 act mouse
 check "every button, pressed and released" "down mods=0 high=0" "up mods=0 high=0" "down mods=0 high=1" "up mods=0 high=1" \
@@ -98,6 +100,31 @@ check "groups without a name that carry something" "found AXStaticText 'in a cho
   "found AXStaticText 'takes input' alone=true in AXGroup"
 act press "Press me"
 check "a button pressed by a screen reader" "pressed 1"
+check "the Dock's menu and the icon are taken" "outside of the window true"
+check "the system says whether it opens at login" "AppEvent.Login { state: "
+osascript -e 'tell application "Finder" to activate'
+act dockmenu Probe work
+check "an entry of the Dock's menu" "dock.work"
+sleep 1
+act front
+check "which brings the app to the front" "front true"
+osascript -e 'tell application "Finder" to activate'
+act iconmenu "Show Probe"
+check "the icon says what waits" "3 waiting"
+check "an entry of its menu" "icon.show"
+sleep 1
+act front
+check "which does so too" "front true"
+act dock in
+sleep 1
+act iconmenu "Show Probe"
+sleep 1
+act away
+check "and brings back a window from the Dock" "away 0"
+act key l plain
+check "it can be made to open at login" "AppEvent.Login { state: On"
+act key k plain
+check "and no longer" "AppEvent.Login { state: Off"
 act key o plain
 sleep 2
 act key escape plain

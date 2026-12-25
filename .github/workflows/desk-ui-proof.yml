@@ -46,6 +46,8 @@ jobs:
           "$RUNNER_TEMP/ask_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
           "$RUNNER_TEMP/signs_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
+          "$RUNNER_TEMP/outside_mac_tests"
       - name: Blood's smoke test, without and with the patches
         if: ${{ !cancelled() }}
         run: |
@@ -77,6 +79,22 @@ jobs:
         run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
       - name: Use it
         run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
+      # Ours against the released app, on the graphics of a Mac.
+      - name: Measure how soon the app shows a session
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
+          mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
+          gh release download --repo no-phux/phux v0.190.1 --pattern 'phux-v*-aarch64-apple-darwin.tar.gz'
+          gh release download --repo no-phux/phux rune-v0.1.104 --pattern 'phux-rune-*-macos-arm64.zip'
+          tar -xzf phux-v*.tar.gz && unzip -q phux-rune-*.zip
+          phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
+          rust="$PWD/$(find . -path '*.app/Contents/MacOS/*' -type f -name 'phux-rune' | head -1)"
+          ls -l "$phux" "$rust" "$RUNNER_TEMP/desk"
+          bash "$GITHUB_WORKSPACE/blood/desktop/patches/probe/start.sh" "$RUNNER_TEMP/start" "$phux" "blood=$RUNNER_TEMP/desk" "rust=$rust" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Blood's tests
         if: ${{ !cancelled() }}
         run: |
@@ -88,6 +106,8 @@ jobs:
           name: desk-ui-proof
           path: |
             ${{ runner.temp }}/proof
+            ${{ runner.temp }}/start/*.log
+            ${{ runner.temp }}/start/*.png
             !${{ runner.temp }}/proof/mac
           if-no-files-found: warn
           retention-days: 14
