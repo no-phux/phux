@@ -38,10 +38,11 @@ check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 # The names of functions stay in a Linux program.
 grep -Fxq 'strip none --strip-debug target/release/phux target/release/phux-mcp' <<<"$output"
-check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
-# A Mac's program with the Blood engine says 14.4, no less and no more; one without it keeps 11.0.
+# The archive is checked as on a Mac.
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/uname"
+check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
+# A Mac's program with the Blood engine says 14.4, no less and no more; one without it keeps 11.0.
 printf 'vt.blood:1' > "$tmp/with"
 touch "$tmp/without"
 portable() { MINOS="$1" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/check-binary-portability.sh" "${@:2}" >/dev/null 2>&1; }

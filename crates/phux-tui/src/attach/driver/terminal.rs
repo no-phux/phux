@@ -492,8 +492,8 @@ pub(super) fn install_panic_hook_once() {
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // `Backtrace::capture` honors `RUST_BACKTRACE`.
-        let backtrace = std::backtrace::Backtrace::capture();
+        // Whatever `RUST_BACKTRACE` says: nobody sets it before a crash.
+        let backtrace = std::backtrace::Backtrace::force_capture();
         let location = info
             .location()
             .map_or_else(|| "<unknown>".to_owned(), ToString::to_string);
