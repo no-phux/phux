@@ -3,6 +3,18 @@ namespace desk.app
 
 /// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
+    let changed = a.settle_once()
+    let cards = false
+    for w in mut a.windows {
+        let now = w.cards_now()
+        if now != w.cards { w.cards = move now; cards = true }
+    }
+    // They need room now, and nothing else may happen for long.
+    if cards { let _ = a.settle_once() }
+    changed || cards
+}
+
+priv fn App.settle_once(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.not_on_quick()
@@ -249,6 +261,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.frames = move frames
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
+    a.windows[w].place_cards(p.list)
     a.windows[w].facts.corner = p.corner
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)

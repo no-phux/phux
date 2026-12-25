@@ -26,7 +26,6 @@ pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
         if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
-        if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
         v.describe(0, t.name)
     }
     v.on_input { move e => match e.kind {
@@ -55,14 +54,6 @@ priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.Vie
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
         v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(0.5) }) }
         v.describe(0, "${t.name}, not connected")
-    }
-}
-
-/// Says that there is more below while the person reads further up.
-pub fn news(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
-    v.row("news", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
-        let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 12.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.line), ..small(f.look.text) })
-        v.button_styled("below", "New output below", style, .Bottom { on: t.pane.clone() })
     }
 }
 

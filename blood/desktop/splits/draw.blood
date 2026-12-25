@@ -13,12 +13,14 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
-/// Above the panes: what is said about a frame, and where a dragged pane would land. The pane itself is dimmed.
+/// Above the rest: what is said about a frame, and where a dragged pane would land. The pane itself is dimmed.
 pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
         let .Some(says) = x.says() else { continue }
-        if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, says, end, mut v) } } else { at(mut v, "message", i, x.body) { mut v => message(f, x, says, mut v) } }
+        if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, says, end, mut v) } } 
+        else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.notice is .None || x.help is .Some(_) { desk.base.card_row("answers", mut v) { mut v => helps(f, x, mut v) } } } }
+        else { at(mut v, "message", i, x.body) { mut v => alone(f, x, says, mut v) } }
     }
     if s.carried is .Some(p) && f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } }
     if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.08), f.look.accent, mut v) } }
@@ -38,21 +40,30 @@ priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.Vie
 
 priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }
 
-/// How wide a message may be.
-priv const CARD: f32 = 380.0
+/// How high the card is that says it.
+pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { desk.base.card_high(message(f, x), wide, if x.notice is .None || x.help is .Some(_) { 1 } else { 0 }) }
 
-/// What is too long for that row: a card at the top right of the frame. The names stay in view, and no pane changes its size.
-priv fn message(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<Msg>) {
+/// Which one it is about is said where there are several.
+priv fn message(f: desk.base.Facts, x: desk.base.Frame) -> Vec<desk.base.Words> {
+    let out = [desk.base.Words { key: "text", text: x.says() ?? "", ink: says_ink(f, x) }]
+    if f.frames.len() > 1 { out.push(desk.base.Words { key: "of", text: x.place(), ink: f.look.quiet }) }
+    out
+}
+
+/// There is no pane that it could hide.
+priv const ALONE: f32 = 380.0
+
+priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<Msg>) {
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
         let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.row("card", ui.Box { w: .Fixed { pt: std.num.min(CARD, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
+        v.row("card", ui.Box { w: .Fixed { pt: std.num.min(ALONE, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
             v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(says_ink(f, x)) })) }
             helps(f, x, mut v)
         }
     }
 }
 
-/// The same in the row of the names, where there is room for it.
+/// What is said in the row of the names, where there is room for it.
 priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
     v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: 10.0, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(f.look.ground) }) }) { mut v =>
         v.text("text", says, v.style(small(says_ink(f, x))))

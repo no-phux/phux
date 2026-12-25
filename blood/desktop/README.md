@@ -64,6 +64,9 @@ Rules:
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
+- What the app says by itself never lies over the text of a pane: a short message stands beside a name
+  (`Frame.aside`), and the rest are cards beside Find, or below the panes without the list (`base/said.blood`,
+  `app/cards.blood`). An area gives the words and their height, and draws with `desk.base.card`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so

@@ -1,0 +1,87 @@
+/// Nothing that the app says by itself lies over the text of a pane.
+namespace desk.app
+
+/// Until nothing changes any more, as the app does it.
+priv fn App.rests(mut a: App) { for _ in 0..4u64 { let _ = a.settle() } }
+
+priv fn hides(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
+/// How many cards there are. Each has to be within the window, and off every pane and every other card.
+priv fn clear_of_panes(a: App) -> u64 {
+    let f: view desk.base.Facts = a.windows[0].facts
+    for i in 0..f.spots.len() {
+        let at = f.spots[i].at
+        assert at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= f.window.w && at.y + at.h <= f.window.h
+        for x in f.frames { for t in x.tiles { assert !hides(at, t.at) && !hides(at, t.head) } }
+        for k in 0..i { assert !hides(at, f.spots[k].at) }
+    }
+    f.spots.len()
+}
+
+/// The first tab has two panes beside each other, which leaves no name's row room for a message.
+priv fn split() -> App fails { std.Malformed } {
+    let s = met()?
+    let a = move s.app
+    a.rests()
+    assert a.windows[0].facts.frames[0].tiles.len() == 2
+    a
+}
+
+test "after a split the first message is beside Find, and goes with the first look there" {
+    let a = split()?
+    let before = a.windows[0].facts.frames[0].tiles[0].at.h
+    a.greeting = .Due
+    a.rests()
+    let f: view desk.base.Facts = a.windows[0].facts
+    assert clear_of_panes(a) == 1 && f.list_gives > 0.0
+    let list = f.list ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert f.spots[0].at.x + f.spots[0].at.w <= list.x + list.w
+    std.test.assert_eq("the panes keep their size", f.frames[0].tiles[0].at.h.to_u64(), before.to_u64())
+    a.command("find")
+    a.rests()
+    assert clear_of_panes(a) == 0 && a.windows[0].facts.list_gives == 0.0
+}
+
+test "without the list, or with a narrow one, a message has a place below the panes and gives it back" {
+    let a = split()?
+    for list in [false, true] {
+        a.windows[0].list = list
+        a.windows[0].list_w = 130.0
+        a.rests()
+        let before = a.windows[0].facts.frames[0].tiles[0].at.h
+        a.lines[0].say("Everything this app can do is under Find, and more that takes a second line in any window.")
+        a.rests()
+        assert clear_of_panes(a) == 1 && a.windows[0].facts.frames[0].tiles[0].at.h < before
+        a.command("put-away")
+        a.rests()
+        assert clear_of_panes(a) == 0
+        std.test.assert_eq("the rows are back", a.windows[0].facts.frames[0].tiles[0].at.h.to_u64(), before.to_u64())
+    }
+}
+
+test "what has no room waits until the one before it is answered" {
+    let a = split()?
+    let long = std.text.join(["word" for _ in 0..400u64], " ")
+    a.lines[0].say(long)
+    a.rests()
+    let one = a.windows[0].cards[0].clone()
+    a.windows[0].cards = [one.clone(), desk.base.Card { of: .Plugin, high: 5000.0 }]
+    let list = a.windows[0].facts.list
+    a.windows[0].place_cards(list)
+    assert clear_of_panes(a) == 1
+    a.windows[0].cards = [desk.base.Card { of: .Plugin, high: 40.0 }, one.clone()]
+    a.windows[0].place_cards(list)
+    assert clear_of_panes(a) == 2
+}
+
+priv fn words(text: str) -> desk.base.Words { desk.base.Words { key: "t", text: text.clone(), ink: ui.Color.clear() } }
+
+test "a card is high enough for its words" {
+    assert desk.base.lines_in(words(""), 100.0) == 1
+    assert desk.base.lines_in(words("one two"), 100.0) == 1
+    assert desk.base.lines_in(words("one\ntwo"), 100.0) == 2
+    // 15 letters have room.
+    assert desk.base.lines_in(words("twelve seven eleven"), 100.0) == 2
+    assert desk.base.lines_in(words(std.text.join(["x" for _ in 0..40u64], "")), 100.0) == 3
+    assert desk.base.lines_in(words("日本語日本語日本語"), 100.0) == 2
+}
