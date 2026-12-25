@@ -81,6 +81,9 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # .cargo/config.toml links with mold, which the image does not have.
+      - name: Install the linker
+        run: sudo apt-get install -y --no-install-recommends build-essential mold pkg-config
       - name: Install minisign
         run: bash packaging/install-release-tools.sh minisign
       - name: Build phux
