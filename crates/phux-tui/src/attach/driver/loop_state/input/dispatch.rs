@@ -50,6 +50,7 @@ impl super::super::SessionLoop {
             pending_path: &mut self.pending_path,
             own_client_id: self.own_client_id,
             expected_closes: &mut self.mirror.expected_closes,
+            kept_typing: &mut self.mirror.kept_typing,
             session_members: &self.mirror.members,
             pending_kills: &mut self.mirror.pending_resource_ops,
             overlays: &mut self.overlays,
@@ -136,9 +137,11 @@ impl super::super::SessionLoop {
             .map_or_else(Vec::new, |journal| journal.borrow_mut().take_reports());
         self.plugin_sessions.observe_reports(&reports);
         changed |= self.show_notices(undelivered_notices(reports));
-        if let Some(line) = self.rename_notice.take() {
-            changed |= self.show_notices([Notice::warn(line)]);
-        }
+        let lines = [
+            self.rename_notice.take(),
+            self.mirror.kept_typing.notice.take(),
+        ];
+        changed |= self.show_notices(lines.into_iter().flatten().map(Notice::warn));
         changed
     }
 

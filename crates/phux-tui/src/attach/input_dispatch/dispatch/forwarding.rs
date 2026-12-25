@@ -4,6 +4,7 @@ use super::{
     AttachError, EventEnv, InputEvent, Mode, PasteEvent, ResourceId, clear_attention_on_input,
     mint_input_operation_id, published_terminal, send_replay_frames, snap_scrolled_viewport,
 };
+use crate::attach::kept_typing::{Due, focused};
 use phux_client_core::input_replay::{
     ReplayDisposition, ReplayReport, UserPasteDelivery, operation_id_hex, user_paste_delivery,
 };
@@ -57,6 +58,43 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         true
     }
 
+    /// Give typing kept from a closing pane to the pane that has the keyboard
+    /// now, or leave it out when the server took too long to answer.
+    pub(super) async fn settle_kept_typing(&mut self) -> Result<bool, AttachError> {
+        let ctx = &mut *self.ctx;
+        let due = ctx
+            .kept_typing
+            .due(ctx.workspace, self.panes, ctx.expected_closes);
+        match due {
+            None => return Ok(false),
+            Some(Due::Late) => {
+                if let Some(pane) = focused(ctx.workspace) {
+                    ctx.expected_closes.remove(pane);
+                }
+                ctx.kept_typing
+                    .leave_out("no answer about closing the pane");
+                return Ok(false);
+            }
+            Some(Due::HandOver) => {}
+        }
+        let mut changed = false;
+        let mut is_asking = false;
+        for event in self.ctx.kept_typing.take() {
+            // This pane may need to ask before a paste where the last did not;
+            // what follows the paste then goes to the question, as it does live.
+            if is_asking {
+                changed |= self.capture_into_overlay(&event).await?.layout_changed;
+            } else if matches!(&event, InputEvent::Paste(paste) if self.hold_unsafe_paste(paste)) {
+                is_asking = true;
+                changed = true;
+            } else {
+                changed |= self.snap_focused_viewport();
+                changed |= self.forward_to_focused_pane(event).await?;
+            }
+        }
+        Ok(changed)
+    }
+
     /// Forward key/paste input to the focused pane. Input
     /// before ATTACHED, or to an exited or unreachable pane, is dropped.
     /// The outer window's focus reports aren't forwarded: the driver's
@@ -75,6 +113,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if self.ctx.typing_held() {
             tracing::debug!(terminal = ?pane, "dropping input: another pane is opening");
             let _ = crate::attach::actions::write_bell(self.out);
+            return Ok(false);
+        }
+        if self.ctx.expected_closes.contains(&pane) && self.ctx.kept_typing.keep(&ev) {
             return Ok(false);
         }
         // A retained pane's process exited; there is nothing to

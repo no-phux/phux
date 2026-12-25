@@ -1,0 +1,150 @@
+// ---- typing after a pane was asked to close, before the server answers ------------
+
+use phux_protocol::wire::frame::{CloseReason, CommandResult, ErrorCode};
+
+/// Two panes side by side, the left one asked to close and not answered.
+struct Closing {
+    state: OwnedLoop,
+    client: Connection,
+    server: Connection,
+    out: Vec<u8>,
+    kill: u32,
+}
+
+impl Closing {
+    async fn new() -> Self {
+        let (state, client, server, out) = side_by_side_loop(&[]).await;
+        let mut this = Self {
+            state,
+            client,
+            server,
+            out,
+            kill: 0,
+        };
+        this.input(&["C-a", "x", "y"]).await;
+        let sent = frames_sent(&mut this.client, &mut this.server).await;
+        this.kill = sent
+            .iter()
+            .find_map(|frame| match frame {
+                FrameKind::Command {
+                    request_id,
+                    command: Command::KillResource { terminal_id, .. },
+                } if *terminal_id == ResourceId::local(1) => Some(*request_id),
+                _ => None,
+            })
+            .expect("the left pane is asked to close");
+        this
+    }
+
+    async fn input(&mut self, chords: &[&str]) {
+        let events = chords.iter().map(|chord| chord_press(chord)).collect();
+        self.batch(events).await;
+    }
+
+    /// An empty batch is what the loop runs after each wake-up.
+    async fn batch(&mut self, events: Vec<InputEvent>) {
+        let sidebar = self.state.sidebar();
+        self.state
+            .dispatch_batch(&mut self.client, &mut self.out, sidebar, events)
+            .await
+            .expect("dispatch");
+    }
+
+    async fn answer(&mut self, frame: FrameKind) {
+        let sidebar = self.state.sidebar();
+        self.state
+            .on_server_frame(&mut self.client, &mut self.out, sidebar, Ok(frame))
+            .await
+            .expect("frame");
+        self.batch(Vec::new()).await;
+    }
+
+    async fn close(&mut self) {
+        self.answer(FrameKind::ResourceClosed {
+            terminal_id: ResourceId::local(1),
+            exit_status: None,
+            reason: CloseReason::Killed,
+            signal: None,
+        })
+        .await;
+    }
+
+    /// The keys sent since the last look, with the pane each went to.
+    async fn typed(&mut self) -> Vec<(u32, PhysicalKey)> {
+        frames_sent(&mut self.client, &mut self.server)
+            .await
+            .into_iter()
+            .filter_map(|frame| match frame {
+                FrameKind::InputKey {
+                    terminal_id: ResourceId::Local { id },
+                    event,
+                } => Some((id, event.key)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn painted(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.out)).into_owned()
+    }
+}
+
+const A_RETURN: [&str; 2] = ["a", "Enter"];
+
+fn a_return_in(pane: u32) -> Vec<(u32, PhysicalKey)> {
+    vec![(pane, PhysicalKey::A), (pane, PhysicalKey::Enter)]
+}
+
+/// The pane left has the keys, once, in order, and before what follows.
+#[tokio::test]
+async fn typing_while_a_pane_closes_goes_to_the_pane_that_is_left() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    assert_eq!(t.typed().await, Vec::new(), "nothing goes to a closing pane");
+    t.close().await;
+    assert_eq!(t.typed().await, a_return_in(2));
+    t.input(&["b"]).await;
+    assert_eq!(t.typed().await, vec![(2, PhysicalKey::B)]);
+}
+
+#[tokio::test]
+async fn typing_goes_to_the_pane_that_the_server_refused_to_close() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    t.answer(FrameKind::CommandResult {
+        request_id: t.kill,
+        result: CommandResult::Error {
+            code: ErrorCode::PermissionDenied,
+            message: "no".to_owned(),
+        },
+    })
+    .await;
+    assert_eq!(t.typed().await, a_return_in(1));
+}
+
+/// The pane may still close, so it does not get them late either.
+#[tokio::test(start_paused = true)]
+async fn typing_is_left_out_and_said_when_no_answer_comes_in_time() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    tokio::time::advance(Duration::from_millis(4900)).await;
+    t.batch(Vec::new()).await;
+    assert!(!t.painted().contains("typing left out"));
+    assert!(t.state.housekeeping_deadline().is_some(), "the loop wakes for it");
+    tokio::time::advance(Duration::from_millis(100)).await;
+    t.batch(Vec::new()).await;
+    assert!(t.painted().contains("typing left out"));
+    assert_eq!(t.typed().await, Vec::new());
+    t.input(&["b"]).await;
+    assert_eq!(t.typed().await, vec![(1, PhysicalKey::B)]);
+}
+
+#[tokio::test]
+async fn typing_is_left_out_and_said_when_the_user_goes_to_another_pane() {
+    let mut t = Closing::new().await;
+    t.input(&A_RETURN).await;
+    t.input(&["C-a", "o", "b"]).await;
+    assert!(t.painted().contains("typing left out"));
+    t.close().await;
+    assert_eq!(t.typed().await, vec![(2, PhysicalKey::B)]);
+}

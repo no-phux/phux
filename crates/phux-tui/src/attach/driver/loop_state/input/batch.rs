@@ -119,8 +119,18 @@ impl super::super::SessionLoop {
         Ok(Step::Continue)
     }
 
+    /// Whether typing kept from a closing pane can go to the next one now.
+    pub(in crate::attach::driver::loop_state) fn kept_typing_is_due(&self) -> bool {
+        let mirror = &self.mirror;
+        mirror
+            .kept_typing
+            .due(&mirror.workspace, &mirror.panes, &mirror.expected_closes)
+            .is_some()
+    }
+
     fn has_pending_dispatch(&self, events: &[phux_protocol::input::InputEvent]) -> bool {
         !events.is_empty()
+            || self.kept_typing_is_due()
             || !self.lua.ops.is_empty()
             || self.plugin_sessions.busy()
             || self
