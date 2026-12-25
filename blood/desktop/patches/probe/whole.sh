@@ -79,6 +79,13 @@ asked_to_quit() {
   if kill -0 "$pid" 2>/dev/null; then result 1 "$1: it ends"; else result 0 "$1: it ends"; fi
 }
 
+no_window_quits() {
+  for _ in 1 2 3 4; do finds_now "windows 0" && break; act chord cmd-shift-w; sleep 1; done
+  finds "windows 0" windows
+  result $? "it stays without a window"
+  asked_to_quit "asked to quit without a window"
+}
+
 if [ "${ONLY:-}" = quit ]; then
   mode=quit
   settle_in
@@ -86,10 +93,7 @@ if [ "${ONLY:-}" = quit ]; then
   reads "the window shows the session" work
   asked_to_quit "asked to quit"
   begin
-  for _ in 1 2 3 4; do finds_now "windows 0" && break; act chord cmd-shift-w; sleep 1; done
-  finds "windows 0" windows
-  result $? "it stays without a window"
-  asked_to_quit "asked to quit without a window"
+  no_window_quits
   tail -n 20 "$out/$mode.log"
   exit "$failed"
 fi
@@ -260,7 +264,7 @@ for mode in dark light; do
   sleep 1
   shot opened-again
   prints "the panes went on" "dropped-$mode" work:0.0
-  asked_to_quit "asked to quit"
+  if [ "$mode" = dark ]; then asked_to_quit "asked to quit"; else no_window_quits; fi
   leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"
 done
