@@ -15,6 +15,28 @@ pub struct PaneNote { pub pane: PaneId, pub from: str = "", pub title: str, pub 
 /// `text` on one line, without control characters and without those that reorder what follows.
 pub fn one_line(text: str) -> str { harmless_line(text).trim().clone() }
 
+/// An answer as it is shown and as it is sent, which is the same. Blanks in a row are one, so that
+/// nothing stands far to the right of what one sees.
+pub fn plain_answer(text: str) -> str {
+    let out = ""
+    let blank = false
+    for ch in one_line(text).chars() {
+        if is_blank(ch) { blank = true; continue }
+        if blank && !out.is_empty() { out.push(" ") }
+        blank = false
+        std.text.push_scalar(mut out, ch)
+    }
+    out
+}
+
+priv fn is_blank(ch: u32) -> bool {
+    ch == 32 || ch == 0xA0 || ch == 0x1680 || (ch >= 0x2000 && ch <= 0x200B) || ch == 0x202F || ch == 0x205F
+        || ch == 0x2800 || ch == 0x3000 || ch == 0x3164 || ch == 0xFFA0 || ch == 0xFEFF
+}
+
+/// Those with something to see in them.
+priv fn plain_answers(all: [str]) -> Vec<str> { [x.clone() for x in [plain_answer(a) for a in all] if !x.is_empty()] }
+
 /// The same with the blanks around it.
 priv fn harmless_line(text: str) -> str {
     let out = ""

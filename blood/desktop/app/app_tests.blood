@@ -382,13 +382,17 @@ test "the first window names the finder, until the finder was opened" {
     assert a.lines[0].note.is_empty() && a.greeting is .Known
 }
 
-test "two panes of one name are drawn once, and then only when something changes" {
+test "what came from the old app is in the same message, once" {
     let a = app_with("")
-    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
-    with_panes(mut a, 0, [1, 2])
-    for p in mut a.lines[0].core.client.panes { p.cwd = "/w/api" }
+    attached(mut a, 0, [1])
+    a.greeting = .Due
+    a.windows[0].areas.settings.old = .Asked
     let _ = a.settle()
-    let names = [t.name.clone() for t in a.windows[0].facts.frames[0].tiles]
-    assert names.len() == 2 && names[0] != names[1]
-    assert !a.settle()
+    assert a.lines[0].note.is_empty()
+    a.windows[0].areas.settings.old = .Done
+    a.windows[0].areas.settings.came = "9 came along."
+    let _ = a.settle()
+    assert a.lines[0].note.contains("9 came along. Everything")
+    let _ = a.settle()
+    assert a.windows[0].areas.settings.came.is_empty()
 }

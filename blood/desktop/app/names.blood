@@ -120,6 +120,6 @@ pub fn name_in(all: [desk.base.Computer], computer: str, pane: bphux.state.PaneI
 pub fn name_tiles(mut tiles: Vec<desk.base.Tile>, all: [desk.base.Computer], computer: str) {
     for t in mut tiles {
         let name = name_in(all, computer, t.pane.pane)
-        if name is .Some(n) { t.called = .Some(std.mem.replace(mut t.name, n)) }
+        if name is .Some(n) { t.name = n }
     }
 }

@@ -16,7 +16,7 @@ priv fn some_facts() -> desk.base.Facts {
         desk.base.Computer { name: "gone", up: false, sessions: [row(line, "old")] },
     ]
     let place = desk.base.Place { line, session: "work", pane: .Some(bphux.state.PaneId { host: "", id: 3 }) }
-    f.waiting = [desk.base.Waiting { place, computer: "", name: "claude", id: .Some("q"), text: .Some("Run it?\nrm -r x\u{1b}[0m") }]
+    f.waiting = [desk.base.Waiting { place, computer: "", name: "claude", id: .Some("q"), text: .Some("Run\u{202e} it?\nrm -r x\u{1b}[0m") }]
     f
 }
 

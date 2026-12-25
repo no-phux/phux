@@ -73,6 +73,12 @@ test "an answer goes to the program that asked, never to a shell at its prompt" 
     assert c.out.len() > only_withdrawn && c.client.panes[i].ask is .None
 }
 
+test "an answer that a program suggests is sent as it is shown" {
+    assert plain_answer("Yes${" ".repeat(400)}; rm x\u{A0}\u{3000}y") == "Yes ; rm x y"
+    assert plain_answer(" \u{202E}No\n") == "No"
+    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
+}
+
 test "a session's last program is named although its pane left the layout first" {
     let c = a_core()
     c.ephemeral = true
@@ -152,6 +158,18 @@ test "a bell marks a pane until someone looks at it" {
     c.client.focused = false
     c.rang(here)
     assert c.client.panes[here].bell
+}
+
+test "a question that someone else answered is gone, while its program goes on" {
+    let c = a_core()
+    let i = c.pane_at(at(2)) ?? { assert false; return }
+    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?" })
+    // A server that never said that it asks takes nothing back.
+    c.record(at(2), ASKED_KEY, b"")
+    assert c.client.panes[i].ask is .Some(_)
+    c.record(at(2), ASKED_KEY, b"1")
+    c.record(at(2), ASKED_KEY, b"")
+    assert c.client.panes[i].ask is .None
 }
 
 test "a question older than the attach is known" {

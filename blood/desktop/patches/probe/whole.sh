@@ -89,19 +89,22 @@ for mode in dark light; do
   reads "the finder finds" Settings
   shot finder
   act chord escape cmd-,
-  reads "the settings open" "Open at login"
+  reads "the settings open" "Left and right change a value"
   sleep 1
   shot settings
+  act click Theme
+  reads "the themes open" "Return keeps it"
+  shot themes
+  act chord escape
+  sleep 1
+  act tree | grep -F "Left and right change a value" >/dev/null || act chord cmd-,
+  sleep 1
   act click "Icon in the menu bar"
   sleep 1
   act iconmenu "Show the Window"
   shot menu-bar-icon
-  act click Theme
-  reads "the themes open" "Nord"
-  shot themes
   act chord escape
   sleep 1
-  act tree | grep -F "Open at login" >/dev/null && act chord escape
   other=$([ "$mode" = dark ] && echo light || echo dark)
   system_is "$other"
   looks "$other" "the system changes, and the app with it"

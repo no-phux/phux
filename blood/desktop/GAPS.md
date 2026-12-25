@@ -58,6 +58,8 @@
   that asked.
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
+- **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
+  Notices can be switched off in the settings of one.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Before the Linux app is published: its notices.** The app compiles protocol files from Blood's `pkg/ui/linux` whose
   licences ask for their notice in what we ship: `xdg-shell`, `xdg-decoration-unstable-v1` and `cursor-shape-v1`

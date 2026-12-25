@@ -35,6 +35,8 @@ pub struct State {
     pub old: Old = .Unknown,
     /// What is said once the window has a pane.
     pub unsaid: str = "",
+    /// What came from the old app, until `App.greet` has said it.
+    pub came: str = "",
     /// The page of what can come next is up. Someone who knows the keys is done before it.
     pub guides: bool = false,
 }

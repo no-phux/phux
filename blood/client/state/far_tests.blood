@@ -52,3 +52,29 @@ test "a machine that says nothing to a key is asked, then called silent, and get
     c.send_key(key)
     assert c.out.len() == 0 && c.client.notices.len() == 2
 }
+
+test "a server that restarts is waited for, and one that stops is not" {
+    for restarts in [false, true] {
+        let c = a_core()
+        let body = std.bytes.Bytes.new()
+        bphux.put_field(mut body, 1, b"\x02")
+        bphux.put_field(mut body, 2, std.bytes.of_str(RESTART_KEY))
+        bphux.put_field(mut body, 3, b"1")
+        if restarts { c.apply(bphux.METADATA_CHANGED, body) ?? {} }
+        let gone = std.bytes.Bytes.new()
+        bphux.put_field(mut gone, 1, b"\x01")
+        c.apply(bphux.DETACHED, gone) ?? {}
+        assert c.restarts == restarts && (c.client.connection is .Ended { .. }) != restarts
+    }
+}
+
+test "a client that knows no machine asks once which are linked" {
+    let c = a_core()
+    c.ask_machines_ns = 0
+    c.settle_machines()
+    assert c.waiting.any({ w => w.why is .Machines })
+    c.waiting.clear()
+    c.machines_known = true
+    c.settle_machines()
+    assert !c.waiting.any({ w => w.why is .Machines })
+}
