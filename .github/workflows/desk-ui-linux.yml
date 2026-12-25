@@ -5,18 +5,14 @@ name: desk-ui-linux
 
 on:
   workflow_dispatch:
-  push:
-    branches: [blooddesk/ui]
-    paths:
-      - .github/workflows/desk-ui-linux.yml
-      - blood/desktop/native/**
-      - blood/desktop/patches/*.patch
+  # By blood.yml, for each head with another Blood or a changed patch.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desk-ui-linux-${{ github.ref }}
+  group: desk-ui-linux-${{ github.workflow == 'desk-ui-linux' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -41,7 +37,7 @@ jobs:
           tar -cf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desk-ui-compiler
+          name: windows-compiler
           path: ${{ runner.temp }}/toolchain.tar
           retention-days: 3
 
@@ -61,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desk-ui-compiler
+          name: windows-compiler
           path: ${{ runner.temp }}
       - uses: ./.github/actions/wgpu-native
       - name: Install what the tests use
@@ -107,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: desk-ui-${{ matrix.suite }}-${{ matrix.tree }}
+          name: windows-${{ matrix.suite }}-${{ matrix.tree }}
           path: |
             ${{ runner.temp }}/log
             ${{ runner.temp }}/failures
@@ -120,16 +116,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: desk-ui-*-p*
+          pattern: windows-*-p*
           path: runs
       - run: |
           set -euo pipefail
           worse=0
           for suite in shell terminal rest; do
             echo "== $suite"
-            for tree in plain patched; do echo "$tree: $(grep -hE '^(ok )?listed=' "runs/desk-ui-$suite-$tree/log")"; done
-            echo "fail in both:"; comm -12 "runs/desk-ui-$suite-plain/failures" "runs/desk-ui-$suite-patched/failures"
-            echo "fail only with the patches:"; comm -13 "runs/desk-ui-$suite-plain/failures" "runs/desk-ui-$suite-patched/failures" | tee only
+            for tree in plain patched; do echo "$tree: $(grep -hE '^(ok )?listed=' "runs/windows-$suite-$tree/log")"; done
+            echo "fail in both:"; comm -12 "runs/windows-$suite-plain/failures" "runs/windows-$suite-patched/failures"
+            echo "fail only with the patches:"; comm -13 "runs/windows-$suite-plain/failures" "runs/windows-$suite-patched/failures" | tee only
             if [ -s only ]; then worse=1; fi
           done
           exit "$worse"
@@ -145,7 +141,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desk-ui-compiler
+          name: windows-compiler
           path: ${{ runner.temp }}
       - run: |
           set -euo pipefail

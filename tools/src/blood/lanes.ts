@@ -31,6 +31,12 @@ const DESKTOP = [
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
 ];
+/** Blood's window kit with our changes to it, which its own tests try on Linux. */
+const WINDOWS = [
+  ".config/blood-toolchain.json",
+  ".github/workflows/desk-ui-linux.yml",
+  "blood/desktop/patches/*.patch",
+];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
@@ -44,6 +50,8 @@ export interface Lanes {
   readonly client: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
   readonly desktop: boolean;
+  /** Blood's own tests of its windows, with our patches and without. */
+  readonly windows: boolean;
   readonly browser: boolean;
   readonly rune: boolean;
   /** Any of the above, or a release: they all start from the engine. */
@@ -68,6 +76,7 @@ export function lanes(
   const client =
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
+  const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const browser = all || needed.has("web");
   const rune = all || needed.has("rune");
   const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
@@ -81,6 +90,7 @@ export function lanes(
     pool_x86: pool && !isNarrow && (isBlood || all),
     client,
     desktop,
+    windows,
     browser,
     rune,
     engine: pool || client || desktop || browser || rune || released,
@@ -96,6 +106,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     pool_x86: chosen.pool_x86 && wants("pool"),
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
+    windows: chosen.windows && wants("windows"),
     browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
   };
@@ -141,7 +152,7 @@ function changed(branch: string): string[] | undefined {
 export interface Options {
   readonly everything: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, browser, rune. */
+  /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune. */
   readonly names: readonly string[];
 }
 
