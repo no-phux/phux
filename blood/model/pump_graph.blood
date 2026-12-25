@@ -1,0 +1,71 @@
+/// The graph that `pumps/model_tests.rs` walks on the real table. A line is a state, counted from 0:
+/// what can be seen of it, then every step from it as LETTER[SOURCE]:STATE, a small letter if the
+/// table refuses.
+namespace pump
+
+pub fn letter(act: Act) -> str {
+    match act {
+        .Admit => "A",
+        .Begin { at } => "B$at",
+        .Spawn { at } => "S$at",
+        .Publish { at } => "P$at",
+        .End { at } => "E$at",
+        .GiveUp { at } => "G$at",
+        .Close => "C",
+        .Drain => "D",
+        .Forget => "F",
+        .Leave => "L",
+    }
+}
+
+/// Who holds the place, then for every source: its flags, what `ready` says and its task.
+pub fn seen(s: State) -> str {
+    let out = match s.slot {
+        .Free => "-",
+        .Held { by, .. } => "$by",
+        .Retired { was } => "r$was",
+    }
+    for at in 0..s.sources.len() {
+        let source = s.sources[at]
+        let flags: u64 = 0
+        if is_current(s, at) { flags += 1 }
+        if source.cancelled { flags += 2 }
+        if source.cut { flags += 4 }
+        if source.tracked && is_writing(source.task) { flags += 8 }
+        let ready = match ready(Pump {}, s, at) { .Yes => "y", .Never => "n", .Wait { .. } => "w" }
+        let task = match source.task { .Unborn => "-", .Runs => "r", .Told => "t", .Ended => "e" }
+        out.push(",$flags$ready$task")
+        if source.drained { out.push("d") }
+    }
+    out
+}
+
+pub const FIRST_LINE: str = "# @generated: blood run . in blood/model\n"
+
+pub fn graph() -> str {
+    let model = Pump {}
+    let states: Vec<State> = [first()]
+    let known: Map<State, u64> = Map.new()
+    let _ = known.insert(first(), 0)
+    let out = FIRST_LINE.clone()
+    let at: u64 = 0
+    while at < states.len() {
+        let state = states[at].clone()
+        out.push(seen(state))
+        for act in acts() {
+            if !is_possible(model, state, act) { continue }
+            let next = state.clone()
+            let name = letter(act)
+            if !does(model, mut next, act) { name = name.lower() }
+            let to = known.get_cloned(next) ?? states.len()
+            if to == states.len() {
+                let _ = known.insert(next.clone(), to)
+                states.push(move next)
+            }
+            out.push(" $name:$to")
+        }
+        out.push("\n")
+        at += 1
+    }
+    out
+}
