@@ -1,0 +1,8 @@
+/// Whether the system is dark or light.
+namespace native
+
+/// Has `poll_app_event` say it now and at each change. To be called after `AppHost.start`. On Linux the desktop
+/// portal says it; without one there is no event.
+pub fn watch_look() needs { AppSys } {
+    if std.os.target() is .MacOs | .Linux { let _ = AppSys.watch_look() }
+}

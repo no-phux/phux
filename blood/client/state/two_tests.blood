@@ -91,7 +91,10 @@ test "a view's picture is shown once it is whole, and its output follows" {
     assert !c.client.panes[i].replica.text().contains("hel")
     c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(0, 4))]))?
     assert c.client.panes[i].replica.drawable() && c.client.panes[i].replica.screen.cols() == 40
+    // Whether output can be seen is for its pane to know: a hidden one draws nothing.
+    c.touched = false
     c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(8, 8)), (6, std.bytes.of_str("lo"))]))?
+    assert c.printed && !c.touched
     // Out of date, by its picture.
     c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(3, 4)), (5, num(9, 8)), (6, std.bytes.of_str("no"))]))?
     assert c.client.panes[i].replica.text().starts_with("$ hello")

@@ -95,8 +95,8 @@
 - "Open With" and folders dropped on the icon of the app need `CFBundleDocumentTypes` in its Info.plist: `public.folder`
   and `public.item`, role Viewer, rank Alternate, as the Rust app has. The app takes both; packaging has to add it.
 - `ui` needs wgpu-native, which a package cannot bring.
-- Not tried in the whole app on a Mac: the menu bar, the number on the Dock, secure input at a password, Option as
-  Alt, and files and pictures from the clipboard. CI tests the native parts and `ui` alone.
+- Not tried in the whole app on a Mac: the number on the Dock, and Option as Alt. A run on a Mac uses the rest as a
+  person does (`patches/probe/whole.sh`).
 - Not tried with an input method that people use, only with stand-ins on X11 and Wayland: composing, committing,
   and that Return and Escape stay with it. Windows and the Mac were not tried.
 - Emoji on Linux need a font of bitmaps or of COLRv0, such as Noto Color Emoji. With one of COLRv1 alone they are outlines.

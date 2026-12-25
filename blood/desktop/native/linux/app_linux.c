@@ -153,6 +153,7 @@ static DBusHandlerResult on_message(DBusConnection *bus, DBusMessage *msg, void 
     else if (dbus_message_is_signal(msg, NOTES, "NotificationReplied")) native_notice_acted(msg, true);
     else if (dbus_message_is_signal(msg, NOTES, "NotificationClosed")) native_notice_closed(msg);
     else if (dbus_message_is_signal(msg, PORTAL_REQUEST, "Response")) native_dialog_closed(msg);
+    else if (dbus_message_is_signal(msg, "org.freedesktop.portal.Settings", "SettingChanged")) native_look_changed(msg);
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 

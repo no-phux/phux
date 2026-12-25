@@ -78,7 +78,7 @@ func type(_ text: String) {
   }
 }
 let codes: [String: CGKeyCode] = [
-  "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
+  "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
   "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126,
 ]
 /// `cmd-shift-d`
@@ -94,6 +94,19 @@ func chord(_ name: String) {
     pause(40)
   }
 }
+/// Turns the wheel over a point of the screen, up for more than 0 lines.
+func wheel(_ at: CGPoint, _ lines: Int32) {
+  post(.mouseMoved, at)
+  let turn = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!
+  turn.location = at
+  turn.post(tap: .cghidEventTap)
+}
+func tap(_ at: CGPoint) {
+  post(.mouseMoved, at)
+  post(.leftMouseDown, at)
+  post(.leftMouseUp, at)
+}
+func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
 /// A click on the middle of what a screen reader calls so.
 func click(_ name: String) {
   let named: (AXUIElement) -> Bool = { element in
@@ -102,9 +115,24 @@ func click(_ name: String) {
   guard let found = find(AXUIElementCreateApplication(pid), 40, named), let place = attribute(found, "AXFrame") else { fail("nothing called \(name)") }
   var frame = CGRect.zero
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
-  post(.mouseMoved, CGPoint(x: frame.midX, y: frame.midY))
-  post(.leftMouseDown, CGPoint(x: frame.midX, y: frame.midY))
-  post(.leftMouseUp, CGPoint(x: frame.midX, y: frame.midY))
+  tap(CGPoint(x: frame.midX, y: frame.midY))
+}
+
+/// The close button of the window in front, by the mouse.
+func red() {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute), let button = attribute(front as! AXUIElement, kAXCloseButtonAttribute),
+    let place = attribute(button as! AXUIElement, "AXFrame") else { fail("no close button") }
+  var frame = CGRect.zero
+  AXValueGetValue(place as! AXValue, .cgRect, &frame)
+  tap(CGPoint(x: frame.midX, y: frame.midY))
+}
+/// How bright the middle of the window is, from 0 to 255, in a picture of the screen.
+func shade(_ path: String) {
+  guard let image = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()) else { fail("no picture") }
+  let frame = window(), scale = Double(image.pixelsWide) / Double(CGDisplayBounds(CGMainDisplayID()).width)
+  let lights = (0..<100).compactMap { image.colorAt(x: Int((frame.minX + 260 + Double($0) * 3) * scale), y: Int((frame.maxY - 30) * scale))?.usingColorSpace(.sRGB)?.greenComponent }
+  let middle = lights.sorted()[lights.count / 2] * 255
+  print("shade \(middle > 128 ? "light" : "dark") \(Int(middle))")
 }
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -145,6 +173,18 @@ func notices(_ element: AXUIElement, _ visit: (AXUIElement, String, [String]) ->
   return false
 }
 /// Prints them, or does what is called `wanted`: a button, or an action of the notice.
+/// Presses that button of a notice, within ten seconds. `text` is said when the notice shows it.
+func answer(_ wanted: String, _ text: String?) {
+  for _ in 0..<50 {
+    if let text, notices(shower(), { _, said, _ in said.contains(text) }) { print("shown \(text)") }
+    if notice(wanted) { return }
+    pause(200)
+  }
+  fail("no notice with \(wanted)")
+}
+func shower() -> AXUIElement {
+  AXUIElementCreateApplication(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first?.processIdentifier ?? 0)
+}
 func notice(_ wanted: String?) -> Bool {
   guard let shower = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first else { return false }
   return notices(AXUIElementCreateApplication(shower.processIdentifier)) { element, text, actions in
@@ -173,6 +213,8 @@ func pick(_ title: String, from owner: AXUIElement, by action: String) {
     pause(200)
     guard let item = find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, kAXTitleAttribute) as? String == title }) else { continue }
     print("picked \(title): \(AXUIElementPerformAction(item, kAXPressAction as CFString).rawValue)")
+    // Until the menu is gone it takes the clicks.
+    for _ in 0..<20 where find(owner, 6, { role($0) == kAXMenuItemRole && attribute($0, "AXFrame") != nil && attribute($0, kAXTitleAttribute) as? String == title }) != nil { pause(100) }
     return
   }
   fail("no \(title) in the menu")
@@ -250,6 +292,11 @@ case "mouse": mouse()
 case "type": type(args[3])
 case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
 case "click": click(args[3])
+case "tap": tap(spot())
+case "red": red()
+case "shade": shade(args[3])
+case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
+case "wheel": wheel(spot(), Int32(args[5])!)
 // Whether some app keeps the keyboard from the others.
 case "secure": print("secure \(IsSecureEventInputEnabled())")
 case "picture":
@@ -271,7 +318,7 @@ case "away":
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "notices": _ = notice(nil)
-case "notice": if !notice(args[3]) { fail("no notice with \(args[3])") }
+case "notice": answer(args[3], args.count > 4 ? args[4] : nil)
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
 case "drag": drag(Array(args.dropFirst(3)))
 case "service":
@@ -279,6 +326,8 @@ case "service":
   board.clearContents()
   board.writeObjects([NSURL(fileURLWithPath: args[4])])
   NSUpdateDynamicServices()
-  if !NSPerformService(args[3], board) { fail("no service \(args[3])") }
+  // The system reads the list of services after the app is known, and says nothing when it has.
+  for _ in 0..<20 { if NSPerformService(args[3], board) { exit(0) }; pause(500) }
+  fail("no service \(args[3])")
 default: fail("no command \(args[1])")
 }
