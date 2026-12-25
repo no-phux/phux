@@ -23,16 +23,15 @@ impl Closing {
         };
         this.input(&["C-a", "x", "y"]).await;
         let sent = frames_sent(&mut this.client, &mut this.server).await;
-        this.kill = sent
-            .iter()
-            .find_map(|frame| match frame {
-                FrameKind::Command {
-                    request_id,
-                    command: Command::KillResource { terminal_id, .. },
-                } if *terminal_id == ResourceId::local(1) => Some(*request_id),
-                _ => None,
-            })
-            .expect("the left pane is asked to close");
+        let kill = sent.iter().find_map(|frame| match frame {
+            FrameKind::Command {
+                request_id,
+                command: Command::KillResource { terminal_id, .. },
+            } if *terminal_id == ResourceId::local(1) => Some(*request_id),
+            _ => None,
+        });
+        assert!(kill.is_some(), "the left pane is asked to close: {sent:?}");
+        this.kill = kill.unwrap_or_default();
         this
     }
 
@@ -44,18 +43,20 @@ impl Closing {
     /// An empty batch is what the loop runs after each wake-up.
     async fn batch(&mut self, events: Vec<InputEvent>) {
         let sidebar = self.state.sidebar();
-        self.state
+        let done = self
+            .state
             .dispatch_batch(&mut self.client, &mut self.out, sidebar, events)
-            .await
-            .expect("dispatch");
+            .await;
+        assert!(done.is_ok());
     }
 
     async fn answer(&mut self, frame: FrameKind) {
         let sidebar = self.state.sidebar();
-        self.state
+        let done = self
+            .state
             .on_server_frame(&mut self.client, &mut self.out, sidebar, Ok(frame))
-            .await
-            .expect("frame");
+            .await;
+        assert!(done.is_ok());
         self.batch(Vec::new()).await;
     }
 
@@ -100,7 +101,11 @@ fn a_return_in(pane: u32) -> Vec<(u32, PhysicalKey)> {
 async fn typing_while_a_pane_closes_goes_to_the_pane_that_is_left() {
     let mut t = Closing::new().await;
     t.input(&A_RETURN).await;
-    assert_eq!(t.typed().await, Vec::new(), "nothing goes to a closing pane");
+    assert_eq!(
+        t.typed().await,
+        Vec::new(),
+        "nothing goes to a closing pane"
+    );
     t.close().await;
     assert_eq!(t.typed().await, a_return_in(2));
     t.input(&["b"]).await;
@@ -130,7 +135,10 @@ async fn typing_is_left_out_and_said_when_no_answer_comes_in_time() {
     tokio::time::advance(Duration::from_millis(4900)).await;
     t.batch(Vec::new()).await;
     assert!(!t.painted().contains("typing left out"));
-    assert!(t.state.housekeeping_deadline().is_some(), "the loop wakes for it");
+    assert!(
+        t.state.housekeeping_deadline().is_some(),
+        "the loop wakes for it"
+    );
     tokio::time::advance(Duration::from_millis(100)).await;
     t.batch(Vec::new()).await;
     assert!(t.painted().contains("typing left out"));
@@ -147,4 +155,34 @@ async fn typing_is_left_out_and_said_when_the_user_goes_to_another_pane() {
     assert!(t.painted().contains("typing left out"));
     t.close().await;
     assert_eq!(t.typed().await, vec![(2, PhysicalKey::B)]);
+}
+
+/// A paste that the closing pane would have taken whole may run commands in
+/// the next one, which then asks first, as it does for any paste.
+#[tokio::test]
+async fn a_kept_paste_is_asked_about_when_the_next_pane_would_run_it() {
+    use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+    let mut t = Closing::new().await;
+    let (left, right) = (ResourceId::local(1), ResourceId::local(2));
+    publish_panes(
+        &mut t.state,
+        &[(&left, 30, 20, b"\x1b[?2004h"), (&right, 30, 20, b"")],
+    );
+    t.batch(vec![InputEvent::Paste(PasteEvent {
+        trust: PasteTrust::Trusted,
+        data: b"one\ntwo\n".to_vec(),
+    })])
+    .await;
+    assert!(
+        !t.state.overlays.is_active(),
+        "the closing pane needs no question"
+    );
+    t.close().await;
+    assert!(t.state.overlays.is_active(), "the next pane does");
+    let sent = frames_sent(&mut t.client, &mut t.server).await;
+    assert!(
+        !sent
+            .iter()
+            .any(|f| matches!(f, FrameKind::InputPaste { .. }))
+    );
 }
