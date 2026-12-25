@@ -1,0 +1,44 @@
+# Tries .github/actions/keep-evidence: one upload that works and one that cannot.
+name: try-evidence
+on:
+  push:
+    branches: [bloodtui/try-evidence]
+permissions:
+  contents: read
+jobs:
+  works:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir "$RUNNER_TEMP/kept"; echo seen > "$RUNNER_TEMP/kept/a.txt"
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: evidence
+          path: ${{ runner.temp }}/kept
+  fails:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: "not:allowed"
+          path: README.md
+      - run: echo "the job went on"
+  red:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: exit 1
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: "not:allowed"
+          path: README.md
