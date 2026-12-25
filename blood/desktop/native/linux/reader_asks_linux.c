@@ -7,9 +7,6 @@
 
 #ifdef NATIVE_HAS_BUS
 
-#define SPI "org.a11y.atspi."
-#define COUNT(list) (sizeof(list) / sizeof(list)[0])
-typedef DBusMessageIter It;
 
 static void put_uint(It *it, uint32_t v) { reader_put(it, DBUS_TYPE_UINT32, &v); }
 static void put_bool(It *it, bool v) { reader_put(it, DBUS_TYPE_BOOLEAN, &(dbus_bool_t){ v }); }

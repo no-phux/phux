@@ -233,21 +233,18 @@ static NSMenuItem *app_menu_item(NSArray<NSString *> *f) {
     return nil;
 }
 
-/* The lines as items, each menu of the bar at the top level; nil when any line is malformed. */
+/* The menus with their items; nil when any line is malformed. */
 static NSArray<NSMenuItem *> *app_parse_menus(NSString *text, NSMenu * __strong *services) {
     NSMutableArray<NSMenuItem *> *top = [NSMutableArray array];
-    NSMutableArray<NSMenuItem *> *open = [NSMutableArray array]; /* the menus the line is inside of */
     for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
         if (line.length == 0) continue;
         NSArray<NSString *> *f = [line componentsSeparatedByString:@"\x1f"];
-        NSUInteger depth = (NSUInteger)MAX(0, f[0].integerValue);
+        bool menu = [f[0] isEqualToString:@"0"];
         NSMenuItem *item = app_menu_item(f);
-        if (item == nil || depth > open.count || (depth == 0 && item.submenu == nil)) return nil;
-        [open removeObjectsInRange:NSMakeRange(depth, open.count - depth)];
-        if (depth == 0) [top addObject:item];
-        else [open[depth - 1].submenu addItem:item];
+        if (item == nil || menu != [f[1] isEqualToString:@"menu"] || (!menu && top.count == 0)) return nil;
+        if (menu) [top addObject:item];
+        else [top.lastObject.submenu addItem:item];
         if ([f[1] isEqualToString:@"services"]) *services = item.submenu;
-        else if (item.submenu != nil) [open addObject:item];
     }
     return top;
 }
@@ -364,7 +361,6 @@ void native_come_forward(void) {
 
 static void app_mark_outside(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu != nil) app_mark_outside(item.submenu);
         if (item.action == @selector(menuCommand:)) item.action = @selector(outsideCommand:);
     }
 }

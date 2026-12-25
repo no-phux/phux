@@ -8,7 +8,6 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon.h>
 
@@ -19,7 +18,6 @@ xcb_connection_t *native_x11;
 xcb_atom_t native_atoms[A_COUNT];
 /* A window that is never shown. It asks for selections and owns ours. */
 static xcb_window_t g_me, g_root;
-static struct { uint8_t *text; size_t len; } g_own;
 
 static void hear(const xcb_generic_event_t *ev);
 
@@ -58,12 +56,6 @@ void native_read_x11(void) {
 
 /* ---- What other programs have ---- */
 
-static int64_t now_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 /* The next event of this kind about our window, for the caller to free. Others are heard meanwhile. */
 static xcb_generic_event_t *await(uint8_t kind, int64_t until) {
     for (;;) {
@@ -71,7 +63,7 @@ static xcb_generic_event_t *await(uint8_t kind, int64_t until) {
         if (ev != NULL && (ev->response_type & 0x7F) == kind) return ev;
         if (ev != NULL) hear(ev);
         else {
-            int64_t left = until - now_ms();
+            int64_t left = until - native_now_ms();
             struct pollfd ready = { .fd = xcb_get_file_descriptor(native_x11), .events = POLLIN };
             if (left <= 0 || xcb_connection_has_error(native_x11) || poll(&ready, 1, (int)left) == 0) return NULL;
         }
@@ -108,12 +100,12 @@ static bool next_piece(int64_t until) {
 
 uint8_t *native_x11_fetch(xcb_atom_t selection, xcb_atom_t target, xcb_timestamp_t time, size_t *len) {
     bool png = target == native_atoms[A_PNG], in_pieces = false;
-    int64_t idle = png ? NATIVE_PNG_IDLE_MS : NATIVE_TEXT_IDLE_MS, end = now_ms() + NATIVE_MOST_MS;
+    int64_t idle = png ? NATIVE_PNG_IDLE_MS : NATIVE_TEXT_IDLE_MS, end = native_now_ms() + NATIVE_MOST_MS;
     size_t most = png ? NATIVE_PNG_MOST : NATIVE_TEXT_MOST;
     xcb_delete_property(native_x11, g_me, native_atoms[A_OURS]);
     xcb_convert_selection(native_x11, g_me, selection, target, native_atoms[A_OURS], time);
     xcb_flush(native_x11);
-    xcb_selection_notify_event_t *said = (void *)await(XCB_SELECTION_NOTIFY, now_ms() + idle);
+    xcb_selection_notify_event_t *said = (void *)await(XCB_SELECTION_NOTIFY, native_now_ms() + idle);
     bool has = said != NULL && said->property != XCB_ATOM_NONE;
     free(said);
     uint8_t *bytes = NULL;
@@ -122,7 +114,7 @@ uint8_t *native_x11_fetch(xcb_atom_t selection, xcb_atom_t target, xcb_timestamp
     if (in_pieces && n == 0) {
         bool one;
         /* The property was there before; the first new value is the first piece. An empty one is the end. */
-        while ((n = next_piece(now_ms() + idle < end ? now_ms() + idle : end) ? take_property(&bytes, *len, most, &one) : -1) > 0) *len += (size_t)n;
+        while ((n = next_piece(native_now_ms() + idle < end ? native_now_ms() + idle : end) ? take_property(&bytes, *len, most, &one) : -1) > 0) *len += (size_t)n;
     }
     if (n >= 0 && *len > 0) return bytes;
     free(bytes);
@@ -153,11 +145,7 @@ uint8_t *native_x11_png(size_t *len) {
 uint8_t *native_x11_selected(size_t *len) {
     xcb_window_t owner = owner_of(XCB_ATOM_PRIMARY);
     if (owner == 0) return NULL;
-    if (owner == g_me) {
-        uint8_t *copy = g_own.text != NULL ? malloc(g_own.len) : NULL;
-        if (copy != NULL) memcpy(copy, g_own.text, *len = g_own.len);
-        return copy;
-    }
+    if (owner == g_me) return native_own_copy(len);
     uint8_t *text = native_x11_fetch(XCB_ATOM_PRIMARY, native_atoms[A_UTF8], XCB_CURRENT_TIME, len);
     return text != NULL ? text : native_x11_fetch(XCB_ATOM_PRIMARY, XCB_ATOM_STRING, XCB_CURRENT_TIME, len);
 }
@@ -165,11 +153,7 @@ uint8_t *native_x11_selected(size_t *len) {
 void native_x11_select(const uint8_t *text, size_t len) {
     /* What is more than one request holds would have to go in pieces. */
     if (!native_x11_open() || len > (size_t)xcb_get_maximum_request_length(native_x11) * 4 - 64) return;
-    uint8_t *copy = malloc(len);
-    if (copy == NULL) return;
-    free(g_own.text);
-    g_own.text = memcpy(copy, text, len);
-    g_own.len = len;
+    if (!native_own_keep(text, len)) return;
     xcb_set_selection_owner(native_x11, g_me, XCB_ATOM_PRIMARY, XCB_CURRENT_TIME);
     xcb_flush(native_x11);
 }
@@ -179,11 +163,11 @@ static void answer(const xcb_selection_request_event_t *ask) {
     xcb_atom_t to = ask->property != XCB_ATOM_NONE ? ask->property : ask->target;
     bool known = false;
     for (size_t i = 1; i < sizeof types / sizeof *types; i++) known |= ask->target == types[i];
-    known &= g_own.text != NULL;
+    known &= native_own.text != NULL;
     if (ask->target == types[0]) {
         xcb_change_property(native_x11, XCB_PROP_MODE_REPLACE, ask->requestor, to, XCB_ATOM_ATOM, 32, sizeof types / sizeof *types, types);
     } else if (known) {
-        xcb_change_property(native_x11, XCB_PROP_MODE_REPLACE, ask->requestor, to, ask->target, 8, (uint32_t)g_own.len, g_own.text);
+        xcb_change_property(native_x11, XCB_PROP_MODE_REPLACE, ask->requestor, to, ask->target, 8, (uint32_t)native_own.len, native_own.text);
     } else to = XCB_ATOM_NONE;
     xcb_selection_notify_event_t said = {
         .response_type = XCB_SELECTION_NOTIFY, .time = ask->time, .requestor = ask->requestor,
@@ -289,10 +273,7 @@ static void hear(const xcb_generic_event_t *ev) {
     const xcb_key_press_event_t *key = (const void *)ev;
     switch (ev->response_type & 0x7F) {
         case XCB_SELECTION_REQUEST: answer((const void *)ev); break;
-        case XCB_SELECTION_CLEAR:
-            free(g_own.text);
-            g_own.text = NULL;
-            break;
+        case XCB_SELECTION_CLEAR: native_own_forget(); break;
         /* A key that is held down is released and pressed in the same moment, and counts once. */
         case XCB_KEY_RELEASE: g_key.released = key->time; break;
         case XCB_KEY_PRESS:

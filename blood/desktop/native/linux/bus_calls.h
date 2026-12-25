@@ -31,7 +31,6 @@
     X(dbus_message_is_method_call) \
     X(dbus_message_is_signal) \
     X(dbus_message_iter_append_basic) \
-    X(dbus_message_iter_append_fixed_array) \
     X(dbus_message_iter_close_container) \
     X(dbus_message_iter_get_arg_type) \
     X(dbus_message_iter_get_basic) \
@@ -92,7 +91,6 @@ bool native_bus_load(void);
 #define dbus_message_is_method_call native_bus_calls.dbus_message_is_method_call
 #define dbus_message_is_signal native_bus_calls.dbus_message_is_signal
 #define dbus_message_iter_append_basic native_bus_calls.dbus_message_iter_append_basic
-#define dbus_message_iter_append_fixed_array native_bus_calls.dbus_message_iter_append_fixed_array
 #define dbus_message_iter_close_container native_bus_calls.dbus_message_iter_close_container
 #define dbus_message_iter_get_arg_type native_bus_calls.dbus_message_iter_get_arg_type
 #define dbus_message_iter_get_basic native_bus_calls.dbus_message_iter_get_basic

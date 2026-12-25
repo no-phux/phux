@@ -1,12 +1,6 @@
 /// The menu bar of a Mac, as the C side reads it.
 namespace native
 
-/// Menu bars larger than this many bytes, encoded, are refused.
-pub const MAX_MENU_BYTES: u64 = 262144u64
-
-/// Submenus nested deeper than this are refused.
-pub const MAX_MENU_DEPTH: u64 = 8u64
-
 /// An item that sends its `command` back as `AppEvent.Menu`.
 @derive(Eq, Show)
 pub struct MenuCommand {
@@ -29,7 +23,6 @@ pub struct MenuCommand {
 pub enum MenuItem {
     Command(MenuCommand),
     Separator,
-    Submenu(Menu),
     /// Opens the system's panel with the app's name, icon and version.
     About,
     /// The Services submenu, which the system fills.
@@ -83,29 +76,20 @@ priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error
     app_push_field(mut out, mods.to_str() ?? "")
 }
 
-priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>, depth: u64) fails { Error } {
-    if depth > MAX_MENU_DEPTH {
-        fail .InvalidInput { message: "menus are nested too deeply" }
-    }
+priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>) fails { Error } {
     for item in items {
-        out.push_str("$depth")
+        out.push_str("1")
         match item {
             .Command(c) => app_push_command(mut out, c)?
             .Separator => app_push_field(mut out, "separator")
             .About => app_push_field(mut out, "about")
             .Services => app_push_field(mut out, "services")
-            .Submenu(m) => {
-                app_check_label("menu title", m.title, .Refused)?
-                app_push_field(mut out, "menu")
-                app_push_field(mut out, m.title)
-            }
         }
         out.push_byte('\n')
-        if item is .Submenu(m) { app_push_items(mut out, m.items, depth + 1u64)? }
     }
 }
 
-/// The menus as one line for each entry: its depth, kind, title, command, key and flags, with byte 31
+/// The menus as one line for each entry: 0 for a menu or 1 for an item of it, kind, title, command, key and flags, with byte 31
 /// between them.
 pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
     let out = std.bytes.Bytes.new()
@@ -115,10 +99,7 @@ pub fn encode_menus(menus: Vec<Menu>) -> std.bytes.Bytes fails { Error } {
         app_push_field(mut out, "menu")
         app_push_field(mut out, m.title)
         out.push_byte('\n')
-        app_push_items(mut out, m.items, 1u64)?
-    }
-    if out.len() > MAX_MENU_BYTES {
-        fail .InvalidInput { message: "menus exceed maximum encoded length" }
+        app_push_items(mut out, m.items)?
     }
     out
 }

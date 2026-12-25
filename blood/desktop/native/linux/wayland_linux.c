@@ -34,8 +34,8 @@ typedef struct NativeWayland {
     Offer clipboard, selected, drag;
 } NativeWayland;
 
-/* What a window of ours selected last, while nobody has selected since. */
-static struct { uint8_t *text; size_t len; struct zwp_primary_selection_source_v1 *source; void *display; } g_own;
+/* Offers what a window of ours selected last, on the connection of that window. */
+static struct { struct zwp_primary_selection_source_v1 *source; void *display; } g_own;
 
 /* ---- Offers ---- */
 
@@ -68,20 +68,14 @@ static const char *drag_type(const Offer *o) { return o->uris ? URIS : text_type
 
 /* ---- Reading ---- */
 
-static int64_t now_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 /* All that comes from `fd`, and a NUL after it; NULL when that is nothing, too much, or takes too long. */
 static uint8_t *read_all(int fd, size_t most, int idle_ms, size_t *len) {
     size_t cap = 65536, got = 0;
     uint8_t *bytes = malloc(cap + 1);
-    int64_t end = now_ms() + NATIVE_MOST_MS;
+    int64_t end = native_now_ms() + NATIVE_MOST_MS;
     bool whole = false;
     struct pollfd ready = { .fd = fd, .events = POLLIN };
-    while (bytes != NULL && now_ms() < end && poll(&ready, 1, idle_ms) > 0) {
+    while (bytes != NULL && native_now_ms() < end && poll(&ready, 1, idle_ms) > 0) {
         if (got == cap) {
             uint8_t *more = cap < most ? realloc(bytes, cap * 2 + 1) : NULL;
             if (more == NULL) break;
@@ -199,8 +193,8 @@ void native_wayland_open(NativeWindow *w) {
 
 static void forget_own(void) {
     if (g_own.source != NULL) zwp_primary_selection_source_v1_destroy(g_own.source);
-    free(g_own.text);
     memset(&g_own, 0, sizeof g_own);
+    native_own_forget();
 }
 
 void native_wayland_close(NativeWindow *w) {
@@ -217,10 +211,8 @@ void native_wayland_close(NativeWindow *w) {
 
 uint8_t *native_wayland_selected(NativeWindow *w, size_t *len) {
     const Offer *o = w->wayland != NULL ? &w->wayland->selected : NULL;
-    if (g_own.text == NULL) return o != NULL && text_type(o) != NULL ? receive(w, o->id, ZWP_PRIMARY_SELECTION_OFFER_V1_RECEIVE, text_type(o), len) : NULL;
-    uint8_t *copy = malloc(g_own.len);
-    if (copy != NULL) memcpy(copy, g_own.text, *len = g_own.len);
-    return copy;
+    if (native_own.text != NULL) return native_own_copy(len);
+    return o != NULL && text_type(o) != NULL ? receive(w, o->id, ZWP_PRIMARY_SELECTION_OFFER_V1_RECEIVE, text_type(o), len) : NULL;
 }
 
 /* Who asked may be slow to read, and the app does not wait long for that. */
@@ -233,8 +225,8 @@ static void on_send(void *data, struct zwp_primary_selection_source_v1 *source, 
     sigemptyset(&pipe);
     sigaddset(&pipe, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &pipe, &before);
-    for (size_t at = 0; at < g_own.len && poll(&ready, 1, NATIVE_TEXT_IDLE_MS) > 0;) {
-        ssize_t n = write(fd, g_own.text + at, g_own.len - at);
+    for (size_t at = 0; at < native_own.len && poll(&ready, 1, NATIVE_TEXT_IDLE_MS) > 0;) {
+        ssize_t n = write(fd, native_own.text + at, native_own.len - at);
         if (n < 0 && errno != EINTR && errno != EAGAIN) break;
         if (n > 0) at += (size_t)n;
     }
@@ -251,8 +243,7 @@ static const struct zwp_primary_selection_source_v1_listener g_on_source = { .se
 void native_wayland_select(NativeWindow *w, const uint8_t *text, size_t len) {
     NativeWayland *l = w->wayland;
     forget_own();
-    if (l == NULL || (g_own.text = malloc(len)) == NULL) return;
-    memcpy(g_own.text, text, g_own.len = len);
+    if (l == NULL || !native_own_keep(text, len)) return;
     /* Without the protocol it still goes from one window of ours to another. */
     if (l->device == NULL) return;
     g_own.display = w->ui.display;

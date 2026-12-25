@@ -16,12 +16,14 @@ pub enum Error {
     Failed { message: str },
 }
 
-priv fn status_to_error(rc: i32) -> Error {
+/// Reads a result of the C side, as `app_native.h` numbers them.
+priv fn done(rc: i32) fails { Error } {
     match rc {
-        -2i32 => .Unsupported
-        -3i32 => .InvalidInput { message: "malformed input" }
-        -5i32 => .NoApp
-        _ => .Failed { message: "system call failed with status $rc" }
+        0 => {}
+        -2 => fail .Unsupported
+        -3 => fail .InvalidInput { message: "malformed input" }
+        -5 => fail .NoApp
+        _ => fail .Failed { message: "system call failed with status $rc" }
     }
 }
 
@@ -188,58 +190,50 @@ pub extern service AppSys {
 pub layer AppHost.Live: AppHost needs { AppSys } {
     fn start() fails { Error } {
         if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
-        let rc: i32 = AppSys.app_start()
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.app_start())?
     }
 
     fn set_menus(menus: Vec<Menu>) fails { Error } {
         let encoded = encode_menus(menus)?
         if !(std.os.target() is .MacOs) { fail .Unsupported }
-        let rc: i32 = AppSys.app_set_menus(encoded.view_of())
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.app_set_menus(encoded.view_of()))?
     }
 
     fn set_dock_menu(items: Vec<MenuItem>) fails { Error } {
         let encoded = encode_menus([Menu { title: "", items: items.clone() }])?
         if !(std.os.target() is .MacOs) { fail .Unsupported }
         let nothing: [u8; 0] = []
-        let rc: i32 = if items.is_empty() { AppSys.app_set_dock(nothing) } else { AppSys.app_set_dock(encoded.view_of()) }
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(if items.is_empty() { AppSys.app_set_dock(nothing) } else { AppSys.app_set_dock(encoded.view_of()) })?
     }
 
     fn set_bar_icon(icon: Option<BarIcon>) fails { Error } {
         let encoded = encode_icon(icon)?
         if !(std.os.target() is .MacOs) { fail .Unsupported }
         let hint: str = if icon is .Some(i) { i.hint.clone() } else { "" }
-        let rc: i32 = AppSys.app_set_icon(encoded.view_of(), hint)
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.app_set_icon(encoded.view_of(), hint))?
     }
 
     fn login_item(change: Option<bool>) fails { Error } {
         if !(std.os.target() is .MacOs) { fail .Unsupported }
-        let rc: i32 = AppSys.login_item(match change { .Some(on) => if on { 1 } else { 0 }, .None => -1 })
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.login_item(match change { .Some(on) => if on { 1 } else { 0 }, .None => -1 }))?
     }
 
     fn show_notice(n: Notice) fails { Error } {
         let encoded = encode_notice(n)?
         if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
-        let rc: i32 = AppSys.notice_post(encoded.view_of())
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.notice_post(encoded.view_of()))?
     }
 
     fn withdraw_notice(id: str) fails { Error } {
         let encoded = encode_notice_id(id)?
         if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
-        let rc: i32 = AppSys.notice_withdraw(encoded.view_of())
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.notice_withdraw(encoded.view_of()))?
     }
 
     fn choose(c: Choice) fails { Error } {
         let encoded = encode_choice(c)?
         if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
-        let rc: i32 = AppSys.app_choose(encoded.view_of())
-        if rc != 0i32 { fail status_to_error(rc) }
+        done(AppSys.app_choose(encoded.view_of()))?
     }
 
     fn wake_fd() -> Option<i32> {
@@ -261,20 +255,14 @@ pub layer AppHost.Live: AppHost needs { AppSys } {
     }
 }
 
-/// Control and inspection handle paired with `AppHost.Memory`.
+/// What was given to `AppHost.Memory`. It is paired with `AppHost.Memory`.
 pub service MemoryAppCtrl {
-    /// Queues an event as the system would.
-    fn push_app_event(ev: AppEvent)
     /// The menus set last.
     fn menus() -> Vec<Menu>
     /// The Dock's menu set last.
     fn dock_menu() -> Vec<MenuItem>
     /// The icon in the menu bar.
     fn bar_icon() -> Option<BarIcon>
-    /// The notices shown and not withdrawn, the oldest first.
-    fn notices() -> Vec<Notice>
-    /// The dialogs opened.
-    fn choices() -> Vec<Choice>
 }
 
 priv struct MemoryAppState {
@@ -283,18 +271,12 @@ priv struct MemoryAppState {
     priv dock: Vec<MenuItem> = [],
     priv icon: Option<BarIcon> = .None,
     priv login: AtLogin = .Off,
-    priv notices: Vec<Notice>,
-    priv choices: Vec<Choice>,
-}
-
-priv fn app_other_notices(all: Vec<Notice>, id: str) -> Vec<Notice> {
-    [n.clone() for n in all if n.id != id]
 }
 
 /// Deterministic `AppHost` for tests.
 pub layer AppHost.Memory: AppHost, MemoryAppCtrl {
     let state: std.sync.Shared<std.sync.Mutex<MemoryAppState>> =
-        std.sync.Shared.new_mutex<MemoryAppState>(MemoryAppState { events: [], menus: [], notices: [], choices: [] })
+        std.sync.Shared.new_mutex<MemoryAppState>(MemoryAppState { events: [], menus: [] })
 
     fn start() fails { Error } {}
 
@@ -329,35 +311,17 @@ pub layer AppHost.Memory: AppHost, MemoryAppCtrl {
 
     fn show_notice(n: Notice) fails { Error } {
         let _ = encode_notice(n)?
-        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| {
-            st.notices = app_other_notices(st.notices, n.id)
-            st.notices.push(n.clone())
-        })
     }
 
     fn withdraw_notice(id: str) fails { Error } {
         let _ = encode_notice_id(id)?
-        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.notices = app_other_notices(st.notices, id) })
     }
 
     fn choose(c: Choice) fails { Error } {
         let _ = encode_choice(c)?
-        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.choices.push(c.clone()) })
     }
 
     fn wake_fd() -> Option<i32> { .None }
-
-    fn notices() -> Vec<Notice> {
-        std.sync.Shared.with_mutex<MemoryAppState, Vec<Notice>>(state, |mut st: MemoryAppState| -> Vec<Notice> { st.notices.clone() })
-    }
-
-    fn choices() -> Vec<Choice> {
-        std.sync.Shared.with_mutex<MemoryAppState, Vec<Choice>>(state, |mut st: MemoryAppState| -> Vec<Choice> { st.choices.clone() })
-    }
-
-    fn push_app_event(ev: AppEvent) {
-        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.events.push(ev.clone()) })
-    }
 
     fn dock_menu() -> Vec<MenuItem> {
         std.sync.Shared.with_mutex<MemoryAppState, Vec<MenuItem>>(state, |mut st: MemoryAppState| -> Vec<MenuItem> { st.dock.clone() })

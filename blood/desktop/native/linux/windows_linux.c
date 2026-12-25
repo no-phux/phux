@@ -5,6 +5,7 @@
 #include "ui_linux_tap.h"
 
 #include <stdio.h>
+#include <time.h>
 
 NativeWindow *native_windows;
 
@@ -76,6 +77,32 @@ void native_push_drop(const NativeWindow *w, char kind, const char *said) {
 }
 
 /* ---- The clipboard's picture, and what was selected last ---- */
+
+NativeOwn native_own;
+
+void native_own_forget(void) {
+    free(native_own.text);
+    native_own = (NativeOwn){ 0 };
+}
+
+bool native_own_keep(const uint8_t *text, size_t len) {
+    native_own_forget();
+    native_own.text = malloc(len);
+    if (native_own.text != NULL) memcpy(native_own.text, text, native_own.len = len);
+    return native_own.text != NULL;
+}
+
+uint8_t *native_own_copy(size_t *len) {
+    uint8_t *copy = native_own.text != NULL ? malloc(native_own.len) : NULL;
+    if (copy != NULL) memcpy(copy, native_own.text, *len = native_own.len);
+    return copy;
+}
+
+int64_t native_now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 
 int32_t phux_native_clipboard_save(uint64_t window, const uint8_t *path, uint64_t path_len) {
     NativeWindow *w = native_window(window);

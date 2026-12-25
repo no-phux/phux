@@ -80,6 +80,15 @@ uint8_t *native_wayland_png(NativeWindow *w, size_t *len);
 uint8_t *native_wayland_selected(NativeWindow *w, size_t *len);
 void native_wayland_select(NativeWindow *w, const uint8_t *text, size_t len);
 
+/* What a window of ours selected last, while nobody has selected since. */
+typedef struct NativeOwn { uint8_t *text; size_t len; } NativeOwn;
+extern NativeOwn native_own;
+bool native_own_keep(const uint8_t *text, size_t len);
+void native_own_forget(void);
+uint8_t *native_own_copy(size_t *len);
+
+int64_t native_now_ms(void);
+
 /* For another program that is slow, or gives too much. */
 #define NATIVE_TEXT_MOST ((size_t)4u << 20)
 #define NATIVE_PNG_MOST  ((size_t)64u << 20)

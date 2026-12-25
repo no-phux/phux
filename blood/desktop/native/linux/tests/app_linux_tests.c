@@ -11,6 +11,7 @@ static int g_failed = 0;
 
 static DBusConnection *g_daemon;
 static dbus_uint32_t g_number = 6;
+static bool g_no_dialogs;
 static char g_seen[4096]; /* what the daemon was asked */
 
 /* Adds each argument to `g_seen`, containers in brackets. */
@@ -36,7 +37,7 @@ static void show(DBusMessageIter *it) {
 }
 
 static DBusMessage *daemon_answer(DBusMessage *msg) {
-    if (dbus_message_has_member(msg, "SaveFile")) return dbus_message_new_error(msg, "org.example.No", "no dialogs here");
+    if (g_no_dialogs && dbus_message_has_member(msg, "OpenFile")) return dbus_message_new_error(msg, "org.example.No", "no dialogs here");
     DBusMessage *out = dbus_message_new_method_return(msg);
     if (dbus_message_has_member(msg, "GetCapabilities")) {
         const char *caps[] = { "body", "actions", "inline-reply" }, **list = caps;
@@ -145,9 +146,9 @@ static void dialog_response(const char *path, dbus_uint32_t status) {
 static void check_notices(DBusConnection *other) {
     const char *yes = "approve", *open = "default", *text = "ls -l";
     dbus_uint32_t why = 1;
-    CHECK(POST("ask\0T <1>\0a & <b>\0default\0Send\0approve\0Approve") == NATIVE_OK);
+    CHECK(POST("ask\0T <1>\0a & <b>\0Send\0approve\0Approve") == NATIVE_OK);
     CHECK(strcmp(asked(), "Notify Phux Blood 0  T <1> a &amp; &lt;b&gt; [default Open inline-reply Send approve Approve ] "
-                          "[[desktop-entry [sh.phux.blood ] ] [sound-name [message-new-instant ] ] ] 30000 ") == 0);
+                          "[[desktop-entry [sh.phux.blood ] ] ] 30000 ") == 0);
     CHECK(strcmp(take(), "") == 0);
     signal_from(other, "ActionInvoked", 7, DBUS_TYPE_STRING, &yes);
     signal_from(g_daemon, "ActionInvoked", 9, DBUS_TYPE_STRING, &yes);
@@ -160,7 +161,7 @@ static void check_notices(DBusConnection *other) {
     CHECK(strcmp(take(), "nask|reply|ls -l|") == 0);
 
     /* The same id again takes the place of the first. */
-    CHECK(POST("ask\0T\0b\0\0") == NATIVE_OK);
+    CHECK(POST("ask\0T\0b\0") == NATIVE_OK);
     CHECK(strncmp(asked(), "Notify Phux Blood 7 ", 20) == 0);
     CHECK(strcmp(take(), "") == 0);
     CHECK(WITHDRAW("ask") == NATIVE_OK && strcmp(asked(), "CloseNotification 8 ") == 0);
@@ -168,37 +169,37 @@ static void check_notices(DBusConnection *other) {
     CHECK(strcmp(take(), "") == 0);
 
     /* Withdrawn before the daemon has said its number. */
-    CHECK(POST("b\0T\0b\0/tmp/x.oga\0") == NATIVE_OK && WITHDRAW("b") == NATIVE_OK);
-    CHECK(strstr(asked(), "[sound-file [/tmp/x.oga ] ]") != NULL && strcmp(take(), "") == 0);
+    CHECK(POST("b\0T\0b\0") == NATIVE_OK && WITHDRAW("b") == NATIVE_OK);
+    CHECK(strncmp(asked(), "Notify ", 7) == 0 && strcmp(take(), "") == 0);
     CHECK(strcmp(asked(), "CloseNotification 9 ") == 0);
 
-    CHECK(POST("c\0T\0b\0\0") == NATIVE_OK);
+    CHECK(POST("c\0T\0b\0") == NATIVE_OK);
     asked();
     CHECK(strcmp(take(), "") == 0);
     signal_from(g_daemon, "NotificationClosed", 10, DBUS_TYPE_UINT32, &why);
     signal_from(g_daemon, "ActionInvoked", 10, DBUS_TYPE_STRING, &open);
     CHECK(strcmp(take(), "") == 0);
-    CHECK(POST("c\0T\0b\0") == NATIVE_ERR_INVALID_ARG && POST("c\0T\0b\0\0\0one") == NATIVE_ERR_INVALID_ARG);
-    CHECK(POST("c\0\xff\0b\0\0") == NATIVE_ERR_INVALID_ARG);
+    CHECK(POST("c\0T\0b") == NATIVE_ERR_INVALID_ARG && POST("c\0T\0b\0\0one") == NATIVE_ERR_INVALID_ARG);
+    CHECK(POST("c\0\xff\0b\0") == NATIVE_ERR_INVALID_ARG);
 }
 
 static void check_dialogs(void) {
-    CHECK(CHOOSE("pic\0m\0Pick\0Use\0/tmp\0\0png\0jp2") == NATIVE_OK);
-    CHECK(strcmp(asked(), "OpenFile  Pick [[handle_token [phux1 ] ] [accept_label [Use ] ] [current_folder [[/tmp$] ] ] "
-                          "[directory [0 ] ] [multiple [1 ] ] [filters [[[.png, .jp2 [[0 *.[pP][nN][gG] ] [0 *.[jJ][pP]2 ] ] ] ] ] ] ] ") == 0);
+    CHECK(CHOOSE("pic\0Pick\0Use") == NATIVE_OK);
+    CHECK(strcmp(asked(), "OpenFile  Pick [[handle_token [phux1 ] ] [accept_label [Use ] ] [multiple [1 ] ] ] ") == 0);
     dialog_response(PORTAL_PATH "/request/x/phux2", 0);
     dialog_response(PORTAL_PATH "/request/x/phux1", 0);
     dialog_response(PORTAL_PATH "/request/x/phux1", 0);
     CHECK(strcmp(take(), "cpic|/tmp/a b|/tmp/ü|") == 0);
     CHECK(strcmp(take(), "") == 0);
 
-    CHECK(CHOOSE("dir\0d\0\0\0\0") == NATIVE_OK);
-    CHECK(strcmp(asked(), "OpenFile   [[handle_token [phux2 ] ] [directory [1 ] ] [multiple [0 ] ] ] ") == 0);
+    CHECK(CHOOSE("shut\0Pick\0Use") == NATIVE_OK);
+    asked();
     dialog_response(PORTAL_PATH "/request/x/phux2", 2);
-    CHECK(strcmp(take(), "cdir|") == 0);
+    CHECK(strcmp(take(), "cshut|") == 0);
 
-    CHECK(CHOOSE("out\0s\0Save\0\0\0a.txt") == NATIVE_OK);
-    CHECK(strcmp(asked(), "SaveFile  Save [[handle_token [phux3 ] ] [current_name [a.txt ] ] ] ") == 0);
+    g_no_dialogs = true;
+    CHECK(CHOOSE("out\0Pick\0Use") == NATIVE_OK);
+    asked();
     CHECK(strcmp(take(), "fout|no dialogs here|") == 0);
 }
 
@@ -235,10 +236,10 @@ static void check_look(void) {
 }
 
 int main(void) {
-    CHECK(phux_native_app_wake_fd() == -1 && POST("a\0a\0a\0\0") == NATIVE_ERR_UNSUPPORTED);
+    CHECK(phux_native_app_wake_fd() == -1 && POST("a\0a\0a\0") == NATIVE_ERR_UNSUPPORTED);
 #ifdef NATIVE_BUS_LIBRARY /* one that is not there */
     CHECK(phux_native_app_start() == NATIVE_OK && phux_native_app_start() == NATIVE_OK);
-    CHECK(POST("a\0a\0a\0\0") == NATIVE_ERR_UNSUPPORTED && CHOOSE("a\0\0\0\0\0\0") == NATIVE_ERR_UNSUPPORTED);
+    CHECK(POST("a\0a\0a\0") == NATIVE_ERR_UNSUPPORTED && CHOOSE("a\0b\0c") == NATIVE_ERR_UNSUPPORTED);
     CHECK(phux_native_app_wake_fd() >= 0 && phux_native_app_event_len() == 0);
     if (g_failed == 0) puts("app_linux without libdbus: ok");
     return g_failed != 0;

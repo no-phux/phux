@@ -10,10 +10,7 @@
 
 #define BUS      "org.a11y.Bus"
 #define BUS_PATH "/org/a11y/bus"
-#define SPI      "org.a11y.atspi."
-#define COUNT(list) (sizeof(list) / sizeof(list)[0])
 
-typedef DBusMessageIter It;
 
 DBusConnection *native_reader = NULL;
 

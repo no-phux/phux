@@ -7,6 +7,10 @@
 
 #ifdef NATIVE_HAS_BUS
 
+#define SPI "org.a11y.atspi."
+#define COUNT(list) (sizeof(list) / sizeof(list)[0])
+typedef DBusMessageIter It;
+
 #define READER_PATH "/org/a11y/atspi/accessible/"
 #define READER_ROOT READER_PATH "root"
 
@@ -46,11 +50,11 @@ void reader_forget(NativeWindow *w);
 /* The bus of the readers, NULL while there is none; answers what they ask on it, as a filter. */
 extern DBusConnection *native_reader;
 DBusHandlerResult reader_asked(DBusConnection *bus, DBusMessage *msg, void *data);
-void reader_put(DBusMessageIter *it, int type, const void *v);
-void reader_put_int(DBusMessageIter *it, int32_t v);
-void reader_put_said(DBusMessageIter *it, const char *text);
-void reader_put_place(DBusMessageIter *it, const char *name, const char *path);
-void reader_put_ref(DBusMessageIter *it, Ref r);
+void reader_put(It *it, int type, const void *v);
+void reader_put_int(It *it, int32_t v);
+void reader_put_said(It *it, const char *text);
+void reader_put_place(It *it, const char *name, const char *path);
+void reader_put_ref(It *it, Ref r);
 #endif
 
 #endif

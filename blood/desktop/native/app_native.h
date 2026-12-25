@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Results; `status_to_error` reads them. */
+/* Results; `done` in app.blood reads them. */
 #define NATIVE_OK              0
 #define NATIVE_ERR_UNSUPPORTED (-2)
 #define NATIVE_ERR_INVALID_ARG (-3)
@@ -35,13 +35,12 @@ int32_t phux_native_app_set_icon(const uint8_t *encoded, uint64_t len, const uin
 /* macOS. Whether the app opens at login. `change` is 1 or 0 to have it so, and -1 to ask. The answer is an event. */
 int32_t phux_native_login_item(int32_t change);
 
-/* `encoded` is what `encode_notice` writes: id, title, body, sound, reply label, then id and title of each
+/* `encoded` is what `encode_notice` writes: id, title, body, reply label, then id and title of each
  * button. Every text ends in NUL. */
 int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len);
 int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len);
 
-/* `encoded` is what `encode_choice` writes: request, flags ('s' save, 'd' folders, 'm' several), title, button,
- * folder, name, then the extensions. Every text ends in NUL. The answer is an event. */
+/* `encoded` is what `encode_choice` writes: request, title and button, each ending in NUL. The answer is an event. */
 int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,

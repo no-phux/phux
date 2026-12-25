@@ -46,7 +46,7 @@ static void check_menus(void) {
     const char *menus =
         "0\x1fmenu\x1f\n1\x1f" "about\n1\x1fseparator\n1\x1fservices\n"
         "0\x1fmenu\x1fShell\n1\x1f" "command\x1fNew Tab\x1ftab.new\x1ft\x1f" "c\n"
-        "1\x1fmenu\x1fPane\n2\x1f" "command\x1fZoom\x1fpane.zoom\x1f" "enter\x1f" "csdx\n"
+        "1\x1f" "command\x1fZoom\x1fpane.zoom\x1f" "enter\x1f" "csdx\n"
         "1\x1f" "command\x1fLast\x1ftab.last\x1f\x1f\n"
         "0\x1fmenu\x1fView\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f\x1f" "c\n";
     for (int round = 0; round < 2; round++) {
@@ -57,16 +57,17 @@ static void check_menus(void) {
     }
     CHECK([NSApp.servicesMenu.title isEqualToString:@"Services"]);
     NSMenu *shell = bar.itemArray[2].submenu;
-    CHECK([titles(shell) isEqualToString:@"New Tab,Pane,Last"]);
+    CHECK([titles(shell) isEqualToString:@"New Tab,Zoom,Last"]);
     [shell performActionForItemAtIndex:0];
     CHECK([take() isEqualToString:@"mtab.new|"]);
-    NSMenuItem *zoom = shell.itemArray[1].submenu.itemArray[0];
+    NSMenuItem *zoom = shell.itemArray[1];
     [zoom.menu update];
     CHECK(!zoom.enabled && zoom.state == NSControlStateValueOn && [zoom.keyEquivalent isEqualToString:@"\r"]);
     CHECK(zoom.keyEquivalentModifierMask == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
     /* A malformed bar changes nothing. */
     CHECK(set_menus("1\x1fseparator\n") == NATIVE_ERR_INVALID_ARG);
     CHECK(set_menus("0\x1fmenu\x1f" "A\n1\x1fnonsense\n") == NATIVE_ERR_INVALID_ARG);
+    CHECK(set_menus("0\x1fmenu\x1f" "A\n1\x1fmenu\x1f" "B\n") == NATIVE_ERR_INVALID_ARG);
     CHECK([titles(bar) isEqualToString:@"App,View,Shell,Window"]);
     CHECK(set_menus("") == NATIVE_OK);
     CHECK([titles(bar) isEqualToString:@"App,View,Window"] && [titles(own) isEqualToString:@"Quit"] && [titles(view) isEqualToString:@"Full"]);
