@@ -151,17 +151,16 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   ).toBe("${{ inputs.qualify }}");
   // A tag and the nightly call pass no qualify input, so the default stays on.
   expect(withInput(job(workflow("rune-client.yml"), "build"), "qualify")).toBeUndefined();
-  expect(withInput(job(workflow("cache-warm.yml"), "rune"), "qualify")).toBeUndefined();
 });
 
-test("the device bundle is a required sibling with its own cache and forensic artifact", () => {
+test("the device bundle is a required sibling without a cache, with a forensic artifact", () => {
   const build = workflow("rune-build.yml");
   const simulator = job(build, "ios-native");
   const device = job(build, "ios-device");
   // Both legs are required: same host selection and no advisory waiver.
   expect(str(device["name"])).toBe("ios-device");
   expect(device["runs-on"]).toBe(simulator["runs-on"]);
-  expect(device["if"]).toBe(simulator["if"]);
+  expect(str(device["if"])).toContain(str(simulator["if"]) ?? "missing");
   expect(device["continue-on-error"]).toBeUndefined();
   expect(device["timeout-minutes"]).toBe(simulator["timeout-minutes"]);
   const sim = steps(simulator).map(run).join("\n");
@@ -178,7 +177,9 @@ test("the device bundle is a required sibling with its own cache and forensic ar
   expect(desktop["runs-on"]).toBe(simulator["runs-on"]);
   expect(desktop["continue-on-error"]).toBeUndefined();
   expect(withInput(steps(desktop)[1] ?? {}, "phase")).toBe("test");
-  const driver = steps(action("rune-host")).find((step) => step["if"] === "inputs.phase == 'test'");
+  const driver = steps(action("rune-host")).find(
+    (step) => step["if"] === "inputs.phase == 'test' && inputs.shard == ''",
+  );
   expect(run(driver ?? {})).toContain("cargo test --locked --package xtask");
   expect(sim).not.toContain("cargo test --locked --package xtask");
   expect(sim).toContain('cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"');
@@ -187,15 +188,14 @@ test("the device bundle is a required sibling with its own cache and forensic ar
     "--target aarch64-apple-ios-sim --features opencode-view -- -D warnings",
   ])
     expect(sim).toContain(command);
-  // Independent cache series, and only main writes either.
+  // Only the simulator leg keeps a cache, and only main writes it.
   const cache = (lane: Table) =>
     steps(lane).filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
   const [simCache, deviceCache] = [cache(simulator), cache(device)];
   expect(simCache.length).toBe(1);
-  expect(deviceCache.length).toBe(1);
+  expect(deviceCache.length).toBe(0);
   expect(withInput(simCache[0] ?? {}, "shared-key")).toBe("rune-ios-native");
-  expect(withInput(deviceCache[0] ?? {}, "shared-key")).toBe("rune-ios-device");
-  for (const step of [...simCache, ...deviceCache]) {
+  for (const step of simCache) {
     expect(withInput(step, "save-if")).toBe("${{ github.ref == 'refs/heads/main' }}");
     expect(withInput(step, "cache-on-failure")).toBe("false");
   }

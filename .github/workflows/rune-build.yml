@@ -15,7 +15,8 @@ on:
       ios:
         type: boolean
         default: true
-      # all (the default a tag and the cache warm use), linux, or macos.
+      # all (the default a tag uses), linux, macos, or motion: only the lint
+      # and frame timing job, for the nightly run.
       hosts:
         type: string
         default: all
@@ -68,6 +69,7 @@ jobs:
           name: linux-x86_64
           qualify: ${{ inputs.qualify }}
           phase: ${{ !inputs.split && 'all' || inputs.qualify && 'package' || 'test' }}
+          shard: ${{ inputs.split && !inputs.qualify && '1/2' || '' }}
 
   linux-x86_64-lint:
     name: linux-x86_64-lint
@@ -84,28 +86,11 @@ jobs:
           qualify: false
           phase: lint
 
-  # The two static host jobs package and launch. Neither waits for Clippy
-  # or the test build. All four checks still gate the caller.
-  linux-checks:
-    name: ${{ matrix.phase }} (${{ matrix.host }})
-    if: inputs.split && inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            host: linux-x86_64
-            phase: test
-          - os: ubuntu-24.04-arm
-            host: linux-aarch64
-            phase: test
-          - os: ubuntu-24.04
-            host: linux-x86_64
-            phase: lint
-          - os: ubuntu-24.04-arm
-            host: linux-aarch64
-            phase: lint
-    runs-on: ${{ matrix.os }}
+  # The other half of the tests of `linux-x86_64`, for a pull request.
+  linux-x86_64-more:
+    name: linux-x86_64-more
+    if: inputs.split && !inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,9 +98,38 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/rune-host
         with:
-          name: ${{ matrix.host }}
+          name: linux-x86_64
+          qualify: false
+          phase: test
+          shard: 2/2
+
+  # The two static host jobs package and launch. Neither waits for Clippy
+  # or the tests. Those run on x86_64 only: in 76 runs on main the aarch64
+  # ones never failed alone. The aarch64 package is still built and launched.
+  linux-checks:
+    name: ${{ matrix.phase }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }} (linux-x86_64)
+    if: inputs.split && inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - phase: test
+            shard: 1/2
+          - phase: test
+            shard: 2/2
+          - phase: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rune-host
+        with:
+          name: linux-x86_64
           qualify: false
           phase: ${{ matrix.phase }}
+          shard: ${{ matrix.shard }}
 
   linux-aarch64:
     name: linux-aarch64
@@ -132,6 +146,8 @@ jobs:
           qualify: ${{ inputs.qualify }}
           phase: ${{ inputs.split && 'package' || 'all' }}
 
+  # The Mac jobs form two chains, so a run holds two of the five Mac runners
+  # and leaves room for a publish.
   macos:
     name: macos-arm64
     if: inputs.hosts == 'all' || inputs.hosts == 'macos'
@@ -159,7 +175,8 @@ jobs:
   # measure it. There it is a gate, and train-alert.yml says when it fails.
   macos-motion:
     name: macos-motion-budget
-    if: inputs.hosts == 'all' || inputs.hosts == 'macos'
+    needs: macos
+    if: ${{ !cancelled() && (inputs.hosts == 'all' || inputs.hosts == 'macos' || inputs.hosts == 'motion') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -172,15 +189,6 @@ jobs:
           name: macos-arm64
           phase: lint
           qualify: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ github.workflow == 'rune-macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        with:
-          workspaces: clients/rune -> target
-          shared-key: rune-macos-motion
-          cache-directories: "!~/.cargo/git"
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: "false"
       - name: Motion gate frame budget
         if: ${{ github.workflow == 'rune-macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         shell: bash
@@ -306,8 +314,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Keep all four journeys isolated, but bound simultaneous cold simulator
-  # starts in the five-slot Mac pool. Desktop and device builds share it.
+  # Keep all four journeys isolated, one at a time on the chain's one runner.
   ios-qualify:
     name: ios-qualify (${{ matrix.lane }})
     needs: ios-native
@@ -316,7 +323,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         include:
           - lane: quic
@@ -381,15 +388,13 @@ jobs:
           retention-days: 14
 
   # The unsigned aarch64 device bundle, its linked notices and its forensic
-  # logs. It used to build serially inside ios-native, whose measured critical
-  # path was 37 minutes. The split puts both legs on the same five-slot macOS
-  # pool, so the device compile no longer gates the simulator lanes; no new
-  # per-leg duration is claimed. The cache series is isolated and only main
-  # saves it, so a cold first main run compiles rather than restoring the
-  # simulator's artifacts.
+  # logs. It is last in the chain: it proves only that the device links, which
+  # the desktop and simulator jobs before it have mostly shown. It keeps no
+  # cache; the repository's caches have to fit in GitHub's 10 GB.
   ios-device:
     name: ios-device
-    if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
+    needs: ios-qualify
+    if: ${{ !cancelled() && inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos') }}
     runs-on: macos-26
     # Inherit the sibling's cold-compile bound rather than tightening it
     # without a device-only measurement.
@@ -410,17 +415,6 @@ jobs:
           printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
           chmod +x "$RUNNER_TEMP/zig-no-git"
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
-      # `cargo xtask ios build --target device` only compiles clients/rune, so
-      # this series restores that target alone. save-if is fixed when the step
-      # starts, and cache-on-failure cannot tell whether the build succeeded.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: clients/rune -> target
-          shared-key: rune-ios-device
-          cache-directories: "!~/.cargo/git"
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: "false"
       - name: Build the unsigned device bundle
         run: |
           cd clients/rune

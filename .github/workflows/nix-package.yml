@@ -3,14 +3,14 @@
 # dependency build and the package to phux.cachix.org. flake.nix points
 # installs at that cache, so they download instead of compiling. Not a
 # required check. Pushes to main build when the package's inputs change;
-# pull requests build without pushing, and on a Mac, of which there are five
-# for everything, only when they change the Nix files themselves.
+# pull requests build without pushing. A Mac, of which there are five for
+# everything, builds every six hours, and when the Nix files themselves change.
 name: nix-package
 
 on:
   schedule:
-    # Nightly at 08:00 UTC (03:00 America/Bogota): keeps the cache warm.
-    - cron: "0 8 * * *"
+    # All three systems. What did not change comes from the cache in a minute.
+    - cron: "0 */6 * * *"
   push:
     branches: [main]
     paths: &inputs
@@ -31,6 +31,8 @@ on:
       - .config/zig-toolchain.json
       - .github/workflows/nix-package.yml
   pull_request:
+    # `closed` builds nothing: it cancels the run of a merged pull request.
+    types: [opened, synchronize, reopened, closed]
     paths: *inputs
   workflow_dispatch:
 
@@ -40,15 +42,17 @@ permissions:
 # Main pushes queue rather than cancel: a newer push replaces the pending
 # run, and the running one finishes and pushes its cache.
 concurrency:
-  group: nix-package-${{ github.ref }}
+  # Apart from the pushes: one that waits would drop the Mac build that waits.
+  group: nix-package-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('{0}-{1}', github.ref, github.event_name) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
-    if: github.event_name == 'pull_request'
+    if: github.event.action != 'closed' && (github.event_name == 'pull_request' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       nix: ${{ steps.files.outputs.nix }}
@@ -56,10 +60,13 @@ jobs:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+          FILES: >-
+            repos/${{ github.repository }}/${{ github.event_name == 'push'
+            && format('compare/{0}...{1}', github.event.before, github.sha)
+            || format('pulls/{0}/files', github.event.pull_request.number) }}
         run: |
           set -euo pipefail
-          gh api --paginate "$FILES" --jq '.[].filename' > "$RUNNER_TEMP/files"
+          gh api --paginate "$FILES" --jq '(.files? // .)[].filename' > "$RUNNER_TEMP/files"
           if grep -Eq '^(flake\.(nix|lock)|nix/.*|\.github/workflows/nix-package\.yml)$' "$RUNNER_TEMP/files"; then
             echo "nix=true" >> "$GITHUB_OUTPUT"
           fi
@@ -67,14 +74,14 @@ jobs:
   build:
     name: nix build .#phux (${{ matrix.os }})
     needs: plan
-    # On main there is no plan. If it fails on a pull request, the Mac is left out.
-    if: ${{ !cancelled() }}
+    # A schedule and a dispatch have no plan. If it fails, the Mac is left out.
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
         exclude:
-          - { os: "${{ github.event_name == 'pull_request' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
+          - { os: "${{ needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

@@ -145,16 +145,11 @@ test("only main prunes the build cache", () => {
 
 test("the mbx warm stays on Linux and only main dispatches opt into saves", () => {
   const warm = workflow("cache-warm.yml");
-  const rune = str(job(warm, "rune")["if"]) ?? "";
-  expect(rune).toContain(MAIN);
-  expect(rune).toContain("17 6 * * *");
-  expect(rune).not.toContain("10 0 * * *");
   for (const id of ["rust-lint", "rust-test", "rust-uniffi", "rust-icount"]) {
     const lane = job(warm, id);
     expect(str(lane["runs-on"]) ?? "").toMatch(/^ubuntu-/);
     const gate = str(lane["if"]) ?? "";
     expect(gate).toBe("github.event_name == 'workflow_dispatch'");
-    expect(gate).not.toContain("17 6 * * *");
   }
   const setup = action("setup-rust-lane");
   expect(str(table(table(setup["inputs"])["record-main-cache"])["default"])).toBe("false");
@@ -179,10 +174,12 @@ test("the mbx warm stays on Linux and only main dispatches opt into saves", () =
   expect(opted).toEqual(["cache-warm.yml", "cache-warm.yml", "cache-warm.yml", "cache-warm.yml"]);
 });
 
-test("a pull request builds the Nix package on a Mac only when it changes the Nix files", () => {
+test("a pull request or push builds the Nix package on a Mac only when it changes the Nix files", () => {
   const nix = workflow("nix-package.yml");
   const plan = job(nix, "plan");
-  expect(plan["if"]).toBe("github.event_name == 'pull_request'");
+  expect(plan["if"]).toContain(
+    "github.event_name == 'pull_request' || github.event_name == 'push'",
+  );
   const pattern = /grep -Eq '([^']+)'/.exec(steps(plan).map(run).join("\n"))?.[1] ?? "";
   const files = {
     "flake.nix": true,
@@ -195,9 +192,10 @@ test("a pull request builds the Nix package on a Mac only when it changes the Ni
   const found = Object.keys(files).map((file) => [file, new RegExp(pattern).test(file)]);
   expect(Object.fromEntries(found)).toEqual(files);
   const build = job(nix, "build");
-  expect([needs(build), build["if"]]).toEqual([["plan"], "${{ !cancelled() }}"]);
+  expect([needs(build), build["if"]]).toEqual([
+    ["plan"],
+    "${{ !cancelled() && github.event.action != 'closed' }}",
+  ]);
   const matrix = JSON.stringify(table(build["strategy"])["matrix"]);
-  expect(matrix).toContain(
-    "github.event_name == 'pull_request' && needs.plan.outputs.nix != 'true'",
-  );
+  expect(matrix).toContain("needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true'");
 });

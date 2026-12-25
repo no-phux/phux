@@ -17,9 +17,9 @@ impl AddrEvents {
     /// Subscribe, or hold nothing when this platform or process cannot.
     pub(super) fn subscribe() -> Self {
         let fd = open()
-            // SAFETY: `fd` is an open descriptor this process owns; `AsyncFd`
-            // keeps it open and returns the same raw fd until it is dropped.
             .and_then(|fd| {
+                // SAFETY: `fd` is an open descriptor this process owns; `AsyncFd`
+                // keeps it open and returns the same raw fd until it is dropped.
                 unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) }
                     .map_err(io::Error::from)
             })
