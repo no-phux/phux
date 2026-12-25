@@ -46,3 +46,42 @@ test "a new version is offered, and the app says when it is the old one" {
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
     assert titles(rows(s, f, "update")) == "Open the App Again"
 }
+
+test "a password goes to ssh once and stays nowhere, and a second question says that it was wrong" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    assert out.asks[out.asks.len() - 1] is .SignIn { computer } && computer == "box"
+    // Typed before ssh asked: it is for nobody.
+    update(mut s, f, .Secret { text: "early" }, mut out)
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    update(mut s, f, .Secret { text: "s3c" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks[out.asks.len() - 2] is .Answer { text } && text == "s3c"
+    assert s.signing is .Some(x) && x.secret.is_empty() && x.given
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    assert s.signing is .Some(x) && sign_words(x).starts_with("That was not accepted")
+}
+
+test "whether a computer is the right one is not answered by a key" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    s.hear_sign_in("asked", "\nThe key of box is SHA256:abc.\nAre you sure (yes/no/[fingerprint])? ")
+    let before = out.asks.len()
+    update(mut s, f, .Secret { text: "yes" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks.len() == before
+    update(mut s, f, .Answer { yes: false }, mut out)
+    assert out.asks[before] is .Answer { text } && text == "no"
+}
+
+priv fn signs_in(name: str) -> bphux.input.Named {
+    let act = desk.base.named("sign-in")
+    act.args.push(toml.Entry { key: "name", value: .Str(name.clone()) })
+    act
+}

@@ -1,7 +1,8 @@
 /// The other computers: phux's registry says which there are, and a connection to each follows its sessions.
 namespace desk.app
 
-pub struct Host { pub name: str, pub paused: bool = false }
+/// `endpoint` is where it is, as phux has it.
+pub struct Host { pub name: str, pub paused: bool = false, pub endpoint: str = "" }
 
 /// Who asks for the registry. No area has this name.
 priv const HOSTS: str = "app"
@@ -32,8 +33,9 @@ priv fn read_hosts(text: str) -> Option<Vec<Host>> {
     while all.at_view(n) is .Some(h) {
         n += 1
         let name = if h.get_view("name") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let endpoint = if h.get_view("endpoint") is .Some(x) { x.as_str() ?? "" } else { "" }
         let on = if h.get_view("enabled") is .Some(x) { x.as_bool() ?? true } else { true }
-        if !name.is_empty() { out.push(Host { name, paused: !on }) }
+        if !name.is_empty() { out.push(Host { name, paused: !on, endpoint }) }
     }
     .Some(out)
 }

@@ -59,3 +59,39 @@ test "a pane of which nothing is known yet has a name and no number" {
     let all: Vec<Called> = [called_of("", row), called_of("", row)]
     assert apart(mut all, []).is_empty() && said(all) == "Pane|Pane"
 }
+
+test "panes are numbered within their session" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let id: u32 = 0
+    let sessions: Vec<desk.base.Session> = []
+    for name in ["one", "two"] {
+        let panes: Vec<desk.base.PaneRow> = []
+        for i in 0..2 { id += 1; panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "sh · home", path: "/home/ann" }) }
+        sessions.push(desk.base.Session { name: name.clone(), line, tabs: [desk.base.Tab { index: 0, name: "", panes }] })
+    }
+    let a = App.new(false)
+    let all: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: true, sessions }]
+    a.name_panes(mut all)
+    let said = [std.text.join([p.name.clone() for p in s.tabs[0].panes], "|") for s in all[0].sessions]
+    assert said == ["sh · home|sh · home · 2", "sh · home|sh · home · 2"]
+}
+
+/// What a shell that marks its commands wrote.
+priv fn shell_wrote(text: str) -> str {
+    let t = vt.Terminal.new(6, 40)
+    t.feed(std.bytes.of_str(text))
+    last_command(t)
+}
+
+test "a shell is called by the last command that ran in it" {
+    let ask = "\u{1b}]133;A\u{7}$ \u{1b}]133;B\u{7}"
+    let ran = "\r\n\u{1b}]133;C\u{7}"
+    let ended = "\u{1b}]133;D;0\u{7}"
+    assert shell_wrote("$ make\r\n") == ""
+    assert shell_wrote("${ask}make te") == ""
+    assert shell_wrote("${ask}make test${ran}ok\r\n${ended}${ask}") == "make test"
+    // A bare Return is no command.
+    assert shell_wrote("${ask}make test${ran}${ended}${ask}${ran}${ended}${ask}") == "make test"
+    // Nor is one that is still being typed.
+    assert shell_wrote("${ask}make test${ran}${ended}${ask}rm") == "make test"
+}

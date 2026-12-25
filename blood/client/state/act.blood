@@ -59,7 +59,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ClosePopup => c.close_popup(),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
-        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch => c.act_on_link(a),
+        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),
         .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
         .TakeInput => {
             let .Some(p) = c.focused() else { return }

@@ -14,7 +14,7 @@ priv fn told(mut a: App, mark: desk.base.Mark, shown: [desk.base.PaneRef]) -> Ve
     a.tell_ends(marked(mark), shown)
     a.tell_ends(marked(mark), shown)
     let out: Vec<str> = []
-    for e in a.effects { if e is .Notice { title, body, .. } { out.push("${title}: ${body}") } }
+    for e in a.effects { if e is .Notice { note } { out.push("${note.title}: ${note.body}") } }
     out
 }
 

@@ -20,6 +20,10 @@ pub linear struct Edge {
     pub front: bool = false,
     /// The programs that are the way to another computer, by tag, and the line each is for.
     priv ways: Vec<(u64, u32)>,
+    /// Ports of other computers that are here, for links.
+    priv carried: Vec<Carried> = [],
+    /// The sign-in that is going on.
+    priv signs: Option<SignIn> = .None,
     /// The programs that speak for the ssh-agent, by tag, and the line each is for.
     priv agents: Vec<(u64, u32)> = [],
     /// The server of this computer.
@@ -46,7 +50,8 @@ priv const WATCH_NS: u64 = 1000000000
 
 pub fn Edge.new(socket: str, dry: bool) -> Edge needs { std.sys.Env, std.sys.Fs } { Edge { jobs: bphux.net.Jobs.new(), asked: [], ways: [], timers: [], socket: socket.clone(), phux: phux(), dry, copied: .None, said: "" } }
 
-pub fn Edge.close(move e: Edge) needs { std.sys.Process } {
+pub fn Edge.close(move e: Edge) needs { std.os.Libc, std.sys.Process } {
+    e.end_sign_in()
     let Edge { jobs, .. } = move e
     jobs.close()
 }
@@ -70,6 +75,10 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
             .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()), fault: "" } }) } else { e.pasting.push(to.clone()) },
             .Link { url } => if e.dry { e.said.push("link: ${url}\n") } else { e.start(desk.app.Asker { win: 0, area: "", what: "" }, [opener(), url.clone()], "", .None, now_ns, mut out) },
+            .SignIn { to, computer } => e.sign_in(to, computer, now_ns, mut out),
+            .Answer { text } => e.answer(text),
+            .EndSignIn => e.end_sign_in(),
+            .Reach { to } => e.reach(mut a, to, now_ns),
             .Exec { to, args, cwd, tell } => e.start(to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
@@ -79,7 +88,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             },
             .Watch { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone() }); e.looked = 0 },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
-            .Notice { id, title, body } => e.notice(id, title, body),
+            .Notice { note } => e.notice(note),
             .Withdraw { id } => e.withdraw(id),
         }
     }
@@ -98,7 +107,10 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     }
     let done = e.jobs.look(now_ns)
     e.speak_for_agent(mut a)
+    e.tend_ports(mut a)
+    e.tend_sign_in(mut out)
     for d in done {
+        if e.port_ended(mut a, d) || e.signed_in(d, mut out) { continue }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
@@ -164,14 +176,22 @@ priv fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
     "phux"
 }
 
-pub fn Edge.notice(mut e: Edge, id: str, title: str, body: str) needs { native.AppHost } {
-    if e.dry { e.said.push("notice: ${id} ${title}\n"); return }
-    try { native.AppHost.show_notice(native.Notice { id: id.clone(), title: title.clone(), body: body.clone() })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
+priv fn Edge.notice(mut e: Edge, n: desk.base.Notice) needs { native.AppHost } {
+    if e.dry { e.said.push("notice: ${n.id} ${n.title}\n"); return }
+    let buttons: Vec<native.NoticeButton> = []
+    for title in n.answers { if buttons.len() < native.MAX_NOTICE_BUTTONS { buttons.push(native.NoticeButton { id: "${buttons.len()}", title: title.clone() }) } }
+    try { native.AppHost.show_notice(native.Notice { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), reply: n.typed.clone() ?? "", buttons })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
 }
 
 priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {
     if e.dry { e.said.push("withdraw: ${id}\n"); return }
     try { native.AppHost.withdraw_notice(id)? } catch { why => e.refused.push("A notice could not be taken away: ${why}") }
+}
+
+/// What the system says of a notice. `button` is empty for a click on the notice itself.
+pub fn reply_of(button: str, text: str) -> desk.base.Reply {
+    if button == "reply" { return .Typed { text: text.clone() } }
+    .Chose { at: std.num.parse_u64(button) ?? { return .Opened } }
 }
 
 priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
@@ -192,9 +212,9 @@ pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: 
 
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
-    let rest: Vec<str> = []
-    for i in 1..args.len() { rest.push(args[i].clone()) }
-    let cmd = std.sys.Command { program: args[0].clone(), args: rest, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let program = own_path()
+    if program.is_empty() { return false }
+    let cmd = std.sys.Command { program, args: args.to_vec(), cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
     let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
     let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
     match move c.detach() {

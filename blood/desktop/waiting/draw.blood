@@ -1,14 +1,13 @@
 namespace desk.waiting
 
-/// What this area has open over the window: the waiting list, on the list when that is shown.
+/// What this area has open over the window: the waiting list, over the panes beside the list.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = o
     let all = cards(s, f)
-    // The button that opens it stays in view above.
-    v.col("keys", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 6.0, top: 34.0, right: 6.0, bottom: 0.0 } }) }) { mut v =>
+    v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.55, gap: 8.0, style: box }) { mut v =>
-            if all.is_empty() { v.text("empty", "Nothing is waiting.", v.style(ink(f, f.look.quiet))) }
+            if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
             v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
@@ -58,12 +57,12 @@ priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.V
 }
 
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
     v.button_box(text, text, .Hug, .Hug, style, .Decide { id: c.id.clone(), yes, shown: held_ids(s) })
 }
 
 priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(f.look.ground), font: face(f), color: .Some(f.look.text), text_trim: .Cap })
     v.button_box("pick${k}", text, .Hug, .Hug, style, .Choice { id: id.clone(), text: text.clone() })
 }
 

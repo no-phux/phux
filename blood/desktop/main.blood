@@ -18,6 +18,7 @@ priv fn socket() -> str needs { std.sys.Env } {
 
 pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
+    if desk.edge.asked_by_ssh(args) is .Some(status) { return status }
     if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${VERSION}\n") ?? {}; return 0 }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
@@ -72,7 +73,7 @@ pub fn main() -> u8 needs { Io } {
             let front = shown(r, a)
             if front is .Some(win) {
                 waits = edge.turn(mut a, now)
-                if hosted { for id in hear_system(mut a) { waits.push(.Notice { id: id.clone() }) } }
+                if hosted { waits.append_move(hear_system(mut a)) }
                 for l in mut a.lines { if l.turn() { changed = true } }
                 measured = measured_again(mut r, win, measured, mut a)
                 clipped(mut r, win, mut edge, mut waits)
@@ -229,16 +230,16 @@ priv fn started() -> bool needs { native.AppHost } {
     (try native.AppHost.start()) is .Ok(_)
 }
 
-/// Takes all that the system has for the app. The answer is the notices that were clicked.
-priv fn hear_system(mut a: desk.app.App) -> Vec<str> needs { native.AppHost, std.sys.Fs } {
-    let ids: Vec<str> = []
+/// Takes all that the system has for the app. The answer is what was done with notices.
+priv fn hear_system(mut a: desk.app.App) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
+    let heard: Vec<desk.app.Event> = []
     loop {
         let got = native.AppHost.poll_app_event() ?? .None
-        let .Some(e) = got else { return ids }
+        let .Some(e) = got else { return heard }
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
-            .Notice { id, button, .. } => if button.is_empty() { ids.push(id.clone()) },
+            .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
             _ => {},
         }
     }

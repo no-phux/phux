@@ -1,20 +1,30 @@
-/// The clipboard, when a program wants it. Reading it takes a yes each time.
+/// What a program wants of this computer: its clipboard, or a link opened. Each takes a yes, each time.
 namespace desk.pane
 
 priv fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: desk.base.Out) {
     let .Some(t) = f.tile(on) else { return }
     let .Some(w) = t.wants else { return }
+    if w is .Open { .. } { out.input(on.line, if yes { .LinkAgree } else { .LinkDecline }); return }
     out.input(on.line, .Dismiss)
     if !yes { return }
     match w {
         .Read => out.input(on.line, .ReadClipboard { pane: on.pane.clone() }),
         .Write { text } => out.asks.push(.Copy { text: text.clone() }),
+        .Open { .. } => {},
     }
 }
 
 /// The question lies over its own pane and never takes the keyboard, so that nobody answers it by typing.
 priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, mut v: ui.View<Msg>) {
     v.row("wants", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+        if w is .Open { url, host, note, ready } {
+            wanted_link(f, t, url, host, note, mut v) { mut v =>
+                button(f, "no", "No", .Allow { on: t.pane.clone(), yes: false }, false, mut v)
+                if ready { button(f, "yes", "Open Link", .Allow { on: t.pane.clone(), yes: true }, false, mut v) }
+                else { v.text("soon", "Open Link", v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), ..small(f.look.quiet) })) }
+            }
+            return
+        }
         let style = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, radius: 8.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
         v.row("ask", ui.Box { w: .Hug, h: .Hug, max_w: t.at.w, gap: 8.0, align: .Center, style }) { mut v =>
             let what = if w is .Read { "The program here wants to read your clipboard." } else { "The program here wants to put text on your clipboard." }
@@ -22,6 +32,19 @@ priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, mut v:
             button(f, "no", "No", .Allow { on: t.pane.clone(), yes: false }, false, mut v)
             button(f, "yes", "Allow Once", .Allow { on: t.pane.clone(), yes: true }, false, mut v)
         }
+    }
+}
+
+/// The whole link is there to be read, however long it is: its end may be what matters.
+priv fn wanted_link(f: desk.base.Facts, t: desk.base.Tile, url: str, host: str, note: str, mut v: ui.View<Msg>, answers: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { pad: ui.Insets.all(12.0), radius: 8.0, bg: .Some(f.look.raised), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
+    v.col("ask", ui.Box { w: .Fixed { pt: std.num.min(t.at.w, 520.0) }, h: .Hug, gap: 8.0, style }) { mut v =>
+        v.text("what", "The program here wants to open a link to ${host} on this computer.", v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.text) }))
+        v.scroll("where", ui.Box { w: .Fill, h: .Hug, max_h: t.at.h * 0.4 }) { mut v =>
+            v.text("url", url, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.text) }))
+        }
+        if !note.is_empty() { v.text("note", note, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.warn) })) }
+        v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v => answers(mut v) }
     }
 }
 

@@ -132,6 +132,8 @@ pub fn Line.never_called(mut l: Line, said: str) needs { std.os.Libc } { l.serve
 /// When it next has something to do, on the clock of `core.now_ns`.
 pub fn Line.wake(l: Line) -> Option<u64> {
     let a = l.server.wake(l.core.now_ns)
+    // The button of a link looks another way from then on.
+    if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }

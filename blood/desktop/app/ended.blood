@@ -17,7 +17,7 @@ pub fn App.tell_ends(mut a: App, computers: [desk.base.Computer], shown: [desk.b
             let is_end = before[i].mark is .Working && (p.mark is .Finished || p.mark is .Failed)
             if is_end && a.notices is .All && !shown.any({ x => x == p.pane }) {
                 now.told = true
-                a.effects.push(.Notice { id: end_id(p.pane), title: p.name.clone(), body: if p.mark is .Failed { "Failed" } else { "Finished" } })
+                a.effects.push(.Notice { note: desk.base.Notice { id: end_id(p.pane), title: p.name.clone(), body: if p.mark is .Failed { "Failed" } else { "Finished" } } })
             }
         }
         a.marks.push(move now)

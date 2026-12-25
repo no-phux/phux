@@ -39,6 +39,6 @@ pub fn App.asks_to_sign(mut a: App) -> Option<desk.base.Sign> {
     if now == a.asked_sign { return found }
     if a.asked_sign is .Some(_) { a.effects.push(.Withdraw { id: SIGN }) }
     a.asked_sign = now
-    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { id: SIGN, title: "Sign with your SSH key?", body: q.who.clone() }) }
+    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { note: desk.base.Notice { id: SIGN, title: "Sign with your SSH key?", body: q.who.clone() } }) }
     found
 }
