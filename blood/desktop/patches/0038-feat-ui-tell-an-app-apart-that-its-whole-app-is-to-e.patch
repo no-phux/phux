@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 08:38:47 +0000
+Subject: [PATCH] feat(ui): tell an app apart that its whole app is to end
+
+Cmd+Q, Quit in the Dock and a log out reached a window with an on_close
+as if the person had closed that window. An app that only hides its last
+window then never ended, and stopped the log out.
+
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index d123a35976845c066c76500bec8a6e927c334b26..6bbbae1119bb4137fee4427f25714b60ac56b06f 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -2010,6 +2010,11 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
+         let .Some(ix) = find_live_seq(r, seq) else { continue }
+         if keep_drop(mut r, ix, ev) { continue }
+         if ev.kind == ui.engine.EV_QUIT {
++            // The whole app is to end: Cmd+Q, Quit in the Dock, a log out. That closes no single window.
++            if (ev.mods & ui.QUIT_APP) != 0u32 && r.sh.quit_msg is .Some(_) {
++                let _ = queue_on_quit_once(mut r)
++                continue
++            }
+             let wid = r.live[ix].id
+             let slot_seq = r.live[ix].seq
+             let close_idx = live_close_msg_idx(r, ix)
+diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
+index 27adbb3ae12bf8d434944c5c5924d66c363a32d6..51f35626d302b58f6b1e47477fa61897bb140c19 100644
+--- a/pkg/ui/app/runner_internal_tests.blood
++++ b/pkg/ui/app/runner_internal_tests.blood
+@@ -457,6 +457,23 @@ test "QuitPolicy.Ask and LastWindowClosed handle closing the final window" {
+     }
+ }
+ 
++test "ending the whole app sends on_quit once and closes no window" {
++    provide { ui.WindowHost } {
++        let r = ui.app.Runner.open_headless<TWin, TMsg>()
++        defer r.close()
++        let one = add_headless(mut r, .Main, "M", ui.app.WindowSpec.standard(100.0, 80.0), false)
++        let two = add_headless(mut r, .Aux, "A", ui.app.WindowSpec.standard(100.0, 80.0), false)
++        r.sh.on_quit(.A)
++        push_ev(mut r, one, ui.engine.EV_QUIT, 0i32, 100u64)
++        push_ev(mut r, two, ui.engine.EV_QUIT, 0i32, 100u64)
++        for i in 0..2 { r.ev_buf.set(i, ui.engine.HostEvent { mods: ui.QUIT_APP, ..r.ev_buf.get(i) }) }
++        let _ = advance_route(mut r)
++        assert r.open_count() == 2u64 && r.quit_queued && !r.should_exit()
++        assert r.pending_shell.len() <= 1u64
++        r.abort_turn()
++    }
++}
++
+ test "detach_fds_for_seq detaches only closed window watches and ensure_ev_buf scales" {
+     provide { ui.WindowHost } {
+         let r = ui.app.Runner.open_headless<TWin, TMsg>()
