@@ -189,10 +189,11 @@ priv fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session:
 priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
     if asks(p) { return .Asks }
     match bphux.screen.pane_state(p) {
-        .Some(.Working) => .Working,
         .Some(.NeedsYou) => .Asks,
         .Some(.Failed) => .Failed,
         .Some(.Done) => .Finished,
+        _ if p.bell => .Rang,
+        .Some(.Working) => .Working,
         _ => .Quiet,
     }
 }

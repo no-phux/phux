@@ -34,6 +34,7 @@ use phux_client::state::Degradation;
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::info::SessionSnapshot;
 
+use crate::commands::targets::own_or_focused;
 use crate::commands::{cli_runtime, json_err, parse_selector, partial};
 
 use self::record::{run_agent_clear, run_agent_set};
@@ -200,6 +201,10 @@ fn run_agent_one(
         Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
+    let selector = match own_or_focused(selector, &socket_path) {
+        Ok(selector) => selector,
+        Err(refusal) => return refusal.emit(json),
+    };
     block_on(async move {
         let mut notices = Vec::new();
         let result = reads::show(&socket_path, &selector, &mut notices).await;

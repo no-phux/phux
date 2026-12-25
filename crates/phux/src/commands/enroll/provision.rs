@@ -74,7 +74,7 @@ fn install(ssh_host: &str, on_event: &mut dyn FnMut(EnrollEvent)) -> Result<Stri
     if !out.status.success() {
         return Err(EnrollFailure::InstallFailed(format!(
             "the phux installer failed: {}",
-            last_lines(&out.failure_detail(), 6)
+            reason_first(&out.failure_detail())
         )));
     }
     let installed = out
@@ -172,6 +172,22 @@ fn is_older(remote: &str, local: &str) -> bool {
     matches!((core(remote), core(local)), (Some(remote), Some(local)) if remote < local)
 }
 
+/// What went wrong on the first line, for who sees only that one, and what
+/// was printed around it below.
+fn reason_first(printed: &str) -> String {
+    let around = last_lines(printed, 6);
+    let reason = around
+        .lines()
+        .find_map(|line| line.split_once("error: ").map(|(_, reason)| reason))
+        .or_else(|| around.lines().last())
+        .unwrap_or_default()
+        .trim();
+    if around.lines().count() < 2 {
+        return reason.to_owned();
+    }
+    format!("{reason}\n{around}")
+}
+
 fn last_lines(text: &str, count: usize) -> String {
     let lines: Vec<&str> = text
         .lines()
@@ -196,6 +212,18 @@ fn shell_word(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reason_of_a_failed_install_comes_first() {
+        assert_eq!(reason_first("no such platform"), "no such platform");
+        assert_eq!(
+            reason_first("Welcome to mini\nphux: error: no release for plan9\n"),
+            "no release for plan9\nWelcome to mini\nphux: error: no release for plan9"
+        );
+        assert!(
+            reason_first("sh: note\ncurl: (6) could not resolve host").starts_with("curl: (6)")
+        );
+    }
 
     #[test]
     fn only_a_readable_lower_release_is_older() {

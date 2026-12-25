@@ -112,7 +112,7 @@ pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> des
 
 /// The same, with the colours of a theme file when there are some.
 pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Option<desk.base.Ink>) -> desk.base.Look {
-    let one = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
+    let one = desk.base.blank(kind)
     p.kind = kind
     p.palette = one.term.palette.clone()
     p.custom = ink is .Some(_)
@@ -125,7 +125,7 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     // Open panes keep their place. The next look paints these colours under the program's own.
     for g in mut p.all {
         // The letter under the cursor and the selection have the colours of the view.
-        g.view.set_theme(kind)
+        g.view.set_custom_theme(desk.base.colours(kind), kind)
         g.seen = .None
         g.fitted = false
     }
@@ -186,7 +186,7 @@ pub fn Panes.resize(mut p: Panes, size: f32, line: f32) {
 }
 
 pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
-    let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
+    let view = desk.base.blank(p.kind)
     view.own_overlays = true
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)

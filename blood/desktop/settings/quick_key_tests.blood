@@ -1,0 +1,18 @@
+namespace desk.settings
+
+priv fn key_shown(config: str, desk: str) -> str { value_of("quick", read_of(config, desk), false) }
+
+test "the quick terminal has no key until the person chooses one" {
+    assert key_shown("", "") == "Off"
+    assert key_shown("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "") == "Ctrl+`"
+    assert key_shown("[rune]\nquick-terminal = \"none\"\n", "") == "Off"
+    // What was chosen here counts.
+    assert key_shown("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "quick-key = \"alt-f2\"") == "Alt+F2"
+    assert key_shown("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "quick-key = \"off\"") == "Off"
+}
+
+test "a key that types something is not taken from every program" {
+    assert key_shown("", "quick-key = \"a\"") == "Off"
+    assert key_shown("", "quick-key = \"shift-space\"") == "Off"
+    assert key_shown("", "quick-key = \"f12\"") == "F12"
+}

@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 06:31:07 +0000
+Subject: [PATCH] fix(ui): give the keyboard to the next window when one closes
+ on macOS
+
+The host pumps AppKit's events itself, and closes a window in the middle of
+a turn. AppKit then made no other window key: the one that stayed took no
+letter until a click.
+
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 1820757491a2975b3440a5635ddf41f003c4f8ef..9c9a7e857ee0ba68b3af3188392dcceed6984147 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -2268,6 +2268,19 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+ }
+ @end
+ 
++// AppKit gives the keyboard to no other window when the one that has it goes in the middle of a turn of our
++// own loop, so the person would type into nothing. The next one from the front that is to be seen gets it.
++static void pass_key_on(NSWindow *gone) {
++    if (!NSApp.isActive) return;
++    NSWindow *key = NSApp.keyWindow;
++    if (key && key != gone && key.isVisible) return;
++    for (NSWindow *w in NSApp.orderedWindows) {
++        if (w == gone || !w.isVisible || w.isMiniaturized || !w.canBecomeMainWindow) continue;
++        [w makeKeyAndOrderFront:nil];
++        return;
++    }
++}
++
+ // Unhooks every AppKit callback that names s and drops s's strong fields: ARC releases a field
+ // only when it is assigned, and free(s) assigns nothing, so each one goes to nil here first.
+ // Leaves the singleton NSApp delegate intact for any other open or future windows.
+@@ -2290,8 +2303,11 @@ static void detach_appkit(MacShell *s) {
+     if (s->window) {
+         if (s->tabbed || g_close_menu_tabbed || g_close_menu_desired) sync_close_menu_for_key_window(s->window);
+         s->window.delegate = nil;
+-        [s->window orderOut:nil];
+-        [s->window close];
++        NSWindow *gone = s->window;
++        bool had_key = gone.isKeyWindow;
++        [gone orderOut:nil];
++        [gone close];
++        if (had_key) pass_key_on(gone);
+     }
+     s->display_link = nil;
+     s->delegate = nil;

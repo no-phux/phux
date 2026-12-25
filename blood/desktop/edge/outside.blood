@@ -18,9 +18,9 @@ priv const GO: str = "go/"
 /// Brings the app to the front, which picking any entry does, and nothing else.
 priv const FRONT: str = "front"
 
-/// Gives the system both menus when they are other than the last ones.
+/// Gives the system both menus when they are other than the last ones. They are never about the quick terminal.
 pub fn Edge.show_outside(mut e: Edge, a: desk.app.App) needs { native.AppHost } {
-    let w = a.front() ?? { return }
+    let w = a.main_window() ?? { return }
     let f: view desk.base.Facts = a.windows[w].facts
     let dock = e.entries(f)
     let icon: Option<native.BarIcon> = if a.manner.icon { .Some(bar_icon(f, dock)) } else { .None }
@@ -41,7 +41,10 @@ pub fn Edge.led_to(e: Edge, command: str) -> Option<desk.base.Place> {
     if n < e.outside.places.len() { .Some(e.outside.places[n].clone()) } else { .None }
 }
 
-/// True for the entry that only brings the app to the front.
+/// Whether a command of the system's menus is to be seen in a window. These two are not.
+pub fn needs_window(command: str) -> bool { command != "quick-terminal" && command != "quit" }
+
+/// True for the entry that only brings the app to the front, as a click on its picture in the Dock does.
 pub fn only_front(command: str) -> bool { command == FRONT }
 
 /// What waits, the sessions, and what can be begun.

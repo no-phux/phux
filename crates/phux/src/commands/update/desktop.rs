@@ -45,14 +45,15 @@ const fn layout() -> &'static Layout {
 /// What became of the installed app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Desktop {
-    /// Replaced; a running one is the old one until it is opened again.
-    Updated,
+    /// Replaced; a running one is the old one until it is opened again. Both commits in short, the
+    /// first when the replaced app named one.
+    Updated { from: Option<String>, to: String },
     /// `--rollback`: the one before is back.
     WentBack,
     /// `--check`: a newer one is published, of this commit in short.
     Available(String),
-    /// The newest there is.
-    Current,
+    /// The newest there is, of this commit in short.
+    Current(String),
     /// The channel has none, or has it no more. The installed one stays.
     NotOffered,
     /// Left as it was.
@@ -63,36 +64,36 @@ impl Desktop {
     /// The `--json` record: a stable token and why it failed.
     pub(super) fn document(&self) -> serde_json::Value {
         let (result, detail) = match self {
-            Self::Updated => ("updated", None),
+            Self::Updated { .. } => ("updated", None),
             Self::WentBack => ("went_back", None),
             Self::Available(commit) => ("available", Some(commit)),
-            Self::Current => ("current", None),
+            Self::Current(_) => ("current", None),
             Self::NotOffered => ("not_offered", None),
             Self::Failed(why) => ("failed", Some(why)),
         };
         serde_json::json!({"result": result, "detail": detail})
     }
 
-    /// The human line, when there is something to say.
-    pub(super) fn line(&self) -> Option<String> {
-        match self {
-            Self::Updated => {
-                Some("desktop:  Phux Blood updated; quit it and open it again".to_owned())
+    /// The human line.
+    pub(super) fn line(&self) -> String {
+        let said = match self {
+            Self::Updated { from, to } => {
+                let from = from
+                    .as_ref()
+                    .map_or_else(String::new, |from| format!("from {from} "));
+                format!("Phux Blood updated {from}to {to}; quit it and open it again")
             }
-            Self::WentBack => Some(
-                "desktop:  Phux Blood went back to the one before; quit it and open it again"
-                    .to_owned(),
-            ),
-            Self::Available(commit) => {
-                Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
+            Self::WentBack => {
+                "Phux Blood went back to the one before; quit it and open it again".to_owned()
             }
-            Self::Current => None,
-            Self::NotOffered => Some(
-                "desktop:  the blood channel has no Phux Blood now; yours stays as it is"
-                    .to_owned(),
-            ),
-            Self::Failed(why) => Some(format!("desktop:  Phux Blood was not updated ({why})")),
-        }
+            Self::Available(commit) => format!("a newer Phux Blood is ready ({commit})"),
+            Self::Current(commit) => format!("Phux Blood is current ({commit})"),
+            Self::NotOffered => {
+                "the blood channel has no Phux Blood now; yours stays as it is".to_owned()
+            }
+            Self::Failed(why) => format!("Phux Blood was not updated ({why})"),
+        };
+        format!("desktop:  {said}")
     }
 }
 
@@ -190,6 +191,15 @@ fn has_no_offer(env: &UpdateEnv<'_>, plan: &Plan) -> bool {
         && plan.app.is_none()
 }
 
+/// A commit as [`Desktop`] names it.
+fn in_short(commit: &str) -> String {
+    commit.chars().take(7).collect()
+}
+
+fn short(build: &Build) -> String {
+    in_short(build.commit().unwrap_or_default())
+}
+
 /// Whether the channel has a newer app than the installed one.
 pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     if has_no_offer(env, plan) {
@@ -197,11 +207,11 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
-        Desktop::Current
+        Desktop::Current(short(build))
     } else if known_older(app, plan, build) {
         Desktop::Failed(older(build).to_string())
     } else {
-        Desktop::Available(build.commit().unwrap_or_default().chars().take(7).collect())
+        Desktop::Available(short(build))
     })
 }
 
@@ -213,10 +223,16 @@ pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     }
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     if holds(app, build) {
-        return Some(Desktop::Current);
+        return Some(Desktop::Current(short(build)));
     }
+    let from = fs::read_to_string(app.join(layout().build))
+        .ok()
+        .and_then(|tag| Some(in_short(tag.trim().strip_prefix("blood.")?)));
     Some(match replace(env, plan, build, app) {
-        Ok(()) => Desktop::Updated,
+        Ok(()) => Desktop::Updated {
+            from,
+            to: short(build),
+        },
         Err(err) => Desktop::Failed(err.to_string()),
     })
 }

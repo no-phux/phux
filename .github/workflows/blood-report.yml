@@ -1,0 +1,44 @@
+# Keeps one issue open while something of blood.yml fails: a comment for each new WHAT, closed when it passes.
+name: blood-report
+
+on:
+  workflow_call:
+    inputs:
+      title: { type: string, required: true }
+      passed: { type: boolean, required: true }
+      what: { type: string, required: true, description: The commit that was tried. }
+      about: { type: string, required: true }
+
+permissions:
+  issues: write
+
+jobs:
+  issue:
+    runs-on: ubuntu-24.04
+    # A report that fails leaves the run as it is.
+    continue-on-error: true
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ inputs.title }}
+          PASSED: ${{ inputs.passed }}
+          WHAT: ${{ inputs.what }}
+          ABOUT: ${{ inputs.about }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --limit 50 --json number,title |
+            jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')
+          if [ "$PASSED" = true ]; then
+            [ -z "$number" ] || gh issue close "$number" --comment "$WHAT passes: $RUN"
+            exit 0
+          fi
+          said="$WHAT does not pass: $RUN"
+          if [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body "$said"$'\n\n'"$ABOUT"
+            exit 0
+          fi
+          before=$(gh issue view "$number" --json body,comments --jq '.body, .comments[].body')
+          if [[ "$before" != *"$WHAT"* ]]; then gh issue comment "$number" --body "$said"; fi

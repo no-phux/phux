@@ -42,10 +42,12 @@ pub fn Core.settle_history(mut c: Core) {
 
 /// Older rows came, or they were refused.
 pub fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    let oldest = c.client.panes[i].at_oldest()
     let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
     if c.client.panes[i].replica.unreadable { c.unread(i) }
     if added == 0 { return }
     c.loose = true
+    if oldest { c.scroll_pane(i, .Top) }
     c.moved_down(i, added)
 }
 

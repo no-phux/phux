@@ -4,7 +4,7 @@
 //! The record rides the L3 metadata verbs and is stored opaquely; every
 //! consumer reads the same bytes (`docs/agents.md#agent-states`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::agent::document::{AgentClearDocument, AgentSetDocument};
@@ -51,8 +51,12 @@ pub(super) fn run_agent_set(
             ),
         );
     }
+    let own = match own_unless_named(target, socket.as_deref(), json) {
+        Ok(own) => own,
+        Err(code) => return code,
+    };
     with_target_pane(
-        target,
+        own.as_deref().or(target),
         socket,
         "agent set",
         None,
@@ -78,8 +82,12 @@ pub(super) fn run_agent_clear(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let own = match own_unless_named(target, socket.as_deref(), json) {
+        Ok(own) => own,
+        Err(code) => return code,
+    };
     with_target_pane(
-        target,
+        own.as_deref().or(target),
         socket,
         "agent clear",
         None,
@@ -94,6 +102,23 @@ pub(super) fn run_agent_clear(
             })
         },
     )
+}
+
+/// The pane this runs in, for a target that is `.` or left out: a program that
+/// declares itself means its own pane, not the one a person looks at. `None`
+/// for every other target, and outside every pane.
+fn own_unless_named(
+    target: Option<&str>,
+    socket: Option<&Path>,
+    json: bool,
+) -> Result<Option<String>, ExitCode> {
+    if target.is_some_and(|target| target.trim() != ".") {
+        return Ok(None);
+    }
+    let socket = socket.map_or_else(default_socket_path, Path::to_path_buf);
+    crate::environment::default_target_on(&socket)
+        .map(|own| own.map(|id| format!("@{id}")))
+        .map_err(|refusal| refusal.emit(json))
 }
 
 /// Which write a read-back is confirming.

@@ -16,8 +16,9 @@ pub(crate) struct EnrollRequest<'a> {
     /// `--endpoint`: the one address to register, probed but never
     /// second-guessed.
     pub(crate) endpoint_override: Option<&'a str>,
-    /// The QUIC port to configure on the host and dial.
-    pub(crate) quic_port: u16,
+    /// The QUIC port to configure on the host and dial. `None`: the usual
+    /// one, or the next that is free there.
+    pub(crate) quic_port: Option<u16>,
     /// Whether to install the host's service unit.
     pub(crate) service: ServicePolicy,
     /// Bearer token already held for this name when re-enrolling: probed first

@@ -57,13 +57,13 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   const bloods = workflow("blood-tip.yml");
   const tip = job(bloods, "tip");
   // All that tries the tip leaves the run green.
-  for (const [id, lane] of Object.entries(jobs(bloods))) {
+  for (const [id, lane] of Object.entries(jobs(bloods)).filter(([id]) => id !== "report")) {
     expect([id, lane["continue-on-error"]]).toEqual([id, true]);
   }
   // Every other job counts, and none but one waits for the tip.
   for (const [id, lane] of Object.entries(jobs(blood))) {
     expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
-    expect([id, needsOf(lane).includes("tip")]).toEqual([id, id === "roll"]);
+    expect([id, needsOf(lane).includes("tip")]).toEqual([id, ["roll", "report"].includes(id)]);
   }
   const rolls = needsOf(job(blood, "roll"));
   expect(JUDGES.filter((id) => !rolls.includes(id))).toEqual([]);
@@ -78,9 +78,21 @@ test("Blood's newest commit holds nothing back, and moves the pin only when all 
   expect(body.at(-1)?.["id"]).toBe("passed");
   expect(body.at(-1)?.["if"]).toBeUndefined();
   expect(str(job(blood, "roll")["if"])).toContain("needs.tip.outputs.tip != ''");
+  // The desktop app changes Blood's window kit, and no other lane sees that a new one no longer fits.
+  for (const part of ["desk-patches", "desk build", "desk test"]) {
+    expect(body.some((step) => (str(step["run"]) ?? "").includes(part))).toBe(true);
+  }
   // A job that ran out of time would turn the run red, so the steps give up first.
   const limits = body.map((step) => Number(step["timeout-minutes"] ?? 0));
   expect(limits.reduce((sum, each) => sum + each, 0)).toBeLessThan(Number(tip["timeout-minutes"]));
+});
+
+test("a failure of any job on BLOOD opens an issue, and a report that fails turns nothing red", () => {
+  const report = job(workflow("blood-report.yml"), "issue");
+  expect(report["continue-on-error"]).toBe(true);
+  const all = jobs(workflow("blood.yml"));
+  const others = Object.keys(all).filter((id) => id !== "report");
+  expect(needsOf(job(workflow("blood.yml"), "report")).toSorted()).toEqual(others.toSorted());
 });
 
 test("the blood channel is built beside the tests and published only after all of them", () => {
@@ -113,8 +125,9 @@ test("the desktop app never holds the client up, and follows it when it is switc
   const app = ["desktop", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
-    // `roll` moves the compiler for all of them.
-    expect([id, waits]).toEqual([id, ["desk-proof", "publish-desk", "roll"].includes(id)]);
+    // `roll` moves the compiler for all of them, and `report` tells of any that failed.
+    const may = ["desk-proof", "publish-desk", "roll", "report"].includes(id);
+    expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");

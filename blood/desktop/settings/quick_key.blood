@@ -1,0 +1,35 @@
+/// The key of the whole system for the quick terminal. Nobody has one who did not choose it, since such a key is
+/// taken from every other program.
+namespace desk.settings
+
+/// The usual one, which the old app has as well.
+priv const QUICK_USUAL: str = "ctrl-`"
+priv const QUICK_OFF: str = "off"
+
+pub fn quick_key(read: Read, mac: bool) -> Option<desk.base.Chord> {
+    let text: str = if read.quick.is_empty() { old_chord(read.quick_old, mac)? } else { read.quick.clone() }
+    let chord = desk.base.parse_chord(text, mac)?
+    // A key that types something would be gone from all programs.
+    let types = chord.key is .Char { .. } | .Space | .Enter | .Tab | .Backspace
+    if types && !chord.mods.cmd && !chord.mods.ctrl && !chord.mods.opt { .None } else { .Some(chord) }
+}
+
+/// Switches it on with the key that it had, or the usual one, and off.
+priv fn switch_quick(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let read = read_now(s)
+    let old = Read { quick: "", ..read_now(s) }
+    let there = quick_key(old, f.mac) is .Some(_)
+    let edit = if quick_key(read, f.mac) is .None { if there { drop_key("quick-key") } else { set_string("quick-key", QUICK_USUAL) } }
+        else if there { set_string("quick-key", QUICK_OFF) } else { drop_key("quick-key") }
+    write_desk(mut s, f, [edit], mut out)
+}
+
+/// Whether the session of a quick terminal is to be kept apart: this app opens one, or the old app does.
+pub fn has_quick(config: str, own: str, prefs: str, mac: bool) -> bool {
+    if quick_key(read_of(config, own), mac) is .Some(_) { return true }
+    let doc = toml.parse(config) ?? toml.Value.Table { entries: [] }
+    let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
+    if rune.get_str("quick-terminal") is .Some(key) { return !key.trim().is_empty() && key.trim() != "none" }
+    let v = std.json.decode<std.json.Value>(prefs) ?? { return false }
+    if v.get_view("quick_terminal") is .Some(on) { on.as_bool() ?? false } else { false }
+}

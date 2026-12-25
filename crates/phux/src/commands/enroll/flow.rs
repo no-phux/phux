@@ -2,12 +2,13 @@
 
 use super::events::{EnrollEvent, EnrollFailure, Retired, Supervision};
 use super::identity::{CertificateStatus, ClientIdentityFiles, EnrollRequest};
-use super::pair::{PairReport, candidate_endpoints, pair_over_ssh, probe};
+use super::pair::{PairReport, candidate_endpoints, default_quic_port, pair_over_ssh, probe};
 use super::server::{
     ensure_remote_server_after_version, remote_phux_version, try_reuse_previous_credential,
 };
 use super::ssh::{ssh_hostname, ssh_run};
 use super::workload::{NO_SUCH_CREDENTIAL, enroll_client_certificate};
+use crate::commands::service::PORT_TAKEN;
 
 /// What the shared ssh middle produced.
 pub(crate) struct EnrollOutcome {
@@ -22,6 +23,8 @@ pub(crate) struct EnrollOutcome {
     /// The parsed `phux pair --json` document (token, fingerprint, overlay
     /// addresses).
     pub(crate) report: PairReport,
+    /// The QUIC port that was configured there.
+    pub(crate) quic_port: u16,
     /// How the remote server is kept alive.
     pub(crate) supervision: Option<Supervision>,
     /// The workload client identity to register: freshly enrolled, the
@@ -43,17 +46,13 @@ pub(crate) fn enroll_over_ssh(
         version: version.trim().to_owned(),
     });
 
-    let supervision = match ensure_remote_server_after_version(
-        req.ssh_host,
-        req.remote_phux,
-        req.quic_port,
-        req.service,
-    ) {
+    let (quic_port, ensured) = ensure_on_a_free_port(req, on_event);
+    let supervision = match ensured {
         Ok(supervision) => {
             on_event(EnrollEvent::ServerReady(supervision.clone()));
             Some(supervision)
         }
-        Err(error) if error.contains(crate::commands::service::PORT_TAKEN) => {
+        Err(error) if error.contains(PORT_TAKEN) => {
             return Err(EnrollFailure::NotListening(error_line(&error)));
         }
         Err(error) => {
@@ -64,27 +63,24 @@ pub(crate) fn enroll_over_ssh(
 
     // Reuse the credential already held before minting another live bearer
     //.
-    let (report, reused) = if let Some(report) = try_reuse_previous_credential(req, on_event) {
-        on_event(EnrollEvent::CredentialReused);
-        (report, true)
-    } else {
-        let report = pair_over_ssh(req.ssh_host, req.remote_phux, req.previous_token)
-            .map_err(|failure| not_listening(failure, supervision.as_ref()))?;
-        if req.previous_token.is_some() {
-            on_event(EnrollEvent::CredentialReplaced);
+    let (report, reused) =
+        if let Some(report) = try_reuse_previous_credential(req, quic_port, on_event) {
+            on_event(EnrollEvent::CredentialReused);
+            (report, true)
         } else {
-            on_event(EnrollEvent::Paired);
-        }
-        (report, false)
-    };
+            let report = pair_over_ssh(req.ssh_host, req.remote_phux, req.previous_token)
+                .map_err(|failure| not_listening(failure, supervision.as_ref()))?;
+            if req.previous_token.is_some() {
+                on_event(EnrollEvent::CredentialReplaced);
+            } else {
+                on_event(EnrollEvent::Paired);
+            }
+            (report, false)
+        };
 
     let ssh_target_host = ssh_hostname(req.ssh_host);
-    let candidates = candidate_endpoints(
-        &ssh_target_host,
-        &report,
-        req.endpoint_override,
-        req.quic_port,
-    );
+    let candidates =
+        candidate_endpoints(&ssh_target_host, &report, req.endpoint_override, quic_port);
     // Only a host with a dialable route has anything to present a
     // certificate to.
     let (identity, certificate) = if candidates.is_empty() {
@@ -110,10 +106,35 @@ pub(crate) fn enroll_over_ssh(
         direct,
         tried,
         report,
+        quic_port,
         supervision,
         identity,
         certificate,
     })
+}
+
+/// How many ports are tried on a host whose usual one is taken.
+const PORTS_TRIED: u16 = 10;
+
+/// Bring the server up on the port that was asked for, or without one on the
+/// first of a few that no other program there uses. Returns the port as well.
+fn ensure_on_a_free_port(
+    req: &EnrollRequest<'_>,
+    on_event: &mut dyn FnMut(EnrollEvent),
+) -> (u16, Result<Supervision, String>) {
+    let ensure =
+        |port| ensure_remote_server_after_version(req.ssh_host, req.remote_phux, port, req.service);
+    let mut port = req.quic_port.unwrap_or_else(default_quic_port);
+    let last = req.quic_port.unwrap_or(port + PORTS_TRIED - 1);
+    loop {
+        let ensured = ensure(port);
+        let taken = matches!(&ensured, Err(error) if error.contains(PORT_TAKEN));
+        if !taken || port == last {
+            return (port, ensured);
+        }
+        on_event(EnrollEvent::PortTaken { port });
+        port += 1;
+    }
 }
 
 /// A pair refused because nothing is listening there, as why nothing is: the

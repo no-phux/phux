@@ -14,6 +14,8 @@ pub struct Held {
     pub tall: f32 = 1.0,
     /// It has shown a pane. An empty session that the person chose stays, one that became empty goes.
     pub had: bool = false,
+    /// A pane is on its way back into it, so being empty is no end before then.
+    pub stays: u64 = 0,
 }
 
 /// A pane that had the keyboard. It is found again whichever connection shows it by then.
@@ -50,6 +52,13 @@ pub struct Window {
     priv corner: Corner = Corner {},
     priv barred: u32 = 0,
     priv closed: bool = false,
+    /// It had the keyboard once.
+    priv keyed: bool = false,
+    /// Since when another window has it.
+    priv lost: Option<u64> = .None,
+    pub quick: Quick = .No,
+    /// Closed for the person, and only hidden.
+    pub stowed: bool = false,
 }
 
 /// Where the window's own buttons are now. True when that is new.
@@ -112,6 +121,7 @@ pub fn Window.carry(mut w: Window, on: desk.base.PaneRef, drag: ui.DragEvent, mu
 priv fn own_commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "go-back", title: "Go Back", group: .Window, mac: "cmd-[", linux: "ctrl-shift-[" },
+        desk.base.Command { name: "quick-terminal", title: "Quick Terminal", group: .Window, also: "drop down dropdown quake scratch global hotkey" },
         desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, also: "sidebar panel", mac: "cmd-b", linux: "ctrl-shift-b" },
         desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, also: "zoom maximize full", mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
         desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, also: "restore reopen", mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
@@ -137,6 +147,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "restart-app" { a.quit = true; a.again = true }
     else if name == "full-screen" { a.fills = true }
     else if name == "start-server" { a.start_server() }
+    else if name == "quick-terminal" { a.toggle_quick() }
     else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
     else if name == "fill-window" { a.fill(w) }
     else if name == "go-back" { let _ = a.go_back(w) }
@@ -207,12 +218,6 @@ priv fn App.beside_last(a: App) -> Option<(f32, f32)> {
     if !a.mac || a.windows.is_empty() { return .None }
     let last = a.windows[a.windows.len() - 1].place ?? { return .None }
     .Some((last.0 + STEP, last.1 - STEP))
-}
-
-/// Closing a window ends nothing on the server.
-pub fn App.close_window(mut a: App, w: u64) {
-    a.windows[w].closed = true
-    if !a.windows.any({ x => !x.closed }) { a.quit = true }
 }
 
 /// Whether some window shows this line or is about to.

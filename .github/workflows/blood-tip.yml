@@ -1,5 +1,5 @@
 # Tries Blood's newest green commit for blood.yml, which commits it to BLOOD when everything passed.
-# Its failures say something about Blood, and leave the run green.
+# Its failures say something about Blood, and leave the run green. `report` opens an issue for them.
 name: blood-tip
 
 on:
@@ -34,13 +34,15 @@ jobs:
     name: engine (tip, arm64)
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 120
+    timeout-minutes: 150
     continue-on-error: true
     outputs:
       # Only the last step names the commit, so one that failed anywhere is never committed.
       tip: ${{ steps.passed.outputs.commit }}
       source: ${{ steps.roll.outputs.source }}
       moved: ${{ steps.roll.outputs.moved }}
+      tried: ${{ steps.roll.outputs.commit }}
+      waiting: ${{ steps.roll.outputs.waiting }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,6 +63,13 @@ jobs:
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
+      # First, since it takes seconds: a Blood that our changes to its window kit do not fit is no pin yet.
+      - name: Our patches for the desktop app
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 5
+        env:
+          COMMIT: ${{ steps.roll.outputs.commit }}
+        run: bun tools/main.ts desk-patches "$COMMIT"
       - uses: ./.github/actions/blood-engine
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 25
@@ -81,6 +90,16 @@ jobs:
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
         run: bun tools/main.ts blood-lint
+      - uses: ./.github/actions/desk-libs
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 10
+      # Its scripts and the Mac are tried by the run that the new pin starts. They hold back the app alone.
+      - name: Desktop app
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 20
+        run: |
+          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
+          bun tools/main.ts desk test . --all-reaching
       - uses: ./.github/actions/setup-rust-lane
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
@@ -173,3 +192,17 @@ jobs:
         env:
           SYSTEM: ${{ matrix.system }}
         run: echo "$SYSTEM=true" >> "$GITHUB_OUTPUT"
+
+  # A red job in a green run is seen by nobody. An issue is.
+  report:
+    name: say how Blood's newest commit does
+    needs: [tip, compilers]
+    if: ${{ !cancelled() && needs.tip.outputs.waiting != 'true' }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/blood-report.yml
+    with:
+      title: Blood's newest commit does not pass here
+      passed: ${{ needs.tip.outputs.tip != '' && (needs.tip.outputs.moved != 'true' || (needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true')) }}
+      what: ${{ needs.tip.outputs.tried || 'A commit that could not be named' }}
+      about: The jobs `engine (tip, arm64)` and `compiler (tip, …)` say why. The pin in .config/blood-toolchain.json stays until one passes, and releases go on with it. This issue closes itself then.

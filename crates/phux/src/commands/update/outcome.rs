@@ -258,7 +258,7 @@ impl Outcome {
         if let Some(handoff) = self.handoff.as_ref() {
             lines.push(handoff_line(handoff));
         }
-        lines.extend(self.desktop.as_ref().and_then(Desktop::line));
+        lines.extend(self.desktop.as_ref().map(Desktop::line));
         lines
     }
 

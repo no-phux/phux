@@ -3,7 +3,6 @@
 
 use phux_client_runtime::pairing::{is_connect_link, parse_connect_link};
 
-use super::super::enroll;
 use super::super::json_err::{CliError, codes};
 use super::super::remote_target::{endpoint_host, endpoint_port, registration_name};
 
@@ -205,7 +204,7 @@ pub(super) fn ssh_form_flag_given(opts: &AddOpts) -> Option<&'static str> {
         Some("--install")
     } else if opts.accept_new_host_key {
         Some("--accept-new-host-key")
-    } else if opts.quic_port != enroll::default_quic_port() {
+    } else if opts.quic_port.is_some() {
         Some("--quic-port")
     } else {
         None

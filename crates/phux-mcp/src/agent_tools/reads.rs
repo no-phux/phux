@@ -67,7 +67,7 @@ pub(super) async fn list(args: &Value) -> Result<Value, ToolError> {
 pub(super) async fn projection(args: &Value) -> Result<Value, ToolError> {
     let AgentTargetRequest { target, .. } = typed_args(args)?;
     let socket = socket_arg(args)?;
-    let selector = cli_selector(target.as_deref())?;
+    let selector = own_or_focused(cli_selector(target.as_deref())?, &socket)?;
     let projection = reads::show(&socket, &selector, &mut Vec::new())
         .await
         .map_err(|err| read_error(&err, target.as_deref(), &socket, "agent"))?;
@@ -83,6 +83,23 @@ fn cli_selector(target: Option<&str>) -> Result<Selector, ToolError> {
     };
     phux_client::selector::parse(target)
         .map_err(|err| ToolError::new(format!("phux: error: invalid target '{target}': {err}")))
+}
+
+/// `.`, or no target, as `phux agent show` takes it: the pane this server runs
+/// in, and only outside every pane the focused one.
+pub(super) fn own_or_focused(
+    selector: Selector,
+    socket: &std::path::Path,
+) -> Result<Selector, ToolError> {
+    if selector != Selector::Current {
+        return Ok(selector);
+    }
+    let own = phux_client::own_pane::resolve(socket);
+    match (own.target(), own.doubt()) {
+        (Some(id), _) => Ok(Selector::ResourceId(id)),
+        (None, Some(doubt)) => Err(ToolError::new(format!("{doubt}; name the pane by its @id"))),
+        (None, None) => Ok(selector),
+    }
 }
 
 /// A level read's failure as the error document the CLI prints for it.

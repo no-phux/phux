@@ -100,6 +100,12 @@ install_blood_cli() {
   install_cli "" ""
 }
 
+# [APPLE]: a second line for the person, when verify_signature had nothing to check our signature with.
+only_checksums() {
+  command -v minisign >/dev/null 2>&1 \
+    || printf '\nminisign is not installed, so the downloads were checked by their SHA-256 and not by the signature of our release key.%s' "${1:-}"
+}
+
 install_blood_app() {
   case "$target" in
     aarch64-apple-darwin)
@@ -127,7 +133,7 @@ install_blood_app() {
   where="$(pretty_path "$(cd "$applications_dir" && pwd -P)")"
   if [ "$target" = aarch64-apple-darwin ]; then
     register_bundle_macos "$installed"
-    rune_installed="Phux Blood is installed. Open Phux Blood from ${where}."
+    rune_installed="Phux Blood is installed. Open Phux Blood from ${where}.$(only_checksums " Apple's signature and our team there were checked on the app.")"
     return
   fi
   bundle="$(cd "$installed" && pwd -P)"
@@ -135,6 +141,6 @@ install_blood_app() {
   register_desktop_entry "${installed}/sh.phux.blood.desktop" sh.phux.blood phux-blood sh.phux.blood.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-blood"
   keep_links "$opened"
-  rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`)."
+  rune_installed="Phux Blood is installed. Open Phux Blood from your apps (or run \`$(shell_quote "${bundle}/phux-blood")\`).$(only_checksums)"
 }
 
