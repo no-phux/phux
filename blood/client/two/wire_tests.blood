@@ -5,7 +5,7 @@ priv struct Vector { name: str, fields: Vec<(u64, Vec<u8>)> }
 
 /// A frame's name, and under it each field as `id value`: hex, or the JSON itself.
 priv fn vectors() -> Vec<Vector> needs { std.sys.Fs } {
-        let text = std.sys.Fs.read_text("../../crates/phux-wire-fixtures/tests/v2/frames.txt") ?? ""
+        let text = std.sys.Fs.read_text(bphux.in_repo("crates/phux-wire-fixtures/tests/v2/frames.txt")) ?? ""
         let out: Vec<Vector> = []
         for line in text.split("\n") {
             if line.is_empty() { continue }
