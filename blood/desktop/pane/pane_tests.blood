@@ -104,12 +104,12 @@ test "a middle click pastes what is selected into the pane under it, unless the 
     let t = tile_of()
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, facts(t.clone()), event(.Down { button: .Middle, clicks: 1 }, 5.0, 5.0, false), mut out)
+    update(mut s, facts(t), event(.Down { button: .Middle, clicks: 1 }, 5.0, 5.0, false), mut out)
     assert out.asks.any({ a => a is .PasteSelected { .. } })
-    heard(mut s, facts(t.clone()), .Loaded { what: "paste", text: .Some("ls\nls"), fault: "" }, mut out)
+    heard(mut s, facts(t), .Loaded { what: "paste", text: .Some("ls\nls"), fault: "" }, mut out)
     assert out.asks[out.asks.len() - 1] is .Open { .. }
     assert s.paste is .Some(p) && p.on == on()
-    update(mut s, facts(t.clone()), event(.Up { button: .Middle }, 5.0, 5.0, false), mut out)
+    update(mut s, facts(t), event(.Up { button: .Middle }, 5.0, 5.0, false), mut out)
     t.mouse = true
     let theirs = desk.base.Out {}
     update(mut s, facts(t), event(.Down { button: .Middle, clicks: 1 }, 5.0, 5.0, false), mut theirs)
