@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 03:00:57 +0000
+Subject: [PATCH] fix(ui): keep a Wayland input method's text
+
+The cursor's place was committed again on every turn, also when it had not moved. Each commit makes the
+input method's next answer too old, and the compositor drops it: what was typed was lost. It is sent when it
+has moved now. A done without a preedit ends the composed text, as the protocol says; it stayed after Escape.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index ef3cea6a8954e035fb6cc508b7b0623249e4928a..d55287cb67649eeb5a3540516b5c237cf58827db 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -179,6 +179,7 @@ typedef struct LinuxShell {
+     // The app's cursor, which the compositor hears of while it has given this window its text input.
+     UiImeCursor                       ti_cursor;
+     bool                              ti_here, ti_enabled;
++    int32_t                           ti_sent[4];
+     bool                              ti_pending_preedit;
+     bool                              ti_pending_commit;
+     char                              ti_preedit_pend[UI_IME_BUF_CAP];
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index 2194cea8a458e212bfd72eb349290e23207789f2..b1861fa8f92a8b717745271caa7c39e96c92c52b 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -836,12 +836,16 @@ static void ti_sync(LinuxShell *s) {
+     const UiImeCursor *c = &s->ti_cursor;
+     bool on = c->active != 0u;
+     if (!s->ti_here || (!on && !s->ti_enabled)) return;
++    float us = ui_scale_of(s);
++    const int32_t at[4] = { ti_coordinate(c->x, us, -1000000.0f), ti_coordinate(c->y, us, -1000000.0f),
++                            ti_coordinate(c->w, us, 1.0f), ti_coordinate(c->h > 0.0f ? c->h : 16.0f, us, 1.0f) };
++    // A commit makes what the input method is about to say too old, and the compositor drops it.
++    if (on && s->ti_enabled && memcmp(at, s->ti_sent, sizeof(at)) == 0) return;
+     if (!on) zwp_text_input_v3_disable(s->ti);
+     else if (!s->ti_enabled) zwp_text_input_v3_enable(s->ti);
+     if (on) {
+-        float us = ui_scale_of(s);
+-        zwp_text_input_v3_set_cursor_rectangle(s->ti, ti_coordinate(c->x, us, -1000000.0f), ti_coordinate(c->y, us, -1000000.0f),
+-                                               ti_coordinate(c->w, us, 1.0f), ti_coordinate(c->h > 0.0f ? c->h : 16.0f, us, 1.0f));
++        zwp_text_input_v3_set_cursor_rectangle(s->ti, at[0], at[1], at[2], at[3]);
++        memcpy(s->ti_sent, at, sizeof(at));
+     }
+     s->ti_enabled = on;
+     zwp_text_input_v3_commit(s->ti);
+@@ -895,14 +899,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+         if (s->ti_commit_pend_len > 0u) {
+             ui_linux_ime_queue_commit_locked(s, (const uint8_t *)s->ti_commit_pend, s->ti_commit_pend_len, s->ime_preedit_len > 0u, ts);
+         }
+-        if (!s->ti_pending_preedit && s->ime_preedit_len > 0u) {
+-            s->ime_preedit_len = 0u;
+-            s->ime_preedit[0] = '\0';
+-            (void)ui_linux_push_locked(s, (HostEvent){ .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts });
+-        }
+         s->ti_pending_commit = false;
+         s->ti_commit_pend_len = 0u;
+     }
++    // What is composed holds until the next done only: one that names none ends it, as Escape does.
++    if (!s->ti_pending_preedit && s->ime_preedit_len > 0u) {
++        s->ime_preedit_len = 0u;
++        s->ime_preedit[0] = '\0';
++        (void)ui_linux_push_locked(s, (HostEvent){ .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts });
++    }
+     if (s->ti_pending_preedit) {
+         uint32_t plen = s->ti_preedit_pend_len;
+         if (plen > 0u) memcpy(s->ime_preedit, s->ti_preedit_pend, plen);

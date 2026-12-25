@@ -73,8 +73,8 @@ static void check_menus(void) {
     /* What the bar had with the same key is hidden until ours is gone. */
     NSMenuItem *full = view.itemArray[0];
     full.keyEquivalent = @"b";
-    CHECK(set_menus("0\x1fmenu\x1fFile\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f" "b\x1f" "cs\n") == NATIVE_OK && !full.hidden);
-    CHECK(set_menus("0\x1fmenu\x1fFile\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f" "b\x1f" "c\n") == NATIVE_OK && full.hidden);
+    CHECK(set_menus("0\x1fmenu\x1f" "File\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f" "b\x1f" "cs\n") == NATIVE_OK && !full.hidden);
+    CHECK(set_menus("0\x1fmenu\x1f" "File\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f" "b\x1f" "c\n") == NATIVE_OK && full.hidden);
     CHECK(set_menus("") == NATIVE_OK && !full.hidden);
 }
 

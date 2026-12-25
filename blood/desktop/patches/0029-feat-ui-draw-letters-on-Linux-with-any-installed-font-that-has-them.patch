@@ -1,0 +1,441 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 03:00:57 +0000
+Subject: [PATCH] feat(ui): draw letters on Linux with any installed font that
+ has them
+
+What the face of a run and DejaVu Sans lack was an empty box or nothing (#2861). Fontconfig is asked for a
+font with the letter now, once for each script, and measuring uses the same one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/linux/letters_linux.h b/pkg/ui/linux/letters_linux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b731fb45c7ce61b576acb809cd80997e67d50777
+--- /dev/null
++++ b/pkg/ui/linux/letters_linux.h
+@@ -0,0 +1,109 @@
++// Which font has a letter that neither the face a run asks for nor the fallback face has
++// (pkg/ui/linux/letters_linux.h). text_linux.c draws with it and wgpu_linux.c measures with it.
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <fontconfig/fontconfig.h>
++#include <hb.h>
++
++#define LETTER_FONTS 24u
++#define LETTER_MEMO  1024u
++#define LETTER_PATH  1024u
++
++typedef struct {
++    char        path[LETTER_PATH];
++    int         index;
++    hb_script_t script;
++    FcCharSet  *has;
++} LetterFont;
++
++// memo is direct-mapped by letter. Its fonts are 1-based; 0 is a letter that no font has.
++typedef struct {
++    LetterFont fonts[LETTER_FONTS];
++    uint32_t   count;
++    struct { uint32_t letter; uint32_t font; } memo[LETTER_MEMO];
++} LetterFonts;
++
++// Asks Fontconfig for a scalable font with 'letter'; a colour bitmap could not be drawn.
++static inline bool letter_font_match(uint32_t letter, LetterFont *out) {
++    FcPattern *pat = FcPatternCreate();
++    FcCharSet *want = FcCharSetCreate();
++    bool ok = false;
++    if (pat && want && FcCharSetAddChar(want, letter)) {
++        FcPatternAddCharSet(pat, FC_CHARSET, want);
++        FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)"monospace");
++        FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
++        FcPatternAddBool(pat, FC_COLOR, FcFalse);
++        FcConfigSubstitute(NULL, pat, FcMatchPattern);
++        FcDefaultSubstitute(pat);
++        FcResult res = FcResultNoMatch;
++        FcPattern *m = FcFontMatch(NULL, pat, &res);
++        FcChar8 *file = NULL;
++        FcCharSet *has = NULL;
++        FcBool colour = FcFalse;
++        if (m && FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && file &&
++            FcPatternGetCharSet(m, FC_CHARSET, 0, &has) == FcResultMatch && FcCharSetHasChar(has, letter) &&
++            (FcPatternGetBool(m, FC_COLOR, 0, &colour) != FcResultMatch || !colour)) {
++            int n = snprintf(out->path, sizeof(out->path), "%s", (const char *)file);
++            if (FcPatternGetInteger(m, FC_INDEX, 0, &out->index) != FcResultMatch) out->index = 0;
++            ok = n > 0 && (size_t)n < sizeof(out->path);
++            if (ok) out->has = FcCharSetCopy(has);
++        }
++        if (m) FcPatternDestroy(m);
++    }
++    if (want) FcCharSetDestroy(want);
++    if (pat) FcPatternDestroy(pat);
++    return ok;
++}
++
++// A font once found for a script draws all of that script it has: text in one script looks alike,
++// and Fontconfig is not asked for each letter of it. Symbols are of no script and are asked for.
++static inline uint32_t letter_font_known(const LetterFonts *l, uint32_t letter, hb_script_t script) {
++    if (script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN) return 0u;
++    for (uint32_t i = 0; i < l->count; i++) {
++        if (l->fonts[i].script == script && FcCharSetHasChar(l->fonts[i].has, letter)) return i + 1u;
++    }
++    return 0u;
++}
++
++static inline uint32_t letter_font_find(LetterFonts *l, uint32_t letter) {
++    hb_script_t script = hb_unicode_script(hb_unicode_funcs_get_default(), letter);
++    uint32_t known = letter_font_known(l, letter, script);
++    if (known) return known;
++    LetterFont found = { .script = script };
++    if (!letter_font_match(letter, &found)) return 0u;
++    for (uint32_t i = 0; i < l->count; i++) {
++        const LetterFont *f = &l->fonts[i];
++        if (f->script == script && f->index == found.index && strcmp(f->path, found.path) == 0) {
++            FcCharSetDestroy(found.has);
++            return i + 1u;
++        }
++    }
++    if (l->count == LETTER_FONTS) {
++        FcCharSetDestroy(found.has);
++        return 0u;
++    }
++    l->fonts[l->count++] = found;
++    return l->count;
++}
++
++// The 1-based font for 'letter', 0 when no font has it or it draws nothing.
++static inline uint32_t letter_font(LetterFonts *l, uint32_t letter) {
++    if (letter <= 0x20u || letter > 0x10FFFFu) return 0u;
++    uint32_t at = letter % LETTER_MEMO;
++    if (l->memo[at].letter == letter) return l->memo[at].font;
++    hb_unicode_general_category_t c = hb_unicode_general_category(hb_unicode_funcs_get_default(), letter);
++    bool blank = c == HB_UNICODE_GENERAL_CATEGORY_CONTROL || c == HB_UNICODE_GENERAL_CATEGORY_FORMAT ||
++                 c == HB_UNICODE_GENERAL_CATEGORY_SURROGATE || c == HB_UNICODE_GENERAL_CATEGORY_UNASSIGNED;
++    uint32_t font = blank ? 0u : letter_font_find(l, letter);
++    l->memo[at].letter = letter;
++    l->memo[at].font = font;
++    return font;
++}
++
++static inline void letter_fonts_close(LetterFonts *l) {
++    for (uint32_t i = 0; i < l->count; i++) FcCharSetDestroy(l->fonts[i].has);
++    memset(l, 0, sizeof(*l));
++}
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index d55287cb67649eeb5a3540516b5c237cf58827db..c44428bd6887ce85359ca5f0b157aceb381051c5 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -179,7 +179,7 @@ typedef struct LinuxShell {
+     // The app's cursor, which the compositor hears of while it has given this window its text input.
+     UiImeCursor                       ti_cursor;
+     bool                              ti_here, ti_enabled;
+-    int32_t                           ti_sent[4];
++    int32_t                           ti_sent[4]; // the place the compositor was told last
+     bool                              ti_pending_preedit;
+     bool                              ti_pending_commit;
+     char                              ti_preedit_pend[UI_IME_BUF_CAP];
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 90df845225be6486912cf985b1365d3605663ad8..65ae5dc185deaeaecc0f931eceec081909bab464 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -22,6 +22,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include FT_TRUETYPE_TABLES_H
+ #include <hb.h>
+ #include <hb-ft.h>
++#include "letters_linux.h"
+ 
+ #define FONT_CACHE   96u
+ // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
+@@ -40,6 +41,8 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_CAP, "SHAPE_CACHE_MAX_GLYPHS must
+ #define GLYPH_MAX_PX 256u
+ // The fallback face takes the slot after the last registrable one.
+ #define FALLBACK_SLOT UI_FACE_SLOTS
++// The fonts found for single letters take the slots after that one.
++#define LETTER_SLOT   (FALLBACK_SLOT + 1u)
+ 
+ // Where a face slot's glyphs come from: a font file and the face inside it.
+ typedef struct {
+@@ -68,12 +71,12 @@ typedef struct {
+     bool     used;
+ } GlyphEntry;
+ 
+-// One shaped glyph: its id in its face (the fallback face when fb), its advance and offsets in pixels.
++// One shaped glyph: its id in its face (the one of the run, or slot fb when that is not 0), its advance and offsets in pixels.
+ typedef struct {
+     uint32_t gid;
+     uint32_t cluster;
+     float    adv, dx, dy;
+-    bool     fb;
++    uint32_t fb;
+ } Shaped;
+ 
+ // One cached shaped run: keyed by (font_key, fb_key, byte_len, bytes[0..byte_len]).
+@@ -103,6 +106,7 @@ struct UiText {
+     float        scale;
+     FaceFile     faces[UI_FACE_SLOTS];
+     FaceFile     fallback;
++    LetterFonts  letters;
+     SizedFont    fonts[FONT_CACHE];
+     uint64_t     clock;
+     GlyphEntry   glyphs[GLYPH_CAP];
+@@ -225,6 +229,7 @@ void ui_text_destroy(UiText *t) {
+     if (t->buf) hb_buffer_destroy(t->buf);
+     if (t->ft) FT_Done_FreeType(t->ft);
+     free(t->atlas);
++    letter_fonts_close(&t->letters);
+     forget_shapes(t);
+     free(t);
+ }
+@@ -278,22 +283,8 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+     return found.set;
+ }
+ 
+-// Slot 'slot' at 'size_milli', made on first use and kept in a small LRU; a slot nobody filled
+-// is the regular sans.
+-static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+-    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
+-    if (!t || size_milli == 0u) return NULL;
+-    const FaceFile *ff;
+-    if (slot == FALLBACK_SLOT) {
+-        ff = &t->fallback;
+-    } else {
+-        if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
+-        ff = &t->faces[slot];
+-    }
+-    float pt = (float)size_milli / 16.0f;
+-    if (pt < 6.0f) pt = 6.0f;
+-    float q4 = roundf(pt * t->scale * 4.0f);
+-    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
++// The face at 'path' as slot 'slot' in quarter pixels, made on first use and kept in a small LRU.
++static SizedFont *sized_font(UiText *t, uint32_t slot, const char *path, int index, uint32_t px_q4) {
+     uint32_t key = (slot << 16) | px_q4;
+     uint32_t free_ix = FONT_CACHE, cold = FONT_CACHE;
+     for (uint32_t i = 0; i < FONT_CACHE; i++) {
+@@ -313,7 +304,7 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+     SizedFont *f = &t->fonts[free_ix < FONT_CACHE ? free_ix : cold];
+     if (f->used) drop_font(f);
+     FT_Face face = NULL;
+-    if (FT_New_Face(t->ft, ff->path, ff->index, &face) != 0) return NULL;
++    if (FT_New_Face(t->ft, path, index, &face) != 0) return NULL;
+     if (FT_Set_Char_Size(face, 0, (FT_F26Dot6)(px_q4 * 16u), 72, 72) != 0) {
+         FT_Done_Face(face);
+         return NULL;
+@@ -350,6 +341,30 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+     return f;
+ }
+ 
++// The font numbered 'font' in t->letters, from 1, at the size of 'f'.
++static SizedFont *letter_sized(UiText *t, const SizedFont *f, uint32_t font) {
++    const LetterFont *l = &t->letters.fonts[font - 1u];
++    return sized_font(t, LETTER_SLOT + font - 1u, l->path, l->index, f->key & 0xFFFFu);
++}
++
++// Slot 'slot' at 'size_milli'; a slot nobody filled is the regular sans.
++static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
++    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
++    if (!t || size_milli == 0u) return NULL;
++    const FaceFile *ff;
++    if (slot == FALLBACK_SLOT) {
++        ff = &t->fallback;
++    } else {
++        if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
++        ff = &t->faces[slot];
++    }
++    float pt = (float)size_milli / 16.0f;
++    if (pt < 6.0f) pt = 6.0f;
++    float q4 = roundf(pt * t->scale * 4.0f);
++    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
++    return sized_font(t, slot, ff->path, ff->index, px_q4);
++}
++
+ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
+     // slot and size 25 bits | glyph 24 | subpixel bin 2.
+     uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
+@@ -366,7 +381,9 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
+ 
+     FT_Vector delta = { (FT_Pos)(subbin * 16u), 0 };
+     FT_Set_Transform(f->ft, NULL, &delta);
+-    FT_Error err = FT_Load_Glyph(f->ft, gid, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT);
++    // An outline font may hold black and white bitmaps for small sizes, which the atlas cannot take.
++    FT_Int32 load = FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT | (FT_IS_SCALABLE(f->ft) ? FT_LOAD_NO_BITMAP : 0);
++    FT_Error err = FT_Load_Glyph(f->ft, gid, load);
+     if (!err) err = FT_Render_Glyph(f->ft->glyph, FT_RENDER_MODE_NORMAL);
+     FT_Set_Transform(f->ft, NULL, NULL);
+     const FT_Bitmap *bm = &f->ft->glyph->bitmap;
+@@ -425,7 +442,15 @@ static uint64_t hash_shape_key(uint32_t font_key, uint32_t fb_key, const uint8_t
+     return h ^ (h >> 31);
+ }
+ 
+-// Shapes 'len' bytes; a glyph 'f' lacks comes from the fallback face. Answers the glyph count
++// Puts the glyph of 'letter' in 'from', the font of slot 'slot', in place of one that is missing.
++static bool glyph_from(SizedFont *from, uint32_t slot, uint32_t letter, Shaped *g) {
++    FT_UInt gid = from ? FT_Get_Char_Index(from->ft, letter) : 0u;
++    if (gid == 0u || FT_Load_Glyph(from->ft, gid, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) return false;
++    *g = (Shaped){ .gid = gid, .cluster = g->cluster, .adv = (float)from->ft->glyph->advance.x / 64.0f, .fb = slot };
++    return true;
++}
++
++// Shapes 'len' bytes; a glyph 'f' lacks comes from the fallback face, or from any font that has it. Answers the glyph count
+ // and, through width_px, their whole advance, and returns the glyphs in *out_glyphs.
+ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, float *width_px, const Shaped **out_glyphs) {
+     if (!s || len == 0u) {
+@@ -472,12 +497,13 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+             .gid = info[i].codepoint, .cluster = info[i].cluster,
+             .adv = (float)pos[i].x_advance / 64.0f,
+             .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f,
+-            .fb = false,
++            .fb = 0u,
+         };
+-        if (g.gid == 0 && fb) {
+-            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(s, len, g.cluster));
+-            if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
+-                g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
++        if (g.gid == 0) {
++            uint32_t letter = ui_utf8_scalar_at(s, len, g.cluster);
++            if (!glyph_from(fb, FALLBACK_SLOT, letter, &g)) {
++                uint32_t font = letter_font(&t->letters, letter);
++                if (font) (void)glyph_from(letter_sized(t, f, font), LETTER_SLOT + font - 1u, letter, &g);
+             }
+         }
+         t->shaped[i] = g;
+@@ -550,7 +576,8 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
+     float pen = x_px;
+     for (uint32_t i = i0; i < i1; i++) {
+         const Shaped *g = &shaped[i];
+-        emit_glyph(t, em, g->fb ? fb : f, g->gid, pen + g->dx, base_px, g->dy);
++        SizedFont *from = g->fb == 0u ? f : (g->fb == FALLBACK_SLOT ? fb : letter_sized(t, f, g->fb - LETTER_SLOT + 1u));
++        if (from) emit_glyph(t, em, from, g->gid, pen + g->dx, base_px, g->dy);
+         pen += g->adv;
+     }
+ }
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 6ca706e0a90f1fc0e20623578e7de0df879eb0fd..b3e359ba542c4ac1d55275b5d4e913f1f2b31d25 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -2250,6 +2250,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include FT_FREETYPE_H
+ #include <hb.h>
+ #include <hb-ft.h>
++#include "letters_linux.h"
+ 
+ #define MEASURE_PATH_CAP  1024u
+ #define MEASURE_FONT_CAP  64u
+@@ -2288,6 +2289,7 @@ typedef struct {
+     hb_buffer_t      *buf;
+     MeasureFaceFile   sys_faces[UI_FACE_USER];
+     MeasureFaceFile   fallback;
++    LetterFonts       letters;
+     MeasureRegFace    reg_faces[MEASURE_REG_CAP];
+     MeasureSizedFont  fonts[MEASURE_FONT_CAP];
+     uint64_t          clock;
+@@ -2527,6 +2529,25 @@ static void ui_measure_forget_text(const UiText *t) {
+ }
+ #endif
+ 
++// The width in pixels of 'letter' in 'from'; negative when it is not in there.
++static double ui_measure_letter_in(const MeasureSizedFont *from, uint32_t letter) {
++    FT_UInt gid = from && from->used ? FT_Get_Char_Index(from->ft, letter) : 0u;
++    if (gid == 0u || FT_Load_Glyph(from->ft, gid, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) return -1.0;
++    return (double)from->ft->glyph->advance.x / 64.0;
++}
++
++// The same for whichever font text_linux.c draws 'letter' with when the usual ones lack it.
++static double ui_measure_letter_locked(uint32_t letter, uint32_t px_q4) {
++    uint32_t font = letter_font(&g_measure.letters, letter);
++    if (font == 0u) return -1.0;
++    const LetterFont *l = &g_measure.letters.fonts[font - 1u];
++    MeasureFaceFile ff = { .face_ix = l->index, .set = true };
++    size_t n = strnlen(l->path, sizeof(ff.path) - 1u);
++    memcpy(ff.path, l->path, n);
++    ff.path_hash = ui_measure_fnv1a((const uint8_t *)ff.path, n);
++    return ui_measure_letter_in(ui_measure_get_sized_locked(&ff, px_q4), letter);
++}
++
+ // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
+ // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
+ float ui_text_measure(
+@@ -2615,10 +2636,12 @@ float ui_text_measure(
+     const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
+     double w_px = 0.0;
+     for (unsigned int i = 0; i < count; i++) {
+-        if (info[i].codepoint == 0u && fb && fb->used) {
+-            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
+-            if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
+-                w_px += (double)fb->ft->glyph->advance.x / 64.0;
++        if (info[i].codepoint == 0u) {
++            uint32_t letter = ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster);
++            double w = ui_measure_letter_in(fb, letter);
++            if (w < 0.0) w = ui_measure_letter_locked(letter, px_q4);
++            if (w >= 0.0) {
++                w_px += w;
+                 continue;
+             }
+         }
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index fae13539209c77ff8176aecb68dd2754bae98950..b539f9cdbe42291f5a9a72367cf11a80e31a8435 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -6659,3 +6659,60 @@ test "a screen reader on the real accessibility bus reads, hears and presses wha
+         assert ran.stdout.contains("atspi: ok")
+     }
+ }
++
++priv const LETTERS_C: str = r##"#include "pkg/ui/linux/letters_linux.h"
++
++static bool installed(uint32_t letter) {
++    FcPattern *p = FcPatternCreate();
++    FcCharSet *c = FcCharSetCreate();
++    FcCharSetAddChar(c, letter);
++    FcPatternAddCharSet(p, FC_CHARSET, c);
++    FcPatternAddBool(p, FC_SCALABLE, FcTrue);
++    FcPatternAddBool(p, FC_COLOR, FcFalse);
++    FcObjectSet *o = FcObjectSetBuild(FC_FILE, (char *)0);
++    FcFontSet *s = FcFontList(NULL, p, o);
++    bool any = s && s->nfont > 0;
++    if (s) FcFontSetDestroy(s);
++    FcObjectSetDestroy(o);
++    FcCharSetDestroy(c);
++    FcPatternDestroy(p);
++    return any;
++}
++
++int main(void) {
++    static LetterFonts l;
++    if (!FcInit()) return 1;
++    if (letter_font(&l, 0u) || letter_font(&l, '\n') || letter_font(&l, 0x200Du) || letter_font(&l, 0x110000u)) return 2;
++    const uint32_t letters[] = { 0x65E5u, 0x306Bu, 0xAC00u, 0x0938u, 0x05D0u };
++    for (uint32_t i = 0; i < 5u; i++) {
++        uint32_t font = letter_font(&l, letters[i]);
++        if ((font != 0u) != installed(letters[i])) return 3;
++        if (font && !FcCharSetHasChar(l.fonts[font - 1u].has, letters[i])) return 4;
++        if (letter_font(&l, letters[i]) != font) return 5;
++    }
++    // The letters of one script share a font as long as it has them.
++    uint32_t sun = letter_font(&l, 0x65E5u), moon = letter_font(&l, 0x6708u);
++    if (sun && FcCharSetHasChar(l.fonts[sun - 1u].has, 0x6708u) && moon != sun) return 6;
++    letter_fonts_close(&l);
++    return l.count == 0u ? 0 : 7;
++}
++"##
++
++test "a letter that the usual fonts lack comes from an installed font that has it" {
++    if std.os.target_os() != 0u8 { return }
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        let flags = match pkg_flags("--cflags")? { Option.Some { value } => value, Option.None => return }
++        let libs = match pkg_flags("--libs")? { Option.Some { value } => value, Option.None => return }
++        let td = std.r#test.TempDir.with_prefix("ui_letters")?
++        defer std.r#test.TempDir.close_quiet(move td)
++        let source: str = td.join("letters.c")?
++        let program: str = td.join("letters.bin")?
++        std.sys.write_text(source, LETTERS_C)?
++        let cmd = std.sys.command("clang-23")
++        for arg in ["-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-I.", source, "-o", program.clone()] { std.sys.arg(mut cmd, arg) }
++        for arg in flags { std.sys.arg(mut cmd, arg) }
++        for arg in libs { std.sys.arg(mut cmd, arg) }
++        assert std.sys.Process.run_status(cmd)?.status is std.sys.Exit.Code { code: 0 }
++        assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
++    }
++}
