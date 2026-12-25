@@ -78,7 +78,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
-    if c.passes_on() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if (if c.leave_for is .Some(_) { c.awaits() } else { c.passes_on() }) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.stopped_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }

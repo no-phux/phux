@@ -40,7 +40,7 @@ pub fn Core.type_after(mut c: Core, a: Action) -> bool {
     if !for_the_focused(a) { return false }
     let w = std.mem.take(mut c.after) ?? { return false }
     // The end of a key that the pane before had.
-    let is_rest = a is .SendKey { key } && key.press is .Release && w.typed.is_empty()
+    let is_rest = is_release(a) && w.typed.is_empty()
     if !is_rest && w.typed.len() < MOST_AHEAD { w.typed.push(a.clone()) }
     c.after = .Some(move w)
     true
@@ -68,7 +68,7 @@ pub fn Core.pass_on(mut c: Core) {
         return
     }
     let typed = if std.mem.take(mut c.after) is .Some(w) { if c.is_going() { c.after = .Some(Ahead { until_ns: w.until_ns }) }; w.typed.clone() } else { [] }
-    for a in typed { c.act(a) }
+    c.hand_over(typed)
 }
 
 /// Whether some pane is still about to go.
