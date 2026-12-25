@@ -51,6 +51,8 @@ pub enum Msg {
     /// Approve or deny the approval that was shown, if `shown` is still the held list.
     Decide { id: str, yes: bool, shown: Vec<str> },
     Dismiss { id: str },
+    /// Goes to the pane that asks.
+    Visit { id: str },
     /// Escape. Closes the list and keeps the draft.
     Close,
     /// Shift+Return. Stays in the field and makes no line.
@@ -99,7 +101,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Choice { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = ""; place(s, f, mut out) },
         .Send => send(mut s, f, mut out),
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
-        .Dismiss { id } => dismiss(mut s, id),
+        .Dismiss { id } => dismiss(mut s, f, id, mut out),
+        .Visit { id } => for w in f.waiting { if w.id == id && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
         .Close => { out.asks.push(.Close) },
         .Hold => {},
     }
@@ -128,7 +131,7 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
         if w.id.is_empty() || w.text.is_empty() || s.told.any({ x => x == w.id }) { continue }
         if on_screen(shown, w) { continue }
         s.told.push(w.id.clone())
-        out.asks.push(.Notice { note: desk.base.Notice { id: w.id.clone(), title: whose(w), body: w.text.clone(), answers: w.answers.clone(), typed: .Some("Answer") } })
+        out.asks.push(.Notice { note: desk.base.Notice { id: w.id.clone(), title: whose(w), body: w.text.clone(), answers: if w.doubtful { [] } else { w.answers.clone() }, typed: if w.doubtful { .None } else { .Some("Answer") } } })
     }
 }
 
@@ -211,14 +214,19 @@ pub struct Card {
     pub who: str = "",
     /// Can be denied here, and approved only in the terminal client.
     pub credential: bool = false,
+    /// An answer from here might run as a command.
+    pub doubtful: bool = false,
 }
+
+/// Why an answer is not typed from here.
+pub const DOUBT: str = "This looks like a shell prompt, where an answer would run as a command. Nothing is sent from here."
 
 pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let out: Vec<Card> = []
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id).cmp(age(s, b.id)) }
     for w in questions {
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone() })
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone(), choices: w.answers.clone(), id: w.id.clone(), line: w.place.line, pane: w.place.pane.clone(), doubtful: w.doubtful })
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
@@ -365,6 +373,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         s.fault = ""
         return
     }
+    if row.doubtful { s.fault = DOUBT.clone(); return }
     let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
     // The draft of this id goes only to this id. A card that moved into its place is not it.
     out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: id.clone(), text: .Some(text.clone()) } })
@@ -438,6 +447,8 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     s.chosen = id.clone()
     send(mut s, f, mut out)
     s.chosen = chosen
+    // It came to look like that after the notice did, which is where one looks.
+    if f.waiting[i].doubtful { out.asks.push(.Notice { note: desk.base.Notice { id: "unsent", title: "Nothing was sent", body: DOUBT.clone() } }) }
 }
 
 priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
@@ -447,7 +458,9 @@ priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
     out.asks.push(.After { area: "waiting", what: "quiet", ms: QUIET_MS })
 }
 
-priv fn dismiss(mut s: State, id: str) {
+/// A question is taken back for every client. Nothing is typed.
+priv fn dismiss(mut s: State, f: desk.base.Facts, id: str, mut out: desk.base.Out) {
+    for w in f.waiting { if w.id == id && w.place.pane is .Some(pane) { out.input(w.place.line, .Answer { pane: pane.clone(), id: id.clone(), text: .None }); out.asks.push(.Withdraw { id: id.clone() }); clear_draft(mut s, id) } }
     s.moved.retain { m => m.id != id }
     s.done.push(id.clone())
     s.fault = ""
