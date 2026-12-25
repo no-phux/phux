@@ -204,7 +204,7 @@ priv fn widget_of(kind: str, e: toml.Value, t: Theme, mut commands: Vec<Command>
     if kind == "time" { return .Some(.Time { format: e.get_str("format") ?? "%H:%M" }) }
     if kind == "button" {
         let .Some(action) = e.get_str("action") else { return .None }
-        return .Some(.Button { label: e.get_str("label") ?? "+", action, style: bold })
+        return .Some(.Button { label: e.get_str("label") ?? "+", action, style: style_of(e, "style", t) ?? bold })
     }
     if kind == "switch" {
         return .Some(.Button {

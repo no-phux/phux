@@ -258,12 +258,18 @@ export class Client {
     return Client.attach(server, glass, `${name}-again`, session, options);
   }
 
-  /** Resizes the client's terminal. */
+  /** Resizes the client's terminal, and waits until it has that size. */
   async resize(cols: number, rows: number): Promise<void> {
     await this.glass.run("resize", this.pane, `${cols}x${rows}`);
     const path = join(this.folder, "size");
-    writeFileSync(`${path}.new`, `${cols}x${rows}`);
+    const text = `${cols}x${rows}`;
+    writeFileSync(`${path}.new`, text);
     renameSync(`${path}.new`, path);
+    const sized = `${path}d`;
+    await until(
+      () => existsSync(sized) && readFileSync(sized, "utf8") === text,
+      `the terminal to be ${text}`,
+    );
   }
 
   /** Types raw bytes at the client, as its terminal would. */

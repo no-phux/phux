@@ -85,6 +85,10 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
+      - name: Benchmarks
+        if: steps.roll.outputs.waiting != 'true'
+        timeout-minutes: 4
+        run: bun tools/main.ts blood-bench blood/client
       # A Blood with rules that our code breaks does not become the pin.
       - name: Lint our Blood
         if: steps.roll.outputs.waiting != 'true'
@@ -136,7 +140,7 @@ jobs:
             blood/ghostty/package.blood
             blood/ghostty/package.lock
             clients/phux-web/vendor/ghostty-vt.wasm
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always()
         with:
           name: suites-tip-arm64

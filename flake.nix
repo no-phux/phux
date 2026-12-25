@@ -347,6 +347,8 @@
             pkgs.freetype
             pkgs.libxkbcommon
             pkgs.wayland
+            pkgs.wayland-protocols
+            pkgs.wayland-scanner
             pkgs.libx11
             pkgs.libxi
             pkgs.libxcb

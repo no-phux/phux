@@ -183,6 +183,8 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
+    /// For how long that has been so, once it is a minute or more, and when the app saw it begin.
+    pub lasts: str = "",
     /// The whole folder it is in. It tells twins apart.
     pub path: str = "",
     /// A person gave this pane its name. Twins of those are not rewritten.

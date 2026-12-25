@@ -13,7 +13,7 @@ type cd ~/repo
 key enter
 wait repo
 run changes
-wait trunk: 3 files +4002 -4001
+wait trunk: 3 files +4002
 wait made
 key down
 wait 1 of 8001

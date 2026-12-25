@@ -15,6 +15,7 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
             }
         }
     }
+    here_mark(f, mut v)
 }
 
 /// A box at that place of a stack.
@@ -25,6 +26,7 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
 pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
         if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
+        if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { pale(f, t, BESIDE, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
         v.describe(0, t.name)
     }
@@ -48,11 +50,18 @@ priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
     }
 }
 
+/// How far a pane without the keyboard steps back. All of it stays easy to read.
+priv const BESIDE: f32 = 0.28
+
+priv fn pale(f: desk.base.Facts, t: desk.base.Tile, part: f32, mut v: ui.View<Msg>) {
+    v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(part) }) }
+}
+
 /// The last picture of a pane whose server is not reached now, paler than one that lives.
 priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
     v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
-        v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(0.5) }) }
+        pale(f, t, 0.5, mut v)
         v.describe(0, "${t.name}, not connected")
     }
 }

@@ -19,14 +19,15 @@ const ENGINE = [
   "tools/src/dev/blood.ts",
 ];
 const CLIENT = [
-  "blood/{client,model,parity}/**",
+  "blood/{client,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
 ];
 /** The desktop app has the client's state, links and wire in it. */
 const DESKTOP = [
-  ".github/{workflows/blood-desktop.yml,actions/desk-libs/**}",
+  ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
+  ".config/wgpu-native.json",
   "blood/{desktop,client}/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
@@ -35,7 +36,7 @@ const DESKTOP = [
 const WINDOWS = [
   ".config/blood-toolchain.json",
   ".github/workflows/desk-ui-linux.yml",
-  "blood/desktop/patches/*.patch",
+  "blood/desktop/patches/{*.patch,bindings.sh}",
 ];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
@@ -93,7 +94,7 @@ export function lanes(
     windows,
     browser,
     rune,
-    engine: pool || client || desktop || browser || rune || released,
+    engine: pool || client || desktop || windows || browser || rune || released,
     ...archive,
   };
 }

@@ -47,10 +47,10 @@ async function lacking(phux: string, script: string): Promise<string> {
   return (await asked.exited) === 0 ? "" : command;
 }
 
-/** The only system a script is for, as it says with `# only linux: WHY`, when this is another one. */
+/** Why a script is not for this system, as it says with `# only linux: WHY`; empty when it is. */
 export function elsewhere(text: string, system: string = process.platform): string {
-  const only = /^# only (linux|darwin)\b/m.exec(text)?.[1] ?? system;
-  return only === system ? "" : only;
+  const [, only = system, why = ""] = /^# only (linux|darwin): (\S.*)$/m.exec(text) ?? [];
+  return only === system ? "" : `only for ${only}: ${why}`;
 }
 
 /** An ssh-agent of this run with one key, `id` in the home of the run. */
@@ -73,10 +73,15 @@ function startAgent(server: Server, socket: string): Bun.Subprocess {
   return agent;
 }
 
-/** What came of a script. One that was skipped never counts as passed. */
+/** What came of a script. One that was left out never counts as passed. */
 type Ending =
   | { readonly name: string; readonly status: "passed" }
-  | { readonly name: string; readonly status: "failed" | "skipped"; readonly why: string };
+  | {
+      readonly name: string;
+      /** `skipped` for what this phux lacks, `elsewhere` for a script of another system. */
+      readonly status: "failed" | "skipped" | "elsewhere";
+      readonly why: string;
+    };
 
 type Options = {
   readonly phux: string;
@@ -180,7 +185,7 @@ function keep(name: string, folder: string, out: string | undefined): void {
 async function runOne(path: string, options: Options): Promise<Ending> {
   const name = basename(path, ".desk");
   const only = elsewhere(await Bun.file(path).text());
-  if (only !== "") return { name, status: "skipped", why: `it is only for ${only}` };
+  if (only !== "") return { name, status: "elsewhere", why: only };
   const lacks = await lacking(options.phux, path);
   if (lacks !== "") return { name, status: "skipped", why: `${options.phux} has no \`${lacks}\`` };
   // What a script needs of the server is in a file of its name.
@@ -250,8 +255,10 @@ export function summary(
   });
   const count = (status: Ending["status"]): number =>
     endings.filter((ending) => ending.status === status).length;
-  const counts = `${count("passed")} passed, ${count("skipped")} skipped, ${count("failed")} failed`;
-  return [...lines, counts];
+  const counts = (["passed", "skipped", "elsewhere", "failed"] as const).map(
+    (status) => `${count(status)} ${status}`,
+  );
+  return [...lines, counts.join(", ")];
 }
 
 /** Whether nothing failed, and in CI also nothing was skipped but what is allowed. */
@@ -262,7 +269,9 @@ export function isGood(
 ): boolean {
   return endings.every(
     ({ name, status }) =>
-      status === "passed" || (status === "skipped" && (place === "here" || allowed.has(name))),
+      status === "passed" ||
+      status === "elsewhere" ||
+      (status === "skipped" && (place === "here" || allowed.has(name))),
   );
 }
 

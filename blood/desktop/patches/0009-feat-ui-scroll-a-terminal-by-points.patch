@@ -1,0 +1,291 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 18:30:38 +0000
+Subject: [PATCH] feat(ui): scroll a terminal by points
+
+`PaneState.scroll_by` stops between two rows, as a touchpad does. The snapshot
+then has the row below the viewport too, and the pointer is on the row that is
+seen under it.
+
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index b2291471549a031aacef7b4396aa8c0a4003fa03..4dc887ffc0e1bced9eba7d9880dbe4b88b80a828 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -2881,6 +2881,21 @@ priv fn emit_safe_paste<Msg>(
+     }
+ }
+ 
++/// Opens a box for a layer of `h` points whose top is `up` points above the pane's. Padding cannot be negative,
++/// but what is aligned with the end of a row that is too low for it stands out at its top.
++priv fn rn_open_raised<Msg>(mut v: ui.View<Msg>, key: str, h: f32, up: f32) -> (ui.Group, ui.Group) {
++    let row: ui.Group = v.open_row(key, ui.Box { h: .Fixed { pt: h - up }, align: .End })
++    let layer: ui.Group = v.open_stack("layer", ui.Box { h: .Fixed { pt: h } })
++    (move row, move layer)
++}
++
++priv fn rn_close_raised<Msg>(mut v: ui.View<Msg>, move raised: Option<(ui.Group, ui.Group)>) {
++    if move raised is .Some((row, layer)) {
++        v.end(move layer)
++        v.end(move row)
++    }
++}
++
+ /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
+ /// into the open `ui.View<Msg>`.
+ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -2923,7 +2938,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+ 
+         let grid_w: f32 = cols.to_f32() * cw
+         let grid_h: f32 = rows.to_f32() * ch
++        let up: f32 = if rows > state.snap.size.rows { state.snap_shift_pt } else { 0.0 }
++        let layer_h: f32 = grid_h + pad_y * 2.0
+         let has_kitty_draws: bool = state.media.draws.len() > 0u64
++        let raised: Option<(ui.Group, ui.Group)> = if up > 0.0 { .Some(rn_open_raised(mut v, "term_raised", layer_h, up)) } else { .None }
+         if has_kitty_draws {
+             rn_emit_kitty_layer(mut v, state, "term_kitty_bg", false, false, pad_x, pad_y, grid_w, grid_h)
+         }
+@@ -2966,7 +2984,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         }
+ 
+         emit_prompt_gutter_marks(mut v, state, rows, pad_x, pad_y, ch)
+-
++        rn_close_raised(mut v, move raised)
+         let link_preview: Option<(str, ui.Justify)> = if state.overlay is .SafePaste(_) {
+             .None
+         } else if state.hover is .Some(hover) {
+@@ -2990,7 +3008,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+             // Demote foreground Kitty images out of the overlay pass while Find, SafePaste, the
+             // hovered-link preview, or the unfocused-pane dim veil is active so they stay beneath them.
+             let allow_fg_overlay: bool = (state.overlay is .None) && (link_preview is .None) && dim_alpha == 0.0
++            let raised_fg: Option<(ui.Group, ui.Group)> = if up > 0.0 { .Some(rn_open_raised(mut v, "term_raised_fg", layer_h, up)) } else { .None }
+             rn_emit_kitty_layer(mut v, state, "term_kitty_fg", true, allow_fg_overlay, pad_x, pad_y, grid_w, grid_h)
++            rn_close_raised(mut v, move raised_fg)
+         }
+ 
+         emit_scrollbar(mut v, state, pad_y, ch)
+diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
+index f3b60350febfaefb49d040d6ec478e39f5aef4e6..62080bfd795b01ec97654fd89d075e021e70a9da 100644
+--- a/pkg/ui/terminal/session.blood
++++ b/pkg/ui/terminal/session.blood
+@@ -158,6 +158,10 @@ pub struct PaneState {
+     theme: Theme,
+     priv theme_kind: ThemeKind,
+     metrics: CellMetrics,
++    /// How far the rows are above their places, less than a row: `scroll_by` stops between two rows.
++    priv shift_pt: f32 = 0.0,
++    /// The same for the published snapshot, which then has one more row.
++    snap_shift_pt: f32 = 0.0,
+     priv view_width_pt: f32,
+     priv view_h_pt: f32,
+     priv scrollbar: ScrollbarPhase = .Hidden,
+@@ -1215,7 +1219,10 @@ priv fn se_refresh_snapshot(mut state: PaneState) {
+     }
+     state.held_sel_row_ids = .None
+     state.held_anchor_row_id = .None
+-    state.term.snapshot_into(mut state.snap)
++    let below: u64 = se_rows_below(state)
++    if below == 0u64 { state.shift_pt = 0.0 }
++    state.term.snapshot_below_into(below, mut state.snap)
++    state.snap_shift_pt = se_round_to_pixel(state.shift_pt, state.metrics.scale_factor)
+     state.term.clear_dirty()
+     let sel_fg_changed: bool = state.selection_fg_override != state.live_selection_fg_override
+     state.selection_bg_override = state.live_selection_bg_override
+@@ -1593,13 +1600,72 @@ priv fn se_term_row_line_size(term: vt.Terminal, row: u64) -> vt.LineSize {
+     }
+ }
+ 
++/// Whether a row below the viewport is in view too.
++priv fn se_rows_below(state: PaneState) -> u64 {
++    if state.shift_pt > 0.0 { state.term.rows_below(1u64) } else { 0u64 }
++}
++
++/// Text between two pixels would be blurred.
++priv fn se_round_to_pixel(pt: f32, scale: f32) -> f32 {
++    let s: f32 = rn_safe_scale(scale)
++    std.f32.round(pt * s) / s
++}
++
++/// Scrolls by `dy_pt` points, back in time when positive, and stops between two rows where a touchpad does.
++/// For the scrollback only: a program that takes the wheel, or the alternate screen, gets `PaneInput.Scroll`.
++/// Returns whether anything moved.
++pub fn PaneState.scroll_by(mut state: PaneState, dy_pt: f32, now_ns: u64) -> bool {
++    if state.term.is_alt_screen() || !std.f32.is_finite(dy_pt) { return false }
++    let ch: f32 = rn_safe_pos(state.metrics.cell_h, rn_SAFE_CELL_H)
++    let offset: i64 = state.term.viewport_offset().to_i64()
++    let most: i64 = state.term.scrollback_len().to_i64() - offset
++    // From the present row, which is `shift_pt` further back than what is seen.
++    let target: f32 = std.num.min(std.num.max(dy_pt, -ch * se_MAX_LOCAL_SCROLL.to_f32()), ch * se_MAX_LOCAL_SCROLL.to_f32()) - state.shift_pt
++    let rows: i64 = std.f32.ceil(target / ch).to_i64()
++    let shift: f32 = rows.to_f32() * ch - target
++    if rows > most || (rows == most && !(shift > 0.0)) {
++        rows = most
++        shift = 0.0
++    } else if offset + rows <= 0i64 {
++        rows = 0i64 - offset
++        shift = 0.0
++    }
++    if rows == 0i64 && shift == state.shift_pt { return false }
++    state.shift_pt = shift
++    state.term.scroll(vt.ScrollTarget.Delta(rows))
++    note_scrollbar_scroll(mut state, now_ns)
++    state.compress_pending = true
++    se_request_snapshot(mut state)
++    true
++}
++
++/// The row under `y_pt`, where the caller took the rows to be in their places.
++priv fn se_row_at(state: PaneState, row: u64, y_pt: f32) -> u64 {
++    if !(state.snap_shift_pt > 0.0) { return row }
++    let size: vt.GridSize = vt.GridSize.new(state.snap.rows.len(), state.snap.size.cols)
++    let (_, at) = state.metrics.hit_cell(0.0, y_pt + state.snap_shift_pt, size)
++    at
++}
++
++/// `input` at the row that is seen there, or none when it is at the right one.
++priv fn se_unshift(state: PaneState, input: PaneInput) -> Option<PaneInput> {
++    if !(state.snap_shift_pt > 0.0) { return .None }
++    match input {
++        .PointerDown { button, col, row, x_pt, y_pt, clicks, mods } => .Some(PaneInput.PointerDown { button, col, row: se_row_at(state, row, y_pt), x_pt, y_pt, clicks, mods }),
++        .PointerMove { col, row, x_pt, y_pt, mods } => .Some(PaneInput.PointerMove { col, row: se_row_at(state, row, y_pt), x_pt, y_pt, mods }),
++        .PointerUp { button, col, row, x_pt, y_pt, mods } => .Some(PaneInput.PointerUp { button, col, row: se_row_at(state, row, y_pt), x_pt, y_pt, mods }),
++        _ => .None,
++    }
++}
++
+ priv fn se_viewport_abs_row(state: PaneState, row: u64) -> u64 {
+     let total: u64 = state.term.total_rows()
+     let rows: u64 = state.term.rows()
+     let base: u64 = if total > rows { total - rows } else { 0u64 }
+     let offset: u64 = state.term.viewport_offset()
+     let top: u64 = if offset >= base { 0u64 } else { base - offset }
+-    let clamped_row: u64 = if rows == 0u64 { 0u64 } else if row >= rows { rows - 1u64 } else { row }
++    let shown: u64 = rows + se_rows_below(state)
++    let clamped_row: u64 = if shown == 0u64 { 0u64 } else if row >= shown { shown - 1u64 } else { row }
+     let abs_r: u64 = top + clamped_row
+     if total == 0u64 { 0u64 } else if abs_r >= total { total - 1u64 } else { abs_r }
+ }
+@@ -2561,14 +2627,14 @@ priv fn se_apply_resize(mut state: PaneState, next: vt.GridSize, mut actions: Ve
+     actions.push(PaneAction.ResizePty { size: next, pixels })
+ }
+ 
+-priv fn se_term_cursor_snapshot(term: vt.Terminal) -> vt.CursorSnapshot {
++priv fn se_term_cursor_snapshot(term: vt.Terminal, below: u64) -> vt.CursorSnapshot {
+     let c: vt.Cursor = term.cursor()
+     let modes: vt.Modes = term.modes()
+     if !c.visible || !modes.cursor_visible {
+         .Hidden
+     } else {
+         let off: u64 = if modes.screen is .Alternate { 0u64 } else { term.viewport_offset() }
+-        let rows: u64 = term.rows()
++        let rows: u64 = term.rows() + below
+         if off > 0u64 && c.row + off >= rows {
+             .ScrolledAway
+         } else {
+@@ -2614,14 +2680,14 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
+         || modes.screen != state.snap.screen
+         || rows != state.snap.size.rows
+         || cols != state.snap.size.cols
+-        || state.snap.rows.len() != rows
++        || state.snap.rows.len() != rows + se_rows_below(state)
+         || modes.reverse_video != state.snap_reverse_video
+         || modes.bidi_implicit != state.snap_bidi_implicit
+         || state.term.width_method() != state.snap_width_method
+         || se_screen_evicted_rows(state.term) != state.snap_evicted_rows
+         || state.selection_bg_override != state.live_selection_bg_override
+         || state.selection_fg_override != state.live_selection_fg_override
+-        || se_term_cursor_snapshot(state.term) != state.snap.cursor
++        || se_term_cursor_snapshot(state.term, se_rows_below(state)) != state.snap.cursor
+         || state.selection != state.term.selection()
+         || state.term.sink.title_str != state.snap_title
+         || state.term.sink.cwd_str != state.snap_cwd
+@@ -3096,6 +3162,18 @@ pub fn PaneState.handle_input(
+     if state.has_pending_snapshot() {
+         state.flush_snapshot()
+     }
++    match se_unshift(state, input) {
++        .Some(moved) => se_handle_input(mut state, moved, now_ns, mut actions),
++        .None => se_handle_input(mut state, input, now_ns, mut actions),
++    }
++}
++
++priv fn se_handle_input(
++    mut state: PaneState,
++    input: PaneInput,
++    now_ns: u64,
++    mut actions: Vec<PaneAction>,
++) {
+     if state.overlay is Overlay.SafePaste(_) {
+         se_handle_safepaste_input(mut state, input, now_ns, mut actions)
+         return
+@@ -3243,7 +3321,7 @@ pub fn PaneState.handle_input(
+                     let cr: u64 = if row >= rows { rows - 1u64 } else { row }
+                     (rn_viewport_abs_row(state.snap, cr), state.snap.rows[cr].key.id, state.snap.screen)
+                 } else {
+-                    let rows: u64 = state.term.rows()
++                    let rows: u64 = state.term.rows() + se_rows_below(state)
+                     let cr: u64 = if rows == 0u64 { 0u64 } else if row >= rows { rows - 1u64 } else { row }
+                     (se_viewport_abs_row(state, cr), state.term.row_id(cr), modes.screen)
+                 }
+diff --git a/pkg/vt/snapshot.blood b/pkg/vt/snapshot.blood
+index 266841c46a4f8fd9cf3bbbd55cce75a74ecf2ade..edcf0c0c58a1d1be1dd893edd4553fadb8a3e4a3 100644
+--- a/pkg/vt/snapshot.blood
++++ b/pkg/vt/snapshot.blood
+@@ -102,17 +102,33 @@ pub fn Snapshot.empty() -> Snapshot {
+ /// links by `RowKey`, while still refreshing `wrapped` and `line_size` and reporting `dirty = true`
+ /// (`out.dirty = .Full`). Scrolls with no matching endpoint key rebuild in place.
+ pub fn build_snapshot_into(t: Terminal, mut out: Snapshot) {
++    sn_build_into(t, 0u64, mut out)
++}
++
++priv fn sn_build_into(t: Terminal, below: u64, mut out: Snapshot) {
+     let source_id: u64 = t.instance_id()
+     let generation: u64 = t.generation
+     let screen: ActiveScreen = t.modes.screen
+     let sync_output: bool = t.modes.sync_output
+     let cursor_visible: bool = t.modes.cursor_visible
+     match screen {
+-        .Primary => sn_fill_screen(t.primary, source_id, generation, screen, sync_output, cursor_visible, mut out),
+-        .Alternate => sn_fill_screen(t.alt, source_id, generation, screen, sync_output, cursor_visible, mut out),
++        .Primary => sn_fill_screen(t.primary, t.rows_below(below), source_id, generation, screen, sync_output, cursor_visible, mut out),
++        .Alternate => sn_fill_screen(t.alt, 0u64, source_id, generation, screen, sync_output, cursor_visible, mut out),
+     }
+ }
+ 
++/// How many of `want` rows there are below the viewport: none when it is not scrolled back.
++pub fn Terminal.rows_below(t: Terminal, want: u64) -> u64 {
++    if !(t.modes.screen is .Primary) { return 0u64 }
++    std.num.min(want, std.num.min(t.primary.scroll_offset, t.primary.scrollback_len()))
++}
++
++/// Like [[Terminal.snapshot_into]], but `out.rows` goes on for up to `below` rows after the viewport, for a
++/// view that stops between two rows. `out.size` stays that of the viewport.
++pub fn Terminal.snapshot_below_into(t: Terminal, below: u64, mut out: Snapshot) {
++    sn_build_into(t, below, mut out)
++}
++
+ priv fn sn_blank_row() -> RowSnapshot {
+     RowSnapshot {
+         key: RowKey.new(RowId.new(0u64), RowGen.new(0u32)),
+@@ -127,6 +143,7 @@ priv fn sn_blank_row() -> RowSnapshot {
+ 
+ priv fn sn_fill_screen(
+     s: Screen,
++    below: u64,
+     source_id: u64,
+     generation: u64,
+     screen: ActiveScreen,
+@@ -148,12 +165,12 @@ priv fn sn_fill_screen(
+     }
+ 
+     let new_size: GridSize = GridSize { rows: s.rows, cols: s.cols }
+-    let rows: u64 = s.rows
++    let rows: u64 = s.rows + below
+     let same_layout: bool = !source_changed && old_size == new_size && old_screen == screen && old_rows_len == rows
+ 
+     let cursor: CursorSnapshot = if !s.cursor.visible || !cursor_visible {
+         .Hidden
+-    } else if s.scroll_offset > 0u64 && s.cursor.row + s.scroll_offset >= s.rows {
++    } else if s.scroll_offset > 0u64 && s.cursor.row + s.scroll_offset >= rows {
+         .ScrolledAway
+     } else {
+         .Visible {

@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 20:17:01 +0000
+Subject: [PATCH] feat(ui): end a turn's wait without a message or a frame
+
+`Shell.wake_fd` and `Shell.wake_at`, for an app that reads its connections itself
+between two turns. With `fd` and `at` it had to draw a frame before it had read.
+
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index e5966439708c3555c733b19a901da34c24a6b545..6bbbae1119bb4137fee4427f25714b60ac56b06f 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -357,6 +357,8 @@ pub struct Runner<WinId, Msg> {
+     priv fired_fds: Vec<i32> = []
+     priv everies: Vec<LiveEvery> = []
+     priv ats: Vec<LiveAt> = []
++    /// The `Shell.wake_at` that has ended a wait already.
++    priv woke_ns: Option<u64> = .None
+     priv pending_shell: Vec<PendingShell<Msg>> = []
+     priv shell_eff_q: Vec<ui.Effect<Msg>> = []
+     priv shell_commit: ShellCommit = .None
+@@ -1281,6 +1283,11 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
+         }
+         ai += 1u64
+     }
++    if r.sh.wake_ns is .Some(deadline_ns) && r.woke_ns != r.sh.wake_ns {
++        if deadline_ns <= r.now_ns() { return 0u64 }
++        let dw = ui.Wakeup.wait_ms(.At { deadline_ns }, r.now_ns(), best)
++        if dw < best { best = dw }
++    }
+     let wli: u64 = 0u64
+     while wli < r.windowless_later.len() {
+         let due_ns = r.windowless_later[wli].due_ns
+@@ -1438,7 +1445,7 @@ priv fn fd_queued_or_inflight<WinId, Msg>(r: ui.app.Runner<WinId, Msg>, fd: i32)
+ priv fn lookup_fd_msg_idx<WinId, Msg>(r: ui.app.Runner<WinId, Msg>, fd: i32) -> Option<u64> {
+     let i: u64 = 0u64
+     while i < r.sh.fds.len() {
+-        if r.sh.fds[i].fd == fd { return .Some(r.sh.fds[i].msg_idx) }
++        if r.sh.fds[i].fd == fd { return r.sh.fds[i].msg_idx }
+         i += 1u64
+     }
+     .None
+@@ -1975,6 +1982,7 @@ priv fn finish_routing<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.R
+         let now = r.now_ns()
+         queue_due_windowless_later(mut r, now)
+         fire_due_shell_timers(mut r, now)
++        if r.sh.wake_ns is .Some(deadline_ns) && now >= deadline_ns { r.woke_ns = r.sh.wake_ns }
+     }
+     r.shell_then_step = false
+     advance_shell(mut r)
+diff --git a/pkg/ui/app/sinks.blood b/pkg/ui/app/sinks.blood
+index 6b4d3789b4afb4195c1ad8ef7e743094663e6330..c7c299eeef328f5568ecaf0fbf7f88be12ce85e2 100644
+--- a/pkg/ui/app/sinks.blood
++++ b/pkg/ui/app/sinks.blood
+@@ -31,7 +31,8 @@ struct AtDecl {
+ @derive(Copy, Eq)
+ struct FdDecl {
+     fd: i32
+-    msg_idx: u64
++    /// None only ends the wait.
++    msg_idx: Option<u64>
+ }
+ 
+ @derive(Copy, Eq)
+@@ -53,6 +54,7 @@ pub struct Shell<WinId, Msg> {
+     ats: Vec<AtDecl> = []
+     fds: Vec<FdDecl> = []
+     hint: ui.Wakeup = .Idle
++    wake_ns: Option<u64> = .None
+     priv last_win: Option<u64> = .None
+     priv probe: ShellProbe<WinId> = .None
+     priv probe_win: Option<WinId> = .None
+@@ -73,6 +75,7 @@ pub fn Shell.clear<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>) {
+     sh.ats.clear()
+     sh.fds.clear()
+     sh.hint = .Idle
++    sh.wake_ns = .None
+     sh.last_win = .None
+     sh.probe = .None
+     sh.probe_win = .None
+@@ -254,15 +257,35 @@ pub fn Shell.at<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, name: str, deadlin
+ pub fn Shell.fd<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, fd: i32, move msg: Msg) {
+     if !(sh.probe is .None) { return }
+     let m = push_msg(mut sh, move msg)
++    declare_fd(mut sh, fd, .Some(m))
++}
++
++priv fn declare_fd<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, fd: i32, msg_idx: Option<u64>) {
+     let j: u64 = 0u64
+     while j < sh.fds.len() {
+         if sh.fds[j].fd == fd {
+-            sh.fds[j].msg_idx = m
++            sh.fds[j].msg_idx = msg_idx
+             return
+         }
+         j += 1u64
+     }
+-    sh.fds.push(FdDecl { fd, msg_idx: m })
++    sh.fds.push(FdDecl { fd, msg_idx })
++}
++
++/// Like `fd`, for an app that reads `fd` itself between two turns: `Runner.next` returns when it is
++/// readable, sends nothing and draws nothing. What changed is for the app to `invalidate`.
++pub fn Shell.wake_fd<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, fd: i32) {
++    if !(sh.probe is .None) { return }
++    declare_fd(mut sh, fd, .None)
++}
++
++/// Has `Runner.next` return at monotonic `deadline_ns` at the latest, once for each deadline, without a
++/// message or a frame. Of several in one turn the earliest counts.
++@budget(max_heap_allocs: 0)
++pub fn Shell.wake_at<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, deadline_ns: u64) {
++    if !(sh.probe is .None) { return }
++    if sh.wake_ns is .Some(sooner) && sooner <= deadline_ns { return }
++    sh.wake_ns = .Some(deadline_ns)
+ }
+ 
+ /// Requests an immediate wake on the next turn.

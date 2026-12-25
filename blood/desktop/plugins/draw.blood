@@ -1,34 +1,30 @@
 namespace desk.plugins
 
-priv const ROW: f32 = 30.0
-priv const WIDE: f32 = 520.0
+priv const WIDE: f32 = 540.0
 
 /// How many rows have room in the window.
-priv fn fit(f: desk.base.Facts) -> u64 { std.num.max(f.window.h * 0.5 / ROW, 3.0).to_u64() }
+priv fn fit(f: desk.base.Facts) -> u64 { std.num.max(f.window.h * 0.5 / desk.base.ROW, 3.0).to_u64() }
 
 /// A page, or the list or the line that an action asks with.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let page = is_page(o.what)
     let q = if page { desk.base.PluginAsk { title: page_title(f, o.what), hint: page_words(s, f, o.what) } } else if f.plugin_ask is .Some(q) { q.clone() } else { return }
     let all: Vec<(u64, desk.base.PluginRow)> = if page { [(0u64, r.clone()) for r in page_rows(f, o.what)] } else { rows(s, f) }
-    let wide = std.num.min(WIDE, f.window.w - 24.0)
-    let place = v.style(ui.Style { pad: ui.Insets { left: (f.window.w - wide) / 2.0, top: f.window.h / 8.0, right: 0.0, bottom: 0.0 } })
-    v.col("keys", ui.Box.fill().with_style(place)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
-            words(mut v, "title", q.title, 14.0, f.look.text)
-            let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type, then Return" } else if q.several { "Tab ticks one, Return takes them" } else { "Type to find one" }
-            if s.typed.is_empty() { words(mut v, "typed", hint, 13.0, f.look.quiet) } else { words(mut v, "typed", s.typed, 13.0, f.look.text) }
-            if q.text is .None {
-                let fit = fit(f)
-                let first = s.scroll.first(all.len(), fit, s.at)
-                v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                    for i in first..std.num.min(first + fit, all.len()) { row(f, all[i].1, i, i == s.at, if page { all[i].1.ticked } else { s.ticked.contains(all[i].1.id) }, mut v) }
-                }
-                let below = desk.base.more_below(all.len().saturating_sub(first + fit))
-                if !below.is_empty() { words(mut v, "below", below, 11.0, f.look.quiet) }
-                if all.is_empty() && !page { words(mut v, "none", if q.other { "Return takes what you typed" } else { "Nothing matches" }, 13.0, f.look.quiet) }
+    let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type, then Return" } else if q.several { "Tab ticks one, Return takes them" } else { "Type to find one" }
+    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v) { mut v =>
+        desk.base.list_title(f, q.title, mut v)
+        if page { words(mut v, "typed", hint, desk.base.SMALL, f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v) }
+        if q.text is .None {
+            let fit = fit(f)
+            let first = s.scroll.first(all.len(), fit, s.at)
+            let end = std.num.min(first + fit, all.len())
+            v.stack("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                if s.at >= first && s.at < end { desk.base.picked_ground(f, first, (s.at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
+                v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(f, all[i].1, i, if page { all[i].1.ticked } else { s.ticked.contains(all[i].1.id) }, mut v) } }
             }
+            let below = desk.base.more_below(all.len().saturating_sub(first + fit))
+            if !below.is_empty() { words(mut v, "below", below, desk.base.TINY, f.look.quiet) }
+            if all.is_empty() && !page { words(mut v, "none", if q.other { "Return takes what you typed" } else { "Nothing matches" }, desk.base.BODY, f.look.quiet) }
         }
     }
     v.on_input { move e => match e.kind {
@@ -43,18 +39,16 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     } }
 }
 
-priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, here: bool, ticked: bool, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        v.button_box("take", if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, .Fill, .Fill, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) }), .Take { row: .Some(i) })
-        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-            v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(f.look.quiet) }))
-        }
+priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, ticked: bool, mut v: ui.View<Msg>) {
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
+        let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
+        v.button_box("take", if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, .Fill, .Fill, v.style(desk.base.with_words(ground, desk.base.BODY, f.look.text)), .Take { row: .Some(i) })
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v => v.text("detail", r.detail, v.style(desk.base.words(desk.base.SMALL, f.look.quiet))) }
     }
 }
 
 priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
-    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(color) }))
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(size, color) }))
 }
 
 /// The card. It takes no keys, so nothing that is typed answers it. A question about a key goes before it.
@@ -63,8 +57,8 @@ pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     desk.base.card(f, .Plugin, 0, if c is .Failed { .. } { f.look.bad } else { f.look.line }, card_words(f, c), mut v) { mut v =>
         let (no, yes) = match c { .May { .. } => ("Not Now", "Let It"), .Failed { again, .. } => ("Close", again.clone()) }
         desk.base.card_row("answers", mut v) { mut v =>
-            desk.base.card_button(f, "no", no, mut v, .Card { yes: false })
-            if !yes.is_empty() { desk.base.card_button(f, "yes", yes, mut v, .Card { yes: true }) }
+            desk.base.button(f, "no", no, .Calm, mut v, .Card { yes: false })
+            if !yes.is_empty() { desk.base.button(f, "yes", yes, .Calm, mut v, .Card { yes: true }) }
         }
     }
 }

@@ -1,0 +1,251 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <phux@localhost>
+Date: Fri, 25 Dec 2026 10:08:21 +0000
+Subject: [PATCH] feat(ui): deliver the side buttons of a mouse
+
+Blood names left, right and middle. Back and Forward take the next two codes, on Linux and macOS.
+
+diff --git a/pkg/ui/AGENTS.md b/pkg/ui/AGENTS.md
+index f0d2d39ec650e06dcb4b76beaaaebcc0a72cc488..9493aae18c9f3118ecd25d3ab33b10630336f83f 100644
+--- a/pkg/ui/AGENTS.md
++++ b/pkg/ui/AGENTS.md
+@@ -69,8 +69,8 @@ Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`,
+   nodes expose `Role.Group`, `Effect.Focus` / `pending_focus` work on non-`Button` `on_input` nodes,
+   focused offscreen `on_input` nodes retain keyboard/IME routing, and the native desktop shells
+   (macOS, X11, Wayland, and Win32) pack left, right, and middle buttons into `EV_DOWN`/`EV_UP`
+-  `HostEvent.mods` bits 16-17 (`UI_BUTTON_SHIFT`/`UI_BUTTON_MASK`), so right and middle presses
+-  reach `on_input` (extra mouse buttons above middle are not delivered as `EV_DOWN`/`EV_UP`).
++  `HostEvent.mods` bits 16-18 (`UI_BUTTON_SHIFT`/`UI_BUTTON_MASK`), so right and middle presses
++  reach `on_input`, and so do back and forward on macOS, X11 and Wayland.
+ - **Padding & bounds** — `Insets.specified` defaults `true`, so `Insets.zero()` clears default padding while `Insets.unset()` leaves it to `Style.pad` or the control default; `Box.min_w`/`min_h` win over `max_w`/`max_h`, `Style.clip_children` clips both drawing and hits inset by `border_w`, and window minimums come from `SurfaceMode` or `Window.set_min_size`.
+ - **Styles & state colors** — `ui.Style` is reusable across frames, whereas a 4-byte `ui.StyleId` is frame-scoped and must not be cached across rebuilds; `Style.with_*` helpers are not `@inline` and return whole-`Style` copies, and fields without `with_*` helpers (such as `overlay`, `blocks_input`, `clip_children`, `frost`, `glass`, `glass_rim`, `gradient`, `radii`, `squircle`, and `shadow_*`) use literals or `ui.Style { ..., ..base }`, so hoist reused values and `StyleId`s out of loops. Explicit `bg` paints exact with no auto-tint, `bg: .None` leaves containers transparent and steps buttons through `ui.Theme` `bg`/`surface`/`border`, and pressed or visibly focused (pointer-suppressed focus is stripped first) `bg`/`border`/`color` overrides fall back to `hover_*` when `pressed_*` is `.None`.
+ - **Shortcuts** - `v.key(key, mods, msg)` matches `mods` exactly. Key precedence is matching
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index b81f3e6f777d21ec80b734a809a17c8366dc7f53..92b53426138d51a59c9084014a9be563b58f094f 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -150,7 +150,7 @@ typedef struct LinuxShell {
+     uint32_t              cur_kind;
+     uint32_t              ptr_serial;
+     bool                  ptr_inside;
+-    uint8_t               ptr_buttons; // bit 0 left, bit 1 right, bit 2 middle
++    uint8_t               ptr_buttons; // one bit for each UI_BUTTON_* that is down
+     struct wl_output     *wl_out[MAX_OUTPUTS];
+     int32_t               out_x[MAX_OUTPUTS];
+     int32_t               out_y[MAX_OUTPUTS];
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index 25f116c0acd6b4a451b0a96f450d1faf10e18872..849a67c9183561be902fa03bf6c6505a6857045b 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -591,6 +591,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
+         case 0x110u: *out = UI_BUTTON_LEFT; return true;
+         case 0x111u: *out = UI_BUTTON_RIGHT; return true;
+         case 0x112u: *out = UI_BUTTON_MIDDLE; return true;
++        case 0x113u: case 0x116u: *out = UI_BUTTON_BACK; return true;    // BTN_SIDE, BTN_BACK
++        case 0x114u: case 0x115u: *out = UI_BUTTON_FORWARD; return true; // BTN_EXTRA, BTN_FORWARD
+         default: return false;
+     }
+ }
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 22a483ab3291eca67cfae20d0fa874e0e1036a97..71110e3adb793cf641874dafa38c288f1ee27e66 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1276,6 +1276,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+         case 1u: *out = UI_BUTTON_LEFT; return true;
+         case 3u: *out = UI_BUTTON_RIGHT; return true;
+         case 2u: *out = UI_BUTTON_MIDDLE; return true;
++        case 8u: *out = UI_BUTTON_BACK; return true;
++        case 9u: *out = UI_BUTTON_FORWARD; return true;
+         default: return false;
+     }
+ }
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 17b513041e5fc684f908c82f8030f82393ef45af..f1ad0601400355eb5ac57e49d34ae01a2671ef69 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -135,6 +135,7 @@ typedef struct MacShell {
+     // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
+     bool               pointer_on_sibling;
+     // Drag owner latched at Left/Right/OtherMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
++    // The side buttons share the middle one's.
+     uint8_t            left_drag_owner;
+     uint8_t            right_drag_owner;
+     uint8_t            middle_drag_owner;
+@@ -237,7 +238,7 @@ static UiShellWake     g_wake_pending = UI_SHELL_WAKE_INIT;
+ 
+ _Static_assert((UI_COMMIT_COMPOSED & UI_MOD_REPEAT) == 0u, "UI_COMMIT_COMPOSED/UI_MOD_REPEAT overlap");
+ _Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u, "UI_BUTTON_MASK/UI_MOD_* overlap");
+-_Static_assert(((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "UI_BUTTON_* range");
++_Static_assert(((UI_BUTTON_FORWARD << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "UI_BUTTON_* range");
+ 
+ static void finish_close_shell(MacShell *s);
+ 
+@@ -1384,6 +1385,10 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+ 
+ static uint32_t translate_mods(NSEventModifierFlags flags);
+ 
++// AppKit numbers the middle, back and forward buttons as UI_BUTTON_* does; those past them are no button here.
++static bool other_button(NSEvent *e) {
++    return e.buttonNumber >= (NSInteger)UI_BUTTON_MIDDLE && e.buttonNumber <= (NSInteger)UI_BUTTON_FORWARD;
++}
+ // The Option keys that are Alt for the app and type no letter: 1 left, 2 right.
+ static _Atomic uint32_t g_option_is_alt;
+ 
+@@ -1497,7 +1502,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+     [super rightMouseDown:e];
+ }
+ - (void)otherMouseDown:(NSEvent *)e {
+-    if (e.buttonNumber == 2) [self pushNonPanelMouseDown:e button:UI_BUTTON_MIDDLE];
++    if (other_button(e)) [self pushNonPanelMouseDown:e button:(uint32_t)e.buttonNumber];
+     [super otherMouseDown:e];
+ }
+ 
+@@ -1519,7 +1524,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+     (void)e;
+     BORROW_SHELL(s, self.shellHandle);
+     if (!s) return;
+-    if (s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 7u) != 0u) return;
++    if (s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 31u) != 0u) return;
+     inbox_push(s, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = shell_now_ns(s) });
+     post_wakeup_event();
+ }
+@@ -3155,16 +3160,16 @@ static uint64_t blood_ui_poll_impl(
+                     double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
+                     bool has_sibling = shell_has_sibling_above_metal(dst);
+                     bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
+-                    bool is_middle_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
+-                        && e.buttonNumber == 2;
++                    bool is_other_ev = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
++                        && other_button(e);
+                     bool is_btn_drag = (t == NSEventTypeLeftMouseDragged || t == NSEventTypeRightMouseDragged
+-                        || (is_middle_ev && t == NSEventTypeOtherMouseDragged));
++                        || (is_other_ev && t == NSEventTypeOtherMouseDragged));
+                     bool is_btn_down = (t == NSEventTypeLeftMouseDown || t == NSEventTypeRightMouseDown
+-                        || (is_middle_ev && t == NSEventTypeOtherMouseDown));
++                        || (is_other_ev && t == NSEventTypeOtherMouseDown));
+                     bool is_btn_up = (t == NSEventTypeLeftMouseUp || t == NSEventTypeRightMouseUp
+-                        || (is_middle_ev && t == NSEventTypeOtherMouseUp));
++                        || (is_other_ev && t == NSEventTypeOtherMouseUp));
+                     bool is_extra_mouse = (t == NSEventTypeOtherMouseDown || t == NSEventTypeOtherMouseUp || t == NSEventTypeOtherMouseDragged)
+-                        && !is_middle_ev;
++                        && !is_other_ev;
+                     if (t == NSEventTypeMouseMoved || is_btn_drag) {
+                         uint8_t *owner_ptr = NULL;
+                         NSView *__strong *sib_ptr = NULL;
+@@ -3239,7 +3244,7 @@ static uint64_t blood_ui_poll_impl(
+                         }
+                     } else if (is_btn_down) {
+                         uint32_t btn = (t == NSEventTypeLeftMouseDown) ? UI_BUTTON_LEFT
+-                            : (t == NSEventTypeRightMouseDown ? UI_BUTTON_RIGHT : UI_BUTTON_MIDDLE);
++                            : (t == NSEventTypeRightMouseDown ? UI_BUTTON_RIGHT : (uint32_t)e.buttonNumber);
+                         uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
+                             : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
+                         NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
+@@ -3291,7 +3296,7 @@ static uint64_t blood_ui_poll_impl(
+                         }
+                     } else if (is_btn_up) {
+                         uint32_t btn = (t == NSEventTypeLeftMouseUp) ? UI_BUTTON_LEFT
+-                            : (t == NSEventTypeRightMouseUp ? UI_BUTTON_RIGHT : UI_BUTTON_MIDDLE);
++                            : (t == NSEventTypeRightMouseUp ? UI_BUTTON_RIGHT : (uint32_t)e.buttonNumber);
+                         uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
+                             : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
+                         NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
+@@ -3315,7 +3320,7 @@ static uint64_t blood_ui_poll_impl(
+                                 inbox_push(dst, (HostEvent){ .kind = 5u, .mods = translate_mods(e.modifierFlags) | (btn << UI_BUTTON_SHIFT), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                 if (!NSPointInRect(pt, dst->metal_view.bounds)) {
+                                     if (dst->left_drag_owner == 0u && dst->right_drag_owner == 0u && dst->middle_drag_owner == 0u
+-                                        && ([NSEvent pressedMouseButtons] & 7u) == 0u) {
++                                        && ([NSEvent pressedMouseButtons] & 31u) == 0u) {
+                                         inbox_push(dst, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = ts });
+                                     }
+                                 } else {
+diff --git a/pkg/ui/terminal/input.blood b/pkg/ui/terminal/input.blood
+index 76d1b3bd59f388edd365dc9cff954208910ceaca..042e9dcb3ef429f03a9b473d9545f8d2e3df1be8 100644
+--- a/pkg/ui/terminal/input.blood
++++ b/pkg/ui/terminal/input.blood
+@@ -590,11 +590,14 @@ priv fn in_make_key_event(key: vt.Key, mods: vt.KeyMods, action: vt.KeyAction, t
+     }
+ }
+ 
++/// Programs know Back and Forward as the 8th and 9th button.
+ priv fn in_mouse_button(mods: u32) -> vt.MouseButton {
+     match ui.engine.button_from_mods(mods) {
+         .Right => vt.MouseButton.Right,
+         .Middle => vt.MouseButton.Middle,
+         .Left => vt.MouseButton.Left,
++        .Back => vt.MouseButton.Extra(0u8),
++        .Forward => vt.MouseButton.Extra(1u8),
+     }
+ }
+ 
+diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
+index 56aa6f9d1a0e795f796d0dd6c483d470d348b227..141405973c095dc7dd9f7af939d4da2285a40a6f 100644
+--- a/pkg/ui/ui_host_abi.h
++++ b/pkg/ui/ui_host_abi.h
+@@ -152,16 +152,18 @@
+ // (kind == 16) events generated by OS key auto-repeat (never on UI_EV_MODS, UI_EV_KEY_UP,
+ // EV_SCROLL (kind == 6), composed UI_EV_COMMIT, or blood_ui_register_hotkey).
+ #define UI_MOD_REPEAT 16u
+-// EV_DOWN / EV_UP pointer button encoding in HostEvent.mods (bits 16..17; matches
+-// ui.engine.BUTTON_SHIFT / BUTTON_MASK in pkg/ui/window/core.blood). Bits 16..17 are disjoint
++// EV_DOWN / EV_UP pointer button encoding in HostEvent.mods (bits 16..18; matches
++// ui.engine.BUTTON_SHIFT / BUTTON_MASK in pkg/ui/window/core.blood). Bits 16..18 are disjoint
+ // from UI_MOD_* bits 0..4; the host distinguishes them by HostEvent.kind from EV_SCROLL
+ // (whose UI_WHEEL_PHASE_MASK reuses bits 16..18), EV_QUIT, EV_PREEDIT, EV_COMMIT, and
+ // EV_A11Y_ACTION.
+ #define UI_BUTTON_LEFT    0u
+ #define UI_BUTTON_RIGHT   1u
+ #define UI_BUTTON_MIDDLE  2u
++#define UI_BUTTON_BACK    3u
++#define UI_BUTTON_FORWARD 4u
+ #define UI_BUTTON_SHIFT   16u
+-#define UI_BUTTON_MASK    0x00030000u
++#define UI_BUTTON_MASK    0x00070000u
+ // Non-zero return code from `blood_ui_close` (`0` = closed, deferred, or already closed/unknown).
+ // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
+ // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
+diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
+index cccca324533050e8baff537ef8363fb2f0504180..8ed38cf08541a6a399183fa4ee5b132d3b4d6b83 100644
+--- a/pkg/ui/view.blood
++++ b/pkg/ui/view.blood
+@@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
+ }
+ 
+ /// Mouse button carried by `ui.InputKind.Down` and `ui.InputKind.Up`.
+-/// Desktop hosts currently emit `Left`; `Right` and `Middle` are forwarded when encoded on the host wire.
++/// `Back` and `Forward` are the side buttons of a mouse.
+ @derive(Copy, Eq, Hash, Show)
+ pub enum Button {
+     Left
+     Right
+     Middle
++    Back
++    Forward
+ }
+ 
+ /// Reply returned by `View.on_input`.
+diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
+index 847e0862dc9c15ce40c6bed89a7226dbecbbc507..c9a9eaaa83f7afa9731af875d3d560b0d2b2be7c 100644
+--- a/pkg/ui/window/core.blood
++++ b/pkg/ui/window/core.blood
+@@ -52,9 +52,9 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32
+ pub const WHEEL_MOMENTUM_MASK: u32 = 0x00380000u32
+ pub const WHEEL_PRECISE: u32 = 0x00400000u32
+ 
+-/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..17; `0` = Left, `1` = Right, `2` = Middle).
++/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..18; `0` = Left, `1` = Right, `2` = Middle, `3` = Back, `4` = Forward).
+ pub const BUTTON_SHIFT: u32 = 16u32
+-pub const BUTTON_MASK: u32 = 0x00030000u32
++pub const BUTTON_MASK: u32 = 0x00070000u32
+ 
+ /// Decodes the pointer button from `EV_DOWN` / `EV_UP` `HostEvent.mods`.
+ @budget(max_heap_allocs: 0)
+@@ -62,6 +62,8 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
+     match (bits & BUTTON_MASK) >> BUTTON_SHIFT {
+         1u32 => ui.Button.Right
+         2u32 => ui.Button.Middle
++        3u32 => ui.Button.Back
++        4u32 => ui.Button.Forward
+         _ => ui.Button.Left
+     }
+ }

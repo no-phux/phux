@@ -4,11 +4,11 @@
 namespace desk.list
 
 /// What a row has beside the height of its letters.
-priv const ROOM: f32 = 10.0
+priv const ROOM: f32 = 12.0
 /// The space above a session or another computer, which sets it apart from the panes before.
-priv const APART: f32 = 8.0
+priv const APART: f32 = 10.0
 /// Around the list, and between its parts.
-priv const PAD: f32 = 6.0
+priv const PAD: f32 = 8.0
 /// The strip above the rows, and the one below them. The upper one is level with the names of the panes.
 priv const STRIP: f32 = 26.0
 priv const TOP: f32 = 2.0
@@ -133,6 +133,8 @@ pub struct Row {
     pub depth: u64,
     pub here: bool = false,
     pub mark: desk.base.Mark = .Quiet,
+    /// For how long, once that is a minute or more.
+    pub lasts: str = "",
     pub to: Option<desk.base.Place> = .None,
     pub key: Option<str> = .None,
     pub computer: str = "",
@@ -186,7 +188,7 @@ priv fn short_row(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Sessio
     let p: view desk.base.PaneRow = s.tabs[0].panes[0]
     let pane = p.pane.pane.clone()
     Row {
-        text: s.name.clone(), also: s.tabs[0].name.clone(), depth: 1, apart, here: pane_here(f, s.tabs[0].panes), mark: p.mark, idle: p.idle,
+        text: s.name.clone(), also: s.tabs[0].name.clone(), depth: 1, apart, here: pane_here(f, s.tabs[0].panes), mark: p.mark, lasts: p.lasts.clone(), idle: p.idle,
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }),
         key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), pane: .Some(pane), drag: s.key is .Some(_), names: true,
     }
@@ -241,14 +243,14 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
     let here = !several && pane_here(f, t.panes)
     out.push(Row {
-        text: t.name.clone(), depth: 2, here, idle: t.panes.len() == 1 && t.panes[0].idle, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
+        text: t.name.clone(), depth: 2, here, idle: t.panes.len() == 1 && t.panes[0].idle, mark: if several { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if t.panes.len() == 1 { t.panes[0].lasts.clone() } else { "" },
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
         line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
     })
     if !several { return }
     for p in t.panes {
         out.push(Row {
-            text: p.name.clone(), depth: 3, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark,
+            text: p.name.clone(), depth: 3, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark, lasts: p.lasts.clone(),
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
             line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
@@ -396,7 +398,4 @@ priv fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {
 }
 
 pub fn fault(s: State) -> str { s.fault.clone() }
-
-/// Waiting, Hide and New pane. The engine's own button is black, which a light theme must not use.
-pub fn chrome_fill(f: desk.base.Facts) -> ui.Color { f.look.raised }
 

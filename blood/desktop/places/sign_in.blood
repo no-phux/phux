@@ -28,7 +28,7 @@ priv const SAID_MOST: u64 = 4000
 pub fn is_sign_in(what: str) -> bool { what.starts_with("sign-in ") }
 
 /// The field has the keyboard while it is there, and the dialog otherwise.
-priv const FIELD: str = "keys/box/sign/field"
+priv const FIELD: str = "keys/box/field"
 
 pub fn State.keys_go(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Some(x) = s.signing else { return }
@@ -104,46 +104,35 @@ priv fn sign_words(x: Signing) -> str {
     if x.given { "Checking…" } else { "Connecting…" }
 }
 
-pub fn sign_dialog(x: Signing, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-    let inner = v.style(ui.Style { pad: ui.Insets.all(8.0) })
-    v.col("sign", ui.Box { w: .Fixed { pt: wide - 16.0 }, h: .Hug, gap: 10.0, style: inner }) { mut v =>
-        v.text("title", "Sign in to ${x.computer}", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }))
-        // Its banner may hold a link to sign in by. What it says comes from the other computer.
-        let said = desk.pane.visible_lines(x.said.trim())
-        if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
-        v.text("asks", desk.pane.visible_lines(sign_words(x)), v.style(ui.Style { font, color: .Some(if x.over { f.look.warn } else { f.look.text }) }))
-        if x.asks is .Some(q) && q.kind is .Secret { dots(x.secret, f, mut v) }
-        v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-            let calm = v.style(button_look(f.look.text, f.look.picked))
-            let main = v.style(button_look(f.look.ground, f.look.accent))
-            if link_in(x.said) is .Some(l) { v.button_styled("link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", calm, .Follow { url: l.0.clone() }) }
-            if x.asks is .Some(q) && q.kind is .YesNo {
-                v.button_styled("no", "No", calm, .Answer { yes: false })
-                v.button_styled("yes", "Yes, Go On", calm, .Answer { yes: true })
-            } else {
-                v.button_styled("cancel", "Cancel", calm, .Cancel)
-                if x.asks is .Some(q) && q.kind is .Secret { v.button_styled("yes", "Sign In", main, .Answer { yes: true }) }
-                if x.over { v.button_styled("again", "Try Again", main, .Again) }
-            }
+priv fn sign_dialog(x: Signing, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    desk.base.dialog_title(f, "Sign in to ${x.computer}", mut v)
+    // Its banner may hold a link to sign in by. What it says comes from the other computer.
+    let said = desk.pane.visible_lines(x.said.trim())
+    if !said.is_empty() { v.scroll("scroll", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.3 }) { mut v => v.text("said", said, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_MONO), color: .Some(f.look.quiet) })) } }
+    v.text("asks", desk.pane.visible_lines(sign_words(x)), v.style(desk.base.lines(desk.base.BODY, if x.over { f.look.warn } else { f.look.text })))
+    if x.asks is .Some(q) && q.kind is .Secret { dots(x.secret, f, mut v) }
+    v.row("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+        if link_in(x.said) is .Some(l) { desk.base.button(f, "link", "Open ${ui.tokens.fit(l.1, HOST, .Left)}", .Calm, mut v, .Follow { url: l.0.clone() }) }
+        if x.asks is .Some(q) && q.kind is .YesNo {
+            desk.base.button(f, "no", "No", .Calm, mut v, .Answer { yes: false })
+            desk.base.button(f, "yes", "Yes, Go On", .Calm, mut v, .Answer { yes: true })
+        } else {
+            desk.base.button(f, "cancel", "Cancel", .Calm, mut v, .Cancel)
+            if x.asks is .Some(q) && q.kind is .Secret { desk.base.button(f, "yes", "Sign In", .Main, mut v, .Answer { yes: true }) }
+            if x.over { desk.base.button(f, "again", "Try Again", .Main, mut v, .Again) }
         }
     }
-}
-
-priv fn button_look(ink: ui.Color, ground: ui.Color) -> ui.Style {
-    ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_trim: .Cap, color: .Some(ink), bg: .Some(ground) }
 }
 
 /// The field for what nobody may read.
 priv fn dots(secret: str, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let n = [c for c in secret.chars()].len()
     let shown = "\u{2022}".repeat(std.num.min(n, 48))
-    let frame = v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(f.look.accent), bg: .Some(f.look.ground) })
-    v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: frame }) { mut v =>
+    v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, style: v.style(ui.Style { pad: ui.Insets.zero(), ..desk.base.field_look(f, true, f.look.text) }) }) { mut v =>
         // What a reader says lies under the dots and has no colour.
         v.text("name", "Not shown, ${n} characters", v.style(ui.Style { font: ui.Font.sized(4.0, ui.FACE_REGULAR), color: .Some(ui.Color.clear()) }))
-        v.row("typed", ui.Box { w: .Fill, h: .Fill, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-            if n > 0 { v.text("dots", shown, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text) })) }
+        v.row("typed", ui.Box { w: .Fill, h: .Fill, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
+            if n > 0 { v.text("dots", shown, v.style(desk.base.words(desk.base.BODY, f.look.text))) }
             v.rect("caret", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { bg: .Some(f.look.text) }) })
         }
     }

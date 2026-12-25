@@ -1,4 +1,5 @@
-use super::{Modal, Shortcut, paste_needs_confirmation};
+use super::paste::paste_needs_confirmation;
+use super::{Modal, Shortcut};
 
 #[test]
 fn nothing_pastes_past_a_question() {

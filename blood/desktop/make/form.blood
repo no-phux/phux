@@ -100,7 +100,7 @@ priv fn ask_folder(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 
 /// As many proposals as leave the button in view in a low window.
 priv fn rows_in(f: desk.base.Facts) -> u64 {
-    let room = (f.window.h - 230.0) / PROPOSAL
+    let room = (f.window.h - 270.0) / desk.base.BUTTON
     if room < 1.0 { 0 } else { std.num.min(room.to_u64(), MOST_ROWS) }
 }
 

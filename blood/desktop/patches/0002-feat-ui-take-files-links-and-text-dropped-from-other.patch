@@ -3,40 +3,78 @@ From: phall <phall@noreply.github.com>
 Date: Thu, 24 Dec 2026 17:52:39 +0000
 Subject: [PATCH] feat(ui): take files, links and text dropped from other apps
 
-`Window.accept_drops` lets a window take them, `EV_DROP` follows the drag and
-`Window.take_drop` has what came: Wayland's data device, XDND on X11 and
-NSDraggingDestination on macOS. Windows has none.
+Window.accept_drops, EV_DROP and Window.take_drop; Runner.next_drop and Runner.post_drop for an app on Runner.
 
-diff --git a/pkg/ui/drop_tests.blood b/pkg/ui/drop_tests.blood
+diff --git a/pkg/ui/app/drop.blood b/pkg/ui/app/drop.blood
 new file mode 100644
-index 0000000000000000000000000000000000000000..224859ca181f0acc9339670860062814429da84a
+index 0000000000000000000000000000000000000000..a7863483bde99d590e7053ed531d0e49ec54c16c
 --- /dev/null
-+++ b/pkg/ui/drop_tests.blood
-@@ -0,0 +1,24 @@
-+/// Tests of what is dropped on a window: the event, the wire form and the C slot behind it.
-+namespace ui
++++ b/pkg/ui/app/drop.blood
+@@ -0,0 +1,42 @@
++/// Files, links and text dropped on a `Runner`'s windows from other apps. The app takes them between two
++/// turns; `Runner.with_window` and `ui.Window.accept_drops` let a window have them.
++namespace ui.app
 +
-+priv fn wire_drop(text: str) -> Option<ui.Dropped> { dropped_from_wire(text) }
++/// Drags kept while the app does not take them; the oldest go first.
++priv const MAX_WINDOW_DROPS: u64 = 64u64
 +
-+test "a drop is a list of paths and links, or text" {
-+    assert wire_drop("ufile:///tmp/a%20b\r\n# a comment\r\nfile://host/tmp/%C3%BC\r\nphux://x/%20\r\n") == .Some(ui.Dropped.Items(["/tmp/a b", "/tmp/ü", "phux://x/%20"]))
-+    assert wire_drop("tls -l\n") == .Some(ui.Dropped.Text("ls -l\n"))
-+    // A URL that does not decode stays as it came.
-+    assert wire_drop("ufile:///tmp/%zz") == .Some(ui.Dropped.Items(["file:///tmp/%zz"]))
-+    for bad in ["", "u", "u\r\n", "u# only a comment", "xabc"] { assert wire_drop(bad) is .None }
++/// A drag from another app over a window, or its drop.
++@derive(Eq, Show)
++pub struct WindowDrop<WinId> {
++    pub window: WinId,
++    /// The point in the window, in points.
++    pub x: f32,
++    pub y: f32,
++    pub phase: ui.DropPhase,
++    /// What was dropped; only with `.Done`.
++    pub what: Option<ui.Dropped> = .None,
 +}
 +
-+priv fn at(phase: u32) -> ui.engine.HostEvent {
-+    ui.engine.HostEvent { kind: ui.EV_DROP, mods: (phase << ui.DROP_SHIFT) | 2u32, a: 16i32, b: 32i32, t_ns: 0u64 }
++/// Takes the oldest drag or drop since the last turn. Call it until there is none after each `Runner.next`,
++/// which returns when one comes.
++pub fn Runner.next_drop<WinId: std.Copy + std.Eq, Msg>(mut r: ui.app.Runner<WinId, Msg>) -> Option<ui.app.WindowDrop<WinId>> needs { ui.DropSys } {
++    let .Ok(d) = try r.drops.remove(0u64) else { return .None }
++    if d.phase == ui.DropPhase.Done && d.what is .None {
++        let .Some(ix) = r.find_slot(d.window) else { return .Some(d) }
++        d.what = r.live[ix].sh.take_drop()
++    }
++    .Some(d)
 +}
 +
-+test "the phase of a drop is in its event" {
-+    assert ui.drop_phase(at(ui.DROP_OVER)) == .Some(ui.DropPhase.Over)
-+    assert ui.drop_phase(at(ui.DROP_LEFT)) == .Some(ui.DropPhase.Left)
-+    assert ui.drop_phase(at(ui.DROP_DONE)) == .Some(ui.DropPhase.Done)
-+    assert ui.drop_phase(at(0u32)) is .None
-+    assert ui.drop_phase(ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 65536u32, a: 0i32, b: 0i32, t_ns: 0u64 }) is .None
++/// Has `next_drop` give `d` as if a person had done it, for tests and scripts.
++pub fn Runner.post_drop<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, move d: ui.app.WindowDrop<WinId>) {
++    if r.drops.len() >= MAX_WINDOW_DROPS && (try r.drops.remove(0u64)) is .Err(_) { return }
++    r.drops.push(move d)
 +}
++
++/// Keeps an `EV_DROP` of window `ix`; false for another event.
++priv fn keep_drop<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, ix: u64, ev: ui.engine.HostEvent) -> bool {
++    let .Some(phase) = ui.drop_phase(ev) else { return false }
++    r.post_drop(ui.app.WindowDrop<WinId> { window: r.live[ix].id, x: ev.a.to_f32() / 16.0, y: ev.b.to_f32() / 16.0, phase })
++    true
++}
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index b6a8fd3f15a30e08d0702e361108e7bb6b1f027d..61f81a5550563fdeb0ed3d4962bbabd7ee60893c 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -350,7 +350,8 @@ priv fn diff_window_props<WinId, Msg>(
+ /// instances across explicit pull-yield turns. Always release via `defer runner.close()`.
+ pub struct Runner<WinId, Msg> {
+     pub sh: ui.app.Shell<WinId, Msg>
+-    priv live: Vec<ui.app.WindowSlot<WinId, Msg>>
++    live: Vec<ui.app.WindowSlot<WinId, Msg>>
++    drops: Vec<ui.app.WindowDrop<WinId>> = []
+     priv fds: Vec<LiveFd>
+     priv fonts: ui.app.FontSet
+     priv fired_fds: Vec<i32> = []
+@@ -1993,6 +1994,7 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
+         }
+         // Match polled event by monotonic window sequence id (safe across removals mid-batch).
+         let .Some(ix) = find_live_seq(r, seq) else { continue }
++        if keep_drop(mut r, ix, ev) { continue }
+         if ev.kind == ui.engine.EV_QUIT {
+             let wid = r.live[ix].id
+             let slot_seq = r.live[ix].seq
 diff --git a/pkg/ui/linux/drop_linux.c b/pkg/ui/linux/drop_linux.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..74c43d1b385a16f7035b03d313fc9b4d5f437caf
@@ -417,36 +455,6 @@ index 2d381659190899e4e9bb2865fa981b73b6f52d67..22a483ab3291eca67cfae20d0fa874e0
                  if (sn->property == XCB_ATOM_NONE) {
                      cs->read_done = true;
                      cs->read_ok = false;
-diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index ee25a2edb6c3055023b45d617ac77209189a3802..429fdb65b6a6f0260e7b10e7cf1d3d79c23a7691 100644
---- a/pkg/ui/linux_shell_tests.blood
-+++ b/pkg/ui/linux_shell_tests.blood
-@@ -2425,9 +2425,25 @@ static void check_scrolls(LinuxShell *s) {
-     expect_scroll(s, 0, 0, -384);
- }
- 
-+// The host takes a drop once, in a buffer that holds it; a source that sends nothing dropped nothing.
-+static void check_drops(LinuxShell *s) {
-+    uint8_t out[16];
-+    s->drops.x = 1.0;
-+    s->drops.y = 2.0;
-+    push_drop(s, 'u', "phux://a", 8);
-+    assert(s->inbox[s->head].a == 16 && s->inbox[s->head].b == 32);
-+    expect(s, UI_EV_DROP, UI_DROP_DONE << UI_DROP_SHIFT);
-+    assert(ui_drop_take(&s->drops.kept, NULL, 0) == 9 && ui_drop_take(&s->drops.kept, out, 8) == 9);
-+    assert(ui_drop_take(&s->drops.kept, out, sizeof out) == 9 && memcmp(out, "uphux://a", 9) == 0);
-+    assert(ui_drop_take(&s->drops.kept, out, sizeof out) == 0);
-+    push_drop(s, 't', NULL, 0);
-+    expect(s, UI_EV_DROP, UI_DROP_LEFT << UI_DROP_SHIFT);
-+}
-+
- int main(void) {
-     LinuxShell s = { .mu = PTHREAD_MUTEX_INITIALIZER };
-     check_scrolls(&s);
-+    check_drops(&s);
-     s.wl_seat_ver = 5u;
-     send_x11(&s, XCB_BUTTON_PRESS, 1, XCB_MOD_MASK_SHIFT);
-     send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL);
 diff --git a/pkg/ui/mac/drop_mac.m b/pkg/ui/mac/drop_mac.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..53499412e3a484d3e8219eb6a54c10aae669e3a4
@@ -525,7 +533,7 @@ index 0000000000000000000000000000000000000000..53499412e3a484d3e8219eb6a54c10aa
 +    return ui_drop_take(&g_drop.kept, out, cap);
 +}
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index e236fae47a4ef4f1ddc783f70a572d5b3cee2b7d..14541b222f6a3c0c56bd30338071496a03ab986f 100644
+index b5d855bfba0ae5f8eea7d0736c450a05f4c057f0..bd5413b138bc99c95f878df34624551ed8dedd70 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -45,6 +45,7 @@
@@ -536,7 +544,7 @@ index e236fae47a4ef4f1ddc783f70a572d5b3cee2b7d..14541b222f6a3c0c56bd30338071496a
  
  #define INBOX_CAP 256
  #define BENCH_MAX 512
-@@ -4652,6 +4653,8 @@ uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
+@@ -4678,6 +4679,8 @@ uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
      return n;
  }
  

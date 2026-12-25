@@ -371,16 +371,7 @@ refused 'if none is running, remove' --os linux --arch x86_64 --install-dir "$TM
 
 source "$ROOT/install/lib/test-install-path.sh"
 
-# The website's install-desktop shim runs the installer with --rune.
-printf '#!/bin/sh\necho "args: $*"\n' > "$SERVED/install"
-out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install-desktop.sh" --channel next)"
-[[ $out == 'args: --rune --channel next' ]] || fail "shim: $out"
-rm "$SERVED/install"
-if PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install-desktop.sh" 2>"$TMP/err"; then fail "shim ran without an installer"; fi
-# People read it before piping it to sh: it names the product as it is now.
-if grep -Eiq 'phux rune|retired' "$ROOT/scripts/install-desktop.sh"; then fail "shim names a retired product"; fi
-grep -Fq 'could not download' "$TMP/err" || fail "shim failure message"
-
+source "$ROOT/install/lib/test-install-shim.sh"
 source "$ROOT/install/lib/test-install-service.sh"
 source "$ROOT/install/lib/test-install-repo.sh"
 

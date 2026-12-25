@@ -1,9 +1,7 @@
 namespace desk.make
 
 priv const FIELD_W: f32 = 260.0
-priv const ASK_W: f32 = 380.0
-
-priv fn font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+priv const ASK_W: f32 = 400.0
 
 /// A box at that place of the window.
 priv fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
@@ -23,7 +21,7 @@ priv fn undo_words(f: desk.base.Facts, undo: str) -> Vec<desk.base.Words> { [des
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
     desk.base.card(f, .Undo, 0, f.look.line, undo_words(f, undo), mut v) { mut v =>
-        desk.base.card_row("answers", mut v) { mut v => desk.base.card_button(f, "undo", "Undo  ${f.keys_of("undo")}", mut v, .Undo) }
+        desk.base.card_row("answers", mut v) { mut v => desk.base.button(f, "undo", "Undo  ${f.keys_of("undo")}", .Calm, mut v, .Undo) }
     }
 }
 
@@ -44,7 +42,7 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     } else if o.what == "rename-pane" && o.on is .Some(on) && f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) }
     x = std.num.max(std.num.min(x, f.window.w - wide - 4.0), 4.0)
     at(mut v, "keys", x, y) { mut v =>
-        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), border_w: 1.0, border: .Some(f.look.accent), font: font(), color: .Some(f.look.text), blocks_input: true })
+        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: desk.base.ROUND, pad: ui.Insets.xy(6.0, 0.0), border_w: 1.0, border: .Some(f.look.accent), blocks_input: true, ..desk.base.lines(desk.base.BODY, f.look.text) })
         let label = if o.what == "rename-pane" { "Name of the pane" } else { "Name of the session" }
         v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
     }
@@ -55,20 +53,17 @@ priv fn ask_close(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.Vie
     let .Some(on) = o.on else { return }
     let runs = runs_in(f, on)
     let called = name_of(f, on)
-    let text = if runs is .Some(x) && x != called { "${x} is still running in ${called}." } else { "${called} is still running." }
+    let text = if runs is .Some(x) && !called.starts_with(x) { "${x} is still running in ${called}." } else { "${called} is still running." }
     question(s, f, text, "Keep it running", mut v)
 }
 
 /// Whether to end something. `keep` is what the other answer is called.
 priv fn question(s: State, f: desk.base.Facts, text: str, keep: str, mut v: ui.View<Msg>) {
-    at(mut v, "keys", (f.window.w - ASK_W) / 2.0, f.window.h / 4.0) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(18.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.col("box", ui.Box { w: .Fixed { pt: ASK_W }, h: .Hug, gap: 16.0, style: box }) { mut v =>
-            v.text_box("text", text, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
-            v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-                answer(f, "end", "End", s.ends, .Answer { ends: .Some(true) }, mut v)
-                answer(f, "keep", keep, !s.ends, .Answer { ends: .Some(false) }, mut v)
-            }
+    desk.base.dialog(f, .Middle, ASK_W, desk.base.ASKS, 18.0, mut v) { mut v =>
+        v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.text)))
+        v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+            desk.base.button(f, "end", "End", if s.ends { .Main } else { .Calm }, mut v, .Answer { ends: .Some(true) })
+            desk.base.button(f, "keep", keep, if s.ends { .Calm } else { .Main }, mut v, .Answer { ends: .Some(false) })
         }
     }
     v.on_input { move e => match e.kind {
@@ -80,36 +75,21 @@ priv fn question(s: State, f: desk.base.Facts, text: str, keep: str, mut v: ui.V
     v.key(.Enter, ui.Mods {}, .Answer { ends: .None })
 }
 
-/// One answer of a question. Only the one that Return gives has the coloured frame.
-priv fn answer(f: desk.base.Facts, key: str, label: str, picked: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    button(f, key, label, if picked { f.look.accent } else { f.look.line }, if picked { f.look.picked } else { ui.Color.clear() }, f.look.text, move msg, mut v)
-}
-
-priv fn button(f: desk.base.Facts, key: str, label: str, border: ui.Color, bg: ui.Color, ink: ui.Color, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: font(), color: .Some(ink), bg: .Some(bg), hover_bg: .Some(f.look.picked), border_w: 1.0, border: .Some(border) })
-    v.button_styled(key, label, style, move msg)
-}
-
-priv const FORM_W: f32 = 500.0
+priv const FORM_W: f32 = 520.0
 priv const LABEL_W: f32 = 80.0
-priv const ROW: f32 = 28.0
-priv const PROPOSAL: f32 = 25.0
 
-/// The proposals have room of their own, so that nothing moves as one types.
+/// The proposals are below all fields, so that no field moves as one types.
 priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let wide = std.num.min(FORM_W, f.window.w - 16.0)
-    at(mut v, "keys", (f.window.w - wide) / 2.0, std.num.max(std.num.min(f.window.h / 8.0, f.window.h - 400.0), 4.0)) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, gap: 6.0, style: box }) { mut v =>
-            let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
-            for i in 0..labels.len() { field(s, f, i, labels[i].0, labels[i].1, mut v) }
-            v.col("proposals", ui.Box { w: .Fill, h: .Fixed { pt: rows_in(f).to_f32() * PROPOSAL }, style: v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v => all_proposals(s, f, mut v) }
-            v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                let why = wrong(s, f)
-                let said = if why.is_empty() && missing(s, f) && proposals(s, f).is_empty() { "There is no folder ${s.form.text(FOLDER)}." } else { why.clone() }
-                v.text_box("wrong", said, .Fill, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.warn) }))
-                button(f, "open", "Open Pane", f.look.line, f.look.picked, if why.is_empty() { f.look.text } else { f.look.quiet }, .Open, mut v)
-            }
+    desk.base.dialog(f, .High, FORM_W, desk.base.ASKS, 8.0, mut v) { mut v =>
+        desk.base.dialog_title(f, "New Pane", mut v)
+        let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
+        for i in 0..labels.len { field(s, f, i, labels[i].0, labels[i].1, mut v) }
+        all_proposals(s, f, mut v)
+        v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            let why = wrong(s, f)
+            let said = if why.is_empty() && missing(s, f) && proposals(s, f).is_empty() { "There is no folder ${s.form.text(FOLDER)}." } else { why.clone() }
+            v.text_box("wrong", said, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.warn)))
+            desk.base.button(f, "open", "Open Pane", if why.is_empty() { .Main } else { .Calm }, mut v, .Open)
         }
     }
     v.key(.Enter, ui.Mods {}, .Enter)
@@ -118,23 +98,25 @@ priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
-    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: ROW }, align: .Center }) { mut v =>
-        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(ui.Style { font: font(), color: .Some(f.look.quiet) }))
-        let look = v.style(ui.Style { bg: .Some(f.look.ground), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(if i == s.form.at { f.look.accent } else { f.look.line }), font: font(), color: .Some(if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }) })
-        v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: ROW }, style: look }) { move change => .Filled { at: i, change: move change } }
+    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, align: .Center }) { mut v =>
+        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
+        v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(desk.base.field_look(f, i == s.form.at, if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text })) }) { move change => .Filled { at: i, change: move change } }
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Down, ui.Mods {}, .Look { way: .On })
         v.on_key(.Up, ui.Mods {}, .Look { way: .Back })
-        if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: font(), color: .Some(f.look.warn) })) }
+        if i == SESSION && makes_session(s, f) { v.text("new", "New session", v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..desk.base.words(desk.base.BODY, f.look.warn) })) }
     }
 }
 
 priv fn all_proposals(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let all = proposals(s, f)
-    for i in 0..all.len() {
-        v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: PROPOSAL } }) { mut v =>
-            let look = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, font: font(), color: .Some(f.look.text), bg: .Some(if s.form.pick == .Some(i) { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) })
-            v.button_box("take", all[i].0, .Fill, .Fill, look, .Take { row: i })
+    if all.is_empty() { return }
+    v.col("proposals", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: LABEL_W, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        for i in 0..all.len() {
+            v.row_at("proposal", i, ui.Box { w: .Fill, h: .Fixed { pt: desk.base.BUTTON } }) { mut v =>
+                let look = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, s.form.pick == .Some(i)) }
+                v.button_box("take", all[i].0, .Fill, .Fill, v.style(desk.base.with_words(look, desk.base.BODY, f.look.text)), .Take { row: i })
+            }
         }
     }
 }
