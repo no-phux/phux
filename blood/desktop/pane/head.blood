@@ -4,6 +4,9 @@ namespace desk.pane
 /// How high the mark is beside the name of the pane with the keyboard.
 priv const MARK: f32 = 12.0
 
+/// What stays free at the end of a row before the branch is said in it.
+priv const ENDS: f32 = 170.0
+
 /// The name of each pane, in the row above it. The one with the keyboard also says what its program does
 /// and what session it is in.
 priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
@@ -42,6 +45,9 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
     let taken = if x.aside() is .Some(r) { r.y == t.head.y && r.x > t.head.x && r.x < t.head.x + t.head.w } else { false }
     v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
         name(f, t, here, mut v)
+        let free = t.head.w - t.name.len().to_f32() * desk.base.LETTER
+        // The name comes first, and the end of the row has the session.
+        if !t.branch.is_empty() && free > ENDS + t.branch.len().to_f32() * desk.base.LETTER { v.text("branch", t.branch, v.style(small(f.look.quiet))) }
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         shares(f, t, mut v)
