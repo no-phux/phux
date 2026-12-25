@@ -15,6 +15,16 @@ on:
         description: "stable, next or blood, baked into the binary. ref is a tag on stable and a commit otherwise."
         required: true
         type: string
+      engines:
+        description: "The calling run has built the Linux engines already, as engine-TARGET."
+        required: false
+        type: boolean
+        default: false
+      sign:
+        description: "Sign and notarize the macOS files. Off only to try the build on a branch; nothing publishes that."
+        required: false
+        type: boolean
+        default: true
     secrets:
       APPLE_DEVELOPER_ID_P12:
         required: false
@@ -55,12 +65,12 @@ jobs:
           echo "blood=$blood" >> "$GITHUB_OUTPUT"
 
   # Ubuntu 22.04's newest clang cannot compile what Blood emits. The archive needs nothing newer
-  # than its glibc, so it is built here and linked there. A Mac could build its own, but after a new
-  # pin that takes the compiler too, 14 minutes that its build job does not have.
+  # than its glibc, so it is built here and linked there. The Mac's build job makes its own: a job more
+  # waits for one of the five Macs once more.
   engine:
     name: engine ${{ matrix.target }}
     needs: pin
-    if: needs.pin.outputs.blood == 'true'
+    if: needs.pin.outputs.blood == 'true' && !inputs.engines
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -71,8 +81,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: xcode-27
-            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,17 +103,17 @@ jobs:
   build:
     name: build ${{ matrix.target }}
     needs: [pin, engine]
-    # The engine is skipped without a pin, and only then may the build go on without it.
+    # The engines are skipped without a pin or when the caller has them, and only then may the build go on.
     if: >-
       ${{ !cancelled() && needs.pin.result == 'success' &&
-      needs.engine.result == (needs.pin.outputs.blood == 'true' && 'success' || 'skipped') }}
+      needs.engine.result == ((needs.pin.outputs.blood == 'true' && !inputs.engines) && 'success' || 'skipped') }}
     runs-on: ${{ matrix.os }}
     # Linux legs link against glibc 2.35 inside ubuntu:22.04; macOS has no container.
     container: ${{ fromJSON(matrix.container) }}
     defaults:
       run:
         shell: bash
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -173,12 +181,12 @@ jobs:
 
       # Downloaded to the workspace: in a container, runner.temp is the host's path.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.pin.outputs.blood == 'true'
+        if: needs.pin.outputs.blood == 'true' && runner.os == 'Linux'
         with:
           name: engine-${{ matrix.target }}
           path: .blood-engine
       - name: Use the engine built for this target
-        if: needs.pin.outputs.blood == 'true'
+        if: needs.pin.outputs.blood == 'true' && runner.os == 'Linux'
         run: |
           mv .blood-engine "$RUNNER_TEMP/blood-engine"
           echo "GHOSTTY_DIR=$RUNNER_TEMP/blood-engine" >> "$GITHUB_ENV"
@@ -193,7 +201,7 @@ jobs:
       # Every channel ships Developer ID signed macOS binaries. A run without
       # the secrets (a fork) stops here, before the build, not after it.
       - name: Require the Apple signing configuration
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && inputs.sign
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
@@ -202,10 +210,18 @@ jobs:
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: bash packaging/sign-macos-desktop.sh --check-config
 
+      - uses: ./.github/actions/blood-engine
+        if: needs.pin.outputs.blood == 'true' && runner.os == 'macOS'
+        with:
+          github-token: ${{ github.token }}
+      - name: Build the terminal client
+        if: runner.os == 'macOS' && inputs.channel == 'blood' && hashFiles('tools/src/dev/blood-client.ts') != ''
+        run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+
       # phux carries the client as it is, so it is signed before phux is built. The artifact lost its
       # executable bit.
       - name: Sign and notarize the terminal client
-        if: runner.os == 'macOS' && inputs.channel == 'blood'
+        if: runner.os == 'macOS' && inputs.channel == 'blood' && inputs.sign
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
@@ -236,7 +252,7 @@ jobs:
       # signed-software allowance trusts (phux-9lj9). The script fails on
       # missing secrets, so a macOS archive is never left ad hoc.
       - name: Sign and notarize the macOS binaries
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && inputs.sign
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
@@ -267,7 +283,7 @@ jobs:
           bash packaging/make-server-app.sh target/release/phux server-app "${label%%+*}"
 
       - name: Sign and notarize phux Server.app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && inputs.sign
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}

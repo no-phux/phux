@@ -2,7 +2,7 @@
 # bindings link in place of libghostty, and BLOOD, the compiler. Linux and macOS. Both are kept where
 # the packaging scripts look, so an engine for a phone built later in the job reuses the compiler.
 name: blood-engine
-description: Build the Blood terminal engine and point the Rust bindings at it.
+description: Build the Blood terminal engine, or take the one this run built, and point the Rust bindings at it.
 
 inputs:
   github-token:
@@ -12,16 +12,38 @@ inputs:
     description: Lock the packages of the engine and the terminal client again, after moving the pin.
     required: false
     default: "false"
+  compiler:
+    description: Off for a job that needs only the engine. BLOOD is then unset when the run built one.
+    required: false
+    default: "true"
 
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/setup-bun
+    # One job of a run builds the engine for each system, and the terminal client with it. A lane that
+    # has just moved the pin needs its own.
+    - name: Take the engine of this run
+      id: handed
+      if: inputs.lock != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        case "$(uname -s)" in Darwin) system=apple-darwin ;; *) system=unknown-linux-gnu ;; esac
+        engine="$RUNNER_TEMP/handed-engine"
+        if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --dir "$engine" \
+          --name "engine-$(uname -m | sed s/arm64/aarch64/)-$system" 2>/dev/null; then
+          if [ -f "$engine/bin/bphux" ]; then chmod +x "$engine/bin/bphux"; fi
+          echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
+          echo "engine=true" >> "$GITHUB_OUTPUT"
+        fi
     # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
     # because the cache budget belongs to main. Any fork can upload one by this name, so only
-    # those from this repository's own BLOOD runs count.
+    # those from runs of this repository's own branches count.
     - name: Reuse a built compiler
       id: toolchain
+      if: steps.handed.outputs.engine != 'true' || inputs.compiler == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
@@ -30,7 +52,7 @@ runs:
         name="blood-${commit:0:10}-$(uname -m)"
         echo "name=$name" >> "$GITHUB_OUTPUT"
         run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
-          [.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "BLOOD"
+          [.artifacts[] | select((.expired | not)
             and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
         toolchains="${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood"
         echo "directory=$toolchains" >> "$GITHUB_OUTPUT"
@@ -42,7 +64,7 @@ runs:
         fi
     # macOS builds with Xcode's own clang.
     - name: Install clang
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && steps.toolchain.outcome == 'success'
       shell: bash
       run: |
         sudo apt-get update
@@ -51,6 +73,7 @@ runs:
         echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
     # A failure inside `echo` would be lost, so each result is assigned first.
     - name: Build Blood
+      if: steps.toolchain.outcome == 'success'
       shell: bash
       env:
         TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}
@@ -60,7 +83,7 @@ runs:
         tar -cf "$RUNNER_TEMP/toolchain.tar" -C "$TOOLCHAINS" .
     # Two jobs of one run may build the same compiler; either copy will do.
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: steps.toolchain.outputs.reused != 'true'
+      if: steps.toolchain.outcome == 'success' && steps.toolchain.outputs.reused != 'true'
       with:
         name: ${{ steps.toolchain.outputs.name }}
         path: ${{ runner.temp }}/toolchain.tar
@@ -73,6 +96,7 @@ runs:
         (cd blood/ghostty && "$BLOOD" pkg lock)
         (cd blood/client && "$BLOOD" pkg lock)
     - name: Build the engine
+      if: steps.handed.outputs.engine != 'true'
       shell: bash
       env:
         TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}

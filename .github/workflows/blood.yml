@@ -1,11 +1,13 @@
-# Blood's terminal engine in place of libghostty (blood/README.md).
+# Blood's terminal engine in place of libghostty (blood/README.md), and the blood channel.
 #
-# `pinned` builds the engine with the commit in .config/blood-toolchain.json and runs phux's
-# whole test pool on it.
-# `tip` does the same with Blood's newest green commit, and builds and tests the terminal client with
-# it. When every lane passes, that commit, the packages locked for it and the browser module it built
-# are committed to BLOOD. A commit that calls itself a release Blood has not published has no release
-# to be built with. Then the lane says so and stops there, green, and nothing is moved.
+# A push to BLOOD is tested and built for release side by side, and published when all of it is green.
+# `engine` builds the engine and the terminal client once for each Linux, and every other job takes them.
+# `plan` leaves out what the change cannot break; a run started by hand or by the clock on BLOOD does all.
+#
+# That run also tries Blood's newest green commit (`tip`). When every lane passes, that commit, the
+# packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
+# as artifacts. A commit that calls itself a release Blood has not published has no release to be built
+# with. Then the lane says so and stops there, green, and nothing is moved.
 # When `tip` fails, its job is red and the run is not: it says something about Blood, and nothing about
 # this commit, whose release must not wait for Blood. The pin stays where it is.
 name: blood
@@ -15,35 +17,80 @@ on:
     branches: [BLOOD]
   # next.yml on main starts this every four hours: GitHub runs schedules from main only.
   workflow_dispatch:
+    inputs:
+      package:
+        description: On another branch, build the release archives too. They are not signed or published.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: blood-${{ github.ref }}
-  # A compiler build is worth finishing: it fills the cache for the next push.
-  cancel-in-progress: false
+  # The run with Blood's tip takes longer, and a push does not wait for it.
+  group: blood-${{ github.ref }}-${{ github.event_name }}
+  # On BLOOD a run may be publishing.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/BLOOD' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  engine:
-    name: engine (pinned, ${{ matrix.cpu }})
+  plan:
+    name: choose jobs
     # Forks have neither the branch nor the build caches.
     if: github.repository == 'no-phux/phux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.lanes.outputs.engine }}
+      pool: ${{ steps.lanes.outputs.pool }}
+      pool_x86: ${{ steps.lanes.outputs.pool_x86 }}
+      client: ${{ steps.lanes.outputs.client }}
+      browser: ${{ steps.lanes.outputs.browser }}
+      rune: ${{ steps.lanes.outputs.rune }}
+      unit_mode: ${{ steps.lanes.outputs.unit_mode }}
+      unit_targets: ${{ steps.lanes.outputs.unit_targets }}
+      release: ${{ steps.release.outputs.phux }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          if [ "$GITHUB_REF_NAME" = BLOOD ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
+      - id: lanes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.release.outputs.phux }}
+        run: |
+          options=()
+          if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
+          if [ "$RELEASE" = true ]; then options+=(--released); fi
+          bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" "${options[@]}"
+
+  engine:
+    name: engine ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.engine == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04-arm
-            cpu: arm64
-          # C passes structs differently here, so the engine's entry points do too.
+            target: aarch64-unknown-linux-gnu
           - os: ubuntu-24.04
-            cpu: x86_64
+            target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,34 +102,262 @@ jobs:
       - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: engine-${{ matrix.cpu }}
+          name: engine-${{ matrix.target }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
+          overwrite: true
+
+  # phux's tests linked with the engine, compiled once. main's cache is for arm64.
+  test-build:
+    name: test build (arm64)
+    needs: [plan, engine]
+    if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps: &test-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: blood
-      # `tip` decides the module's bytes; these only show that it builds and works.
+          cache-lane: test
+      - name: just test-archive
+        env:
+          PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
+          PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
+          PHUX_E2E: "false"
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: nix develop -c just test-archive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phux-tests-${{ runner.arch }}
+          path: ${{ runner.temp }}/phux-tests.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  # C passes structs differently here, so the engine's entry points do too.
+  test-build-x86:
+    name: test build (x86_64)
+    needs: [plan, engine]
+    if: needs.plan.outputs.pool_x86 == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps: *test-build
+
+  tests:
+    name: phux's tests (arm64, ${{ matrix.shard }}/2)
+    needs: [plan, test-build]
+    if: needs.plan.outputs.pool == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps: &tests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phux-tests-${{ runner.arch }}
+          path: ${{ runner.temp }}
+      - name: just test
+        env:
+          NEXTEST_PROFILE: ci
+          PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
+          PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
+        run: nix develop .#test-archive -c just test
+
+  tests-x86:
+    name: phux's tests (x86_64, ${{ matrix.shard }}/2)
+    needs: [plan, test-build-x86]
+    if: needs.plan.outputs.pool_x86 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps: *tests
+
+  client:
+    name: terminal client, its own tests
+    needs: [plan, engine]
+    if: needs.plan.outputs.client == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - working-directory: blood/client
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
+
+  # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
+  # worked stops working, not because something is still missing. The second is on a server of 2.0.
+  terminal:
+    name: terminal client, ${{ matrix.check }}
+    needs: [plan, test-build]
+    if: needs.plan.outputs.client == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [blood-tui-check, blood-two-check]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phux-tests-${{ runner.arch }}
+          path: ${{ runner.temp }}
+      - env:
+          CHECK: ${{ matrix.check }}
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
+
+  # The browser client in real Chrome against a real server, both on this engine.
+  browser:
+    name: browser client
+    needs: [plan, engine]
+    if: needs.plan.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/setup-web-cache
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-key: phux-web-client
+          workspaces: |
+            clients/phux-web
+            . -> target/web-native
+      # `tip` decides the module's bytes; this one only shows that it builds and works.
+      # The committed module may be older than the engine's sources, so build it first.
       - name: Browser engine
         env:
           BLOOD_WASM_LINKER: wasm-ld-20
         run: |
           nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
           nix develop -c just web-vt-check
-      - name: phux's tests
-        env:
-          NEXTEST_PROFILE: ci
-        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      - run: nix develop .#browser -c just web-client-check
+
+  # The desktop client has a workspace, and so tests, of its own.
+  rune:
+    name: rune
+    needs: [plan, engine]
+    if: needs.plan.outputs.rune == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # As in rune-build.yml, or main's cache does not fit.
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: suites-pinned-${{ matrix.cpu }}
-          path: ${{ runner.temp }}/suites
-          if-no-files-found: ignore
+          persist-credentials: false
+      - uses: ./.github/actions/rune-host
+        with:
+          name: linux-x86_64
+          qualify: "false"
+          phase: test
+
+  # The archives that `publish` puts out. They wait for no test. Each is installed and attaches.
+  cli:
+    needs: [plan, engine]
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/build-cli.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      engines: true
+      sign: ${{ github.ref == 'refs/heads/BLOOD' }}
+    # The same Developer ID as stable: one macOS privacy identity per install. For BLOOD alone.
+    secrets:
+      APPLE_DEVELOPER_ID_P12: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
+      APPLE_NOTARY_KEY_P8: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_P8 || '' }}
+      APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_ID || '' }}
+      APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
+
+  publish:
+    name: publish blood
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli]
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    # next.yml's: one publish of a channel at a time.
+    concurrency:
+      group: next-blood
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      # Another run may have published a newer commit meanwhile.
+      - id: plan
+        run: bun tools/main.ts next-plan blood "$GITHUB_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.plan.outputs.phux == 'true'
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - name: Sign the checksums
+        if: steps.plan.outputs.phux == 'true'
+        env:
+          PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
+        run: bash packaging/sign-release.sh dist/*.sha256
+      - name: Publish phux
+        if: steps.plan.outputs.phux == 'true'
+        env:
+          PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
+        run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist
 
   tip:
     name: engine (tip, arm64)
-    if: github.repository == 'no-phux/phux'
+    if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD'
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
     timeout-minutes: 110
@@ -91,6 +366,7 @@ jobs:
       # Only the last step names the commit, so one that failed anywhere is never committed.
       tip: ${{ steps.passed.outputs.commit }}
       source: ${{ steps.roll.outputs.source }}
+      moved: ${{ steps.roll.outputs.moved }}
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -113,13 +389,14 @@ jobs:
             echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/blood-engine
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 25
         with:
           github-token: ${{ github.token }}
           lock: "true"
-      # The job `terminal client` does this with the pinned compiler.
+      # The job `client` does this with the pinned compiler.
       - name: Terminal client
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
@@ -133,7 +410,7 @@ jobs:
         timeout-minutes: 10
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: blood
+          cache-lane: test
       # This lane decides the module's bytes; the pinned ones only show that it builds and works.
       - name: Browser engine
         if: steps.roll.outputs.waiting != 'true'
@@ -182,118 +459,52 @@ jobs:
           COMMIT: ${{ steps.roll.outputs.commit }}
         run: echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
 
-  # The browser client in real Chrome against a real server, both on this engine.
-  browser:
-    name: browser client
-    if: github.repository == 'no-phux/phux'
-    runs-on: ubuntu-24.04
+  # The next push and the next publish find these in place of building the compiler in each job.
+  compilers:
+    name: compiler (tip, ${{ matrix.system }})
+    needs: tip
+    if: needs.tip.outputs.tip != '' && needs.tip.outputs.moved == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+          - os: xcode-27
+            system: macos
+    runs-on: ${{ matrix.os }}
+    # Like `tip`, its failure is one of Blood's. The pin then stays, as neither output is there.
+    continue-on-error: true
     timeout-minutes: 60
+    outputs:
+      linux: ${{ steps.passed.outputs.linux }}
+      macos: ${{ steps.passed.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-client
-          workspaces: |
-            clients/phux-web
-            . -> target/web-native
-      # The committed module may be older than the engine's sources, so build it first.
-      - name: Browser engine
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-      - run: nix develop .#browser -c just web-client-check
-
-  # The terminal client in Blood against the Rust one (blood/parity). It fails when something that
-  # worked stops working, not because something is still missing.
-  tui:
-    name: terminal client
-    if: github.repository == 'no-phux/phux'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: blood
-      - name: Test the client's own code
-        working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - run: nix develop -c just blood-tui-check
-      - run: nix develop -c just blood-two-check
-
-  # The desktop client has a workspace, and so tests, of its own.
-  rune:
-    name: rune
-    if: github.repository == 'no-phux/phux'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: linux-x86_64
-          qualify: "false"
-          phase: test
-
-  # What build-cli.yml does for a Linux release: the engine and the terminal client from this Ubuntu,
-  # linked on the oldest one phux supports. Then the archive is installed and attaches.
-  release:
-    name: release build
-    needs: engine
-    runs-on: ubuntu-24.04
-    container: ubuntu:22.04
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Install git
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: bash packaging/setup-linux-release-userspace.sh
       - uses: ./.github/actions/setup-bun
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: engine-x86_64
-          path: .blood-engine
-      - name: Install Rust
-        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
-      # Not github.workspace: in a container that is the host's path.
-      - run: GHOSTTY_DIR=$PWD/.blood-engine bash packaging/build-release-binaries.sh x86_64-unknown-linux-gnu
+      - name: Move the pin here too
         env:
-          PHUX_BUILD_CHANNEL: blood
-          PHUX_BUILD_SHA: ${{ github.sha }}
-      - run: bash packaging/check-binary-portability.sh target/release/phux target/release/phux-mcp
-      - run: bash packaging/pack-release.sh --id "blood.$GITHUB_SHA" --target x86_64-unknown-linux-gnu --bin-dir target/release --out-dir "$RUNNER_TEMP" --smoke
-      - run: bun tools/main.ts blood-packed "$RUNNER_TEMP/phux-blood.$GITHUB_SHA-x86_64-unknown-linux-gnu.tar.gz"
+          GH_TOKEN: ${{ github.token }}
+          TIP: ${{ needs.tip.outputs.tip }}
+        run: test "$(bun tools/main.ts roll-blood "$TIP")" = "$TIP"
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          lock: "true"
+      - id: passed
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: echo "$SYSTEM=true" >> "$GITHUB_OUTPUT"
 
   roll:
     name: commit what was tested
-    needs: [engine, tip, browser, rune, release]
-    if: github.ref_name == 'BLOOD' && needs.tip.outputs.tip != ''
+    needs: [engine, tests, tests-x86, client, terminal, browser, rune, tip, compilers]
+    if: >-
+      ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
+      (needs.tip.outputs.moved != 'true' ||
+      (needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
