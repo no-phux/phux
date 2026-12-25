@@ -31,7 +31,9 @@ export function bloodClient(directory: string, file: string, root = ROOT): numbe
       rmSync(stage, { recursive: true, force: true });
     }
   }
-  step([...build, "-o", dest], source, env);
+  // A crash names its functions with the symbols. What a debugger needs besides is four times the program.
+  step([...build, "--symbols", "-o", dest], source, env);
+  step(["strip", "-S", dest], root);
   chmodSync(dest, 0o755);
   step([dest, "--version"], root);
   return 0;

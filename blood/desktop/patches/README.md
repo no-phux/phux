@@ -43,6 +43,8 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
 | input methods on Wayland | The place of the cursor is sent when it moved, not on each turn, which lost what was typed; Escape ends the composed text |
 | letters of any script | Linux: what neither the font nor DejaVu Sans has comes from an installed font that has it (Blood #2861) |
+| emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
+| monospace is measured | The cells of a pane on Linux are as wide as the letters when no font is chosen |
 | no frames for nobody | A window that is minimised, on X11 or a Mac, draws nothing until it can be seen again |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 

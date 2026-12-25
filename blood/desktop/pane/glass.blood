@@ -184,6 +184,8 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     p.faces.put_on(mut view)
     view.min_contrast = p.manner.contrast
+    // An emoji is as wide as the cells it has. A Mac's text does that by itself.
+    view.color_emoji_icons = std.os.target_os() == 0
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
 }
 

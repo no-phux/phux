@@ -167,6 +167,14 @@ fn a_full_disk_ends_the_recording_and_not_the_attach() {
     }
 }
 
+/// What this test's crashes left, whatever the profile of the build.
+fn crash_record() -> String {
+    let state = std::fs::read_dir(&common::isolated_xdg().state).expect("state directory");
+    let files = state.map(|entry| entry.expect("entry").path().join("client-crash.log"));
+    let mut found = files.filter_map(|file| std::fs::read_to_string(file).ok());
+    found.next().unwrap_or_default()
+}
+
 /// Only the Blood client is a process of its own.
 #[test]
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
@@ -187,6 +195,23 @@ fn a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording() {
         assert!(attach.client.terminal_is_cooked());
         let shown = String::from_utf8_lossy(&attach.client.transcript()).into_owned();
         assert!(shown.contains(LEAVE), "after signal {signal}: {shown:?}");
+        assert!(shown.contains("the record is in "), "{shown:?}");
+        let record = crash_record();
+        assert!(
+            record.contains(&format!("was stopped by {said} (phux ")),
+            "{record}"
+        );
+        // It is said in one line, and the rest is kept.
+        if signal == libc::SIGSEGV {
+            assert!(
+                record.contains("\nblood crash: SIGSEGV") && record.contains("\n  #0 "),
+                "{record}"
+            );
+            assert!(
+                shown.contains(": blood crash: SIGSEGV") && !shown.contains("#0 "),
+                "{shown:?}"
+            );
+        }
         let kept = output(&attach.cast());
         assert!(kept.contains("before"), "{kept:?}");
         // What a crashing client writes on its way out goes through the pipe.

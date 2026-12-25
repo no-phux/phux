@@ -34,6 +34,7 @@ use crate::commands::rec::RecordSpec;
 mod bridge;
 mod client;
 mod record;
+mod words;
 
 pub(super) use client::{Client, chosen};
 
@@ -166,7 +167,7 @@ async fn attached(
     args.extend(["--handoff".into(), handoff.clone().into()]);
     let started = Instant::now();
     // The socket is gone from here on, whatever is said next.
-    let (ran, ending) = run(client, &args, bridge, signals, tap).await;
+    let (ran, crash, ending) = run(client, &args, bridge, signals, tap).await;
     let elsewhere = std::fs::read_to_string(&handoff).ok();
     let _ = std::fs::remove_file(&handoff);
     match ending {
@@ -184,7 +185,7 @@ async fn attached(
     match ran {
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
         Ok(status) => Err(NotOver::Client {
-            reason: format!("{} {}", client.display(), ending_of(status)),
+            reason: crash.unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),
             early: started.elapsed() < EARLY && !ended_by_request(status),
         }),
         Err(err) => Err(NotOver::cannot(format!(
@@ -254,21 +255,27 @@ fn arguments(target: &AttachTarget) -> Result<Vec<OsString>, String> {
 }
 
 /// Run the client on this terminal and put the terminal back if it failed.
-/// The second is why the server on another machine is of no more use, which
-/// ends the client.
+/// The second is what is to be said of a crash. The third is why the server on
+/// another machine is of no more use, which ends the client.
 async fn run(
     client: &Path,
     args: &[OsString],
     mut bridge: Option<Bridge>,
     signals: Signals,
     tap: Option<record::Tap>,
-) -> (io::Result<ExitStatus>, Option<Ending>) {
-    let mut ending = None;
-    let status = drive(client, args, &mut bridge, signals, tap, &mut ending).await;
+) -> (io::Result<ExitStatus>, Option<String>, Option<Ending>) {
+    let (mut crash, mut ending) = (None, None);
+    let status = match drive(client, args, &mut bridge, signals, tap, &mut ending).await {
+        Ok((status, words)) => {
+            crash = words.over(status).await;
+            Ok(status)
+        }
+        Err(error) => Err(error),
+    };
     if let Some(bridge) = bridge {
         bridge.finish().await;
     }
-    (status, ending)
+    (status, crash, ending)
 }
 
 async fn drive(
@@ -278,7 +285,7 @@ async fn drive(
     mut signals: Signals,
     tap: Option<record::Tap>,
     ending: &mut Option<Ending>,
-) -> io::Result<ExitStatus> {
+) -> io::Result<(ExitStatus, words::Words)> {
     let stdin = io::stdin();
     let before = tcgetattr(&stdin)?;
     // Which build started it decides where its state is, and it cannot tell.
@@ -299,7 +306,11 @@ async fn drive(
         .args(args)
         .env("PHUX_PROFILE", phux_config::instance::profile())
         .env("PHUX_BIN", std::env::current_exe()?)
+        .stderr(std::process::Stdio::piped())
         .spawn()?;
+    let words = (child.stderr.take())
+        .map(words::Words::hear)
+        .ok_or(io::ErrorKind::BrokenPipe)?;
     let relay = (child.stdout.take().zip(tap)).map(|(from, tap)| record::Relay::start(from, tap));
     let status = loop {
         let caught = tokio::select! {
@@ -323,7 +334,7 @@ async fn drive(
         let _ = stdout.write_all(RESET);
         let _ = stdout.flush();
     }
-    Ok(status)
+    Ok((status, words))
 }
 
 /// The signals that end an attach. The client gets them passed on.
