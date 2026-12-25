@@ -29,8 +29,9 @@ Rerun it to repair the connection.
 - Add `--install` to install or update phux. A running server keeps its panes.
 - If SSH can't find phux, pass `--remote-phux /opt/homebrew/bin/phux` with
   the actual path. phux remembers it.
-- If the port is busy, choose another with `--quic-port`. To save a second
-  endpoint, `phux host add mini:9788` creates `mini-9788` alongside `mini`.
+- If another program there has the port, phux takes the next free one, up to
+  8797. Choose one yourself with `--quic-port`. To save a second endpoint,
+  `phux host add mini:9788` creates `mini-9788` alongside `mini`.
 
 [All host options](./reference/cli.md#phux-host-add)
 

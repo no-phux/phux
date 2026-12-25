@@ -207,6 +207,31 @@ fn host_add_with_the_port_taken_changes_nothing_there() {
 
 #[test]
 #[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
+fn host_add_without_a_port_takes_the_next_free_one() {
+    let machines = Machines::start();
+    // Whoever has the usual port already serves as well.
+    let _held = UdpSocket::bind("127.0.0.1:8788");
+
+    let out = machines.run("near", &["host", "add", "me@box"]);
+    let (stdout, err) = (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        super::stderr(&out),
+    );
+    assert!(out.status.success(), "stdout={stdout} stderr={err}");
+    assert!(
+        err.contains("uses UDP port 8788; trying the next one"),
+        "{err}"
+    );
+    assert!(
+        stdout.contains("Registered box -> quic://127.0.0.1:87")
+            && !stdout.contains("127.0.0.1:8788"),
+        "stdout={stdout} stderr={err}"
+    );
+    assert!(common::process_exists(machines.pane), "the pane survives");
+}
+
+#[test]
+#[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
 fn host_add_takes_back_a_setup_whose_listener_does_not_open() {
     let missing = "/nonexistent/phux-test.pem";
     let machines =

@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use usage::{Args, Subcommands};
 
 use super::super::JsonOpt;
-use super::super::enroll::{self};
 
 use super::HostRole;
 use crate::commands::duration::{DAY_MS, DurationArg, Minutes};
@@ -33,9 +32,10 @@ pub(crate) struct AddOpts {
     #[usage(long = "endpoint", value_name = "HOST:PORT")]
     pub(crate) endpoint_override: Option<String>,
 
-    /// QUIC port to configure on the host and dial.
-    #[usage(long, value_name = "PORT", default = "8788", default_value_t = enroll::default_quic_port())]
-    pub(crate) quic_port: u16,
+    /// QUIC port to configure on the host and dial. Without it: 8788, or the
+    /// next one that is free there.
+    #[usage(long, value_name = "PORT")]
+    pub(crate) quic_port: Option<u16>,
 
     /// Start the host's server but skip installing its service unit. The
     /// server will not come back on its own after a reboot.
