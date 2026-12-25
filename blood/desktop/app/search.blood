@@ -1,44 +1,44 @@
-/// Text in what every pane shows and has shown. The server cannot search, so the app reads the panes and
-/// looks itself: the pane with the keyboard first, then those in view, then the others. `App.search` is the
-/// only way in, so that a server that searches can take its place.
+/// Text in what every pane shows and has shown. Each server looks through its own panes and says some at a time.
+/// `App.search` is the only way in.
 namespace desk.app
 
-/// The rows of history that are read of the first pane, and of each other one.
-priv const FAR: u32 = 10000
-priv const NEAR: u32 = 2000
-/// What is found in one pane, and in all.
-priv const IN_ONE: u64 = 20
+/// The most lines from one pane, and from all.
+priv const IN_ONE: u16 = 20
 priv const IN_ALL: u64 = 200
-/// The lines looked at in one turn, so that keys are answered in between.
-priv const AT_ONCE: u64 = 20000
 
 pub struct Search {
     pub text: str,
-    /// The panes in the order they are looked at.
+    /// The panes: the one with the keyboard, then those in view, then the others.
     pub all: Vec<Sought>,
-    /// The first pane that this text was not yet looked for in.
-    pub at: u64 = 0,
     pub hits: Vec<desk.base.Hit> = [],
+    /// The hits are those of the text before that have this one too, until a server answers.
+    pub old: bool = false,
+    pub refused: str = "",
 }
 
-pub struct Sought {
-    pub place: desk.base.Place,
-    pub computer: str,
-    pub name: str,
-    pub rows: u32,
-    pub asked: bool = false,
-    pub read: bool = false,
-    pub lines: Vec<str> = [],
-}
+pub struct Sought { pub place: desk.base.Place, pub computer: str, pub name: str }
 
-/// Looks for `text`. Panes that were read for the last text are not read again. Empty ends it.
+/// Looks for `text`. Capitals count when there is one in it. Empty ends it.
 pub fn App.search(mut a: App, w: u64, text: str) {
     let wanted = text.trim()
-    if wanted.is_empty() { a.seeking = .None; return }
     let old = std.mem.take(mut a.seeking)
-    let all = if move old is .Some(s) { s.all } else { a.sought(w) }
-    a.seeking = .Some(Search { text: wanted, all })
+    a.end_search()
+    if wanted.is_empty() { return }
+    let s = Search { text: wanted.clone(), all: a.sought(w), old: true }
+    let exact = wanted.lower() != wanted
+    if move old is .Some(o) { for h in o.hits { if from_of(h.text, wanted, exact) is .Some(from) { s.hits.push(desk.base.Hit { from, ..h }) } } }
+    for l in mut a.lines {
+        let panes: Vec<bphux.state.PaneId> = []
+        for x in s.all { if x.place.line == l.id { if x.place.pane is .Some(p) { panes.push(p.clone()) } } }
+        if panes.is_empty() { continue }
+        l.core.hunt_in(bphux.state.Hunt { text: wanted.clone(), exact, each: IN_ONE, most: IN_ALL }, panes)
+    }
+    a.seeking = .Some(move s)
 }
+
+priv fn App.end_search(mut a: App) { a.seeking = .None; for l in mut a.lines { l.core.end_hunt() } }
+
+priv fn from_of(line: str, text: str, exact: bool) -> Option<u64> { if exact { try line.find(text) } else { try line.lower().find(text) } }
 
 priv fn App.sought(a: App, w: u64) -> Vec<Sought> {
     let first: Vec<Sought> = []
@@ -46,8 +46,8 @@ priv fn App.sought(a: App, w: u64) -> Vec<Sought> {
     let rest: Vec<Sought> = []
     for c in a.windows[w].facts.computers { for s in c.sessions { for t in s.tabs { for p in t.panes {
         let place = desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
-        let one = Sought { place, computer: c.name.clone(), name: p.name.clone(), rows: NEAR }
-        if a.windows[w].facts.focus == .Some(p.pane.clone()) { first.push(Sought { rows: FAR, ..one }) }
+        let one = Sought { place, computer: c.name.clone(), name: p.name.clone() }
+        if a.windows[w].facts.focus == .Some(p.pane.clone()) { first.push(move one) }
         else if s.in_view && t.in_view { near.push(move one) }
         else { rest.push(move one) }
     } } } }
@@ -56,61 +56,36 @@ priv fn App.sought(a: App, w: u64) -> Vec<Sought> {
     first
 }
 
-/// Asks for the next pane of each computer, takes what came, and looks through some of it. True while there
-/// is more to look through.
+/// Takes what the servers found. True when something is new.
 pub fn App.seek_on(mut a: App) -> bool {
-    let .Some(s) = std.mem.take(mut a.seeking) else { return false }
+    if a.seeking is .None { return false }
     // It ends with the finder, however that went away.
-    if !a.windows.any({ w => w.facts.over.any({ o => o.area == "finder" }) }) {
-        for l in mut a.lines { l.core.reads_done.clear() }
-        return false
-    }
-    for l in mut a.lines { for t in std.mem.take(mut l.core.reads_done) { s.take(l.id, t) } }
-    a.ask_next(mut s)
-    let looked: u64 = 0
-    while s.at < s.all.len() && s.all[s.at].read && looked < AT_ONCE { looked += s.all[s.at].lines.len(); s.look_at() }
-    let more = s.at < s.all.len() && s.all[s.at].read
-    a.seeking = .Some(move s)
-    more
-}
-
-pub fn Search.take(mut s: Search, line: desk.base.LineId, t: bphux.state.PaneText) {
-    for x in mut s.all { if x.place.line == line && x.place.pane == .Some(t.pane.clone()) { x.lines = t.lines.clone(); x.read = true } }
-}
-
-/// One pane at a time for each connection.
-priv fn App.ask_next(mut a: App, mut s: Search) {
+    if !a.windows.any({ w => w.facts.over.any({ o => o.area == "finder" }) }) { a.end_search(); return true }
+    let .Some(s) = std.mem.take(mut a.seeking) else { return false }
+    let new = false
     for l in mut a.lines {
-        if s.all.any({ x => x.asked && !x.read && x.place.line == l.id }) { continue }
-        let .Some(i) = s.all.find_index({ x => !x.asked && x.place.line == l.id }) else { continue }
-        s.all[i].asked = true
-        if s.all[i].place.pane is .Some(p) && !l.core.read_pane(p, s.all[i].rows) { s.all[i].read = true }
+        let h = l.core.newly_found() ?? { continue }
+        new = true
+        if s.old { s.old = false; s.hits.clear() }
+        s.take(l.id, h)
     }
-    // A connection that was lost answers nothing.
-    for x in mut s.all { if !x.read && !a.lines.any({ l => l.id == x.place.line }) { x.read = true } }
+    if s.hits.len() >= IN_ALL { for l in mut a.lines { l.core.end_hunt() } }
+    a.seeking = .Some(move s)
+    new
 }
 
-/// Looks through the next pane, its newest line first.
-pub fn Search.look_at(mut s: Search) {
-    let any_case = s.text.lower() == s.text
-    let here: u64 = 0
-    let n = s.all[s.at].lines.len()
-    for back in 0..n {
-        if here >= IN_ONE || s.hits.len() >= IN_ALL { break }
-        let line = s.all[s.at].lines[n - 1 - back].clone()
-        let at: Option<u64> = if any_case { try line.lower().find(s.text) } else { try line.find(s.text) }
-        let .Some(from) = at else { continue }
-        here += 1
-        s.hits.push(desk.base.Hit { place: s.all[s.at].place.clone(), computer: s.all[s.at].computer.clone(), name: s.all[s.at].name.clone(), text: line, from, back })
+pub fn Search.take(mut s: Search, line: desk.base.LineId, h: bphux.state.Hunt) {
+    if !h.refused.is_empty() { s.refused = h.refused.clone() }
+    for x in h.lines {
+        if s.hits.len() >= IN_ALL { return }
+        let i = s.all.find_index({ p => p.place.line == line && p.place.pane == .Some(x.pane.clone()) }) ?? { continue }
+        s.hits.push(desk.base.Hit { place: s.all[i].place.clone(), computer: s.all[i].computer.clone(), name: s.all[i].name.clone(), text: x.text.clone(), from: x.at })
     }
-    s.at += 1
 }
 
 /// What the finder is told.
 pub fn App.found(a: App) -> Option<desk.base.Search> {
     let s = a.seeking?
-    .Some(desk.base.Search {
-        text: s.text.clone(), hits: s.hits.clone(), read: s.at, of: s.all.len(), full: s.hits.len() >= IN_ALL
-        cut: s.all.count({ x => x.read && x.lines.len() >= x.rows.to_u64() }), rows: NEAR.to_u64()
-    })
+    let busy = a.lines.any({ l => l.core.hunt is .Some(_) })
+    .Some(desk.base.Search { text: s.text.clone(), hits: s.hits.clone(), busy, full: s.hits.len() >= IN_ALL, refused: s.refused.clone() })
 }

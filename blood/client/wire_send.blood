@@ -39,6 +39,7 @@ pub const DO_DOCUMENT_INPUT: u8 = 72
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_HOLD_CLOSE: u8 = 94
 pub const DO_REOPEN_CLOSED: u8 = 95
+pub const DO_SEARCH: u8 = 97
 pub const DO_APPLY_INPUT: u8 = 20
 pub const DO_GET_ORGANIZATION: u8 = 30
 pub const DO_SESSION_CREATE: u8 = 31
@@ -417,6 +418,27 @@ pub fn get_screen(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId,
     c.push_u32_be(history)
     // Neither cells nor a rendering.
     c.push_bytes([0, 0])
+    command(mut out, request, c)
+}
+
+/// More of what `h` looks for in `panes`, all of one machine. The answer is JSON.
+pub fn search(mut out: std.bytes.Bytes, request: u32, h: bphux.state.Hunt, panes: [bphux.state.PaneId], after: Option<bphux.state.FindFrom>) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_SEARCH)
+    c.push_u16_be(panes.len().to_u16())
+    for p in panes { put_pane(mut c, p) }
+    put_text(mut c, h.text)
+    c.push_byte(if h.exact { 1 } else { 0 })
+    c.push_bytes(be(h.each.to_u64(), 2))
+    // The most lines in one answer.
+    c.push_bytes(be(std.num.min(h.most, 500), 2))
+    if after is .Some(a) {
+        c.push_byte(1)
+        c.push_bytes(be(a.pane.to_u64(), 2))
+        c.push_u32_be(a.up)
+        c.push_u32_be(a.rows)
+        c.push_bytes(be(a.hits.to_u64(), 2))
+    } else { c.push_byte(0) }
     command(mut out, request, c)
 }
 

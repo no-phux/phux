@@ -23,8 +23,8 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         return
     }
     let v = if kind >= 6 && kind <= 8 { bphux.read_block(r, mut at)? } else { b"" }
-    if w.why is .FindPanes { run } {
-        if kind == 2 && run == c.finding_run { c.find_panes(bphux.read_snapshot(r[at..r.len()])?) }
+    if w.why is .FindPanes { run, text } {
+        if kind == 2 && run == c.hunting { c.find_panes(text, bphux.read_snapshot(r[at..r.len()])?) }
         return
     }
     if w.why is .Machines {
@@ -49,12 +49,8 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
         if kind == 3 { c.proposed(key, bphux.read_text(r, mut at)?) }
         return
     }
-    if w.why is .ReadPane { pane } {
-        c.reads_done.push(PaneText { pane: pane.clone(), lines: screen_lines(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) })
-        return
-    }
-    if w.why is .FindText { run } {
-        if run == c.finding_run { c.find_text(if kind == 3 { bphux.read_text(r, mut at)? } else { "" }) }
+    if w.why is .Hunt { run } {
+        c.hunted(run, if kind == 3 { bphux.read_text(r, mut at)? } else { "" }, "")
         return
     }
     match w.why {
@@ -85,7 +81,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .FindText { .. } | .ReadPane { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .Hunt { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
     }
 }
 
@@ -173,13 +169,8 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
         .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
         .Proposal { key } => c.not_proposed(key, text),
-        .FindPanes { run } => {
-            if run != c.finding_run { return }
-            c.finding = .None
-            c.say(.Failure, "Find in all panes failed: ${text}")
-        },
-        .ReadPane { pane } => c.reads_done.push(PaneText { pane, lines: [] }),
-        .FindText { run } => { if run == c.finding_run { c.find_text("") } },
+        .FindPanes { run, .. } => { if run == c.hunting { c.say(.Failure, "Find in all panes failed: ${text}") } },
+        .Hunt { run } => c.hunted(run, "", text),
         .Plain { what } => c.say(.Failure, "${what}: ${text}"),
         .Answered { pane, .. } => {
             c.say(.Failure, "Answer not typed: ${text}")
