@@ -367,13 +367,15 @@ impl TerminalActor {
         if terminal.mode(libghostty_vt::mode::Mode::COLOR_SCHEME_REPORT)?
             && let Some(scheme) = color_scheme(terminal)
         {
-            // `CSI ? 997 ; 1 n` is the longest there is.
-            let mut report = [0; 16];
-            let len = scheme.encode(&mut report)?;
+            // Spelled out here: Blood's engine has no encoder for it.
+            let report: &[u8] = match scheme {
+                libghostty_vt::report::ColorScheme::Dark => b"\x1b[?997;1n",
+                libghostty_vt::report::ColorScheme::Light => b"\x1b[?997;2n",
+            };
             if let Ok(handlers) = terminal.effect_handler_mut::<phux_vt::effects::EffectHandlers>()
                 && let Some(write) = &mut handlers.pty_write
             {
-                write(&report[..len]);
+                write(report);
             }
         }
         Ok(())
