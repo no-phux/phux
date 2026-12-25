@@ -17,6 +17,12 @@ jobs:
       - name: What a desktop Linux has
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -qy xvfb libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6 mesa-vulkan-drivers
+      # Not on 26.04's older sisters: there the line runs without it, as for most people.
+      - name: Get minisign, and want the release key's signature
+        if: matrix.os == 'macos-26' || matrix.os == 'ubuntu-24.04'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install -q minisign; else sudo apt-get install -qy minisign; fi
+          echo PHUX_REQUIRE_SIGNATURE=1 >> "$GITHUB_ENV"
       - name: The documented line
         run: |
           set -euo pipefail
@@ -28,7 +34,7 @@ jobs:
           phux --version
           curl -fsSL https://github.com/no-phux/phux/releases/download/channels/blood.json | tee blood.json
           if [ "$RUNNER_OS" = macOS ]; then
-            app="$(ls -d "/Applications/Phux Blood.app" "$HOME/Applications/Phux Blood.app" 2>/dev/null | head -1)"
+            app="/Applications/Phux Blood.app"; [ -d "$app" ] || app="$HOME/Applications/Phux Blood.app"
             spctl --assess --type execute --verbose=4 "$app"; xcrun stapler validate "$app"
             program="$app/Contents/MacOS/phux-blood"
           else program="$(find "$HOME/.local/share" -type f -name phux-blood | head -1)"; fi
