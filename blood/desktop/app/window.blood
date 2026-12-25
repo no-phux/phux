@@ -182,6 +182,8 @@ priv fn Window.named(w: Window) -> str {
 
 pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
     let id = w.id
+    // From any program. This window has the key, or another one has.
+    v.key(.Hotkey { id: QUICK_ID }, ui.Mods {}, .In { win: id, msg: .Run { name: "quick-terminal" } })
     v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
 }
 
@@ -238,6 +240,8 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
                 draw_over(w.areas, f, o, mut v)
             }
         }
+        // It has no title bar, and what is behind it may look the same.
+        if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
     }
     v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
     // The changes stay beside the panes, so every command goes on working there.

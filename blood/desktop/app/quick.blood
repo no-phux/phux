@@ -1,10 +1,79 @@
-/// The session of the quick terminal, a small window of the Rust app that a key of the whole system opens. That app
-/// keeps it out of its lists, and so does this one.
+/// The quick terminal: a small window over whatever is in front, which a key of the whole system opens and closes.
+/// It shows a session of its own on this computer, the same that the Rust app has for it. The session goes on while
+/// the window is away, and the lists leave it out.
 namespace desk.app
 
 /// The server marks it by nothing but this name. So it only counts for a person who has switched a quick
 /// terminal on, and only on this computer; any other session of that name is one like all.
 priv const QUICK: str = "quick"
+
+/// The number that its key has at the system.
+pub const QUICK_ID: u32 = 1
+
+/// Whether a window is the quick terminal's, and how far its session is.
+@derive(Copy, Eq)
+pub enum Quick {
+    No,
+    Opens,
+    /// Its last pane had ended, and a new one was asked for.
+    Fills,
+    Up,
+}
+
+pub fn Window.is_quick(w: Window) -> bool { w.quick != .No }
+
+/// The key was pressed: it goes when it is there, and comes when it is not.
+pub fn App.toggle_quick(mut a: App) {
+    if a.windows.find_index({ w => w.is_quick() && !w.closed }) is .Some(w) { a.close_window(w); return }
+    // Whoever opens it has one, with a key or without.
+    a.quick = true
+    let free = a.lines.find_index({ l => l.is_to("", QUICK) && !l.server.left && !a.used(l.id.n) })
+    let line: u32 = if free is .Some(n) { a.lines[n].id.n } else { a.dial("", .Create { name: QUICK }) }
+    let w = a.open_with([Held { line }], 0, false, 220.0)
+    a.windows[w].quick = .Opens
+}
+
+/// It goes when the keyboard goes to another window, once it had it. While it opens, the system may give it the
+/// keyboard, take it and give it again.
+pub fn App.quick_focus(mut a: App, w: u64) {
+    let has = a.windows[w].facts.window.focused
+    if has { a.windows[w].keyed = true }
+    a.windows[w].lost = if a.windows[w].is_quick() && !has && a.windows[w].keyed { .Some(a.now) } else { .None }
+}
+
+/// When to look whether the keyboard is still away.
+pub fn App.quick_wake(a: App) -> Option<u64> { for w in a.windows { if w.lost is .Some(t) { return .Some(t + LOST_NS) } }; .None }
+
+priv const LOST_NS: u64 = 150000000
+
+/// Gives it a pane when its session has none, and closes it when the last one ends.
+pub fn App.tend_quick(mut a: App) {
+    for w in 0..a.windows.len() {
+        if !a.windows[w].is_quick() || a.windows[w].closed { continue }
+        if a.windows[w].lost is .Some(t) && a.now >= t + LOST_NS { a.close_window(w); continue }
+        let n = a.showing(w) ?? { continue }
+        if a.lines[n].server.left { a.close_window(w); continue }
+        if !a.lines[n].core.placed { continue }
+        let empty = a.lines[n].core.client.tabs.is_empty()
+        a.windows[w].quick = match a.windows[w].quick {
+            .Opens if empty => { a.lines[n].core.act(.NewPaneIn { cwd: "", argv: [] }); .Fills },
+            .Fills if empty => .Fills,
+            .Up if empty => { a.close_window(w); .Up },
+            .No | .Opens | .Fills | .Up => .Up,
+        }
+    }
+}
+
+/// How large it is and where, on a screen with that much room: at the top, in the middle.
+pub fn Window.lay_quick(mut w: Window, room: ui.Rect, from_top: bool) {
+    let size = (std.num.min(QUICK_WIDE, room.w), (room.h * QUICK_HIGH).round())
+    w.opens = .Some(size)
+    w.opens_at = .Some(((room.x + (room.w - size.0) / 2.0).round(), if from_top { room.y } else { room.y + room.h - size.1 }))
+}
+
+/// As the Rust app has it: so many points, and that part of the screen.
+priv const QUICK_WIDE: f32 = 960.0
+priv const QUICK_HIGH: f32 = 0.4
 
 pub fn App.is_quick(a: App, computer: str, session: str) -> bool { a.quick && computer.is_empty() && session == QUICK }
 

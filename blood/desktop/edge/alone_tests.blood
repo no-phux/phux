@@ -34,3 +34,9 @@ test "a link that is all the app was started with counts" {
     assert items_of(args) == ["phux://session/x"]
     assert options_of(args).is_empty()
 }
+
+test "the option for the quick terminal is handed on, and what comes after it is an item too" {
+    let args = ["--quick", "/tmp", "--size", "10x10"]
+    assert items_of(args) == ["--quick", "/tmp"]
+    assert options_of(args) == ["--size", "10x10"]
+}

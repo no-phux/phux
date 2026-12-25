@@ -92,3 +92,19 @@ test "who asked about opening at login hears the answer, once" {
         assert heard is .Some(.Heard { to, news: .AtLogin { state: .On, .. } }) && to.win == 4 && twice is .None
     } }
 }
+
+test "the menus stay about the window while the quick terminal is over it" {
+    provide { std.sys.Host } { provide { std.os.Libc, native.AppHost.Memory } {
+        let e = Edge.new("", false)
+        let a = desk.app.App.new(true)
+        a.open_window("", .Last)
+        a.windows[0].facts.computers = some_facts().computers
+        a.toggle_quick()
+        a.windows[0].facts.window.focused = false
+        a.windows[1].facts.window.focused = true
+        e.show_outside(a)
+        let dock = titles(native.MemoryAppCtrl.dock_menu())
+        Edge.close(move e)
+        std.test.assert_eq("dock", dock, "*home, work, logs on box, -, New Window, New Pane")
+    } }
+}
