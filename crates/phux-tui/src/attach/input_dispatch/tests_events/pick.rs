@@ -49,6 +49,15 @@ async fn typing_filters_the_pick_and_enter_types_the_choice() {
     assert_eq!(env.focused, Some(tid(1)), "focus never moves");
 }
 
+/// A title that a file left behind at a prompt answers nothing.
+#[tokio::test]
+async fn a_pick_in_front_of_the_shell_types_nothing() {
+    let (mut env, _) = picking();
+    env.panes.get_mut(&tid(1)).expect("pane 1").shell_in_front = true;
+    let sent = env.dispatch(vec![press(PhysicalKey::Enter, None)]).await;
+    assert!(typed(&sent).is_empty());
+}
+
 /// Escape cancels the pick: the pane gets Escape, which `phux pick` reads as
 /// a cancel and exits 1.
 #[tokio::test]
