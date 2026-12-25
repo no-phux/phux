@@ -102,7 +102,7 @@ for mode in dark light; do
   reads "the finder finds" Settings
   shot finder
   act chord escape cmd-,
-  reads "the settings open" "Left and right change a value"
+  reads "the settings open" "Copy on select"
   sleep 1
   shot settings
   act click Theme
@@ -110,7 +110,7 @@ for mode in dark light; do
   shot themes
   act chord escape
   sleep 1
-  act tree | grep -F "Left and right change a value" >/dev/null || act chord cmd-,
+  act tree | grep -F "Copy on select" >/dev/null || act chord cmd-,
   sleep 1
   act click "Icon in the menu bar"
   sleep 1
