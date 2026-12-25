@@ -99,7 +99,7 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
 
 /// As much of it as fits on one line.
 priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
-    let high = (look.font.size_pt * 1.4).ceil()
+    let high = (look.font.size_pt * 1.15).ceil()
     let ink = v.style(look)
     v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
 }
@@ -241,7 +241,14 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 
 /// What the keys do, while they do it, or what the last one did.
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let _ = at
-    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else if s.doc is .Some(_) { "Space page   r read again   c copy   Return edit   Esc close" } else if s.count() == 0 { "Esc closes, r reads again" } else { "↑↓ file   Space page   n p change   o whole file   r read again   c copy   Return edit   Esc close" }
+    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else { keys_line(s, at.w >= 560.0) }
     v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
+}
+
+/// What a button does too is left out where there is no room.
+priv fn keys_line(s: State, wide: bool) -> str {
+    if s.doc is .Some(_) { return "Space page   r read again   c copy   Return edit   Esc close" }
+    if s.count() == 0 { return "r read again   Esc close" }
+    let most = "↑↓ file   Space page   n p change   o whole file"
+    if wide { "${most}   r read again   c copy   Return edit   Esc close" } else { "${most}   Esc close" }
 }
