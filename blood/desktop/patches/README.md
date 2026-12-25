@@ -37,6 +37,8 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | only one graphics driver | Linux starts Vulkan alone, which takes less memory and time; a Wayland window falls back to OpenGL |
 | a picture on the clipboard | `blood_linux_clipboard_read_png`: a copied picture as a PNG on X11 and Wayland; text programs get text as before |
 | fonts of a terminal | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font of one width |
+| the width of `monospace` | Linux: that font is measured as it is drawn, so that a terminal's cells are as wide as its letters |
+| letters apart | Linux: a font with letters of one width joins no "fi", which would take one cell instead of two |
 | Option as Alt | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on |
 | pipelines at first use | Linux makes the GPU pipelines for triangles, strokes, images and cut-outs when one is drawn |
 | input methods on Wayland | The place of the cursor is sent when it moved, not on each turn, which lost what was typed; Escape ends the composed text |

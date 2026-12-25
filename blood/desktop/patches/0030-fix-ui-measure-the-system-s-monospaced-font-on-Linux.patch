@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 03:52:45 +0000
+Subject: [PATCH] fix(ui): measure the system's monospaced font on Linux
+
+A face registered as monospace was drawn with it and measured with the proportional one, so a terminal's cells were half as wide again as its letters.
+
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index b3e359ba542c4ac1d55275b5d4e913f1f2b31d25..065f90718332e7a3744ecb04ac9d68b90bf89e12 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -2363,7 +2363,8 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
+     int fw = ui_measure_fc_weight(weight == UI_FACE_LIGHT ? UI_FACE_LIGHT : (weight > 3u ? 3u : weight));
+     if (ui_measure_fc_find(FC_FAMILY, name, fw, true, out)) return true;
+     if (ui_measure_fc_find(FC_POSTSCRIPT_NAME, name, fw, true, out)) return true;
+-    if (allow_alias) return ui_measure_fc_find(FC_FAMILY, name, fw, false, out);
++    // As text_linux.c draws it: `monospace` is no family but whichever one the system has for it.
++    if (allow_alias || strcmp(name, "monospace") == 0) return ui_measure_fc_find(FC_FAMILY, name, fw, false, out);
+     return false;
+ }
+ 
