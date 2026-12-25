@@ -168,7 +168,7 @@ fn pane_title(terminal: &GhosttyTerminal<'_>) -> Option<String> {
         .title()
         .ok()
         .filter(|t| !t.is_empty())
-        .map(|title| String::from_utf8_lossy(title).into_owned())
+        .map(|title| crate::actor::plain_title(&String::from_utf8_lossy(title)))
 }
 
 /// Project one viewport row to its right-trimmed plain text, recording each

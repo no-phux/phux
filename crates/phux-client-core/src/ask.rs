@@ -79,11 +79,7 @@ pub fn parse_ask_title(title: &str) -> Option<AskMarker> {
     let (question, suggestions) = match body.split_once("?s=") {
         Some((question, suggestions)) => (
             question.to_owned(),
-            suggestions
-                .split('|')
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            phux_protocol::text::plain_answers(suggestions.split('|')),
         ),
         None => (body.to_owned(), Vec::new()),
     };
@@ -134,6 +130,8 @@ mod tests {
         assert_eq!(marker.id, "deploy");
         assert_eq!(marker.question, "Deploy to prod?");
         assert_eq!(marker.suggestions, ["Yes", "No", "Hold"]);
+        let spaced = parse_ask_title("phux-ask[q]:Go??s=Yes   now| ").expect("a marker");
+        assert_eq!(spaced.suggestions, ["Yes now"], "offered as it is shown");
         assert!(marker.is_identified());
         assert_eq!(marker.suggestion(2), Some("No"));
         assert_eq!(marker.suggestion(4), None);

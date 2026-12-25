@@ -14,10 +14,12 @@ use crate::attach::input_dispatch::args::{resource_id_arg, str_arg};
 pub(in crate::attach) const ANSWER_PICK: &str = "answer-pick";
 
 /// Type `text` and Enter, or with no `text` Escape, into the `resource`
-/// pane, only while its `phux pick` still asks `id`.
+/// pane, only while its `phux pick` still asks `id`. A pane whose own shell
+/// is in front runs no pick, and would run the answer as a command.
 pub(in crate::attach) fn answer_pick(
     ActionCall {
         resolved,
+        ctx,
         panes,
         effects,
         ..
@@ -27,13 +29,21 @@ pub(in crate::attach) fn answer_pick(
     let asking = pane
         .as_ref()
         .and_then(|pane| panes.get(pane))
+        .filter(|slot| !slot.shell_in_front)
         .and_then(|slot| parse_ask_title(&slot.last_title))
         .filter(|marker| marker.is_pick() && str_arg(resolved, "id") == Some(marker.id.clone()));
     let (Some(pane), Some(_)) = (pane, asking) else {
         effects.bell = true;
         return;
     };
-    let events = match str_arg(resolved, "text") {
+    let text = str_arg(resolved, "text");
+    if text
+        .as_deref()
+        .is_some_and(|text| super::ask::read_whole(resolved, text, ctx))
+    {
+        return;
+    }
+    let events = match text {
         Some(text) if answer_text_refusal(&text).is_none() => vec![
             InputEvent::Paste(PasteEvent {
                 trust: PasteTrust::Trusted,

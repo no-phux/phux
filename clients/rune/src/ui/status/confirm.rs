@@ -23,7 +23,7 @@ pub(in crate::ui) use question::{Question, question};
 /// it, and a signature takes the signing chord.
 pub(super) const fn keys(pending: &Pending) -> (&'static str, &'static str) {
     match pending {
-        Pending::OpenUrl(_) => ("o", "return"),
+        Pending::OpenUrl(_) | Pending::Folder(_) => ("o", "return"),
         Pending::SshSign(_) if cfg!(target_os = "macos") => ("cmd+return", "escape"),
         Pending::SshSign(_) => ("ctrl+shift+return", "escape"),
         _ => ("return", "escape"),
