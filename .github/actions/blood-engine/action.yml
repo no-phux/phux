@@ -95,6 +95,11 @@ runs:
       run: |
         (cd blood/ghostty && "$BLOOD" pkg lock)
         (cd blood/client && "$BLOOD" pkg lock)
+    # Building the engine does this too. Whoever compiles more of it needs them as well.
+    - name: Fetch the packages
+      if: steps.handed.outputs.engine == 'true' && steps.toolchain.outcome == 'success'
+      shell: bash
+      run: cd blood/ghostty && "$BLOOD" pkg fetch
     - name: Build the engine
       if: steps.handed.outputs.engine != 'true'
       shell: bash
