@@ -326,10 +326,8 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
     await reasoned("the same with --ssh", far, link, sealed);
   }
   await uses("Blood", "a client written anew", session);
-  // What a folder mounted noexec says to whoever runs a program in it.
   for (const name of readdirSync(directory)) chmodSync(join(directory, name), 0o600);
-  await reasoned("a client that may not be run", session);
-  await reasoned("the same with --ssh", far, link);
+  await uses("Blood", "a client that may not be run is written anew", session);
   rmSync(directory, { recursive: true });
 
   await attempt("a client that fails at once: Rust", session, async (one) => {
