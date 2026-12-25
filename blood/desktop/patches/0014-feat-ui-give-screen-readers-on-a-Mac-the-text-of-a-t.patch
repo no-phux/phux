@@ -165,7 +165,7 @@ index de67d6e56402585f092d0c447ac2637663ed7f17..9d5df3e8c3d7cbe10f7d452e33774e00
  
  - (id)accessibilityFocusedUIElement {
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index c608ff03984bc27099fe0215b2259a34df2a2446..0cb902694d8041efcc71d3f4973347390d227004 100644
+index db443db0d080b21fee08745e4bd5133fa0430be1..69ddcdd0b2a84e27b25498e92b0c7dcbe9e67e9c 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -5,6 +5,8 @@
@@ -288,10 +288,10 @@ index 141405973c095dc7dd9f7af939d4da2285a40a6f..3a947c69abaa676073235e4dc138086b
  // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
  #ifndef UI_IME_BUF_CAP
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 8ed38cf08541a6a399183fa4ee5b132d3b4d6b83..ecf220c6d8f1fe97e55159a6dc43d9bb73ab830a 100644
+index 4a91bd7b825946f4298d5347b50fbc70c803d849..bca7a02f994de08805c0b84a67957275092074bf 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3170,7 +3170,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3194,7 +3194,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

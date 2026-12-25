@@ -6,10 +6,10 @@ Subject: [PATCH] feat(ui): deliver the side buttons of a mouse
 Blood names left, right and middle. Back and Forward take the next two codes, on Linux and macOS.
 
 diff --git a/pkg/ui/AGENTS.md b/pkg/ui/AGENTS.md
-index f0d2d39ec650e06dcb4b76beaaaebcc0a72cc488..9493aae18c9f3118ecd25d3ab33b10630336f83f 100644
+index 60ebce6c7e21545b7de1441d7ac62aabe32cb84e..7986375e7067be674ea3d57454dc32facf792dde 100644
 --- a/pkg/ui/AGENTS.md
 +++ b/pkg/ui/AGENTS.md
-@@ -69,8 +69,8 @@ Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`,
+@@ -79,8 +79,8 @@ package). Native builds link the target OS host from `mac/`, `linux/`, or `win/`
    nodes expose `Role.Group`, `Effect.Focus` / `pending_focus` work on non-`Button` `on_input` nodes,
    focused offscreen `on_input` nodes retain keyboard/IME routing, and the native desktop shells
    (macOS, X11, Wayland, and Win32) pack left, right, and middle buttons into `EV_DOWN`/`EV_UP`
@@ -34,10 +34,10 @@ index 0ad2cfe49a6a94596c3938d8ffddec44f45efc2d..e98d1536f5f3614bb9e374abb65c9cf2
      int32_t               out_x[MAX_OUTPUTS];
      int32_t               out_y[MAX_OUTPUTS];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 88ba3595ac1ae64db17270ca2685a36ddde66a45..1d843cec10b65c54306d208e669febf3d78560ea 100644
+index ad8f5bd86b093fa946b9813a47391371382c93fe..47e995f059b0f4cfb028afb97445adaa26e9185a 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -592,6 +592,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
+@@ -712,6 +712,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
          case 0x110u: *out = UI_BUTTON_LEFT; return true;
          case 0x111u: *out = UI_BUTTON_RIGHT; return true;
          case 0x112u: *out = UI_BUTTON_MIDDLE; return true;
@@ -205,7 +205,7 @@ index 56aa6f9d1a0e795f796d0dd6c483d470d348b227..141405973c095dc7dd9f7af939d4da22
  // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
  // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index cccca324533050e8baff537ef8363fb2f0504180..8ed38cf08541a6a399183fa4ee5b132d3b4d6b83 100644
+index 8005d3b57c5db01c79dc74bbf622a07f338fa337..4a91bd7b825946f4298d5347b50fbc70c803d849 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg

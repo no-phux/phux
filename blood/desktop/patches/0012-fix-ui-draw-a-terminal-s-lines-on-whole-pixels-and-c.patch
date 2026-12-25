@@ -125,7 +125,7 @@ index a33bed7f0a0e223a4f071ebe886ff0b13ceda2b5..417f55aa4c125ea6969a7b6963bb4d24
          ca_box_art(cp, cell_w, cell_h, t, mut out)
      } else if cp >= 0x2580u32 && cp <= 0x259fu32 {
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 47d8de8a4e77f242973d79d92fb69fdf5ba21e1b..c608ff03984bc27099fe0215b2259a34df2a2446 100644
+index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133fa0430be1 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -489,14 +489,41 @@ priv fn rn_all_spaces(text: str) -> bool {

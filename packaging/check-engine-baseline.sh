@@ -1,14 +1,15 @@
 #!/bin/sh
-# Fails when a Linux engine, or another archive Blood built, needs more than the first x86-64 or 64-bit ARM processors have. The
+# Fails when a Linux engine, or a program Blood built, needs more than the first x86-64 or 64-bit ARM processors have. The
 # release's own check cannot see it: a program has code for newer ones too, chosen as it runs.
 #
-# usage: check-engine-baseline.sh PREFIX|ARCHIVE
+# usage: check-engine-baseline.sh PREFIX|FILE
 set -eu
 library=$1
 [ ! -d "$1" ] || library=$1/lib/libghostty-vt.a
 code=$(mktemp)
 trap 'command rm -f "$code"' EXIT
-objdump -d --no-show-raw-insn "$library" >"$code"
+# Without the C compiler's `__aarch64_cas4_acq` and the like, which ask the processor first.
+objdump -d --no-show-raw-insn "$library" | sed '/<__aarch64_[a-z0-9_]*>:$/,/^$/d' >"$code"
 # Not here: `tzcnt`, which older processors run as `bsf`, and what Blood's hashes and ciphers use
 # after asking the processor.
 case $(sed -n 's/.*file format //p' "$code" | head -n 1) in

@@ -146,10 +146,10 @@ index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..edd8bac05150dd934730db206390d8eb
  // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
  uint32_t ui_gpu_max_dim(const UiGpu *g);
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index a675bf710b0ce5ceda82ddd90159657480bcd92f..8c9c9909fd6e1f955052159a258cc8d40dbd44f9 100644
+index c0696bc5b56dc5e8c925507ab5224a1f46bbad11..e3973116c811850912fafda49dc45b661b1f042a 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -199,6 +199,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
+@@ -201,6 +201,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
  static void wl_clip_offer_ev(void *d, struct wl_data_offer *offer, const char *mime) {
      WlClipState *cs = (WlClipState *)d;
      if (!cs || !offer || !mime) return;
@@ -157,7 +157,7 @@ index a675bf710b0ce5ceda82ddd90159657480bcd92f..8c9c9909fd6e1f955052159a258cc8d4
      for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) {
          if (cs->pending_offers[i].offer == offer) {
              wl_clip_record_mime(cs->pending_offers[i].mime, WL_CLIP_MIME_CAP, &cs->pending_offers[i].rank, mime);
-@@ -249,14 +250,16 @@ static void wl_clip_dd_offer(void *d, struct wl_data_device *dev, struct wl_data
+@@ -251,14 +252,16 @@ static void wl_clip_dd_offer(void *d, struct wl_data_device *dev, struct wl_data
  }
  
  static void wl_clip_dd_enter(void *d, struct wl_data_device *dev, uint32_t ser, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *id) {
@@ -176,7 +176,7 @@ index a675bf710b0ce5ceda82ddd90159657480bcd92f..8c9c9909fd6e1f955052159a258cc8d4
      }
  }
  
-@@ -264,19 +267,29 @@ static void wl_clip_dd_leave(void *d, struct wl_data_device *dev) {
+@@ -266,19 +269,29 @@ static void wl_clip_dd_leave(void *d, struct wl_data_device *dev) {
      (void)dev;
      WlClipState *cs = (WlClipState *)d;
      if (cs && cs->dnd_offer) {

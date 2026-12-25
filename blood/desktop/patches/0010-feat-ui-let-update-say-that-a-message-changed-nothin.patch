@@ -9,7 +9,7 @@ a key to a program and shows it when the program answers: the frame before that
 showed nothing new and made the answer wait.
 
 diff --git a/pkg/ui/app.blood b/pkg/ui/app.blood
-index 6d95f9bdb2b0644e280abfb6d2ffc438c4553cc4..43682d8127394c68034f408050f3c29d7db2bfbb 100644
+index 5d9b37b96ada337ae6ba6db6e449acdd44d41e11..4d95aa3e06aca8395a13cb4f302add853d7085e1 100644
 --- a/pkg/ui/app.blood
 +++ b/pkg/ui/app.blood
 @@ -45,6 +45,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) ->
@@ -51,7 +51,7 @@ index b6a8fd3f15a30e08d0702e361108e7bb6b1f027d..3c4f4d12023e1b88f0571b237dfc91ca
          r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
          r.measure_passes = 0u8
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index ceec1a72d6f0ba9afceb3a82c1eab5d88c8b8c11..627d8f9bd0187fdc77aafce78d5685f589d3c8b9 100644
+index b7090dc0a0f8dced9d557928c1fab6a044032936..1524d00ab0fa31ba8c2bfa1b45cb4746266cfee4 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -154,6 +154,9 @@ pub struct Scene<Msg> {
