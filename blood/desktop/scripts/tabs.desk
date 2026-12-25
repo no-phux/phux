@@ -3,10 +3,10 @@ focus
 wait $
 run lock-tab
 run new-pane
-wait 6 of 6
+wait 5 of 5
 wait $
 run split-right
-wait 8 of 8
+wait 7 of 7
 type echo one-$((1+1))
 run type-in-all
 wait typing in all

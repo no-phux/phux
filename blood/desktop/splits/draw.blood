@@ -46,7 +46,7 @@ priv fn message(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.Vie
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
         let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(CARD, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
-            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.warn) })) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(says_ink(f, x)) })) }
             helps(f, x, mut v)
         }
     }
@@ -55,10 +55,13 @@ priv fn message(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.Vie
 /// The same in the row of the names, where there is room for it.
 priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
     v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: 10.0, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(f.look.ground) }) }) { mut v =>
-        v.text("text", says, v.style(small(f.look.warn)))
+        v.text("text", says, v.style(small(says_ink(f, x))))
         helps(f, x, mut v)
     }
 }
+
+/// What is wrong now stands out from what is only told.
+priv fn says_ink(f: desk.base.Facts, x: desk.base.Frame) -> ui.Color { if x.notice is .None { f.look.text } else { f.look.warn } }
 
 /// The button that ends it.
 priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
