@@ -58,7 +58,7 @@ async fn rename_rides_one_session_rename() {
     let unknown = rename_checked(&mut conn, "gone", "x", &mut notices)
         .await
         .expect_err("unknown session");
-    assert_eq!(unknown.reason(), "no such session");
+    assert_eq!(unknown.reason(), "no session is called 'gone'");
     rename_checked(&mut conn, "play", "play", &mut notices)
         .await
         .expect("already named");

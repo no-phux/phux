@@ -91,6 +91,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             #[cfg(feature = "line2")]
             "preview-upgrade",
             "stdio-bridge",
+            "target-pipe",
         ],
         "a root command disappeared from the public inventory"
     );

@@ -7,8 +7,9 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
 
+use crate::commands::attach::far;
 use crate::commands::json_err::codes;
-use crate::commands::{SpawnSplit, cli_runtime, json_err, parse_target};
+use crate::commands::{SpawnSplit, cli_runtime, json_err, parse_target, partial};
 use crate::exit_codes::EXIT_USAGE;
 use phux_client::agent_session_record::{AgentSessionRecord, spawn_with_agent_session_on};
 use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
@@ -264,7 +265,11 @@ pub(crate) fn report_placement_error(
         return json_err::report_no_server(json, err, socket, verb);
     }
     let (refusal, exit) = err.refusal(target);
-    json_err::emit(json, &refusal, exit)
+    match err {
+        PlacedSpawnError::Miss(miss) => partial::explained(refusal, exit, miss.why.clone()),
+        _ => json_err::Refusal::from_error(refusal, exit),
+    }
+    .emit(json)
 }
 
 /// `--split` names the divider, the same word `mv` and `insert-pane` use.
@@ -278,10 +283,9 @@ pub(crate) fn split_dir(split: SpawnSplit) -> SplitDir {
 /// `phux_spawn` tool also returns).
 fn print_spawned(terminal_id: &ResourceId, replayed: bool, json: bool) -> ExitCode {
     if json {
-        let payload = phux_client::spawn::spawned_document(terminal_id, replayed);
-        return crate::output::json(&payload);
+        return crate::output::json(&spawned(terminal_id, replayed));
     }
-    let selector = phux_client::selector::format_terminal_id(terminal_id);
+    let selector = far::address(terminal_id);
     let verb = if replayed {
         "Found pane (an earlier spawn with this key)"
     } else {
@@ -292,6 +296,16 @@ fn print_spawned(terminal_id: &ResourceId, replayed: bool, json: bool) -> ExitCo
         "{verb} {selector}. Next: `phux snapshot {selector}`."
     );
     ExitCode::SUCCESS
+}
+
+/// The JSON document, with the computer that was asked when it is another
+/// one: the pane's number is that one's.
+fn spawned(terminal_id: &ResourceId, replayed: bool) -> serde_json::Value {
+    let mut payload = phux_client::spawn::spawned_document(terminal_id, replayed);
+    if let Some(computer) = far::asked() {
+        payload["computer"] = serde_json::json!(computer);
+    }
+    payload
 }
 
 /// Report an app pane with the documents its helper opened, waiting up to
@@ -321,11 +335,11 @@ fn print_app(socket_path: &Path, pane: &ResourceId, json: bool) -> ExitCode {
         Err(err) => return json_err::report_no_server(json, &err, socket_path, "spawn"),
     };
     if json {
-        let mut payload = phux_client::spawn::spawned_document(pane, false);
+        let mut payload = spawned(pane, false);
         payload["documents"] = serde_json::json!(documents);
         return crate::output::json(&payload);
     }
-    let selector = phux_client::selector::format_terminal_id(pane);
+    let selector = far::address(pane);
     let ids: Vec<&str> = documents
         .iter()
         .map(|document| document.id.as_str())
@@ -396,10 +410,11 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         json,
         command,
     } = args;
-    // A satellite runs its own phux, which every server puts on its panes'
-    // PATH; this binary's path means nothing there.
+    // Another computer runs its own phux, which every server puts on its
+    // panes' PATH; this binary's path means nothing there.
+    let elsewhere = satellite.is_some() || far::asked().is_some();
     let program = || {
-        if satellite.is_some() {
+        if elsewhere {
             return "phux".to_owned();
         }
         std::env::current_exe().map_or_else(|_| "phux".to_owned(), |exe| exe.display().to_string())
@@ -415,7 +430,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         headless,
     });
     // Whether a pane can capture the app is the host's to say: only this one is known here.
-    let local = spec.as_ref().filter(|_| satellite.is_none());
+    let local = spec.as_ref().filter(|_| !elsewhere);
     if let Some(refusal) = local.and_then(phux_client::app::pane_refusal) {
         return json_err::Refusal::new(
             json_err::codes::USAGE_ERROR,

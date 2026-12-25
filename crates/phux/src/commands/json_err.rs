@@ -83,8 +83,8 @@ impl Refusal {
     /// `socket_path`: [`no_server_error`] under `--json`, the shared
     /// no-server diagnostic otherwise, exit 1 (4 when it never answered).
     pub(crate) fn no_server(err: &AttachError, socket_path: &Path, verb: &str) -> Self {
-        if let Some(computer) = crate::commands::attach::far::asked() {
-            return crate::commands::attach::far::failed(computer, err);
+        if let Some(computer) = crate::commands::attach::far::asked_at(Some(socket_path)) {
+            return crate::commands::attach::far::failed(&computer, err);
         }
         Self::from_error(
             no_server_error(err, socket_path, verb),

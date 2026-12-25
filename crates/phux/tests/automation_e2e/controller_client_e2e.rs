@@ -156,7 +156,7 @@ fn watch_json_distinguishes_tui_cli_and_mcp() {
         send_keys(&server);
     });
 
-    let mut mcp = Mcp::start(&server.socket, "controller-client-e2e");
+    let mut mcp = Mcp::start(&server.socket, "controller-client-e2e", |_| {});
     wait_for_product(&watch, &mut names, "phux-mcp", cli_at + 1, || {
         mcp_send_key(&mut mcp, &server.socket);
     });

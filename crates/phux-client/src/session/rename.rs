@@ -10,7 +10,7 @@ use crate::rename::{NamedSession, RenamePlan, RenameRefusal};
 pub enum RenameError {
     /// `session` is not in the snapshot. Session names are hub-local.
     #[error("no such session")]
-    NoSuchSession,
+    NoSuchSession(crate::selector::Miss),
     /// `new_name` is already held by another session.
     #[error("'{new_name}' already exists")]
     AlreadyExists {
@@ -37,23 +37,13 @@ pub enum RenameError {
     Attach(#[from] AttachError),
 }
 
-impl From<RenameRefusal> for RenameError {
-    fn from(refusal: RenameRefusal) -> Self {
-        match refusal {
-            RenameRefusal::NoSuchSession => Self::NoSuchSession,
-            RenameRefusal::AlreadyExists { new_name } => Self::AlreadyExists { new_name },
-            RenameRefusal::InvalidName(invalid) => Self::InvalidName(invalid),
-        }
-    }
-}
-
 impl RenameError {
     /// The refusal reason both surfaces interpolate after `rename refused
     /// for session …:`.
     #[must_use]
     pub fn reason(&self) -> String {
         match self {
-            Self::NoSuchSession => "no such session".to_owned(),
+            Self::NoSuchSession(miss) => miss.why.clone().unwrap_or_else(|| self.to_string()),
             Self::AlreadyExists { new_name } => format!("'{new_name}' already exists"),
             Self::InvalidName(_)
             | Self::SessionGone
@@ -91,12 +81,22 @@ pub async fn rename_checked(
             name: record.name.as_str(),
         })
         .collect();
+    let missing = || {
+        let names: Vec<&str> = roster.iter().map(|known| known.name).collect();
+        RenameError::NoSuchSession(crate::selector::Miss::of_session(session, &names))
+    };
     let target = match crate::rename::plan_rename(&roster, session, new_name) {
         RenamePlan::Unchanged { .. } => return Ok(()),
-        RenamePlan::Refused(refusal) => return Err(refusal.into()),
-        RenamePlan::Send { .. } => inventory
-            .session_named(session)
-            .ok_or(RenameError::NoSuchSession)?,
+        RenamePlan::Refused(refusal) => {
+            return Err(match refusal {
+                RenameRefusal::NoSuchSession => missing(),
+                RenameRefusal::AlreadyExists { new_name } => {
+                    RenameError::AlreadyExists { new_name }
+                }
+                RenameRefusal::InvalidName(invalid) => RenameError::InvalidName(invalid),
+            });
+        }
+        RenamePlan::Send { .. } => inventory.session_named(session).ok_or_else(missing)?,
     };
     let command =
         crate::rename::org_rename_command(crate::org::mint_operation(), target.key, new_name);

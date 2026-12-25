@@ -1,8 +1,10 @@
 //! Why a target named nothing.
 
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::info::SessionSnapshot;
 
 use super::{GroupRef, Selector, nearest};
+use crate::read::kind_label;
 use crate::state::Degradation;
 
 /// The most names a miss offers in place of the one that was asked for.
@@ -29,6 +31,22 @@ impl Miss {
             .flatten();
         Self { why, degradation }
     }
+
+    /// `name` is none of the `sessions`, all of which are known.
+    #[must_use]
+    pub fn of_session(name: &str, sessions: &[&str]) -> Self {
+        Self {
+            why: Some(no_session(name, sessions)),
+            degradation: Degradation::default(),
+        }
+    }
+}
+
+fn no_session(name: &str, sessions: &[&str]) -> String {
+    offering(
+        format!("no session is called '{name}'"),
+        &nearest(name, sessions),
+    )
 }
 
 fn why(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
@@ -42,17 +60,25 @@ fn why(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
             format!("no session or pane label is called '{name}'"),
             &nearest(name, &sessions),
         ),
-        Selector::Group(name, _) | Selector::Pane(name, ..) if !session(name) => offering(
-            format!("no session is called '{name}'"),
-            &nearest(name, &sessions),
-        ),
+        Selector::Group(name, _) | Selector::Pane(name, ..) if !session(name) => {
+            no_session(name, &sessions)
+        }
         Selector::Group(name, GroupRef::Index(tab)) => format!("session '{name}' has no tab {tab}"),
         Selector::Group(name, GroupRef::Tag(tab)) => {
             format!("session '{name}' has no tab or pane called '{tab}'")
         }
         Selector::Pane(name, tab, pane) => format!("session '{name}' has no pane {tab}.{pane}"),
         // The pane of that number on another computer is another pane.
-        Selector::ResourceId(wanted) => format!("no pane here has the id @{wanted}"),
+        Selector::ResourceId(wanted) => {
+            let there = snapshot
+                .resources
+                .iter()
+                .find(|resource| resource.id == ResourceId::local(*wanted));
+            there.map_or_else(
+                || format!("no pane here has the id @{wanted}"),
+                |it| format!("@{wanted} is {}", kind_label(it.kind)),
+            )
+        }
         Selector::SatelliteResourceId { host, id } => {
             let hosts: Vec<&str> = ids()
                 .filter_map(|id| id.host().map(phux_protocol::ids::SatelliteHost::as_str))

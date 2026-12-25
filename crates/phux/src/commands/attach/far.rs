@@ -12,40 +12,46 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError, mpsc};
+use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
-use phux_client::attach::{AttachError, Dial};
-use phux_client::org;
-use phux_client::selector::{self, AgentResolveError, Selector};
-use phux_client::state;
+use phux_client::attach::Dial;
+use phux_client::selector::{self, Selector};
 use phux_client_runtime::{Target, session::Session};
 use phux_config::socket::default_socket_path;
-use phux_protocol::wire::frame::OrgFilter;
 use tokio::sync::oneshot;
 
 use super::bridge::{Bridge, Ending};
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{Command, TagAction, TagArgs, remote, satellite};
+use crate::commands::{Command, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
-/// The computer that this process's target is on, when it is another one.
-static ASKED: OnceLock<String> = OnceLock::new();
+mod failed;
+mod here;
+mod targets;
 
-/// [`ASKED`], for a miss to say where it looked.
-pub(crate) fn asked() -> Option<&'static str> {
-    ASKED.get().map(String::as_str)
+pub(crate) use failed::failed;
+use failed::{LOST, refused};
+
+/// The sockets that are ways to other computers, and which.
+static ASKED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// The computer that this process's target is on, when it is another one:
+/// for a miss to say where it looked.
+pub(crate) fn asked() -> Option<String> {
+    asked_at(None)
 }
 
-/// Why the way there ended before anything came from it. The verb sees only
-/// its own connection close, and that a moment earlier.
-static LOST: (Mutex<Option<String>>, Condvar) = (Mutex::new(None), Condvar::new());
-
-/// How long [`failed`] waits for [`LOST`].
-const WHY_TAKES: Duration = Duration::from_millis(500);
+/// The computer behind `socket`, or the first one asked.
+pub(crate) fn asked_at(socket: Option<&Path>) -> Option<String> {
+    ASKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(way, _)| socket.is_none_or(|socket| socket == way))
+        .map(|(_, computer)| computer.clone())
+}
 
 /// A way to another computer, open until it is dropped.
 pub(crate) struct Far {
@@ -80,7 +86,10 @@ impl Far {
                 EXIT_FAILURE,
             ))
         })?;
-        let _ = ASKED.set(computer.to_owned());
+        ASKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((socket.clone(), computer.to_owned()));
         Ok(Self {
             socket,
             done: Some(done),
@@ -146,7 +155,8 @@ fn carry(
         let stopped = tokio::select! {
             ended = bridge.ended() => {
                 if let Ending::NeverAttached(why) = ended {
-                    *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.to_string());
+                    *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some((computer.to_owned(), why.to_string()));
                     LOST.1.notify_all();
                 }
                 None
@@ -170,31 +180,6 @@ async fn dial(computer: &str) -> Result<Bridge, Refusal> {
         .await
         .map_err(|why| failed(computer, &why.into()))?;
     Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
-}
-
-/// The refusal for a `computer` that did not answer, or no longer does.
-pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
-    let exit = crate::exit_codes::transport_exit(why);
-    let mut why_not = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
-    if asked().is_some() {
-        why_not = LOST
-            .1
-            .wait_timeout_while(why_not, WHY_TAKES, |lost| lost.is_none())
-            .unwrap_or_else(PoisonError::into_inner)
-            .0;
-    }
-    let lost = why_not.take();
-    drop(why_not);
-    refused(computer, &lost.unwrap_or_else(|| why.to_string()), exit)
-}
-
-fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
-    Refusal::new(
-        codes::TRANSPORT,
-        format!("the computer '{computer}' is not reached: {why}"),
-        format!("`phux attach {computer}` sets the connection up again; `phux host ls` lists it"),
-        exit,
-    )
 }
 
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.
@@ -230,7 +215,7 @@ pub(crate) fn split(text: &str, socket: &Path) -> Result<Option<(String, String)
     if !is_added(&computer)? {
         return Ok(None);
     }
-    if !is_number(&there) && fits_here(text, &computer, socket)? {
+    if !is_number(&there) && here::fits_here(text, &computer, socket)? {
         return Ok(None);
     }
     Ok(Some((computer, there)))
@@ -274,51 +259,6 @@ fn is_added(computer: &str) -> Result<bool, Refusal> {
     }
 }
 
-/// Whether a session, a tab or a label of this computer is called `text`. A
-/// server that is there and does not answer has not said no.
-fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<bool, Refusal> {
-    let looked = crate::commands::build_cli_runtime()
-        .map_err(|why| why.to_string())
-        .and_then(|rt| rt.block_on(names_here(text, socket)));
-    looked.map_err(|why| {
-        Refusal::new(
-            codes::TRANSPORT,
-            format!("'{text}' may be a name on this computer, and its server does not say: {why}"),
-            format!("name a pane on '{computer}' by its number, {computer}/@N"),
-            EXIT_FAILURE,
-        )
-    })
-}
-
-async fn names_here(text: &str, socket: &Path) -> Result<bool, String> {
-    let selector = selector::parse(text).map_err(|why| why.to_string())?;
-    let mut conn = match Connection::connect(socket).await {
-        Ok(conn) => conn,
-        // Nothing runs here, so nothing here has that name.
-        Err(why) if why.is_no_server() => return Ok(false),
-        Err(why) => return Err(why.to_string()),
-    };
-    // Also the sessions that nothing runs in.
-    let stored = org::fetch(&mut conn, OrgFilter::All, 1)
-        .await
-        .map_err(|why| why.to_string())?;
-    if let Selector::Session(name) | Selector::Group(name, _) | Selector::Pane(name, ..) = &selector
-        && stored.session_named(name).is_some()
-    {
-        return Ok(true);
-    }
-    let (snapshot, _) = state::get_state_on(&mut conn)
-        .await
-        .map_err(|why| why.to_string())?
-        .into_parts();
-    match state::resolve_targets_on(&mut conn, &selector, &snapshot).await {
-        Ok(panes) => Ok(!panes.is_empty()),
-        Err(AgentResolveError::LayoutUnread { message, .. }) => Err(message),
-        // More than one pane has the label.
-        Err(_) => Ok(true),
-    }
-}
-
 /// `id` as the command line takes it here, with the computer that was asked.
 pub(crate) fn address(id: &phux_protocol::ids::ResourceId) -> String {
     asked().map_or_else(|| id.to_string(), |computer| format!("{computer}/{id}"))
@@ -349,76 +289,18 @@ fn by_number_alone(target: &str) -> Option<String> {
     })
 }
 
-/// Whether `command` only shows what is there, or waits for it.
-const fn only_reads(command: &Command) -> bool {
-    use AgentAction as Agent;
-    match command {
-        Command::Snapshot(_)
-        | Command::Wait(_)
-        | Command::Watch(_)
-        | Command::On(_)
-        | Command::Rec(_) => true,
-        Command::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
-        Command::Agent(args) => matches!(
-            args.action,
-            Agent::Show { .. } | Agent::Wait { .. } | Agent::Log { .. }
-        ),
-        _ => false,
-    }
+/// The computer of `HOST:/path` or `HOST:` as `phux cp` and `phux download`
+/// take it, and what is after it. `None` for this server and its links.
+pub(crate) fn split_path(text: &str) -> Result<Option<(&str, &str)>, Refusal> {
+    let Some((computer, path)) = text.split_once(':') else {
+        return Ok(None);
+    };
+    Ok((!computer.contains('/') && is_added(computer)?).then_some((computer, path)))
 }
 
-/// The target of a command that takes one and works on any computer, and
-/// whether it answers in JSON.
-fn target_of(command: &mut Command) -> Option<(&mut String, bool)> {
-    use AgentAction as Agent;
-    use Command as C;
-    Some(match command {
-        C::Snapshot(args) => (args.session.as_mut()?, args.json.json),
-        C::Wait(args) => (args.session.as_mut()?, args.json.json),
-        C::Watch(args) => (args.session.as_mut()?, args.json.json),
-        C::On(args) => (args.target.as_mut()?, false),
-        C::SendKeys(args) => (&mut args.target, args.json.json),
-        C::Paste(args) => (&mut args.target, args.json.json),
-        C::Run(args) => (&mut args.target, args.json.json),
-        C::Resize(args) => (&mut args.target, args.json.json),
-        C::Kill(args) => (args.target.as_mut()?, args.json),
-        C::Rename(args) => (&mut args.target, args.json.json),
-        C::Lock(args) => (&mut args.target, args.json.json),
-        C::Unlock(args) => (&mut args.target, args.json.json),
-        C::Rm(args) => (&mut args.target, args.json),
-        C::Relaunch(args) => (&mut args.target, args.json),
-        C::Restore(args) => (args.session.as_mut()?, args.json),
-        C::Take(args) => (&mut args.target, args.json.json),
-        C::Give(args) => (&mut args.target, args.json.json),
-        C::Signal(args) => (&mut args.target, args.json.json),
-        C::Seen(args) => (&mut args.target, args.json.json),
-        C::NotifyMode(args) => (&mut args.target, args.json.json),
-        C::Ask(args) => (&mut args.target, args.json.json),
-        C::Rec(args) => (args.target.as_mut()?, args.json.json),
-        C::Tag(TagArgs { action }) => match action {
-            TagAction::Ls { target, json }
-            | TagAction::Add { target, json, .. }
-            | TagAction::Rm { target, json, .. } => (target, json.json),
-        },
-        C::Agent(args) => match &mut args.action {
-            Agent::Show { target, json } | Agent::Clear { target, json } => {
-                (target.as_mut()?, *json)
-            }
-            Agent::Set { target, flags } => (target.as_mut()?, flags.json),
-            Agent::Wait { target, flags } => (target.as_mut()?, flags.json),
-            Agent::Prompt { target, flags, .. } => (target, flags.json),
-            Agent::SendKeys { target, flags, .. } => (target, flags.json),
-            Agent::Answer { target, flags } => (target, flags.json),
-            Agent::Log { target, flags } => (target, flags.json),
-            _ => return None,
-        },
-        _ => return None,
-    })
-}
-
-/// Open the way to the computer that `command`'s target is on, and leave the
-/// command the target there. `None` when it is on this computer, or `--socket`
-/// or `--remote` says where it is.
+/// Open the way to the computer that `command`'s targets are on, and leave
+/// the command the targets there. `None` when they are on this computer, or
+/// `--socket` or `--remote` says where they are.
 pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Option<Far>, ExitCode> {
     if socket.is_some() || crate::commands::verb_remote(command).is_some() {
         return Ok(None);
@@ -426,31 +308,140 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     let ends = match command {
         Command::On(_) => Ends::Never,
         // `rec` then writes its file.
-        Command::Watch(_) | Command::Rec(_) => Ends::NotOnInterrupt,
+        Command::Watch(_) | Command::Rec(_) | Command::Forward(_) => Ends::NotOnInterrupt,
         Command::Agent(args) if matches!(args.action, AgentAction::Log { .. }) => {
             Ends::NotOnInterrupt
         }
         _ => Ends::OnEvery,
     };
-    let reads = only_reads(command);
-    let Some((target, json)) = target_of(command) else {
+    let here = default_socket_path();
+    let (far, json) = match command {
+        // Two that take something else than a target: `HOST:/path`, `@N:PORT`.
+        Command::Download(args) => (by_path(&mut args.source, ends), args.json),
+        Command::Forward(args) => (by_port(args.pane.as_mut(), ends), false),
+        _ => {
+            if let Some((target, why, json)) = targets::only_here(command) {
+                return stays_here(target, why, &here)
+                    .map(|()| None)
+                    .map_err(|refusal| refusal.emit(json));
+            }
+            let asks = targets::asks(command);
+            let (named, json) = targets::of(command);
+            (reach(named, asks, &here, ends), json)
+        }
+    };
+    far.map_err(|refusal| refusal.emit(json))
+}
+
+fn by_path(source: &mut String, ends: Ends) -> Result<Option<Far>, Refusal> {
+    let Some((computer, path)) = split_path(source)? else {
         return Ok(None);
     };
-    // Without a computer in it, or a name that a write takes only from here.
-    if !halves(target).is_some_and(|(_, there)| reads || is_number(&there)) {
+    let (computer, path) = (computer.to_owned(), path.to_owned());
+    *source = path;
+    Far::open(&computer, ends).map(Some)
+}
+
+fn by_port(pane: Option<&mut String>, ends: Ends) -> Result<Option<Far>, Refusal> {
+    let Some(pane) = pane else {
+        return Ok(None);
+    };
+    let Some((computer, there)) = pane.split_once('/') else {
+        return Ok(None);
+    };
+    if !there.starts_with('@') || !is_added(computer)? {
+        return Ok(None);
+    }
+    let (computer, there) = (computer.to_owned(), there.to_owned());
+    *pane = there;
+    Far::open(&computer, ends).map(Some)
+}
+
+fn stays_here(target: &str, why: &str, socket: &Path) -> Result<(), Refusal> {
+    match elsewhere(target, Asks::Change, socket)? {
+        None => Ok(()),
+        Some((computer, _)) => Err(Refusal::new(
+            codes::USAGE_ERROR,
+            format!("{target} is on '{computer}', and {why}"),
+            format!("run it on '{computer}', or name a pane of this computer"),
+            EXIT_USAGE,
+        )),
+    }
+}
+
+/// What a command does with its targets.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// It only shows what is there, or waits for it.
+    Read,
+    Change,
+}
+
+/// [`split`], save that a name never takes a change to another computer.
+fn elsewhere(target: &str, asks: Asks, socket: &Path) -> Result<Option<(String, String)>, Refusal> {
+    if asks == Asks::Change && !halves(target).is_some_and(|(_, there)| is_number(&there)) {
         if let Some(hint) = by_number_alone(target) {
             let _ = BY_NUMBER.set(hint);
         }
         return Ok(None);
     }
-    let far = split(target, &default_socket_path()).and_then(|found| {
-        let Some((computer, there)) = found else {
-            return Ok(None);
-        };
-        *target = there;
-        Far::open(&computer, ends).map(Some)
-    });
-    far.map_err(|refusal| refusal.emit(json))
+    split(target, socket)
+}
+
+/// [`open`] for `named` alone, which are all on one computer or refused: a
+/// pane, its tab and its session belong to one server.
+fn reach(
+    named: Vec<&mut String>,
+    asks: Asks,
+    socket: &Path,
+    ends: Ends,
+) -> Result<Option<Far>, Refusal> {
+    let mut there: Option<String> = None;
+    let mut plain = Vec::new();
+    for target in &named {
+        let found = elsewhere(target, asks, socket)?;
+        let (computer, rest) = found.map_or((None, String::new()), |(c, rest)| (Some(c), rest));
+        if !plain.is_empty() && there != computer {
+            let on = there.or(computer).unwrap_or_default();
+            return Err(Refusal::new(
+                codes::USAGE_ERROR,
+                format!(
+                    "{} and {target} do not name one computer, and a pane cannot leave its own",
+                    named[0]
+                ),
+                format!("a program goes on where it runs; name both by number, as {on}/@N"),
+                EXIT_USAGE,
+            ));
+        }
+        there = computer;
+        plain.push(rest);
+    }
+    let Some(computer) = there else {
+        return Ok(None);
+    };
+    for (target, rest) in named.into_iter().zip(plain) {
+        *target = rest;
+    }
+    Far::open(&computer, ends).map(Some)
+}
+
+/// `phux target-pipe TARGET...`: [`open`] for another program. One line of
+/// JSON says the socket and the targets there, or `null` when they are on
+/// this computer. The way is open until standard input ends.
+pub(crate) fn pipe(mut named: Vec<String>, asks: Asks) -> ExitCode {
+    let here = default_socket_path();
+    let far = match reach(named.iter_mut().collect(), asks, &here, Ends::OnEvery) {
+        Ok(far) => far,
+        Err(refusal) => return refusal.emit(true),
+    };
+    let way = far.as_ref().map(
+        |far| serde_json::json!({ "computer": asked(), "socket": far.socket(), "targets": named }),
+    );
+    outln!("{}", serde_json::json!(way));
+    if far.is_some() {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    }
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

@@ -9,8 +9,9 @@ use phux_protocol::ids::{ResourceId, ResourceKind};
 use phux_protocol::wire::frame::ResourceLifecycle;
 use phux_protocol::wire::info::SessionSnapshot;
 
+use super::attach::far::{self, Far};
 use super::json_err::{self, codes};
-use super::server_target::ServerTarget;
+use super::server_target::{ServerSpec, ServerTarget};
 
 /// The sentence a destination with no live terminal produces.
 fn no_terminal(host: &str) -> String {
@@ -36,8 +37,35 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         Ok(host) => host,
         Err(message) => return fail(json, codes::USAGE_ERROR, message, 2),
     };
+    let own = socket.is_none() && remote.remote.is_none();
+    let added = |text: &str| {
+        if !own {
+            return Ok(None);
+        }
+        let way = far::split_path(text)?;
+        way.map(|(computer, _)| Far::open(computer, far::Ends::OnEvery))
+            .transpose()
+    };
+    // The destination first: a pane that is not there is asked of it.
+    let ways = added(&dst).and_then(|to| Ok((to, added(&src)?)));
+    let (to, from) = match ways {
+        Ok(ways) => ways,
+        Err(refusal) => return refusal.emit(json),
+    };
+    let there = |far: &Far| ServerTarget::local(far.socket());
+    let named = source_host.clone();
+    let source_host = source_host.filter(|_| from.is_none());
+    let pane = pane.map(|pane| match pane.strip_prefix(&format!("{dst_host}/")) {
+        Some(plain) if to.is_some() => plain.to_owned(),
+        _ => pane,
+    });
+    // This computer's server is asked only when one of the two needs it.
+    let spec = match (&from, &to) {
+        (Some(from), Some(_)) => ServerSpec::local(Some(from.socket().to_path_buf())),
+        _ => remote.with_socket(socket),
+    };
     let deadline = start + timeout.get();
-    let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
+    let (rt, server, budget) = match spec.prepare_transfer(
         "cp",
         json,
         deadline,
@@ -50,7 +78,12 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
     let extension = phux_client::upload::infer_extension(Path::new(&source_path));
     let status = rt.block_on(async {
         let deadline = tokio::time::Instant::now() + budget;
-        let terminal_id = match resolve_terminal(&server, &dst_host, pane.as_deref(), json).await {
+        let taker = to.as_ref().map(there);
+        let source = from.as_ref().map(there);
+        let source = source.as_ref().unwrap_or(&server);
+        let host = to.is_none().then_some(dst_host.as_str());
+        let asked = taker.as_ref().unwrap_or(&server);
+        let terminal_id = match resolve_terminal(asked, host, pane.as_deref(), json).await {
             Ok(id) => id,
             Err(code) => return code,
         };
@@ -60,12 +93,19 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
             terminal_id,
             extension,
         };
-        match phux_client::copy::copy_on(server.dial(), request, deadline).await {
+        // One connection does when both are this server or its links.
+        let to = if from.is_some() || to.is_some() {
+            Some(asked.dial())
+        } else {
+            None
+        };
+        match phux_client::copy::copy_on(source.dial(), to, request, deadline).await {
             Ok(receipt) => print_receipt(&src, &dst_host, &receipt, json),
-            Err(CopyError::Transport(err)) => server.report_unreachable(json, &err, "cp"),
+            Err(CopyError::Transport(err)) => source.report_unreachable(json, &err, "cp"),
+            Err(CopyError::Destination(err)) => asked.report_unreachable(json, &err, "cp"),
             Err(CopyError::Refused { message, .. }) if !json => {
                 let (what, next) =
-                    super::download::refusal_words(&source_path, source_host.as_deref(), &message);
+                    super::download::refusal_words(&source_path, named.as_deref(), &message);
                 json_err::Refusal::new(codes::TRANSPORT, what, next, 1).emit(false)
             }
             Err(CopyError::Refused { message, .. }) => fail(json, codes::TRANSPORT, &message, 1),
@@ -102,9 +142,10 @@ fn split_host(spec: &str) -> Option<(String, &str)> {
     Some((host.to_owned(), path))
 }
 
+/// A live terminal on `host`, or on `server` itself without one.
 async fn resolve_terminal(
     server: &ServerTarget,
-    host: &str,
+    host: Option<&str>,
     pane: Option<&str>,
     json: bool,
 ) -> Result<ResourceId, ExitCode> {
@@ -119,6 +160,7 @@ async fn resolve_terminal(
         }
         Err(err) => return Err(json_err::emit(json, &err.refusal(), 1)),
     };
+    let host = host.unwrap_or(&hub);
     let view = phux_client::state::get_state_on(&mut conn)
         .await
         .map_err(|err| server.report_unreachable(json, &err, "cp"))?;

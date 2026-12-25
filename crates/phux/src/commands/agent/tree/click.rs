@@ -21,7 +21,7 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 pub(crate) struct ClickArgs {
     /// The tree.
     #[usage(complete = crate::commands::completers::targets)]
-    target: String,
+    pub(crate) target: String,
     /// The node's `id`, as the tree document gives it.
     #[usage(long, value_name = "ID")]
     node: Option<String>,
@@ -44,7 +44,7 @@ pub(crate) struct ClickArgs {
     timeout: Option<crate::commands::duration::DurationArg>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {

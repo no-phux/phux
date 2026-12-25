@@ -16,7 +16,7 @@ fn agent_tool_replies_match_their_published_schemas() {
     let server = ServerGuard::builder("agent-mcp")
         .seed_command("exec cat")
         .start();
-    let mut mcp = Mcp::start(&server.socket, "agent-mcp-e2e");
+    let mut mcp = Mcp::start(&server.socket, "agent-mcp-e2e", |_| {});
     let set = mcp.call(
         "phux_agent_set",
         &json!({"target": "work", "name": "bot", "state": "working"}),
