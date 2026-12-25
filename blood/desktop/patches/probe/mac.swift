@@ -80,6 +80,8 @@ func type(_ text: String) {
 let codes: [String: CGKeyCode] = [
   "a": 0, "s": 1, "d": 2, "f": 3, "g": 5, "z": 6, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "]": 30, "o": 31, "[": 33,
   "j": 38, "k": 40, ",": 43, "/": 44, "n": 45, "return": 36, "tab": 48, "escape": 53, "left": 123, "right": 124, "down": 125, "up": 126,
+  "h": 4, "x": 7, "e": 14, "i": 34, "l": 37, "m": 46, "p": 35, "u": 32, "space": 49, "backslash": 42, "backspace": 51,
+  "f1": 122, "f5": 96, "f10": 109, "f12": 111, "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "delete": 117,
 ]
 /// `cmd-shift-d`
 func chord(_ name: String) {

@@ -52,6 +52,8 @@ pub struct App {
     /// Something was told since the last `settle`, which works out what is drawn of it.
     priv behind: bool = false,
     pub quit: bool = false,
+    /// The window goes into full screen or out.
+    priv fills: bool = false,
     /// The app is to be started once more when it has ended.
     pub again: bool = false,
     /// Copy a selection when the button comes up.
@@ -180,6 +182,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             a.give_keys(w, if aside { .None } else { top }, mut cmds)
         },
     }
+    if std.mem.take(mut a.fills) { cmds.fullscreen() }
     if a.quit { cmds.quit() }
 }
 
