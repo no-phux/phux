@@ -153,8 +153,9 @@ itself or be cancelled by the cheap check.
 nextest archive and run in the `test-archive` Nix shell. It includes Bun
 for the native chat test.
 
-Rune runs lint and tests in parallel. On macOS, only the frame timing
-measurement is advisory. Use `just rune-check` for the local checks.
+Rune runs lint and tests in parallel. On macOS the frame times are measured
+in the nightly `rune-macos` run only, and by dispatch; when they pass the
+budget twice, the run fails and `train-alert.yml` opens an issue. Use `just rune-check` for the local checks.
 
 Pull requests only restore caches. Pushes to `main` and the
 [cache warmer](../.github/workflows/cache-warm.yml) save them. Rune caches

@@ -2,11 +2,13 @@
 # turns a stall into a failed run (a refused bump, a stuck draft, a build
 # that will not sign); this opens one issue per workflow for it, and comments
 # on that issue while it keeps failing. Close the issue once the train runs.
+# The nightly rune-macos run is here too: it alone measures Rune's frame times,
+# and main-red.yml looks at pushes only.
 name: train-alert
 
 on:
   workflow_run:
-    workflows: [next, release, phux-auto-release, rune-auto-release, Rune client]
+    workflows: [next, release, phux-auto-release, rune-auto-release, Rune client, rune-macos]
     types: [completed]
 
 permissions:
@@ -17,6 +19,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.event != 'pull_request'
+      && (github.event.workflow_run.name != 'rune-macos' || github.event.workflow_run.event == 'schedule')
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -25,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TITLE: "release train failed: ${{ github.event.workflow_run.name }}"
+          TITLE: "${{ github.event.workflow_run.name == 'rune-macos' && 'nightly run failed' || 'release train failed' }}: ${{ github.event.workflow_run.name }}"
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
           set -euo pipefail
@@ -37,5 +40,5 @@ jobs:
           else
             gh issue create --title "$TITLE" --body "This run failed: $RUN_URL
 
-          Nothing ships from this train until it runs clean. Close this issue once it does."
+          Close this issue once it runs clean. A release train ships nothing until then."
           fi

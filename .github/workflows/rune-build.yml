@@ -154,8 +154,9 @@ jobs:
           apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
 
-  # Run mandatory lint on the existing motion runner while desktop tests
-  # compile. Only the optimized timing measurement is advisory.
+  # Mandatory lint, while desktop tests compile. The frame timing takes 17
+  # minutes of the Mac, so only the nightly run and one started by hand
+  # measure it. There it is a gate, and train-alert.yml says when it fails.
   macos-motion:
     name: macos-motion-budget
     if: inputs.hosts == 'all' || inputs.hosts == 'macos'
@@ -172,6 +173,7 @@ jobs:
           phase: lint
           qualify: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ github.workflow == 'rune-macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         with:
           workspaces: clients/rune -> target
           shared-key: rune-macos-motion
@@ -179,17 +181,22 @@ jobs:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
-      - name: Motion gate frame budget (advisory)
-        continue-on-error: true
+      - name: Motion gate frame budget
+        if: ${{ github.workflow == 'rune-macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         shell: bash
         working-directory: clients/rune
         run: |
           out="$RUNNER_TEMP/motion-gate"
-          status=0
-          MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
-            cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
-          grep -v '  phone/' "$out.times" | sort -k 12 || true
-          exit $status
+          # A slow machine now and then passes the second time; slower code does not.
+          for _ in first second; do
+            status=0
+            MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
+              cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
+            grep -v '  phone/' "$out.times" | sort -k 12 || true
+            [ "$status" -ne 0 ] || exit 0
+          done
+          echo "::error::$(grep -c 'OVER BUDGET' "$out.times" || true) cells over the frame budget, twice; clients/rune/MOTION.md"
+          exit "$status"
 
   # The simulator bundle, driver tests, bridge checks, and same-source CLI.
   # The four simulator qualification lanes run in pairs in `ios-qualify`

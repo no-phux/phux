@@ -3,7 +3,8 @@
 # dependency build and the package to phux.cachix.org. flake.nix points
 # installs at that cache, so they download instead of compiling. Not a
 # required check. Pushes to main build when the package's inputs change;
-# pull requests build without pushing.
+# pull requests build without pushing, and on a Mac, of which there are five
+# for everything, only when they change the Nix files themselves.
 name: nix-package
 
 on:
@@ -43,18 +44,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      nix: ${{ steps.files.outputs.nix }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          set -euo pipefail
+          gh api --paginate "$FILES" --jq '.[].filename' > "$RUNNER_TEMP/files"
+          if grep -Eq '^(flake\.(nix|lock)|nix/.*|\.github/workflows/nix-package\.yml)$' "$RUNNER_TEMP/files"; then
+            echo "nix=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
-    name: nix build .#phux (${{ matrix.system }})
+    name: nix build .#phux (${{ matrix.os }})
+    needs: plan
+    # On main there is no plan. If it fails on a pull request, the Mac is left out.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            system: x86_64-linux
-          - os: ubuntu-24.04-arm
-            system: aarch64-linux
-          - os: macos-26
-            system: aarch64-darwin
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        exclude:
+          - { os: "${{ github.event_name == 'pull_request' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
