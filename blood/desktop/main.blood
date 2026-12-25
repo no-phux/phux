@@ -61,27 +61,40 @@ pub fn main() -> u8 needs { Io } {
         // The windows that take what other apps drop.
         let takes: Vec<u32> = []
         let measured: f32 = 0.0
+        let worn: Vec<Worn> = []
+        let typing: u8 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
+        // The window takes longest to make, so its server is called before it: who asks, and for which session.
+        // No size is known yet, and none is said.
+        a.now = std.sys.Clock.now()
+        let early = edge.turn(mut a, a.now)
+        for l in mut a.lines { let _ = l.turn() }
         loop {
-            // The servers are read between turns; a window draws and waits inside one. None is called before
-            // there is a window to show it in.
+            // The servers are read between turns; a window draws and waits inside one. Until there is a window to
+            // show them in, none is read.
             let changed = false
+            let soon = false
             let now = std.sys.Clock.now()
             a.now = now
             for x in alone.turn(now) { a.ask(desk.edge.asked(x)); changed = true }
             let waits: Vec<desk.app.Event> = []
             let front = shown(r, a)
             if front is .Some(win) {
-                waits = edge.turn(mut a, now)
-                if hosted { waits.append_move(hear_system(mut a)) }
+                waits = std.mem.take(mut early)
+                for e in edge.turn(mut a, now) { waits.push(e.clone()) }
+                if hosted { waits.append_move(hear_system(mut a, win)) }
                 for l in mut a.lines { if l.turn() { changed = true } }
+                if dress(mut r, mut a, mut worn) { measured = 0.0; changed = true }
                 measured = measured_again(mut r, win, measured, mut a)
-                clipped(mut r, win, mut edge, mut waits)
+                clipped(mut r, win, now, mut edge, mut waits)
             }
             if titled(r, mut a) { changed = true }
+            if hosted && mac && front is .Some(_) { edge.show_menus(a) }
+            if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
             if deliver(mut r, mut a, front, waits) { changed = true }
             a.hear_programs()
+            a.hear_bells()
             if a.tick() { changed = true }
             if a.settle() { changed = true }
             if front is .Some(win) && !takes.contains(win) { takes.push(win); let _ = r.with_window(win) { mut w => { let _ = w.accept_drops(true) } } }
@@ -90,7 +103,7 @@ pub fn main() -> u8 needs { Io } {
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
             if changed { r.invalidate_all() }
-            let wake = wake_of(edge, a, now)
+            let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
             let calls = alone.watch()
             if scripted {
@@ -124,22 +137,19 @@ priv fn begin(mut a: desk.app.App, args: [str], kept: str) needs { Io } {
     else if !a.restore(kept) { a.open_window("", .Last) }
 }
 
-/// Measures the letters when the screen's scale or the text size is another. The answer is the scale.
-priv fn measured_again(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, measured: f32, mut a: desk.app.App) -> f32 needs { ui.WindowHost } {
-    let scale = if r.window(win) is .Some(info) { info.scale } else { measured }
-    let size = a.look.size
-    if scale == measured && size == a.panes.size { return measured }
-    let got = a.panes.metrics
-    let _ = r.with_window(win) { mut w => got = measure(mut w, size, scale) }
-    a.panes.measure(got, size)
-    scale
+/// Tells the system where letters are typed, so that dead keys and input methods work in the panes. A field of
+/// `ui` that closes takes that back with the next picture, so it is told once more after it. True until then.
+priv fn tell_place(mut r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App, win: u32, mut left: u8) -> bool needs { ui.WindowHost } {
+    let .Some(at) = a.types_at(win) else { left = 2; return false }
+    let _ = r.with_window(win) { mut w => { let _ = w.set_ime_cursor(ui.ImeCursor.at(at, 0, 0)) } }
+    if left > 0 { left -= 1 }
+    left > 0
 }
 
 /// Reads the clipboard for those that asked for it, and writes what was copied.
-priv fn clipped(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, mut e: desk.edge.Edge, mut waits: Vec<desk.app.Event>) needs { ui.WindowHost } {
+priv fn clipped(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, now: u64, mut e: desk.edge.Edge, mut waits: Vec<desk.app.Event>) needs { ui.WindowHost, native.AppSys, std.sys.Env } {
     for to in std.mem.take(mut e.pasting) {
-        let text = ui.engine.host_clipboard_read(r.window_handle(win))
-        waits.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text, fault: "" } })
+        waits.push(e.read_clipboard(r.window_handle(win), to, now))
     }
     if std.mem.take(mut e.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
 }
@@ -230,8 +240,8 @@ priv fn started() -> bool needs { native.AppHost } {
     (try native.AppHost.start()) is .Ok(_)
 }
 
-/// Takes all that the system has for the app. The answer is what was done with notices.
-priv fn hear_system(mut a: desk.app.App) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
+/// Takes all that the system has for the app. The answer is what the window in front, `win`, has to be told.
+priv fn hear_system(mut a: desk.app.App, win: u32) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
     let heard: Vec<desk.app.Event> = []
     loop {
         let got = native.AppHost.poll_app_event() ?? .None
@@ -240,7 +250,12 @@ priv fn hear_system(mut a: desk.app.App) -> Vec<desk.app.Event> needs { native.A
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
-            _ => {},
+            .Menu { command } => {
+                // What it opens has the keyboard once it is drawn.
+                a.opened = .Some(win)
+                heard.push(.In { win, msg: .Run { name: command.clone() } })
+            },
+            .Chosen { .. } | .Failed { .. } => {},
         }
     }
 }
@@ -347,20 +362,4 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
     // These end the wait and draw nothing: whether there is something new is known once the servers were read.
     for l in a.lines { if l.server.watch() is .Some(fd) { sh.wake_fd(fd) } }
     if wake is .Some(t) { sh.wake_at(host + (if t > now { t - now } else { 0 })) }
-}
-
-/// The size of a cell of the font, in points.
-priv fn measure(mut w: ui.Window, size: f32, scale: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
-    let plain = ui.terminal.CellMetrics.default_mono()
-    let ten = w.measure_text("MMMMMMMMMM", size, ui.FACE_MONO, "")
-    let out = ui.terminal.CellMetrics { pad_x: 0.0, pad_y: 0.0, scale_factor: scale, ..plain }
-    if ten >= 20.0 { out.cell_w = ten / 10.0 }
-    if w.font_metrics(size, ui.FACE_MONO) is .Some(m) {
-        if m.valid() && m.line_h() >= 8.0 {
-            out.cell_h = m.line_h() * 1.12
-            out.ascent = m.ascent
-            out.descent = m.descent
-        }
-    }
-    out
 }

@@ -9,6 +9,11 @@ pub struct App {
     pub windows: Vec<Window> = [],
     pub panes: desk.pane.Panes,
     pub look: desk.base.Look,
+    /// The families for the text in the panes, or none for the system's own.
+    pub fonts: Vec<str> = [],
+    pub manner: desk.base.Manner = desk.base.Manner {},
+    /// When a bell was heard last.
+    priv rang_ns: u64 = 0,
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
     pub mac: bool,
@@ -73,6 +78,11 @@ pub enum Effect {
     After { to: Asker, ms: u64 },
     Notice { note: desk.base.Notice },
     Withdraw { id: str },
+    Fonts { to: Asker },
+    /// A bell is to be heard.
+    Ring,
+    /// The picture that was written for a paste is of no more use.
+    Forget { path: str },
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
@@ -241,6 +251,9 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Cursor { shape } => a.panes.cursor(shape),
             .Notify { notices } => { a.notices = notices },
             .Rebind { keys } => { for x in mut a.windows { x.facts.keys = keys.clone() } },
+            .Font { names } => a.fonts = names,
+            .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
+            .Manner { manner } => { a.manner = manner; a.panes.behave(manner) },
         }
     }
 }
@@ -290,12 +303,12 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }
+    if act.name == "paste" && where == a.windows[w].facts.focus {
+        // What is copied may be the password, and must not go to the pane below the dialog.
+        if a.signs_in(w) { out.asks.push(.Paste { area: "places", what: "secret" }) } else { a.paste(w) }
+        return
+    }
     if on is .None {
-        if act.name == "paste" {
-            // What is copied may be the password, and must not go to the pane below the dialog.
-            if a.windows[w].top() is .Some(o) && desk.places.is_sign_in(o.what) { out.asks.push(.Paste { area: "places", what: "secret" }) } else { a.paste(w) }
-            return
-        }
         if shared && a.keep_run(w, act, command) { return }
     }
     if command is .Some(c) {

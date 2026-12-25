@@ -54,7 +54,7 @@ func mouse() {
 }
 
 func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124]
+  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14]
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
     event.flags = flags
@@ -173,7 +173,13 @@ func drag(_ what: [String]) {
 
 switch args[1] {
 case "mouse": mouse()
-case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : .maskCommand)
+case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : args.contains("option") ? .maskAlternate : .maskCommand)
+// `dock` puts the window into the Dock or takes it out, `full` does the same with full screen.
+case "dock", "full":
+  let windows = attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
+  let name = args[1] == "dock" ? kAXMinimizedAttribute : "AXFullScreen"
+  let set = windows.map { AXUIElementSetAttributeValue($0, name as CFString, args[3] == "in" ? kCFBooleanTrue : kCFBooleanFalse) }
+  if set.isEmpty || set.contains(where: { $0 != .success }) { fail("\(name): \(set.map(\.rawValue))") }
 case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
 case "notices": _ = notice(nil)

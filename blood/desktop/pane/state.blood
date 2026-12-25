@@ -14,6 +14,8 @@ pub struct State {
     pub paste: Option<Paste> = .None,
     pub link: Option<Link> = .None,
     pub find: Option<Find> = .None,
+    /// What an input method has put together so far.
+    pub composing: str = "",
 }
 
 /// `theirs`: the program of the pane has the mouse until the button comes up.
@@ -45,6 +47,8 @@ pub enum Msg {
     ReadIt,
     Edit,
     No,
+    /// An input method puts letters together. Empty when it is done.
+    Composing { text: str },
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
     Rename { on: desk.base.PaneRef },
     Menu { on: desk.base.PaneRef, x: f32, y: f32 },
@@ -60,6 +64,10 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
         desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
         desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-half", title: "Scroll Up Half a Page", group: .Pane, mac: "cmd-shift-pageup", linux: "alt-shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down-half", title: "Scroll Down Half a Page", group: .Pane, mac: "cmd-shift-pagedown", linux: "alt-shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-line", title: "Scroll Up a Line", group: .Pane, mac: "cmd-alt-pageup", linux: "ctrl-shift-up", needs: .Pane },
+        desk.base.Command { name: "scroll-down-line", title: "Scroll Down a Line", group: .Pane, mac: "cmd-alt-pagedown", linux: "ctrl-shift-down", needs: .Pane },
         desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
         desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
         desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, needs: .Pane },
@@ -80,6 +88,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     match act.name {
         "scroll-up" => scroll(p, page, mut out),
         "scroll-down" => scroll(p, -page, mut out),
+        "scroll-up-half" => scroll(p, (page + 1) / 2, mut out),
+        "scroll-down-half" => scroll(p, -(page + 1) / 2, mut out),
+        "scroll-up-line" => scroll(p, 1, mut out),
+        "scroll-down-line" => scroll(p, -1, mut out),
         "previous-prompt" => touch(p, .JumpPrompt(-1), mut out),
         "next-prompt" => touch(p, .JumpPrompt(1), mut out),
         _ => {},
@@ -98,6 +110,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
             out.asks.push(.Type { key })
         },
+        .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),
         .Pull { on, drag } => {

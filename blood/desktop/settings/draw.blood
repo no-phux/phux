@@ -6,20 +6,23 @@ priv const WIDE: f32 = 520.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let wide = std.num.min(WIDE, std.num.max(f.window.w - 24.0, 280.0))
-    let themes = o.what == "themes" || o.what == "cursors"
-    let n = if o.what == "cursors" { 3 } else if themes { themes_of(s).len() } else { sheet().len() }
+    let page = page(s, o.what)
+    let rows = sheet(f.mac)
+    let (title, n) = page.clone() ?? ("Settings", rows.len())
     let left = std.num.max(std.num.min(f.over_panes(wide), f.window.w - wide - 8.0), 8.0)
     let top = std.num.max(std.num.min(f.window.h * 0.1, 72.0), 16.0)
     v.col("keys", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h - top - 8.0, gap: 4.0, style: box }) { mut v =>
-            v.text("title", if o.what == "cursors" { "Cursor" } else if themes { "Theme" } else { "Settings" }, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
+            v.text("title", title, v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_MEDIUM), color: .Some(f.look.text), pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 8.0 } }))
             let fault = fault_of(s)
             if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.bad), pad: ui.Insets.all(8.0) })) }
             if o.what == "themes" { preview(s, mut v) }
-            let at = if themes { picked(s) } else { at_of(s) }
-            for i in 0..n { line(s, f, o.what, i, i == at, mut v) }
-            v.text("hint", if themes { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
+            let at = if page is .Some(_) { picked(s) } else { at_of(s) }
+            v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max(f.window.h - top - 140.0, ROW * 3.0) }) { mut v =>
+                for i in 0..n { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, i == at, mut v) }
+            }
+            v.text("hint", if page is .Some(_) { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
         }
     }
     v.on_input { move e => match e.kind {
@@ -57,26 +60,22 @@ priv fn chip(color: ui.Color, mut v: ui.View<Msg>) {
     v.rect("chip", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 10.0 }, style: fill })
 }
 
-priv fn line(s: State, f: desk.base.Facts, what: str, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let read = read_now(s)
-    let themes = what == "themes" || what == "cursors"
-    let (title, value) = if what == "cursors" {
-        (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "")
-    } else if what == "themes" {
-        let all = themes_of(s)
-        (all[i].title.clone(), if all[i].dark { "dark" } else { "light" })
-    } else {
-        let name = sheet()[i]
-        (label(name), value_of(name, read))
+/// A row of the settings, or of a page to pick from.
+priv enum Row { Setting { name: str }, Page { what: str } }
+
+priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let (title, value) = match row {
+        .Page { what } => choice(s, what, i),
+        .Setting { name } => (label(name), value_of(name, read_now(s))),
     }
     let ink = f.look.text
     let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 4.0, text_trim: .Cap, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
         v.button_box("take", title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Pick { row: i })
         v.row("value", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-            let shown = if !themes && sheet()[i] == "scrollback" { "${value}, when the server starts" } else { value.clone() }
+            let shown = if row is .Setting { name: "scrollback" } { "${value}, when the server starts" } else { value.clone() }
             v.text("text", shown, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
-            if !themes && sheet()[i] == "size" { v.text("keys", f.keys_of("bigger-text"), v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) })) }
+            if row is .Setting { name: "size" } { v.text("keys", f.keys_of("bigger-text"), v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) })) }
         }
     }
 }

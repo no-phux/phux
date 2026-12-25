@@ -5,6 +5,11 @@ wait Settings
 wait Theme
 gone Could not find the settings file
 shot settings-dark.png
+click Font
+wait System
+shot font-dark.png
+click System
+wait Text size
 click Theme
 wait Return keeps it
 shot theme-dark.png

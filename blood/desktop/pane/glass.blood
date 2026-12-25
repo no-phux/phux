@@ -13,6 +13,8 @@ pub struct Glass {
     /// The window that keeps its images.
     pub win: Option<u32> = .None,
     pub seen: Option<Seen> = .None,
+    /// The person lets the cursor blink.
+    priv blinks: bool = true,
     /// Its letters have been measured.
     priv fitted: bool = false,
     /// When it has to be looked at again.
@@ -40,8 +42,10 @@ pub struct Panes {
     pub gone: Vec<Glass> = [],
     pub metrics: ui.terminal.CellMetrics,
     pub size: f32,
-    /// The faces for bold, italic and both.
-    pub faces: (u8, u8, u8),
+    /// The height of a row in text sizes, as it was asked for.
+    pub line: f32 = 0.0,
+    pub faces: Faces = Faces {},
+    priv manner: desk.base.Manner = desk.base.Manner {},
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// The theme's own colours, under those that programs set.
     priv palette: vt.Palette,
@@ -52,7 +56,7 @@ pub struct Panes {
 }
 
 pub fn Panes.new() -> Panes {
-    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, faces: (ui.FACE_MONO, ui.FACE_MONO, ui.FACE_MONO), palette: vt.Palette.default_dark() }
+    Panes { all: [], metrics: ui.terminal.CellMetrics.default_mono(), size: 13.0, palette: vt.Palette.default_dark() }
 }
 
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
@@ -140,9 +144,36 @@ pub fn Panes.colors(p: Panes) -> Vec<u8> {
     [f.r, f.g, f.b, b.r, b.g, b.b]
 }
 
+/// The places of the font in the lists of the windows.
+@derive(Copy)
+pub struct Faces {
+    pub plain: u8 = ui.FACE_MONO,
+    pub bold: u8 = ui.FACE_MONO,
+    pub slanted: u8 = ui.FACE_MONO,
+    pub both: u8 = ui.FACE_MONO,
+}
+
+priv fn Faces.put_on(f: Faces, mut view: ui.terminal.PaneState) {
+    view.mono_face = f.plain
+    view.bold_face = f.bold
+    view.italic_face = f.slanted
+    view.bold_italic_face = f.both
+}
+
+pub fn Panes.dress(mut p: Panes, faces: Faces) {
+    p.faces = faces
+    for g in mut p.all { faces.put_on(mut g.view); g.fitted = false }
+}
+
+pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
+    p.manner = manner
+    for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
+}
+
 /// Another font or size.
-pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32) {
+pub fn Panes.measure(mut p: Panes, metrics: ui.terminal.CellMetrics, size: f32, line: f32) {
     p.metrics = metrics
+    p.line = line
     p.size = size
     for g in mut p.all { g.fitted = false }
 }
@@ -151,10 +182,9 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     let view = ui.terminal.PaneState.with_scrollback(1, 1, p.kind, 0, ui.terminal.HostPlatform.current())
     view.own_overlays = true
     view.cursor_blink_enabled = false
-    view.bold_face = p.faces.0
-    view.italic_face = p.faces.1
-    view.bold_italic_face = p.faces.2
-    Glass { pane: pane.clone(), view }
+    p.faces.put_on(mut view)
+    view.min_contrast = p.manner.contrast
+    Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
 }
 
 priv fn lend(mut g: Glass, mut pane: bphux.state.Pane, body: |mut ui.terminal.PaneState| -> ()) {
@@ -280,8 +310,9 @@ pub fn Glass.moved(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
 
 priv fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
     let at: Option<u64> = .None
+    let blinks = g.blinks
     lend(mut g, mut pane) { mut v =>
-        v.cursor_blink_enabled = if v.snap.cursor is .Visible { blink, .. } { blink } else { false }
+        v.cursor_blink_enabled = if v.snap.cursor is .Visible { blink, .. } { blink && blinks } else { false }
         at = v.next_tick_deadline_ns(now_ns)
     }
     g.wake = at

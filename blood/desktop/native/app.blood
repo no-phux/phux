@@ -232,6 +232,20 @@ pub extern service AppSys {
     priv fn title_room(window: u64, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
     @target(os = "macos")
     priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
+    @target(os = "macos")
+    priv fn beep() = "phux_native_beep"
+    @target(os = "macos")
+    priv fn dock_number(n: u64) = "phux_native_dock_number"
+    @target(os = "macos")
+    priv fn keep_secret(on: u32) = "phux_native_keep_secret"
+    @target(os = "macos")
+    priv fn option_is_alt(sides: u32) = "phux_native_option_is_alt"
+    @target(os = "macos")
+    priv fn fixed_fonts(mut out: [u8]) -> u64 = "phux_native_fixed_fonts"
+    @target(os = "macos")
+    priv fn clipboard_files(mut out: [u8]) -> u64 = "phux_native_clipboard_files"
+    @target(os = "macos", os = "linux")
+    priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
 }
 
 /// Live platform provider for `AppHost`. Call it on the thread that owns the windows.

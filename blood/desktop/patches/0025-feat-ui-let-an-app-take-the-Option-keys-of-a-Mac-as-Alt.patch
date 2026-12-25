@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 01:27:49 +0000
+Subject: [PATCH] feat(ui): let an app take the Option keys of a Mac as Alt
+
+blood_ui_set_option_is_alt says which of them type no letter while an input method is in use, as terminals offer.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
+index 75e26ccbca34627f41d36beec81c341d12431fb4..36ca5d9f0496c4947590caa1a7c0d669c16224f1 100644
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -1374,6 +1374,18 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+ 
+ static uint32_t translate_mods(NSEventModifierFlags flags);
+ 
++// The Option keys that are Alt for the app and type no letter: 1 left, 2 right.
++static _Atomic uint32_t g_option_is_alt;
++
++void blood_ui_set_option_is_alt(uint32_t sides) { atomic_store(&g_option_is_alt, sides); }
++
++static bool option_types(NSEventModifierFlags flags) {
++    uint32_t alt = atomic_load(&g_option_is_alt);
++    bool left = (flags & NX_DEVICELALTKEYMASK) != 0, right = (flags & NX_DEVICERALTKEYMASK) != 0;
++    // An event that some other program made may not say which key it was.
++    if (!left && !right) return alt != 3u || (flags & NSEventModifierFlagOption) == 0;
++    return !(left && (alt & 1u)) && !(right && (alt & 2u));
++}
+ // The pointer at the place `e` names, in the logical points of `s`'s Metal view.
+ static void push_pointer(MacShell *s, NSEvent *e, uint32_t kind, uint32_t mods) {
+     double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
+@@ -3195,7 +3207,7 @@ static uint64_t blood_ui_poll_impl(
+                         bool by_ime = false;
+                         if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
+                             pthread_mutex_lock(&dst->mu);
+-                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u);
++                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u) && option_types(e.modifierFlags);
+                             // Default to true so candidate-panel navigation keys consumed silently by
+                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
+                             // never leak through to the app; doCommandBySelector: clears it to false.

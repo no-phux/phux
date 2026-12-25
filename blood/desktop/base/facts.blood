@@ -117,6 +117,8 @@ pub struct Tile {
     pub copying: str = "",
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,
+    /// Its program reads a password, and no other app can read what is typed.
+    pub secret: bool = false,
     /// It rang while nobody looked.
     pub bell: bool = false,
     /// What its program wants of this computer, and waits for.

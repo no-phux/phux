@@ -44,6 +44,8 @@ jobs:
           "$RUNNER_TEMP/app_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UniformTypeIdentifiers -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
           "$RUNNER_TEMP/ask_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
+          "$RUNNER_TEMP/signs_mac_tests"
       - name: Blood's smoke test, without and with the patches
         if: ${{ !cancelled() }}
         run: |
