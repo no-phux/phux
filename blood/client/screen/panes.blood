@@ -288,7 +288,7 @@ priv fn draw_tab(mut f: Frame, last: Frame, t: Theme, c: bphux.state.Client, til
 }
 
 /// Who typed, in a person's words. The server passes on what each program calls itself, as in "phux-tui/0.191.0".
-fn typist_name(by: str) -> str {
+priv fn typist_name(by: str) -> str {
     let parts = by.trim().split("/")
     let name = if parts.len() == 0 { "" } else { parts[0] }
     match name {
