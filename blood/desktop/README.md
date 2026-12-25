@@ -12,7 +12,7 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `line/` | One connection to one session. Only `app` reads it. |
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
-| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` | The areas. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `plugins` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and

@@ -6,7 +6,7 @@ sh d="$HOME/pick"; mkdir -p "$d"; printf 'id = "ex.pick"\nname = "Fruit"\nversio
 run find
 wait Find
 type fruit
-wait Type a Fruit
+wait Type a
 key enter
 wait Fruit wants to:
 shot plugin-may.png

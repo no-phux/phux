@@ -28,7 +28,9 @@ async function stopOthers(server: Server, home: string): Promise<void> {
 async function lacking(phux: string, script: string): Promise<string> {
   const command = /^# needs (.+)$/m.exec(await Bun.file(script).text())?.[1] ?? "";
   if (command === "") return "";
-  const asked = Bun.spawn([phux, ...command.split(" "), "--help"], { stdio: ["ignore", "ignore", "ignore"] });
+  const asked = Bun.spawn([phux, ...command.split(" "), "--help"], {
+    stdio: ["ignore", "ignore", "ignore"],
+  });
   return (await asked.exited) === 0 ? "" : command;
 }
 

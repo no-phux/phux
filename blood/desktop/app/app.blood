@@ -130,11 +130,11 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == START { a.heard_start(news); return }
             if to.area == PLUGINS { a.heard_plugins(news); return }
             if to.area == LUA { a.heard_lua(to.what, news); return }
+            if to.area == WIDGET { a.heard_widget(to.what, news); return }
             if to.area == UPDATES { a.heard_updates(to.what, news); return }
             if to.area == EARLY { a.pasted(to, news); return }
             if to.area == FETCHED { a.fetched(to.what, news); return }
             let w = a.window(to.win) ?? { return }
-            if to.area == WIDGET { a.heard_widget(to.what, news); return }
             if to.area == OPENED { a.heard_opener(w, to.what, news); return }
             let top = a.windows[w].top()
             a.heard(w, to, move news)
