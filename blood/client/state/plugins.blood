@@ -57,6 +57,8 @@ pub struct PluginRun {
     /// For one that talks, which of this connection's dialogues it is.
     pub talk: Option<u64> = .None,
     pub can: Vec<str> = [],
+    /// The pane that it is about.
+    pub on: Option<PaneId> = .None,
 }
 
 /// The most sections the sidebar takes.
@@ -149,7 +151,7 @@ priv fn table_words(v: std.json.Value) -> Option<str> {
 }
 
 /// A manifest or a part of it that names platforms is for those alone.
-priv fn runs_here(v: std.json.Value) -> bool {
+pub fn runs_here(v: std.json.Value) -> bool {
     let all = words(v, "platforms")
     all.is_empty() || all.contains(if std.os.macos() { "macos" } else { "linux" })
 }
@@ -226,7 +228,7 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
     let target = c.target_json(c.focused(), true)
     let source = match c.kind { .App => "rune_palette", .Terminal => match from { .Key => "tui_key", .Palette => "tui_palette" } }
     let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
-    let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone() }
+    let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone(), on: c.focused() }
     if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
     c.running.push(run)
 }

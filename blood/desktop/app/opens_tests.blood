@@ -17,3 +17,8 @@ test "a link fills arguments once, and is never a part of what a shell reads" {
     assert argv.contains("PHUX_LINK_URL=/a/{line}.rs:12:4") && argv.contains("PHUX_LINK_LINE=12")
     assert opener("/bin/sh -c {url}", "*").argv(at) is .Err(_)
 }
+
+test "a way to open links that is for another system takes none here" {
+    let v = std.json.decode<std.json.Value>("{\"id\":\"a\",\"name\":\"A\",\"links\":[{\"id\":\"x\",\"title\":\"X\",\"platforms\":[\"plan9\"],\"schemes\":[\"https\"],\"command\":[\"open\"]},{\"id\":\"y\",\"title\":\"Y\",\"schemes\":[\"https\"],\"command\":[\"see\"]}]}") ?? std.json.Value.Null
+    std.test.assert_eq("one is left", openers_of(v).len(), 1)
+}

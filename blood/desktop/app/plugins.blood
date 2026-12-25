@@ -12,7 +12,7 @@ pub struct Plugins {
     /// What they open links with.
     pub openers: Vec<Opener> = [],
     /// How each failed last, by its id.
-    failed: Vec<(str, str)> = [],
+    failed: Vec<(str, Failure)> = [],
     /// Counts the lists, for the connections that were not told of the newest.
     priv listed: u64 = 0,
     /// Where phux keeps what plugins want to find again.
@@ -21,9 +21,24 @@ pub struct Plugins {
     pub rights: Vec<(str, Vec<str>)> = [],
     /// What the person is to be told or asked.
     pub card: Option<Card> = .None,
-    /// Whose question is shown: that of an action on this line, or else the Lua's.
-    asking: Option<desk.base.LineId> = .None,
+    /// What it is told after the question that is open.
+    later: Option<Card> = .None,
+    /// Whose question is shown.
+    pub asking: Option<Asking> = .None,
+    /// How often in a row the person put away what the dialogue `noes_to` asked.
+    noes: u64 = 0,
+    noes_to: u64 = 0,
 }
+
+/// The dialogue of an action on that line, or a question of the Lua by its number.
+@derive(Eq)
+pub enum Asking { Talk { line: desk.base.LineId, talk: u64 }, Lua { computer: str, id: i64 } }
+
+/// One that asks this often in a row after a no gets no more answers.
+pub const MOST_NOES: u64 = 3
+
+/// How something failed, and the end of what it printed.
+pub struct Failure { pub name: str, pub how: str, pub said: Vec<str> }
 
 /// `run` waits until the person says that its plugin may, or it failed.
 pub enum Card {
@@ -31,6 +46,8 @@ pub enum Card {
     Failed { line: desk.base.LineId, of: bphux.net.Failed },
     /// The person's Lua, or without `run` the file itself.
     Lua { name: str, how: str, said: Vec<str>, run: Option<LuaRun> },
+    /// It is over, and only to be read.
+    Failure(Failure),
 }
 
 /// Nobody has to be asked about these: the person sees what they do, and can turn them down.
@@ -76,7 +93,10 @@ pub fn App.settle_plugins(mut a: App) {
     for l in mut a.lines {
         if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.state_dir = a.plugins.dir.clone() }
         for r in std.mem.take(mut l.core.running) { runs.push((l.id, r.clone())) }
-        for f in std.mem.take(mut l.acting.failed) { a.plugins.fails(f.run.plugin, "${a.plugins.title_of(f.run)}, ${f.how}"); a.plugins.card = .Some(.Failed { line: l.id, of: f.clone() }) }
+        for f in std.mem.take(mut l.acting.failed) {
+            a.plugins.fails(f.run.plugin, .Some(Failure { name: a.plugins.title_of(f.run), how: f.how.clone(), said: f.said.clone() }))
+            a.plugins.tells(.Failed { line: l.id, of: f.clone() })
+        }
     }
     for (line, run) in runs {
         let wants = a.plugins.unasked(run)
@@ -101,16 +121,37 @@ priv fn in_words(right: str) -> str {
     }
 }
 
-/// A question that is put away is a no.
+/// A question that is put away is a no. Another action may talk by now, and goes on.
 priv fn App.refuse_card(mut a: App) {
-    let .Some(.Asks { line, .. }) = std.mem.take(mut a.plugins.card) else { return }
-    if a.line(line) is .Some(n) { a.lines[n].core.end_talk() }
+    let .Some(.Asks { line, run, .. }) = std.mem.take(mut a.plugins.card) else { return }
+    if a.line(line) is .Some(n) && run.talk == .Some(a.lines[n].core.talking.number) { a.lines[n].core.end_talk() }
 }
+
+/// What failed never takes the place of a question: a press that was meant for one would answer the other.
+pub fn Plugins.tells(mut p: Plugins, move card: Card) { if p.card is .Some(.Asks { .. }) { p.later = .Some(move card) } else { p.card = .Some(move card) } }
+
+/// Runs it for the pane that it was started for, wherever the keyboard is by now.
+priv fn App.run_again(mut a: App, line: desk.base.LineId, run: bphux.state.PluginRun) {
+    let there = false
+    if a.line(line) is .Some(n) {
+        let panes = live_panes(a.lines[n])
+        there = if run.on is .Some(p) { panes.contains(p) } else { true }
+        if there {
+            if run.on is .Some(p) { a.lines[n].core.act(.FocusPane { pane: p.clone() }) }
+            a.lines[n].core.act(.RunPlugin { plugin: run.plugin.clone(), action: run.action.clone(), from: .Palette })
+        }
+    }
+    if !there { a.say_in_front("The pane that ${a.plugins.title_of(run)} was for is gone. Run it from another one.") }
+}
+
+pub fn App.say_in_front(mut a: App, text: str) { if a.front() is .Some(w) { if a.showing(w) is .Some(n) { a.lines[n].say(text) } } }
 
 /// The person lets the plugin, or runs again what failed. No puts the card away.
 pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
-    if !yes { a.refuse_card(); a.plugins.card = .None; return }
-    match std.mem.take(mut a.plugins.card) ?? { return } {
+    if !yes { a.refuse_card(); a.plugins.card = std.mem.take(mut a.plugins.later); return }
+    let card = std.mem.take(mut a.plugins.card) ?? { return }
+    a.plugins.card = std.mem.take(mut a.plugins.later)
+    match card {
         .Asks { line, run, wants } => {
             let all = move wants
             for r in a.plugins.rights { if r.0 == run.plugin { all.append_move(r.1.clone()) } }
@@ -118,38 +159,58 @@ pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
             a.plugins.rights.push((run.plugin.clone(), all.clone()))
             let act = bphux.input.Named { name: "let-plugin", args: [toml.Entry { key: "id", value: .Str(run.plugin.clone()) }, toml.Entry { key: "may", value: .Str(std.text.join(all, " ")) }] }
             out.asks.push(.Run { act, on: .None })
-            a.effects.push(.Act { line, run })
+            // What it was to talk with is gone when another action was started, or the connection is a new one.
+            let waits = if a.line(line) is .Some(n) { run.talk is .None || run.talk == .Some(a.lines[n].core.talking.number) } else { false }
+            if waits { a.effects.push(.Act { line, run }) } else { a.run_again(line, run) }
         },
         .Lua { run: .Some(run), .. } => a.start_lua(run),
         .Lua { run: .None, .. } => a.load_lua(),
-        .Failed { line, of } => if a.line(line) is .Some(n) { a.lines[n].core.act(.RunPlugin { plugin: of.run.plugin.clone(), action: of.run.action.clone(), from: .Palette }) },
+        .Failed { line, of } => a.run_again(line, of.run),
+        .Failure(_) => {},
     }
 }
 
 /// Puts in front of the person what an action asks, and takes it away when it is over. True when that is so now.
 pub fn App.show_plugins(mut a: App, w: u64) -> bool {
+    // The one that is shown stays until it is over: what was typed is for it.
+    let had = std.mem.take(mut a.plugins.asking)
+    let all = a.askings()
+    let i = if had is .Some(h) { all.find_index({ x => x.0 == h }) ?? 0 } else { 0 }
     let ask: Option<desk.base.PluginAsk> = .None
-    a.plugins.asking = .None
-    for l in a.lines { if ask is .None { ask = asked(l); if ask is .Some(_) { a.plugins.asking = .Some(l.id) } } }
-    if ask is .None && !a.lua.asks.is_empty() { ask = .Some(a.lua.asks[0].ask.clone()) }
+    if i < all.len() { a.plugins.asking = .Some(all[i].0.clone()); ask = .Some(all[i].1.clone()) }
+    let other = a.plugins.asking != had
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
     a.windows[w].facts.plugin_card = a.plugins.shown()
     a.windows[w].facts.plugin_ask = move ask
     // Only the page shows it.
     a.windows[w].facts.plugins = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
-    if shows == open { return false }
+    if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts) }
+    if shows == open { return shows && other }
     if shows {
         a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask" })
-        desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts)
     } else { a.windows[w].facts.over.retain { o => o.area != "plugins" || o.what != "ask" } }
     a.opened = .Some(a.windows[w].id)
     true
 }
 
-pub fn Plugins.fails(mut p: Plugins, id: str, how: str) {
+/// All that is asked now, the actions first.
+priv fn App.askings(a: App) -> Vec<(Asking, desk.base.PluginAsk)> {
+    let out: Vec<(Asking, desk.base.PluginAsk)> = []
+    for l in a.lines { if asked(l) is .Some(q) { out.push((.Talk { line: l.id, talk: l.core.talking.number }, q)) } }
+    for q in a.lua.asks { out.push((q.who(), q.ask.clone())) }
+    out
+}
+
+/// How it failed, or that it did not.
+pub fn Plugins.fails(mut p: Plugins, id: str, how: Option<Failure>) {
     p.failed.retain { x => x.0 != id }
-    if !how.is_empty() { p.failed.push((id.clone(), how.clone())) }
+    if how is .Some(x) { p.failed.push((id.clone(), x.clone())) }
+}
+
+pub fn Plugins.shows_again(mut p: Plugins, id: str) {
+    let i = p.failed.find_index({ x => x.0 == id }) ?? { return }
+    p.tells(.Failure(p.failed[i].1.clone()))
 }
 
 /// The plugins that `phux plugin list` knows, whether they can be used or not.
@@ -186,7 +247,7 @@ priv fn App.plugin_infos(a: App) -> Vec<desk.base.PluginInfo> {
     if a.lua.info() is .Some(l) { out.push(l) }
     for p in a.plugins.every { out.push(p.clone()) }
     for p in mut out {
-        for x in a.plugins.failed { if x.0 == p.id { p.failed = x.1.clone() } }
+        for x in a.plugins.failed { if x.0 == p.id { p.failed = "${x.1.name}, ${x.1.how}" } }
         for x in a.plugins.rights { if x.0 == p.id { for r in mut p.may { r.given = x.1.contains(r.right) } } }
     }
     out
@@ -194,11 +255,22 @@ priv fn App.plugin_infos(a: App) -> Vec<desk.base.PluginInfo> {
 
 /// Passes on what the person answered to whoever asks.
 pub fn App.answer_ask(mut a: App, picked: [str], text: Option<str>) {
-    let .Some(line) = a.plugins.asking else { a.answer_lua(picked, text); return }
+    let (line, talk) = match a.plugins.asking.clone() {
+        .Some(.Talk { line, talk }) => (line, talk),
+        .Some(.Lua { computer, id }) => { a.answer_lua(computer, id, picked, text); return },
+        .None => return,
+    }
     let n = a.line(line) ?? { return }
+    if a.lines[n].core.talking.number != talk { return }
     let said: Option<str> = if text is .Some(_) { text.clone() } else if picked.is_empty() { .None } else { .Some(picked[0].clone()) }
-    if said is .Some(t) { a.lines[n].core.act(.TellPlugin { text: t }) }
+    if said is .Some(t) { a.lines[n].core.act(.TellPlugin { text: t.clone() }) }
     a.lines[n].core.act(.Dismiss)
+    a.plugins.noes = if said is .Some(_) { 0 } else if a.plugins.noes_to == talk { a.plugins.noes + 1 } else { 1 }
+    a.plugins.noes_to = talk
+    if a.plugins.noes < MOST_NOES { return }
+    let name = a.plugins.name_of(a.lines[n].core.talking.plugin)
+    a.lines[n].core.end_talk()
+    a.lines[n].say("${name} asked again after each no, and was stopped.")
 }
 
 priv fn asked(l: desk.line.Line) -> Option<desk.base.PluginAsk> {
@@ -219,6 +291,7 @@ priv fn Plugins.shown(p: Plugins) -> Option<desk.base.PluginCard> {
         .Some(.Asks { run, wants, .. }) => .Some(.May { name: p.name_of(run.plugin), wants: [in_words(w) for w in wants] }),
         .Some(.Failed { of, .. }) => .Some(.Failed { name: "${p.name_of(of.run.plugin)}: ${p.title_of(of.run)}", how: of.how.clone(), said: of.said.clone(), again: "Run Again" }),
         .Some(.Lua { name, how, said, run }) => .Some(.Failed { name: name.clone(), how: how.clone(), said: said.clone(), again: if run is .Some(_) { "Run Again" } else { "Load Again" } }),
+        .Some(.Failure(x)) => .Some(.Failed { name: x.name.clone(), how: x.how.clone(), said: x.said.clone(), again: "" }),
     }
 }
 

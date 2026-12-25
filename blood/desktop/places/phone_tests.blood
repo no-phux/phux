@@ -9,9 +9,9 @@ test "a code is up until a phone has used it, and then the phone is in the list"
     let f = with_box(.Here, "")
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("pair-phone"), .None, mut out)
+    f.over = [desk.base.Over { area: "places", what: "phone-code" }]
     heard(mut s, f, ran("phone-code", true, MINTED, ""), mut out)
     assert s.phones.code is .Some(c) && c.way.contains("tailnet") && c.lines.len() == 33
-    f.over = [desk.base.Over { area: "places", what: "phone-code" }]
     heard(mut s, f, ran("phones", true, "{\"credentials\":[{\"id\":\"aa11\",\"status\":\"active\",\"last_seen\":null,\"link_expires_at\":\"2026-12-25T03:20:00Z\"}]}", ""), mut out)
     assert s.phones.code is .Some(_) && s.phones.devices.is_empty()
     heard(mut s, f, ran("phones", true, "{\"credentials\":[{\"id\":\"aa11\",\"status\":\"active\",\"last_seen\":\"2026-12-25T03:11:44Z\",\"link_expires_at\":null}]}", ""), mut out)
@@ -24,8 +24,25 @@ test "a computer that lets nobody in is opened only when the person says so" {
     let f = with_box(.Here, "")
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("pair-phone"), .None, mut out)
+    f.over = [desk.base.Over { area: "places", what: "phone-code" }]
     heard(mut s, f, ran("phone-code", false, "", "phux: error: pair: [policy] mode is unset"), mut out)
     let all = phone_rows(s, "phone-code")
     assert all.len() == 1 && all[0].run is .Some(run) && run.name == "pair-phone" && desk.base.argument(run, "way") == "enable" && !s.failed
     std.test.assert_eq("asked", [std.text.join(args, " ") for a in out.asks if a is .Exec { args, .. }], ["phux pair --json --enroll"])
+}
+
+test "a code goes when its time is over, and one that comes after its page was closed is not kept" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("pair-phone"), .None, mut out)
+    heard(mut s, f, ran("phone-code", true, MINTED, ""), mut out)
+    assert s.phones.code is .None
+    f.over = [desk.base.Over { area: "places", what: "phone-code" }]
+    heard(mut s, f, ran("phone-code", true, MINTED, ""), mut out)
+    assert out.asks.any({ a => a is .After { what: "phone-late aa11", ms: 600000, .. } })
+    heard(mut s, f, .Due { what: "phone-late bb22" }, mut out)
+    assert s.phones.code is .Some(_)
+    heard(mut s, f, .Due { what: "phone-late aa11" }, mut out)
+    assert s.phones.code is .None && phone_rows(s, "phone-code")[0].title == "Make Another"
 }

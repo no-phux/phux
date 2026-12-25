@@ -12,6 +12,7 @@ priv const SHELLS: [str; 10] = ["sh", "bash", "zsh", "dash", "fish", "ksh", "csh
 pub fn openers_of(v: std.json.Value) -> Vec<Opener> {
     let out: Vec<Opener> = []
     for x in list_of(v, "links") {
+        if !bphux.state.runs_here(v) || !bphux.state.runs_here(x) { continue }
         out.push(Opener {
             of: desk.base.Handler { plugin: text_of(v, "id"), id: text_of(x, "id"), title: text_of(x, "title"), from: text_of(v, "name") },
             root: text_of(v, "plugin_root"),
@@ -126,9 +127,9 @@ pub fn App.heard_opener(mut a: App, w: u64, what: str, news: desk.base.News) {
     let .Ran { status, err, .. } = news else { return }
     let cut = what.find(" ") ?? { return }
     let plugin = what[..cut].clone()
-    if status == .Some(0) { a.plugins.fails(plugin, ""); return }
+    if status == .Some(0) { a.plugins.fails(plugin, .None); return }
     let lines = err.trim().split("\n")
-    let why = "${if status is .Some(k) { "it ended with ${k}" } else { "it was ended" }}. ${lines[lines.len() - 1]}"
-    a.plugins.fails(plugin, "${what[cut + 1..]}, ${why}")
-    if a.showing(w) is .Some(n) { a.lines[n].say("${what[cut + 1..]} did not work: ${why}") }
+    let how = if status is .Some(k) { "it ended with ${k}" } else { "it was ended" }
+    a.plugins.fails(plugin, .Some(Failure { name: what[cut + 1..].clone(), how: how.clone(), said: last_lines(lines) }))
+    if a.showing(w) is .Some(n) { a.lines[n].say("${what[cut + 1..]} did not work: ${how}. ${lines[lines.len() - 1]}") }
 }

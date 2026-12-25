@@ -40,10 +40,13 @@ priv fn link_of(target: ui.terminal.LinkTarget, cwd: str) -> (str, bool) {
 /// What is in that cell: a link, or else a word that a plugin may know.
 pub fn App.look_under(mut a: App, w: u64, on: desk.base.PaneRef, col: u64, row: u64) {
     let found: Option<ui.terminal.LinkTarget> = .None
+    let belied = false
     let word = ""
-    a.each_pane(on) { mut panes, mut pane, now => { found = panes.link_at(on, mut pane, col, row, now); word = desk.pane.word_at(pane.replica.screen, row, col) } }
+    a.each_pane(on) { mut panes, mut pane, now => { let at = panes.link_at(on, mut pane, col, row, now); found = at.0.clone(); belied = at.1; word = desk.pane.word_at(pane.replica.screen, row, col) } }
     let (link, file) = if found is .Some(t) { link_of(t, a.windows[w].facts.cwd_of(on)) } else { (word, false) }
     a.under(w, on, link, file)
+    // Its text names another address. No plugin gets it from the menu, which does not say where it goes at once.
+    if belied && a.windows[w].facts.under is .Some(u) { a.windows[w].facts.under = .Some(desk.base.Under { on: u.on.clone(), link: u.link.clone() }) }
 }
 
 priv fn App.deselect_all_but(mut a: App, on: desk.base.PaneRef) {
