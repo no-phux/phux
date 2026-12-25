@@ -63,7 +63,8 @@ pub fn App.heard_notice(mut a: App, id: str, reply: desk.base.Reply) {
 
 /// A click on a notice: go to the question's pane, or open the waiting list if it was an approval.
 priv fn App.open_notice(mut a: App, id: str) {
-    let w = a.front() ?? { return }
+    let _ = a.bring_back()
+    let w = a.main_window() ?? { return }
     for item in a.windows[w].facts.waiting {
         if item.is(id) && item.place.pane is .Some(_) {
             a.show(w, item.place.clone(), .Here)

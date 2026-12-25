@@ -106,9 +106,9 @@ test "a theme that phux knows is worn once its file has been read" {
 }
 
 test "a quick terminal is there when the person switched it on" {
-    assert has_quick("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "")
-    assert has_quick("", "{\"quick_terminal\": true}")
+    assert has_quick("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "", "", false)
+    assert has_quick("", "", "{\"quick_terminal\": true}", false) && has_quick("", "quick-key = \"alt-q\"", "", false)
     // The file wins over the choice in the app.
-    assert !has_quick("[rune]\nquick-terminal = \"none\"\n", "{\"quick_terminal\": true}")
-    assert !has_quick("[rune]\nfont-size = 12\n", "{\"quick_terminal_chord\": \"ctrl+backquote\"}")
+    assert !has_quick("[rune]\nquick-terminal = \"none\"\n", "", "{\"quick_terminal\": true}", false)
+    assert !has_quick("[rune]\nfont-size = 12\n", "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}", false)
 }

@@ -69,3 +69,6 @@ pub fn App.connect(mut a: App, computer: str) {
     for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.try_now(); live = true } }
     if !live { let _ = a.dial(computer, .Last) }
 }
+
+/// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
+pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "", pub asked: Option<(bphux.state.PaneId, u64)> = .None }

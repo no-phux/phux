@@ -171,6 +171,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "updates" => write_config(mut s, f, [set_value("update.check", if read.updates { "false" } else { "true" })], mut out),
         "ended" => write_desk(mut s, f, [set_value("notify-ended", if read.ended { "false" } else { "true" })], mut out),
         "icon" => write_config(mut s, f, [set_value("rune.menu-bar-icon", if read.manner.icon { "false" } else { "true" })], mut out),
+        "quick" => switch_quick(mut s, f, mut out),
         "login" => change_login(s, mut out),
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
@@ -283,6 +284,7 @@ priv fn apply(s: State, f: desk.base.Facts, read: Read, mut out: desk.base.Out) 
     out.asks.push(.ListPlugins)
     out.asks.push(.Cursor { shape: read.cursor })
     out.asks.push(.Rebind { keys: read.keys.clone(), after: read.after.clone() })
+    out.asks.push(.Quick { chord: quick_key(read, f.mac) })
     out.asks.push(.Notify { notices: if !read.notes { .None } else if read.ended { .All } else { .Questions } })
 }
 
@@ -298,7 +300,7 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
 
 /// The rows of the settings. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
 pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "icon", "awake", "meta", "login", "start", "keys"].to_vec()
+    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "icon", "quick", "awake", "meta", "login", "start", "keys"].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
     rows
 }
@@ -317,6 +319,7 @@ pub fn label(name: str) -> str {
     else if name == "updates" { "Look for new versions" }
     else if name == "ended" { "When an agent finishes" }
     else if name == "icon" { "Icon in the menu bar" }
+    else if name == "quick" { "Quick terminal" }
     else if name == "login" { "Open at login" }
     else if name == "awake" { "Keep the computer awake" }
     else if name == "start" { "Window start" }
@@ -324,7 +327,7 @@ pub fn label(name: str) -> str {
     else { "Keys" }
 }
 
-pub fn value_of(name: str, read: Read) -> str {
+pub fn value_of(name: str, read: Read, mac: bool) -> str {
     if name == "theme" {
         if read.theme_named() is .Some((from, id)) { if from is .House { title_of_house(id) } else { id } }
         else if read.theme_dark is .Some(dark) { if dark { "Dark" } else { "Light" } }
@@ -341,6 +344,7 @@ pub fn value_of(name: str, read: Read) -> str {
     else if name == "updates" { if read.updates { "Once a day" } else { "Only when you ask" } }
     else if name == "ended" { if !read.notes { "Notifications are off" } else if read.ended { "Notify me" } else { "Only a mark" } }
     else if name == "icon" { if read.manner.icon { "On" } else { "Off" } }
+    else if name == "quick" { if quick_key(read, mac) is .Some(k) { k.shown(mac) } else { "Off" } }
     else if name == "awake" { if read.awake == "always" { "Always" } else if read.awake == "while-agents-work" { "While an agent works" } else { "Off" } }
     else if name == "start" { if read.start is .Home { "A shell at home" } else { "What you had" } }
     else if name == "old" { "What came along" }

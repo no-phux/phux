@@ -71,6 +71,31 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 All others are under **Keys** (Ctrl+Shift+/ or Cmd+/). There you can change each of
 them. The app writes them to `desktop.toml`, beside `config.toml`.
 
+## The quick terminal
+
+A small terminal drops down over whatever is in front, on one key, and goes away
+on the same key or when you go elsewhere. What runs in it goes on. Choose the
+key in **Settings**, **Quick terminal**: Ctrl+` at first, or write another one in
+`desktop.toml`:
+
+```toml
+quick-key = "ctrl-alt-t"
+```
+
+The key you had in the other app is taken over. Phux Blood has to be running, so
+with this key it goes on, unseen, when you close it. Start it again to see it, or
+use **Quit** to end it.
+
+On Wayland no program can take such a key. Have your desktop run
+`phux-blood --quick` on a key of your choice instead. The same key closes the
+terminal again. Phux Blood has to be open for it.
+
+- **GNOME:** Settings, **Keyboard**, **View and Customise Shortcuts**, **Custom
+  Shortcuts**, **Add Shortcut**. Write `phux-blood --quick` as the command. If
+  nothing opens, write the whole path, which `command -v phux-blood` shows.
+  GNOME decides where the terminal opens.
+- **Sway:** ``bindsym Ctrl+grave exec phux-blood --quick`` in its config.
+
 ## Your Lua file
 
 The app loads your [Lua file](./lua.md), and again each time it is saved:
@@ -90,7 +115,6 @@ The app loads your [Lua file](./lua.md), and again each time it is saved:
 ## Not there yet
 
 - Under X11 the app does not open without a Vulkan driver. Wayland does without.
-- No quick terminal on a key of the whole system.
 - On Linux, no icon in the bar and no start at login.
 - `phux://` links go on opening the app that had them, until you choose **Open phux
   Links with Phux Blood** in Find.

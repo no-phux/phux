@@ -15,6 +15,9 @@ pub fn App.settle(mut a: App) -> bool {
 }
 
 priv fn App.settle_once(mut a: App) -> bool {
+    a.tend_quick()
+    a.tend_stowed()
+    let less = a.windows.any({ w => w.closed })
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.not_on_quick()
@@ -36,7 +39,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.open_asked()
     a.hand_over()
     // What became of it may have to be said.
-    let changed = looked || waited != a.asked.len() + a.early.len()
+    let changed = looked || less || waited != a.asked.len() + a.early.len()
     let called = a.names_shown()
     for w in 0..a.windows.len() {
         a.arrive(w)

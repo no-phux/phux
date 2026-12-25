@@ -60,13 +60,14 @@ pub fn main() -> u8 needs { Io } {
         if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
         a.old_app = old_app(mac)
-        a.quick = desk.settings.has_quick(config_text("config.toml"), std.sys.Fs.read_text(a.old_app) ?? "")
+        a.quick = desk.settings.has_quick(config_text("config.toml"), config_text("desktop.toml"), std.sys.Fs.read_text(a.old_app) ?? "", mac)
         begin(mut a, args, kept.text)
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop, and the keys that `ui` has a use for.
         let takes: Vec<u32> = []
+        let system_key = desk.edge.SystemKey.new()
         let worn: Vec<Worn> = []
         let typing: u8 = 0
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
@@ -98,7 +99,9 @@ pub fn main() -> u8 needs { Io } {
                 if a.look.kind != was { changed = true }
                 for l in mut a.lines { if l.turn() { changed = true } }
                 if dress(mut r, mut a, mut worn) { changed = true }
+                place_quick(mut r, mut a, win)
                 measure_screens(mut r, mut a)
+                if !scripted { if system_key.hold(mut r, a) is .Some(why) { a.say(why) }; a.key_held = system_key.is_held() }
                 clipped(mut r, win, now, mut edge, mut waits)
             }
             if titled(r, mut a) { changed = true }
@@ -215,6 +218,7 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.quick_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
@@ -261,7 +265,8 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
             .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
             .Menu { command } => {
-                if desk.edge.only_front(command) { continue }
+                let hidden = desk.edge.needs_window(command) && a.bring_back()
+                if desk.edge.only_front(command) || hidden && command == "new-window" { continue }
                 if edge.led_to(command) is .Some(place) { a.go_to(place); continue }
                 // What it opens has the keyboard once it is drawn.
                 a.opened = .Some(win)
@@ -278,6 +283,7 @@ priv const LOOK_NS: u64 = 1000000000
 
 priv fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
     for w in mut a.windows {
+        if w.stowed { continue }
         let at: Option<(f32, f32)> = .None
         let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
         if at is .Some(_) { w.place = at }
@@ -337,11 +343,16 @@ priv fn say_no_window(hosted: bool) needs { std.sys.Stdio, std.sys.Fs, native.Ap
 priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<u32, desk.app.Event>) {
     for w in a.windows {
         let win = w.id
+        // Its place is still to be worked out.
+        if w.is_quick() && w.opens is .None { continue }
         // The title it opens with is its app id on Wayland, and stays so whatever the title becomes.
         let size = w.opens ?? opens
         let origin: Option<ui.app.Point> = if w.opens_at is .Some(at) { .Some(ui.app.Point { x: at.0, y: at.1 }) } else { .None }
-        let kind: ui.app.WindowKind = .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, initial_origin: origin }
-        sh.window_with(win, if w.facts.window.w == 0.0 { "sh.phux.blood" } else { w.title() }, ui.app.WindowSpec { kind })
+        let room = ui.app.Size { w: size.0, h: size.1 }
+        // On a Mac only a panel that does not bring its app to the front is seen over a program that fills the screen.
+        let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: if a.mac { .NonActivating } else { .Activating } } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
+        let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }
+        sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }
