@@ -1,0 +1,125 @@
+/// How a pane, a tab or a session is said in one line, as on the command line: `[COMPUTER/]@PANE` or
+/// `[COMPUTER/]SESSION[:TAB[.PANE]]`, with tabs and panes counted from 0. A link is the same text with
+/// `phux://pane/` or `phux://session/` before it.
+namespace desk.base
+
+/// What an address names, or why it names nothing.
+@derive(Eq, Show)
+pub enum Found {
+    At { place: Place },
+    /// `near` are addresses that may have been meant. `early`: it may yet come up.
+    Not { why: str, near: Vec<str> = [], early: bool = false },
+}
+
+pub fn pane_address(computer: str, pane: bphux.state.PaneId) -> str {
+    in_computer(computer, if pane.host.is_empty() { "@${pane.id}" } else { "${pane.host}/@${pane.id}" })
+}
+
+pub fn in_computer(computer: str, what: str) -> str { if computer.is_empty() { what.clone() } else { "${computer}/${what}" } }
+
+/// The address of a pane that is here.
+pub fn Facts.address(f: Facts, on: PaneRef) -> Option<str> {
+    for c in f.computers { if c.sessions.any({ s => s.line == on.line }) { return .Some(pane_address(c.name, on.pane)) } }
+    .None
+}
+
+/// The address in a link. None when it has none.
+pub fn linked_address(link: str) -> Option<str> {
+    if !link.starts_with("phux://") { return .None }
+    let rest = link["phux://".len..]
+    let cut = rest.find("/") ?? { return .None }
+    let said = unescaped(rest[cut + 1..])?
+    let end: u64 = said.len
+    while end > 0 && said.byte(end - 1) == '/' { end -= 1 }
+    let to = said[..end]
+    let pane = pane_number(to) is .Some(_)
+    match rest[..cut] {
+        "pane" => if pane { .Some(to.clone()) } else { .None },
+        "session" => if pane || to.is_empty() { .None } else { .Some(to.clone()) },
+        // An older link, which counts tabs from 1.
+        "tab" => {
+            let slash = to.rfind("/") ?? { return .None }
+            let n = std.num.parse_u64(to[slash + 1..]) ?? { return .None }
+            if n == 0 || slash == 0 { .None } else { .Some("${to[..slash]}:${n - 1}") }
+        },
+        _ => .None,
+    }
+}
+
+/// Whether the finder takes `text` as an address and not only as words: `src/main.blood:3` is words.
+pub fn is_address(all: [Computer], text: str) -> bool {
+    if text.contains(" ") { return false }
+    if linked_address(text) is .Some(_) || pane_number(text) is .Some(_) { return true }
+    let name = text[..text.find(":") ?? text.len]
+    if name.len < text.len && find_session(all, name) is .Some(_) { return true }
+    let cut = name.find("/") ?? { return false }
+    all.any({ c => !c.name.is_empty() && c.name == name[..cut] })
+}
+
+/// `text` is an address or a link.
+pub fn find_address(all: [Computer], text: str) -> Found {
+    let said = linked_address(text) ?? text.clone()
+    if pane_number(said) is .Some(n) { return find_pane(all, said, n) }
+    let cut = said.find(":") ?? said.len
+    let name = said[..cut].clone()
+    let .Some((c, i)) = find_session(all, name) else { return missing(all, name, "There is no session \"${name}\".") }
+    let s: view Session = all[c].sessions[i]
+    if cut == said.len { return .At { place: Place { line: s.line, session: s.name.clone() } } }
+    let where = said[cut + 1..]
+    let dot = where.find(".") ?? where.len
+    let tab = where[..dot].clone()
+    let t = tab_of(s.tabs, tab) ?? { return .Not { why: "Session \"${name}\" has no tab ${tab}.", early: !s.known } }
+    if dot == where.len { return .At { place: Place { line: s.line, session: s.name.clone(), tab: .Some(s.tabs[t].index) } } }
+    let p = std.num.parse_u64(where[dot + 1..]) ?? s.tabs[t].panes.len()
+    if p >= s.tabs[t].panes.len() { return .Not { why: "Session \"${name}\" has no pane ${where}.", early: !s.known } }
+    .At { place: Place { line: s.line, session: s.name.clone(), pane: .Some(s.tabs[t].panes[p].pane.pane.clone()) } }
+}
+
+priv fn pane_number(text: str) -> Option<u32> {
+    let at = text.rfind("@") ?? { return .None }
+    if at > 0 && text.byte(at - 1) != '/' { return .None }
+    let n = std.num.parse_u64(text[at + 1..]) ?? { return .None }
+    if n > 0xFFFFFFFF { .None } else { .Some(n.to_u32()) }
+}
+
+/// A pane that this computer's server knows by the name of a linked one comes before that computer's own.
+priv fn find_pane(all: [Computer], said: str, n: u32) -> Found {
+    let near: Vec<str> = []
+    for direct in [true, false] { for c in all { if c.name.is_empty() == direct { for s in c.sessions {
+        let rows = [h.pane.pane.clone() for h in s.hidden]
+        for t in s.tabs { for p in t.panes { rows.push(p.pane.pane.clone()) } }
+        for pane in rows {
+            let full = pane_address(c.name, pane)
+            if full == said { return .At { place: Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) } } }
+            if pane.id == n && !near.contains(full) { near.push(full) }
+        }
+    } } } }
+    match missing(all, said, "There is no pane ${said}.") {
+        .Not { why, early, .. } => .Not { why, near, early },
+        at => at,
+    }
+}
+
+/// A session of this computer whose own name has a slash comes before one of that computer.
+priv fn find_session(all: [Computer], name: str) -> Option<(u64, u64)> {
+    for direct in [true, false] { for c in 0..all.len() { if all[c].name.is_empty() == direct {
+        if all[c].sessions.find_index({ s => in_computer(all[c].name, s.name) == name }) is .Some(i) { return .Some((c, i)) }
+    } } }
+    .None
+}
+
+priv fn tab_of(tabs: [Tab], said: str) -> Option<u64> {
+    let n = std.num.parse_u64(said) ?? { return tabs.find_index({ t => t.name == said }) }
+    if n < tabs.len() { .Some(n) } else { .None }
+}
+
+/// Why `said` is not there: its computer is not known or not reached, or else `why`.
+priv fn missing(all: [Computer], said: str, why: str) -> Found {
+    let cut = said.find("/") ?? 0
+    let known = all.find_index({ c => cut > 0 && c.name == said[..cut] })
+    let at = known ?? (all.find_index({ c => c.name.is_empty() }) ?? { return .Not { why: why.clone(), early: true } })
+    let c: view Computer = all[at]
+    if !c.up { return .Not { why: "${if c.name.is_empty() { "This computer's server" } else { c.name.clone() }} is not reached.", early: c.name.is_empty() || c.stands is .Trying | .Here } }
+    if known is .None && cut > 0 && pane_number(said) is .Some(_) { return .Not { why: "No computer here is called \"${said[..cut]}\". Add it under Computers." } }
+    .Not { why: why.clone(), early: c.sessions.any({ s => !s.known }) }
+}

@@ -1,0 +1,51 @@
+# One way to name a pane, a tab or a session, here and on another computer: typed, pasted, copied and as a link.
+# Its ssh is not one: what it runs is a second server here.
+# needs host-pipe
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; phux new -s far --json; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run reconnect
+wait far, text
+run find
+type box/far
+wait box/far
+shot address.png
+key enter
+gone Commands
+type clear; echo at-$PHUX_TERMINAL_ID-$((1+1))
+key enter
+wait -2
+# What is copied is what the command line takes, with the computer before it.
+run copy-pane-id
+type clear; echo "
+run paste
+type " got$((1+2))
+key enter
+wait box/@
+wait got3
+run copy-pane-link
+type clear; echo "
+run paste
+type " got$((2+2))
+key enter
+wait phux://pane/box/@
+wait got4
+open phux://session/work
+type clear; echo here$((2+3))
+key enter
+wait here5
+open phux://session/box/far
+wait got4
+# A miss says which part is not there, and Return takes nothing.
+run find
+type nobox/@1
+wait No computer here is called "nobox"
+key escape
+gone nobox
+open phux://pane/@99
+wait There is no pane @99
+run put-away
+gone There is no pane
+open phux://session/box/none
+wait There is no session "box/none"

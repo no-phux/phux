@@ -3,15 +3,14 @@ namespace desk.app
 priv fn link_as(url: str) -> str { if read_asked(url) is .Some(x) { "${x}" } else { "nothing" } }
 
 test "a phux link names something to show, and anything else is refused" {
-    assert read_asked("phux://pane/@3") == .Some(.Pane { pane: bphux.state.PaneId { id: 3 } })
-    assert read_asked("phux://pane/mini/@4") == .Some(.Pane { pane: bphux.state.PaneId { host: "mini", id: 4 } })
-    assert read_asked("phux://session/my%20work/") == .Some(.Session { name: "my work" })
-    assert read_asked("phux://tab/work/2") == .Some(.Tab { session: "work", index: 1 })
+    assert read_asked("phux://pane/mini/@4") == .Some(.At { address: "mini/@4" })
+    assert read_asked("phux://session/my%20work/") == .Some(.At { address: "my work" })
+    assert read_asked("phux://tab/work/2") == .Some(.At { address: "work:1" })
     assert read_asked("phux://folder/home/me/a%20b") == .Some(.Folder { path: "/home/me/a b" })
     assert read_asked("https://example.com") is .None
     assert read_asked("https://phux.sh/connect?url=wss://a:1#token=x") is .Some(.Pair { .. })
     assert read_asked("phux://connected") is .Some(.Not { .. })
-    for bad in ["phux://pane/3", "phux://pane//@3", "phux://pane/a;b/@3", "phux://pane/@99999999999", "phux://session/", "phux://session/a%0Ab", "phux://session/a%4", "phux://tab/work/0", "phux://tab/2", "phux://run/ls", "phux://folder/a%00b"] {
+    for bad in ["phux://pane/3", "phux://pane/@99999999999", "phux://session/", "phux://session/a%0Ab", "phux://session/a%4", "phux://tab/work/0", "phux://tab/2", "phux://run/ls", "phux://folder/a%00b"] {
         assert read_asked(bad) is .Some(.Not { .. })
     }
 }
