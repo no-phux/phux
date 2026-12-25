@@ -28,6 +28,8 @@ pub struct Glass {
     pub lost: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
+    /// Where the cursor is that copies with the keyboard.
+    pub cursor: Option<bphux.state.Pos> = .None,
 }
 
 pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
@@ -109,7 +111,12 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         p.palette.base_ansi = c.ansi
     }
     // Open panes keep their place. The next look paints these colours under the program's own.
-    for g in mut p.all { g.seen = .None; g.fitted = false }
+    for g in mut p.all {
+        // The letter under the cursor and the selection have the colours of the view.
+        g.view.set_theme(kind)
+        g.seen = .None
+        g.fitted = false
+    }
     desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
 }
 
@@ -187,11 +194,13 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let size = p.size
     let shape = p.shape
     let block = pane.scan.block
+    let cursor = p.all[i].cursor
     lend(mut p.all[i], mut pane) { mut v =>
         if !fitted { v.set_metrics(metrics, size) }
         v.snap_dirty = true
         v.flush_snapshot()
         prefer(mut v, shape, block)
+        if cursor is .Some(at) { point(mut v, at) }
     }
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
@@ -212,6 +221,8 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
+        .SelectAll => pick_all(mut v),
+        .CopyMode => {},
         .Bottom => { v.term.scroll(.Bottom); v.snap_dirty = true },
         .By { points } => { let _ = v.scroll_by(points, now_ns) },
         .Find { text, exact } => search(mut v, text, exact, from),

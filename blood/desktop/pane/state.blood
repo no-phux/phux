@@ -55,6 +55,8 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
         desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
+        desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
+        desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
         desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
         desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
         desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
@@ -71,6 +73,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     let .Some(p) = on else { return }
     if act.name == "find-in-pane" { find(mut s, p, mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
+    if act.name == "select-all" { out.asks.push(.Touch { on: p.clone(), touch: .SelectAll }); return }
+    if act.name == "copy-mode" { out.asks.push(.Touch { on: p.clone(), touch: .CopyMode }); return }
     let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
     match act.name {
         "scroll-up" => scroll(p, page, mut out),

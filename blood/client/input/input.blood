@@ -283,7 +283,7 @@ priv fn Input.copy_key(mut i: Input, c: bphux.state.Client, was: bphux.state.Cop
 }
 
 pub fn Input.scroll_to(mut i: Input, p: bphux.state.Pane, eye: Eye) {
-    let rows = eye.scroll.to_i64() - p.scroll.to_i64()
+    let rows = eye.moved(p)
     if rows != 0 { i.out.push(.Scroll { pane: p.id.clone(), rows }) }
 }
 

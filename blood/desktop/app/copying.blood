@@ -1,0 +1,82 @@
+/// Copying with the keyboard. The connection keeps where the cursor is, so that it stays on its text when
+/// older lines come in front. The keys are those of the terminal client.
+namespace desk.app
+
+/// Starts it in that pane, on what is selected there, or ends it.
+pub fn App.copy_mode(mut a: App, n: u64, k: u64, on: desk.base.PaneRef) {
+    if a.copies(n, on.pane) { a.lines[n].core.act(.LeaveCopy); return }
+    let copy = bphux.input.copy_from(a.lines[n].core.client.panes[k]) ?? { return }
+    if a.panes.picked(on) is .Some(s) {
+        copy.anchor = .Some(bphux.state.Pos { row: s.anchor.abs_row, col: s.anchor.col })
+        copy.cursor = bphux.state.Pos { row: s.focus.abs_row, col: s.focus.col }
+    }
+    a.lines[n].copy_keys = bphux.input.CopyKeys.new()
+    a.lines[n].evicted = a.lines[n].core.client.panes[k].replica.screen.primary.evicted_rows
+    a.lines[n].core.act(.SetCopy { copy })
+}
+
+pub fn App.copies(a: App, n: u64, pane: bphux.state.PaneId) -> bool {
+    if a.lines[n].core.client.copy is .Some(c) { c.pane == pane } else { false }
+}
+
+/// A key for the pane that is copied from. True when it was one.
+pub fn App.copy_key(mut a: App, n: u64, key: bphux.state.Key) -> bool {
+    let .Some(c) = a.lines[n].core.client.copy else { return false }
+    if a.lines[n].core.client.focus() != .Some(c.pane) { return false }
+    if key.press is .Release { return true }
+    // Letters that came at once are as many keys.
+    if key.code == bphux.input.K_UNIDENTIFIED && key.text.len() > 1 && !std.bytes.of_str(key.text).view_of().any({ b => b >= 0x80 }) {
+        for b in std.bytes.of_str(key.text) { let _ = a.copy_key(n, desk.base.text_key(std.text.from_scalar(b.to_u32()))) }
+        return true
+    }
+    let copy = c.clone()
+    let k = a.lines[n].core.client.panes.find_index({ p => p.id == copy.pane }) ?? { return false }
+    let eye = bphux.input.Eye.of(a.lines[n].core.client.panes[k], a.lines[n].core.client.panes[k].scroll)
+    let did = a.lines[n].copy_keys.key(mut copy, mut eye, a.lines[n].core.client.panes[k].replica.screen, key)
+    let rows = eye.moved(a.lines[n].core.client.panes[k])
+    match move did {
+        .Leave => a.lines[n].core.act(.LeaveCopy),
+        .Take { text, .. } => {
+            if !text.is_empty() { a.effects.push(.Copy { text }) }
+            a.lines[n].core.act(.LeaveCopy)
+        },
+        .Stay => {
+            if rows != 0 { a.lines[n].core.act(.Scroll { pane: copy.pane.clone(), rows }) }
+            a.lines[n].core.act(.SetCopy { copy })
+        },
+    }
+    true
+}
+
+/// Shows where the cursor is and what is selected, and holds the view still while more comes below. It ends
+/// when the pane has the keyboard no more.
+pub fn App.show_copying(mut a: App, n: u64, k: u64, on: desk.base.PaneRef, keyed: bool) {
+    if !a.copies(n, on.pane) { a.panes.mark(on, mut a.lines[n].core.client.panes[k], .None); return }
+    if !keyed { a.stop_copying(n, k, on); return }
+    let gone = a.lines[n].core.client.panes[k].replica.screen.primary.evicted_rows
+    let copy = (std.mem.take(mut a.lines[n].core.client.copy)) ?? { return }
+    // The oldest lines were let go.
+    if gone > a.lines[n].evicted { move_up(mut copy, gone - a.lines[n].evicted) }
+    a.lines[n].evicted = gone
+    a.panes.mark(on, mut a.lines[n].core.client.panes[k], .Some(copy))
+    a.lines[n].core.client.copy = .Some(move copy)
+}
+
+/// It ends, and the view stays where it is.
+pub fn App.stop_copying(mut a: App, n: u64, k: u64, on: desk.base.PaneRef) {
+    a.lines[n].core.client.copy = .None
+    a.panes.mark(on, mut a.lines[n].core.client.panes[k], .None)
+}
+
+priv fn move_up(mut c: bphux.state.Copy, rows: u64) {
+    c.cursor.row = c.cursor.row.saturating_sub(rows)
+    if c.anchor is .Some(p) { c.anchor = .Some(bphux.state.Pos { row: p.row.saturating_sub(rows), col: p.col }) }
+}
+
+/// What the strip above the pane says meanwhile.
+priv fn copying(c: bphux.state.Copy) -> str {
+    let mark = if c.search_back { "?" } else { "/" }
+    if c.typing { return "${mark}${c.search}_" }
+    if c.missed { return "${c.search}: not found" }
+    if c.anchor is .Some(_) { "Copy mode: y copies, Esc lets go" } else { "Copy mode: v selects, / finds, Esc leaves" }
+}

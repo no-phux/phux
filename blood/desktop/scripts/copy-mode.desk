@@ -1,0 +1,25 @@
+# Copying with the keyboard alone, and selecting everything.
+focus
+size 1000 640
+wait $
+type clear; seq 1 60; echo alpha beta_gamma delta
+key enter
+wait delta
+run copy-mode
+wait Copy mode
+type ?beta
+wait ?beta_
+key enter
+wait y copies
+shot copy-mode.png
+type y
+wait copied: beta
+gone Copy mode
+# The program got none of it.
+type echo $((40+2))
+key enter
+wait 42
+run select-all
+shot select-all.png
+run copy
+wait copied: 1

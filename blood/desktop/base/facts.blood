@@ -44,7 +44,13 @@ pub struct Facts {
     pub window: ui.WindowInfo = ui.WindowInfo {},
     /// None until `Search` was asked for.
     pub search: Option<Search> = .None,
+    /// Who wants to sign with one of the person's keys, in the window in front.
+    pub sign: Option<Sign> = .None,
 }
+
+/// A pane of another computer asks the ssh-agent of this one. `who` and `key` are for the person to read.
+@derive(Eq)
+pub struct Sign { pub line: LineId, pub id: u64, pub who: str, pub key: str }
 
 /// One tab of one session, with its splits. All places are points within the window.
 pub struct Frame {
@@ -95,6 +101,8 @@ pub struct Tile {
     pub below: u64 = 0,
     /// Which match of the search is in view, counted from the newest as 1, and how many there are.
     pub found: Option<(u64, u64)> = .None,
+    /// What copying with the keyboard says there. Empty when nobody does.
+    pub copying: str = "",
     /// It takes a paste as a whole, and runs none of it by itself.
     pub whole: bool = false,
     /// It rang while nobody looked.
@@ -166,6 +174,8 @@ pub struct Computer {
     pub home: str = "",
     /// The answer to the last `Browse`, and what was asked for.
     pub folder: Option<(str, bphux.state.Folder)> = .None,
+    /// Its panes may use this computer's ssh-agent.
+    pub lent: bool = false,
 }
 
 /// Where a session stands when the stored order does not name it. Those follow the ones it does.

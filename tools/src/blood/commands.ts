@@ -5,6 +5,7 @@ import { compare } from "./compare.ts";
 import { desk, patchCheck } from "./desk.ts";
 import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
+import { main as chooseLanes } from "./lanes.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -103,6 +104,22 @@ export const commands: Record<string, Command> = {
         });
       }
       return 0;
+    },
+  },
+  "blood-lanes": {
+    summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
+    usage: "BRANCH [--everything] [--released]",
+    help: "--released says that this run builds the release archives, which need the engine.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          everything: { type: "boolean", default: false },
+          released: { type: "boolean", default: false },
+        },
+      });
+      return chooseLanes(required(positionals[0], "BRANCH"), values.everything, values.released);
     },
   },
   "blood-packed": {

@@ -32,6 +32,26 @@ async function lacking(phux: string, script: string): Promise<string> {
   return (await asked.exited) === 0 ? "" : command;
 }
 
+/** An ssh-agent of this run with one key, `id` in the home of the run. */
+function startAgent(server: Server, socket: string): Bun.Subprocess {
+  const agent = Bun.spawn(["ssh-agent", "-D", "-a", socket], {
+    env: server.env,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  const make =
+    'ssh-keygen -q -t ed25519 -N "" -C desk -f "$HOME/id" && until ssh-add -q "$HOME/id"; do sleep 0.1; done && rm "$HOME/id"';
+  const made = Bun.spawnSync(["sh", "-c", make], {
+    env: { ...server.env, SSH_AUTH_SOCK: socket },
+    stdio: ["ignore", "ignore", "ignore"],
+    timeout: 10_000,
+  });
+  if (!made.success) {
+    agent.kill();
+    throw new Failure("no ssh-agent could be started");
+  }
+  return agent;
+}
+
 /** `SCRIPT [CONFIG]`: builds the app if anything changed, unless `DESK` names one, and answers what it exits with. */
 export async function deskRun(args: readonly string[]): Promise<number> {
   const [script, config, ...rest] = args;
@@ -48,31 +68,39 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   const program = given ?? join(ROOT, "blood/.work/desk/desk");
   const built = given === undefined ? desk(["build", "desk.main", "-o", program]) : 0;
   if (built !== 0) return built;
-  const extra = config === undefined ? "" : await Bun.file(resolve(config)).text();
+  // What a script needs of the server is in a file of its name.
+  const own = path.replace(/\.desk$/, ".toml");
+  const from = config === undefined ? (existsSync(own) ? own : undefined) : resolve(config);
+  const extra = from === undefined ? "" : await Bun.file(from).text();
   // phux takes no socket in a folder that others may write to.
   const mask = process.umask(0o022);
   // Several worktrees run this on one machine: the name says whose it is.
   const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT)}-`));
   const server = await Server.start(phux, folder, extra);
+  let agent: Bun.Subprocess | undefined;
   try {
+    const text = await Bun.file(path).text();
     // A script that says `# no server` begins as the app does for a person who never ran phux.
-    const script = await Bun.file(path).text();
-    const alone = /^# no server$/m.test(script);
+    const alone = /^# no server$/m.test(text);
     // One that says `# keeps windows` has a file of windows, and can start a second app on it.
     const state = join(folder, "home", "windows", "desktop.json");
-    const keeps = /^# keeps windows$/m.test(script) ? ["--state", state] : [];
+    const keeps = /^# keeps windows$/m.test(text) ? ["--state", state] : [];
     if (alone) await server.stop();
     else await server.create("work");
     const bin = join(folder, "bin");
     mkdirSync(bin);
     symlinkSync(phux, join(bin, "phux"));
     // Only this server's environment: one of the person's own is never reached.
-    const env = {
+    const env: Record<string, string> = {
       ...server.env,
       PATH: `${bin}:${server.env["PATH"] ?? ""}`,
       DESK: program,
       DESK_STATE: state,
     };
+    if (/^# ssh agent$/m.test(text)) {
+      env["SSH_AUTH_SOCK"] = join(folder, "agent");
+      agent = startAgent(server, env["SSH_AUTH_SOCK"]);
+    }
     const app = Bun.spawn(
       [program, ...(alone ? [] : ["--session", "work"]), ...keeps, "--script", path],
       {
@@ -85,6 +113,7 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     if (app.signalCode !== null) throw new Failure(`the script was ended by ${app.signalCode}`);
     return status;
   } finally {
+    agent?.kill();
     await stopOthers(server, join(folder, "home"));
     await server.stop();
     // The app may have started another in its place.

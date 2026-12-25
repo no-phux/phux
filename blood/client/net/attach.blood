@@ -104,7 +104,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     core.client.recorded = way.recorded
     ui.path = path.clone()
     ui.typing.on = !far.name.is_empty()
-    ui.agent.wanted = far.agent
+    if far.agent { ui.agent = Serving.to(far.name, if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, AGENT) }
     ui.far = move far
     ui.settle(mut core)
     ui.since_ns = core.now_ns

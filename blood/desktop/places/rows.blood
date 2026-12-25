@@ -63,6 +63,8 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
     if !c.up && !paused { out.push(Row { title: "Try Again", run: with("reconnect-one", "name", c.name) }) }
     if paused { out.push(Row { title: "Resume", run: with("resume-computer", "name", c.name) }) }
     else { out.push(Row { title: "Pause", detail: "stay away until you resume it", run: with("pause-computer", "name", c.name) }) }
+    out.push(if c.lent { Row { title: "Stop Lending Your SSH Keys", detail: "its panes can ask to sign", run: with("lend-keys", "name", c.name) } }
+        else { Row { title: "Lend Your SSH Keys", detail: "you are asked each time", run: with("lend-keys", "name", c.name) } })
     out.push(Row { title: "Remove", detail: "its sessions go on there", run: with("remove-computer", "name", c.name), leaves: true })
     out
 }

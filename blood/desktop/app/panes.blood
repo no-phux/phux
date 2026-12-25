@@ -4,6 +4,9 @@ namespace desk.app
 pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Touch, mut out: desk.base.Out) {
     let n = a.line(on.line) ?? { return }
     let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { return }
+    if touch is .CopyMode { a.copy_mode(n, k, on); return }
+    // The mouse and the search select in their own way, and whoever goes to the end is done.
+    if touch is .Input { input: .PointerDown { .. } } | .Find { .. } | .SelectAll | .Bottom && a.copies(n, on.pane) { a.stop_copying(n, k, on) }
     let had = a.panes.selected(on)
     for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
     // One thing is selected at a time.

@@ -26,6 +26,8 @@ pub struct Read {
     pub theme_dark: Option<bool> = .None,
     pub ink: Option<desk.base.Ink> = .None,
     pub keys: Vec<(desk.base.Chord, str)> = [],
+    /// The computers that may use the ssh-agent.
+    pub lent: Vec<str> = [],
     pub fault: str = "",
 }
 
@@ -62,6 +64,9 @@ pub fn read_of(config: str, desk: str) -> Read {
         r.notes = mode != "off"
         r.theme_name = theme.get_str("name") ?? ""
         r.theme_file = theme.get_str("file") ?? ""
+        if doc.get("remote") is .Some(.Array { items }) {
+            for x in items { if x.get_bool("forward-agent") == .Some(true) && x.get_str("name") is .Some(name) { r.lent.push(name) } }
+        }
     }
     if !desk.trim().is_empty() {
         let doc = try { toml.parse(desk)? } catch {
@@ -72,6 +77,13 @@ pub fn read_of(config: str, desk: str) -> Read {
         }
         if doc.get_str("start") == .Some("home") { r.start = .Home }
         r.ended = doc.get_bool("notify-ended") ?? true
+        // What was chosen here counts, whatever config.toml has for the terminal client.
+        if doc.get_table("lend-keys") is .Some(.Table { entries }) {
+            for e in entries {
+                r.lent.retain { name => name != e.key }
+                if e.value is .Bool(true) { r.lent.push(e.key.clone()) }
+            }
+        }
         let look = doc.get_str("appearance") ?? ""
         if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
     }

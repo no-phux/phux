@@ -52,7 +52,12 @@ export async function runSuites(
   blood: string | undefined,
 ): Promise<ReadonlyMap<string, boolean | undefined>> {
   const { judges } = readSuites();
-  const argv = ["cargo", "nextest", "run", "--locked", ...BUILD];
+  const archive = process.env["PHUX_TEST_ARCHIVE"];
+  const from =
+    archive === undefined
+      ? ["--locked", ...BUILD]
+      : ["--archive-file", archive, "--workspace-remap", ROOT];
+  const argv = ["cargo", "nextest", "run", ...from];
   argv.push("--run-ignored", "all", "--no-fail-fast", "--color", "never");
   argv.push("--status-level", "all", "--final-status-level", "none", "-E", filterset(judges));
   const env: Record<string, string | undefined> = { ...process.env };
