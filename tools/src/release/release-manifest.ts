@@ -22,10 +22,13 @@ import {
   DESKTOP,
   desktopAssetNames,
   desktopEntry,
+  desktopOf,
   DIGEST,
   entry,
+  entrySha,
   fixtures,
   manifest,
+  manifestEntry,
   now,
   render,
   serverAssetName,
@@ -357,20 +360,6 @@ function prune(
     ghRelease("delete-asset", channel, name, "--yes");
     console.log(`pruned ${name}`);
   }
-}
-
-function manifestEntry(document: Table | undefined, product = "phux"): unknown {
-  return table(document?.["products"])[product];
-}
-
-const entrySha = (document: Table | undefined, product = "phux"): string =>
-  str(table(manifestEntry(document, product))["sha"]) ?? "";
-
-/** What a CLI publish leaves as it is in the manifest: the entry of the desktop app, if there is one. */
-export function desktopOf(document: Table | undefined): Table | undefined {
-  const found = manifestEntry(document, DESKTOP);
-  if (found === undefined) return undefined;
-  return desktopEntry(str(table(found)["version"]) ?? "", str(table(found)["sha"]) ?? "");
 }
 
 /** The commit `channel` publishes now, of the CLI or of `product`, or "" before its first build. */
