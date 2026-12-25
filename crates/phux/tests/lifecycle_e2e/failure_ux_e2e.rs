@@ -303,7 +303,8 @@ fn linking_a_plugin_reloads_the_attached_palette() {
     client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
 
     iso.write_config("[status]\nleft = [{ kind = 'windows', format = 'LinkedMarker' }]\n");
-    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/usage");
+    let plugin = crate::runner::manifest_dir().join("../../plugins/usage");
+    let plugin = plugin.to_str().expect("a checkout path in UTF-8");
     let (code, _, stderr) = run_captured(&mut server.cmd_in(&iso, &["plugin", "link", plugin]));
     assert_eq!(code, 0, "plugin link failed: {stderr}");
     client.await_painted(&["LinkedMarker"], CLIENT_DEADLINE);

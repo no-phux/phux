@@ -1,0 +1,68 @@
+/// Does the steps of a script, in the window in front.
+namespace desk
+
+@derive(Copy)
+priv enum Followed {
+    /// Goes on at that time.
+    Later { ns: u64 },
+    Over,
+}
+
+/// Does the steps of the script that are due.
+priv fn follow(mut script: desk.drive.Script, front: Option<u32>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, e: desk.edge.Edge, now: u64) -> Followed needs { Io, ui.WindowHost } {
+    let .Some(win) = front else { return .Later { ns: now } }
+    let seen = "${r.access_text(win)}${e.told()}${a.screens()}"
+    let at = now
+    loop {
+        match script.next(seen, now, grid(a, win)) {
+            .Later { ns } => { at = ns },
+            .Now(step) => { at = now; perform(step, win, mut r, mut a) },
+            .Over => {
+                if !script.failed.is_empty() { say("${script.failed}\n${seen}") }
+                return .Over
+            },
+        }
+        if !script.goes_on() { return .Later { ns: at } }
+    }
+}
+
+/// The rows and columns of the pane with the keyboard.
+priv fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
+    let i = a.windows.find_index({ w => w.id == win })?
+    let t = a.windows[i].facts.tile(a.windows[i].facts.focus.clone()?)?
+    if t.cols == 0 || t.rows == 0 { return .None }
+    .Some(desk.drive.Grid { x: t.at.x, y: t.at.y, cell_w: t.at.w / t.cols.to_f32(), cell_h: t.at.h / t.rows.to_f32() })
+}
+
+/// One step of a script.
+priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+    match step {
+        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
+        .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
+            w.set_logical_size(x, y)
+            // The system would say so. The host is silent about a size that the program gave.
+            let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
+        } },
+        .Run { name } => {
+            let _ = r.send(mut a, win, .In { win, msg: .Run { name: name.clone() } }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+            // What it opened can have the keyboard once it is drawn.
+            a.opened = .Some(win)
+            r.invalidate_all()
+        },
+        .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
+        .Open { item } => a.ask(desk.edge.asked(item)),
+        .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
+        .Give { x, y, items } => r.post_drop(ui.app.WindowDrop { window: win, x: x.to_f32(), y: y.to_f32(), phase: .Done, what: .Some(.Items(items.clone())) }),
+        .Tree { path } => put(path, r.access_text(win)),
+        .Screen { path } => put(path, a.screens()),
+        .Press { .. } | .Cells { .. } | .Wait { .. } | .Sleep { .. } => {},
+    }
+}
+
+/// `800x500`, in points.
+priv fn size_named(text: str) -> Option<(f32, f32)> {
+    let at = text.find("x") ?? { return .None }
+    let w = std.num.parse_u64(text[..at]) ?? { return .None }
+    let h = std.num.parse_u64(text[at + 1..]) ?? { return .None }
+    .Some((w.to_f32(), h.to_f32()))
+}
