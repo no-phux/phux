@@ -132,8 +132,8 @@ pub fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
             name = bphux.screen.name_elsewhere(p, name)
             if p.ask is .Some(q) { ask = q.clone() }
             if p.asker_gone { continue }
-            // Its screen is not known here. These two may be at their prompt without the server's knowing.
-            doubtful = p.foreground == "sh" || p.foreground == "dash"
+            // Its screen is not known here. These may be at their prompt without the server's knowing.
+            doubtful = p.foreground.is_empty() || p.foreground == "sh" || p.foreground == "dash"
         }
         add_waiting(mut out, l, f.session, f.pane, name, ask, doubtful)
     } }
