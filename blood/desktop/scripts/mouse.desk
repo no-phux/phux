@@ -11,7 +11,9 @@ click Find
 wait Commands
 click Settings
 wait Scrollback
-key escape
+# A press on its title does nothing, and one beside it closes it.
+click 500 113
+click 950 600
 gone Scrollback
 right 600 300
 wait Split Right
@@ -20,3 +22,12 @@ type echo a$((1+1))
 key enter
 wait a2
 shot mouse.png
+# A press between two fields keeps what is typed there.
+run new-pane-in
+wait Folder
+type /usr
+click 300 113
+sleep 100
+wait /usr
+click 990 600
+gone Folder

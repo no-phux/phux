@@ -65,7 +65,7 @@ priv fn found_agents(said: str) -> Vec<str> {
     out
 }
 
-priv fn show_field(at: u64, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "make", what: "new-pane-in", keys: "keys/box/${field_names()[at]}/text" } }) }
+priv fn show_field(at: u64, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "make", what: "new-pane-in", keys: "place/keys/box/${field_names()[at]}/text" } }) }
 
 priv fn shown_computer(name: str) -> str { if name.is_empty() { HERE } else { name.clone() } }
 
