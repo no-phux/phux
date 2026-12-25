@@ -19,6 +19,7 @@ import {
   place,
   readBloodPin,
   runWith,
+  unfinished,
 } from "./blood.ts";
 
 const COMMIT = "a".repeat(40);
@@ -152,8 +153,54 @@ test("a compiler is taken only from a run of our own that still has it", () => {
   expect(runWith("blood-x", { message: "Not Found" })).toBeUndefined();
 });
 
+/** A `gh` for which one run of the blood workflow, with the commit PINNED, is not over yet. */
+function busy(pinned: string, artifacts: string): string {
+  const own = { id: 1 };
+  const run = { id: 7, status: "queued", head_sha: "b", head_repository: own, repository: own };
+  return `case "$*" in
+  *workflows/blood.yml*) echo '${JSON.stringify({ workflow_runs: [run] })}' ;;
+  *blood-toolchain.json*) echo '${pinned}' ;;
+  *artifacts*) ${artifacts} ;;
+  *) for to; do :; done; tar -cf "$to/toolchain.tar" -C "$(dirname "$0")/../kept" . ;;
+esac`;
+}
+
+test("only runs of our own branches that are not over can still bring a compiler", () => {
+  const own = { id: 1 };
+  const run = { id: 7, status: "queued", head_sha: "b", head_repository: own, repository: own };
+  const others = [
+    { status: "completed" },
+    { head_repository: { id: 2 } },
+    { head_repository: null },
+  ];
+  const answer = [...others.map((other) => ({ ...run, id: 8, ...other })), run];
+  expect(unfinished({ workflow_runs: answer })).toEqual([{ id: "7", sha: "b" }]);
+  expect(unfinished({ message: "Not Found" })).toEqual([]);
+});
+
+test("a compiler that a run of our CI is making is waited for, but not for ever", () => {
+  const none = `echo '{"artifacts":[]}'`;
+  const later = `name="\${2#*name=}"; seen="$(dirname "$0")/seen"
+    if [ -e "$seen" ]; then
+      echo '${JSON.stringify({ artifacts: [artifact({ name: "NAME" })] })}' | sed "s/NAME/\${name%%&*}/"
+    else touch "$seen"; ${none}; fi`;
+  const came = install(busy(pin(), later));
+  expect(came).toMatchObject({ code: 0, out: "/to/blood-aaaaaaaaaa\n" });
+  expect(came.err).toContain("run 7 is building blood-aaaaaaaaaa");
+  const waits = [install(busy(pin(), none)), install(busy(pin({ commit: "c".repeat(40) }), none))];
+  expect(waits.map(({ err }) => err.includes("run 7 is building"))).toEqual([true, false]);
+  for (const { err } of waits) expect(err).toContain("PHUX_BUILD_BLOOD=1");
+  // In CI the job that makes the compiler would wait for itself.
+  const inCi = install(busy(pin(), none), { CI: "true" });
+  expect(inCi.err).toContain("has to build it");
+  expect(inCi.err).not.toContain("run 7");
+});
+
 /** Runs `install-blood` with a `gh` that has the compiler of COMMIT, or one that RUNS instead. */
-function install(gh?: string): { code: number; out: string; err: string } {
+function install(
+  gh?: string,
+  build: Record<string, string> = {},
+): { code: number; out: string; err: string } {
   const root = mkdtempSync(join(tmpdir(), "install-blood-"));
   try {
     for (const name of ["bin", "kept/blood-aaaaaaaaaa"]) {
@@ -172,9 +219,15 @@ esac`;
     program("bin/curl", "echo 'has to build it' >&2; exit 1");
     const module = JSON.stringify(join(import.meta.dir, "blood.ts"));
     const script = `const { compiler } = await import(${module});
-      console.log(compiler(${JSON.stringify(join(root, "to"))}, ${pin()}));`;
+      console.log(compiler(${JSON.stringify(join(root, "to"))}, ${pin()}, { seconds: 0.01, limit: 0.03 }));`;
     const ran = Bun.spawnSync([process.execPath, "-e", script], {
-      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env["PATH"]}` },
+      env: {
+        ...process.env,
+        CI: "",
+        PHUX_BUILD_BLOOD: "",
+        ...build,
+        PATH: `${join(root, "bin")}:${process.env["PATH"]}`,
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -189,11 +242,15 @@ test("a compiler that our CI built is not built again", () => {
   expect(install()).toMatchObject({ code: 0, out: "/to/blood-aaaaaaaaaa\n" });
 });
 
-test("a compiler is built when gh has none or cannot say", () => {
+test("when gh has none or cannot say, only CI and who asks for it build a compiler", () => {
   for (const gh of ["echo '{\"artifacts\":[]}'", "exit 4", "exit 127"]) {
-    const built = install(gh);
-    expect(built.code).not.toBe(0);
-    expect(built.err).toContain("has to build it");
+    for (const build of [{ CI: "true" }, { PHUX_BUILD_BLOOD: "1" }]) {
+      expect(install(gh, build).err).toContain("has to build it");
+    }
+    const refused = install(gh);
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain("PHUX_BUILD_BLOOD=1");
+    expect(refused.err).not.toContain("has to build it");
   }
 });
 

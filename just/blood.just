@@ -1,5 +1,5 @@
 # The terminal client in Blood (blood/client, blood/parity). Set BLOOD to a
-# compiler; otherwise an installed one is used, or the pinned one is built.
+# compiler; otherwise an installed one is used, or our CI's build of the pinned one.
 
 [private]
 blood-tui-build: worktree-claim
