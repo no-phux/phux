@@ -43,15 +43,14 @@ priv fn App.settle_once(mut a: App) -> bool {
     let called = a.names_shown()
     a.say_kept()
     for w in 0..a.windows.len() {
+        a.stand_still(w)
         a.arrive(w)
         a.fill_as_kept(w)
         if a.arrange(w) { changed = true }
+        if a.goes_on(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for w in a.windows { for f in w.facts.frames {
-        for t in f.tiles { kept.push(t.pane.clone()) }
-        for t in f.still { kept.push(t.pane.clone()) }
-    } }
+    for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept) }
     a.panes.keep(kept)
     a.busy = a.seek_on()
     // What was found comes bit by bit.
@@ -253,7 +252,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
         for t in frame.tiles {
             let k = a.lines[n].core.client.panes.find_index({ x => x.id == t.pane.pane }) ?? { continue }
-            let typed = focus == .Some(t.pane.clone()) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
+            let typed = (focus == .Some(t.pane.clone()) || focus is .None && a.windows[w].drawn().focus == .Some(t.pane.clone())) && a.windows[w].facts.window.focused && a.windows[w].facts.over.is_empty()
             // Nothing came from the server when a question may be answered from now on.
             if a.windows[w].facts.tile(t.pane) is .Some(was) && was.wants != t.wants { changed = true }
             a.show_copying(n, k, t.pane, focus == .Some(t.pane.clone()))
@@ -316,13 +315,6 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
         if x.line.n == now.line.n && x.session == now.session { return if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } }
     }
     []
-}
-
-/// The lines between sessions end where those between the panes of one do: below the last row.
-priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
-    let end: f32 = 0.0
-    for f in frames { for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) } }
-    for d in mut dividers { if d.upright && d.of is .Frames { .. } && end > d.at.y { d.at.h = std.num.min(d.at.h, end - d.at.y) } }
 }
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets

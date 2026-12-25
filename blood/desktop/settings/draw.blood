@@ -20,9 +20,11 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         let fit = fit(f, o.what)
         let first = s.scroll.first(n, fit, at)
         let end = std.num.min(first + fit, n)
-        v.stack("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        // A heading goes with its first row. What stays free there is the room of one.
+        let whole = if page is .None && end < n && is_group(rows[end - 1]) { end - 1 } else { end }
+        v.stack("rows", ui.Box { w: .Fill, h: .Fixed { pt: (end - first).to_f32() * desk.base.ROW } }) { mut v =>
             if at >= first && at < end { desk.base.picked_ground(f, first, (at - first).to_f32() * desk.base.ROW, desk.base.ROW, mut v) { _ => } }
-            v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, mut v) } }
+            v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..whole { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, mut v) } }
         }
         let below = desk.base.more_below([i for i in end..n if !(page is .None && is_group(rows[i]))].len())
         let keys: Vec<(str, str)> = if o.what == "old" { [] } else if page is .Some(_) { [(desk.base.sign(f, .Enter), "keep it")] } else { [row_key(f, rows[std.num.min(at, rows.len() - 1)])] }

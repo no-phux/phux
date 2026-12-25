@@ -54,3 +54,23 @@ pub fn Cells.whole(g: Cells, r: bphux.state.Rect) -> ui.Rect {
 pub fn Cells.text(g: Cells, r: bphux.state.Rect) -> ui.Rect {
     ui.Rect.new(g.x + g.x_of(r.x), g.y + g.y_of(r.y), r.w.to_f32() * g.cell.cell_w, r.h.to_f32() * g.cell.cell_h)
 }
+
+/// Every upright line that goes down to the last row of its panes ends below the last row of all.
+pub fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
+    let all: f32 = 0.0
+    for f in frames { all = std.num.max(all, last_row(f)) }
+    for d in mut dividers {
+        let goes_down = match d.of {
+            .Frames { .. } => true,
+            .Split { line, .. } => frames.any({ f => f.line == line && d.at.y + d.at.h + 1.0 > last_row(f) }),
+            .List | .Dock => false,
+        }
+        if d.upright && goes_down && all > d.at.y { d.at.h = all - d.at.y }
+    }
+}
+
+priv fn last_row(f: desk.base.Frame) -> f32 {
+    let end: f32 = 0.0
+    for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) }
+    end
+}

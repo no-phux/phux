@@ -223,6 +223,7 @@ priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wak
 priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
+    if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.minute is .Some(t) { wake = sooner(wake, t) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }

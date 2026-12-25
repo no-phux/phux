@@ -1,0 +1,77 @@
+/// What a window shows between a change that the person asked for and the picture of what became of it. A new pane
+/// and one that goes to another session come in several messages of the server, and none of the states between
+/// them is worth a look. Where the keys go is not decided here: that is known from the first moment on.
+namespace desk.app
+
+/// After so long the window shows how things are, whatever is missing.
+pub const STILL_NS: u64 = 250000000
+
+pub enum Between {
+    /// The window shows what there is.
+    No,
+    /// It shows what there was.
+    Still { was: desk.base.Facts, until: u64 },
+    /// It took too long, so it is not waited for.
+    Late,
+}
+
+/// A pane on its way from one session to another.
+pub struct Going { pub pane: bphux.state.PaneId, pub from: desk.base.LineId, pub to: desk.base.LineId, pub until: u64 }
+
+/// What is drawn of the panes, the lines and the list.
+pub fn Window.drawn(w: Window) -> view desk.base.Facts { if w.between is .Still { was, .. } { was } else { w.facts } }
+
+/// Before the facts are worked out anew.
+pub fn App.stand_still(mut a: App, w: u64) {
+    let under_way = a.under_way(w)
+    let has = a.windows[w].facts.focus is .Some(_)
+    let next: Option<Between> = match a.windows[w].between {
+        .No => if under_way && has { .Some(.Still { was: a.windows[w].facts.clone(), until: a.now + STILL_NS }) } else { .None },
+        .Still { until, .. } => if a.now >= until { .Some(.Late) } else { .None },
+        .Late => if under_way { .None } else { .Some(.No) },
+    }
+    if next is .Some(n) { a.windows[w].between = n.clone() }
+}
+
+priv fn App.under_way(mut a: App, w: u64) -> bool {
+    let going = std.mem.take(mut a.going)
+    going.retain { g => a.now < g.until && !a.has_gone(g) }
+    a.going = move going
+    let f: view Window = a.windows[w]
+    if a.going.any({ g => f.frames.any({ h => h.line == g.from.n || h.line == g.to.n }) }) { return true }
+    let n = a.keyed(w) ?? { return false }
+    if a.numbered(n) is .Some(i) { a.lines[i].core.awaits() is .Some(_) } else { false }
+}
+
+priv fn App.has_gone(a: App, g: Going) -> bool {
+    let from = if a.line(g.from) is .Some(n) { shows_pane(a.lines[n].core.client, g.pane) } else { false }
+    let to = if a.line(g.to) is .Some(n) { shows_pane(a.lines[n].core.client, g.pane) } else { true }
+    to && !from
+}
+
+priv fn shows_pane(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.any({ t => t.root.slots().any({ s => s.pane() == pane }) }) }
+
+/// After them. True when the window goes on to what there is now, whose picture is there.
+pub fn App.goes_on(mut a: App, w: u64) -> bool {
+    if !(a.windows[w].between is .Still { .. }) || a.under_way(w) { return false }
+    let .Some(on) = a.windows[w].facts.focus.clone() else { return false }
+    // Nor under a name that it has for a moment only: its folder comes a little later.
+    if a.panes.of(on) is .None || a.windows[w].facts.tile(on) is .Some(t) && t.folder.is_empty() { return false }
+    a.windows[w].between = .No
+    true
+}
+
+/// When one that stands still is let go.
+pub fn App.between_wake(a: App) -> Option<u64> {
+    let first: Option<u64> = .None
+    for w in a.windows { if w.between is .Still { until, .. } { first = .Some(std.num.min(first ?? until, until)) } }
+    first
+}
+
+/// The panes whose pictures these frames need.
+pub fn keep_all(frames: [desk.base.Frame], mut kept: Vec<desk.base.PaneRef>) {
+    for f in frames {
+        for t in f.tiles { kept.push(t.pane.clone()) }
+        for t in f.still { kept.push(t.pane.clone()) }
+    }
+}

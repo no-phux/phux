@@ -214,7 +214,7 @@ priv fn veil(f: desk.base.Facts, o: desk.base.Over) -> ui.Style {
 
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = w.facts
+    let f: view desk.base.Facts = w.drawn()
     let out = v.spring("side", if f.list is .Some(_) { 0.0 } else { 1.0 }, ui.motion.Token { enter: desk.base.MOVES, exit: desk.base.MOVES })
     if out > 0.995 { return }
     let at = f.list ?? ui.Rect.new(0.0, w.corner.h, w.list_w, std.num.max(f.window.h - w.corner.h, 0.0))
@@ -230,11 +230,12 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
 
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
+    let was: view desk.base.Facts = w.drawn()
     v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) }))) { mut v =>
         bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
-        v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, f, mut v))
-        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, f, panes, mut v))
+        v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, mut v))
         side(w, mut v)
         if f.show is .Some(at) { back(f, at, mut v) }
         if f.dock is .Some(at) {
@@ -244,7 +245,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             }
         }
         // Above all panes, since these are about them.
-        v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, f, mut v))
+        v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
         v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
         v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
         v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))

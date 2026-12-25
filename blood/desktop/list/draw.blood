@@ -128,18 +128,23 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
 
 priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
-    v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
+    v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         // What runs stands out from the folder it runs in.
-        let at: Option<u64> = if r.depth < 2 { .None } else { try r.text.find(" · ") }
-        let (what, where) = if at is .Some(i) { (r.text[..i].clone(), r.text[i + 4..].clone()) } else { (r.text.clone(), r.also.clone()) }
+        let (what, where) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
         desk.base.one_line("name", what, if where.is_empty() { .Fill } else { .Hug }, name_style(f, r), mut v)
         if !where.is_empty() { desk.base.one_line("pane", where, .Fill, ink(f, f.look.quiet), mut v) }
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
         if !state.is_empty() { v.text("state", state, v.style(ink(f, mark_ink(f, r.mark)))) }
     }
     if r.depth >= 2 { v.describe(0, if state.is_empty() { r.text.clone() } else { "${r.text}, ${state}" }) }
+}
+
+/// `vim · src` is what runs and the folder. In `src · 2` the number belongs to the name.
+priv fn parts_of(name: str) -> (str, str) {
+    let at: Option<u64> = try name.find(" · ")
+    if at is .Some(i) && (std.num.parse_u64(name[i + 4..]) ?? 0) == 0 { (name[..i].clone(), "· ${name[i + 4..]}") } else { (name.clone(), "") }
 }
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
