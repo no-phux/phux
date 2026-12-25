@@ -43,19 +43,29 @@ pub fn Line.with(n: u32, computer: str, path: str, move target: bphux.Target, mo
 
 /// Serves it once. A new connection gets another `gen`.
 pub fn Line.turn(mut l: Line) -> bool needs { Io } {
-    if l.core.placed { l.last = l.keyed() }
+    let shown = l.core.placed
+    if shown { l.last = l.keyed() }
     let dials = l.server.dials
     // Something of the core's own is over now, which only the picture has to say.
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
     let changed = l.server.turn(mut l.core) || due
     if l.server.dials != dials { l.id.gen += 1 }
     l.keep_failures()
+    if !shown { l.back_to_last() }
     if l.core.placed {
         if changed { l.look_for_new() }
         l.say(std.mem.take(mut l.server.typing.said))
         if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
     }
     changed
+}
+
+/// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
+pub fn Line.back_to_last(mut l: Line) {
+    if !l.core.placed { return }
+    let .Some(k) = l.last else { return }
+    if k.pane == l.lasting_focus() { return }
+    if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
 }
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a

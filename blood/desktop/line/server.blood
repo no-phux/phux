@@ -166,7 +166,7 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Ok(read) => { n = read },
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
-        if n == 0 { return s.late_word(mut core) || s.lose(mut core, "the server went away") }
+        if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
         if (try frames(mut s.rx, mut core, mut s.typing)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
         // The answer to a ping, which follows every key, can not be seen.
         if std.mem.take(mut core.touched) { heard = true }
@@ -186,6 +186,9 @@ pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: b
     }
     rx.consume(at)
 }
+
+/// Names the computer, for this one goes on when another is gone.
+priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "the server went away" } else { "${s.host} went away" } }
 
 priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()

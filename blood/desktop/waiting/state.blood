@@ -45,7 +45,7 @@ pub enum Msg {
     /// A change from the real text field: cursor, selection, paste, input methods, undo.
     Edited { id: str, change: ui.FieldChange },
     Step { by: i64 },
-    /// A choice on that card. It fills that card's answer, not the chosen one's.
+    /// A choice on that card, which answers it as a choice in a notice does.
     Choice { id: str, text: str },
     Send,
     /// Approve or deny the approval that was shown, if `shown` is still the held list.
@@ -98,7 +98,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Typed { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = "" },
         .Edited { id, change } => { edit_draft(mut s, f, id, change); s.chosen = id; s.fault = "" },
         .Step { by } => { s.chosen = step_id(cards(s, f), s.chosen, by); place(s, f, mut out) },
-        .Choice { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = ""; place(s, f, mut out) },
+        .Choice { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = ""; send(mut s, f, mut out) },
         .Send => send(mut s, f, mut out),
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
         .Dismiss { id } => dismiss(mut s, f, id, mut out),

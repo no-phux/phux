@@ -24,7 +24,10 @@ pub fn App.settle(mut a: App) -> bool {
         if a.arrange(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for w in a.windows { for f in w.facts.frames { for t in f.tiles { kept.push(t.pane.clone()) } } }
+    for w in a.windows { for f in w.facts.frames {
+        for t in f.tiles { kept.push(t.pane.clone()) }
+        for t in f.still { kept.push(t.pane.clone()) }
+    } }
     a.panes.keep(kept)
     a.busy = a.seek_on()
     // What was found comes bit by bit.
@@ -186,6 +189,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
         let frame = a.frame(n, head, body, a.windows[w].facts.window.scale, mut dividers)
+        if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
         for t in frame.tiles {
@@ -208,6 +212,14 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.list = p.list
     a.windows[w].facts.show = p.show
     changed
+}
+
+/// What that session showed before its connection was lost.
+priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.base.Tile> {
+    for x in before {
+        if x.line.n == now.line.n && x.session == now.session { return if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } }
+    }
+    []
 }
 
 /// The lines between sessions end where those between the panes of one do: below the last row.

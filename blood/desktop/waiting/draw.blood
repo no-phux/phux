@@ -12,7 +12,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
-            if answering(s, all) { v.text("how", "Return sends an answer. An approval has its own key.", v.style(ink(f, f.look.quiet))) }
+            if answering(s, all) { v.text("how", if s.held.is_empty() { "Return sends an answer." } else { "Return sends an answer. An approval has its own key." }, v.style(ink(f, f.look.quiet))) }
         }
     }
     bind(s, f, mut v)
@@ -45,14 +45,13 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
     }
 }
 
-/// For a question that cannot be answered from here.
+/// To see what the question is about, and what else to do with one that cannot be answered from here.
 priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    if !c.doubtful && !c.text.is_empty() { return }
     if c.doubtful && fault(s) != DOUBT { v.text("doubt", DOUBT, v.style(ink(f, f.look.warn))) }
     if c.id.is_empty() { return }
     v.row("aside", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         plain(f, "Show the Pane", mut v, .Visit { id: c.id.clone() })
-        plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() })
+        if c.doubtful || c.text.is_empty() { plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() }) }
     }
 }
 
