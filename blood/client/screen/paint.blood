@@ -1,6 +1,7 @@
 /// Turns one frame into the next on a real terminal with as few bytes as is simple.
 namespace bphux.screen
 
+@inline(always)
 priv fn same(a: Frame, b: Frame, at: u64) -> bool {
     let was = a.cells[at]
     let now = b.cells[at]
@@ -106,6 +107,8 @@ priv struct Pen {
     run_end: u64 = 0,
     /// The row at hand has characters that may be joined.
     joins: bool = false,
+    /// What stands still can be passed over: the terminal shows the frame before.
+    skips: bool = false,
 }
 
 /// Unchanged cells this few are written again and not jumped over: a jump costs about this much.
@@ -235,7 +238,16 @@ priv fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut p
     // What was joined with a changed character is written again up to here.
     let until: u64 = 0
     let looked = false
+    let still = if pen.skips { now.still_after(y, 0) } else { Still { from: now.cols, to: now.cols, next: 0 } }
     while x < now.cols {
+        if x >= still.from {
+            if x == still.from && x >= until {
+                x = still.to
+                still = now.still_after(y, x)
+                continue
+            }
+            still = now.still_after(y, x)
+        }
         if x >= until && same(was, now, y * now.cols + x) {
             x += 1
             continue
@@ -259,7 +271,7 @@ priv fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut p
         if now.cells[y * now.cols + x].glyph == ' ' && now.cols - x > 4 && blank_after(now, x, y) {
             if !pen.placed || pen.y != y || pen.x != x { go(mut out, x, y) }
             if !pen.styled || !pen.style.is_default() { push_style(mut out, vt.Style.default()) }
-            pen = Pen { x, y, placed: true, style: vt.Style.default(), styled: true }
+            pen = Pen { x, y, placed: true, style: vt.Style.default(), styled: true, skips: pen.skips }
             out.push_str("\x1b[K")
             return
         }
@@ -293,6 +305,7 @@ pub fn paint(was: Frame, now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
         let empty = Frame.new(now.cols, now.rows)
         for y in 0..now.rows { push_row(mut out, empty, now, y, mut pen) }
     } else {
+        pen.skips = !now.still.is_empty()
         for y in 0..now.rows { push_row(mut out, was, now, y, mut pen) }
     }
     if out.len() == body {

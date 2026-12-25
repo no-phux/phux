@@ -64,6 +64,10 @@ uint64_t phux_native_clipboard_files(uint8_t *out, uint64_t cap);
 /* Writes the picture on the clipboard as a PNG to a new file for this user alone. `window` is `ui`'s handle. */
 int32_t phux_native_clipboard_save(uint64_t window, const uint8_t *path, uint64_t path_len);
 
+/* Linux. What was selected last in any program: its size without room for it, and then its bytes. */
+uint64_t phux_native_selected_read(uint64_t window, uint8_t *out, uint64_t cap);
+void phux_native_selected_write(uint64_t window, const uint8_t *text, uint64_t len);
+
 /* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
 void phux_native_beep(void);
 void phux_native_dock_number(uint64_t n);

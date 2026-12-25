@@ -8,13 +8,13 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         v.spacer("rest", .Fill, .Fill)
         foot(s, f, at, mut v)
     }
-    v.describe(0, if s.doc is .Some(_) { "File" } else { "Changes" })
+    v.describe(0, if s.doc is .Some(_) { "File" } else { "Changes. Type to look for a file" })
     v.on_input { move e => match e.kind {
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            if press(key, e.mods) is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
+            if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
         },
-        .Text { text } => if typed(text) is .Some(m) { .Send(m) } else { .Take },
+        .Text { text } => if typed(s, text) is .Some(m) { .Send(m) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,
@@ -25,7 +25,7 @@ priv fn changes(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) 
     head(s, f, at, mut v)
     if !s.why.is_empty() { said(f, "why", s.why, f.look.warn, mut v) }
     else if s.all is .None { said(f, "wait", "Reading…", f.look.quiet, mut v) }
-    else if s.count() == 0 { said(f, "none", "Nothing is changed.", f.look.quiet, mut v) }
+    else if s.count() == 0 { said(f, "none", if s.query.is_empty() { "Nothing is changed." } else { "No changed file has this in its name." }, f.look.quiet, mut v) }
     else {
         files(s, f, at, mut v)
         title(s, f, at, mut v)
@@ -72,14 +72,19 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 /// What a key does while the panel has the keyboard.
-pub fn press(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
-    if mods.cmd || mods.ctrl || mods.opt { return .None }
+pub fn press(s: State, key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
+    if mods.opt || mods.shift && (mods.cmd || mods.ctrl) { return .None }
+    if mods.cmd || mods.ctrl { return if key is .Char { ch } { held(std.text.from_scalar(ch).lower()) } else { .None } }
     .Some(match key {
         .Up => .Step { by: -1 },
         .Down => .Step { by: 1 },
         .PageUp => .Page { way: .Back },
         .PageDown => .Page { way: .On },
-        .Space => .Page { way: if mods.shift { .Back } else { .On } },
+        .Left => .Hunk { way: .Back },
+        .Right => .Hunk { way: .On },
+        .Backspace => .Erase,
+        // Between two words that are looked for it is a letter.
+        .Space => if s.doc is .None && !s.query.is_empty() { return .None } else { .Page { way: if mods.shift { .Back } else { .On } } },
         .Home => .End { way: .Back },
         .End => .End { way: .On },
         .Enter => .Edit,
@@ -89,13 +94,17 @@ pub fn press(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
 }
 
 /// What a letter does. The system sends one as text, not as a key.
-pub fn typed(text: str) -> Option<Msg> {
+pub fn typed(s: State, text: str) -> Option<Msg> {
+    if text == " " && (s.doc is .Some(_) || s.query.is_empty()) { return .Some(.Page { way: .On }) }
+    if s.doc is .Some(_) { letter(text) } else { .Some(.Look { text: text.clone() }) }
+}
+
+/// With Ctrl or Cmd, since a letter alone looks for a file while they are listed.
+priv fn held(text: str) -> Option<Msg> { match text { "r" => .Some(.Read), "c" => .Some(.Copy), "o" => .Some(.Whole), _ => .None } }
+
+/// What a letter does over a whole file.
+priv fn letter(text: str) -> Option<Msg> {
     .Some(match text {
-        " " => .Page { way: .On },
-        "n" => .Hunk { way: .On },
-        "p" | "N" => .Hunk { way: .Back },
-        "j" => .Step { by: 1 },
-        "k" => .Step { by: -1 },
         "r" => .Read,
         "c" => .Copy,
         "o" => .Whole,
@@ -116,9 +125,9 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
 
 /// As much of it as fits on one line.
 priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
-    let high = (look.font.size_pt * 1.15).ceil()
+    let high = (look.font.size_pt * 1.35).ceil()
     let ink = v.style(look)
-    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.text_box("text", text, .Fill, .Hug, ink) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
@@ -130,10 +139,21 @@ priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Ms
 priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
     v.row("head", row_box(HEAD, mut v)) { mut v =>
-        one_row("branch", summary(s), face(f, f.look.text), mut v)
+        if s.query.is_empty() { one_row("branch", summary(s), face(f, f.look.text), mut v) } else { sought(s, f, mut v) }
         if s.all is .Some(_) || !s.why.is_empty() { button(f, "read", if s.is_reading() { "Reading…" } else { "Read again" }, "Read the changes again", .Read, mut v) }
         button(f, "close", "Close", "Close the changes", .Close, mut v)
     }
+}
+
+/// What is looked for, and how many files have it.
+priv fn sought(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let of = if s.all is .Some(all) { all.files.len() } else { 0 }
+    let count = "${s.count()} of ${of}"
+    v.row("sought", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.text("query", "${bphux.state.one_line(s.query)}\u{258f}", v.style(face(f, f.look.accent)))
+        one_row("count", count, face(f, f.look.quiet), mut v)
+    }
+    v.describe(0, "Looking for ${s.query}, ${count} files")
 }
 
 /// `main, 2 ahead: 3 files +12 -4`
@@ -155,9 +175,9 @@ priv fn points(dy: f32, precise: bool, high: f32) -> f32 { if precise { dy } els
 priv fn files(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let .Some(all) = s.all else { return }
     let shown = files_shown(s, f)
-    let end = std.num.min(s.files_top + shown, all.files.len())
-    v.list("files", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: shown.to_f32() * FILE } }, ui.ListAt { first: s.files_top, end, anchor: s.files_top, top: 0.0, sticky: .None, count: all.files.len() }) { mut v =>
-        for i in s.files_top..end { file(f, all.files[i], i, i == s.picked, mut v) }
+    let end = std.num.min(s.files_top + shown, s.count())
+    v.list("files", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: shown.to_f32() * FILE } }, ui.ListAt { first: s.files_top, end, anchor: s.files_top, top: 0.0, sticky: .None, count: s.count() }) { mut v =>
+        for i in s.files_top..end { file(f, all.files[s.hits[i]], i, i == s.picked, mut v) }
     }
     v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Files { dy: points(dy, precise, FILE) }) } else { .Pass } }
 }
@@ -205,10 +225,9 @@ priv fn file_words(x: bphux.state.ChangedFile) -> str {
 
 /// The whole path of the file in view, above its diff.
 priv fn title(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let .Some(all) = s.all else { return }
+    let .Some(x) = s.changed() else { return }
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEAD + files_shown(s, f).to_f32() * FILE, at.w, 1.0), fill: f.look.line })
     v.row("title", row_box(HEAD, mut v)) { mut v =>
-        let x: view bphux.state.ChangedFile = all.files[s.picked]
         let name = bphux.state.one_line(x.path)
         let room = std.num.max(at.w - 2.0 * EDGE - 185.0, 0.0) / desk.base.LETTER
         one_row("name", ui.tokens.fit(if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, room.to_u64(), .Left), face(f, f.look.text), mut v)
@@ -268,11 +287,12 @@ priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 
 /// What a button does too is left out where there is no room.
 priv fn keys_line(s: State, wide: f32) -> str {
-    if wide < 380.0 { return if s.doc is .Some(_) { "Space page   Return edit   Esc close" } else if s.count() == 0 { "r read again   Esc close" } else { "↑↓ file   o whole file   Esc close" } }
+    if wide < 380.0 { return if s.doc is .Some(_) { "Space page   Return edit   Esc close" } else if !s.query.is_empty() { "↑↓ file   Esc all files" } else if s.count() == 0 { "Esc close" } else { "Type a name   ↑↓ file   Esc close" } }
     if s.page.paper is .Some(_) { return "Space page   m ${if s.shows is .Drawn { "source" } else { "drawn" }}   r read again   c copy   Return edit   Esc close" }
     if s.page.holds != .Text { return "r read again   Esc close" }
     if s.doc is .Some(_) { return "Space page   r read again   c copy   Return edit   Esc close" }
-    if s.count() == 0 { return "r read again   Esc close" }
-    let most = "↑↓ file   Space page   n p change   o whole file"
-    if wide >= 560.0 { "${most}   r read again   c copy   Return edit   Esc close" } else { "${most}   Esc close" }
+    if !s.query.is_empty() { return "↑↓ file   ←→ change   Return edit   Esc all files" }
+    if s.count() == 0 { return "Esc close" }
+    let most = "Type a name   ↑↓ file   Space page   ←→ change"
+    if wide >= 560.0 { "${most}   Return edit   Esc close" } else { "${most}   Esc close" }
 }

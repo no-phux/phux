@@ -56,7 +56,9 @@ pub fn main() -> u8 needs { Io } {
         let edge = desk.edge.Edge.new(served, scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
+        if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
+        a.old_app = old_app(mac)
         begin(mut a, args, kept.text)
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
@@ -168,6 +170,8 @@ priv fn clipped(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, now: u64, m
     for to in std.mem.take(mut e.pasting) {
         waits.push(e.read_clipboard(r.window_handle(win), to, now))
     }
+    for to in std.mem.take(mut e.pasting_selected) { waits.push(desk.edge.read_selected(r.window_handle(win), to)) }
+    if std.mem.take(mut e.selected) is .Some(text) { native.select(r.window_handle(win), text) }
     if std.mem.take(mut e.copied) is .Some(text) { let _ = ui.engine.host_clipboard_write(r.window_handle(win), text) }
 }
 
@@ -209,31 +213,6 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
     for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
     wake
-}
-
-@derive(Copy)
-priv enum Followed {
-    /// Goes on at that time.
-    Later { ns: u64 },
-    Over,
-}
-
-/// Does the steps of the script that are due.
-priv fn follow(mut script: desk.drive.Script, front: Option<u32>, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, e: desk.edge.Edge, now: u64) -> Followed needs { Io, ui.WindowHost } {
-    let .Some(win) = front else { return .Later { ns: now } }
-    let seen = "${r.access_text(win)}${e.told()}${a.screens()}"
-    let at = now
-    loop {
-        match script.next(seen, now, grid(a, win)) {
-            .Later { ns } => { at = ns },
-            .Now(step) => { at = now; perform(step, win, mut r, mut a) },
-            .Over => {
-                if !script.failed.is_empty() { say("${script.failed}\n${seen}") }
-                return .Over
-            },
-        }
-        if !script.goes_on() { return .Later { ns: at } }
-    }
 }
 
 /// The file that says what was open, for the next start.
@@ -326,50 +305,17 @@ priv fn desk_text() -> str needs { std.sys.Env, std.sys.Fs } {
     std.sys.Fs.read_text("${base}/phux/desktop.toml") ?? ""
 }
 
+/// Where the Rust desktop app keeps its choices.
+priv fn old_app(mac: bool) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let given = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let folder = if mac { "${home}/Library/Application Support" } else if given.starts_with("/") { given } else { "${home}/.config" }
+    "${folder}/sh.phux.rune/prefs.json"
+}
+
 /// Writes to a file, or to standard output for `-`.
 priv fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
     if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
-}
-
-/// The rows and columns of the pane with the keyboard.
-priv fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
-    let i = a.windows.find_index({ w => w.id == win })?
-    let t = a.windows[i].facts.tile(a.windows[i].facts.focus.clone()?)?
-    if t.cols == 0 || t.rows == 0 { return .None }
-    .Some(desk.drive.Grid { x: t.at.x, y: t.at.y, cell_w: t.at.w / t.cols.to_f32(), cell_h: t.at.h / t.rows.to_f32() })
-}
-
-/// One step of a script.
-priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
-    match step {
-        .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
-        .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
-            w.set_logical_size(x, y)
-            // The system would say so. The host is silent about a size that the program gave.
-            let _ = w.post_event(ui.engine.EV_RESIZE, 0, x.to_i32() * 16, y.to_i32() * 16)
-        } },
-        .Run { name } => {
-            let _ = r.send(mut a, win, .In { win, msg: .Run { name: name.clone() } }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
-            // What it opened can have the keyboard once it is drawn.
-            a.opened = .Some(win)
-            r.invalidate_all()
-        },
-        .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
-        .Open { item } => a.ask(desk.edge.asked(item)),
-        .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
-        .Give { x, y, items } => r.post_drop(ui.app.WindowDrop { window: win, x: x.to_f32(), y: y.to_f32(), phase: .Done, what: .Some(.Items(items.clone())) }),
-        .Tree { path } => put(path, r.access_text(win)),
-        .Screen { path } => put(path, a.screens()),
-        .Press { .. } | .Cells { .. } | .Wait { .. } | .Sleep { .. } => {},
-    }
-}
-
-/// `800x500`, in points.
-priv fn size_named(text: str) -> Option<(f32, f32)> {
-    let at = text.find("x") ?? { return .None }
-    let w = std.num.parse_u64(text[..at]) ?? { return .None }
-    let h = std.num.parse_u64(text[at + 1..]) ?? { return .None }
-    .Some((w.to_f32(), h.to_f32()))
 }
 
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.

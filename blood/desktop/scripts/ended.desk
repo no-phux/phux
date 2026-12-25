@@ -3,7 +3,7 @@ focus
 wait $
 sh phux spawn --retain --cwd /usr/share --session work --json -- sh -c 'echo last-$((40+2)); exit 3'
 wait ended 0
-wait 6 of 6
+wait 5 of 5
 run next-tab
 wait last-42
 wait exited 3

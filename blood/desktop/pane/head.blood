@@ -35,18 +35,18 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             v.describe(0, "Answer what this pane asks")
         }
         if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
-        if !t.over.is_empty() {
-            v.text("over", t.over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
+        if t.over is .Some(over) {
+            v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
             let look = button_look(f, f.look.text, mut v)
             if t.ended { v.button_styled("again", "New Shell", look, .Again { on: t.pane.clone() }) }
             v.button_styled("shut", "Close", look, .Shut { on: t.pane.clone() })
         }
-        if !t.copying.is_empty() {
+        if t.copying is .Some(copying) {
             let room = t.head.w - std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) - 20.0
-            v.text("copying", ui.tokens.fit(t.copying, (std.num.max(room, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))
+            v.text("copying", ui.tokens.fit(copying, (std.num.max(room, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))
         } else if here && !taken {
             if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
-            if !t.state.is_empty() { v.text("state", t.state, v.style(small(f.look.quiet))) }
+            if t.state is .Some(state) { v.text("state", state, v.style(small(f.look.quiet))) }
             v.text("session", x.place(), v.style(small(f.look.quiet)))
             // The next name begins right beside it.
             if t.head.x + t.head.w < x.body.x + x.body.w - desk.base.LETTER { v.col("end", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } }) { _ => } }

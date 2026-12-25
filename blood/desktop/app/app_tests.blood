@@ -246,10 +246,10 @@ test "a window comes back with its size and place" {
 }
 
 test "a pane says how its program ended, and whether that is as it should be" {
-    assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == ("exited 3 \u{b7} 1.2 s", false)
-    assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == ("exited 0", true)
-    assert ending(.None, true, "box") == ("box does not answer", false)
-    assert ending(.None, false, "") == ("", true)
+    assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == (.Some("exited 3 \u{b7} 1.2 s"), false)
+    assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == (.Some("exited 0"), true)
+    assert ending(.None, true, "box") == (.Some("box does not answer"), false)
+    assert ending(.None, false, "") == (.None, true)
 }
 
 test "the clipboard's part of what a program sends is found" {
@@ -368,4 +368,16 @@ test "the look follows the system until the person chooses one" {
     a.system_is(.Dark)
     a.system_is(.Light)
     assert a.look.kind is .Dark
+}
+
+test "the first window names the finder, until the finder was opened" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.greeting = .Due
+    let _ = a.settle()
+    assert a.lines[0].note.contains("Find (")
+    let _ = a.settle()
+    a.command("find")
+    let _ = a.settle()
+    assert a.lines[0].note.is_empty() && a.greeting is .Known
 }

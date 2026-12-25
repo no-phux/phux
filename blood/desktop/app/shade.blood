@@ -14,10 +14,10 @@ pub fn App.restyle(mut a: App, kind: Option<ui.terminal.ThemeKind>, size: f32) {
     a.look = a.panes.themed(kind ?? a.shade.system, size)
 }
 
-/// Colours of the person's own. These stay as they are, whatever the system does.
-pub fn App.paint(mut a: App, ink: desk.base.Ink) {
-    a.shade.follows = false
-    a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink))
+/// Colours of a theme, which stay whatever the system does, or for none those of the look itself.
+pub fn App.paint(mut a: App, ink: Option<desk.base.Ink>) {
+    let kind = if ink is .Some(c) { a.shade.follows = false; if c.dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { a.look.kind }
+    a.look = a.panes.wear(kind, a.look.size, ink)
 }
 
 /// The system is light or dark now.

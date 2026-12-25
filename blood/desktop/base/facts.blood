@@ -11,6 +11,9 @@ pub struct LineId { pub n: u32, pub gen: u32 }
 @derive(Eq, Show)
 pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 
+/// What the client and the server leave empty when there is nothing.
+pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
 pub struct Facts {
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
@@ -47,8 +50,8 @@ pub struct Facts {
     pub show: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
     pub over: Vec<Over> = [],
-    /// What Undo would undo, as a sentence. Empty: nothing.
-    pub undo: str = "",
+    /// What Undo would undo, as a sentence.
+    pub undo: Option<str> = .None,
     pub commands: Vec<Command> = [],
     pub keys: Vec<(Chord, str)> = [],
     /// Commands with several keys, one after the other.
@@ -62,8 +65,8 @@ pub struct Facts {
     pub search: Option<Search> = .None,
     /// Who wants to sign with one of the person's keys, in the window in front.
     pub sign: Option<Sign> = .None,
-    /// The version of phux that came out since the person last looked, or empty.
-    pub newer: str = "",
+    /// The version of phux that came out since the person last looked.
+    pub newer: Option<str> = .None,
     /// The list or the line that an action of a plugin shows, and what is to be known of a plugin.
     pub plugins: Vec<PluginInfo> = [],
     pub under: Option<Under> = .None,
@@ -138,137 +141,6 @@ pub fn Sign.said(s: Sign) -> str { "${if s.name.is_empty() { "A process" } else 
 /// The end of it, after the name.
 pub fn Sign.wish(s: Sign) -> str { "on ${s.computer} wants to sign with your key" }
 
-/// One tab of one session, with its splits. All places are points within the window.
-pub struct Frame {
-    pub line: LineId,
-    pub computer: str = "",
-    pub session: str = "",
-    /// The strip above the panes, for the name and for messages.
-    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
-    /// Where the panes are.
-    pub body: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
-    pub tiles: Vec<Tile> = [],
-    /// What it showed last, while there is no connection. It can be read, and takes nothing.
-    pub still: Vec<Tile> = [],
-    /// Its session is on its way. What is typed waits for it.
-    pub opening: bool = false,
-    /// What is wrong with the connection, or empty. It says so until it is no longer so.
-    pub notice: str = "",
-    /// The button that helps with that, or empty. It starts the server, or tries to reach the other computer at once.
-    pub help: str = "",
-    /// A message that stays until the person puts it away.
-    pub note: str = "",
-    /// The command that shows more of the note, or empty.
-    pub offer: str = "",
-    /// What is typed goes to every pane of it.
-    pub in_step: bool = false,
-}
-
-/// What a program may do only once the person says so.
-@derive(Eq)
-pub enum Wants {
-    Read,
-    Write { text: str },
-    /// To open a link here. `note` says what else that takes. A yes counts only once it is `ready`: a press
-    /// just as it came up was meant for the pane.
-    Open { url: str, host: str, note: str, ready: bool },
-}
-
-@derive(Eq)
-pub struct Tile {
-    pub pane: PaneRef,
-    pub at: ui.Rect,
-    /// The row above it that has its name.
-    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
-    pub cols: u64 = 0,
-    pub rows: u64 = 0,
-    pub name: str = "",
-    /// The columns and rows that are left out at the start, when another screen gave the pane a larger size.
-    pub left: u64 = 0,
-    pub top: u64 = 0,
-    pub agent: str = "",
-    pub state: str = "",
-    /// What runs in it, or empty at an idle prompt.
-    pub runs: str = "",
-    pub folder: str = "",
-    /// The program wants the mouse for itself.
-    pub mouse: bool = false,
-    /// Also where it moves with no button down.
-    pub moves: bool = false,
-    /// It fills the screen, and reads the wheel as arrow keys.
-    pub arrows: bool = false,
-    /// Rows that came below while the person looks further up.
-    pub below: u64 = 0,
-    /// Which match of the search is in view, counted from the newest as 1, and how many there are.
-    pub found: Option<(u64, u64)> = .None,
-    /// What copying with the keyboard, or a selection of everything, says there. Empty when there is none.
-    pub copying: str = "",
-    /// It takes a paste as a whole, and runs none of it by itself.
-    pub whole: bool = false,
-    /// Its program reads a password, and no other app can read what is typed.
-    pub secret: bool = false,
-    /// It rang while nobody looked.
-    pub bell: bool = false,
-    /// What its program wants of this computer, and waits for.
-    pub wants: Option<Wants> = .None,
-    /// How its program ended, or why it is out of reach. Empty while it runs.
-    pub over: str = "",
-    /// Nothing went wrong.
-    pub well: bool = false,
-    /// Its program ended, and what it showed is still here.
-    pub ended: bool = false,
-    /// The folder it is in.
-    pub cwd: str = "",
-    /// It asked to be told of keys that are let go.
-    pub releases: bool = false,
-}
-
-/// The usual width of a letter in the row of the names.
-pub const LETTER: f32 = 6.6
-
-/// What is said about it: what is wrong with its connection, else its note.
-pub fn Frame.says(x: Frame) -> str { if x.notice.is_empty() { x.note.clone() } else { x.notice.clone() } }
-
-/// The free end of a name's row where that fits on one line with its button, so that it lies over no name and
-/// no line of a pane. None when it is too long.
-pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
-    let says = x.says()
-    if says.is_empty() { return .None }
-    let need = says.len().to_f32() * LETTER + if x.offer.is_empty() { 80.0 } else { 140.0 }
-    let best: Option<ui.Rect> = .None
-    for t in if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } {
-        if !t.over.is_empty() || !t.copying.is_empty() || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
-        let end = ui.Rect.new(t.head.x + t.head.w - need, t.head.y, need, t.head.h)
-        // The top right one, whichever pane has the keyboard, so that it does not move about.
-        if best is .Some(b) { if end.y > b.y || end.y == b.y && end.x < b.x { continue } }
-        best = .Some(end)
-    }
-    best
-}
-
-/// What a divider moves. A person sees no difference.
-@derive(Eq, Show)
-pub enum Edge {
-    /// The two sides of a split of the server's, which every client shows. `path` leads to it from the
-    /// root, true for each second side.
-    Split { line: LineId, path: Vec<bool> },
-    /// Two frames of this window, beside or below each other.
-    Frames { before: u64, after: u64 },
-    /// The list and what is beside it.
-    List,
-    /// The panes, and the changes beside them.
-    Dock,
-}
-
-pub struct Divider {
-    pub of: Edge,
-    /// It stands upright, between left and right.
-    pub upright: bool,
-    pub at: ui.Rect,
-    /// Both sides and the line.
-    pub area: ui.Rect,
-}
-
 /// How it stands with a computer's server.
 @derive(Copy, Eq, Show)
 pub enum Stands {
@@ -292,13 +164,13 @@ pub struct Computer {
     pub up: bool,
     pub stands: Stands = .Trying,
     /// Why it is not here, in words for the person.
-    pub why: str = "",
+    pub why: Option<str> = .None,
     /// While it is lost, these are the ones it had.
     pub sessions: Vec<Session> = [],
     /// A connection to it, for what is not about one session.
     pub line: LineId = LineId { n: 0, gen: 0 },
     /// The home directory there, once it has been asked for.
-    pub home: str = "",
+    pub home: Option<str> = .None,
     /// The answer to the last `Browse`, and what was asked for.
     pub folder: Option<(str, bphux.state.Folder)> = .None,
     /// Its panes may use this computer's ssh-agent.
@@ -320,8 +192,8 @@ pub struct Session {
     /// Panes that a restart of the server ended, and that it does not start by itself.
     pub lost: Vec<Lost> = [],
     pub in_view: bool = false,
-    /// Its key in the stored order, or empty until the server has said it.
-    pub key: str = "",
+    /// Its key in the stored order, once the server has said it.
+    pub key: Option<str> = .None,
     /// Where that order puts it. `UNPLACED` when it does not name it.
     pub place: u64 = UNPLACED,
 }
@@ -330,12 +202,12 @@ pub struct Session {
 pub struct Lost {
     pub key: str,
     pub name: str,
-    pub path: str = "",
-    /// What would run, in full, and what is set for it. Empty while the server has not said it.
-    pub command: str = "",
+    pub path: Option<str> = .None,
+    /// What would run, in full, and what is set for it. None while the server has not said it.
+    pub command: Option<str> = .None,
     pub env: Vec<str> = [],
     /// Why it cannot be started from here.
-    pub fault: str = "",
+    pub fault: Option<str> = .None,
 }
 
 pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
@@ -343,8 +215,8 @@ pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub l
 pub struct PaneRow {
     pub pane: PaneRef,
     pub name: str,
-    pub agent: str = "",
-    pub state: str = "",
+    pub agent: Option<str> = .None,
+    pub state: Option<str> = .None,
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
@@ -352,8 +224,8 @@ pub struct PaneRow {
     pub path: str = "",
     /// A person gave this pane its name. Twins of those are not rewritten.
     pub given: bool = false,
-    /// What runs in it, or empty at an idle prompt.
-    pub runs: str = "",
+    /// What runs in it. None at an idle prompt.
+    pub runs: Option<str> = .None,
     /// Its shell waits. The name says what ran there last, or where it is.
     pub idle: bool = false,
     /// What its program calls itself, and how that one before ended: for the plugins.
@@ -389,9 +261,9 @@ pub struct Waiting {
     pub place: Place,
     pub computer: str,
     pub name: str,
-    /// Empty when only its state says that it waits.
-    pub id: str = "",
-    pub text: str = "",
+    /// None when only its state says that it waits.
+    pub id: Option<str> = .None,
+    pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
     /// Its pane looks like a shell that waits for a command, so an answer might run as one. That is a guess: a
     /// question is only left out when the server knows that the program which asked is gone.
@@ -403,8 +275,11 @@ pub fn Facts.cwd_of(f: Facts, on: PaneRef) -> str { if f.tile(on) is .Some(t) { 
 
 /// It can be answered: it has an id and a pane.
 pub fn Waiting.open(w: Waiting) -> bool {
-    !w.id.is_empty() && w.place.pane is .Some(_)
+    w.id is .Some(_) && w.place.pane is .Some(_)
 }
+
+/// Whether it is the question with that id.
+pub fn Waiting.is(w: Waiting, id: str) -> bool { if w.id is .Some(x) { x == id } else { false } }
 
 /// A shell prompt with nothing typed after it. Enter would run a command.
 /// Dash stays in line mode at its prompt, so the occupant rule alone does not say the asker has gone.
@@ -436,6 +311,9 @@ pub struct Over {
 /// what is typed after one of them never goes to the panel that was left.
 pub fn Over.is_panel(o: Over) -> bool { o.area == "finder" || o.area == "waiting" || o.area == "settings" }
 
+/// The first of `n` rows that is shown when `fit` have room and the picked one is to be in view.
+pub fn first_shown(n: u64, fit: u64, at: u64) -> u64 { std.num.min(at.saturating_sub(fit / 2), n.saturating_sub(fit)) }
+
 pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
@@ -443,9 +321,6 @@ pub fn Facts.panes_shown(f: Facts) -> u64 {
     for x in f.frames { n += x.tiles.len() }
     n
 }
-
-/// Its session, and the computer when that is not this one.
-pub fn Frame.place(x: Frame) -> str { if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" } }
 
 pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     let i = f.frames.find_index({ x => x.tiles.any({ t => t.pane == pane }) })?
@@ -598,7 +473,7 @@ pub fn Facts.share(f: Facts, on: PaneRef) -> Option<view Share> {
 pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone())] }
 
 /// Whether the computer of a pane in view is out of reach now.
-pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (!x.notice.is_empty() || x.tiles.is_empty() && !x.still.is_empty()) }) }
+pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (x.notice is .Some(_) || x.tiles.is_empty() && !x.still.is_empty()) }) }
 
 /// The same pane on the connection of now, which is another one after its computer was away.
 pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {

@@ -31,8 +31,9 @@ import { PROBES, runProbes } from "./run.ts";
 export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
-    usage: "build desk.main -o FILE | check | test . | run SCRIPT [CONFIG] | page",
-    help: "`run` builds the app and drives it by a script against a throwaway phux server (blood/desktop/README.md), `page` with a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
+    usage:
+      "build desk.main -o FILE | check | test . | run [--jobs N] [--out DIR] [--config FILE] [--may-skip NAME=REASON] SCRIPT... | page",
+    help: "`run` builds the app and drives it by each script against a throwaway phux server (blood/desktop/README.md), with the phux of this tree or the one that PHUX names. It ends with what was skipped and why; in CI a skip fails, unless --may-skip gives a reason for that script. `page` does it with a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
     run(args) {
       if (args[0] === "run") return deskRun(args.slice(1));
       if (args[0] === "page") return deskPage();

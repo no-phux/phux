@@ -307,116 +307,17 @@ priv fn live_panes(l: desk.line.Line) -> Vec<bphux.state.PaneId> {
     out
 }
 
-priv fn App.did_lua(mut a: App, computer: str, id: i64, more: str) { a.tell_lua(computer, "{\"did\":{\"id\":${id}${more}}}") }
-
-/// What it wants of the app, in the window and on the connection where it was started.
-priv fn App.lua_does(mut a: App, computer: str, v: std.json.Value) {
-    let id = number_of(v, "id")
-    if text_of(v, "op") == "float" && a.float_for_lua(computer, id, v) { return }
-    let why = a.do_for_lua(computer, v)
-    if !why.is_empty() && text_of(v, "op") == "focus-pane" { a.lua.late.push(Late { computer: computer.clone(), id, v: v.clone(), until: a.now + COMES_NS }); return }
-    a.answers_lua(computer, id, why)
-}
-
-priv fn App.answers_lua(mut a: App, computer: str, id: i64, why: str) { a.did_lua(computer, id, if why.is_empty() { "" } else { ",\"error\":${std.json.encode(why)}" }) }
+pub fn App.did_lua(mut a: App, computer: str, id: i64, more: str) { a.tell_lua(computer, "{\"did\":{\"id\":${id}${more}}}") }
 
 /// The connection it is about.
-priv fn App.lua_line(a: App, computer: str) -> Option<u64> {
+pub fn App.lua_line(a: App, computer: str) -> Option<u64> {
     for r in a.lua.ran { if r.computer == computer { if a.line(r.line) is .Some(n) { return .Some(n) } } }
     let n = a.showing(a.front()?)?
     if a.lines[n].computer == computer { .Some(n) } else { .None }
 }
 
-priv const AWAY: str = "its session is not in front any more"
-
-/// Why it cannot be done, or empty.
-priv fn App.do_for_lua(mut a: App, computer: str, v: std.json.Value) -> str {
-    let .Some(w) = a.front() else { return "no window is open" }
-    let .Some(n) = a.lua_line(computer) else { return "the session is gone" }
-    let op = text_of(v, "op")
-    let to = text_of(v, "to")
-    let on = named_pane(live_panes(a.lines[n]), text_of(v, "on"))
-    let name = match op {
-        "split" => if to == "left" || to == "right" { "split-right" } else { "split-down" },
-        "focus" => "focus-${to}",
-        "move" => "move-${to}",
-        "close-tab" => "",
-        "tab" | "show-tab" | "resize" | "zoom" | "focus-pane" | "show-session" | "close-float" | "float" => "",
-        "new-tab" => "new-pane",
-        "rename-tab" => "rename-pane",
-        "new-session" => "new-pane-in",
-        other => other.clone(),
-    }
-    if !name.is_empty() {
-        let where: Option<desk.base.PaneRef> = if on is .Some(p) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p }) } else { .None }
-        let command = desk.base.find_command(a.windows[w].facts.commands, name) ?? { return "${op} is not something this app does" }
-        let why = desk.base.why_not(a.windows[w].facts, command.needs)
-        if !why.is_empty() { return why }
-        // Where the keyboard is decides what is beside it, and that must not be another session by now.
-        let by_keyboard = op == "focus" || op == "next-pane" || op == "previous-pane"
-        if (by_keyboard || where is .None) && a.showing(w) != .Some(n) { return AWAY.clone() }
-        let out = desk.base.Out {}
-        out.run_on(name, if by_keyboard { .None } else { where })
-        a.carry_out(w, mut out)
-        return ""
-    }
-    a.go_for_lua(w, n, op, v, on)
-}
-
-priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, on: Option<bphux.state.PaneId>) -> str {
-    let computer = a.lines[n].computer.clone()
-    match op {
-        "resize" => {
-            let to = way_of(text_of(v, "to")) ?? { return "no such direction" }
-            a.lines[n].core.act(.ResizePane { to, cells: std.num.max(number_of(v, "cells"), 1).to_u64() })
-        },
-        "zoom" => if a.showing(w) != .Some(n) { return AWAY.clone() } else if v.get_view("want") is .Some(x) && x.as_bool() == .Some(a.windows[w].facts.filled) { return "" } else { a.fill(w) },
-        "tab" => {
-            let at = number_of(v, "n") - 1
-            if at < 0 || at.to_u64() >= a.lines[n].core.client.tabs.len() { return "there is no such tab" }
-            a.lines[n].core.act(.SelectTab { index: at.to_u64() })
-        },
-        "show-tab" => {
-            let wanted = text_of(v, "tab")
-            let i = a.lines[n].core.client.tabs.find_index({ t => bphux.state.hex_of(t.id) == wanted }) ?? { return "that tab is not in this session" }
-            a.lines[n].core.act(.SelectTab { index: i })
-        },
-        "close-tab" => { let index = a.lines[n].core.client.active; a.lines[n].core.act(.CloseTab { index }) },
-        "close-float" => {
-            let p = named_pane(live_panes(a.lines[n]), text_of(v, "pane")) ?? { return "that pane is not there any more" }
-            a.lines[n].core.act(.ClosePane { pane: p })
-        },
-        "focus-pane" => {
-            for c in a.windows[w].facts.computers.clone() {
-                if c.name != computer { continue }
-                for s in c.sessions {
-                    let all = [p.pane.clone() for p in s.hidden]
-                    for t in s.tabs { for p in t.panes { all.push(p.pane.clone()) } }
-                    for p in all { if word_of(p.pane) == text_of(v, "pane") { a.show(w, desk.base.Place { line: p.line, session: s.name.clone(), pane: .Some(p.pane.clone()) }, .Here); return "" } }
-                }
-            }
-            return "there is no pane ${text_of(v, "pane")}"
-        },
-        "show-session" => {
-            let wanted = text_of(v, "session")
-            for c in a.windows[w].facts.computers.clone() {
-                if c.name != computer { continue }
-                for s in c.sessions { if s.key == wanted || s.name == wanted { a.visit(w, computer, s.name, .None, .Here); return "" } }
-            }
-            return "there is no session ${wanted}"
-        },
-        _ => { let _ = on; return "${op} is not something this app does" },
-    }
-    ""
-}
-
-priv fn named_pane(all: [bphux.state.PaneId], word: str) -> Option<bphux.state.PaneId> {
-    let i = all.find_index({ p => word_of(p) == word })?
-    .Some(all[i].clone())
-}
-
 /// Runs a program in a tab of its own, which is what this app has for a pane over the others.
-priv fn App.float_for_lua(mut a: App, computer: str, id: i64, v: std.json.Value) -> bool {
+pub fn App.float_for_lua(mut a: App, computer: str, id: i64, v: std.json.Value) -> bool {
     let n = a.lua_line(computer) ?? { return false }
     let argv: Vec<str> = []
     if v.get_view("env") is .Some(env) {

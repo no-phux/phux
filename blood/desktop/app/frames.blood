@@ -140,7 +140,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
-    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = "" } }
+    else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].note = ""; a.lines[n].offer = .None } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {
             let session = a.lines[n].core.client.session.name.clone()
@@ -188,7 +188,7 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     a.windows.push(Window { id, frames, facts, list, list_w, opens_at: a.beside_last() })
     let w = a.windows.len() - 1
     let out = desk.base.Out {}
-    desk.settings.begin(mut a.windows[w].areas.settings, mut out)
+    desk.settings.begin(mut a.windows[w].areas.settings, a.old_app, mut out)
     a.carry_out(w, mut out)
     w
 }
@@ -283,53 +283,7 @@ pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
     a.lines[n].core.act(.FocusPane { pane: on.pane.clone() })
 }
 
-priv fn Window.unfill(mut w: Window, lasting: str) { w.full.retain { x => x != lasting } }
-
-/// Gives the window to one pane, whatever is beside it, and back. Each pane keeps it for when one returns.
-pub fn App.fill(mut a: App, w: u64) {
-    let n = a.showing(w) ?? { return }
-    let name = a.lines[n].lasting_focus()
-    if name.is_empty() { return }
-    if a.windows[w].facts.filled { a.windows[w].unfill(name); return }
-    let alone = if a.lines[n].core.client.tab() is .Some(t) { t.root is .Leaf { .. } } else { true }
-    if a.windows[w].frames.len() > 1 || !alone { a.windows[w].full.push(name) }
-}
-
-/// Lets the pane with the keyboard have the window if it is one that fills it. Every other tab in view is whole.
-pub fn App.fill_as_kept(mut a: App, w: u64) {
-    let filled = false
-    for i in 0..a.windows[w].frames.len() {
-        let n = a.numbered(a.windows[w].frames[i].line) ?? { continue }
-        let name = a.lines[n].lasting_focus()
-        let fills = i == a.windows[w].facts.at && !name.is_empty() && a.windows[w].full.contains(name)
-        let .Some(t) = a.lines[n].core.client.tab() else { continue }
-        let alone = t.root is .Leaf { .. }
-        if t.zoomed != (fills && !alone) { a.lines[n].core.act(.ToggleZoom) }
-        if fills { filled = a.windows[w].frames.len() > 1 || !alone }
-    }
-    a.windows[w].facts.filled = filled
-}
-
-/// Every pane gets the same room, whoever made the splits.
-priv fn App.even_out(mut a: App, w: u64) {
-    let cell = a.panes.cell_on(a.windows[w].facts.window.scale).cell_w
-    // For each column, how many panes are side by side in it.
-    let columns: Vec<(u64, u64)> = []
-    for i in 0..a.windows[w].frames.len() {
-        let n = a.numbered(a.windows[w].frames[i].line) ?? { continue }
-        let (wide, tall): (u64, u64) = if a.lines[n].core.client.tab() is .Some(t) { (t.root.along(.Horizontal), t.root.along(.Vertical)) } else { (1, 1) }
-        a.lines[n].core.act(.EvenOut)
-        a.windows[w].frames[i].tall = tall.to_f32()
-        let last = columns.len()
-        if a.windows[w].frames[i].under && last > 0 { columns[last - 1].1 = std.num.max(columns[last - 1].1, wide) } else { columns.push((i, wide)) }
-    }
-    let room = room_of(a.windows[w].room(), a.windows[w].list_wide(), columns.len())
-    let panes: u64 = 0
-    for c in columns { panes += c.1; room -= rest_of(c.1, cell) }
-    if panes == 0 { return }
-    let each = std.num.max(room / panes.to_f32(), 1.0)
-    for c in columns { a.windows[w].frames[c.0].share = c.1.to_f32() * each + rest_of(c.1, cell) }
-}
+pub fn Window.unfill(mut w: Window, lasting: str) { w.full.retain { x => x != lasting } }
 
 /// The pane leaves this window for one of its own. This one goes on with what is left, or with what was
 /// there before.
@@ -349,41 +303,12 @@ priv fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef) {
     a.goals.push((a.windows[last].frames[0].line, desk.base.Place { line: on.line, pane: .Some(on.pane.clone()) }))
 }
 
-/// Another pane of the tab that this one is in.
-pub fn App.sibling(a: App, n: u64, pane: bphux.state.PaneId) -> Option<bphux.state.PaneId> {
-    for t in a.lines[n].core.client.tabs {
-        let slots = t.root.slots()
-        if !slots.any({ s => s.pane() == pane }) { continue }
-        for s in slots { if s.pane() != pane { return .Some(s.pane().to_owned()) } }
-    }
-    .None
-}
-
 /// The ratio with room for a few words left on both sides.
-priv fn App.kept_open(a: App, w: u64, of: desk.base.Edge, ratio: f32) -> f32 {
+pub fn App.kept_open(a: App, w: u64, of: desk.base.Edge, ratio: f32) -> f32 {
     let i = a.windows[w].facts.dividers.find_index({ d => d.of == of }) ?? { return ratio }
     let d: view desk.base.Divider = a.windows[w].facts.dividers[i]
     let least = std.num.min(if d.upright { LEAST_ACROSS / d.area.w } else { LEAST_DOWN / d.area.h }, 0.5)
     std.num.max(std.num.min(ratio, 1.0 - least), least)
-}
-
-pub fn App.divide(mut a: App, w: u64, of: desk.base.Edge, ratio: f32) {
-    match of {
-        .Split { line, path } => if a.line(line) is .Some(n) { a.lines[n].core.act(.SetRatio { path: path.clone(), ratio: a.kept_open(w, of, ratio).to_f64() }) },
-        .Frames { before, after } => if before < after && after < a.windows[w].frames.len() {
-            let part = std.num.max(std.num.min(ratio, 1.0 - LEAST), LEAST)
-            let (x, y) = (a.windows[w].frames[before], a.windows[w].frames[after])
-            if y.under {
-                a.windows[w].frames[before].tall = (x.tall + y.tall) * part
-                a.windows[w].frames[after].tall = (x.tall + y.tall) * (1.0 - part)
-            } else {
-                a.windows[w].frames[before].share = (x.share + y.share) * part
-                a.windows[w].frames[after].share = (x.share + y.share) * (1.0 - part)
-            }
-        },
-        .List => { a.windows[w].list_w = std.num.max(ratio * a.windows[w].facts.window.w, LEAST_LIST) },
-        .Dock => { a.windows[w].dock_w = std.num.max((1.0 - ratio) * a.windows[w].facts.window.w - GAP / 2.0, LEAST_DOCK) },
-    }
 }
 
 /// To the pane that had the keyboard before this one, and again back to this. False when there is none.

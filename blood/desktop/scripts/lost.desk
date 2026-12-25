@@ -3,8 +3,8 @@
 focus
 size 1000 640
 wait $
-sh echo 'echo it runs; read x' > build.sh
-sh phux spawn -- bash "$PWD/build.sh" > /dev/null
+sh echo 'echo it runs; read x' > "$HOME/build.sh"
+sh phux spawn -- bash "$HOME/build.sh" > /dev/null
 wait build.sh
 sh phux server restart
 wait did not come back.

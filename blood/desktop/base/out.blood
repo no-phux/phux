@@ -91,6 +91,8 @@ pub enum Ask {
     Copy { text: str },
     /// Reads the clipboard. `heard` gets it as `Loaded`.
     Paste { area: str, what: str },
+    /// The same with what was selected last, in whichever program, where the system keeps that.
+    PasteSelected { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// The same for one that a pane shows. It may be to a port of that pane's computer.
@@ -136,7 +138,7 @@ pub enum Ask {
     /// Another theme or text size, and other keys, for every window at once. No kind is the system's.
     Restyle { kind: Option<ui.terminal.ThemeKind>, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.
-    Paint { ink: Ink },
+    Paint { ink: Option<Ink> },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
     /// The cursor where a program did not choose one.

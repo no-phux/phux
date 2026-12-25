@@ -1,6 +1,8 @@
 namespace desk.settings
 
-priv const ROW: f32 = 36.0
+priv const ROW: f32 = 32.0
+/// What the box has besides the rows.
+priv const REST: f32 = 112.0
 priv const WIDE: f32 = 520.0
 
 /// What this area has open over the window.
@@ -8,7 +10,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     if o.what == NEXT { guide(s, f, mut v); return }
     let wide = std.num.min(WIDE, std.num.max(f.window.w - 24.0, 280.0))
     let page = page(s, o.what)
-    let rows = sheet(f.mac)
+    let rows = rows_of(s, f.mac)
     let (title, n) = page.clone() ?? ("Settings", rows.len())
     let left = std.num.max(std.num.min(f.over_panes(wide), f.window.w - wide - 8.0), 8.0)
     let top = std.num.max(std.num.min(f.window.h * 0.1, 72.0), 16.0)
@@ -20,10 +22,15 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.bad), pad: ui.Insets.all(8.0) })) }
             if o.what == "themes" { preview(s, f, mut v) }
             let at = if page is .Some(_) { picked(s) } else { at_of(s) }
-            v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max(f.window.h - top - 140.0, ROW * 3.0) }) { mut v =>
-                for i in 0..n { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, i == at, mut v) }
+            // As many as there is room for, around the picked one: `ui` has no call that brings a row into view.
+            let fit = std.num.max((f.window.h - top - (if o.what == "themes" { REST + 76.0 } else { REST })) / ROW, 3.0).to_u64()
+            let first = desk.base.first_shown(n, fit, at)
+            v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                for i in first..std.num.min(first + fit, n) { line(s, f, if page is .Some(_) { .Page { what: o.what.clone() } } else { .Setting { name: rows[i].clone() } }, i, i == at, mut v) }
             }
-            v.text("hint", if page is .Some(_) { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
+            let below = n - std.num.min(first + fit, n)
+            if below > 0 { v.text("below", "${below} more below", v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 2.0) })) }
+            v.text("hint", if o.what == "old" { "The old files are as they were. Esc closes." } else if page is .Some(_) { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
         }
     }
     v.on_input { move e => match e.kind {
@@ -35,6 +42,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             .Enter => .Send(.Take),
             _ => .Pass,
         },
+        .Wheel { dy, .. } => if dy > 0.0 { .Send(.Step { by: 1 }) } else if dy < 0.0 { .Send(.Step { by: -1 }) } else { .Pass },
         _ => .Pass,
     } }
 }
@@ -70,6 +78,10 @@ priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, here: bool, mut v: 
         .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s)) }),
     }
     let ink = f.look.text
+    if row is .Page { what: "old" } && value.is_empty() {
+        v.stack_at("head", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v => v.text_box("text", title, .Fill, .Fill, v.style(ui.Style { pad: ui.Insets.xy(8.0, 9.0), text_trim: .Cap, font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(f.look.quiet) })) }
+        return
+    }
     let style = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 4.0, text_trim: .Cap, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) }
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
         v.button_box("take", title, .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(f.look.picked), ..style }), .Pick { row: i })

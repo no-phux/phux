@@ -351,7 +351,7 @@ test "the list closes after the person's answer, and stays when a question goes 
     // The person may be in the middle of a word.
     assert tend(mut s, gone) == .Stays
     assert field_keys(s, gone) == "keys"
-    s.chosen = f.waiting[0].id.clone()
+    s.chosen = f.waiting[0].id.clone() ?? ""
     put_draft(mut s, f, s.chosen.clone(), "Yes")
     let out = desk.base.Out {}
     send(mut s, f, mut out)
@@ -364,11 +364,11 @@ test "a notice answers its own question, and approves only what it showed whole"
     let f = facts()
     f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, wait(line, 2, "two", "Stop?")]
     s.held = [Held { id: "short", title: "Close pane", who: "", credential: false }, Held { id: "long", title: "x".repeat(200), who: "", credential: false }]
-    s.chosen = f.waiting[1].id.clone()
+    s.chosen = f.waiting[1].id.clone() ?? ""
     let out = desk.base.Out {}
-    replied(mut s, f, f.waiting[0].id, .Chose { at: 1 }, mut out)
+    replied(mut s, f, f.waiting[0].id ?? "", .Chose { at: 1 }, mut out)
     assert out.asks[0] is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "No"
-    assert s.chosen == f.waiting[1].id
+    assert f.waiting[1].is(s.chosen)
     let decided = desk.base.Out {}
     replied(mut s, f, "short", .Chose { at: 1 }, mut decided)
     assert decided.asks[0] is .Exec { args, .. } && args[1] == "approve" && args[args.len() - 1] == "short"
@@ -380,7 +380,7 @@ test "a notice answers its own question, and approves only what it showed whole"
 }
 
 priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
-    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: "q${id}", text: text.clone() }
+    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: .Some("q${id}"), text: desk.base.if_any(text) }
 }
 
 test "an approval that comes into the open list is chosen, and not decided before it can be read" {

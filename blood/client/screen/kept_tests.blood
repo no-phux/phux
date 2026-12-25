@@ -1,0 +1,59 @@
+/// What `kept.blood` leaves alone must be what a client that has drawn nothing yet would draw.
+namespace bphux.screen
+
+/// Bytes a program may write, each of which changes rows in a way of its own.
+priv const WRITES: [str; 24] = [
+    "a", "word ", "\r\n", "\x1b[H", "\x1b[5;7H", "\x1b[K", "\x1b[1J", "\x1b[2J", "\x1b[3;8r", "\x1b[r", "\x1b[2L", "\x1b[3M",
+    "\x1b[41m", "\x1b[0m", "\x1bM", "\x1b[?1049h", "\x1b[?1049l", "日本", "e\u{301}", "\x1b]4;1;#102030\x07", "\x1b]104\x07", "\x1b[4P", "\x1b[3@", "\x1b[4S",
+]
+
+priv fn same_cells(a: Frame, b: Frame) -> bool {
+    if a.cols != b.cols || a.rows != b.rows || a.cursor != b.cursor { return false }
+    for at in 0..a.cells.len() { if !same(a, b, at) { return false } }
+    true
+}
+
+/// One thing that happens to the client; `n` says which.
+priv fn happen(mut c: bphux.state.Client, n: u64) {
+    let pane = n / 7 % 2
+    match n % 40 {
+        0 => { c.overlay = if c.overlay is .None { .Some(.PaneNumbers) } else { .None } },
+        1 => { c.tabs[0].focus = bphux.state.PaneId.local(1 + pane.to_u32()) },
+        2 => { c.active = 1 - c.active },
+        3 => { c.sidebar = !c.sidebar },
+        4 => { c.panes[pane].replica.screen.resize(8 + n / 80 % 5, 30 + n / 90 % 12) },
+        5 => { c.panes[pane].replica.screen.scroll(.Delta(2)) },
+        6 => { c.panes[pane].replica.screen.scroll(.Bottom) },
+        _ => { c.panes[pane].replica.screen.feed_str(WRITES[n / 13 % 24]) },
+    }
+}
+
+test "a screen drawn from the one before is the one drawn from nothing" {
+    for text in ["", "[chrome]\ndim-unfocused = true\n"] {
+        let config: Vec<str> = [text.clone()]
+        let s = Screen.new(config, Outer {})
+        let term = vt.Terminal.new(12, 80)
+        let c = two_panes(80, 12)
+        let n: u64 = 7
+        for step in 0..1500 {
+            n = (n * 1103515245 + 12345) % 2147483648
+            happen(mut c, n / 64)
+            let _ = draw_to(mut s, mut term, c)
+            let anew = Screen.new(config, Outer {})
+            assert same_cells(s.shown, anew.frame(c, NOON))
+            if step % 10 == 0 { assert_shows(term, s.shown) }
+        }
+    }
+}
+
+test "a letter typed leaves the other rows alone" {
+    let s = Screen.new([], Outer {})
+    let term = vt.Terminal.new(12, 80)
+    let c = two_panes(80, 12)
+    let _ = draw_to(mut s, mut term, c)
+    c.panes[1].replica.screen.feed_str("x")
+    let _ = draw_to(mut s, mut term, c)
+    let rows: u64 = 0
+    for was in s.shown.stood { rows += was.inner.h }
+    assert s.shown.still.len() == rows - 1
+}
