@@ -75,10 +75,10 @@ done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
 version="$("$kit/phux" --version | awk '{ print $2; exit }')"
 version="${version%%[+-]*}"
-publish() { # COMMIT: the channel's newest build
+publish() { # COMMIT APP: the channel's newest phux, and its newest app
   local file="phux-blood.$1-$target.tar.gz"
-  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" \
-    '.products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
+  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "$2" \
+    '.products["phux-blood"] = {version: $version, sha: $app} | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
       url: "https://github.com/no-phux/phux/releases/download/blood/\($file)"}})' \
     "$root/packaging/release-manifest/blood.json" >"$SERVED/blood.json"
   minisign -S -s "$kit/key" -m "$SERVED/blood.json" -x "$SERVED/blood.json.minisig" </dev/null >/dev/null
@@ -126,7 +126,9 @@ links() { # rust|blood: that app opens them
   case "$1$mac" in blood1) want="$installed" ;; blood0) want=sh.phux.blood.desktop ;; rust1) want="$rust" ;; *) want=sh.phux.rune.desktop ;; esac
   [ "$got" = "$want" ] || { echo "$got opens them, not $want"; return 1; }
 }
-is() { [ "$(cat "$installed/$build")" = "blood.$1" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"; }
+is() { # PHUX [APP]: the builds that are installed
+  [ "$(cat "$installed/$build")" = "blood.${2:-$1}" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"
+}
 use() { # NAME: a window, typing, pictures
   local proof="$here/linux-proof.sh" what="$installed/$program"
   if [ "$mac" -eq 1 ]; then proof="$here/mac-proof.sh" what="$installed"; fi
@@ -135,7 +137,7 @@ use() { # NAME: a window, typing, pictures
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
 
-publish "$old"
+publish "$old" "$old"
 check "install it: --app --channel blood" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood
 check "the app and phux are of one build" is "$old"
 check "the Rust app still opens phux:// links" links rust
@@ -151,9 +153,20 @@ check "Phux Blood opens phux:// links" links blood
 [ -z "$rust" ] || check "and gives them back" "$installed/$program" --open-links sh.phux.rune
 check "the Rust app opens them again" links rust
 
-publish "$new"
-phux update >"$out/update.txt" 2>&1 || say "FAIL  phux update: $(tail -3 "$out/update.txt" | tr '\n' ' ')"
-check "phux update says that the app came along" grep -q 'Phux Blood updated' "$out/update.txt"
+updates() { # FILE ARGUMENT...
+  local file="$out/$1"
+  shift
+  phux update "$@" >"$file" 2>&1 || say "FAIL  phux update $*: $(tail -3 "$file" | tr '\n' ' ')"
+}
+# A release has the app some minutes after phux.
+publish "$new" "$old"
+updates update-phux.txt
+check "phux alone is new until the app is there too" is "$new" "$old"
+publish "$new" "$new"
+updates check.txt --check
+check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"
+updates update.txt
+check "phux update brings the app, and says so" grep -q 'Phux Blood updated' "$out/update.txt"
 check "both are the new build" is "$new"
 check "the session goes on" sessions
 check "the update did not take the links" links rust
@@ -171,11 +184,11 @@ if [ "$mac" -eq 1 ]; then
   xattr -d com.apple.quarantine "$installed"
 fi
 
-phux update --rollback >"$out/rollback.txt" 2>&1 || say "FAIL  phux update --rollback: $(tail -3 "$out/rollback.txt" | tr '\n' ' ')"
+updates rollback.txt --rollback
 check "both are the old build again" is "$old"
 check "the session goes on after it" sessions
 check "the app of before starts" "$installed/$program" --version
-phux update >"$out/update-again.txt" 2>&1
+updates update-again.txt
 check "and both can be updated once more" is "$new"
 
 # As docs/install-options.md says it.
@@ -184,6 +197,6 @@ rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"
 check "nothing of it stays" bash -c '! find "$1" -maxdepth 2 -iname "*phux*blood*" | grep .' _ "$place"
 [ -z "$rust" ] || check "the Rust app has every file as before" test "$(others)" = "$before"
 check "the session goes on without it" sessions
-phux update >"$out/update-without.txt" 2>&1
+updates update-without.txt
 check "phux update no longer speaks of it" bash -c '! grep -i "phux blood" "$1"' _ "$out/update-without.txt"
 if grep -q '^FAIL' "$results"; then exit 1; fi

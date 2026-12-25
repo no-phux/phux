@@ -44,6 +44,7 @@ refused() {
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/blood.json")"
+app_commit="$(jq -r '.products["phux-blood"].sha' "$ROOT/packaging/release-manifest/blood.json")"
 for binary in phux phux-mcp; do printf '#!/bin/sh\n# blood\n' > "$TMP/build/$binary"; done
 chmod 755 "$TMP/build/"*
 bash "$ROOT/packaging/pack-release.sh" --id "blood.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
@@ -60,11 +61,11 @@ seal() {
   cp /usr/bin/true "$app/Contents/MacOS/phux-blood"
   sed "s/@VERSION@/1.2.3/; s/@BUILD@/1.2.3/; s/sh.phux.blood/${2:-sh.phux.blood}/" \
     "$ROOT/packaging/blood-desktop/Info.plist" > "$app/Contents/Info.plist"
-  echo "blood.$commit" > "$app/Contents/Resources/phux-build"
+  echo "blood.$app_commit" > "$app/Contents/Resources/phux-build"
   echo "$1" > "$app/Contents/Resources/marker"
   codesign --force --sign - "$app" 2>/dev/null || fail "could not seal $app"
 }
-serve() { bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "blood.$commit" "$TARGET" "$SERVED" >/dev/null; }
+serve() { bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "blood.$app_commit" "$TARGET" "$SERVED" >/dev/null; }
 
 seal first
 serve
@@ -72,7 +73,7 @@ installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 [[ $(cat "$APPS/Phux Blood.app/Contents/Resources/marker") == first ]] || fail "not installed"
 codesign --verify --deep --strict "$APPS/Phux Blood.app" || fail "the seal broke on the way"
 [[ $(cat "$APPS/Phux.app/file") == rust ]] || fail "Phux.app changed"
-grep -q blood "$TMP/cli/phux" || fail "no CLI of the same build"
+grep -q blood "$TMP/cli/phux" || fail "no CLI of the channel"
 grep -Fxq "Phux Blood is installed. Open Phux Blood from $(cd "$APPS" && pwd -P)." "$TMP/out" \
   || fail "last line: $(cat "$TMP/out")"
 

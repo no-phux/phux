@@ -12,10 +12,6 @@ import { publishedSha } from "./release-manifest.ts";
 
 /** Release plumbing that the classifier sees as compile-free. */
 const BUILDERS = [
-  // The desktop app, published from the same commit.
-  ".github/workflows/desk-build.yml",
-  "{blood/desktop,packaging/blood-desktop}/**",
-  "tools/src/blood/desk.ts",
   ".github/workflows/build-cli.yml",
   "packaging/{build-release-binaries,pack-release,check-binary-portability}.sh",
   "packaging/{make-server-app,sign-macos-desktop}.sh",

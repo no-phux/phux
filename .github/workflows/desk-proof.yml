@@ -32,34 +32,6 @@ permissions:
 
 jobs:
   # phux and its installer, with a key of this run in the place of the release key.
-  phux-mac:
-    if: inputs.only != 'linux'
-    runs-on: macos-26
-    continue-on-error: ${{ inputs.trial }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - name: Install minisign
-        run: brew install --quiet minisign
-      - name: Build phux
-        env:
-          UNSIGNED: ${{ inputs.signed && '0' || '1' }}
-        run: |
-          set -euo pipefail
-          bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
-          tar -czf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit" .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: proof-phux-aarch64-apple-darwin
-          path: ${{ runner.temp }}/kit.tar.gz
-          retention-days: 3
-
   phux-linux:
     if: inputs.only != 'mac'
     strategy:
@@ -99,16 +71,10 @@ jobs:
 
   mac:
     if: inputs.only != 'linux'
-    needs: phux-mac
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        # GitHub no longer has a Mac with macOS 14, the oldest the app supports.
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+    # One job builds phux and does the rest: Macs are few, and nobody waits for this.
+    runs-on: macos-26
     continue-on-error: ${{ inputs.trial }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,16 +84,20 @@ jobs:
         with:
           name: desk-aarch64-apple-darwin
           path: ${{ runner.temp }}/dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/blood-engine
         with:
-          name: proof-phux-aarch64-apple-darwin
-          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+      - name: Install minisign
+        run: brew install --quiet minisign
+      - name: Build phux
+        env:
+          UNSIGNED: ${{ inputs.signed && '0' || '1' }}
+        run: bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
       - name: Install Phux, the app that must stay as it is
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          brew install --quiet minisign
           tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '[.[].tagName | select(startswith("rune-v"))][0]')"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-macos-arm64.zip' --output "$RUNNER_TEMP/phux.zip"
           ditto -x -k "$RUNNER_TEMP/phux.zip" "$RUNNER_TEMP/phux"
@@ -138,11 +108,7 @@ jobs:
         env:
           RUST_APP: /Applications/Phux.app
           SIGNED: ${{ inputs.signed && '1' || '0' }}
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/kit"
-          tar -xzf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit"
-          bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
+        run: bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
       - name: Check the disk image
         if: ${{ !cancelled() && inputs.signed }}
         run: |
@@ -181,7 +147,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: proof-${{ matrix.os }}
+          name: proof-aarch64-apple-darwin
           path: |
             ${{ runner.temp }}/proof
             !${{ runner.temp }}/proof/*/mac-probe

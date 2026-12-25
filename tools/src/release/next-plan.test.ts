@@ -12,8 +12,8 @@ test.each<[string[], boolean]>([
   [["blood/client/main.blood"], true],
   [["blood/parity/results.json"], false],
   [[".config/blood-toolchain.json"], true],
-  [["blood/desktop/main.blood"], true],
-  [["packaging/blood-desktop/Info.plist"], true],
+  // The desktop app has builds of its own.
+  [["blood/desktop/main.blood", "packaging/blood-desktop/Info.plist"], false],
   [["clients/rune/src/main.rs"], false],
 ])("phux for %p rebuilds: %p", (paths, rebuild) => {
   expect(reason(paths) !== undefined).toBe(rebuild);

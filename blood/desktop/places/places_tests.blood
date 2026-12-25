@@ -54,6 +54,8 @@ test "a new version is offered, and the app says when it is the old one" {
     let out = desk.base.Out {}
     heard(mut s, f, .Ran { what: "check", status: .Some(0), out: "{\"update_available\":true,\"current_label\":\"1.0\",\"target_label\":\"1.1\"}", err: "" }, mut out)
     assert titles(rows(s, f, "update")) == "Install 1.1"
+    let late = "{\"update_available\":false,\"current_label\":\"1.1\",\"desktop\":{\"result\":\"available\",\"detail\":\"abc1234\"}}"
+    assert checked(late) is .Newer { next, .. } && next == "Phux Blood abc1234"
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"failed\",\"detail\":\"read-only\"}}", err: "" }, mut out)
     assert s.failed && s.said.contains("read-only")
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)

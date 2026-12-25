@@ -175,7 +175,8 @@ otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 
 With `--channel blood`, `--app` installs **Phux Blood** beside Phux, once the
 channel publishes it, together with that channel's CLI. `phux update` then
-keeps both on one build, and `phux update --rollback` takes both back. It needs macOS 14.4 on Apple silicon, or Linux
+brings the newest of both, and `phux update --rollback` takes back what the
+last version of phux came with. It needs macOS 14.4 on Apple silicon, or Linux
 with Vulkan and glibc 2.39. To type with an input method on X11, also install
 `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu); Wayland needs nothing
 more. [Phux Blood](./blood-desktop.md) has the command.

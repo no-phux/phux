@@ -249,7 +249,10 @@ pub fn checked(said: str) -> Update {
     let v = std.json.decode<std.json.Value>(said) ?? { return .Unknown }
     let now = text_at(v, "current_label")
     let newer = if v.get_view("update_available") is .Some(x) { x.as_bool() ?? false } else { false }
-    if newer { .Newer { now, next: text_at(v, "target_label") } } else { .Current { now } }
+    if newer { return .Newer { now, next: text_at(v, "target_label") } }
+    // The app comes some minutes after phux itself.
+    if v.get_view("desktop") is .Some(x) && text_at(x, "result") == "available" { return .Newer { now, next: "Phux Blood ${text_at(x, "detail")}" } }
+    .Current { now }
 }
 
 /// phux itself is new at once. The app is the old one until it is opened again.

@@ -1,18 +1,19 @@
-//! Keep Phux Blood, the desktop app in Blood, on the build of the CLI.
+//! Keep Phux Blood, the desktop app in Blood, at the newest build of the blood channel.
 //!
-//! The app is published beside the CLI from the same commit
-//! (`phux-desktop-<release>-<target>.tar.gz`), and only an app that is
-//! already installed is replaced. The app checks nothing itself: it runs
+//! The channel's manifest names the app's commit, which is often another one
+//! than the CLI's: the app is built only when it changed, and is published
+//! after the CLI (`phux-desktop-<release>-<target>.tar.gz`). Only an app that
+//! is already installed is replaced. The app checks nothing itself: it runs
 //! `phux update`, so the one gate is the one here. A release key signed the
 //! digest, and the bytes match it. A macOS app must be notarized by Apple too.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use phux_client_runtime::release::{Asset, Build, Channel};
+use phux_client_runtime::release::{self as shared, Build, Product};
 
 use super::apply::Staging;
-use super::{UpdateEnv, UpdateError, server_bundle};
+use super::{Plan, UpdateEnv, UpdateError, server_bundle};
 
 /// Where an app says which build it is, and how its directory is named.
 struct Layout {
@@ -45,7 +46,9 @@ const fn layout() -> &'static Layout {
 pub(crate) enum Desktop {
     /// Replaced; a running one is the old one until it is opened again.
     Updated,
-    /// Already the CLI's build.
+    /// `--check`: a newer one is published, of this commit in short.
+    Available(String),
+    /// The newest there is.
     Current,
     /// Left as it was.
     Failed(String),
@@ -56,6 +59,7 @@ impl Desktop {
     pub(super) fn document(&self) -> serde_json::Value {
         let (result, detail) = match self {
             Self::Updated => ("updated", None),
+            Self::Available(commit) => ("available", Some(commit)),
             Self::Current => ("current", None),
             Self::Failed(why) => ("failed", Some(why)),
         };
@@ -67,6 +71,9 @@ impl Desktop {
         match self {
             Self::Updated => {
                 Some("desktop:  Phux Blood updated; quit it and open it again".to_owned())
+            }
+            Self::Available(commit) => {
+                Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
             }
             Self::Current => None,
             Self::Failed(why) => Some(format!("desktop:  Phux Blood was not updated ({why})")),
@@ -100,18 +107,42 @@ pub(super) fn find(place: &Path) -> Option<PathBuf> {
     (own && app.join(layout().build).is_file()).then_some(app)
 }
 
-/// Put the installed app on `build`, whose CLI asset is `cli`. `None` without an app, and on every
-/// channel but `blood`, which alone has it.
-pub(super) fn follow(env: &UpdateEnv<'_>, cli: &Asset, build: &Build) -> Option<Desktop> {
-    let app = env.desktop.as_deref()?;
-    // A rollback may go to a build from before the channel, with the app of that time.
-    if build.channel() != Channel::Blood && !holds(&app.with_file_name(PREVIOUS), build) {
-        return None;
-    }
+/// Whether the channel has a newer app than the installed one.
+pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
+    Some(if holds(app, build) {
+        Desktop::Current
+    } else {
+        Desktop::Available(build.commit().unwrap_or_default().chars().take(7).collect())
+    })
+}
+
+/// Put the installed app on the channel's newest one. `None` without an app, and on a channel
+/// that has none.
+pub(super) fn follow(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     if holds(app, build) {
         return Some(Desktop::Current);
     }
-    Some(match replace(env, cli, build, app) {
+    Some(match replace(env, plan, build, app) {
+        Ok(()) => Desktop::Updated,
+        Err(err) => Desktop::Failed(err.to_string()),
+    })
+}
+
+/// After a rollback of the CLI, bring back the app that was used with the restored one, without a
+/// network. `None` when the app did not change since then.
+pub(super) fn go_back(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
+    let app = env.desktop.as_deref()?;
+    let place = app.parent()?;
+    let kept = place.join(PREVIOUS);
+    if !kept_under(&kept, &plan.installed) {
+        return None;
+    }
+    let swapped = Staging::create(place).and_then(|staging| {
+        swap(app, &kept.join(APP), &kept, &staging, &plan.target).map_err(not_replaced)
+    });
+    Some(match swapped {
         Ok(()) => Desktop::Updated,
         Err(err) => Desktop::Failed(err.to_string()),
     })
@@ -121,46 +152,71 @@ fn holds(app: &Path, build: &Build) -> bool {
     fs::read_to_string(app.join(layout().build)).is_ok_and(|text| text.trim_end() == build.tag())
 }
 
-/// The app that was replaced last, beside the present one. `phux update
-/// --rollback` brings it back with the CLI, without a network. It does not
-/// end in `.app`, so macOS never opens it.
+/// Beside the present app, the one that was used with the CLI before this one: `APP`, and in `CLI`
+/// the build of the CLI that it was replaced under. `phux update --rollback` brings it back. No name
+/// there ends in `.app`, so macOS never opens it.
 const PREVIOUS: &str = ".phux-blood-previous";
+const APP: &str = "app";
+const CLI: &str = "phux";
 
-fn replace(env: &UpdateEnv<'_>, cli: &Asset, build: &Build, app: &Path) -> Result<(), UpdateError> {
+/// Whether `kept` has an app that was replaced under the CLI `build`.
+fn kept_under(kept: &Path, build: &Build) -> bool {
+    kept.join(APP).is_dir()
+        && fs::read_to_string(kept.join(CLI)).is_ok_and(|text| text.trim_end() == build.tag())
+}
+
+fn not_replaced(err: std::io::Error) -> UpdateError {
+    UpdateError::Install(format!("could not replace the app: {err}"))
+}
+
+fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Result<(), UpdateError> {
     let place = app.parent().unwrap_or(app);
     // Beside the app, so that the renames stay on one filesystem.
     let staging = Staging::create(place)?;
     let kept = place.join(PREVIOUS);
-    let fresh = if holds(&kept, build) {
-        kept.clone()
+    let fresh = if holds(&kept.join(APP), build) {
+        kept.join(APP)
     } else {
-        download(env, cli, build, &staging)?
+        download(env, plan.host_target, build, &staging)?
     };
-    swap(app, &fresh, &kept, staging.path())
-        .map_err(|err| UpdateError::Install(format!("could not replace the app: {err}")))
+    swap(app, &fresh, &kept, &staging, &plan.target).map_err(not_replaced)
 }
 
-/// Put `fresh` in the place of `app`, and `app` in that of `kept`.
-fn swap(app: &Path, fresh: &Path, kept: &Path, staging: &Path) -> std::io::Result<()> {
-    let aside = staging.join("replaced");
+/// Put `fresh` in the place of `app`, and `app` in `kept`, as replaced under `cli`. One that was
+/// kept under the same CLI stays instead: it is the one from before that CLI.
+fn swap(
+    app: &Path,
+    fresh: &Path,
+    kept: &Path,
+    staging: &Staging,
+    cli: &Build,
+) -> std::io::Result<()> {
+    let bundle = staging.path().join("kept");
+    let aside = bundle.join(APP);
+    fs::create_dir(&bundle)?;
+    fs::write(bundle.join(CLI), cli.tag())?;
     fs::rename(app, &aside)?;
     if let Err(err) = fs::rename(fresh, app) {
         fs::rename(&aside, app)?;
         return Err(err);
     }
+    if kept_under(kept, cli) {
+        return Ok(());
+    }
     if kept.exists() {
         fs::remove_dir_all(kept)?;
     }
-    fs::rename(&aside, kept)
+    fs::rename(&bundle, kept)
 }
 
 fn download(
     env: &UpdateEnv<'_>,
-    cli: &Asset,
+    target: &'static str,
     build: &Build,
     staging: &Staging,
 ) -> Result<PathBuf, UpdateError> {
-    let asset = server_bundle::beside(cli, "phux-desktop-");
+    let cli = shared::asset(Product::Phux, build, target);
+    let asset = server_bundle::beside(&cli, "phux-desktop-");
     let fresh = server_bundle::unpack(
         env.releases,
         env.release_keys,

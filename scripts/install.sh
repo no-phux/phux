@@ -1116,10 +1116,11 @@ install_rune() {
 }
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app of the blood channel, published beside the CLI from the same
-# commit. It goes beside Phux, which stays as it is and keeps opening phux://
-# links until the person says otherwise in Phux Blood. `phux update` keeps it on the CLI's build (its phux-build file says
-# which one it is).
+# The desktop app of the blood channel. The channel's manifest names its commit,
+# which is often another one than the CLI's: it is published after the CLI, and
+# only when it changed. It goes beside Phux, which stays as it is and keeps
+# opening phux:// links until the person says otherwise in Phux Blood.
+# `phux update` brings newer ones (its phux-build file says which one it is).
 
 # The archive's app under the work directory, checked before anything moves.
 unpack_blood_app() {
@@ -1176,7 +1177,7 @@ keep_links() {
   if [ -n "$1" ] && [ "$(links_app)" != "$1" ]; then xdg-mime default "$1" x-scheme-handler/phux >/dev/null 2>&1 || true; fi
 }
 
-# The CLI of the same build, unless a package manager keeps the one here.
+# The channel's CLI, unless a package manager keeps the one here.
 install_blood_cli() {
   if [ ! -e "${install_dir}/phux" ] && has_cli; then
     phux_message warn "the phux CLI here is not the ${channel} channel's; Phux Blood may ask for a newer server"
@@ -1193,8 +1194,11 @@ install_blood_app() {
       blood_app="Phux Blood.app" blood_program=Contents/MacOS/phux-blood blood_build=Contents/Resources/phux-build ;;
     *) blood_app=phux-blood blood_program=phux-blood blood_build=phux-build ;;
   esac
-  resolve phux "$target" "" ""
-  # The manifest's digest is the CLI's; the app's own signed checksum counts.
+  load_manifest "$channel" "${work}/manifest"
+  build_id="$(manifest_value "${work}/manifest" products.phux-blood.sha)"
+  [ -n "$build_id" ] || die "the ${channel} channel has no Phux Blood yet; nothing was installed"
+  matches "$build_id" '[0-9a-f]{40}' || die "the manifest names an invalid Phux Blood commit"
+  # Its signed checksum counts; the manifest has none for it.
   build_sha256=""
   name_asset phux-desktop "$target"
   if [ "$dry_run" -eq 1 ]; then
@@ -1203,9 +1207,10 @@ install_blood_app() {
   fi
   fetch_verified "the ${channel} channel has no Phux Blood for ${target} yet"
   unpack_blood_app
+  app_id="$build_id"
   install_blood_cli
   publish_blood_app
-  detail ok "installed Phux Blood ${build_id} to ${installed}"
+  detail ok "installed Phux Blood ${app_id} to ${installed}"
   where="$(pretty_path "$(cd "$applications_dir" && pwd -P)")"
   if [ "$target" = aarch64-apple-darwin ]; then
     register_bundle_macos "$installed"

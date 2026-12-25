@@ -5,15 +5,7 @@
 // name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -27,7 +19,9 @@ import { isTable, list, str, table, type Table } from "../lib/value.ts";
 import {
   assetName,
   bridgeRecord,
+  DESKTOP,
   desktopAssetNames,
+  desktopEntry,
   DIGEST,
   entry,
   fixtures,
@@ -320,30 +314,31 @@ export function verifiedDist(
   );
 }
 
-/** The desktop app's assets with their digests: all of them, or none where it was not built. */
+/** Each of the desktop app's assets with its digest. */
 export function verifiedDesktop(
   channel: CommitChannel,
   sha: string,
   dist: string,
 ): Record<string, string> {
-  if (!readdirSync(dist).some((name) => name.startsWith("phux-desktop-"))) return {};
   return Object.fromEntries(
     desktopAssetNames(channel, sha).map((name) => [name, verifiedAsset(dist, name)]),
   );
 }
 
-/**
- * The CLI, server-bundle and desktop assets of `channel` among `names` that belong to
- * no commit in `keep`.
- */
+/** The prefixes of the assets that one publish of a channel replaces: the CLI's, or the desktop app's. */
+const CLI_FAMILIES = ["phux-", "phux-server-"];
+const DESKTOP_FAMILIES = ["phux-desktop-"];
+
+/** The assets of `channel` among `names`, of `families`, that belong to no commit in `keep`. */
 export function staleAssets(
   channel: CommitChannel,
   names: readonly string[],
   keep: readonly string[],
+  families: readonly string[] = CLI_FAMILIES,
 ): string[] {
-  const families = [`phux-${channel}.`, `phux-server-${channel}.`, `phux-desktop-${channel}.`];
+  const prefixes = families.map((family) => `${family}${channel}.`);
   return names.filter((name) => {
-    const family = families.find((prefix) => name.startsWith(prefix));
+    const family = prefixes.find((prefix) => name.startsWith(prefix));
     return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
   });
 }
@@ -352,59 +347,98 @@ export function staleAssets(
  * Drop a channel's assets except the commits in `keep`, so a client still
  * downloading the previous build does not 404.
  */
-function prune(channel: CommitChannel, keep: readonly string[]): void {
+function prune(
+  channel: CommitChannel,
+  keep: readonly string[],
+  families: readonly string[] = CLI_FAMILIES,
+): void {
   const names = assetsOf(release(channel)).map((asset) => str(asset["name"]) ?? "");
-  for (const name of staleAssets(channel, names, keep)) {
+  for (const name of staleAssets(channel, names, keep, families)) {
     ghRelease("delete-asset", channel, name, "--yes");
     console.log(`pruned ${name}`);
   }
 }
 
-function manifestEntry(document: Table | undefined): unknown {
-  return table(document?.["products"])["phux"];
+function manifestEntry(document: Table | undefined, product = "phux"): unknown {
+  return table(document?.["products"])[product];
 }
 
-const entrySha = (document: Table | undefined): string =>
-  str(table(manifestEntry(document))["sha"]) ?? "";
+const entrySha = (document: Table | undefined, product = "phux"): string =>
+  str(table(manifestEntry(document, product))["sha"]) ?? "";
 
-/** The commit `channel` publishes now, or "" before its first build. */
-export const publishedSha = (channel: CommitChannel): string =>
-  entrySha(publishedManifest(channel));
+/** What a CLI publish leaves as it is in the manifest: the entry of the desktop app, if there is one. */
+export function desktopOf(document: Table | undefined): Table | undefined {
+  const found = manifestEntry(document, DESKTOP);
+  if (found === undefined) return undefined;
+  return desktopEntry(str(table(found)["version"]) ?? "", str(table(found)["sha"]) ?? "");
+}
+
+/** The commit `channel` publishes now, of the CLI or of `product`, or "" before its first build. */
+export const publishedSha = (channel: CommitChannel, product = "phux"): string =>
+  entrySha(publishedManifest(channel), product);
 
 const NOTES: Record<CommitChannel, string> = {
   next: "Moving next channel (green main). Not a stable release.",
   blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
 };
 
-/** Publish the CLI built at `sha` to `channel`. */
+/** Upload the assets of `dist` with their signed checksums, and check what arrived. */
+function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
+  const paths = Object.keys(built).map((name) => join(dist, name));
+  const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
+  ghRelease("upload", channel, ...files, "--clobber");
+  const uploaded = assetsOf(release(channel));
+  if (Object.entries(built).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)) {
+    throw new Failure("the uploaded bytes do not match the build");
+  }
+  return uploaded;
+}
+
+/** Fails where `sha` does not come after `previous`: an app never goes back. */
+export function refuseOlder(previous: string, sha: string, cwd = process.cwd()): void {
+  if (previous === "" || previous === sha) return;
+  if (git(["merge-base", previous, sha], cwd).trim() !== previous) {
+    throw new Failure(`the published app of ${previous} is not older than ${sha}`);
+  }
+}
+
+/**
+ * Publish the desktop app built at `sha` beside the CLI that the blood channel has now. Runs after
+ * the CLI's publish and never at the same time: both write the manifest.
+ */
+function publishDesktop(sha: string, dist: string): void {
+  valid(SHA, sha, "sha");
+  const channel = "blood";
+  const built = verifiedDesktop(channel, sha, dist);
+  const current = publishedManifest(channel);
+  const phux = manifestEntry(current);
+  if (!isTable(phux)) throw new Failure("the blood channel has no CLI yet");
+  const previous = entrySha(current, DESKTOP);
+  refuseOlder(previous, sha);
+  const version = versionAt(sha);
+  uploadBuilt(channel, dist, built);
+  publishManifest(manifest(channel, phux, now(), desktopEntry(version, sha)), current);
+  prune(channel, [sha, previous || sha], DESKTOP_FAMILIES);
+  console.log(`published Phux Blood ${version} at ${sha} on ${channel}`);
+}
+
+/** Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was. */
 function publishCommit(channel: CommitChannel, sha: string, dist: string): void {
   valid(SHA, sha, "sha");
   const built = verifiedDist(channel, sha, dist);
   // macOS installs run the server from this signed bundle; never publish without it.
   const server = serverAssetName(channel, sha);
   const builtServer = verifiedAsset(dist, server);
-  const desktop = verifiedDesktop(channel, sha, dist);
   const [version, protocol] = [versionAt(sha), protocolAt(sha)];
   const current = publishedManifest(channel);
 
   ensurePrerelease(channel, NOTES[channel], sha);
-  const names = [...TARGETS.map((target) => assetName(channel, sha, target)), server];
-  names.push(...Object.keys(desktop));
-  const paths = names.map((name) => join(dist, name));
-  const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  ghRelease("upload", channel, ...files, "--clobber");
-  const uploaded = assetsOf(release(channel));
-  const digests = assetDigests(uploaded, channel, sha);
-  if (
-    TARGETS.some((target) => digests[target] !== built[target]) ||
-    recordedDigest(uploaded, server) !== builtServer ||
-    Object.entries(desktop).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)
-  ) {
-    throw new Failure("the uploaded bytes do not match the build");
-  }
+  const names = TARGETS.map((target) => [assetName(channel, sha, target), built[target] ?? ""]);
+  const all = Object.fromEntries([...names, [server, builtServer]]) as Record<string, string>;
+  const digests = assetDigests(uploadBuilt(channel, dist, all), channel, sha);
 
   const phux = entry(channel, version, sha, protocol, digests);
-  publishManifest(manifest(channel, phux, now()), current);
+  publishManifest(manifest(channel, phux, now(), desktopOf(current)), current);
   if (channel === "next") {
     const [name, text] = bridgeRecord(sha, version);
     uploadFiles(channel, { [name]: text });
@@ -419,10 +453,11 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
 
 export const releaseManifest: Command = {
   summary: "Build or publish the channel manifests, or check their fixtures.",
-  usage: "stable|next|blood|lts|fixtures [args]",
+  usage: "stable|next|blood|blood-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel
+  blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
@@ -440,6 +475,9 @@ export const releaseManifest: Command = {
       return 0;
     }
     switch (command) {
+      case "blood-desktop":
+        publishDesktop(required(values.sha, "--sha"), required(values.dist, "--dist"));
+        return 0;
       case "stable":
         return stable(required(values.out, "--out"), values.publish === true);
       case "lts":

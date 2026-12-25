@@ -4,6 +4,8 @@ import { mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
+import { git } from "../lib/git.ts";
+import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import {
   desktopAssetNames,
@@ -21,9 +23,11 @@ import {
 } from "./manifest.ts";
 import {
   assetDigests,
+  desktopOf,
   ltsRefusal,
   newestStable,
   recordedDigest,
+  refuseOlder,
   releaseManifest,
   soakPassed,
   staleAssets,
@@ -203,10 +207,10 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
     ]);
   });
 
-  test("the desktop app is published whole, signed and with its disk image, or not at all", () => {
+  test("the desktop app is published whole, signed and with its disk image, and apart from the CLI", () => {
     const [sha, old] = ["c".repeat(40), "d".repeat(40)];
     const dist = mkdtempSync(join(tmpdir(), "release-manifest-desktop-"));
-    expect(verifiedDesktop(channel, sha, dist)).toEqual({});
+    expect(() => verifiedDesktop(channel, sha, dist)).toThrow("was not built");
     const names = desktopAssetNames(channel, sha);
     expect(names).toEqual([
       ...TARGETS.map((target) => `phux-desktop-${channel}.${sha}-${target}.tar.gz`),
@@ -224,7 +228,22 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
       Object.fromEntries(names.map((name) => [name, digest])),
     );
     const stale = desktopAssetNames(channel, old);
-    expect(staleAssets(channel, [...names, ...stale], [sha])).toEqual(stale);
+    expect(staleAssets(channel, [...names, ...stale], [sha])).toEqual([]);
+    const cli = assetName(channel, old, TARGETS[0]);
+    expect(staleAssets(channel, [...names, ...stale, cli], [sha], ["phux-desktop-"])).toEqual(
+      stale,
+    );
+    // A publish of the CLI carries it over.
+    expect(desktopOf(fixture("blood"))).toEqual({ version: "9.8.6", sha: "b".repeat(40) });
+    expect(desktopOf(fixture("next"))).toBeUndefined();
+    expect(desktopOf(undefined)).toBeUndefined();
+  });
+
+  test("a published desktop app never goes back to an older commit", () => {
+    const commit = (ref: string): string => git(["rev-parse", ref], ROOT).trim();
+    const [newer, older] = [commit("HEAD"), commit("HEAD~1")];
+    for (const previous of ["", older, newer]) refuseOlder(previous, newer, ROOT);
+    expect(() => refuseOlder(newer, older, ROOT)).toThrow("is not older than");
   });
 });
 

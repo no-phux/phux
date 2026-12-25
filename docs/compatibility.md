@@ -267,7 +267,7 @@ platforms reject `--open` with exit 2.
 | `artifact` | `archive`, `archive_url`, `checksum_url`, `signature_url`, `sha256` for `planned`/`installed`; else null |
 | `binaries`, `backup` | Binary names and nullable backup path |
 | `server_handoff` | For `installed`/`rolled-back`: `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail`; else null. Check on exit 0. |
-| `desktop` | For an installed Phux Blood: `result` (`updated`, `current`, `failed`) and `detail`; else null. Check on exit 0. |
+| `desktop` | For an installed Phux Blood on the blood channel: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse

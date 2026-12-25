@@ -49,12 +49,13 @@ pub(crate) use outcome::*;
 /// testable with a fake [`ReleaseSource`] and a scratch bin directory.
 pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
     let mut outcome = update_cli(opts, env)?;
-    // Also when the CLI is current: the app may have failed the last time.
-    if !matches!(outcome.action, Action::Checked | Action::Planned) {
-        let plan = &outcome.plan;
-        let cli = shared::asset(Product::Phux, &plan.target, plan.host_target);
-        outcome.desktop = desktop::follow(env, &cli, &plan.target);
-    }
+    // Also when the CLI is current: the app comes some minutes after it.
+    outcome.desktop = match outcome.action {
+        Action::Planned => None,
+        Action::Checked => desktop::check(env, &outcome.plan),
+        Action::RolledBack => desktop::go_back(env, &outcome.plan),
+        Action::UpToDate | Action::Installed => desktop::follow(env, &outcome.plan),
+    };
     Ok(outcome)
 }
 
@@ -106,16 +107,17 @@ fn resolve_plan(
     // A marker chooses the feed, never the identity of the running binary.
     let installed = own_build()?;
     (env.progress)(Phase::Checking(channel));
-    let published = env
-        .releases
-        .manifest(channel)
-        .and_then(|body| {
-            let minisig = env.releases.manifest_signature(channel);
-            signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
-            Ok(body)
-        })
-        .and_then(|body| release::published(&body, channel, host_target));
-    plan(
+    let body = env.releases.manifest(channel).and_then(|body| {
+        let minisig = env.releases.manifest_signature(channel);
+        signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
+        Ok(body)
+    });
+    let app = body
+        .as_deref()
+        .ok()
+        .and_then(|body| release::published_app(body, channel));
+    let published = body.and_then(|body| release::published(&body, channel, host_target));
+    let plan = plan(
         install,
         current,
         &installed,
@@ -123,7 +125,8 @@ fn resolve_plan(
         published,
         pin,
         host_target,
-    )
+    )?;
+    Ok(Plan { app, ..plan })
 }
 
 /// Download and verify before touching the live binaries.
@@ -326,6 +329,7 @@ fn rollback(
         restored_version: Some(version),
         target,
         pinned: false,
+        app: None,
         host_target: release::host_target().unwrap_or("unknown"),
     };
     let handoff = hand_off(opts, env);

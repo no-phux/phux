@@ -500,6 +500,7 @@ pub(super) fn plan(
             &target,
             option_env!("PHUX_BUILD_ANCESTORS").unwrap_or_default(),
         ),
+        app: None,
         target,
         host_target,
     })
