@@ -15,6 +15,7 @@ use crate::commands::{LuaAction, LuaArgs};
 use crate::human::Table;
 
 mod plugin_script;
+mod serve;
 mod types;
 
 /// The verb `phux lua <action>` names when it needs no server socket.
@@ -24,7 +25,7 @@ pub(crate) const fn socketless(action: &LuaAction) -> Option<&'static str> {
         LuaAction::Actions { .. } => Some("lua actions"),
         LuaAction::Keymap { .. } => Some("lua keymap"),
         LuaAction::Types { .. } => Some("lua types"),
-        LuaAction::Do { .. } | LuaAction::Script { .. } => None,
+        LuaAction::Do { .. } | LuaAction::Script { .. } | LuaAction::Serve { .. } => None,
     }
 }
 
@@ -35,6 +36,7 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
         LuaAction::Actions { config, json } => inspect(config, json, Some(actions)),
         LuaAction::Keymap { config, json } => inspect(config, json, Some(keymap)),
         LuaAction::Types { check } => types::run(check.as_deref()),
+        LuaAction::Serve { host } => serve::run(host.as_deref(), socket),
         LuaAction::Script { path, capabilities } => {
             plugin_script::run(&path, capabilities.as_deref(), socket)
         }

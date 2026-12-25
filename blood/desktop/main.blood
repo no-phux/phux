@@ -55,6 +55,8 @@ pub fn main() -> u8 needs { Io } {
         let a = desk.app.App.new(mac)
         let edge = desk.edge.Edge.new(served, scripted)
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
+        if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
+        a.plugins.dir = bphux.net.state_dir()
         begin(mut a, args, kept.text)
         for x in items { a.ask(desk.edge.asked(x)) }
         // The windows that take what other apps drop.
@@ -199,6 +201,9 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
     for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
     wake
 }
@@ -268,7 +273,8 @@ priv fn hear_system(mut a: desk.app.App, win: u32) -> Vec<desk.app.Event> needs 
                 a.opened = .Some(win)
                 heard.push(.In { win, msg: .Run { name: command.clone() } })
             },
-            .Chosen { .. } | .Failed { .. } => {},
+            .Chosen { request, items } => if request == desk.app.CHOSEN { heard.push(desk.edge.chosen(items)) },
+            .Failed { id, message } => if id == desk.app.CHOSEN { heard.push(desk.edge.chosen_not(message)) },
         }
     }
 }

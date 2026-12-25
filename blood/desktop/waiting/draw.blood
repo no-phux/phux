@@ -26,10 +26,10 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
     let box = v.style(ui.Style { pad: ui.Insets.all(6.0), radius: 4.0, bg: .Some(if here { f.look.picked } else { ui.Color.clear() }) })
     v.col("c${i}", ui.Box { h: .Hug, gap: 4.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.text)))
+            v.text_box("name", c.name, .Fill, .Hug, v.style(ink(f, f.look.quiet)))
             if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
         }
-        if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.quiet))) }
+        if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
         if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
         if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
         if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
@@ -41,7 +41,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: u
         if c.about is .Question && c.note.is_empty() { field(s, f, c, here, mut v) }
         if c.about is .Question { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
-        if c.about is .Moved { v.button("ok", "OK", .Dismiss { id: c.id.clone() }) }
+        if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
     }
 }
 

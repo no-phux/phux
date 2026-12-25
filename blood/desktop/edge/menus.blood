@@ -5,7 +5,7 @@ namespace desk.edge
 priv const MENUS: [(str, str); 5] = [
     ("", "settings keys computers check-update"),
     ("File", "new-window new-pane new-pane-in - close-pane close-window bring-back"),
-    ("Edit", "undo - copy paste - find-in-pane find"),
+    ("Edit", "undo - copy paste paste-screenshot insert-file - find-in-pane find"),
     ("View", "toggle-list waiting go-back - fill-window - bigger-text smaller-text text-size"),
     ("Pane", "split-right split-down even-out - focus-left focus-right focus-up focus-down - rename-pane move-to-window"),
 ]

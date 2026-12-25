@@ -40,6 +40,8 @@ pub enum Msg {
     /// It is to go, now that its program has ended, or a shell is to take its place.
     Shut { on: desk.base.PaneRef },
     Again { on: desk.base.PaneRef },
+    /// To the question that its program asks.
+    Answer { on: desk.base.PaneRef },
     /// The buttons of what is open.
     Yes,
     CopyIt,
@@ -61,6 +63,9 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
         desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
+        desk.base.Command { name: "open-under", title: "Open Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "copy-under", title: "Copy Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
         desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
         desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
@@ -82,6 +87,15 @@ pub fn commands() -> Vec<desk.base.Command> {
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     // What is selected may be in another pane than the one with the keyboard.
     if act.name == "copy" { if f.selection is .Some(p) { touch(p, .Copy, mut out) }; return }
+    if f.under is .Some(u) {
+        match act.name {
+            // What the text said of it is not known here, so it is shown first.
+            "open-under" => { follow(mut s, f, u.on, .Url(u.link.clone()), false, mut out); return },
+            "copy-under" => { out.asks.push(.Copy { text: u.link.clone() }); return },
+            "open-with" => { out.asks.push(.OpenWith { plugin: desk.base.argument(act, "plugin"), id: desk.base.argument(act, "id") }); return },
+            _ => {},
+        }
+    }
     let .Some(p) = on else { return }
     if act.name == "find-in-pane" { find(mut s, p, mut out); return }
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
@@ -132,6 +146,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Allow { on, yes } => allow(f, on, yes, mut out),
         .Shut { on } => out.input(on.line, .ClosePane { pane: on.pane.clone() }),
         .Again { on } => out.run_on("start-again", .Some(on)),
+        .Answer { on } => out.run_on("waiting", .Some(on)),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
         .ReadIt => { out.asks.push(.Close); read(s, mut out) },

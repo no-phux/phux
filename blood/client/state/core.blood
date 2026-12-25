@@ -79,6 +79,8 @@ pub struct Core {
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
     pub touched: bool = false,
+    /// A program wrote something. Whether it can be seen, its pane knows.
+    pub printed: bool = false,
     /// Ask the server only for replays: it sent a state this client could not read.
     pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
@@ -89,6 +91,7 @@ pub struct Core {
     priv talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
+    pub kind: Kind = .Terminal,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,

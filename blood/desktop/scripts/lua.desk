@@ -1,0 +1,54 @@
+# The person's Lua, as Rex has it: five files from the repository's examples and tests, none of them changed.
+# needs lua serve
+focus
+size 1000 640
+wait $
+sh c="$XDG_CONFIG_HOME/phux"; mkdir -p "$c"; cp examples/lua/sessions.lua integrations/rex/phux_chat.lua blood/desktop/scripts/lua/*.lua "$c/"; phux new -s other --json -- sh -c 'echo the other one; cat'; printf 'for _, f in ipairs{ "greet", "layer", "window", "phux_chat", "sessions" } do require(f) end\n' > "$c/init.lua"; printf '\n' >> "$c/config.toml"
+# sessions.lua: an action that asks the server, on its key.
+run find
+wait Find
+type switch session by name
+wait Ctrl+Alt+S
+shot lua-find.png
+key escape
+key ctrl-alt-s
+wait Switch session
+wait other
+shot lua-pick.png
+type oth
+key enter
+gone Switch session
+wait the other one
+run previous-session
+gone the other one
+# greet.lua: a question with rows, one with a line of text, and an action of Rex's own on a key.
+key ctrl-alt-g
+wait Pick a greeting
+key escape
+wait picked cancelled
+key ctrl-alt-i
+wait Your name
+type Ada
+key enter
+wait hello Ada
+# layer.lua: a pane over the others that is closed by its id, and the keyboard is back where it was.
+key ctrl-alt-k
+wait Layer closed by id
+key escape
+# window.lua: tabs made on the server, and the keyboard in the first of them.
+key ctrl-alt-w
+wait New windows returned
+key escape
+# phux_chat.lua: what goes wrong is said, with the line.
+run lua:phux_chat
+wait Open phux Chat failed
+shot lua-failed.png
+run close-plugin-card
+# A mistake in the file is shown with its line, and the keys stay.
+sh printf '\nrequire("greet"\n' >> "$XDG_CONFIG_HOME/phux/init.lua"
+wait Load Again
+wait init.lua
+shot lua-mistake.png
+key ctrl-alt-s
+wait Switch session
+key escape

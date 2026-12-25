@@ -86,4 +86,14 @@ test "Select All takes the lines above the view too" {
     does(mut a, .SelectAll)
     for p in a.lines[0].core.client.panes { if p.id == pane_no(1) { std.test.assert_eq("all", p.replica.screen.selected_text(), "a\nb\nc\nd\ne\nf") } }
     assert a.windows[0].facts.selection is .Some(_)
+    std.test.assert_eq("says how much", says(a), "6 lines selected")
+    // Two more came in front of what was the oldest.
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) {
+        assert p.searched
+        p.replica.screen.set_selection(vt.Selection { anchor: vt.AbsPoint.new(2, 0), focus: vt.AbsPoint.new(5, 19), kind: .Char })
+    } }
+    let _ = a.settle()
+    std.test.assert_eq("takes them in", says(a), "6 lines selected")
+    does(mut a, .Deselect)
+    std.test.assert_eq("let go", says(a), "")
 }

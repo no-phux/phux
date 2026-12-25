@@ -57,7 +57,7 @@ priv fn for_person(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.In
     let (col, row) = cell_at(t, e.x, e.y)
     let mods = terminal_mods(e.mods, f.mac)
     match e.kind {
-        .Down { button: .Right, .. } => menu(t.pane, t.at.x + e.x, t.at.y + e.y, mut out),
+        .Down { button: .Right, .. } => { out.asks.push(.Under { on: t.pane.clone(), col, row }); menu(t.pane, t.at.x + e.x, t.at.y + e.y, mut out) },
         .Down { button, clicks } => touch(t.pane, .PointerDown { button: button_of(button).1, col, row, x_pt: e.x, y_pt: e.y, clicks: clicked(clicks), mods }, mut out),
         .Up { button } => touch(t.pane, .PointerUp { button: button_of(button).1, col, row, x_pt: e.x, y_pt: e.y, mods }, mut out),
         .Move => touch(t.pane, .PointerMove { col, row, x_pt: e.x, y_pt: e.y, mods }, mut out),

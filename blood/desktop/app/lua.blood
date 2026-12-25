@@ -1,0 +1,429 @@
+/// The person's Lua, `init.lua` as Rex has it. `phux lua serve` runs it, one for each computer whose panes it
+/// is used on: what it declares are commands and keys here, and what only an app can do it asks of this one.
+/// Each side says a line of JSON at a time (`crates/phux/src/commands/lua/serve.rs`).
+namespace desk.app
+
+/// Who hears what it says. No area has this name.
+pub const LUA: str = "lua"
+
+priv const ACTION: str = "lua:"
+priv const KEY: str = "lua-key:"
+/// How long a pane may take to open.
+priv const OPENS_NS: u64 = 10000000000
+priv const COMES_NS: u64 = 3000000000
+
+pub struct Lua {
+    /// The file, or empty when there is none.
+    path: str = "",
+    /// It is read once more by the one who watches it, just after the first time.
+    fresh: bool = false,
+    /// Name and title.
+    actions: Vec<(str, str)> = [],
+    /// Each key as Rex writes it, and the action that it runs when that is all it does.
+    keys: Vec<(str, str)> = [],
+    unbound: Vec<str> = [],
+    /// The computers that one runs for. The one for this computer has no name.
+    started: Vec<str> = [],
+    /// What was started last on each.
+    ran: Vec<LuaRun> = [],
+    /// Questions, the oldest first. One at a time is shown.
+    asks: Vec<LuaAsk> = [],
+    floats: Vec<Float> = [],
+    /// Panes that are to have the keyboard and are not known here yet: what it just made comes a moment later.
+    late: Vec<Late> = [],
+}
+
+priv struct Late { computer: str, id: i64, v: std.json.Value, until: u64 }
+
+/// Something that the person started, and where. `text` is what was said for it.
+pub struct LuaRun { pub computer: str, pub line: desk.base.LineId, pub text: str }
+
+pub struct LuaAsk { computer: str, id: i64, until: u64, pub ask: desk.base.PluginAsk }
+
+/// A pane that it opened over the others: a tab of its own, and back to `back` once it has ended.
+priv struct Float {
+    computer: str,
+    line: desk.base.LineId,
+    id: i64,
+    before: Vec<bphux.state.PaneId>,
+    back: Option<bphux.state.PaneId>,
+    until: u64,
+    types: str,
+    pane: Option<bphux.state.PaneId> = .None,
+    had: bool = false,
+}
+
+pub fn Lua.wake(l: Lua) -> Option<u64> {
+    let at: Option<u64> = .None
+    for q in l.asks { at = .Some(std.num.min(at ?? q.until, q.until)) }
+    for x in l.late { at = .Some(std.num.min(at ?? x.until, x.until)) }
+    for f in l.floats { if f.pane is .None { at = .Some(std.num.min(at ?? f.until, f.until)) } }
+    at
+}
+
+/// It as one of the plugins, when there is a file.
+pub fn Lua.info(l: Lua) -> Option<desk.base.PluginInfo> {
+    if l.path.is_empty() { return .None }
+    let n = l.actions.len()
+    .Some(desk.base.PluginInfo { id: LUA.clone(), name: "Your Lua", on: .Always, note: "${n} ${if n == 1 { "action" } else { "actions" }}, ${l.keys.len()} ${if l.keys.len() == 1 { "key" } else { "keys" }}, from ${l.path}" })
+}
+
+/// Reads the file, or reads it again.
+pub fn App.load_lua(mut a: App) {
+    let all = a.lua.started.clone()
+    if !all.contains("") { all.push("") }
+    for c in all { a.tell_lua(c, "{\"load\":{}}") }
+}
+
+/// The one for another computer starts when it is needed.
+priv fn App.tell_lua(mut a: App, computer: str, text: str) {
+    if !a.lua.started.contains(computer) {
+        a.lua.started.push(computer.clone())
+        if text != "{\"load\":{}}" { a.effects.push(.Lua { computer: computer.clone(), text: "{\"load\":{}}" }) }
+    }
+    a.effects.push(.Lua { computer: computer.clone(), text: text.clone() })
+}
+
+/// Its actions, and a command for each key that does more than run one. Only the first are in the finder.
+pub fn Lua.commands(l: Lua) -> Vec<desk.base.Command> {
+    let out: Vec<desk.base.Command> = []
+    for x in l.actions {
+        let key = ""
+        for k in l.keys { if k.1 == x.0 { key = chord_of(k.0) } }
+        out.push(desk.base.Command { name: "${ACTION}${x.0}", title: x.1.clone(), group: .Plugin, mac: key.clone(), linux: key, from: "Lua" })
+    }
+    for k in l.keys {
+        if l.actions.any({ x => x.0 == k.1 }) { continue }
+        let key = chord_of(k.0)
+        out.push(desk.base.Command { name: "${KEY}${k.0}", title: "Lua: ${k.0}", group: .Plugin, given: "key", mac: key.clone(), linux: key, from: "Lua" })
+    }
+    out
+}
+
+/// A key as Rex and the plugins write it, for `parse_chord`.
+pub fn chord_of(key: str) -> str { key.replace("+", "-").replace("super-", "cmd-") }
+
+/// All that can be done. A key of the person's Lua, or one it gives up, is taken from what we ship.
+pub fn App.commands(a: App) -> Vec<desk.base.Command> {
+    let out = all_commands()
+    let lua = a.lua.commands()
+    let gone = [desk.base.parse_chord(chord_of(k), a.mac) for k in a.lua.unbound]
+    for c in lua { gone.push(desk.base.parse_chord(c.linux, a.mac)) }
+    for c in mut out {
+        let key = desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac)
+        if key is .Some(_) && gone.contains(key) { c.mac = ""; c.linux = "" }
+    }
+    out.append_move(move lua)
+    let more = a.plugins.commands(a.mac, out)
+    out.append_move(move more)
+    out
+}
+
+/// Gives every window the commands and keys that there are now.
+pub fn App.relist(mut a: App) {
+    let all = a.commands()
+    let out = desk.base.Out {}
+    for w in mut a.windows {
+        w.facts.commands = all.clone()
+        desk.settings.rebind(w.areas.settings, w.facts, mut out)
+    }
+    if a.front() is .Some(w) { a.carry_out(w, mut out) }
+}
+
+pub fn is_lua(name: str) -> bool { name.starts_with(ACTION) || name.starts_with(KEY) }
+
+/// Runs an action, or what a key does, for that pane and on its computer.
+pub fn App.run_lua(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
+    let n = if on is .Some(p) { a.line(p.line) } else { a.showing(w) }
+    let .Some(n) = n else { return }
+    let where: Vec<str> = []
+    if on is .Some(p) { where.push("\"pane\":${std.json.encode(word_of(p.pane))}") }
+    let session = a.lines[n].core.order_key(a.lines[n].core.client.session.id)
+    if !session.is_empty() { where.push("\"session\":${std.json.encode(session)}") }
+    let what = if name.starts_with(ACTION) { "\"run\":{\"name\":${std.json.encode(name[ACTION.len()..])}" } else { "\"press\":{\"key\":${std.json.encode(name[KEY.len()..])}" }
+    where.insert(0, what) ?? {}
+    a.start_lua(LuaRun { computer: a.lines[n].computer.clone(), line: a.lines[n].id, text: "{${std.text.join(where, ",")}}}" })
+}
+
+pub fn App.start_lua(mut a: App, move run: LuaRun) {
+    let computer = run.computer.clone()
+    let text = run.text.clone()
+    a.lua.ran.retain { r => r.computer != computer }
+    a.lua.ran.push(move run)
+    a.tell_lua(computer, text)
+}
+
+priv fn word_of(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" } }
+
+/// What it said, or how it ended.
+pub fn App.heard_lua(mut a: App, computer: str, news: desk.base.News) {
+    match news {
+        .Loaded { what: "file", .. } => { if std.mem.take(mut a.lua.fresh) { return }; a.load_lua() },
+        .Loaded { text: .Some(said), .. } => {
+            let v = std.json.decode<std.json.Value>(said) ?? { return }
+            if v.get_view("loaded") is .Some(x) { if computer.is_empty() { a.lua_loaded(x) } }
+            else if v.get_view("do") is .Some(x) { a.lua_does(computer, x) }
+            else if v.get_view("ask") is .Some(x) { a.lua.asks.push(question(computer, x, a.now)) }
+            else if v.get_view("log") is .Some(x) { if text_of(x, "level") == "warn" || text_of(x, "level") == "error" { a.lua_says(computer, text_of(x, "text")) } }
+            else if v.get_view("done") is .Some(x) { if !text_of(x, "why").is_empty() { a.lua_failed(computer, text_of(x, "name"), text_of(x, "why")) } }
+        },
+        .Ran { .. } => {
+            a.lua.started.retain { c => c != computer }
+            a.lua.asks.retain { q => q.computer != computer }
+            // A phux that does not know it yet says so at once.
+            if computer.is_empty() && !a.lua.path.is_empty() { a.plugins.card = .Some(.Lua { name: "Lua", how: "it has stopped", said: [], run: .None }) }
+        },
+        _ => {},
+    }
+}
+
+/// What the file declares. With a mistake that stops it, what the last good one declared stays.
+priv fn App.lua_loaded(mut a: App, v: std.json.Value) {
+    let path = text_of(v, "path")
+    let known = !a.lua.path.is_empty()
+    if path != a.lua.path && !path.is_empty() {
+        a.lua.fresh = true
+        a.effects.push(.Watch { to: Asker { win: 0, area: LUA, what: "file" }, path: path.clone() })
+    }
+    a.lua.path = path.clone()
+    let why = text_of(v, "error")
+    let notes = bphux.state.words(v, "notes")
+    a.plugins.fails(LUA, why)
+    if a.plugins.card is .Some(.Lua { run: .None, .. }) { a.plugins.card = .None }
+    if !why.is_empty() {
+        if known { notes.push("Your keys and actions stay as they were until it is mended.") }
+        a.plugins.card = .Some(.Lua { name: "Lua", how: why, said: move notes, run: .None })
+        if known { return }
+    } else if !notes.is_empty() { let how = notes.remove(0) ?? ""; a.plugins.card = .Some(.Lua { name: "Lua", how, said: move notes, run: .None }) }
+    a.lua.actions = [(text_of(x, "name"), text_of(x, "title")) for x in list_of(v, "actions")]
+    a.lua.keys.clear()
+    for x in list_of(v, "keys") { a.lua.keys.push((text_of(x, "key"), text_of(x, "runs"))) }
+    a.lua.unbound = bphux.state.words(v, "unbound")
+    a.relist()
+    if path.is_empty() {
+        a.effects.push(.Lua { computer: "", text: "" })
+        a.lua.started.retain { c => !c.is_empty() }
+    }
+}
+
+priv fn App.lua_says(mut a: App, computer: str, text: str) {
+    for r in a.lua.ran { if r.computer == computer { if a.line(r.line) is .Some(n) { a.lines[n].say(text); return } } }
+    if a.front() is .Some(w) { if a.showing(w) is .Some(n) { a.lines[n].say(text) } }
+}
+
+priv fn App.lua_failed(mut a: App, computer: str, name: str, why: str) {
+    let title = name.clone()
+    for x in a.lua.actions { if x.0 == name { title = x.1.clone() } }
+    let said = why.trim().split("\n")
+    let how = said.remove(0) ?? ""
+    let run: Option<LuaRun> = .None
+    for r in a.lua.ran { if r.computer == computer { run = .Some(r.clone()) } }
+    a.plugins.fails(LUA, "${title}, ${how}")
+    // The end says the most.
+    if said.len() > 6 { said = said[said.len() - 6..].to_vec() }
+    a.plugins.card = .Some(.Lua { name: title, how, said, run })
+}
+
+priv fn question(computer: str, v: std.json.Value, now: u64) -> LuaAsk {
+    let ask = desk.base.PluginAsk { title: text_of(v, "title"), hint: text_of(v, "hint"), several: yes(v, "several"), other: yes(v, "other") }
+    let begins = text_of(v, "text")
+    if v.get_view("items") is .Some(_) {
+        ask.rows = [desk.base.PluginRow { id: text_of(x, "id"), label: text_of(x, "label"), detail: text_of(x, "detail"), ticked: yes(x, "ticked") } for x in list_of(v, "items")]
+        ask.typed = begins
+    } else { ask.text = .Some(begins) }
+    let s = if v.get_view("seconds") is .Some(x) { x.as_f64() ?? 300.0 } else { 300.0 }
+    LuaAsk { computer: computer.clone(), id: number_of(v, "id"), until: now + (std.num.min(std.num.max(s, 0.0), 86400.0) * 1000000000.0).to_u64(), ask }
+}
+
+/// The answer to the question that is shown, or that there is none.
+pub fn App.answer_lua(mut a: App, picked: [str], text: Option<str>) {
+    let q = a.lua.asks.remove(0) ?? { return }
+    let more = if text is .Some(t) { ",\"text\":${std.json.encode(t)}" } else if picked.is_empty() { "" } else { ",\"picked\":[${std.text.join([std.json.encode(p) for p in picked], ",")}]" }
+    a.tell_lua(q.computer, "{\"answer\":{\"id\":${q.id}${more}}}")
+}
+
+/// Questions that nobody waits for any more go, and panes that it opened come and go.
+pub fn App.settle_lua(mut a: App) {
+    let now = a.now
+    a.lua.asks.retain { q => q.until > now }
+    for x in std.mem.take(mut a.lua.late) {
+        let why = a.do_for_lua(x.computer, x.v)
+        if !why.is_empty() && now < x.until { a.lua.late.push(x.clone()) } else { a.answers_lua(x.computer, x.id, why) }
+    }
+    for f in std.mem.take(mut a.lua.floats) {
+        let x = f.clone()
+        if a.tend_float(mut x) { a.lua.floats.push(move x) }
+    }
+}
+
+/// False when it is over.
+priv fn App.tend_float(mut a: App, mut f: Float) -> bool {
+    let .Some(n) = a.line(f.line) else { return false }
+    let there = live_panes(a.lines[n])
+    let focus: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
+    if f.pane is .Some(p) {
+        if there.contains(p) { f.had = focus == .Some(p.clone()); return true }
+        if f.had && f.back is .Some(b) && there.contains(b) { a.lines[n].core.act(.FocusPane { pane: b.clone() }) }
+        return false
+    }
+    if focus is .Some(p) && !f.before.contains(p) {
+        if !f.types.is_empty() { a.lines[n].core.act(.PasteTo { pane: p.clone(), text: f.types.clone() }) }
+        a.did_lua(f.computer, f.id, ",\"pane\":${std.json.encode(word_of(p))}")
+        f.pane = .Some(p)
+        return true
+    }
+    if a.now < f.until { return true }
+    a.did_lua(f.computer, f.id, ",\"error\":\"the pane did not open\"")
+    false
+}
+
+priv fn live_panes(l: desk.line.Line) -> Vec<bphux.state.PaneId> {
+    let out: Vec<bphux.state.PaneId> = []
+    for t in l.core.client.tabs { for s in t.root.slots() { for e in s.entries { out.push(e.pane.clone()) } } }
+    out
+}
+
+priv fn App.did_lua(mut a: App, computer: str, id: i64, more: str) { a.tell_lua(computer, "{\"did\":{\"id\":${id}${more}}}") }
+
+/// What it wants of the app, in the window and on the connection where it was started.
+priv fn App.lua_does(mut a: App, computer: str, v: std.json.Value) {
+    let id = number_of(v, "id")
+    if text_of(v, "op") == "float" && a.float_for_lua(computer, id, v) { return }
+    let why = a.do_for_lua(computer, v)
+    if !why.is_empty() && text_of(v, "op") == "focus-pane" { a.lua.late.push(Late { computer: computer.clone(), id, v: v.clone(), until: a.now + COMES_NS }); return }
+    a.answers_lua(computer, id, why)
+}
+
+priv fn App.answers_lua(mut a: App, computer: str, id: i64, why: str) { a.did_lua(computer, id, if why.is_empty() { "" } else { ",\"error\":${std.json.encode(why)}" }) }
+
+/// The connection it is about.
+priv fn App.lua_line(a: App, computer: str) -> Option<u64> {
+    for r in a.lua.ran { if r.computer == computer { if a.line(r.line) is .Some(n) { return .Some(n) } } }
+    let n = a.showing(a.front()?)?
+    if a.lines[n].computer == computer { .Some(n) } else { .None }
+}
+
+/// Why it cannot be done, or empty.
+priv fn App.do_for_lua(mut a: App, computer: str, v: std.json.Value) -> str {
+    let .Some(w) = a.front() else { return "no window is open" }
+    let .Some(n) = a.lua_line(computer) else { return "the session is gone" }
+    let op = text_of(v, "op")
+    let to = text_of(v, "to")
+    let on = named_pane(live_panes(a.lines[n]), text_of(v, "on"))
+    let name = match op {
+        "split" => if to == "left" || to == "right" { "split-right" } else { "split-down" },
+        "focus" => "focus-${to}",
+        "move" => "move-${to}",
+        "close-tab" => "",
+        "tab" | "show-tab" | "resize" | "zoom" | "focus-pane" | "show-session" | "close-float" | "float" => "",
+        "new-tab" => "new-pane",
+        "rename-tab" => "rename-pane",
+        "new-session" => "new-pane-in",
+        other => other.clone(),
+    }
+    if !name.is_empty() {
+        let where: Option<desk.base.PaneRef> = if on is .Some(p) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p }) } else { .None }
+        let command = desk.base.find_command(a.windows[w].facts.commands, name) ?? { return "${op} is not something this app does" }
+        let why = desk.base.why_not(a.windows[w].facts, command.needs)
+        if !why.is_empty() { return why }
+        let out = desk.base.Out {}
+        // Where the keyboard is decides what is beside it.
+        out.run_on(name, if op == "focus" || op.ends_with("-pane") { .None } else { where })
+        a.carry_out(w, mut out)
+        return ""
+    }
+    a.go_for_lua(w, n, op, v, on)
+}
+
+priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, on: Option<bphux.state.PaneId>) -> str {
+    let computer = a.lines[n].computer.clone()
+    match op {
+        "resize" => {
+            let to = way_of(text_of(v, "to")) ?? { return "no such direction" }
+            a.lines[n].core.act(.ResizePane { to, cells: std.num.max(number_of(v, "cells"), 1).to_u64() })
+        },
+        "zoom" => if v.get_view("want") is .Some(x) && x.as_bool() == .Some(a.windows[w].facts.filled) { return "" } else { a.fill(w) },
+        "tab" => {
+            let at = number_of(v, "n") - 1
+            if at < 0 || at.to_u64() >= a.lines[n].core.client.tabs.len() { return "there is no such tab" }
+            a.lines[n].core.act(.SelectTab { index: at.to_u64() })
+        },
+        "show-tab" => {
+            let wanted = text_of(v, "tab")
+            let i = a.lines[n].core.client.tabs.find_index({ t => bphux.state.hex_of(t.id) == wanted }) ?? { return "that tab is not in this session" }
+            a.lines[n].core.act(.SelectTab { index: i })
+        },
+        "close-tab" => { let index = a.lines[n].core.client.active; a.lines[n].core.act(.CloseTab { index }) },
+        "close-float" => {
+            let p = named_pane(live_panes(a.lines[n]), text_of(v, "pane")) ?? { return "that pane is not there any more" }
+            a.lines[n].core.act(.ClosePane { pane: p })
+        },
+        "focus-pane" => {
+            for c in a.windows[w].facts.computers.clone() {
+                if c.name != computer { continue }
+                for s in c.sessions {
+                    let all = [p.pane.clone() for p in s.hidden]
+                    for t in s.tabs { for p in t.panes { all.push(p.pane.clone()) } }
+                    for p in all { if word_of(p.pane) == text_of(v, "pane") { a.show(w, desk.base.Place { line: p.line, session: s.name.clone(), pane: .Some(p.pane.clone()) }, .Here); return "" } }
+                }
+            }
+            return "there is no pane ${text_of(v, "pane")}"
+        },
+        "show-session" => {
+            let wanted = text_of(v, "session")
+            for c in a.windows[w].facts.computers.clone() {
+                if c.name != computer { continue }
+                for s in c.sessions { if s.key == wanted || s.name == wanted { a.visit(w, computer, s.name, .None, .Here); return "" } }
+            }
+            return "there is no session ${wanted}"
+        },
+        _ => { let _ = on; return "${op} is not something this app does" },
+    }
+    ""
+}
+
+priv fn named_pane(all: [bphux.state.PaneId], word: str) -> Option<bphux.state.PaneId> {
+    let i = all.find_index({ p => word_of(p) == word })?
+    .Some(all[i].clone())
+}
+
+/// Runs a program in a tab of its own, which is what this app has for a pane over the others.
+priv fn App.float_for_lua(mut a: App, computer: str, id: i64, v: std.json.Value) -> bool {
+    let n = a.lua_line(computer) ?? { return false }
+    let argv: Vec<str> = []
+    if v.get_view("env") is .Some(env) {
+        let k: u64 = 0
+        while env.at_view(k) is .Some(x) {
+            k += 1
+            if x.at_view(0) is .Some(name) && x.at_view(1) is .Some(value) { argv.push("${name.as_str() ?? ""}=${value.as_str() ?? ""}") }
+        }
+    }
+    if !argv.is_empty() { argv.insert(0, "/usr/bin/env") ?? {} }
+    let run = bphux.state.words(v, "argv")
+    if run.is_empty() { run = ["/bin/sh", "-c", "exec \"$$SHELL\""] }
+    argv.append_move(move run)
+    let back: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
+    let cwd = text_of(v, "cwd")
+    if cwd.is_empty() && back is .Some(b) { if a.lines[n].core.client.pane(b) is .Some(p) { cwd = p.cwd.clone() } }
+    a.lua.floats.push(Float { computer: computer.clone(), line: a.lines[n].id, id, before: live_panes(a.lines[n]), back, until: a.now + OPENS_NS, types: text_of(v, "type") })
+    a.lines[n].core.act(.NewPaneIn { cwd, argv })
+    true
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn number_of(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }
+
+priv fn yes(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+
+priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let list = v.get_view(key) ?? { return out }
+    let k: u64 = 0
+    while list.at_view(k) is .Some(x) { k += 1; out.push(x.to_owned()) }
+    out
+}
+
+priv fn way_of(to: str) -> Option<bphux.state.Direction> {
+    match to { "left" => .Some(.Left), "right" => .Some(.Right), "up" => .Some(.Up), "down" => .Some(.Down), _ => .None }
+}

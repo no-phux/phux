@@ -25,7 +25,8 @@ use crate::runtime::{ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, R
 /// Work for the Lua thread.
 #[derive(Debug)]
 pub enum Job {
-    /// Load (or reload) the configuration file, replacing what was loaded.
+    /// Load (or reload) the configuration file, replacing what was loaded
+    /// unless an error stops it.
     Load(PathBuf),
     /// Run an action.
     Action {
@@ -340,7 +341,10 @@ fn run(connect: Connect, jobs: &Receiver<Job>, outbox: Outbox) {
                 #[cfg(feature = "phux")]
                 let options = options.with_rex_bin();
                 let (loaded, fresh) = load(&host, &path, options);
-                runtime = fresh;
+                // What a client keeps of the last good file must still run.
+                if loaded.error.is_none() || runtime.is_none() {
+                    runtime = fresh;
+                }
                 outbox.send(Request::Loaded(Box::new(loaded)));
             }
             Job::Action { name, args, scope } => {

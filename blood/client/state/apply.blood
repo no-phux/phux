@@ -8,7 +8,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         c.apply(inner[0], inner[1..])?
         return
     }
-    if kind != bphux.EVENT { c.touched = true }
+    if kind == bphux.RESOURCE_OUTPUT { c.printed = true } else if kind != bphux.EVENT { c.touched = true }
     if c.two is .Some(_) { c.touched = true; c.frame_two(kind, body)?; return }
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {

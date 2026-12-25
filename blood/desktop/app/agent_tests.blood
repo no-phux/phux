@@ -31,8 +31,10 @@ test "a question about a key shows who asks, and goes when it is answered" {
     a.lines[n].core.settle_signing()
     let _ = a.settle()
     let q = a.windows[0].facts.sign.clone() ?? { std.test.assert_eq("asked", "no", "yes"); return }
-    assert q.id == 7 && q.who.contains("far") && q.key == "me@here"
+    assert q.id == 7 && q.said() == "A process on far wants to sign with your key" && q.key == "me@here"
     // A yes in the first moment is not taken: it may have been meant for something else.
+    assert !q.armed
+    std.test.assert_eq("looks again then", "${a.lines[n].core.wake()}", "${Option.Some(a.lines[n].core.now_ns + 500000000)}")
     a.command("allow-signature")
     let _ = a.settle()
     assert a.windows[0].facts.sign is .Some(_)

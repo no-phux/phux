@@ -107,7 +107,7 @@ priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
     v.button_styled(key, label, style, move msg)
     v.describe(0, says)
 }
@@ -223,8 +223,8 @@ priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
     let r = s.page.sheet.rows[i]
     let kind = s.page.sheet.kind_of(r)
     let (sign, ink, fill) = match kind {
-        .Added => ("+", f.look.text, f.look.good.with_alpha(0.14)),
-        .Removed => ("-", f.look.text, f.look.bad.with_alpha(0.14)),
+        .Added => ("+", f.look.text, f.look.added),
+        .Removed => ("-", f.look.text, f.look.removed),
         .Same => (" ", f.look.quiet, ui.Color.clear()),
         .Hunk => (" ", f.look.accent, ui.Color.clear()),
         .Note => (" ", f.look.quiet, ui.Color.clear()),

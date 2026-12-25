@@ -75,13 +75,8 @@ priv fn agent_answers() -> bool needs { std.sys.Env, std.os.Libc } {
 
 /// True when a question came or went.
 priv fn Serving.hear(mut s: Serving, more: std.bytes.Bytes, mut core: bphux.state.Core) -> bool {
-    s.heard.push_bytes(more)
     let seen = false
-    while s.heard.view_of().find_index({ b => b == 10 }) is .Some(end) {
-        let line = std.text.from_utf8_lossy(s.heard.view_of()[0..end])
-        s.heard.consume(end + 1)
-        if s.take(line, mut core) { seen = true }
-    }
+    for line in lines_of(mut s.heard, more) { if s.take(line, mut core) { seen = true } }
     seen
 }
 
