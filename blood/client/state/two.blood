@@ -322,6 +322,7 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
+        .Signal { signal } => c.signal_two(signal),
         .LockSize { locked } => c.lock_size_two(locked),
         .TakeInput => c.take_keyboard_two(true),
         .GiveInput => c.take_keyboard_two(false),
@@ -347,6 +348,20 @@ priv fn Core.last_two(c: Core) -> Option<PaneId> {
     let .Some(l) = c.two else { return .None }
     let .Some(v) = l.mirror.view else { return .None }
     c.id_of(l.own.last_block(v))
+}
+
+priv fn Core.signal_two(mut c: Core, s: Signal) {
+    let block = c.block_of(c.focused() ?? { return }) ?? { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let (word, ends) = match s {
+        .Interrupt => ("interrupt", false),
+        .Freeze => ("freeze", false),
+        .Resume => ("resume", false),
+        .Terminate => ("terminate", true),
+        .Kill => ("kill", true),
+    }
+    l.signal(mut c.out, c.seed, block, word, ends)
+    c.two = .Some(move l)
 }
 
 priv fn Core.take_keyboard_two(mut c: Core, taken: bool) {

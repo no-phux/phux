@@ -129,7 +129,7 @@ test "nothing of 1.x is ever sent to a 2.0 server" {
         c.act(a)
         c.settle()
     }
-    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.BLOCK_READ }
+    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.BLOCK_CALL }
     c.apply(bphux.DETACHED, frame([(1, [0])]))?
     assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
 }
@@ -168,4 +168,18 @@ test "a program reads the clipboard once the person says yes, in the bytes of a 
     let out = gone_out(mut c)
     assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 5) == 5
     assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
+}
+
+test "a program is stopped where it is, and only an end that a person asked for is confirmed" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    for signal in [Signal.Freeze, .Kill] { c.act(.Signal { signal }) }
+    let out = gone_out(mut c)
+    assert out.len() == 2 && out[0].0 == bphux.two.BLOCK_CALL && out[1].0 == bphux.two.BLOCK_CALL
+    assert text_of(out[0].1, 5) == "signal" && bphux.field(out[0].1, 9) is .None
+    assert text_of(out[1].1, 5) == "end" && bphux.uint(out[1].1, 9) == 1 && text_of(out[1].1, 6).ends_with("{\"signal\":\"kill\"}")
+    // Each is done once, and they are not the same one.
+    assert bphux.field(out[0].1, 8) != bphux.field(out[1].1, 8)
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"title\":null,\"activity\":\"unknown\",\"directory\":null,\"progress\":null,\"note\":\"frozen\"}}}")?
+    assert c.client.panes[0].frozen
 }

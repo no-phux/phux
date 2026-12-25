@@ -14,6 +14,7 @@ pub const SIZE_CLAIM: u8 = 0x65
 pub const LEASE_CLAIM: u8 = 0x66
 pub const SHOWING: u8 = 0x67
 pub const BLOCK_READ: u8 = 0x69
+pub const BLOCK_CALL: u8 = 0x6A
 
 pub const DONE: u8 = 0xD5
 pub const APPLIED: u8 = 0xD6
@@ -39,6 +40,7 @@ priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
 /// A method of a terminal is asked in the JSON of the 1.x command of its name.
 priv const COMMAND_JSON: str = "terminal.command/1"
+priv const SIGNAL_ARGS: str = "terminal.signal/1"
 /// A piece of a file, as 1.x has it. Other answers are JSON too, or the fields of the 1.x message.
 pub const FILE: str = "terminal.file/1"
 
@@ -179,6 +181,19 @@ pub enum Whom { Block { host: Key, block: Key }, Terminals }
 
 /// Asks a method that only reads of a block, or of whoever makes the terminals there.
 pub fn ask_method(mut out: std.bytes.Bytes, request: u32, whom: Whom, method: str, args: str) {
+    bphux.put_frame(mut out, BLOCK_READ, method_body(request, whom, method, COMMAND_JSON, args))
+}
+
+/// Sends the program of a block a signal, once however often it arrives. One that `ends` it has been
+/// asked for by a person, which is what the server wants confirmed.
+pub fn send_signal(mut out: std.bytes.Bytes, request: u32, operation: Key, whom: Whom, signal: str, ends: bool) {
+    let body = method_body(request, whom, if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}")
+    put_key(mut body, 8, operation)
+    if ends { bphux.put_field(mut body, 9, [1]) }
+    bphux.put_frame(mut out, BLOCK_CALL, body)
+}
+
+priv fn method_body(request: u32, whom: Whom, method: str, form: str, args: str) -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let w = std.json.Writer.new()
@@ -197,10 +212,10 @@ pub fn ask_method(mut out: std.bytes.Bytes, request: u32, whom: Whom, method: st
     bphux.put_field(mut body, 4, w.view_of())
     bphux.put_field(mut body, 5, std.bytes.of_str(method))
     let asked = std.bytes.Bytes.new()
-    put_word(mut asked, COMMAND_JSON)
+    put_word(mut asked, form)
     asked.push_str(args)
     bphux.put_field(mut body, 6, asked)
-    bphux.put_frame(mut out, BLOCK_READ, body)
+    body
 }
 
 /// What a method answered: the form it is in, and the bytes.

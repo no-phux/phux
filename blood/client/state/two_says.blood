@@ -10,6 +10,8 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) 
     c.client.panes[i].agent_state = move state
     c.client.panes[i].seen = seen_two(r)
     c.client.panes[i].ended = ended_two(b)
+    // The server says so in this word.
+    c.client.panes[i].frozen = b.creator == bphux.two.TERMINAL && (match r.live.status { .Some(s) => s.note == "frozen", .None => false })
     c.client.panes[i].ask = c.question_two(l, b.key, r.live.asks)
     c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
 }
