@@ -214,12 +214,12 @@ pub(in crate::ui) fn navigation_label(
 fn handled(base: El, index: usize, id: [u8; 16], grab: Grab) -> El {
     base.on_hover_change(move |d: &mut Desk, over, tx| d.hover_tab(id, over, tx))
         .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
-        d.hold_tab_preview(id);
-        let tab = d.shown_tab();
-        d.click_tab(index, tx.press_point().is_some());
-        d.land_tab_change(tab, tx);
-        return_to_terminal_on_click(tx);
-    })
+            d.hold_tab_preview(id);
+            let tab = d.shown_tab();
+            d.click_tab(index, tx.press_point().is_some());
+            d.land_tab_change(tab, tx);
+            return_to_terminal_on_click(tx);
+        })
         // Each press of a double click ran `click_tab`; the tab renamed
         // is the one shown.
         .on_double_press(move |d: &mut Desk| {
@@ -353,7 +353,13 @@ fn tab(
         .max_w(width)
         .role("tab")
         .label(loud.map_or_else(
-            || if unread { format!("{label}, new output") } else { label.clone() },
+            || {
+                if unread {
+                    format!("{label}, new output")
+                } else {
+                    label.clone()
+                }
+            },
             |m| super::state_marks::spoken(&label, m, t),
         ))
         .focusable(true)

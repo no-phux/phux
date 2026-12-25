@@ -114,12 +114,21 @@ impl Server {
         self.signal(libc::SIGTERM)
     }
 
-    fn signal(&mut self, signal: i32) -> ExitStatus {
+    /// Stop it where it is, or let it go on.
+    pub fn freeze(&self, stop: bool) {
+        self.send(if stop { libc::SIGSTOP } else { libc::SIGCONT });
+    }
+
+    fn send(&self, signal: i32) {
         let pid = i32::try_from(self.child.id()).unwrap();
         // SAFETY: a child of this process that nobody has waited for.
         #[allow(unsafe_code, reason = "kill(2) on our own child")]
         let sent = unsafe { libc::kill(pid, signal) };
         assert_eq!(sent, 0);
+    }
+
+    fn signal(&mut self, signal: i32) -> ExitStatus {
+        self.send(signal);
         until("it ends", || self.child.try_wait().unwrap())
     }
 
@@ -150,7 +159,20 @@ impl Drop for Server {
 }
 
 /// Whether a process is there and not only waited for.
+#[cfg(target_os = "linux")]
 pub fn runs(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
     stat.is_ok_and(|stat| !stat.contains(") Z "))
+}
+
+/// Whether a process is there and not only waited for.
+#[cfg(not(target_os = "linux"))]
+pub fn runs(pid: u32) -> bool {
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps runs");
+    let stat = String::from_utf8_lossy(&ps.stdout);
+    let stat = stat.trim();
+    !stat.is_empty() && !stat.starts_with('Z')
 }

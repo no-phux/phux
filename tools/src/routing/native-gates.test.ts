@@ -260,9 +260,8 @@ test("the existing required ci check depends on real Apple qualification on the 
   const apple = job(ci, "queue-apple");
   expect(str(apple["name"])).toBe("queue-apple");
   expect(uses(apple)).toBe("./.github/workflows/rune-macos.yml");
-  // Only a release bot's PR waits on the macOS pool; main pushes qualify Apple.
-  expect(str(apple["if"])).toContain("github.event_name == 'merge_group'");
-  expect(str(apple["if"])).toContain("needs.plan.outputs.release_qualify == 'true'");
+  // No pull request waits on the macOS pool, a release bot's included.
+  expect(str(apple["if"])).toBe("github.event_name == 'merge_group'");
   expect(withInput(apple, "qualify")).toBe(true);
   expect(needs(job(ci, "ci"))).toContain("queue-apple");
   const mac = workflow("rune-macos.yml");
@@ -273,26 +272,13 @@ test("the existing required ci check depends on real Apple qualification on the 
   expect(table(mac["on"])["workflow_dispatch"]).toBeDefined();
 });
 
-test("only a release PR admits Apple, and the required child's concurrency stays apart from the cheap check", () => {
+test("the required child's concurrency stays apart from the cheap check", () => {
   const pr = {
     ...push,
     event_name: "pull_request",
     head_ref: "topic",
     event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
   };
-  const apple = job(workflow("ci.yml"), "queue-apple");
-  for (const [release, rune, want] of [
-    ["true", "true", true],
-    ["false", "true", false],
-    ["", "true", false],
-    ["true", "false", false],
-  ] as const) {
-    expect(
-      evaluate(apple["if"], pr, {
-        needs: { plan: { outputs: { release_qualify: release, rune } } },
-      }),
-    ).toBe(want);
-  }
   const mac = workflow("rune-macos.yml");
   const selected = { needs: { plan: { outputs: { macos: "true" } } } };
   expect(evaluate(job(mac, "build")["if"], pr, selected)).toBe(false);
@@ -388,7 +374,10 @@ test("ci rejects a failed or cancelled native queue dependency", () => {
           plan: {
             result: "success",
             outputs: Object.fromEntries(
-              [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
+              [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [
+                key,
+                "false",
+              ]),
             ),
           },
           native: { result: "success" },

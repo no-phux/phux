@@ -187,6 +187,9 @@ test "copy-pane-link is the pane's address" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"copy-pane-link\"\n")
     r.send(F1)
     std.test.assert_eq("clip ${r.clip()}", r.clip(), "phux://pane/@1")
+    r.core.client.away = "box"
+    r.send(F1)
+    std.test.assert_eq("clip ${r.clip()}", r.clip(), "phux://pane/box/@1")
 }
 
 test "close-view hides the focused pane and reopen-views brings the hidden back" {

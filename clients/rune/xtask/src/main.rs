@@ -9,7 +9,6 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod android;
-mod archive;
 mod cli;
 mod demo;
 mod engine;
@@ -37,7 +36,6 @@ const USAGE: &str = "usage: cargo xtask <command> [args...]
   release                                  one step of the Rune release train
   feed build|newest|preflight|release-flags   the release rules of a rune-v tag
   bundle-tmd BINARIES NOTICES              bundle the pinned, verified tmd viewer
-  configure-ubuntu-archive [APT_DIR]       use Ubuntu's canonical HTTPS archive
   package VERSION OUT_DIR [APP_DIR]        build and package Rune for this host
   qualify ARCHIVE PHUX [EVIDENCE_DIR]      launch a packaged archive, isolated
   launch BINARY PHUX [RUNS] [OUT_DIR]      time launch to an interactive terminal, gated
@@ -79,7 +77,6 @@ fn run(command: &str, args: Vec<String>) -> anyhow::Result<u8> {
         "release" => Ok(release::main(&args)?),
         "feed" => Ok(feed::main(&args)?),
         "bundle-tmd" => Ok(tmd::main(&args)?),
-        "configure-ubuntu-archive" => Ok(archive::main(&args)?),
         "package" => Ok(package::main(&args)?),
         "android" => Ok(android::main(args)?),
         "qualify" => Ok(qualify::main(&args)?),

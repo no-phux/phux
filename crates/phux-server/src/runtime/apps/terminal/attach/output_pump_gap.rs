@@ -34,7 +34,7 @@ impl OutputPumpContext {
             return ControlFlow::Continue(());
         }
         if self.takes_screens(generation) {
-            match self.enter_screens(generation).await {
+            match Box::pin(self.enter_screens(generation)).await {
                 Ok(true) => return ControlFlow::Continue(()),
                 // Refused: recut natively below.
                 Ok(false) => {}

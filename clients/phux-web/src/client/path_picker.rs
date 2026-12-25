@@ -10,9 +10,10 @@ use web_sys::{Element, Event, HtmlInputElement};
 
 use super::App;
 
+/// A mounted control panel and its click handler, removed together on drop.
 pub(super) struct PickerBinding {
-    container: Element,
-    callback: Closure<dyn FnMut(Event)>,
+    pub(super) container: Element,
+    pub(super) callback: Closure<dyn FnMut(Event)>,
 }
 
 impl Drop for PickerBinding {

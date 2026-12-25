@@ -20,19 +20,6 @@ priv const GONE: u8 = 69
 priv const FAR_NS: u64 = 60000000000
 priv const FAR_RETRY_NS: u64 = 8000000000
 
-/// A server on another machine. The launcher holds the link to it and takes this client's connections
-/// on a socket here.
-pub struct Far {
-    /// Empty for this machine's own server.
-    pub name: str = "",
-    pub transport: str = "uds",
-    /// Whether this machine's ssh-agent is served there.
-    pub agent: bool = false,
-    /// The file in which the launcher looks for another machine's session to go to, once this client
-    /// has ended. Empty when there is no launcher.
-    pub handoff: str = "",
-}
-
 /// Why the loop over one connection stopped.
 priv enum Next {
     /// The client is done; `why` is empty when the person asked for it.
@@ -45,19 +32,7 @@ priv enum Next {
     Other,
 }
 
-
-bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym }
-
-/// How a person comes to a session.
-@derive(Copy, Eq, Show)
-pub struct Way {
-    /// `bphux.VIEWER`, `bphux.TAKE` or 0.
-    pub role: u8 = 0,
-    /// As in `Core.locked`.
-    pub locked: bool = false,
-    /// Standard output is a pipe that leads to the terminal.
-    pub recorded: bool = false,
-}
+bundle Io = { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Poll, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.sys.Signals, std.sys.Random, std.sys.Process, std.os.ExitCleanup, std.sys.ProcSys, ResizeSym, ParentSym }
 
 /// Attaches the terminal on standard input and output until the person leaves. Answers the exit
 /// status.
@@ -92,6 +67,8 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
     let ui = Ui.open()
     ui.moment = moment(ui.state)
+    ui.parent = ParentSym.parent()
+    ui.start = way.start.clone()
     // Somewhere other programs hardly number their pictures.
     let r = std.sys.Random.bytes(3) ?? [80, 72, 85]
     ui.look.screen.pictures.base = 0x10_0000 + (((r[0].to_u32() << 16) | (r[1].to_u32() << 8) | r[2].to_u32()) % 0xE0_0000)
@@ -305,6 +282,8 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         let wait = ui.wait_until(core, now, active_ns, until)
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
+        // Killed, it left the terminal to the shell, which must not share it with this client.
+        if ParentSym.parent() != ui.parent { return .Over { why: "phux ended" } }
         // Packing goes on a little each round.
         if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 
