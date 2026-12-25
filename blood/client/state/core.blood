@@ -2,48 +2,6 @@
 /// actions go in; bytes for the server and the terminal come out. No I/O.
 namespace bphux.state
 
-/// What a request's answer is for.
-priv enum Why {
-    Page,
-    Layout,
-    LayoutElsewhere { session: u32 },
-    /// The first `edits` waiting edits, which made `doc`.
-    Replace { edits: u64, doc: Doc },
-    /// A new terminal, to be focused: in a tab of that name, or alone in its tab.
-    Create { name: str, zoom: bool },
-    /// A pane's metadata under `key`.
-    Record { pane: PaneId, key: str },
-    /// A command to run in a box.
-    Popup { title: str, hold: bool, host: str },
-    /// Nothing is said however it ends.
-    Gone,
-    /// Something a plugin's action asked for.
-    Talk,
-    /// Which machine the server is on.
-    Machine,
-    /// The label stored for one session.
-    ProjectTag,
-    SessionOrder,
-    /// Only a refusal matters; `what` begins the sentence that reports it.
-    Plain { what: str },
-    /// What a pane asked before this client came.
-    Asked { pane: PaneId },
-    /// The panes a search will read, and then one of them.
-    FindPanes { run: u64 },
-    FindText { run: u64 },
-    /// The text of a pane, for `reads`.
-    ReadPane { pane: PaneId },
-    /// What the linked machines run.
-    Machines,
-    /// What events that were lost would have said.
-    Missed,
-    /// A shell on a linked machine, and then a pane that is to go into the layout.
-    Spawn { host: str, berth: Berth },
-    Open { pane: PaneId, berth: Berth },
-    /// A pane goes to another session.
-    Send,
-}
-
 /// One run of phux without a terminal: `RunPhux`.
 pub struct Errand {
     pub args: Vec<str>,
@@ -52,10 +10,6 @@ pub struct Errand {
     /// What it reads on its standard input.
     pub input: str = "",
 }
-
-priv struct Waiting { request: u32, why: Why }
-
-priv struct Sized { pane: PaneId, cols: u64, rows: u64, cell: Option<(u64, u64)> }
 
 pub struct Core {
     pub client: Client,
@@ -216,11 +170,7 @@ pub struct Core {
     priv told: Option<PaneId> = .None,
 }
 
-/// How long a pane says who typed into it; faded for the second half.
-priv const TYPED_NS: u64 = 1600000000
 priv const NOTICE_NS: u64 = 4000000000
-/// A pane that printed this recently is left alone.
-priv const PACK_NS: u64 = 1000000000
 priv const RELOAD_KEY: str = "phux.config.reload/v1"
 priv const PROJECT_KEY: str = "phux.session.project/v1"
 priv const AGENT_KEY: str = "phux.agent/v1"
@@ -251,32 +201,10 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
 
 pub fn Core.tell_colors(mut c: Core) { if c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
-pub fn Core.ask(mut c: Core, move why: Why) -> u32 {
-    c.request += 1
-    c.waiting.push(Waiting { request: c.request, why })
-    c.request
-}
-
-/// The id of the change request `n` makes: the server does it once however often it arrives.
-pub fn Core.operation(c: Core, n: u32) -> Vec<u8> {
-    let id = c.seed.clone()
-    for i in 0..4 { id.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
-    id
-}
-
 pub fn Core.say(mut c: Core, level: Level, text: str) {
     // The same again keeps the one there is.
     if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
-}
-
-/// Reads the sessions, their members and this session's layout again.
-pub fn Core.refresh(mut c: Core) {
-    if c.waiting.any({ w => w.why is .Page | .Layout }) { c.again = true; return }
-    c.again = false
-    c.page = Page {}
-    let n = c.ask(.Page)
-    bphux.get_organization(mut c.out, n, [])
 }
 
 pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
@@ -291,223 +219,4 @@ pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
 pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
     let .Some(m) = c.member_of(id) else { return .None }
     if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
-}
-
-/// Starts showing a terminal the attach did not bring.
-pub fn Core.adopt(mut c: Core, id: PaneId) {
-    c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
-    let n = c.ask(.Plain { what: "Could not show a pane" })
-    bphux.attach_pane(mut c.out, n, id, c.role)
-    c.follow(id)
-}
-
-/// Asks who is in a pane, now and whenever it changes.
-pub fn Core.follow(mut c: Core, id: PaneId) {
-    if id.host.is_empty() {
-        let q = c.ask(.Asked { pane: id.clone() })
-        bphux.get_question(mut c.out, q, id)
-        // A note is news only as it comes, so an old one is not read.
-        bphux.watch(mut c.out, id, NOTE_KEY)
-    }
-    // Nothing else is passed on from a linked machine.
-    for key in [AGENT_KEY, if id.host.is_empty() { OCCUPANT_KEY } else { ASKED_KEY }] {
-        let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
-        bphux.follow(mut c.out, n, id, key)
-    }
-}
-
-/// Lays the tabs out again from the server's layout and the edits still waiting.
-pub fn Core.place(mut c: Core) {
-    c.placed = true
-    let doc = c.doc.clone()
-    for e in c.edits { doc.edit(e) }
-    let was: Vec<u8> = match c.client.tab() { .Some(t) => t.id.clone(), .None => [] }
-    let first = c.client.tabs.is_empty()
-    let tabs = project(doc, c.members, c.client.tabs)
-    let ids: Vec<PaneId> = []
-    for t in tabs { for s in t.root.slots() { for e in s.entries { ids.push(e.pane.clone()) } } }
-    c.client.tabs = move tabs
-    let keep = c.client.tabs.find_index { t => t.id == was }
-    let last = std.num.max(c.client.tabs.len(), 1) - 1
-    c.client.active = keep ?? std.num.min(c.client.active, last)
-    c.client.last_tab = std.num.min(c.client.last_tab, last)
-    let kept = ids.clone()
-    if c.client.popup is .Some(p) { kept.push(p.pane.clone()) }
-    for w in c.waiting { if w.why is .Open { pane, .. } { kept.push(pane.clone()) } }
-    c.client.panes.retain { p => kept.contains(p.id) }
-    c.sized.retain { s => kept.contains(s.pane) }
-    for id in ids { if c.pane_at(id) is .None { c.adopt(id) } }
-    c.watch_hidden()
-    for pane in mut c.client.panes {
-        for m in c.members {
-            if m.live is .Some(p) {
-                if p == pane.id {
-                    pane.key = m.key.clone()
-                    pane.title = m.name.clone()
-                }
-            }
-        }
-    }
-    let want = c.want.clone()
-    let from = c.client.active
-    if want is .Some(id) { if c.focus_pane(id) { c.want = .None; c.dress_tab(from); if !c.on_its_way() { c.landed() } } }
-    if first { c.client.last_tab = c.client.active }
-    c.watch_unseen()
-}
-
-/// `from` is the tab that was in view; a split is still in it.
-priv fn Core.dress_tab(mut c: Core, from: u64) {
-    let .Some(d) = std.mem.take(mut c.dress) else { return }
-    if d.1 { c.client.tabs[c.client.active].zoomed = true }
-    let tab = c.client.tabs[c.client.active].id.clone()
-    if c.tab_next && c.client.active > from + 1 { c.edit(.Move { tab: tab.clone(), to: from + 1 }) }
-    if !d.0.is_empty() { c.edit(.Rename { tab, name: d.0.clone() }) }
-}
-
-/// Focuses a pane wherever it is. False when no tab has it.
-pub fn Core.focus_pane(mut c: Core, id: PaneId) -> bool {
-    if c.two is .Some(_) { return c.focus_two(id) }
-    let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(id) }) else { return false }
-    c.select(i)
-    show_entry(mut c.client.tabs[i].root, id)
-    if c.client.tabs[i].focus != id {
-        let old = std.mem.replace(mut c.client.tabs[i].focus, id.clone())
-        c.client.tabs[i].last_focus = .Some(old)
-    }
-    true
-}
-
-/// Shows `id` in its slot.
-priv fn show_entry(mut n: Node, id: PaneId) {
-    let old = std.mem.replace(mut n, .Leaf { slot: Slot { entries: [] } })
-    n = shown_in(move old, id)
-}
-
-priv fn shown_in(move n: Node, id: PaneId) -> Node {
-    match move n {
-        .Leaf { slot } => {
-            let s = move slot
-            if s.entries.find_index({ e => e.pane == id }) is .Some(i) { s.shown = i }
-            .Leaf { slot: s }
-        },
-        .Split { dir, ratio, first, second } => {
-            let a = shown_in(move first, id)
-            let b = shown_in(move second, id)
-            .Split { dir, ratio, first: a, second: b }
-        },
-    }
-}
-
-pub fn Core.select(mut c: Core, index: u64) {
-    if c.two is .Some(_) { c.select_two(index); return }
-    if index >= c.client.tabs.len() || index == c.client.active { return }
-    c.client.last_tab = c.client.active
-    c.client.active = index
-}
-
-/// Tells the server the size of every pane on screen that changed. Nothing is said while the window
-/// is too small for the tab: the sizes are leftovers then.
-pub fn Core.fit(mut c: Core, spots: [Spot]) {
-    if !fits(spots) || !(c.client.connection is .Attached) { return }
-    if c.two is .Some(_) { c.fit_two(spots); return }
-    for s in spots {
-        let i = c.sized.find_index { x => x.pane == s.pane }
-        if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h && c.sized[n].cell == c.cell { continue } }
-        bphux.resize_pane(mut c.out, s.pane, s.rect.w.to_u16(), s.rect.h.to_u16(), c.cell)
-        if c.cell is .Some(cell) { for p in mut c.client.panes { if p.id == s.pane { p.replica.set_cell(cell) } } }
-        let now = Sized { pane: s.pane.clone(), cols: s.rect.w, rows: s.rect.h, cell: c.cell }
-        match i { .Some(n) => { c.sized[n] = now }, .None => c.sized.push(now) }
-    }
-}
-
-/// The panes come into view again. Another client may have taken a size since, so all are told once more.
-pub fn Core.size_again(mut c: Core) { c.sized.clear() }
-
-pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
-    if c.client.cols == cols && c.client.rows == rows { return }
-    c.client.cols = cols
-    c.client.rows = rows
-}
-
-/// After any change: tells programs which of them has the focus, writes waiting layout edits and
-/// drops notices that have been up long enough.
-pub fn Core.settle(mut c: Core) {
-    let now = c.now_ns
-    c.client.notices.retain { n => n.until_ns > now }
-    for p in mut c.client.panes {
-        if p.typed_by.is_empty() { continue }
-        p.typed_faded = now >= p.typed_ns + TYPED_NS / 2
-        if now >= p.typed_ns + TYPED_NS { p.typed_by = "" }
-    }
-    if !(c.client.connection is .Attached) { return }
-    if c.two is .Some(_) { c.settle_two(); return }
-    c.settle_reading()
-    c.settle_link()
-    c.settle_signing()
-    c.settle_looking()
-    c.settle_far()
-    c.settle_machines()
-    c.settle_missed()
-    c.settle_expected()
-    c.settle_history()
-    c.pack_history()
-    c.trim_pictures(MOST_PICTURES)
-    c.fit_popup()
-    c.settle_talk()
-    c.report_in_view()
-    let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
-    if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
-    if focus != c.told {
-        if c.told is .Some(p) { if c.pane_at(p) is .Some(_) { bphux.send_focus(mut c.out, p, false) } }
-        if focus is .Some(p) {
-            bphux.send_focus(mut c.out, p, true)
-            if c.pane_at(p) is .Some(i) { c.client.panes[i].bell = false }
-        }
-        c.told = move focus
-    }
-    if !c.edits.is_empty() && !c.waiting.any({ w => w.why is .Page | .Layout | .Replace { .. } }) { c.write_layout() }
-}
-
-/// Packs a little of the history nobody reads, some pages a round, so that it costs no wait.
-/// Copy mode reads it row by row, which packed pages are slow at.
-pub fn Core.pack_history(mut c: Core) {
-    let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
-    let busy = false
-    for p in mut c.client.panes {
-        if c.now_ns < p.printed_ns + PACK_NS { busy = true; continue }
-        if copied == .Some(p.id.clone()) { continue }
-        if p.replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
-    }
-    // The allocator keeps what packing freed until it is told.
-    if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }
-}
-
-pub fn Core.write_layout(mut c: Core) {
-    c.forget_moved()
-    if c.edits.is_empty() { return }
-    let doc = c.doc.clone()
-    for e in c.edits { doc.edit(e) }
-    if doc == c.doc { c.edits.clear(); return }
-    let n = c.ask(.Replace { edits: c.edits.len(), doc: doc.clone() })
-    let op = c.operation(n)
-    bphux.replace_layout(mut c.out, n, op, c.layout, c.revision, doc, true)
-}
-
-/// When the next notice goes away.
-pub fn Core.wake(c: Core) -> Option<u64> {
-    let at: Option<u64> = .None
-    for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
-    if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
-    if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
-    if c.client.overlay is .Some(.Sign { ask }) { at = .Some(std.num.min(at ?? ask.until_ns, ask.until_ns)) }
-    if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
-    // One already asked for wakes this when it comes.
-    if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }
-    for p in c.client.panes {
-        if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
-        if p.typed_by.is_empty() { continue }
-        let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
-        at = .Some(std.num.min(at ?? next, next))
-    }
-    at
 }

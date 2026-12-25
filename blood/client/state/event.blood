@@ -1,0 +1,70 @@
+/// What the server says by itself: events.
+namespace bphux.state
+
+/// Events nothing here follows. The server sends two of them for every key that is echoed.
+priv fn passed_over(tag: u64) -> bool { tag == 0x00 || (tag >= 0x03 && tag <= 0x07) || (tag >= 0x0c && tag <= 0x0e) }
+
+pub fn Core.event(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let e = bphux.field(body, 2) ?? b""
+    let at: u64 = 0
+    let tag = bphux.read_uint(e, mut at, 1)?
+    // approval_requested and approval_decided. The list is read again; the event itself has no title.
+    if tag == 0x0d || tag == 0x0e { c.approvals_due = true; return }
+    if passed_over(tag) { return }
+    if tag == 0x0b { c.missed_events(); c.approvals_due = true; return }
+    c.touched = true
+    let v = bphux.read_block(e, mut at)?
+    // Sessions, their members and layouts.
+    if tag == 0x12 && !c.ephemeral && (bphux.field(v, 2) ?? b"") == c.session.view_of() { c.finish(detach_reason(2)); return }
+    if tag == 0x18 { c.stale_elsewhere(bphux.field(v, 18) ?? b"") }
+    if tag >= 0x10 && tag <= 0x1b && tag != 0x19 || tag == 0x1d { c.refresh(); return }
+    if tag == 0x01 || tag == 0x08 || tag == 0x0f {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        // A command can be over before the answer that says which terminal it has.
+        let first: u64 = 0
+        if tag == 0x08 && !c.is_popup(id) && bphux.read_uint(v, mut first, 1)? == 2 { c.ended_early(id, bphux.read_opt_i32(v, mut first)?, .None, false) }
+        let from: u64 = 0
+        let .Some(i) = c.pane_at(id) else { return }
+        if tag == 0x01 { c.client.panes[i].last_exit = bphux.read_opt_i32(v, mut from)? }
+        else if tag == 0x08 {
+            let life = bphux.read_uint(v, mut from, 1)?
+            c.client.panes[i].frozen = life == 1
+            let status = bphux.read_opt_i32(v, mut from)?
+            if life == 2 && c.is_popup(id) { c.popup_ended(status, .None); return }
+            c.client.panes[i].holder = if bphux.read_some(v, mut from)? { .Some(bphux.read_uint(v, mut from, 4)? == c.me) } else { .None }
+        } else {
+            c.client.panes[i].typed_by = bphux.read_text(v, mut from)?
+            c.client.panes[i].typed_faded = false
+            c.client.panes[i].typed_ns = c.now_ns
+        }
+        return
+    }
+    if tag == 0x09 || tag == 0x25 {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let .Some(i) = c.pane_at(id) else { if tag == 0x09 { c.asked_elsewhere(id, question_in(v)) }; return }
+        let from: u64 = 0
+        if tag == 0x09 { c.asked(i, v) } else if v.len() > 0 && v[0] == 0 { c.wants_clipboard(id) } else { c.program_copy(id, bphux.read_opt_text(v, mut from)?) }
+        return
+    }
+    if tag == 0x21 {
+        let pane: Option<PaneId> = match bphux.pane_field(body, 1) { .Some(p) => .Some(p), .None => .None }
+        let from: u64 = 0
+        let request = bphux.read_uint(v, mut from, 8)?
+        c.agent_asked(move pane, request, bphux.read_block(v, mut from)?)
+        return
+    }
+    if tag == 0x22 {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let from: u64 = 0
+        let request = bphux.read_uint(v, mut from, 8)?
+        c.asks_link(id, request, bphux.read_text(v, mut from)?)
+        return
+    }
+    if tag == 0x02 || tag == 0x0a {
+        let .Some(id) = bphux.pane_field(body, 1) else { return }
+        let from: u64 = 0
+        let text = bphux.read_text(v, mut from)?
+        let .Some(i) = c.pane_at(id) else { c.titled_elsewhere(id, tag == 0x0a, text); return }
+        if tag == 0x02 { c.client.panes[i].program_title = text } else { c.client.panes[i].cwd = text }
+    }
+}

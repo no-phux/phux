@@ -275,7 +275,7 @@ priv fn colored(b: [u8], step: u64) -> std.bytes.Bytes {
 
 priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
 
-priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${signed(value)}" } }
+priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${value.cast_signed()}" } }
 
 /// Starts a transmission again whose first pieces the server has, so that the program's next ones end it.
 priv fn resume_loading(mut r: Payload, mut term: vt.Terminal) fails { Error } {

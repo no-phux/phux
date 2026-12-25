@@ -51,26 +51,27 @@ pub struct CCodepoints { pub ptr: Any, pub len: Word }
 
 @repr(C) @derive(Copy)
 priv struct CGestureEvent {
-    at: CGridRef,
-    x: f64,
-    y: f64,
-    distance: f64,
-    time: u64,
-    interval: u64,
+    priv at: CGridRef,
+    priv x: f64,
+    priv y: f64,
+    priv distance: f64,
+    priv time: u64,
+    priv interval: u64,
     /// This event's own copy of the word boundaries. A null pointer means the defaults.
-    boundary: CCodepoints,
-    geometry: CGeometry,
-    behaviors: CBehaviors,
-    viewport: CCoordinate,
-    kind: i32,
-    timed: bool,
-    rectangle: bool,
-    has_at: bool,
-    has_geometry: bool,
-    has_viewport: bool,
+    priv boundary: CCodepoints,
+    priv geometry: CGeometry,
+    priv behaviors: CBehaviors,
+    priv viewport: CCoordinate,
+    priv kind: i32,
+    priv timed: bool,
+    priv rectangle: bool,
+    priv has_at: bool,
+    priv has_geometry: bool,
+    priv has_viewport: bool,
 }
 
 /// What a gesture answers: the ends of a selection and whether it is a rectangle.
+@derive(Copy)
 priv struct Picked { from: vt.AbsPoint, to: vt.AbsPoint, rectangle: bool }
 
 priv fn picked(ends: Option<(vt.AbsPoint, vt.AbsPoint)>) -> Option<Picked> {
@@ -332,7 +333,7 @@ priv fn gesture_data(gesture: Any, t: Any, data: i32, out: Any) -> i32 needs { s
             let .Some(term) = take(t) else { return INVALID }
             defer { give(t, move term) }
             let .Some(p) = anchor(term, gesture) else { return NO_VALUE }
-            store<CGridRef>(out, make_ref(t, term.vt, p.abs_row, p.col.to_u16()))
+            store<CGridRef>(out, new_ref(t, term.vt, p.abs_row, p.col.to_u16()))
         },
     }
 }
