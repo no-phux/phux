@@ -12,7 +12,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .SendKey { key } => c.send_key(key),
         // `Input.paste` has asked about it where it could run something. A server drops a line break
         // it is not told to trust.
-        .Paste { text } => { for p in c.typed_into() { bphux.send_paste(mut c.out, p, text, true) } },
+        .Paste { text } => { for p in c.typed_into() { if c.reaches(p) { bphux.send_paste(mut c.out, p, text, true) } } },
         .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse, c.cell),
         .WindowFocus { focused } => { c.client.focused = focused },
         .Signal { signal } => {
@@ -156,7 +156,7 @@ pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
 
 pub fn Core.send_key(mut c: Core, k: Key) {
     if !(k.press is .Release) { c.scroll_to(.Bottom) }
-    for p in c.typed_into() { bphux.send_key(mut c.out, p, k) }
+    for p in c.typed_into() { if c.reaches(p) { bphux.send_key(mut c.out, p, k) } }
 }
 
 /// A key or a paste for that pane, whether or not it has the keyboard.

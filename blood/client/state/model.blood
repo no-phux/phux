@@ -239,6 +239,8 @@ pub struct Client {
     pub away: str = "",
     /// The launcher records this attach (`--rec`).
     pub recorded: bool = false,
+    /// The machine that has said nothing to what was typed there, and for how many seconds.
+    pub silent: Option<(str, u64)> = .None,
     /// How it is reached, in the words of a plugin's context.
     pub transport: str = "uds",
     /// Keys of the projects whose group is folded in the sidebar, sorted.
