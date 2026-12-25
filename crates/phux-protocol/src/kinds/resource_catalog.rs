@@ -154,6 +154,7 @@ pub static KINDS: [KindSpec; 6] = [
             "FRAME_ACK" => Frame(TYPE_FRAME_ACK) [F_FRAME_ACK];
             "MOVE_RESOURCE" => Frame(TYPE_MOVE_RESOURCE) [F_MOVE_RESOURCE] feature(MoveResource);
             "GET_SCREEN" => Command(COMMAND_TAG_GET_SCREEN) [C_GET_SCREEN];
+            "SEARCH" => Command(COMMAND_TAG_SEARCH) [C_SEARCH] ext2(Search);
             "ROUTE_INPUT" => Command(COMMAND_TAG_ROUTE_INPUT) [C_INPUT];
             "APPLY_INPUT" => Command(COMMAND_TAG_APPLY_INPUT) [C_INPUT] feature(AcknowledgedInput);
             "PUT_FILE" => Command(COMMAND_TAG_PUT_FILE) [C_PUT_FILE] feature(FileUpload);

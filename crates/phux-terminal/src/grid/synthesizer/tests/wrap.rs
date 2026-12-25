@@ -65,3 +65,40 @@ fn diffs_set_and_clear_soft_wraps() -> Result<(), SynthesisError> {
     }
     Ok(())
 }
+
+/// A search reads whole lines: wraps joined, trailing blanks gone, each row
+/// known by where it begins, and no line cut where two blocks meet.
+#[test]
+fn text_blocks_join_wraps_and_meet_between_lines() -> Result<(), SynthesisError> {
+    let mut source = GhosttyTerminal::new(10, 4)?;
+    source.vt_write(b"pad  \x1b[Ktext \r\n\r\n");
+    source.vt_write(WRAPPING);
+    let block = text_block(&source, 0, 0)?;
+    assert_eq!(
+        block.text,
+        "pad  text\n\nabcdefghijklmnopqrstuvwxy\nshort\nabcdefghi\u{4f60}z\nabcdefgh\u{4f60}z\n"
+    );
+    assert_eq!(block.starts, [0, 10, 11, 21, 31, 37, 43, 52, 57, 68]);
+    assert_eq!((block.up, block.rows), (0, 10));
+    // Two more rows printed since `up` was counted.
+    assert_eq!(text_block(&source, 1, 8)?.up, 3);
+    assert!(text_block(&source, 10, 0)?.text.is_empty());
+
+    let mut long = GhosttyTerminal::new(10, 4)?;
+    for n in 0..300 {
+        long.vt_write(format!("line {n} is longer than a row\r\n").as_bytes());
+    }
+    let (mut up, mut seen) = (0, String::new());
+    loop {
+        let block = text_block(&long, up, 0)?;
+        if block.starts.is_empty() {
+            break;
+        }
+        up += u32::try_from(block.starts.len()).unwrap_or(u32::MAX);
+        seen = block.text + &seen;
+    }
+    let lines: Vec<&str> = seen.trim_end().split('\n').collect();
+    assert_eq!(lines.len(), 300);
+    assert_eq!(lines[299], "line 299 is longer than a row");
+    Ok(())
+}

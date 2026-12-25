@@ -69,7 +69,8 @@ client ──ATTACH (session or pane, viewport)──▶ server
        ──DETACH──▶ ◀──DETACHED
 ```
 
-`GET_SCREEN` reads text without attaching. Terminal bootstrap profiles:
+`GET_SCREEN` reads text without attaching, and
+[`SEARCH`](#searching-what-panes-hold) finds it. Terminal bootstrap profiles:
 
 - **Native state**: libghostty checkpoint; only profile with history paging.
 - **Synthesized VT, raw**: repaint then raw PTY bytes; any emulator.
@@ -225,6 +226,32 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
 
 [Host operations](./protocol-files.md) covers files, checkout, push, shares,
 and agent endpoints.
+
+### Searching what panes hold
+
+`SEARCH` (tag `0x61`, `features_ext2.SEARCH`) looks for plain text on one line,
+1 to 512 bytes, in the screen and history of up to 1024 Terminals, in the order
+sent. Fields: resource ids, text, `exact` (capitals count), `each` (most hits
+per Terminal), `limit` (most hits per answer, up to 500), optional `after`. The
+answer is JSON in `CommandValue::Json`:
+
+```json
+{"hits":[{"pane":0,"up":12,"text":"error: no such file","at":0,"count":1}],
+ "rows":31200,"next":{"pane":0,"up":31200,"rows":50024,"hits":1}}
+```
+
+- `pane` is a place in the ids sent. A hit is a line with its soft wraps joined,
+  cut to 512 bytes around the first match; `at` is that match's byte, `up` its
+  rows above the last row of the screen, `count` the matches in the line.
+- Newest line first, Terminal by Terminal. An answer comes after at most about
+  100 ms, so it can have no hits and a `next`. Send the same query with `after`
+  set to `next` to go on; not asking is how to cancel. The server keeps nothing.
+- Rows are read 256 at a time, one block for all searches, after the
+  Terminal's keys and output. A line longer than 256 rows is searched in parts.
+- A Terminal that is gone, or that the grant may not `OBSERVE`, is skipped
+  without a word.
+- All ids are of one server. A hub passes the query to a satellite with
+  `SEARCH`, and refuses for one without.
 
 ## Changing the wire
 

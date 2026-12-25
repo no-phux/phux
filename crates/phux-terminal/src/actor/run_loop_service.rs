@@ -71,11 +71,14 @@ impl TerminalActor {
                 .try_recv()
                 .map(|r| self.install_client_default_colors(r))
                 .is_ok(),
-            2 => self
-                .screen_rx
-                .try_recv()
-                .map(|r| self.reply_screen_state(r))
-                .is_ok(),
+            2 => {
+                let screen = self.screen_rx.try_recv();
+                let served = screen.map(|r| self.reply_screen_state(r)).is_ok();
+                served || {
+                    let text = self.text_rx.try_recv();
+                    text.map(|r| self.reply_text_block(r)).is_ok()
+                }
+            }
             3 => self
                 .upgrade_rx
                 .try_recv()

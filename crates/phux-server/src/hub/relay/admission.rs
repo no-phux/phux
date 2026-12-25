@@ -102,6 +102,7 @@ impl RelaySession {
             Command::GetFile { .. } => Some("GET_FILE"),
             Command::Checkout { .. } => Some("CHECKOUT"),
             Command::Mirror { .. } => Some("MIRROR"),
+            Command::Search { .. } => Some("SEARCH"),
             _ => None,
         };
         if let Some(name) = name
