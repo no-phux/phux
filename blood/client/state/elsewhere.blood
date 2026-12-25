@@ -92,8 +92,10 @@ priv fn Core.watch_panes(mut c: Core, mut e: Elsewhere) {
             new = true
             let q = c.ask(.Asked { pane: id.clone() })
             bphux.get_question(mut c.out, q, id)
-            let n = c.ask(.Record { pane: id.clone(), key: OCCUPANT_KEY.clone() })
-            bphux.follow(mut c.out, n, id, OCCUPANT_KEY)
+            for key in [OCCUPANT_KEY, ASKED_KEY] {
+                let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
+                bphux.follow(mut c.out, n, id, key)
+            }
         }
         one.session = m.session.clone()
         one.title = m.name.clone()

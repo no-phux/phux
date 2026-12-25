@@ -366,3 +366,18 @@ test "the first window names the finder, until the finder was opened" {
     let _ = a.settle()
     assert a.lines[0].note.is_empty() && a.greeting is .Known
 }
+
+test "what came from the old app is in the same message, once" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.greeting = .Due
+    a.windows[0].areas.settings.old = .Asked
+    let _ = a.settle()
+    assert a.lines[0].note.is_empty()
+    a.windows[0].areas.settings.old = .Done
+    a.windows[0].areas.settings.came = "9 came along."
+    let _ = a.settle()
+    assert a.lines[0].note.contains("9 came along. Everything")
+    let _ = a.settle()
+    assert a.windows[0].areas.settings.came.is_empty()
+}

@@ -113,7 +113,8 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
 }
 
 /// Everything the config-reload doorbell re-reads: `[[satellites]]`,
-/// uplinks, plugins, and standing mirrors/producers. `Err` is why the
+/// uplinks, plugins, what a new pane opens with, and standing
+/// mirrors/producers. `Err` is why the
 /// satellites or uplinks kept running as they were; plugins reconcile later
 /// and report on their own.
 pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedConfig, String> {
@@ -121,10 +122,16 @@ pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedC
     let satellites = crate::hub::reload_satellites(state);
     let uplinks = crate::uplink::reload_uplinks(state);
     crate::plugin_startup::request_reload(state);
-    let not_applied = state.reload_standing();
+    let mut not_applied = state.reload_standing();
     satellites.and(uplinks)?;
-    let changed = reread.map(|(changed, next)| {
-        state.with_mut(|s| s.config_sections_mut().commit(next));
+    let changed = reread.map(|reread| {
+        not_applied.extend_from_slice(&reread.waiting);
+        let changed = reread.changed.clone();
+        state.with_mut(|s| {
+            s.config_mut().take_defaults(&reread.defaults);
+            s.config_sections_mut().commit(reread);
+        });
+        crate::keep_awake::nudge();
         changed
     });
     Ok(ReloadedConfig {
@@ -139,7 +146,7 @@ pub(in crate::runtime) struct ReloadedConfig {
     /// `None` when the server cannot say.
     pub(in crate::runtime) changed: Option<Vec<String>>,
     /// Each standing mirror or producer that does not run as its entry says,
-    /// with the reason.
+    /// and each changed setting that waits for the next start, with the reason.
     pub(in crate::runtime) not_applied: Vec<String>,
 }
 

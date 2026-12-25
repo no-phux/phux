@@ -19,7 +19,7 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 const MACOS_BUDGET = [
   "blood.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | push branches BLOOD, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
-  "blood.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
+  "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",

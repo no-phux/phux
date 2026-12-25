@@ -85,13 +85,7 @@ priv const LETTERS: u64 = 60
 
 /// What a program wrote, for a menu: it may have any letters and lines.
 priv fn on_one_line(text: str) -> str {
-    let out = ""
-    let n: u64 = 0
-    for c in text.trim().chars() {
-        if n == LETTERS { out.push("\u{2026}"); break }
-        out.push(if c < ' ' || c == '\u{7f}' { " " } else { std.text.from_scalar(c) })
-        n += 1
-    }
+    let out = ui.tokens.fit(bphux.state.one_line(text), LETTERS, .Right)
     if out.is_empty() { "?" } else { out }
 }
 

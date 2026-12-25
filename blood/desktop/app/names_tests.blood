@@ -102,3 +102,13 @@ test "a shell is called by the last command that ran in it" {
     // Nor is one that is still being typed.
     assert shell_wrote("${ask}make test${ran}${ended}${ask}rm") == "make test"
 }
+
+test "nothing is drawn again while nothing changes" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
+    for p in mut a.lines[0].core.client.panes { p.agent = "claude"; p.cwd = "/work/deep/down" }
+    for _ in 0..4 { let _ = a.settle() }
+    assert a.windows[0].facts.frames[0].tiles[0].name != called(a.lines[0].core.client.panes[0])
+    assert !a.settle()
+}

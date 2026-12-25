@@ -4,6 +4,7 @@ pub(in crate::commands) use install::{PackageEvidence, observe_packages};
 mod health;
 pub(in crate::commands) use health::observe as observe_live;
 mod json;
+mod listing;
 mod lock;
 mod log;
 pub(super) mod publication;

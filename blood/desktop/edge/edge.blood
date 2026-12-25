@@ -271,8 +271,14 @@ priv fn phux() -> str needs { std.sys.Env, std.sys.Fs } {
 priv fn Edge.notice(mut e: Edge, n: desk.base.Notice) needs { native.AppHost } {
     if e.dry { e.said.push("notice: ${n.id} ${n.title}\n"); return }
     let buttons: Vec<native.NoticeButton> = []
-    for title in n.answers { if buttons.len() < native.MAX_NOTICE_BUTTONS { buttons.push(native.NoticeButton { id: "${buttons.len()}", title: title.clone() }) } }
-    try { native.AppHost.show_notice(native.Notice { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), reply: n.typed.clone() ?? "", buttons })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
+    for title in n.answers { if buttons.len() < native.MAX_NOTICE_BUTTONS { buttons.push(native.NoticeButton { id: "${buttons.len()}", title: worded(title) }) } }
+    try { native.AppHost.show_notice(native.Notice { id: n.id.clone(), title: worded(n.title), body: std.text.join([bphux.state.one_line(x) for x in n.body.split("\n")], "\n"), reply: n.typed.clone() ?? "", buttons })? } catch { why => e.refused.push("No notice could be shown: ${why}") }
+}
+
+/// The system turns text around at a mark for that, and refuses an empty title.
+priv fn worded(title: str) -> str {
+    let out = bphux.state.one_line(title)
+    if out.is_empty() { "?" } else { out }
 }
 
 priv fn Edge.withdraw(mut e: Edge, id: str) needs { native.AppHost } {

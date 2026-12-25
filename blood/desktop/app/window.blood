@@ -160,8 +160,11 @@ pub fn over_keys(o: desk.base.Over) -> ui.Id {
     id
 }
 
-/// What the list of all windows calls it: the pane with the keyboard, and where that is.
-pub fn Window.title(w: Window) -> str {
+/// What the list of all windows calls it: the pane with the keyboard, and where that is. That list
+/// would turn text around at a mark for that.
+pub fn Window.title(w: Window) -> str { bphux.state.one_line(w.named()) }
+
+priv fn Window.named(w: Window) -> str {
     let f: view desk.base.Facts = w.facts
     if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() { return "Phux Blood" }
     let place = f.frames[f.at].place()

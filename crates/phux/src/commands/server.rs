@@ -10,6 +10,7 @@ mod restart;
 mod run;
 mod spawn;
 mod startup;
+mod stop;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;
 pub(crate) use permissions::{PrivacyService, run as run_permissions};
@@ -227,6 +228,9 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         }
         Some(crate::commands::ServerAction::Restart { json }) => {
             return restart::run(socket, json.json);
+        }
+        Some(crate::commands::ServerAction::Stop { yes, json }) => {
+            return stop::run(socket, yes, json.json);
         }
         None => {}
     }

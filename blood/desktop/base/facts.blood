@@ -257,8 +257,11 @@ pub struct Waiting {
     pub place: Place,
     pub computer: str,
     pub name: str,
-    /// None when only its state says that it waits.
+    /// What it is called in this app, or none when only its state says that it waits. Its pane is part of that:
+    /// a program picks the name of its question, and may pick that of another one.
     pub id: Option<str> = .None,
+    /// What the program calls it, which only the answer has to say.
+    pub asked: str = "",
     pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
     /// Its pane looks like a shell that waits for a command, so an answer might run as one. That is a guess: a
