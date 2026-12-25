@@ -55,6 +55,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | the keyboard after closing | On a Mac the next window takes the keyboard when the one in front closes |
 | Insert and the keypad | On Linux Insert and the arrows of the keypad reach the app |
 | the reason for no window | On Linux only a missing display is said to be one, not a missing driver or font |
+| waits on time | On a Mac a short wait ends on time, and not 60 ms late, while a window is in front |
 | accessibility as text | `Runner.access_text(window)`: the tree a screen reader gets, for tests and `--tree` |
 
 The generated Wayland bindings in 0008 keep the notice of `text-input-unstable-v3` (Intel, Jan Arne Petersen,
