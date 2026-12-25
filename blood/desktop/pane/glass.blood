@@ -246,7 +246,7 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
     p.all[i].cell = metrics
-    p.all[i].hold(pane.replica.screen, pane.replica.gen)
+    p.all[i].hold(pane.replica)
     // Its program is in the middle of a drawing: the last whole picture stays.
     if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
     true
@@ -279,7 +279,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Input { .. } | .Bottom | .By { .. } | .Leave => {},
     }
     pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole
-    if p.all[i].view.drag is .None { p.all[i].hold(pane.replica.screen, pane.replica.gen) }
+    if p.all[i].view.drag is .None { p.all[i].hold(pane.replica) }
     out.retain { a => !(a is .SendBytes(_)) }
     out
 }

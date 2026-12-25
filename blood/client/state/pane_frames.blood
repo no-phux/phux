@@ -23,6 +23,7 @@ pub fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
     if kind == bphux.BOOTSTRAP_BEGIN { c.client.panes[i].down = false }
     let before = c.client.panes[i].replica.seq
     c.client.panes[i].printed_ns = c.now_ns
+    if kind == bphux.BOOTSTRAP_READY { c.client.panes[i].replaced() }
     c.client.panes[i].replica.apply(kind, body)
     if kind == bphux.RESOURCE_OUTPUT && c.client.panes[i].replica.seq != before {
         let id = c.client.panes[i].id.clone()

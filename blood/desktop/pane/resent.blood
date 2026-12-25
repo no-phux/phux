@@ -27,7 +27,10 @@ priv const MOST_PICKED: u64 = 100000
 priv const TRIES: u64 = 6
 
 /// Remembers what is in view, for when the terminal is replaced.
-pub fn Glass.hold(mut g: Glass, t: vt.Terminal, gen: bphux.Generation) {
+pub fn Glass.hold(mut g: Glass, r: bphux.Replica) {
+    let t: view vt.Terminal = r.screen
+    // Until the new terminal is whole, the one before it is on screen.
+    let gen = if r.phase is .Live { r.gen } else if g.held is .Some(h) { h.gen } else { bphux.Generation {} }
     let picked: Option<Picked> = .None
     if t.selection() is .Some(sel) {
         let had: Option<Picked> = if std.mem.take(mut g.held) is .Some(h) { h.picked } else { Option<Picked>.None }
@@ -45,9 +48,16 @@ priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
 /// Puts back what was held, in a terminal that came in place of another. Its older rows may still be on
 /// their way: until then nothing is let go.
 pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
+    if !(pane.replica.phase is .Live) { return }
     let gen = pane.replica.gen
-    if g.held is .Some(h) && h.gen != gen && g.lost is .None { g.lost = std.mem.take(mut g.held) }
+    let before = std.mem.take(mut pane.scroll_before)
+    let to_end = std.mem.take(mut pane.to_end)
+    let fresh = if g.held is .Some(h) { h.gen != gen && g.lost is .None } else { false }
+    if fresh { g.lost = std.mem.take(mut g.held) }
     let .Some(l) = std.mem.take(mut g.lost) else { return }
+    // They may have gone on since the last picture. A view that was still to be put back had not all of its rows.
+    if before is .Some(n) && l.gen != gen && (fresh || n < l.put) { l.back = n }
+    if to_end { l.back = 0 }
     if pane.replica.screen.is_alt_screen() { return }
     if l.gen == gen && l.scrolled(pane.replica.screen) { return }
     pane.replica.screen.scroll(.Bottom)
