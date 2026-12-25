@@ -170,7 +170,7 @@ priv fn App.hide(mut a: App) {
 priv fn App.arrive(mut a: App, w: u64) {
     let i: u64 = 0
     while i < a.windows[w].frames.len() {
-        let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].core.placed && a.lines[n].core.client.tabs.is_empty() } else { false }
+        let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].server.left || a.windows[w].frames[i].had && a.lines[n].is_over() } else { false }
         if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
         if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
         i += 1

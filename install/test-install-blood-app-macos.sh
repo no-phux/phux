@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/install.sh --app --channel blood on macOS: Phux Blood.app goes beside Phux.app, whose files do
-# not change, and a bundle that is not sealed or not Phux Blood is refused. The bundles are sealed ad hoc
+# not change, and a bundle that is not sealed, not Phux Blood or not notarized is refused. The bundles are sealed ad hoc
 # and the network is a fake curl. Elsewhere it says it was skipped.
 set -euo pipefail
 export PHUX_NO_SERVICE=1 PHUX_NO_REPO=1
@@ -69,6 +69,11 @@ serve() { bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "blood.$app
 
 seal first
 serve
+# As it is, the installer wants Apple's word. The rest is tried without that line.
+refused 'Apple has not notarized this Phux Blood as ours; nothing was installed'
+[[ ! -e "$APPS/Phux Blood.app" ]] || fail "a refused app was installed"
+grep -v -- '--check-notarization' "$TMP/install.sh" > "$TMP/unsigned.sh"
+mv "$TMP/unsigned.sh" "$TMP/install.sh"
 installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 [[ $(cat "$APPS/Phux Blood.app/Contents/Resources/marker") == first ]] || fail "not installed"
 codesign --verify --deep --strict "$APPS/Phux Blood.app" || fail "the seal broke on the way"

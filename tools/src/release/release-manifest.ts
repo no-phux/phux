@@ -22,10 +22,13 @@ import {
   DESKTOP,
   desktopAssetNames,
   desktopEntry,
+  desktopOf,
   DIGEST,
   entry,
+  entrySha,
   fixtures,
   manifest,
+  manifestEntry,
   now,
   render,
   serverAssetName,
@@ -359,20 +362,6 @@ function prune(
   }
 }
 
-function manifestEntry(document: Table | undefined, product = "phux"): unknown {
-  return table(document?.["products"])[product];
-}
-
-const entrySha = (document: Table | undefined, product = "phux"): string =>
-  str(table(manifestEntry(document, product))["sha"]) ?? "";
-
-/** What a CLI publish leaves as it is in the manifest: the entry of the desktop app, if there is one. */
-export function desktopOf(document: Table | undefined): Table | undefined {
-  const found = manifestEntry(document, DESKTOP);
-  if (found === undefined) return undefined;
-  return desktopEntry(str(table(found)["version"]) ?? "", str(table(found)["sha"]) ?? "");
-}
-
 /** The commit `channel` publishes now, of the CLI or of `product`, or "" before its first build. */
 export const publishedSha = (channel: CommitChannel, product = "phux"): string =>
   entrySha(publishedManifest(channel), product);
@@ -422,8 +411,16 @@ function publishDesktop(sha: string, dist: string): void {
   console.log(`published Phux Blood ${version} at ${sha} on ${channel}`);
 }
 
-/** Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was. */
-function publishCommit(channel: CommitChannel, sha: string, dist: string): void {
+/**
+ * Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was, or is taken
+ * back: then nobody gets it any more, and whoever has it keeps it.
+ */
+function publishCommit(
+  channel: CommitChannel,
+  sha: string,
+  dist: string,
+  app: "keep" | "take-back",
+): void {
   valid(SHA, sha, "sha");
   const built = verifiedDist(channel, sha, dist);
   // macOS installs run the server from this signed bundle; never publish without it.
@@ -438,7 +435,8 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
   const digests = assetDigests(uploadBuilt(channel, dist, all), channel, sha);
 
   const phux = entry(channel, version, sha, protocol, digests);
-  publishManifest(manifest(channel, phux, now(), desktopOf(current)), current);
+  const desktop = app === "keep" ? desktopOf(current) : undefined;
+  publishManifest(manifest(channel, phux, now(), desktop), current);
   if (channel === "next") {
     const [name, text] = bridgeRecord(sha, version);
     uploadFiles(channel, { [name]: text });
@@ -456,13 +454,18 @@ export const releaseManifest: Command = {
   usage: "stable|next|blood|blood-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
-  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel
+  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
+                                           with --no-desktop the channel has no Phux Blood after it
   blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
     const options = { out: flag, sha: flag, dist: flag, tag: flag };
-    const switches = { publish: { type: "boolean" }, check: { type: "boolean" } } as const;
+    const switches = {
+      publish: { type: "boolean" },
+      check: { type: "boolean" },
+      "no-desktop": { type: "boolean" },
+    } as const;
     const { values, positionals } = parseArgs({
       args,
       options: { ...options, ...switches },
@@ -471,7 +474,8 @@ export const releaseManifest: Command = {
     const [command, ...rest] = positionals;
     if (rest.length > 0) throw new UsageError("too many arguments");
     if (isCommitChannel(command)) {
-      publishCommit(command, required(values.sha, "--sha"), required(values.dist, "--dist"));
+      const app = values["no-desktop"] === true ? "take-back" : "keep";
+      publishCommit(command, required(values.sha, "--sha"), required(values.dist, "--dist"), app);
       return 0;
     }
     switch (command) {

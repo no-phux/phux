@@ -100,6 +100,7 @@ grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" ||
 entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
 grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
 grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
+[[ "$(cat "$TMP/cli/.phux-blood-app")" == "$(cd "$XDG_DATA_HOME" && pwd -P)" ]] || fail "phux update cannot find the app"
 # Phux keeps its files, its entry and the phux:// links.
 [[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
   || fail "the installed Phux changed"
@@ -125,6 +126,10 @@ tar -czf "$SERVED/$stem.tar.gz" -C "$TMP/pack" "$stem"
 (cd "$SERVED" && echo "$(sha "$stem.tar.gz")  $stem.tar.gz" > "$stem.tar.gz.sha256")
 refused 'contains a link'
 grep -q second "$app/phux-blood" || fail "a refused archive changed the app"
+serve elsewhere
+installer --applications-dir "$TMP/my apps" >/dev/null 2>"$TMP/err" || fail "elsewhere: $(cat "$TMP/err")"
+[[ -f "$TMP/my apps/phux-blood/phux-build" && "$(cat "$TMP/cli/.phux-blood-app")" == "$(cd "$TMP/my apps" && pwd -P)" ]] \
+  || fail "phux update cannot find an app that was put elsewhere"
 rm "$app/phux-build"
 serve third
 refused 'refusing to replace an unrelated'

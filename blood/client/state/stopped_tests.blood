@@ -57,3 +57,15 @@ test "a pane is there for the server until it is called lost" {
     c.settle_stopped()
     assert !c.still_has(key)
 }
+
+test "a pane may come back until its program runs and the layout is read" {
+    let c = Core.new(80, 24, [1, 2])
+    let there = Member { key: [1], session: [1] }
+    c.members = [there]
+    assert c.brings_back(key_text([1])) && !c.brings_back(key_text([2]))
+    c.members[0].live = .Some(PaneId.local(1))
+    c.waiting.clear()
+    assert !c.brings_back(key_text([1]))
+    c.refresh()
+    assert c.brings_back(key_text([1])) && !c.brings_back(key_text([2]))
+}

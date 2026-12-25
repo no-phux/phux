@@ -73,3 +73,36 @@ test "keys that are typed while the server starts wait for it" {
     stopped(mut a)
     assert a.gives_up(0)
 }
+
+/// The window shows the session work, and default has a pane too. The server was started anew: it has work, and
+/// its pane `there` it has as `live` says.
+priv fn started_anew(live: Option<bphux.state.PaneId>) -> App {
+    let a = app_with("")
+    a.lines[0].core.client.session.name = "work"
+    with_panes(mut a, 0, [1])
+    let id = bphux.state.PaneId.local(1)
+    a.lines[0].core.members = [bphux.state.Member { key: [1], session: [1], live: .Some(id.clone()), instance: [1], activation: 1 }]
+    a.lines[0].runs = [desk.line.Run { pane: id.clone(), instance: [1], activation: 1, key: a.lines[0].core.key_name(id) }]
+    a.lines[0].core.members[0].live = live.clone()
+    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 2, name: "default", tabs: 1 }]
+    a.windows[0].facts.computers = a.computers()
+    a.lines[0].core.client.tabs = []
+    a.lines[0].core.client.panes = []
+    a.lines[0].core.placed = true
+    let _ = a.settle()
+    a
+}
+
+test "a window waits for the pane that a server started anew is about to start again" {
+    let a = started_anew(.None)
+    assert a.windows[0].frames[0].line == a.lines[0].id.n && a.lines[0].goal is .None && a.windows[0].frames[0].had
+}
+
+test "a window waits for the layout of a server started anew" {
+    let a = started_anew(.None)
+    // Its program runs again. Where the pane is has been asked for, and is not known.
+    a.lines[0].core.members[0].live = .Some(bphux.state.PaneId.local(1))
+    a.lines[0].core.refresh()
+    let _ = a.settle()
+    assert a.windows[0].frames[0].had
+}

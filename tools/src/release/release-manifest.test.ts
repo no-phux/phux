@@ -9,6 +9,7 @@ import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import {
   desktopAssetNames,
+  desktopOf,
   assetName,
   bridgeRecord,
   COMMIT_CHANNELS,
@@ -23,7 +24,6 @@ import {
 } from "./manifest.ts";
 import {
   assetDigests,
-  desktopOf,
   ltsRefusal,
   newestStable,
   recordedDigest,

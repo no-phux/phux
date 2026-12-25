@@ -5,7 +5,8 @@
 # usage: install-proof.sh KIT DIST OUT_DIR     KIT is what proof-phux.sh made, DIST holds the app's archive
 #
 # The archive is the update. What is installed first is the same app under another build's name. SIGNED=1
-# wants Apple's certificate and notarization, and that Gatekeeper takes the app. RUST_APP names an installed
+# wants Apple's certificate and notarization, and that Gatekeeper takes the app. FROM holds the archive of an
+# earlier build, to be installed first in its place. RUST_APP names an installed
 # app of Rust that must stay as it is, on a Mac. Needs jq, minisign and what linux-proof.sh needs. On a Mac it
 # writes to the Applications folder of the person who runs it.
 set -uo pipefail
@@ -33,7 +34,13 @@ archive="$(find "$dist" -name 'phux-desktop-blood.*.tar.gz')"
 stem="$(basename "$archive" .tar.gz)"
 [[ $stem =~ ^phux-desktop-blood\.([0-9a-f]{40})-(.*)$ ]] || { echo "install-proof.sh: no archive of the app in $dist" >&2; exit 2; }
 new=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
-old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa old_app=$old
+earlier=
+if [ -n "${FROM:-}" ]; then
+  earlier="$(find "$FROM" -name "phux-desktop-blood.*-$target.tar.gz")"
+  old_app="$(basename "$earlier" | cut -d. -f2 | cut -c1-40)"
+  [[ $old_app =~ ^[0-9a-f]{40}$ && $old_app != "$new" ]] || { echo "install-proof.sh: no earlier archive of the app in $FROM" >&2; exit 2; }
+fi
 
 # --- a channel with two builds ---------------------------------------------------
 
@@ -61,11 +68,18 @@ if [ "$mac" -eq 1 ]; then app="Phux Blood.app" build=Contents/Resources/phux-bui
 else app=phux-blood build=phux-build program=phux-blood; fi
 tar -xzf "$archive" -C "$work/app" --strip-components 1
 check "the archive says which build it is" grep -qx "blood.$new" "$work/app/$app/$build"
-cp -Rp "$work/app/$app" "$work/first/"
-echo "blood.$old" >"$work/first/$app/$build"
-# Changed, it is Apple's no more: only this first one is sealed without a certificate.
-[ "$mac" -eq 0 ] || codesign --force --deep --options runtime --sign - "$work/first/$app" 2>/dev/null
-bash "$here/bundle.sh" pack "$work/first/$app" "blood.$old" "$target" "$SERVED" >/dev/null
+if [ -n "$earlier" ]; then
+  say "      updates from the earlier build $old_app"
+  cp "$earlier" "$earlier.sha256" "$SERVED/"
+fi
+if [ -z "$earlier" ] || [ "$mac" -eq 1 ]; then
+  cp -Rp "$work/app/$app" "$work/first/"
+  echo "blood.$old" >"$work/first/$app/$build"
+  touch -t 202601010000 "$work/first/$app/$build"
+  # Changed, it is Apple's no more: only this first one is sealed without a certificate.
+  [ "$mac" -eq 0 ] || codesign --force --deep --options runtime --sign - "$work/first/$app" 2>/dev/null
+  bash "$here/bundle.sh" pack "$work/first/$app" "blood.$old" "$target" "$SERVED" >/dev/null
+fi
 cp "$archive" "$archive.sha256" "$SERVED/"
 for name in old new; do
   commit=${!name}
@@ -75,10 +89,10 @@ done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
 version="$("$kit/phux" --version | awk '{ print $2; exit }')"
 version="${version%%[+-]*}"
-publish() { # COMMIT APP: the channel's newest phux, and its newest app
+publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
   local file="phux-blood.$1-$target.tar.gz"
-  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "$2" \
-    '.products["phux-blood"] = {version: $version, sha: $app} | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
+  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
+    '(if $app == "" then del(.products["phux-blood"]) else .products["phux-blood"] = {version: $version, sha: $app} end) | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
       url: "https://github.com/no-phux/phux/releases/download/blood/\($file)"}})' \
     "$root/packaging/release-manifest/blood.json" >"$SERVED/blood.json"
   minisign -S -s "$kit/key" -m "$SERVED/blood.json" -x "$SERVED/blood.json.minisig" </dev/null >/dev/null
@@ -137,9 +151,26 @@ use() { # NAME: a window, typing, pictures
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
 
-publish "$old" "$old"
-check "install it: --app --channel blood" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood
-check "the app and phux are of one build" is "$old"
+installer="$kit/install.sh"
+if [ "$mac" -eq 1 ]; then
+  publish "$old" "$old"
+  if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood >"$out/ad-hoc.txt" 2>&1; then
+    say "FAIL  the installer takes an app that is only sealed ad hoc"
+  fi
+  check "an app that is only sealed ad hoc is refused, and that is said" grep -q 'Apple has not notarized this Phux Blood as ours; nothing was installed' "$out/ad-hoc.txt"
+  check "and nothing of it is there" bash -c '! [ -e "$1" ] && ! [ -e "$2" ]' _ "$installed" "$bin/phux"
+  if [ "${SIGNED:-0}" != 1 ] || [ -z "$earlier" ]; then
+    installer="$kit/install-unsigned.sh"
+    say "      the first app is sealed ad hoc: a copy of the installer goes on without its question to Apple"
+  fi
+fi
+publish "$old" "$old_app"
+# The line of the page, as a person copies it. The installer that it gets is the kit's.
+line="$(grep -E '^curl .*--app --channel blood$' "$root/docs/blood-desktop.md")"
+cp "$installer" "$SERVED/install.sh"
+say "      $line"
+check "install it with the line of docs/blood-desktop.md" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" bash -o pipefail -c "${line:?}"
+check "the app and phux are of one build" is "$old" "$old_app"
 check "the Rust app still opens phux:// links" links rust
 [ "$mac" -eq 1 ] || check "the menu shows Phux Blood" grep -qx 'Name=Phux Blood' "$place/applications/sh.phux.blood.desktop"
 "$bin/phux" server >"$out/server.log" 2>&1 &
@@ -159,9 +190,9 @@ updates() { # FILE ARGUMENT...
   phux update "$@" >"$file" 2>&1 || say "FAIL  phux update $*: $(tail -3 "$file" | tr '\n' ' ')"
 }
 # A release has the app some minutes after phux.
-publish "$new" "$old"
+publish "$new" "$old_app"
 updates update-phux.txt
-check "phux alone is new until the app is there too" is "$new" "$old"
+check "phux alone is new until the app is there too" is "$new" "$old_app"
 publish "$new" "$new"
 updates check.txt --check
 check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"
@@ -185,11 +216,15 @@ if [ "$mac" -eq 1 ]; then
 fi
 
 updates rollback.txt --rollback
-check "both are the old build again" is "$old"
+check "both are the old build again" is "$old" "$old_app"
 check "the session goes on after it" sessions
 check "the app of before starts" "$installed/$program" --version
 updates update-again.txt
 check "and both can be updated once more" is "$new"
+publish "$new"
+updates taken-back.txt
+check "phux update says when the channel has no app any more" grep -q 'has no Phux Blood now' "$out/taken-back.txt"
+check "and leaves both as they are" is "$new"
 
 # As docs/install-options.md says it.
 rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"

@@ -97,6 +97,18 @@ jobs:
           app="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
           ditto "$app" /Applications/Phux.app
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
+      # One signed build to the next, as a person has it. The first signed run has none before it.
+      - name: Get the signed app of an earlier run
+        if: inputs.signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desk-aarch64-apple-darwin&per_page=100" --jq \
+            "[.artifacts[] | select(.expired | not) | .workflow_run | select(.head_branch == \"BLOOD\" and .head_sha != \"$GITHUB_SHA\") | .id][0] // empty")"
+          if [ -z "$run" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/from"
+          echo "FROM=$RUNNER_TEMP/from" >>"$GITHUB_ENV"
       - name: Install, use, update, go back and remove
         env:
           RUST_APP: /Applications/Phux.app
@@ -109,7 +121,17 @@ jobs:
           image="$(find "$RUNNER_TEMP/dist" -name '*.dmg')"
           (cd "$RUNNER_TEMP/dist" && shasum -a 256 --check "$(basename "$image").sha256")
           xcrun stapler validate "$image"
+          # As a browser leaves it. The mark goes along to the app that is copied out.
+          mark="0081;$(printf %x "$(date +%s)");Safari;"
+          xattr -w com.apple.quarantine "$mark" "$image"
           spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
+          mkdir "$RUNNER_TEMP/image" "$RUNNER_TEMP/copied"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$image"
+          ditto "$RUNNER_TEMP/image/Phux Blood.app" "$RUNNER_TEMP/copied/Phux Blood.app"
+          hdiutil detach "$RUNNER_TEMP/image"
+          xattr -w com.apple.quarantine "$mark" "$RUNNER_TEMP/copied/Phux Blood.app"
+          spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/copied/Phux Blood.app"
+          "$RUNNER_TEMP/copied/Phux Blood.app/Contents/MacOS/phux-blood" --version
       - uses: ./.github/actions/setup-bun
         if: ${{ !cancelled() }}
       - name: Run the scripts of the app
@@ -124,19 +146,24 @@ jobs:
         run: |
           bash install/test-install-app-macos.sh
           bash install/test-install-blood-app-macos.sh
-      # The options are those of crates/phux/src/commands/update/desktop.rs, which the proof's own phux may
-      # lack. They must let a notarized app through, and stop one of another name or without a certificate.
+      # The rule is the installer's, which is that of phux update too; the proof's own phux may lack it. It must
+      # let a notarized app of ours through, and stop one of another name, team or without a certificate.
       - name: Try the signature check of phux update
         if: ${{ !cancelled() }}
         env:
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: |
           set -euo pipefail
-          accepts() { /usr/bin/codesign --verify --deep --strict "-R=identifier \"$1\" and anchor apple generic" --check-notarization "$2"; }
-          accepts sh.phux.rune /Applications/Phux.app
-          if accepts sh.phux.blood /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
-          if [ "$SIGNED" = 1 ]; then accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"
-          elif accepts sh.phux.blood "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
+          rule="$(sed -n "s/.*'-R=\(.*\)' --check-notarization.*/\1/p" scripts/install.sh)"
+          team="$(sed -n 's/.*OU\] = "\(.*\)"$/\1/p' <<<"$rule")"
+          accepts() { /usr/bin/codesign --verify --deep --strict "-R=$1" --check-notarization "$2"; }
+          of() { sed "s/sh.phux.blood/$1/" <<<"$rule"; }
+          codesign -dv /Applications/Phux.app 2>&1 | grep -Fx "TeamIdentifier=$team"
+          accepts "$(of sh.phux.rune)" /Applications/Phux.app
+          if accepts "$(of sh.phux.rune | sed "s/$team/AAAAAAAAAA/")" /Applications/Phux.app; then echo "accepted another team"; exit 1; fi
+          if accepts "$rule" /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
+          if [ "$SIGNED" = 1 ]; then accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"
+          elif accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -194,6 +221,9 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           PHUX="$RUNNER_TEMP/kit/phux" bash packaging/blood-desktop/scripts.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/proof/scripts"
+      - name: Press every key in its window
+        if: ${{ !cancelled() }}
+        run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

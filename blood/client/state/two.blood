@@ -57,6 +57,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     let .Some(i) = c.pane_of(block) else { return }
     c.client.panes[i].printed_ns = c.now_ns
     let was: Option<LookingBack> = if kind == bphux.two.CUT_READY { c.reading(i) } else { .None }
+    if kind == bphux.two.CUT_READY { c.client.panes[i].replaced() }
     if !c.client.panes[i].replica.view_frame(kind, body) {
         let .Some(l) = std.mem.take(mut c.two) else { return }
         l.look_again(mut c.out, block)

@@ -395,7 +395,9 @@ jobs:
         if: steps.plan.outputs.phux == 'true'
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist
+          # Off again, the switch takes back an app that was published.
+          APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || '' }}
+        run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist $APP
 
   # Phux Blood, the desktop app, when it has changed since the last one. The client never waits for it.
   # Until the variable BLOOD_DESKTOP is `on` it is not published, and its failures leave the run green.

@@ -195,6 +195,66 @@ test "a pane that is sent anew stays where the person was, with what is selected
     assert !panes.selected(on())
 }
 
+priv const EIGHT: str = "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight"
+
+/// A client whose one pane shows older lines, as `panes` has seen.
+priv fn looking_back(mut panes: Panes) -> bphux.state.Core {
+    let core = bphux.state.Core.new(20, 4, [1, 2])
+    core.client.panes.push(pane_with(EIGHT, 1))
+    core.scroll_pane(0, .Delta(2))
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 0)
+    core
+}
+
+/// The server's new terminal takes the place of the old one.
+priv fn sent_anew(mut core: bphux.state.Core, text: str, gen: u64) {
+    core.client.panes[0].replaced()
+    let new = pane_with(text, gen)
+    std.mem.swap(mut core.client.panes[0].replica, mut new.replica)
+}
+
+test "who goes to the end while the pane is sent anew is there afterwards" {
+    // The old terminal is gone, is still shown, or is not even to be replaced yet.
+    for phase in [bphux.Phase.Waiting, bphux.Phase.Staging, bphux.Phase.Live] {
+        let panes = Panes.new()
+        let core = looking_back(mut panes)
+        core.client.panes[0].replica.phase = phase
+        core.scroll_pane(0, .Bottom)
+        sent_anew(mut core, EIGHT, 2)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+        assert core.client.panes[0].replica.screen.viewport_offset() == 0
+    }
+}
+
+test "who goes to the end before the older lines are back stays there" {
+    let panes = Panes.new()
+    let core = looking_back(mut panes)
+    sent_anew(mut core, "five\r\nsix\r\nseven\r\neight", 2)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+    // As it is while the server still has older lines.
+    panes.all[0].lost = .Some(Hold { gen: core.client.panes[0].replica.gen, back: 2, put: 0, rows: ever(core.client.panes[0].replica.screen) })
+    core.scroll_pane(0, .Bottom)
+    let all = pane_with(EIGHT, 2)
+    std.mem.swap(mut core.client.panes[0].replica, mut all.replica)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 3)
+    assert core.client.panes[0].replica.screen.viewport_offset() == 0
+}
+
+test "who looked back is there again after several terminals in a row, one of them drawn half" {
+    let panes = Panes.new()
+    let core = looking_back(mut panes)
+    sent_anew(mut core, EIGHT, 2)
+    sent_anew(mut core, EIGHT, 3)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+    assert core.client.panes[0].replica.screen.viewport_offset() == 2
+    core.client.panes[0].replica.phase = .Staging
+    core.client.panes[0].replica.gen.bootstrap = 4
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+    sent_anew(mut core, EIGHT, 4)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 3)
+    assert core.client.panes[0].replica.screen.viewport_offset() == 2
+}
+
 test "a view that was put back is let go once the person scrolls, not when lines come" {
     let new = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 2)
     new.replica.screen.scroll(.Top)

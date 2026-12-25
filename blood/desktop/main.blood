@@ -48,7 +48,7 @@ pub fn main() -> u8 needs { Io } {
             },
         }
     }
-    provide { ui.WindowHost, ui.DropSys, native.AppSys, native.AppHost.Live } {
+    provide { ui.WindowHost, ui.DropSys, ui.ChordSys, native.AppSys, native.AppHost.Live } {
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
@@ -65,7 +65,7 @@ pub fn main() -> u8 needs { Io } {
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
-        // The windows that take what other apps drop.
+        // The windows that take what other apps drop, and the keys that `ui` has a use for.
         let takes: Vec<u32> = []
         let worn: Vec<Worn> = []
         let typing: u8 = 0
@@ -110,7 +110,11 @@ pub fn main() -> u8 needs { Io } {
             a.hear_bells()
             if a.tick() { changed = true }
             if a.settle() { changed = true }
-            if front is .Some(win) && !takes.contains(win) { takes.push(win); let _ = r.with_window(win) { mut w => { let _ = w.accept_drops(true) } } }
+            for id in [w.id for w in a.windows if r.is_open(w.id) && !takes.contains(w.id)] {
+                takes.push(id)
+                // Else Ctrl+Q closes the window, and no program ever gets it.
+                let _ = r.with_window(id) { mut w => { let _ = w.accept_drops(true); let _ = w.app_chords(true) } }
+            }
             for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
             if paint(mut studio, jobs, done, mut r, mut a) { changed = true }
             // Sizes and what the person did leave at once.
