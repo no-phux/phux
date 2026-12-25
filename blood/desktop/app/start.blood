@@ -10,6 +10,8 @@ pub enum Local {
     /// It was there. When it stops, somebody may have wanted that, so only the person starts it again.
     Met,
     Failed { why: str },
+    /// The app is there without the program phux, which has the server.
+    NoProgram,
 }
 
 /// Who asks for the start. No area has this name.
@@ -25,6 +27,7 @@ pub fn App.start_server(mut a: App) {
 /// What became of the start.
 pub fn App.heard_start(mut a: App, news: desk.base.News) {
     let .Ran { status, err, .. } = news else { return }
+    if status is .None { a.local = .NoProgram; return }
     if status != .Some(0) { a.local = .Failed { why: reason(err) }; return }
     a.local = .Met
     for l in mut a.lines {
@@ -63,6 +66,7 @@ pub fn App.trouble(a: App, n: u64) -> (Option<str>, Option<str>) {
     match a.local {
         .New | .Starting => (.Some("Starting phux on this computer"), .None),
         .Met => (.Some("The phux server on this computer has stopped."), .Some("Start")),
+        .NoProgram => (.Some("The program phux is not on this computer, and this window needs it. phux.sh says how to install it."), .Some("Try Again")),
         .Failed { why } => (.Some("phux could not be started: ${why}"), .Some("Try Again")),
     }
 }

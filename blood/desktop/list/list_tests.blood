@@ -65,14 +65,14 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
     let s = State {}
     let out = desk.base.Out {}
     let row = current(f)
-    let (x, y) = field_at(s, f, at, row, 2)
+    let (x, y) = field_at(s, f, at, row, 1)
     update(mut s, f, .Rename { row }, mut out)
     let asked = out.asks[0].clone()
     assert asked is .Run { act, on: .Some(on) } && act.name == "rename-pane" && on.pane.id == 4
     let got = if asked is .Run { act, .. } { act.clone() } else { desk.base.named("missing") }
     assert desk.base.argument(got, "y") == "${y.round().to_i64()}"
     assert desk.base.argument(got, "x") == "${x.round().to_i64()}"
-    assert y > at.y + 40.0
+    assert y > at.y + 20.0
     update(mut s, f, .Rename { row: 0 }, mut out)
     assert out.asks.len() == 1
 }
@@ -190,3 +190,19 @@ test "an empty session says whether it has no panes or is not loaded yet" {
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
     assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
 }
+
+test "a session with one pane is one row, which goes to that pane and can be dragged" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [
+        desk.base.Session { name: "a", line, key: .Some("a"), tabs: only(line, 1) },
+        desk.base.Session { name: "b", line, key: .Some("b"), tabs: only(line, 2) },
+        desk.base.Session { name: "c", line, key: .Some("c"), tabs: only(line, 3), lost: [desk.base.Lost { key: "x", name: "vim" }] },
+    ] }]
+    let all = rows(f)
+    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1ap1", "1bp2", "1c", "2p3", "2vim"])
+    assert all[1].drag && all[2].to is .Some(to) && to.pane is .Some(p) && p.id == 2
+    assert all[1].apart && !all[2].apart && all[3].apart
+}
+
+priv fn only(line: desk.base.LineId, id: u32) -> Vec<desk.base.Tab> { [desk.base.Tab { index: 0, name: "p${id}", panes: [pane_row(line, id)] }] }

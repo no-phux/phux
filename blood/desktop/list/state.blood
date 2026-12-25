@@ -1,5 +1,6 @@
 /// The one list: computers, their sessions, and the tabs and panes of each.
-/// A tab with one pane is one row. One with several has its panes below it.
+/// A tab with one pane is one row. One with several has its panes below it. A session with a single pane is one
+/// row as well.
 namespace desk.list
 
 /// What a row has beside the height of its letters.
@@ -18,7 +19,7 @@ pub fn row_h(size: f32) -> f32 { size + ROOM }
 /// How high each row is with the space above it.
 pub fn heights(all: [Row], size: f32) -> Vec<f32> { [row_h(size) + space_above(r) for r in all] }
 
-priv fn space_above(r: Row) -> f32 { if r.depth == 1 || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
+priv fn space_above(r: Row) -> f32 { if r.apart || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
 
 /// The room for the rows in a list that is so high.
 pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
@@ -121,6 +122,10 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 /// One row, as it is drawn. `here` is the pane that has the keyboard, and no other row.
 pub struct Row {
     pub text: str,
+    /// The only pane of a session, in the session's own row.
+    pub also: str = "",
+    /// Stands apart from the row above.
+    pub apart: bool = false,
     pub depth: u64,
     pub here: bool = false,
     pub mark: desk.base.Mark = .Quiet,
@@ -149,8 +154,13 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
+        let short = false
         for s in c.sessions {
-            out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
+            // Sessions of one row stand together, as the panes of one do.
+            let was = short
+            short = is_short(s)
+            if short { out.push(short_row(f, c, s, !was)); continue }
+            out.push(Row { text: s.name.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
             for p in s.lost { out.push(Row { text: p.name.clone(), depth: 2, dim: true, mark: .Lost, computer: c.name.clone(), line: s.line, session: s.name.clone(), lost: .Some(p.key.clone()) }) }
@@ -159,6 +169,23 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
         }
     }
     out
+}
+
+/// How long the name of a session can be with its pane beside it.
+priv const SHORT: u64 = 20
+
+priv fn is_short(s: desk.base.Session) -> bool {
+    s.hidden.is_empty() && s.lost.is_empty() && s.tabs.len() == 1 && s.tabs[0].panes.len() == 1 && s.name.len() <= SHORT
+}
+
+priv fn short_row(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, apart: bool) -> Row {
+    let p: view desk.base.PaneRow = s.tabs[0].panes[0]
+    let pane = p.pane.pane.clone()
+    Row {
+        text: s.name.clone(), also: s.tabs[0].name.clone(), depth: 1, apart, here: pane_here(f, s.tabs[0].panes), mark: p.mark, idle: p.idle,
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }),
+        key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), pane: .Some(pane), drag: s.key is .Some(_), names: true,
+    }
 }
 
 priv fn computer_name(name: str) -> str { if name.is_empty() { "This computer" } else { name.clone() } }
