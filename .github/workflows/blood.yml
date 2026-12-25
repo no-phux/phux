@@ -152,13 +152,13 @@ jobs:
     steps: *test-build
 
   tests:
-    name: phux's tests (arm64, ${{ matrix.shard }}/2)
+    name: phux's tests (arm64, ${{ matrix.shard }}/3)
     needs: [plan, test-build]
     if: needs.plan.outputs.pool == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps: &tests
@@ -179,17 +179,17 @@ jobs:
           PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
           PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
         run: nix develop .#test-archive -c just test
 
   tests-x86:
-    name: phux's tests (x86_64, ${{ matrix.shard }}/2)
+    name: phux's tests (x86_64, ${{ matrix.shard }}/3)
     needs: [plan, test-build-x86]
     if: needs.plan.outputs.pool_x86 == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps: *tests
