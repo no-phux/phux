@@ -16,6 +16,14 @@ inputs:
     description: Off for a job that needs only the engine. BLOOD is then unset when the run built one.
     required: false
     default: "true"
+  kept-run:
+    description: An earlier run that passed on the same files, to take its engine.
+    required: false
+    default: ""
+  kept-sum:
+    description: The sum of that engine (tools/src/blood/proof.ts). With another one it is built again.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -29,11 +37,14 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        KEPT: ${{ inputs.kept-run }}
+        SUM: ${{ inputs.kept-sum }}
       run: |
         case "$(uname -s)" in Darwin) system=apple-darwin ;; *) system=unknown-linux-gnu ;; esac
         engine="$RUNNER_TEMP/handed-engine"
-        if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --dir "$engine" \
-          --name "engine-$(uname -m | sed s/arm64/aarch64/)-$system" 2>/dev/null; then
+        if gh run download "${KEPT:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" --dir "$engine" \
+          --name "engine-$(uname -m | sed s/arm64/aarch64/)-$system" 2>/dev/null &&
+          { [ -z "$KEPT" ] || [ "$(bun tools/main.ts blood-proof sum "$engine")" = "$SUM" ]; }; then
           if [ -f "$engine/bin/bphux" ]; then chmod +x "$engine/bin/bphux"; fi
           echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
           echo "engine=true" >> "$GITHUB_OUTPUT"
