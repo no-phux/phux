@@ -13,6 +13,8 @@ pub struct Glass {
     /// The window that keeps its images.
     pub win: Option<u32> = .None,
     pub seen: Option<Seen> = .None,
+    /// When that was.
+    priv drawn_ns: u64 = 0,
     /// The person lets the cursor blink.
     priv blinks: bool = true,
     /// Its letters have been measured.
@@ -222,6 +224,8 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
     let fitted = p.all[i].fitted && p.all[i].view.snap.size == pane.replica.screen.size()
     if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
+    if fitted && !p.all[i].view.snap_dirty && p.all[i].only_grew(now, now_ns) { return changed }
+    p.all[i].drawn_ns = now_ns
     let metrics = p.metrics
     let size = p.size
     let shape = p.shape
@@ -318,6 +322,19 @@ priv fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
         at = v.next_tick_deadline_ns(now_ns)
     }
     g.wake = at
+}
+
+/// How often the bar moves beside rows that stand still.
+priv const BAR_NS: u64 = 250000000
+
+/// The person reads rows that scrolled away, which nothing changes any more: there is only more below. Sets when
+/// the bar at the side is due.
+priv fn Glass.only_grew(mut g: Glass, now: Seen, now_ns: u64) -> bool {
+    let .Some(was) = g.seen else { return false }
+    let above = now.scroll >= now.rows && was.scroll >= was.rows && now.all - now.scroll == was.all - was.scroll
+    if !above || was.gen != now.gen || now_ns >= g.drawn_ns + BAR_NS { return false }
+    g.wake = .Some(std.num.min(g.wake ?? now_ns + BAR_NS, g.drawn_ns + BAR_NS))
+    true
 }
 
 /// All rows that a terminal has had, those it let go of too.

@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 05:20:06 +0000
+Subject: [PATCH] fix(ui): name a chord on Linux by its key without Shift
+
+Ctrl+Shift+comma came as '<', so an app that binds the comma never got it. The Mac host names the key without Shift already.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index f68de36070aaa5d7ae458ba4365b49fa1ea7c788..e6333290503ddf1e4f42f002a4d491a39152062e 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -706,10 +706,22 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+     }
+ }
+ 
++// The key of a chord without Shift, as the Mac names it: Ctrl+Shift+comma is ',' and not '<', which is also what
++// an app binds. A sign that AltGr picked stays, for its key has no other name.
++static xkb_keysym_t chord_keysym(LinuxShell *s, uint32_t key, xkb_keysym_t sym) {
++    uint32_t mods = xkb_mods(s->xkb_st);
++    if ((mods & (MOD_PRIMARY | MOD_SUPER)) == 0u || (mods & MOD_SHIFT) == 0u || named_key_code(sym) != 0) return sym;
++    struct xkb_keymap *map = xkb_state_get_keymap(s->xkb_st);
++    xkb_layout_index_t layout = xkb_state_key_get_layout(s->xkb_st, key);
++    if (layout == XKB_LAYOUT_INVALID || xkb_state_key_get_level(s->xkb_st, key, layout) != 1u) return sym;
++    const xkb_keysym_t *base = NULL;
++    return xkb_keymap_key_get_syms_by_level(map, key, layout, 0u, &base) == 1 && base ? base[0] : sym;
++}
++
+ // One pressed key (an xkb keycode) as the HostEvent the Mac host would send for it.
+ UI_LINUX_INTERNAL void key_down_repeat(LinuxShell *s, uint32_t key, bool is_repeat) {
+     if (!s->xkb_st) return;
+-    xkb_keysym_t sym = xkb_state_key_get_one_sym(s->xkb_st, key);
++    xkb_keysym_t sym = chord_keysym(s, key, xkb_state_key_get_one_sym(s->xkb_st, key));
+     key_down_sym_repeat(s, sym, xkb_state_key_get_utf32(s->xkb_st, key), is_repeat);
+ }
+ 

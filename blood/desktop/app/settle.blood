@@ -210,6 +210,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     }
     end_level(frames, mut dividers)
     if focus is .Some(f) && a.past(f) is .Some(p) { a.windows[w].visited(p) }
+    if !changed && looks_other(a.windows[w].facts.frames, frames) { changed = true }
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
@@ -222,6 +223,21 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
     a.windows[w].facts.show = p.show
     changed
+}
+
+/// Whether more than the pictures differs: a name, or what a program wants of the mouse. How many rows are below
+/// is not said, only that there are some.
+priv fn looks_other(before: [desk.base.Frame], now: [desk.base.Frame]) -> bool {
+    if before.len != now.len { return true }
+    for i in 0..now.len {
+        if before[i].tiles.len() != now[i].tiles.len() { return true }
+        for k in 0..now[i].tiles.len() {
+            let was = before[i].tiles[k].clone()
+            if (was.below > 0) == (now[i].tiles[k].below > 0) { was.below = now[i].tiles[k].below }
+            if was != now[i].tiles[k] { return true }
+        }
+    }
+    false
 }
 
 /// What that session showed before its connection was lost.

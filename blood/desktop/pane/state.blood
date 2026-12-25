@@ -40,6 +40,8 @@ pub enum Msg {
     /// It is to go, now that its program has ended, or a shell is to take its place.
     Shut { on: desk.base.PaneRef },
     Again { on: desk.base.PaneRef },
+    /// To the question that its program asks.
+    Answer { on: desk.base.PaneRef },
     /// The buttons of what is open.
     Yes,
     CopyIt,
@@ -127,6 +129,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Allow { on, yes } => allow(f, on, yes, mut out),
         .Shut { on } => out.input(on.line, .ClosePane { pane: on.pane.clone() }),
         .Again { on } => out.run_on("start-again", .Some(on)),
+        .Answer { on } => out.run_on("waiting", .Some(on)),
         .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
         .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
         .ReadIt => { out.asks.push(.Close); read(s, mut out) },

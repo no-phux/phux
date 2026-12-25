@@ -76,6 +76,8 @@ pub struct Core {
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
     pub touched: bool = false,
+    /// A program wrote something. Whether it can be seen, its pane knows.
+    pub printed: bool = false,
     /// Ask the server only for replays: it sent a state this client could not read.
     pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.

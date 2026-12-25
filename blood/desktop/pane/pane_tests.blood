@@ -227,3 +227,21 @@ test "a link that a program asks for opens only by the button" {
     update(mut s, f, .Allow { on: on(), yes: false }, mut out)
     assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
 }
+
+test "rows that the person scrolled up to are not drawn again for each new one below" {
+    let panes = Panes.new()
+    let p = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    let _ = panes.look_at(on(), mut p, true, 0)
+    let _ = panes.touch(on(), mut p, .By { points: 1000.0 }, 0)
+    let _ = panes.look_at(on(), mut p, true, 0)
+    let at = p.replica.screen.viewport_offset()
+    assert at >= 4
+    p.replica.screen.feed(b"\r\neleven")
+    p.replica.seq += 1
+    assert p.replica.screen.viewport_offset() == at + 1
+    assert !panes.look_at(on(), mut p, true, 1000)
+    assert panes.wake() is .Some(_)
+    assert panes.look_at(on(), mut p, true, BAR_NS)
+    p.replica.screen.scroll(.Bottom)
+    assert panes.look_at(on(), mut p, true, BAR_NS + 1)
+}

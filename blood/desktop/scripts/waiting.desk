@@ -7,7 +7,7 @@ type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer
 key enter
 wait reported ask
 wait Waiting 1
-key ctrl-shift-j
+click Answer
 wait Return sends an answer
 type Yes
 key enter

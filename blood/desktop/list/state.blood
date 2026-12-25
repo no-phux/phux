@@ -176,7 +176,7 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
     let here = !several && pane_here(f, t.panes)
     out.push(Row {
-        text: t.name.clone(), depth: 2, here, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
+        text: if several && t.name == t.panes[0].name { "${t.panes.len()} panes" } else { t.name.clone() }, depth: 2, here, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
         line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
     })

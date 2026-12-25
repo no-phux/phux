@@ -76,7 +76,7 @@ pub struct Frame {
     pub opening: bool = false,
     /// What is wrong with the connection, or empty. It says so until it is no longer so.
     pub notice: str = "",
-    /// The button that helps with that, or empty. It starts the server.
+    /// The button that helps with that, or empty. It starts the server, or tries to reach the other computer at once.
     pub help: str = "",
     /// A message that stays until the person puts it away.
     pub note: str = "",
@@ -94,6 +94,7 @@ pub enum Wants {
     Open { url: str, host: str, note: str, ready: bool },
 }
 
+@derive(Eq)
 pub struct Tile {
     pub pane: PaneRef,
     pub at: ui.Rect,
@@ -137,6 +138,29 @@ pub struct Tile {
     pub cwd: str = "",
     /// It asked to be told of keys that are let go.
     pub releases: bool = false,
+}
+
+/// The usual width of a letter in the row of the names.
+pub const LETTER: f32 = 6.6
+
+/// What is said about it: what is wrong with its connection, else its note.
+pub fn Frame.says(x: Frame) -> str { if x.notice.is_empty() { x.note.clone() } else { x.notice.clone() } }
+
+/// The free end of a name's row where that fits on one line with its button, so that it lies over no name and
+/// no line of a pane. None when it is too long.
+pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
+    let says = x.says()
+    if says.is_empty() { return .None }
+    let need = says.len().to_f32() * LETTER + 80.0
+    let best: Option<ui.Rect> = .None
+    for t in if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } {
+        if !t.over.is_empty() || !t.copying.is_empty() || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
+        let end = ui.Rect.new(t.head.x + t.head.w - need, t.head.y, need, t.head.h)
+        // The top right one, whichever pane has the keyboard, so that it does not move about.
+        if best is .Some(b) { if end.y > b.y || end.y == b.y && end.x < b.x { continue } }
+        best = .Some(end)
+    }
+    best
 }
 
 /// What a divider moves. A person sees no difference.
