@@ -7,6 +7,7 @@ pub struct State {
     pub query: str = "",
     /// The row that Return takes.
     pub at: u64 = 0,
+    pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// A key row waiting for its new key. Empty when not.
     pub arm: str = "",
     /// Why the last key was not taken.
@@ -16,6 +17,8 @@ pub struct State {
 pub enum Msg {
     Typed { text: str },
     Step { by: i64 },
+    /// The wheel, in points.
+    Turn { dy: f32 },
     /// Takes that row, or the one that is picked.
     Take { row: Option<u64> },
     /// Find or Keys, pressed while this is open.
@@ -51,9 +54,15 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Typed { text } => {
             s.query = text.clone()
             s.at = 0
+            s.scroll = desk.base.Scroll {}
             if o.what == "all" { out.asks.push(.Search { text }) }
         },
-        .Step { by } => { s.at = step(all, picked(all, s.at), by) },
+        .Step { by } => {
+            s.at = step(all, picked(all, s.at), by)
+            s.scroll.follow(all.len(), room(f), under_head(all, s.at))
+            s.scroll.follow(all.len(), room(f), s.at)
+        },
+        .Turn { dy } => { s.at = s.scroll.turn(dy, ROW, all.len(), room(f), picked(all, s.at)) },
         .Take { row } => take(mut s, all, row ?? picked(all, s.at), o, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
         .Chord { name } => {
@@ -96,6 +105,8 @@ pub struct Row {
     pub title: str,
     pub detail: str = "",
     pub keys: str = "",
+    /// The keys in words.
+    pub said: str = "",
     pub why: str = "",
     /// Found by these too, and not shown.
     pub also: str = "",
@@ -119,6 +130,9 @@ pub fn picked(all: [Row], at: u64) -> u64 {
     for i in at..all.len() { if all[i].why.is_empty() { return i } }
     at
 }
+
+/// The heading right over a row, which comes into view with it, or the row itself.
+priv fn under_head(all: [Row], at: u64) -> u64 { if at > 0 && at < all.len() && all[at - 1].why == "heading" { at - 1 } else { at } }
 
 pub fn fault_of(s: State) -> str { s.fault.clone() }
 
@@ -185,7 +199,7 @@ priv fn first_commands(f: desk.base.Facts) -> Vec<Row> {
     for name in FIRST_COMMANDS {
         let .Some(c) = desk.base.find_command(f.commands, name) else { continue }
         if !desk.base.why_not(f, c.needs).is_empty() { continue }
-        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
+        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
 }
@@ -233,7 +247,7 @@ priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     }
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
-        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
+        out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
     }
     out
 }
@@ -253,9 +267,9 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
         let keys = f.keys_of(c.name)
         if keys.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
-        let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), why, marks: marks_of(c.title, words), go: .Run { name: c.name.clone() } }
+        let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), said: f.key_words(c.name), why, marks: marks_of(c.title, words), go: .Run { name: c.name.clone() } }
         if words.is_empty() { out.push(move row); continue }
-        if score(words, c.title, "${keys} ${c.also}") is .Some(n) { scored.push((n, out.len())); out.push(move row) }
+        if score(words, c.title, "${keys} ${row.said} ${c.also}") is .Some(n) { scored.push((n, out.len())); out.push(move row) }
     }
     if words.is_empty() { return out }
     order(mut scored)
@@ -293,7 +307,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         if !c.given.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
-        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
+        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
     }
     order(mut scored)
     let out: Vec<Row> = []
@@ -308,7 +322,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
 }
 
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {
-    let n = score(words, row.title, "${row.detail} ${row.keys} ${row.also}") ?? { return }
+    let n = score(words, row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
     let marks = marks_of(row.title, words)
     scored.push((n, rows.len()))
     rows.push(Row { marks, ..row })

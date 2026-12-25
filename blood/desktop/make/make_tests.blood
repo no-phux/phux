@@ -124,6 +124,21 @@ test "folders are proposed by their first letters, and those with a dot only whe
     assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/.cache"
 }
 
+test "Return finishes a folder that is typed in part, and one that is nowhere is said" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-pane-in")
+    typed(mut s, f, FOLDER, "/home/me/so")
+    assert missing(s, f) && !say(mut s, f, .Enter).asks.any({ a => a is .Make { .. } })
+    assert s.form.text(FOLDER) == "/home/me/Sound/"
+    assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/Sound"
+    // It may have been made since.
+    typed(mut s, f, FOLDER, "/home/me/zz")
+    assert missing(s, f) && proposals(s, f).is_empty()
+    assert say(mut s, f, .Enter).asks[1] is .Make { cwd, .. } && cwd == "/home/me/zz"
+    for whole in ["/home/me/src", "/home/me/", "/home/me/..", "/other/zz"] { typed(mut s, f, FOLDER, whole); assert !missing(s, f) }
+}
+
 test "a pane is not opened on a computer that is not there, or in a session without a name" {
     let s = State {}
     let f = at_home()

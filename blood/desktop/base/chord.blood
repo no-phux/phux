@@ -68,8 +68,28 @@ pub fn Chord.is_free(c: Chord) -> bool {
     c.mods.cmd || c.mods.ctrl || c.mods.opt || c.key is .F { .. } || c.mods.shift && c.key is .PageUp | .PageDown
 }
 
-/// As a menu writes it: `Ctrl+Shift+D`.
+/// The signs for keys in the menus of a Mac. Another key is written as on Linux.
+priv const SIGNS: [(ui.KeyIn, str); 13] = [
+    (.Tab, "\u{21E5}"), (.Enter, "\u{21A9}"), (.Escape, "\u{238B}"), (.Backspace, "\u{232B}"), (.Delete, "\u{2326}"),
+    (.Home, "\u{2196}"), (.End, "\u{2198}"), (.PageUp, "\u{21DE}"), (.PageDown, "\u{21DF}"),
+    (.Left, "\u{2190}"), (.Right, "\u{2192}"), (.Up, "\u{2191}"), (.Down, "\u{2193}"),
+]
+
+/// As a menu of that system writes it: `Ctrl+Shift+D`, and `\u{21E7}\u{2318}D` on a Mac.
 pub fn Chord.shown(c: Chord, mac: bool) -> str {
+    if !mac { return c.worded(false) }
+    let out = ""
+    if c.mods.ctrl { out.push("\u{2303}") }
+    if c.mods.opt { out.push("\u{2325}") }
+    if c.mods.shift { out.push("\u{21E7}") }
+    if c.mods.cmd { out.push("\u{2318}") }
+    for s in SIGNS { if s.0 == c.key { out.push(s.1); return out } }
+    out.push(Chord { key: c.key }.worded(true))
+    out
+}
+
+/// In words: `Shift+Cmd+D`. So it is looked for.
+pub fn Chord.worded(c: Chord, mac: bool) -> str {
     let out = ""
     if mac && c.mods.ctrl || !mac && c.mods.cmd { out.push("Ctrl+") }
     if c.mods.opt { out.push(if mac { "Option+" } else { "Alt+" }) }

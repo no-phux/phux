@@ -5,7 +5,8 @@ mac key cmd-k
 wait Sessions
 shot finder.png
 type spl
-wait Ctrl+Shift+D
+linux wait Ctrl+Shift+D
+mac wait Cmd+D
 key enter
 gone Split
 # Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.

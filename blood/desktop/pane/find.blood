@@ -40,6 +40,9 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
         v.row("bar", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: BAR }, gap: 4.0, align: .Center, style: box }) { mut v =>
             let ink = v.style(ui.Style { bg: .Some(f.look.ground), radius: 4.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), pad: ui.Insets.xy(4.0, 0.0) })
             v.field("keys", "Find", x.text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 24.0 }, style: ink }, |move text: str| -> Msg { .Look { text } })
+            // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
+            v.on_key(.Up, ui.Mods {}, .Step { older: true })
+            v.on_key(.Down, ui.Mods {}, .Step { older: false })
             v.text("count", counted(x, t), v.style(small(f.look.quiet)))
             tool(f, "case", "Aa", "Match capitals", .Case, x.exact, mut v)
             tool(f, "older", "\u{2191}", "Older match", .Step { older: true }, false, mut v)

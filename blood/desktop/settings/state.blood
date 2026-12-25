@@ -17,6 +17,7 @@ pub struct State {
     pub own: File = File {},
     pub fault: str = "",
     pub at: u64 = 0,
+    pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// The theme the picker is on. Moving it does not change the window.
     pub pick: u64 = 0,
     pub themes: Vec<Theme> = [],
@@ -71,6 +72,8 @@ pub enum Early {
 
 pub enum Msg {
     Step { by: i64 },
+    /// The wheel, in points.
+    Turn { dy: f32 },
     Take,
     /// A click on that row.
     Pick { row: u64 },
@@ -117,7 +120,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
             let top: view desk.base.Over = f.over[f.over.len() - 1]
             if top.area == "settings" { out.asks.push(.Close); return }
         }
-        s.at = 0
+        s.at = 1
+        s.scroll = desk.base.Scroll {}
         if f.mac { ask_login(.None, mut out) }
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
         return
@@ -137,7 +141,19 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if o.area != "settings" { return }
     match move msg {
         .Step { by } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by) } else { s.at = step_of(s.at, rows_of(s, f.mac).len(), by) }
+            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by); s.scroll.follow(n, fit(f, o.what), s.pick); return }
+            let rows = rows_of(s, f.mac)
+            s.at = step_of(s.at, rows.len(), by)
+            // Two groups never stand one after the other.
+            if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
+            if s.at > 0 && is_group(rows[s.at - 1]) { s.scroll.follow(rows.len(), fit(f, o.what), s.at - 1) }
+            s.scroll.follow(rows.len(), fit(f, o.what), s.at)
+        },
+        .Turn { dy } => {
+            if page(s, o.what) is .Some((_, n)) { s.pick = s.scroll.turn(dy, ROW, n, fit(f, o.what), s.pick); return }
+            let rows = rows_of(s, f.mac)
+            s.at = s.scroll.turn(dy, ROW, rows.len(), fit(f, o.what), s.at)
+            if is_group(rows[s.at]) { s.at += 1 }
         },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
@@ -312,9 +328,21 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     rows
 }
 
-/// The rows of the settings. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
+/// Whether a row is the name of the group below it, which cannot be picked.
+pub fn is_group(row: str) -> bool { row.starts_with("group-") }
+
+priv fn group_title(row: str) -> str {
+    match row { "group-look" => "Look", "group-terminal" => "Terminal", "group-alerts" => "Alerts", _ => "App" }
+}
+
+/// The rows of the settings, in groups. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
 pub fn sheet(mac: bool) -> Vec<str> {
-    let rows = ["theme", "font", "size", "cursor", "padding", "scrollback", "copy", "bell", "notes", "ended", "updates", "icon", "quick", "awake", "meta", "login", "start", "keys"].to_vec()
+    let rows = [
+        "group-look", "theme", "font", "size", "cursor", "padding",
+        "group-terminal", "scrollback", "copy", "meta", "keys",
+        "group-alerts", "notes", "ended", "bell",
+        "group-app", "start", "quick", "icon", "login", "awake", "updates",
+    ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
     rows
 }
