@@ -93,6 +93,9 @@ pub(crate) fn pane_senders(
         .collect()
 }
 
+mod painted_blanks;
+use painted_blanks::drop_painted_blanks;
+
 /// Ask one pane's actor for its handoff. Only live tree Terminals are asked,
 /// so a closed upgrade mailbox means a pane whose engine already exited and
 /// whose exit watcher has not reaped it yet: [`UpgradeError::PaneExiting`],
@@ -184,6 +187,7 @@ fn apply_handoff(pane: &mut PaneBlob, h: &ProcessHandoff) {
     pane.master_fd = h.master_fd.as_ref().map(AsRawFd::as_raw_fd);
     pane.vt_replay_bytes.clone_from(&h.vt_replay_bytes);
     pane.scrollback_bytes.clone_from(&h.scrollback_bytes);
+    pane.blanks_erased = true;
     pane.program_resume_token
         .clone_from(&h.program_resume_token);
 }
@@ -362,6 +366,9 @@ fn pane_seed(p: &PaneBlob) -> Vec<u8> {
     let mut seed = Vec::with_capacity(p.scrollback_bytes.len() + p.vt_replay_bytes.len());
     seed.extend_from_slice(&p.scrollback_bytes);
     seed.extend_from_slice(&p.vt_replay_bytes);
+    if !p.blanks_erased {
+        seed = drop_painted_blanks(&seed);
+    }
     if let Some(title) = p.osc_title.as_deref() {
         seed.extend_from_slice(&osc_title_sequence(title));
     }
@@ -512,5 +519,23 @@ mod tests {
             super::osc_title_sequence("a\x07b\x1b]0;c"),
             b"\x1b]2;ab]0;c\x1b\\".to_vec()
         );
+    }
+
+    /// Only what an older image wrote is mended: a program's own spaces
+    /// cannot be told apart there, but the newer image keeps them.
+    #[test]
+    fn only_an_older_replay_loses_the_spaces_at_the_end_of_a_row()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut stored = serde_json::json!({
+            "wire_id": 1, "window_wire_id": 1, "cols": 6, "rows": 2, "cwd": "/", "term": "t",
+            "vt_replay_bytes": b"ab    \x1b[2;1Hcd    \x1b[0m\x1b[2;3H",
+        });
+        let seed = |stored: &serde_json::Value| {
+            serde_json::from_value(stored.clone()).map(|pane| super::pane_seed(&pane))
+        };
+        assert_eq!(seed(&stored)?, b"ab\x1b[2;1Hcd\x1b[0m\x1b[2;3H");
+        stored["blanks_erased"] = true.into();
+        assert_eq!(seed(&stored)?, b"ab    \x1b[2;1Hcd    \x1b[0m\x1b[2;3H");
+        Ok(())
     }
 }

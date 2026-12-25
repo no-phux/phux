@@ -145,6 +145,8 @@ async fn prepare_panes(
             return false;
         }
     }
+    // A person who attaches uses this view: its colours win until another does.
+    let _ = attach.state.with_mut(|s| s.take_palette(attach.client_id));
     terminal::attach::prepare_consumers(panes, attach.client_caps).await;
     if viewport.cols == 0 || viewport.rows == 0 {
         return true;

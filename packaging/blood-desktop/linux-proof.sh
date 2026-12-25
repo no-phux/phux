@@ -45,13 +45,16 @@ use() {
   "$look" "$out/$name-typed.png"
   if kill -0 "$app" 2>/dev/null; then say "ok    $name: still running"; else say "FAIL  $name: it stopped"; fi
   kill "$app" 2>/dev/null
+  if ! within 20 gone "$app"; then say "FAIL  $name: it did not end when it was told to"; kill -9 "$app" 2>/dev/null; fi
   wait "$app" 2>/dev/null
 }
+gone() { ! kill -0 "$1" 2>/dev/null; }
 
-x_look() { import -window root "$1"; }
-x_type() { xdotool type --delay 20 "$1" && xdotool key Return; }
+# What waits for a display server that does not answer waits a while, not for ever.
+x_look() { timeout 30 import -window root "$1"; }
+x_type() { timeout 30 xdotool type --delay 20 "$1" && timeout 30 xdotool key Return; }
 # The window kit names the class after the program's file. The menu entry finds the window by it.
-x_shown() { xdotool search --onlyvisible --class '^Phux-blood$' >/dev/null 2>&1; }
+x_shown() { timeout 5 xdotool search --onlyvisible --class '^Phux-blood$' >/dev/null 2>&1; }
 Xvfb :77 -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
 helpers+=($!)
 sleep 2
@@ -82,10 +85,10 @@ else
   say "FAIL  reader: not called Phux Blood: $(tail -2 "$out/reader.txt" | tr '\n' ' ')"
 fi
 
-w_look() { grim "$1"; }
+w_look() { timeout 30 grim "$1"; }
 # In one call: the keyboard comes and goes with wtype, and there is no other.
-w_type() { wtype -s 500 -d 20 "$1" -k Return -s 500; }
-w_shown() { swaymsg -s "$(cat "$XDG_RUNTIME_DIR/sway-socket")" -t get_tree | grep -q sh.phux.blood; }
+w_type() { timeout 30 wtype -s 500 -d 20 "$1" -k Return -s 500; }
+w_shown() { timeout 5 swaymsg -s "$(cat "$XDG_RUNTIME_DIR/sway-socket")" -t get_tree | grep -q sh.phux.blood; }
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 # shellcheck disable=SC2016
 echo 'exec sh -c "echo $SWAYSOCK >$XDG_RUNTIME_DIR/sway-socket; echo $WAYLAND_DISPLAY >$XDG_RUNTIME_DIR/display"' >"$XDG_RUNTIME_DIR/sway"

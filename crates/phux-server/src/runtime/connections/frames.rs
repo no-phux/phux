@@ -240,8 +240,7 @@ impl FrameDispatch<'_> {
                 self.state,
                 self.client_id,
                 colors,
-            )
-            .await;
+            );
             return FrameFlow::Continue(());
         }
         let ctx = ResourceFrame {

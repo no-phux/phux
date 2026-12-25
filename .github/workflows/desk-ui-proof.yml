@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "The one part to run: `keys`"
+        description: "The one part to run: `keys` or `closing`"
         default: ""
 
 permissions:

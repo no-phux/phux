@@ -16,6 +16,7 @@ pub fn Core.pane_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
         // This server's layout loses its own panes by itself, and keeps those of other machines.
         let id = c.client.panes[i].id.clone()
         if !id.host.is_empty() { if c.entry_of(id) is .Some(entry) { c.edit(.Hide { entry }); return } }
+        c.sends_away([id], ENDED)
         c.refresh()
         return
     }

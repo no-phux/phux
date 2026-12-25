@@ -34,34 +34,48 @@ pub(crate) fn handle_viewport_resize(
     });
 }
 
-/// An attached client's outer terminal changed its default colours: later
-/// spawns take them, and every Terminal it views answers OSC 10/11 with them.
-pub(crate) async fn handle_viewport_colors(
+/// An attached client's outer terminal changed its default colours: its later
+/// spawns take them, and so does every Terminal it views, unless another
+/// view was used since.
+pub(crate) fn handle_viewport_colors(
     state: &SharedState,
     client_id: ClientId,
     colors: phux_protocol::caps::TerminalDefaultColors,
 ) {
-    let terminals: Vec<_> = state.with_mut(|s| {
+    state.with_mut(|s| {
         s.set_client_default_colors(client_id, colors);
-        s.viewport_terminals(client_id)
-            .into_iter()
-            .filter_map(|id| s.resources().handle(id).cloned())
-            .collect()
+        if s.has_palette_say(client_id) {
+            let _ = s.take_palette(client_id);
+            recolor_client_terminals(s, client_id, colors);
+        }
     });
-    for handle in terminals {
-        let Ok(terminal) = handle.terminal() else {
+}
+
+/// Tell every Terminal `client_id` views the default colours it shows them on.
+fn recolor_client_terminals(
+    s: &crate::ServerState,
+    client_id: ClientId,
+    colors: phux_protocol::caps::TerminalDefaultColors,
+) {
+    for terminal_id in s.viewport_terminals(client_id) {
+        let Some(Ok(terminal)) = s.resources().handle(terminal_id).map(|h| h.terminal()) else {
             continue;
         };
         let (reply, _done) = tokio::sync::oneshot::channel();
         let request = phux_terminal_api::actor::SetDefaultColorsRequest { colors, reply };
-        let _ = terminal.set_default_colors.send(request).await;
+        if let Err(error) = terminal.set_default_colors.try_send(request) {
+            warn!(?terminal_id, %error, "default colours not delivered");
+        }
     }
 }
 
-/// `client_id` used one of its panes. Under the `active` window-size policy
-/// a view that wasn't already the last one used takes its panes back to
-/// its own size; otherwise nothing happens.
+/// `client_id` used one of its panes, which take its default colours. Under
+/// the `active` window-size policy a view that wasn't already the last one
+/// used takes its panes back to its own size too.
 pub(crate) fn note_client_activity(s: &mut crate::ServerState, client_id: ClientId) {
+    if let Some(colors) = s.take_palette(client_id) {
+        recolor_client_terminals(s, client_id, colors);
+    }
     if s.note_client_activity(client_id) {
         refit_client_terminals(s, client_id, None, "ACTIVE_VIEW");
     }

@@ -52,6 +52,7 @@ pub(super) fn no_pty_pane(wire_id: u32, window_wire_id: u32) -> PaneBlob {
         master_fd: None,
         vt_replay_bytes: Vec::new(),
         scrollback_bytes: Vec::new(),
+        blanks_erased: false,
         retained_exit: None,
         retain_secs: None,
         asked: None,

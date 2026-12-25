@@ -16,13 +16,13 @@ use super::*;
 /// Seeds per geometry; each run is a few hundred operations.
 const SEEDS: u64 = 24;
 const STEPS: usize = 220;
-const GEOMETRIES: [(u16, u16); 3] = [(12, 5), (40, 10), (80, 24)];
+pub(super) const GEOMETRIES: [(u16, u16); 3] = [(12, 5), (40, 10), (80, 24)];
 
 /// xorshift64*: deterministic, dependency-free, good enough to pick ops.
-struct Rng(u64);
+pub(super) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
     }
 
@@ -34,7 +34,7 @@ impl Rng {
     }
 
     /// Uniform-ish in `0..n` (`n > 0`).
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next() % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
     }
 
@@ -79,7 +79,7 @@ const SGR: [&str; 14] = [
 ];
 
 /// One random workload step, as bytes for both terminals.
-fn random_vt(rng: &mut Rng, cols: u16, rows: u16) -> Vec<u8> {
+pub(super) fn random_vt(rng: &mut Rng, cols: u16, rows: u16) -> Vec<u8> {
     let row = rng.below(usize::from(rows)) + 1;
     let col = rng.below(usize::from(cols)) + 1;
     let n = rng.below(4) + 1;
