@@ -3641,7 +3641,7 @@ dependencies = [
 
 [[package]]
 name = "phux-rune"
-version = "0.1.105"
+version = "0.1.106"
 dependencies = [
  "async-io",
  "bytes",
