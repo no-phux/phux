@@ -206,6 +206,8 @@ priv fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -
 priv fn App.arrange(mut a: App, w: u64) -> bool {
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled
+    let scale = a.windows[w].facts.window.scale
+    let cell = a.panes.cell_on(scale)
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !filled || i == at { shown.push(i) } }
     let p = plan_of(a.windows[w], a.look.size, [a.windows[w].frames[i] for i in shown])
@@ -216,7 +218,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     for i in 0..shown.len() {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
-        let frame = a.frame(n, head, body, a.windows[w].facts.window.scale, a.gives_size(w, shown[i]), mut dividers)
+        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers)
         if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
@@ -226,7 +228,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
             // Nothing came from the server when a question may be answered from now on.
             if a.windows[w].facts.tile(t.pane) is .Some(was) && was.wants != t.wants { changed = true }
             a.show_copying(n, k, t.pane, focus == .Some(t.pane.clone()))
-            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, a.now) { changed = true }
+            if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, scale, a.now) { changed = true }
         }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
         frames.push(move frame)
@@ -243,7 +245,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock
     if fresh && a.windows[w].facts.beside_has_keys() { a.opened = .Some(a.windows[w].id) }
-    a.windows[w].facts.cell = ui.Size { w: a.panes.metrics.cell_w, h: a.panes.metrics.cell_h }
+    a.windows[w].facts.cell = ui.Size { w: cell.cell_w, h: cell.cell_h }
     a.windows[w].facts.faces = a.panes.faces
     a.windows[w].facts.show = p.show
     changed
@@ -287,7 +289,7 @@ priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
 priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
-    let m = a.panes.metrics
+    let m = a.panes.cell_on(scale)
     let pad = a.manner.pad
     let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
     let id = a.lines[n].id
@@ -307,8 +309,8 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     if gives { a.lines[n].core.fit(spots) } else { a.lines[n].core.size_again() }
     // What is left of a cell goes to both sides, on whole pixels. Below the last row it cannot be seen, and
     // the first rows of all frames are level.
-    let x = body.x + ((body.w - cols.to_f32() * m.cell_w) / 2.0 * scale).floor() / scale
-    let y = body.y
+    let x = ((body.x + (body.w - cols.to_f32() * m.cell_w) / 2.0) * scale).floor() / scale
+    let y = (body.y * scale).round() / scale
     for t in tiling.tiles {
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: points(t.rect, m, x, y), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {

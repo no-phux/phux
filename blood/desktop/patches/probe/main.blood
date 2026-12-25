@@ -22,6 +22,7 @@ fn on(mut s: State, move _m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 }
 
 /// The keys that ask something of the system: `n` shows a notice, `w` takes it away, `o` opens a dialog.
+/// `l` has the app open at login, and `k` no longer.
 fn ask(key: i32) needs { native.AppHost, std.sys.Stdio } {
     let asked = match key {
         110i32 => try native.AppHost.show_notice(native.Notice {
@@ -30,6 +31,8 @@ fn ask(key: i32) needs { native.AppHost, std.sys.Stdio } {
         })
         119i32 => try native.AppHost.withdraw_notice("probe")
         111i32 => try native.AppHost.choose(native.Choice { request: "pick", kind: .Files, title: "Pick some", folder: "/tmp", extensions: ["png", "txt"] })
+        108i32 => try native.AppHost.login_item(.Some(true))
+        107i32 => try native.AppHost.login_item(.Some(false))
         _ => return
     }
     std.sys.Stdio.eprintln("asked ok=${asked is .Ok(_)}")
@@ -73,6 +76,8 @@ fn show_ime(sh: ui.Window, kind: u32) needs { ui.WindowHost, std.sys.Stdio } {
     std.sys.Stdio.eprintln("ime text ${text.to_str() ?? "?"}")
 }
 
+fn entry(title: str, command: str) -> native.MenuItem { .Command(native.MenuCommand { title: title.clone(), command: command.clone(), with_command: false }) }
+
 fn menus() -> Vec<native.Menu> {
     let tab = native.MenuCommand { title: "New Tab", command: "tab.new", key: "t" }
     let zoom = native.MenuCommand { title: "Zoom Pane", command: "pane.zoom", key: "enter", with_shift: true, checked: true }
@@ -111,6 +116,10 @@ pub fn main() -> u8 {
         // After `u`, that many more turns change what is shown and tell whether it was drawn.
         let busy = 0u64
         let barred = (try native.AppHost.set_menus(menus())) is .Ok(_)
+        let outside = (try native.AppHost.set_dock_menu([entry("work", "dock.work")])) is .Ok(_)
+            && (try native.AppHost.set_bar_icon(.Some(native.BarIcon { title: "3", hint: "3 waiting", items: [entry("Show Probe", "icon.show")] }))) is .Ok(_)
+            && (try native.AppHost.login_item(.None)) is .Ok(_)
+        std.sys.Stdio.eprintln("outside of the window ${outside}")
         std.sys.Stdio.eprintln("app events ${started}, menus ${barred}, drops ${sh.accept_drops(true)}")
         let cursor_x: f32 = 10.0
         let _ = sh.set_ime_cursor(ui.ImeCursor { x: cursor_x, y: 20.0, w: 1.0, h: 16.0, sel_start: 0u32, sel_end: 0u32, active: 1u32, pad: 0u32 })

@@ -98,6 +98,7 @@ pub enum Effect {
     /// Says a line to the Lua of that computer, which is started for it. An empty one ends it.
     Lua { computer: str, text: str },
     Fonts { to: Asker },
+    Login { to: Asker, change: Option<bool> },
     /// A bell is to be heard.
     Ring,
     /// The picture that was written for a paste is of no more use.
@@ -300,6 +301,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Rebind { keys, after } => { for x in mut a.windows { x.facts.keys = keys.clone(); x.facts.after = after.clone() } },
             .Font { names } => a.fonts = names,
             .Fonts { area, what } => a.effects.push(.Fonts { to: Asker { win, area, what } }),
+            .Login { area, what, change } => a.effects.push(.Login { to: Asker { win, area, what }, change }),
             .Manner { manner } => { a.manner = manner; a.panes.behave(manner) },
         }
     }

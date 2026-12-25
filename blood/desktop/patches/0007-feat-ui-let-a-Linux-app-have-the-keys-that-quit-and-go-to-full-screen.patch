@@ -81,10 +81,10 @@ index f78a450791d90ac6d248778d06c34d2f183f7188..50351768b71c7e920aa5a95842ddda41
      (void)handle;
      return 0;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 2bae3571a058a23e02503167df2b995b3d8faf89..a97567ddafa126f5c172dd15b816440d4a95cbca 100644
+index 41a23ea8b4045bc91c00fda2c7b9732098fc0e36..1a2a5d38686493b67b053ab85f801021402f2ec8 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2320,6 +2320,19 @@ int main(void) {
+@@ -2322,6 +2322,19 @@ int main(void) {
      expect(&s, EV_DOWN, 0);
      expect(&s, EV_UP, 0);
  
@@ -104,7 +104,7 @@ index 2bae3571a058a23e02503167df2b995b3d8faf89..a97567ddafa126f5c172dd15b816440d
      // Each button by the number each system gives it. X11's 4 to 7 are the wheel, and its 10 is nothing.
      static const struct { uint32_t x11, evdev, button; } buttons[] = {
          { 1, 0x110, UI_BUTTON_LEFT }, { 3, 0x111, UI_BUTTON_RIGHT }, { 2, 0x112, UI_BUTTON_MIDDLE },
-@@ -2431,6 +2444,7 @@ struct xkb_state {
+@@ -2651,6 +2664,7 @@ struct xkb_state {
  
  typedef struct LinuxShell {
      struct xkb_state *xkb_st;
@@ -112,7 +112,7 @@ index 2bae3571a058a23e02503167df2b995b3d8faf89..a97567ddafa126f5c172dd15b816440d
  } LinuxShell;
  
  static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
-@@ -5432,7 +5446,7 @@ typedef uint32_t xkb_keysym_t;
+@@ -5652,7 +5666,7 @@ typedef uint32_t xkb_keysym_t;
  #define XKB_KEY_F11 0xFFBEu
  #define XKB_KEY_space 0x20u
  struct xkb_state { uint32_t mods; };
@@ -121,7 +121,7 @@ index 2bae3571a058a23e02503167df2b995b3d8faf89..a97567ddafa126f5c172dd15b816440d
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
  static uint64_t mono_ns(void) { return 1uLL; }
-@@ -5448,7 +5462,7 @@ static void push(LinuxShell *s, HostEvent ev) { (void)s; if (g_n < 16) g_ev[g_n+
+@@ -5668,7 +5682,7 @@ static void push(LinuxShell *s, HostEvent ev) { (void)s; if (g_n < 16) g_ev[g_n+
          ksrc.push(r##"
  int main(void) {
      struct xkb_state st = { 0u };

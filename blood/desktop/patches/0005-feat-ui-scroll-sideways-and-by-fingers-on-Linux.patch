@@ -24,12 +24,12 @@ index 8c287d62759ded307bea0526b880db8aef52d43a..95f85e7260330e2844db8c63ecb57de7
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 233607ab70325d6787016195730685130e832f99..d87d7a72789ded5a5d32f79e525c80dca70c9d32 100644
+index 4561536ac1812e8300f1c06e0e6783fc2b70e8a9..77215101b636b649529b5a12e09318a75e7a332c 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -544,10 +544,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
-     s->ptr_x = wl_fixed_to_double(x) / us;
-     s->ptr_y = wl_fixed_to_double(y) / us;
+@@ -546,10 +546,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
  }
 +static void ptr_frame(void *d, struct wl_pointer *p);
  // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
@@ -44,7 +44,7 @@ index 233607ab70325d6787016195730685130e832f99..d87d7a72789ded5a5d32f79e525c80dc
      s->ptr_inside = false;
      s->ptr_held = 0u;
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
-@@ -589,20 +595,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+@@ -591,20 +597,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
      s->ptr_held = (uint8_t)(down ? s->ptr_held | bit : s->ptr_held & ~bit);
      push_point(s, down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | ((uint32_t)b << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
  }
@@ -103,7 +103,7 @@ index 233607ab70325d6787016195730685130e832f99..d87d7a72789ded5a5d32f79e525c80dc
  static const struct wl_pointer_listener ptr_l = {
      .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 6ced151c079c40ddc8f2a71a0f949cb7ab89740c..b6c8e3242437ae90281c3722e1847c782528ab19 100644
+index 9ead2f7b464c8cab6e6c133444b30c9da639419c..3ef153203328a161156fd00e2d50b2297cefcbda 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1234,9 +1234,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
@@ -113,19 +113,27 @@ index 6ced151c079c40ddc8f2a71a0f949cb7ab89740c..b6c8e3242437ae90281c3722e1847c78
 -                } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
 +                } else if (type == XCB_BUTTON_PRESS && bp->detail >= 4 && bp->detail <= 7) {
 +                    // 4 to 7 are a wheel notch up, down, left and right.
+                     // EV_SCROLL carries no point; emit EV_MOVE first with the same timestamp so
+                     // the wheel hits the event's logical position with no tick in between.
 +                    int32_t notch = (bp->detail % 2 == 0 ? 24 : -24) * 16;
 +                    bool sideways = bp->detail >= 6;
-                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = x11_pointer_mods(s, bp->state),
--                                                 .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = mono_ns() });
-+                                                 .a = sideways ? notch : 0, .b = sideways ? 0 : notch, .t_ns = mono_ns() });
+                     uint32_t mods = x11_pointer_mods(s, bp->state);
+                     float es = effective_scale(s);
+                     uint64_t ts = mono_ns();
+@@ -1244,7 +1247,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                                                   .a = clamp_fp16(bp->event_x / es),
+                                                   .b = clamp_fp16(bp->event_y / es), .t_ns = ts });
+                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = mods,
+-                                                  .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = ts });
++                                                  .a = sideways ? notch : 0, .b = sideways ? 0 : notch, .t_ns = ts });
                  }
              }
          } else if (type == XCB_SELECTION_CLEAR) {
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 560a62484656ce1ce156a160dcdd8ea76b6f9e8d..96785420eec6d5e002df0f5e3289f62e0c886adc 100644
+index f9df13e827d18ff41121ed58c37b0c4369f426d6..44ac16b6df131f3fa33baae91629844c0edecf56 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2185,8 +2185,66 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
+@@ -2185,8 +2185,67 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
      assert(ev.kind == kind && ev.mods == mods);
  }
  
@@ -146,6 +154,7 @@ index 560a62484656ce1ce156a160dcdd8ea76b6f9e8d..96785420eec6d5e002df0f5e3289f62e
 +    for (uint8_t i = 0; i < 4; i++) {
 +        send_x11(s, XCB_BUTTON_PRESS, (uint8_t)(4 + i), 0);
 +        send_x11(s, XCB_BUTTON_RELEASE, (uint8_t)(4 + i), 0);
++        expect(s, EV_MOVE, 0);
 +        expect_scroll(s, 0, notches[i][0], notches[i][1]);
 +    }
 +    s->wl_seat_ver = 5u;
@@ -192,3 +201,32 @@ index 560a62484656ce1ce156a160dcdd8ea76b6f9e8d..96785420eec6d5e002df0f5e3289f62e
      send_x11(&s, XCB_BUTTON_PRESS, 1, XCB_MOD_MASK_SHIFT);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_1);
+@@ -2371,11 +2430,9 @@ static void check_x11(void) {
+     assert(sc.kind == EV_SCROLL && sc.mods == UI_MOD_OPT && sc.b == 24 * 16);
+     assert(mv.t_ns == sc.t_ns);
+ 
+-    // Wheel release, unhandled horizontal buttons, and ignores_mouse emit nothing.
++    // Wheel release and ignores_mouse emit nothing.
+     send_x11(&s, XCB_BUTTON_RELEASE, 4, 0, 100, 100);
+     send_x11(&s, XCB_BUTTON_RELEASE, 5, 0, 100, 100);
+-    send_x11(&s, XCB_BUTTON_PRESS, 6, 0, 100, 100);
+-    send_x11(&s, XCB_BUTTON_PRESS, 7, 0, 100, 100);
+     assert(s.head == s.tail);
+     s.ignores_mouse = true;
+     send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 100, 100);
+@@ -2470,6 +2527,7 @@ static void check_wayland(void) {
+     // Enter without motion emits EV_MOVE divided by ui_scale only (not buffer scale), then axis.
+     ptr_l.enter(&s, s.wl_ptr, 4, s.wl_surf, wl_fixed_from_int(100), wl_fixed_from_int(50));
+     ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(10));
++    ptr_l.frame(&s, s.wl_ptr);
+     HostEvent mv = pop_ev(&s);
+     HostEvent sc = pop_ev(&s);
+     assert(s.ptr_inside && s.head == s.tail);
+@@ -2482,6 +2540,7 @@ static void check_wayland(void) {
+     assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16 && !s.ptr_inside);
+     ptr_l.enter(&s, s.wl_ptr, 6, s.wl_surf, wl_fixed_from_int(250), wl_fixed_from_int(150));
+     ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(-10));
++    ptr_l.frame(&s, s.wl_ptr);
+     mv = pop_ev(&s);
+     sc = pop_ev(&s);
+     assert(s.ptr_inside && s.head == s.tail);
