@@ -45,6 +45,7 @@ bun tools/main.ts desk check            # do the patched packages compile?
 | emoji and marks | Emoji have their colours on Linux, joined ones and flags too; Hindi, Arabic and Thai letters join and carry their marks; a letter that no font has is a box |
 | a small atlas | A new window on Linux takes 4 MB less, since the empty rows of its glyph picture are neither written nor sent |
 | start beside the display | The graphics driver and the fonts are loaded on Linux while the window is made, so the first picture comes about 60 ms sooner |
+| only what changed | Without a graphics card Linux draws only the parts of a window that differ from its last frame; `damage_tests.c` compares such frames with whole ones |
 | fractional scale | Letters are sharp on a Wayland screen at 1.25 or 1.5, which was drawn at 2 and shrunk (from Blood's issue 175) |
 | lines on pixels, closed corners | The lines of boxes in a terminal are equally thick everywhere, at any scale of the screen |
 | the primary selection | `blood_linux_primary_read` and `_write`: what was selected last, for a middle click, on X11 and Wayland. Goes when Blood #4739 brings its own |
