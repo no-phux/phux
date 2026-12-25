@@ -282,7 +282,7 @@ priv fn drive_all(path: str, own: str, colors: str) -> desk.base.Out {
     f.over = [desk.base.Over { area: "settings", what: "cursors" }]
     update(mut s, f, .Take, mut out)
     f.over = [desk.base.Over { area: "settings", what: "sheet" }]
-    s.at = 4
+    s.at = sheet(false).find_index({ row => row == "scrollback" }) ?? 0
     update(mut s, f, .Nudge { by: -1 }, mut out)
     press(mut s, f, "copy", mut out)
     press(mut s, f, "notes", mut out)

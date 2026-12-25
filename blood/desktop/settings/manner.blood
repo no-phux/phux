@@ -28,6 +28,8 @@ pub fn Read.look(mut r: Read, config: str, rune: toml.Value) {
     }
 }
 
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number(own, doc, "padding", (0.0, 40.0), 0.0) }
+
 /// The steps of the room around the text.
 priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]
 
