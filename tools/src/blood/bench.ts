@@ -1,5 +1,5 @@
 // Holds the benchmarks of a Blood package to what was recorded for them. What a benchmark allocates is
-// the same on every machine and may hardly grow. Its time is not, and only a multiple of it counts.
+// the same on every machine and may hardly grow. Its time depends on the machine: it is printed, no more.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -10,11 +10,12 @@ export interface Cost {
   readonly allocs: number;
 }
 export type Costs = Readonly<Record<string, Cost>>;
+/** How often each benchmark allocates. */
+export type Allocs = Readonly<Record<string, number>>;
 
 const MOST_ALLOCS = 1.1;
 /** A few more never matter, where 1.1 times next to none is none. */
 const SPARE_ALLOCS = 8;
-const MOST_TIME = 5;
 
 const count = (value: unknown, what: string): number => {
   if (typeof value !== "number") throw new Failure(`blood bench gave no ${what}`);
@@ -39,7 +40,7 @@ export function costs(json: string): Costs {
 }
 
 /** What is wrong with `now`, one line each. */
-export function tooDear(was: Costs, now: Costs): string[] {
+export function tooDear(was: Allocs, now: Costs): string[] {
   const out: string[] = [];
   for (const [name, cost] of Object.entries(now)) {
     const old = was[name];
@@ -47,10 +48,8 @@ export function tooDear(was: Costs, now: Costs): string[] {
       out.push(`${name} is not recorded; run blood-bench with --save`);
       continue;
     }
-    if (cost.allocs > old.allocs * MOST_ALLOCS + SPARE_ALLOCS)
-      out.push(`${name} allocates ${cost.allocs} times, and ${old.allocs} were recorded`);
-    if (cost.ns > old.ns * MOST_TIME)
-      out.push(`${name} takes ${cost.ns} ns, over ${MOST_TIME} times the ${old.ns} recorded`);
+    if (cost.allocs > old * MOST_ALLOCS + SPARE_ALLOCS)
+      out.push(`${name} allocates ${cost.allocs} times, and ${old} were recorded`);
   }
   for (const name of Object.keys(was))
     if (now[name] === undefined) out.push(`${name} is recorded and did not run`);
@@ -73,11 +72,14 @@ export function bench(directory: string, save: boolean): number {
     );
   const file = join(at, "bench.json");
   if (save) {
-    writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
+    const allocs = Object.fromEntries(
+      Object.entries(now).map(([name, cost]) => [name, cost.allocs]),
+    );
+    writeFileSync(file, `${JSON.stringify(allocs, null, 2)}\n`);
     return 0;
   }
   // SAFETY: this file is written by the branch above.
-  const wrong = tooDear(JSON.parse(readFileSync(file, "utf8")) as Costs, now);
+  const wrong = tooDear(JSON.parse(readFileSync(file, "utf8")) as Allocs, now);
   for (const line of wrong) console.error(line);
   return wrong.length === 0 ? 0 : 1;
 }

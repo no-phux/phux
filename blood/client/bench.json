@@ -1,42 +1,12 @@
 {
-  "bphux.bench_fill": {
-    "ns": 1518896,
-    "allocs": 17096
-  },
-  "bphux.bench_pack": {
-    "ns": 5219542,
-    "allocs": 17153
-  },
-  "bphux.bench_unpack": {
-    "ns": 7570459,
-    "allocs": 17236
-  },
-  "bphux.input.bench_find": {
-    "ns": 413783,
-    "allocs": 10004
-  },
-  "bphux.input.bench_palette": {
-    "ns": 35064,
-    "allocs": 194
-  },
-  "bphux.screen.bench_draw_all": {
-    "ns": 173734,
-    "allocs": 68
-  },
-  "bphux.screen.bench_draw_crowd_letter": {
-    "ns": 57421,
-    "allocs": 185
-  },
-  "bphux.screen.bench_draw_idle": {
-    "ns": 31604,
-    "allocs": 67
-  },
-  "bphux.screen.bench_draw_letter": {
-    "ns": 32177,
-    "allocs": 67
-  },
-  "bphux.screen.bench_draw_scroll": {
-    "ns": 56368,
-    "allocs": 67
-  }
+  "bphux.bench_fill": 17096,
+  "bphux.bench_pack": 17153,
+  "bphux.bench_unpack": 17236,
+  "bphux.input.bench_find": 10004,
+  "bphux.input.bench_palette": 194,
+  "bphux.screen.bench_draw_all": 68,
+  "bphux.screen.bench_draw_crowd_letter": 185,
+  "bphux.screen.bench_draw_idle": 67,
+  "bphux.screen.bench_draw_letter": 67,
+  "bphux.screen.bench_draw_scroll": 67
 }

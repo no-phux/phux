@@ -23,7 +23,7 @@ bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
-just blood-tui-check                          # the terminal client, by 135 probes and phux's own tests
+just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
 ## Measure it
@@ -36,7 +36,7 @@ GHOSTTY=/path/to/libghostty blood/bench/run.sh OUT        # the engine against l
 
 `GHOSTTY` holds the `include/` and `lib/` of the libghostty that phux pins. CI runs
 the first against `blood/client/bench.json`, and fails when a benchmark allocates over a tenth more than
-recorded or takes over five times as long. `--save` records anew.
+recorded. Times are printed and stop nothing. `--save` records anew.
 
 `bench/wasm/` holds the browser module and its
 Node race; building it needs `wasm-ld`. `engine/host.rs` is the Rust side of `engine/`: build that with

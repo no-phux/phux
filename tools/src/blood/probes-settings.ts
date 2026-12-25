@@ -11,7 +11,7 @@ async function holds(c: Client, text: string, what: string): Promise<void> {
   await until(() => configOf(c).includes(text), what, { show: () => configOf(c) });
 }
 
-/** Parity takes these into its run when it next records. */
+/** The settings page, and what it writes. */
 export const SETTINGS: Record<string, Probe> = {
   "change-settings": {
     covers: ["action:settings"],
