@@ -2,13 +2,13 @@
 //! copy, history scrolling, and selection.
 
 use phux_client_runtime::ViewId;
-use phux_client_runtime::control::{ControlPlane, DeliveryOutcome};
+use phux_client_runtime::control::ControlPlane;
 use phux_client_runtime::engine::Scroll;
 use phux_client_runtime::publication::GridFrame;
 use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
-use super::{Desk, NoticeKind, Pending};
+use super::{Desk, NoticeKind};
 use crate::keys::{self, Shortcut, Typed};
 
 mod echo;
@@ -24,7 +24,6 @@ mod waiting;
 mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
-pub(super) use paste::paste_needs_confirmation;
 #[cfg(test)]
 pub(super) use waiting::tests::{replace, resize};
 pub(super) use waiting::{Waiting, redialing};
