@@ -259,88 +259,14 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
 
-  # The desktop app in Blood. `tests` are its own, those of the client's state that it shares, and the
-  # linter for all of our Blood. `scripts` drive the app itself, without a window, each against a server of
-  # its own.
+  # The desktop app: its own tests, and its scripts against a server.
   desktop:
-    name: desktop app, ${{ matrix.part }}
+    name: desktop
     needs: [plan, test-build]
     if: needs.plan.outputs.desktop == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [tests, scripts 1/2, scripts 2/2]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - name: Install what the app links and draws with
-        run: |
-          sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev libxkbcommon-dev \
-            libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
-            libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-aarch64-release.zip
-          echo "015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
-          sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
-          sudo ldconfig
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: phux-tests-${{ runner.arch }}
-          path: ${{ runner.temp }}
-      - name: Put phux on the PATH
-        run: |
-          # It was linked in the shell that this fetches.
-          nix develop -c true
-          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
-      - name: Lint our Blood
-        if: matrix.part == 'tests'
-        run: bun tools/main.ts blood-lint
-      - name: The app's tests
-        if: "!cancelled() && matrix.part == 'tests'"
-        run: bun tools/main.ts desk test .
-      - name: The client's state and its connections
-        if: "!cancelled() && matrix.part == 'tests'"
-        working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test state
-          "$BLOOD" test net
-      - name: Run the scripts
-        if: matrix.part != 'tests'
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
-          bun tools/main.ts desk build desk.main -o "$DESK"
-          set -o pipefail
-          half=() count=0
-          for script in blood/desktop/scripts/*.desk; do
-            # Every other one, as the first or the second half.
-            count=$((count + 1))
-            [ "scripts $((count % 2 + 1))/2" != "$PART" ] || half+=("$script")
-          done
-          # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
-          bun tools/main.ts desk run --out "$RUNNER_TEMP/desktop" "${half[@]}" | tee "$RUNNER_TEMP/said"
-          tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.part != 'tests'
-        with:
-          name: desktop-scripts-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/desktop
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: true
+    uses: ./.github/workflows/blood-desktop.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # The browser client in real Chrome against a real server, both on this engine.
   browser:
@@ -453,160 +379,18 @@ jobs:
         run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist
 
   tip:
-    name: engine (tip, arm64)
+    name: tip
     if: github.repository == 'no-phux/phux' && github.event_name == 'workflow_dispatch' && github.ref_name == 'BLOOD' && inputs.tip
-    runs-on: ubuntu-24.04-arm
-    # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 120
-    continue-on-error: true
-    outputs:
-      # Only the last step names the commit, so one that failed anywhere is never committed.
-      tip: ${{ steps.passed.outputs.commit }}
-      source: ${{ steps.roll.outputs.source }}
-      moved: ${{ steps.roll.outputs.moved }}
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - name: Blood's newest green commit
-        id: roll
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          # Inside `echo` a failure would be lost, and would look like nothing to do.
-          commit=$(bun tools/main.ts roll-blood)
-          if [ -z "$commit" ]; then
-            echo "waiting=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Blood's newest green commit names a release that is not published yet. The pin stays; nothing was tested here."
-          fi
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/blood-engine
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 25
-        with:
-          github-token: ${{ github.token }}
-          lock: "true"
-      # The job `client` does this with the pinned compiler.
-      - name: Terminal client
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
-          "$BLOOD" test
-      # A Blood with rules that our code breaks does not become the pin.
-      - name: Lint our Blood
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        run: bun tools/main.ts blood-lint
-      - uses: ./.github/actions/setup-rust-lane
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: test
-      # This lane decides the module's bytes; the pinned ones only show that it builds and works.
-      - name: Browser engine
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: |
-          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-          nix develop -c just web-vt-check
-      - name: phux's tests
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 40
-        env:
-          NEXTEST_PROFILE: ci
-        run: nix develop -c sh blood/ghostty/suites.sh "$RUNNER_TEMP/suites" phux
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.roll.outputs.waiting != 'true'
-        with:
-          name: tested
-          include-hidden-files: true
-          path: |
-            .config/blood-toolchain.json
-            blood/client/package.blood
-            blood/client/package.lock
-            blood/ghostty/package.blood
-            blood/ghostty/package.lock
-            clients/phux-web/vendor/ghostty-vt.wasm
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: suites-tip-arm64
-          path: ${{ runner.temp }}/suites
-          if-no-files-found: ignore
-      # The run is green all the same, so this is where a person sees it.
-      - name: Say that it failed
-        if: failure()
-        env:
-          COMMIT: ${{ steps.roll.outputs.commit }}
-        run: |
-          said="Blood's newest green commit ${COMMIT:-(not found)} does not pass here. The pin stays, and the channel goes on with the pinned one."
-          echo "::error title=Blood's tip::$said"
-          echo "$said" >> "$GITHUB_STEP_SUMMARY"
-      - name: Name the commit that passed
-        id: passed
-        env:
-          COMMIT: ${{ steps.roll.outputs.commit }}
-        run: echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-
-  # The next push and the next publish find these in place of building the compiler in each job.
-  compilers:
-    name: compiler (tip, ${{ matrix.system }})
-    needs: tip
-    if: needs.tip.outputs.tip != '' && needs.tip.outputs.moved == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            system: linux
-          - os: xcode-27
-            system: macos
-    runs-on: ${{ matrix.os }}
-    # Like `tip`, its failure is one of Blood's. The pin then stays, as neither output is there.
-    continue-on-error: true
-    timeout-minutes: 60
-    outputs:
-      linux: ${{ steps.passed.outputs.linux }}
-      macos: ${{ steps.passed.outputs.macos }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - name: Move the pin here too
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TIP: ${{ needs.tip.outputs.tip }}
-        run: test "$(bun tools/main.ts roll-blood "$TIP")" = "$TIP"
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          lock: "true"
-      - id: passed
-        env:
-          SYSTEM: ${{ matrix.system }}
-        run: echo "$SYSTEM=true" >> "$GITHUB_OUTPUT"
+    uses: ./.github/workflows/blood-tip.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   roll:
     name: commit what was tested
-    needs: [engine, tests, tests-x86, client, terminal, desktop, browser, rune, tip, compilers]
+    needs: [engine, tests, tests-x86, client, terminal, desktop, browser, rune, tip]
     if: >-
       ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
-      (needs.tip.outputs.moved != 'true' ||
-      (needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true')) }}
+      (needs.tip.outputs.moved != 'true' || needs.tip.outputs.compilers == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
