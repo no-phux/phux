@@ -52,9 +52,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let kept: Vec<desk.base.PaneRef> = []
     for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept) }
     a.panes.keep(kept)
-    a.busy = a.seek_on()
-    // What was found comes bit by bit.
-    if a.busy { changed = true }
+    if a.seek_on() { changed = true }
     // What was drawn right after a message had the facts from before it.
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()

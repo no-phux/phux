@@ -31,6 +31,13 @@ priv fn ok_value(frame: std.bytes.Bytes) -> std.bytes.Bytes fails { std.Malforme
     out
 }
 
+test "a search matches the Rust codec" {
+    let out = std.bytes.Bytes.new()
+    let h = bphux.state.Hunt { text: "error", exact: true, each: 20, most: 200 }
+    search(mut out, 33, h, [local(5)], .Some(bphux.state.FindFrom { pane: 0, up: 4096, rows: 50000, hits: 3 }))
+    assert hex(out) == "0000002e31010404000000210204236100010000000005000000056572726f7201001400c8010000000010000000c3500003"
+}
+
 priv const LAYOUT_RESULT: str = "000000b7c2010404000000210204ab010107000000a50204105e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e120410a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a713047100010000006b6161616161616161616161616161616101000000046d61696e0000004e01003f0000000000002200e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1007e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e0000001e00e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2010000000465646765000000091a04080000000000000001"
 
 test "small client frames match the Rust codec" {

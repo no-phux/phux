@@ -20,11 +20,3 @@ pub fn bench_palette(mut b: std.perf.Bencher) -> u64 {
     while b.step() { if palette(c, focus_of(c), map, .None) is .Show { overlay } { if overlay is .Menu { rows, .. } { n += rows.len() } } }
     n
 }
-
-/// `find-in-panes` over one pane, for a text on its first line only.
-pub fn bench_find(mut b: std.perf.Bencher) -> u64 {
-    let lines: Vec<str> = ["line ${i} and some more words to fill the pane with" for i in 0..10000u64]
-    let n: u64 = 0
-    while b.step() { n += lines_with(lines, "line 0 and").len() }
-    n
-}
