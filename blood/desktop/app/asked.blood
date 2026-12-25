@@ -144,7 +144,8 @@ priv fn App.session_here(a: App, w: u64, all: [desk.base.Session]) -> str {
     let frames = a.windows[w].facts.frames
     if at < frames.len() { if frames[at].computer.is_empty() && !frames[at].session.is_empty() { return frames[at].session.clone() } }
     for f in frames { if f.computer.is_empty() && !f.session.is_empty() { return f.session.clone() } }
-    if all.is_empty() { "shell" } else { all[0].name.clone() }
+    for s in all { if !a.is_quick("", s.name) { return s.name.clone() } }
+    "shell"
 }
 
 /// The folder's name, with a number when there is such a session.

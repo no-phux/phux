@@ -104,3 +104,11 @@ test "a theme that phux knows is worn once its file has been read" {
     let i = ink ?? { assert false; return }
     assert i.bg.r == 16 && i.ansi[5] == vt.Rgb { r: 160, g: 0, b: 160 } && i.ansi[13] == vt.Rgb { r: 179, g: 51, b: 179 }
 }
+
+test "a quick terminal is there when the person switched it on" {
+    assert has_quick("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "")
+    assert has_quick("", "{\"quick_terminal\": true}")
+    // The file wins over the choice in the app.
+    assert !has_quick("[rune]\nquick-terminal = \"none\"\n", "{\"quick_terminal\": true}")
+    assert !has_quick("[rune]\nfont-size = 12\n", "{\"quick_terminal_chord\": \"ctrl+backquote\"}")
+}

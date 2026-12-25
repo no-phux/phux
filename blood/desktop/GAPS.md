@@ -58,6 +58,10 @@
   that asked.
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
+- **Beside the old app** on one server, each tells of a question by its own notice, since neither knows of the other.
+  Notices can be switched off in the settings of one.
+- **The session `quick`** of the old app's quick terminal is known by its name only. It is left out of the lists where
+  that quick terminal is switched on, as read when this app starts. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
   15 was tried. A Linux without glibc 2.39 is refused by the installer.
