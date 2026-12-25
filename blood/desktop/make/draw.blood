@@ -10,16 +10,20 @@ priv fn at(mut v: ui.View<Msg>, name: str, x: f32, y: f32, body: |mut ui.View<Ms
     v.col(name, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
-/// In the corner for a while: what was closed or taken off the screen, and how to have it back.
+/// For a while: what was closed or taken off the screen, and how to have it back.
+pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
+    let undo = f.undo.clone()?
+    if s.said is .None || undo.starts_with("Moved") { .None } else { .Some(undo) }
+}
+
+pub fn undo_high(f: desk.base.Facts, undo: str, wide: f32) -> f32 { desk.base.card_high(undo_words(f, undo), wide, 1) }
+
+priv fn undo_words(f: desk.base.Facts, undo: str) -> Vec<desk.base.Words> { [desk.base.Words { key: "what", text: undo.clone(), ink: f.look.text }] }
+
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let .Some(undo) = f.undo else { return }
-    if s.said is .None || undo.starts_with("Moved") { return }
-    v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
-        v.row("said", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, style: box }) { mut v =>
-            v.text("what", undo, v.style(ui.Style { font: font(), color: .Some(f.look.text) }))
-            button(f, "undo", "Undo  ${f.keys_of("undo")}", f.look.line, f.look.picked, f.look.text, .Undo, mut v)
-        }
+    let .Some(undo) = says_undo(s, f) else { return }
+    desk.base.card(f, .Undo, 0, f.look.line, undo_words(f, undo), mut v) { mut v =>
+        desk.base.card_row("answers", mut v) { mut v => desk.base.card_button(f, "undo", "Undo  ${f.keys_of("undo")}", mut v, .Undo) }
     }
 }
 

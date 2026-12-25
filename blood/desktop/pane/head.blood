@@ -41,10 +41,11 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             if t.ended { v.button_styled("again", "New Shell", look, .Again { on: t.pane.clone() }) }
             v.button_styled("shut", "Close", look, .Shut { on: t.pane.clone() })
         }
+        let room = t.head.w - std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) - 20.0
+        if t.below > 0 { news(f, t, room, mut v) }
         if t.copying is .Some(copying) {
-            let room = t.head.w - std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) - 20.0
             v.text("copying", ui.tokens.fit(copying, (std.num.max(room, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))
-        } else if here && !taken {
+        } else if here && !taken && t.below == 0 {
             if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
             if t.state is .Some(state) { v.text("state", state, v.style(small(f.look.quiet))) }
             v.text("session", x.place(), v.style(small(f.look.quiet)))
@@ -52,6 +53,13 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             if t.head.x + t.head.w < x.body.x + x.body.w - desk.base.LETTER { v.col("end", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } }) { _ => } }
         }
     }
+}
+
+/// Says that there is more below while the person reads further up. The rows themselves stay free.
+priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
+    let label = if room > 150.0 { "New output below" } else { "Below" }
+    v.button_styled("below", label, button_look(f, f.look.accent, mut v), .Bottom { on: t.pane.clone() })
+    v.describe(0, "New output below")
 }
 
 /// A button for what its program publishes, whoever has the keyboard.

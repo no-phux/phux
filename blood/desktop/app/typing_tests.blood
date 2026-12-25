@@ -2,7 +2,7 @@
 namespace desk.app
 
 /// Letters of one, two, three and four bytes, one of several parts, and a mark that stands on the letter before it.
-priv const LETTERS: [str; 9] = ["a", " ", "ä", "я", "漢", "👩‍👩‍👧", "🇩🇪", "e\u{301}", "\u{301}"]
+priv const LETTERS: [str; 9] = ["a", " ", "ä", "я", "漢", "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f1e9}\u{1f1ea}", "e\u{301}", "\u{301}"]
 
 /// Every place that takes text, by the command that opens it. The last two are opened by a question.
 priv const FIELDS: [str; 10] = ["find", "find-in-pane", "rename-pane", "rename-session", "new-pane-in", "changes", "computers", "keys", "waiting", "sign-in"]

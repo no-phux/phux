@@ -6,7 +6,6 @@
 # opening phux:// links until the person says otherwise in Phux Blood.
 # `phux update` brings newer ones (its phux-build file says which one it is).
 
-# The archive's app under the work directory, checked before anything moves.
 # PROGRAM SAID: what this Linux lacks to run it, with the command that installs it. SAID names one library at most.
 blood_lacks() {
   case "$2" in
@@ -29,6 +28,7 @@ blood_lacks() {
   printf 'these libraries are missing: %s. Run `sudo %s`, then install again' "$lacks" "$with"
 }
 
+# The archive's app under the work directory, checked before anything moves.
 unpack_blood_app() {
   tar -tzf "${work}/${asset_name}" > "${work}/app-members" || die "could not read ${asset_name}"
   while IFS= read -r member; do

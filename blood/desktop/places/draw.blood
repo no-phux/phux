@@ -66,39 +66,21 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
 /// is typed answers it.
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(q) = f.sign else { return }
-    v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(f.look.warn), blocks_input: true })
-        v.col("sign", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
-            who(f, q, mut v)
-            words_box(mut v, "key", q.key, 12.0, f.look.quiet)
-            words_box(mut v, "care", "Say yes only when you expect it.", 12.0, f.look.quiet)
-            v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-                answer(f, "no", "Do Not Sign", false, mut v)
-                answer(f, "yes", "Sign Once", true, mut v)
-                if !q.armed { v.describe(ui.DISABLED, "") }
-            }
+    desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
+        if q.pane is .Some(_) { desk.base.card_row("who", mut v) { mut v => desk.base.card_button(f, "show", "Show the Pane", mut v, .Signer) } }
+        desk.base.card_row("answers", mut v) { mut v =>
+            desk.base.card_button(f, "no", "Do Not Sign", mut v, .Sign { yes: false })
+            if q.armed { desk.base.card_button(f, "yes", "Sign Once", mut v, .Sign { yes: true }) } else { desk.base.card_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
         }
     }
 }
 
-/// Who asks. A click on the name goes to the pane.
-priv fn who(f: desk.base.Facts, q: desk.base.Sign, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-    if q.pane is .None { words_box(mut v, "who", "${q.said()}.", 13.0, f.look.text); return }
-    let rest = "${q.wish()}."
-    let room = std.num.max(std.num.min(WIDE, f.window.w - 32.0) - 44.0 - rest.len().to_f32() * LETTER, 60.0)
-    v.row("who", ui.Box { w: .Fill, h: .Hug, gap: 0.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 4.0, right: 8.0, bottom: 4.0 } }) }) { mut v =>
-        v.button_styled("name", ui.tokens.fit(q.name, (room / LETTER).to_u64(), .Right), v.style(ui.Style { font, color: .Some(f.look.accent), bg: .Some(ui.Color.clear()), radius: 4.0, hover_bg: .Some(f.look.picked) }), .Signer)
-        v.text("wish", rest, v.style(ui.Style { font, color: .Some(f.look.text) }))
-    }
-}
+pub fn sign_high(f: desk.base.Facts, q: desk.base.Sign, wide: f32) -> f32 { desk.base.card_high(signer_words(f, q), wide, if q.pane is .None { 1 } else { 2 }) }
 
-/// The usual width of a letter there.
-priv const LETTER: f32 = 6.8
-
-priv fn answer(f: desk.base.Facts, key: str, label: str, yes: bool, mut v: ui.View<Msg>) {
-    let off = yes && !(f.sign is .Some(q) && q.armed)
-    let style = ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) }
-    if off { style.opacity = 0.45; style.hover_bg = .None }
-    v.button_styled(key, label, v.style(style), .Sign { yes })
+priv fn signer_words(f: desk.base.Facts, q: desk.base.Sign) -> Vec<desk.base.Words> {
+    [
+        desk.base.Words { key: "said", text: "${q.said()}.", ink: f.look.text },
+        desk.base.Words { key: "key", text: q.key.clone(), ink: f.look.quiet },
+        desk.base.Words { key: "care", text: "Say yes only when you expect it.", ink: f.look.quiet },
+    ]
 }

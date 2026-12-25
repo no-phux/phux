@@ -57,35 +57,29 @@ priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Col
 /// The card. It takes no keys, so nothing that is typed answers it. A question about a key goes before it.
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(c) = f.plugin_card else { return }
-    if f.sign is .Some(_) { return }
-    v.col("low", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
-        let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(if c is .Failed { .. } { f.look.bad } else { f.look.line }), blocks_input: true })
-        v.col("card", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
-            match c {
-                .May { name, wants } => may(f, name, wants, mut v),
-                .Failed { name, how, said, again } => failed(f, "${name} failed: ${how}", said, again, mut v),
-            }
+    desk.base.card(f, .Plugin, 0, if c is .Failed { .. } { f.look.bad } else { f.look.line }, card_words(f, c), mut v) { mut v =>
+        let (no, yes) = match c { .May { .. } => ("Not Now", "Let It"), .Failed { again, .. } => ("Close", again.clone()) }
+        desk.base.card_row("answers", mut v) { mut v =>
+            desk.base.card_button(f, "no", no, mut v, .Card { yes: false })
+            if !yes.is_empty() { desk.base.card_button(f, "yes", yes, mut v, .Card { yes: true }) }
         }
     }
 }
 
-priv fn may(f: desk.base.Facts, name: str, wants: [str], mut v: ui.View<Msg>) {
-    words(mut v, "title", "${name} wants to:", 13.0, f.look.text)
-    for i in 0..wants.len() { v.stack_at("want", i, ui.Box { w: .Fill, h: .Hug }) { mut v => words(mut v, "text", "\u{2022} ${wants[i]}", 13.0, f.look.text) } }
-    words(mut v, "once", "You are asked once for each plugin.", 12.0, f.look.quiet)
-    buttons(f, "Not Now", "Let It", mut v)
-}
+pub fn card_high(f: desk.base.Facts, c: desk.base.PluginCard, wide: f32) -> f32 { desk.base.card_high(card_words(f, c), wide, 1) }
 
-priv fn failed(f: desk.base.Facts, title: str, said: [str], again: str, mut v: ui.View<Msg>) {
-    words(mut v, "title", title, 13.0, f.look.text)
-    if !said.is_empty() { v.text_box("said", std.text.join(said.to_vec(), "\n"), .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.quiet) })) }
-    buttons(f, "Close", again, mut v)
-}
-
-priv fn buttons(f: desk.base.Facts, no: str, yes: str, mut v: ui.View<Msg>) {
-    v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-        let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 5.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(f.look.text), bg: .Some(f.look.line), hover_bg: .Some(f.look.picked) })
-        v.button_styled("no", no, style, .Card { yes: false })
-        if !yes.is_empty() { v.button_styled("yes", yes, style, .Card { yes: true }) }
+priv fn card_words(f: desk.base.Facts, c: desk.base.PluginCard) -> Vec<desk.base.Words> {
+    match c {
+        .May { name, wants } => {
+            let out = [desk.base.Words { key: "title", text: "${name} wants to:", ink: f.look.text }]
+            for i in 0..wants.len() { out.push(desk.base.Words { key: "want${i}", text: "\u{2022} ${wants[i]}", ink: f.look.text }) }
+            out.push(desk.base.Words { key: "once", text: "You are asked once for each plugin.", ink: f.look.quiet })
+            out
+        },
+        .Failed { name, how, said, .. } => {
+            let out = [desk.base.Words { key: "title", text: "${name} failed: ${how}", ink: f.look.text }]
+            if !said.is_empty() { out.push(desk.base.Words { key: "said", text: std.text.join(said, "\n"), ink: f.look.quiet, face: ui.FACE_MONO }) }
+            out
+        },
     }
 }

@@ -47,6 +47,8 @@ const fn layout() -> &'static Layout {
 pub(crate) enum Desktop {
     /// Replaced; a running one is the old one until it is opened again.
     Updated,
+    /// `--rollback`: the one before is back.
+    WentBack,
     /// `--check`: a newer one is published, of this commit in short.
     Available(String),
     /// The newest there is.
@@ -62,6 +64,7 @@ impl Desktop {
     pub(super) fn document(&self) -> serde_json::Value {
         let (result, detail) = match self {
             Self::Updated => ("updated", None),
+            Self::WentBack => ("went_back", None),
             Self::Available(commit) => ("available", Some(commit)),
             Self::Current => ("current", None),
             Self::NotOffered => ("not_offered", None),
@@ -76,6 +79,10 @@ impl Desktop {
             Self::Updated => {
                 Some("desktop:  Phux Blood updated; quit it and open it again".to_owned())
             }
+            Self::WentBack => Some(
+                "desktop:  Phux Blood went back to the one before; quit it and open it again"
+                    .to_owned(),
+            ),
             Self::Available(commit) => {
                 Some(format!("desktop:  a newer Phux Blood is ready ({commit})"))
             }
@@ -227,7 +234,7 @@ pub(super) fn go_back(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
         swap(app, &kept.join(APP), &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
     });
     Some(match swapped {
-        Ok(()) => Desktop::Updated,
+        Ok(()) => Desktop::WentBack,
         Err(err) => Desktop::Failed(err.to_string()),
     })
 }

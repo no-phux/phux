@@ -5,7 +5,7 @@ wait $
 sh phux spawn --retain --session work --json -- seq -f 'line %.0f of many that are long enough to fill the way to the app' 1 200000
 wait ended 0
 wait 5 of 5
-run next-tab
+click 5 of 5
 wait line 200000 of
 wait exited 0
 # A copy made at once waits for them.
@@ -16,7 +16,7 @@ wait copied: line 1
 # A search made at once finds what comes.
 sh phux spawn --retain --session work --json -- seq -f 'row %.0f of many that are long enough to fill the way to the app' 1 200000
 wait 6 of 6
-run next-tab
+click 6 of 6
 wait row 200000 of
 run find-in-pane
 wait Older match

@@ -29,6 +29,8 @@ pub struct Window {
     pub dock_w: f32 = 0.0,
     pub facts: desk.base.Facts,
     pub areas: Areas = Areas {},
+    /// What is to be said over it, as of the last change.
+    pub cards: Vec<desk.base.Card> = [],
     /// The picture that this window has of a page, and of which one.
     pub hung: Option<Hung> = .None,
     pub hung_of: Option<Shown> = .None,
