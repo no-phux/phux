@@ -1,0 +1,30 @@
+/// What the app says to somebody who opens it for the first time.
+namespace desk.app
+
+pub enum Greeting {
+    /// It has been open on this computer before.
+    Known,
+    /// Said as soon as there is a pane to say it above.
+    Due,
+    /// It goes with the first look into the finder, which is what it is about.
+    Said { text: str },
+}
+
+/// Greets, or takes the greeting back.
+pub fn App.greet(mut a: App, front: u64) {
+    let n = a.showing(front) ?? { return }
+    match a.greeting {
+        .Known => {},
+        .Due => {
+            if a.windows[front].facts.focus is .None { return }
+            let text = "Everything this app can do is under Find (${a.windows[front].facts.keys_of("find")})."
+            a.lines[n].say(text)
+            a.greeting = .Said { text }
+        },
+        .Said { text } => {
+            if !(a.windows[front].top() is .Some(o) && o.area == "finder" && o.what != "menu") { return }
+            for l in mut a.lines { l.unsay(text) }
+            a.greeting = .Known
+        },
+    }
+}

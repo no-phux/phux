@@ -354,3 +354,15 @@ test "a new window on a Mac is beside the last one, and not over it" {
         assert a.windows[1].opens_at == (if mac { .Some((64.0, 26.0)) } else { .None })
     }
 }
+
+test "the first window names the finder, until the finder was opened" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.greeting = .Due
+    let _ = a.settle()
+    assert a.lines[0].note.contains("Find (")
+    let _ = a.settle()
+    a.command("find")
+    let _ = a.settle()
+    assert a.lines[0].note.is_empty() && a.greeting is .Known
+}
