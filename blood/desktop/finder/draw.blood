@@ -8,6 +8,7 @@ priv const PAD: f32 = 8.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o)
+    let at = picked(all, s.at)
     let menu = o.what == "menu"
     let wide = std.num.min(if menu { MENU_W } else { FINDER_W }, std.num.max(f.window.w - 24.0, 160.0))
     let room = std.num.max(((f.window.h - 180.0) / ROW).to_u64(), 4)
@@ -22,20 +23,22 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             if !menu { field(s, f, o, mut v) }
             let list_h = shown.to_f32() * ROW
             // Around the picked one: `ui` has no call that brings a row into view.
-            let first = desk.base.first_shown(all.len(), room, s.at)
+            let first = desk.base.first_shown(all.len(), room, at)
             v.col("list", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
-                for i in first..std.num.min(first + room, all.len()) { row(f, all[i], i, i == s.at, mut v) }
+                for i in first..std.num.min(first + room, all.len()) { row(f, all[i], i, i == at, mut v) }
             }
-            if !menu { hint(s, f, all, mut v) }
+            if !menu { hint(s, f, o, all, mut v) }
         }
     }
     v.on_input { move e => match e.kind {
         .Key { key, .. } => {
-            if armed(s) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
+            if armed(s, o) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }
             }
             match key {
+                // The keyboard stays with the picked row, which is the one that is marked.
+                .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
                 .Down => .Send(.Step { by: 1 }),
                 .Up => .Send(.Step { by: -1 }),
                 .PageDown => .Send(.Step { by: 8 }),
@@ -48,14 +51,20 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 _ => .Pass,
             }
         },
-        .Text { text } => .Send(.Typed { text: "${s.query}${text}" }),
+        .Text { text } => if armed(s, o) { .Send(.Bind { chord: typed_key(text) }) } else { .Send(.Typed { text: "${s.query}${text}" }) },
         .Wheel { dy, .. } => if dy > 0.0 && s.at + 1 < all.len() { .Send(.Step { by: 1 }) } else if dy < 0.0 && s.at > 0 { .Send(.Step { by: -1 }) } else { .Pass },
         _ => .Pass,
     } }
 }
 
+/// The first letter of what was typed, as the key that it is.
+priv fn typed_key(text: str) -> desk.base.Chord {
+    for ch in text.chars() { return desk.base.Chord { key: .Char { ch } } }
+    desk.base.Chord { key: .Space }
+}
+
 priv fn drop_last(text: str) -> str {
-    if text.is_empty() { "" } else { text[..text.len() - 1].clone() }
+    if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() }
 }
 
 priv fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
@@ -64,10 +73,12 @@ priv fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Ms
     v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), text_trim: .Cap, font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
 }
 
-priv fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {
-    let verb = if s.at < all.len() && all[s.at].why.is_empty() { "open" } else { "" }
+priv fn hint(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mut v: ui.View<Msg>) {
+    let at = picked(all, s.at)
+    let verb = if at >= all.len() || !all[at].why.is_empty() { "" } else if o.what == "keys" { "change it" } else { "open" }
+    let armed = armed(s, o)
     let armed_hint = "Press the new key. Backspace puts the usual one back. Esc closes."
-    let text = if armed(s) && !fault_of(s).is_empty() { "${fault_of(s)}. ${armed_hint}" } else if armed(s) { armed_hint } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
+    let text = if armed && !fault_of(s).is_empty() { "${fault_of(s)}. ${armed_hint}" } else if armed { armed_hint } else if !fault_of(s).is_empty() { fault_of(s) } else if verb.is_empty() { "Esc closes." } else { "Up and down move. Return to ${verb}. Esc closes." }
     v.text("hint", text, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
 }
 

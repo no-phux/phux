@@ -35,3 +35,12 @@ test "the sidebar gives way to the panes" {
 }
 
 priv fn sidebar(width: u64, rail: bool) -> Look { Look { width, rail, min_pane_cols: 40, ..Look.read([], Outer {}) } }
+
+test "a sidebar one column wide still offers a new tab" {
+    let s = Screen.new([], Outer {})
+    for w in 0..4 {
+        let f = Frame.new(4, 1)
+        offer(mut f, s.look.theme, "+ new tab", 0, 0, w, vt.Style.default())
+        assert f.row_text(0) == ["    ", "…   ", "+…  ", "+ … "][w]
+    }
+}

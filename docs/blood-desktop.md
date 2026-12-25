@@ -23,7 +23,13 @@ The same command does it when you have phux already. It then moves that phux to 
 | | Needs |
 | --- | --- |
 | Mac | Apple silicon, macOS 14.4 or newer |
-| Linux | x86_64 or arm64, Ubuntu 24.04 or as new (glibc 2.39), a Vulkan driver |
+| Linux | x86_64 or arm64, glibc 2.35 or newer, a Vulkan driver |
+
+On x86_64 it was tried on Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 45,
+Arch and openSUSE Leap 16.1, on X11 with Mesa's software driver. On arm64 it
+was tried on Ubuntu 24.04. Alpine and others with musl do not work. When a
+library, a driver or a font is missing, the installer or the app names the
+command that installs it.
 
 `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.

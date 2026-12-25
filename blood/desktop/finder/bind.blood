@@ -1,0 +1,45 @@
+/// Giving a command another key, on the page of keys.
+namespace desk.finder
+
+/// Whether a row of the page waits for its new key.
+pub fn armed(s: State, o: desk.base.Over) -> bool { o.what == "keys" && !s.arm.is_empty() }
+
+/// A key for the row that waits for one. Why it is not taken is said below the rows.
+priv fn bind(mut s: State, f: desk.base.Facts, chord: desk.base.Chord, mut out: desk.base.Out) {
+    let name = s.arm.clone()
+    if name.is_empty() { return }
+    if bare_backspace(chord) { keep_key(mut s, name, "usual", mut out); return }
+    let spell = chord.spelled(f.mac)
+    if !chord.is_free() && spell != shipped_of(f, name) {
+        s.fault = "${chord.shown(f.mac)} is typed in panes, so it needs ${if f.mac { "Cmd, Ctrl or Option" } else { "Ctrl, Alt or Super" }}"
+        return
+    }
+    if f.bound(chord) is .Some(other) && other != name {
+        s.fault = "${chord.shown(f.mac)} is ${title_of(f, other)}"
+        return
+    }
+    let shipped = shipped_of(f, name)
+    let write = if spell == shipped { "usual" } else { spell.clone() }
+    keep_key(mut s, name, write, mut out)
+}
+
+priv fn bare_backspace(c: desk.base.Chord) -> bool {
+    c.key is .Backspace && !c.mods.cmd && !c.mods.ctrl && !c.mods.shift && !c.mods.opt
+}
+
+priv fn keep_key(mut s: State, name: str, spell: str, mut out: desk.base.Out) {
+    s.arm = ""
+    s.fault = ""
+    let act = bphux.input.Named { name: "bind-key", args: [toml.Entry { key: "command", value: .Str(name.clone()) }, toml.Entry { key: "chord", value: .Str(spell.clone()) }] }
+    out.asks.push(.Run { act, on: .None })
+}
+
+priv fn title_of(f: desk.base.Facts, name: str) -> str {
+    for c in f.commands { if c.name == name { return c.title.clone() } }
+    name.clone()
+}
+
+priv fn shipped_of(f: desk.base.Facts, name: str) -> str {
+    for c in f.commands { if c.name == name { return if f.mac { c.mac.clone() } else { c.linux.clone() } } }
+    ""
+}

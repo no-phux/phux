@@ -30,11 +30,13 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
             }
             let below = n - std.num.min(first + fit, n)
             if below > 0 { v.text("below", "${below} more below", v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 2.0) })) }
-            v.text("hint", if o.what == "old" { "The old files are as they were. Esc closes." } else if page is .Some(_) { "Return keeps it. Esc closes." } else { "Left and right change a value. Esc closes." }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
+            v.text("hint", if o.what == "old" { "The old files are as they were. Esc closes." } else if page is .Some(_) { "Return keeps it. Esc closes." } else { row_hint(rows[std.num.min(at, rows.len() - 1)]) }, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(f.look.quiet), pad: ui.Insets.xy(8.0, 6.0) }))
         }
     }
     v.on_input { move e => match e.kind {
         .Key { key, .. } => match key {
+            // The keyboard stays with the marked row.
+            .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
             .Down => .Send(.Step { by: 1 }),
             .Up => .Send(.Step { by: -1 }),
             .Left => .Send(.Nudge { by: -1 }),
@@ -45,6 +47,15 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         .Wheel { dy, .. } => if dy > 0.0 { .Send(.Step { by: 1 }) } else if dy < 0.0 { .Send(.Step { by: -1 }) } else { .Pass },
         _ => .Pass,
     } }
+}
+
+/// What the keys do on that row of the settings.
+priv fn row_hint(name: str) -> str {
+    match name {
+        "size" | "scrollback" | "padding" | "meta" => "Left and right change it. Esc closes.",
+        "theme" | "font" | "cursor" | "keys" | "old" => "Return shows what there is. Esc closes.",
+        _ => "Return changes it. Esc closes.",
+    }
 }
 
 priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {

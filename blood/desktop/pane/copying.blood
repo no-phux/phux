@@ -62,8 +62,38 @@ priv fn point(mut v: ui.terminal.PaneState, at: bphux.state.Pos) {
 pub fn Glass.has_all(g: Glass, r: bphux.Replica) -> Option<str> {
     if !g.whole { return .None }
     let s = r.screen.selection()?
-    let n = "${s.focus.abs_row + 1} lines selected"
-    .Some(if r.older is .Some(_) || r.left_out && r.asked_older { "${n}, older ones are coming" } else { n })
+    let n = "${s.focus.abs_row + 1} lines"
+    .Some(match g.copied {
+        .Waits => "${n} selected, and copied when the older ones are here",
+        .Done => "${n} copied",
+        .Not => if comes(r) { "${n} selected, older ones are coming" } else { "${n} selected" },
+    })
+}
+
+/// What became of everything that is selected.
+@derive(Copy)
+pub enum Copied { Not, Waits, Done }
+
+/// Whether older lines of it are still on their way.
+pub fn comes(r: bphux.Replica) -> bool { r.older is .Some(_) || r.left_out && r.asked_older }
+
+/// Whether all of that pane is selected, and more of it is still to come.
+pub fn Panes.waits(p: Panes, on: desk.base.PaneRef, r: bphux.Replica) -> bool { if p.of(on) is .Some(g) { g.whole && comes(r) } else { false } }
+
+pub fn Panes.says_copied(mut p: Panes, on: desk.base.PaneRef, copied: Copied) { for g in mut p.all { if g.pane == on { g.copied = copied } } }
+
+/// The text of a whole pane. `selected`: all of it still is.
+pub struct All { pub text: str, pub lines: u64, pub selected: bool }
+
+/// What was selected, or else everything there is by now.
+pub fn Panes.all_text(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane) -> Option<All> {
+    let i = p.all.find_index({ g => g.pane == on }) ?? { return .None }
+    p.all[i].reach_up(mut pane)
+    let t: view vt.Terminal = pane.replica.screen
+    let selected = p.all[i].whole
+    let text = if selected { t.selected_text() } else { text_of(t, everything(t)) }
+    let lines = if selected { if t.selection() is .Some(s) { s.focus.abs_row + 1 } else { 0 } } else { t.total_rows() }
+    .Some(All { text, lines, selected })
 }
 
 /// Takes in the older lines that came since everything was selected.
@@ -74,8 +104,12 @@ pub fn Glass.reach_up(mut g: Glass, mut pane: bphux.state.Pane) {
 }
 
 /// Everything the pane has, older lines too.
+priv fn everything(t: vt.Terminal) -> vt.Selection {
+    vt.Selection { anchor: vt.AbsPoint.new(0, 0), focus: vt.AbsPoint.new(t.total_rows() - 1, t.cols() - 1), kind: .Char }
+}
+
 priv fn pick_all(mut v: ui.terminal.PaneState) {
-    let s = vt.Selection { anchor: vt.AbsPoint.new(0, 0), focus: vt.AbsPoint.new(v.term.total_rows() - 1, v.term.cols() - 1), kind: .Char }
+    let s = everything(v.term)
     v.term.set_selection(s)
     v.selection = .Some(s)
     v.snap_dirty = true

@@ -38,8 +38,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         let top: view desk.base.Over = f.over[f.over.len() - 1]
         if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
     }
-    s.query = ""
-    s.at = 0
+    s = State {}
     out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
 }
 
@@ -54,65 +53,22 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.at = 0
             if o.what == "all" { out.asks.push(.Search { text }) }
         },
-        .Step { by } => { s.at = step(all, s.at, by) },
-        .Take { row } => take(mut s, all, row ?? s.at, o, mut out),
+        .Step { by } => { s.at = step(all, picked(all, s.at), by) },
+        .Take { row } => take(mut s, all, row ?? picked(all, s.at), o, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
         .Chord { name } => {
             let what = if name == "keys" { "keys" } else { "all" }
             if o.what == what { out.asks.push(.Close); return }
-            s.query = ""
-            s.at = 0
+            s = State {}
             out.asks.push(.Close)
             out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
         },
     }
 }
 
-pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
-
-priv fn bind(mut s: State, f: desk.base.Facts, chord: desk.base.Chord, mut out: desk.base.Out) {
-    let name = s.arm.clone()
-    if name.is_empty() { return }
-    if bare_backspace(chord) { keep_key(mut s, name, "usual", mut out); return }
-    let spell = spell_of(chord, f.mac)
-    if f.bound(chord) is .Some(other) && other != name {
-        s.fault = "${chord.shown(f.mac)} is ${title_of(f, other)}"
-        return
-    }
-    let shipped = shipped_of(f, name)
-    let write = if spell == shipped { "usual" } else { spell.clone() }
-    keep_key(mut s, name, write, mut out)
-}
-
-priv fn bare_backspace(c: desk.base.Chord) -> bool {
-    c.key is .Backspace && !c.mods.cmd && !c.mods.ctrl && !c.mods.shift && !c.mods.opt
-}
-
-priv fn keep_key(mut s: State, name: str, spell: str, mut out: desk.base.Out) {
-    s.arm = ""
-    s.fault = ""
-    let act = bphux.input.Named { name: "bind-key", args: [toml.Entry { key: "command", value: .Str(name.clone()) }, toml.Entry { key: "chord", value: .Str(spell.clone()) }] }
-    out.asks.push(.Run { act, on: .None })
-}
-
-priv fn title_of(f: desk.base.Facts, name: str) -> str {
-    for c in f.commands { if c.name == name { return c.title.clone() } }
-    name.clone()
-}
-
-priv fn shipped_of(f: desk.base.Facts, name: str) -> str {
-    for c in f.commands { if c.name == name { return if f.mac { c.mac.clone() } else { c.linux.clone() } } }
-    ""
-}
-
-priv fn spell_of(c: desk.base.Chord, mac: bool) -> str {
-    let out = ""
-    if mac && c.mods.cmd { out.push("cmd-") } else if !mac && c.mods.cmd { out.push("ctrl-") }
-    if mac && c.mods.ctrl { out.push("ctrl-") } else if !mac && c.mods.ctrl { out.push("cmd-") }
-    if c.mods.opt { out.push("alt-") }
-    if c.mods.shift { out.push("shift-") }
-    out.push(c.shown(mac).split("+")[c.shown(mac).split("+").len() - 1].lower())
-    out
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    // Nothing of it goes on: a row that waited for its key would take one meant for the finder.
+    if news is .Shut { .. } { s = State {} }
 }
 
 priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.base.Out) {
@@ -125,6 +81,11 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.
         .None => {},
         .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put: .Here }) },
+        .Read { place, text } => {
+            out.asks.push(.Close)
+            out.asks.push(.Show { place: place.clone(), put: .Here })
+            if place.pane is .Some(pane) { out.asks.push(.Run { act: bphux.input.Named { name: "find-in-pane", args: [toml.Entry { key: "text", value: .Str(text) }] }, on: .Some(desk.base.PaneRef { line: place.line, pane }) }) }
+        },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put: .Here }) },
     }
     s.at = 0
@@ -148,21 +109,27 @@ pub enum Go {
     None,
     Run { name: str },
     Show { place: desk.base.Place },
+    /// Shows that text in the history of the pane.
+    Read { place: desk.base.Place, text: str },
     Visit { computer: str, session: str },
 }
 
-/// Hits already found in the history of panes. The app fills `Facts.search` beside the typing.
-pub fn armed(s: State) -> bool { !s.arm.is_empty() }
+/// The row that Return takes, which is the one that is marked: `at`, or the first after it that can be taken.
+pub fn picked(all: [Row], at: u64) -> u64 {
+    for i in at..all.len() { if all[i].why.is_empty() { return i } }
+    at
+}
 
 pub fn fault_of(s: State) -> str { s.fault.clone() }
 
+/// Hits already found in the history of panes. The app fills `Facts.search` beside the typing.
 pub fn history(f: desk.base.Facts, query: str) -> Vec<Row> {
     let out: Vec<Row> = []
     let .Some(s) = f.search else { return out }
     if s.text != query.trim() { return out }
     for h in s.hits {
         let where = if h.computer.is_empty() { h.name.clone() } else { "${h.name} · ${h.computer}" }
-        out.push(Row { title: h.text.clone(), detail: where, go: .Show { place: h.place.clone() } })
+        out.push(Row { title: h.text.clone(), detail: where, go: .Read { place: h.place.clone(), text: h.text.trim() } })
     }
     out
 }
@@ -333,8 +300,8 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     let n = std.num.min(scored.len(), KEPT)
     for i in 0..n { out.push(rows[scored[i].1].clone()) }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
-    if out.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
     let past = history(f, s.query)
+    if out.is_empty() && past.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
     if !past.is_empty() { out.push(head("In panes")) }
     for h in past { out.push(h.clone()) }
     out
@@ -410,7 +377,7 @@ priv fn marks_of(title: str, words: [str]) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for w in words {
         let at: Option<u64> = try low.find(w)
-        if at is .Some(i) { out.push((i, w.len())) }
+        if at is .Some(i) && title.is_char_boundary(i) && title.is_char_boundary(i + w.len()) { out.push((i, w.len())) }
     }
     out
 }

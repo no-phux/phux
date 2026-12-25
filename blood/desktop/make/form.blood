@@ -162,6 +162,7 @@ priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base
             let before = s.form.fields[at].value.clone()
             let _ = s.form.fields[at].apply_change(change)
             if at != s.form.at || s.form.fields[at].value != before { s.form.pick = .None }
+            if at != s.form.at { show_field(at, mut out) }
             s.form.at = at
             if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
         },

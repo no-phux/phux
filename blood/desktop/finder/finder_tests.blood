@@ -122,9 +122,9 @@ test "the keys page is the commands that have a key" {
 
 test "a pressed key spells as the chord that was written" {
     let linux = desk.base.parse_chord("ctrl-shift-k", false) ?? { assert false; return }
-    assert spell_of(linux, false) == "ctrl-shift-k"
+    assert linux.spelled(false) == "ctrl-shift-k"
     let mac = desk.base.parse_chord("cmd-,", true) ?? { assert false; return }
-    assert spell_of(mac, true) == "cmd-,"
+    assert mac.spelled(true) == "cmd-,"
 }
 
 test "the history of panes is asked for, and sits below the rest" {
@@ -171,16 +171,16 @@ priv fn chord(text: str, mac: bool) -> desk.base.Chord {
 test "a key can be changed, a conflict is named, and backspace puts the usual one back" {
     let f = some_facts()
     let page = desk.base.Over { area: "finder", what: "keys" }
-    f.over = [page]
+    f.over = [page.clone()]
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Take { row: .Some(3) }, mut out)
-    assert armed(s) && out.asks.is_empty()
+    assert armed(s, page) && out.asks.is_empty()
     update(mut s, f, .Bind { chord: chord("ctrl-shift-d", false) }, mut out)
     assert fault_of(s).contains("Split Right")
     assert out.asks.is_empty()
     update(mut s, f, .Bind { chord: chord("ctrl-shift-g", false) }, mut out)
-    assert !armed(s)
+    assert !armed(s, page)
     let wrote = ""
     for a in out.asks { if a is .Run { act, .. } { wrote = desk.base.argument(act, "chord") } }
     assert wrote == "ctrl-shift-g"
@@ -199,4 +199,37 @@ test "a command is found by what a person calls it" {
         let all = rows(State { query: query.clone() }, f, open_all())
         assert all.any({ r => r.title == title })
     }
+}
+
+test "a row that waits for a key forgets it when the page is closed" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    assert armed(s, page) && !armed(s, open_all())
+    heard(mut s, f, .Shut { what: "keys" }, mut out)
+    assert !armed(s, page)
+}
+
+test "a key that is typed in panes is not taken, and a function key is" {
+    let f = some_facts()
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page.clone()]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    for bare in ["space", "x", "enter", "shift-x", "tab", "left"] {
+        update(mut s, f, .Bind { chord: chord(bare, false) }, mut out)
+        assert armed(s, page) && out.asks.is_empty() && fault_of(s).contains("needs Ctrl, Alt or Super")
+    }
+    update(mut s, f, .Bind { chord: chord("f5", false) }, mut out)
+    assert !armed(s, page) && out.asks.any({ a => a is .Run { act, .. } && desk.base.argument(act, "chord") == "f5" })
+}
+
+test "the marked row is the one that Return takes, past the headings" {
+    let row = Row { title: "a", go: .None }
+    assert picked([head("History"), row.clone(), row.clone()], 0) == 1
+    assert picked([head("History"), row.clone(), row.clone()], 2) == 2
 }

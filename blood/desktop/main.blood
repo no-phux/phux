@@ -139,7 +139,7 @@ pub fn main() -> u8 needs { Io } {
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
             take_drops(mut r, mut a)
-            if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
+            if r.open_error_count() > 0 { say_no_window(hosted); status = 1; break }
         }
         jobs.close()
         painter.join_ok()
@@ -214,6 +214,7 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
+    if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
@@ -323,6 +324,13 @@ priv fn old_app(mac: bool) -> str needs { std.sys.Env } {
 /// Writes to a file, or to standard output for `-`.
 priv fn put(path: str, text: str) needs { std.sys.Stdio, std.sys.Fs } {
     if path == "-" { std.sys.Stdio.write_out(text) ?? {} } else { std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { say("cannot write ${path}") } }
+}
+
+/// From a menu nobody sees what a program writes, so it is a notification too.
+priv fn say_no_window(hosted: bool) needs { std.sys.Stdio, std.sys.Fs, native.AppSys, native.AppHost } {
+    let why = desk.edge.no_window(native.lacks(), std.sys.Fs.read_text("/etc/os-release") ?? "")
+    say(why)
+    if hosted { native.AppHost.show_notice(native.Notice { id: "no-window", title: "Phux Blood", body: why }) ?? {} }
 }
 
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.

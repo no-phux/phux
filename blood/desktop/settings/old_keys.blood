@@ -88,6 +88,7 @@ pub fn Moved.keys(mut m: Moved, f: desk.base.Facts, rune: toml.Value, own: toml.
         let .Str(what) = e.value else { m.left.push(("Key modes", "not in this app")); continue }
         let .Some(way) = old_way(e.key, f.mac) else { m.left.push(("Key ${e.key}", "${what}, no such key here")); continue }
         let one = desk.base.parse_chord(way, f.mac)
+        if desk.base.parse_chords(way, f.mac) is .Some(c) && !c[0].is_free() { m.left.push(("Key ${e.key}", "${what}, and it is typed in panes")); continue }
         if what == "none" { if one is .Some(c) { away.push(c) }; continue }
         let .Some(name) = old_command(f, what) else { m.left.push(("Key ${e.key}", "${what}, no such command here")); continue }
         if one is .Some(c) { away.push(c) }

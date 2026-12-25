@@ -18,6 +18,7 @@ test "a held action says what it does to what" {
         ("RENAME_SESSION", "", ["session:a\u{202e}b"], "Rename session 'a\\u{202e}b'"),
         ("SIGNAL_TERMINAL", "HUP\n", ["terminal:4"], "Send HUP to pane @4"),
         ("UPGRADE", "", [], "Upgrade"),
+        ("ÄNDERN_X", "", [], "Ändern x"),
         ("", "", ["odd"], " 'odd'"),
         ("KILL_RESOURCE", "", ["terminal:a b/1"], "Close pane 'a b'/@1"),
     ]

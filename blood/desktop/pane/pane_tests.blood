@@ -164,6 +164,7 @@ test "a link that was shown in full opens at once, but not one that would open a
 test "the text of a link may say anything but another address" {
     let url = "https://good.example.com/a/b?c=1"
     for text in ["click here", "(see v1.2.3)", "good.example.com", "https://good.example.com/a", "good.example.com/a/b,", "HTTPS://GOOD.example.com/"] { assert !names_another(text, url) }
+    for text in ["ä", "漢 bank ü", "\"é\"", "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}"] { assert !names_another(text, url) }
     for text in ["https://bank.com", "go to bank.com now", "example.com", "good.example.co", "http://good.example.com", "www.good.example.com", "10.0.0.1", "good.example.com:81/a"] { assert names_another(text, url) }
 }
 
@@ -266,6 +267,25 @@ test "a view that was put back is let go once the person scrolls, not when lines
     assert put.scrolled(new.replica.screen)
 }
 
+test "a search finds what comes with the older lines, and shows it" {
+    let panes = Panes.new()
+    let pane = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    pane.replica.screen.primary.evicted_rows = 100
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 0)
+    let _ = panes.touch(on(), mut pane, .Find { text: "two", exact: false }, 0)
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 1)
+    assert panes.of(on()) is .Some(g) && g.found() == .Some((0, 0))
+    // The server's older lines are put in front.
+    let ever_had = ever(pane.replica.screen)
+    let all = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
+    all.replica.screen.primary.evicted_rows = ever_had - all.replica.screen.primary.pages.total_rows
+    pane = move all
+    let _ = panes.look_at(on(), mut pane, true, 1.0, 2)
+    let _ = panes.tick(on(), mut pane, 1000000000)
+    assert panes.of(on()) is .Some(g) && g.found() == .Some((1, 1))
+    assert pane.replica.text().contains("two")
+}
+
 test "what shows nothing is written out" {
     assert visible("a\x1bb") == "a^[b"
     assert visible("a\u{202e}b") == "a?b"
@@ -275,7 +295,7 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
     let s = State {}
     let f = facts(tile_of())
     let out = desk.base.Out {}
-    find(mut s, on(), mut out)
+    find(mut s, on(), "", mut out)
     update(mut s, f, .Look { text: "err" }, mut out)
     update(mut s, f, .Look { text: "Err" }, mut out)
     assert out.asks[1] is .Touch { touch: .Find { exact: false, .. }, .. }

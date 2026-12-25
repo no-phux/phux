@@ -64,7 +64,7 @@
   that quick terminal is switched on, as read when this app starts. The one of a far computer is listed.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
 - **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
-  15 was tried. A Linux without glibc 2.39 is refused by the installer.
+  15 was tried. A Linux without glibc 2.35 is refused by the installer.
 - **phux's settings are shared with the Rust app**, by plan: theme, notifications and the `[rune]` keys of
   `config.toml`. A change in one app is one in both.
 

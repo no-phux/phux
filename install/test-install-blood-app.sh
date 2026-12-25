@@ -115,6 +115,12 @@ serve wrong-build "blood.$(printf '0%.0s' {1..40})"
 refused 'holds another build'
 serve no-library "blood.$app_commit" 127
 refused 'does not run here'
+# A Linux without its libraries gets all of them at once, with the command that installs them.
+printf '#!/bin/sh\nprintf "\\tlibxcb.so.1 => not found\\n\\tlibharfbuzz.so.0 => not found\\n"\n' > "$TMP/bin/ldd"
+printf '#!/bin/sh\n' > "$TMP/bin/apt-get"
+chmod 755 "$TMP/bin/ldd" "$TMP/bin/apt-get"
+refused 'missing: libxcb.so.1, libharfbuzz.so.0. Run `sudo apt install '
+rm "$TMP/bin/ldd" "$TMP/bin/apt-get"
 serve tampered
 echo x >> "$SERVED/phux-desktop-blood.$app_commit-$TARGET.tar.gz"
 refused 'checksum mismatch'

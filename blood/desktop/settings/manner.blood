@@ -82,9 +82,9 @@ priv fn open_fonts(mut s: State, mut out: desk.base.Out) {
     out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "fonts" } })
 }
 
-/// The families that this computer has, a line for each.
+/// The families that this computer has, a line for each. One of pictures alone has no letters.
 priv fn got_fonts(mut s: State, text: str) {
-    let names = [n.trim() for n in text.split("\n") if !n.trim().is_empty()]
+    let names = [n.trim() for n in text.split("\n") if !n.trim().is_empty() && !n.contains("Emoji")]
     names.sort()
     names.dedup()
     s.fonts = names

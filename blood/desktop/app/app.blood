@@ -58,6 +58,8 @@ pub struct App {
     pub again: bool = false,
     /// Copy a selection when the button comes up.
     priv copy_select: bool = false,
+    /// A copy that waits for older lines.
+    priv copy_later: Option<CopyLater> = .None,
     pub notices: desk.base.Notices = .All,
     /// The panes whose agents do something, for the notice when they end.
     priv marks: Vec<Marked> = [],
@@ -175,11 +177,8 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Notice { id, reply } => a.heard_notice(id, reply),
         .In { win, msg } => {
             let w = a.window(win) ?? { return }
-            let top = a.windows[w].top()
-            // A press on the pane under an open search took the keyboard away from it.
-            let aside = msg is .Pane(.Mouse { .. })
             a.told(w, move msg)
-            a.give_keys(w, if aside { .None } else { top }, mut cmds)
+            a.give_keys(w, mut cmds)
         },
     }
     if std.mem.take(mut a.fills) { cmds.fullscreen() }
@@ -199,14 +198,11 @@ priv fn only_types(a: App, e: Event) -> bool {
     if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
 }
 
-/// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
-/// open over the panes they share one node.
-priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.Cmds<Event>) {
+/// Gives the keyboard to what is open now, and else to the panes, which share one node. A press gave it to what
+/// it hit, so this is done after each: what is marked has the keys.
+priv fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
-    let now = a.windows[w].top()
-    if now is .None { cmds.focus(keyboard()) }
-    // A button of the changes that was pressed may be gone, and the keyboard with it.
-    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
+    cmds.focus(if a.windows[w].top() is .Some(o) { over_keys(o) } else { keyboard() })
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -229,6 +225,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Away => out.asks.push(.Close),
+        .Stay => {},
         // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
         .Pane(.Key { key }) => {
             let waits = if a.windows[w].top() is .Some(o) { desk.settings.waits_for_key(o) } else { false }
@@ -276,7 +273,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
                 let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
                 if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
             },
-            .Copy { text } => a.effects.push(.Copy { text }),
+            // What is copied later is what counts.
+            .Copy { text } => { a.copy_later = .None; a.effects.push(.Copy { text }) },
             .Paste { area, what } => a.effects.push(.Paste { to: Asker { win, area, what } }),
             .PasteSelected { area, what } => a.effects.push(.PasteSelected { to: Asker { win, area, what } }),
             .Link { url } => a.effects.push(.Link { url }),

@@ -1,0 +1,66 @@
+/// Where the cards go that the app shows by itself (`base/said.blood`).
+namespace desk.app
+
+/// A list that is narrower has no room for them.
+priv const LEAST_CARD: f32 = 200.0
+/// The widest one below the panes.
+priv const WIDEST: f32 = 560.0
+/// What the list leaves free on each side, and its last strip.
+priv const SIDE: f32 = 6.0
+priv const FOOT: f32 = 26.0
+
+/// The list has them, and not a place below the panes.
+priv fn Window.beside_find(w: Window) -> bool { w.list && std.num.min(w.list_w, w.facts.window.w / 2.0) >= LEAST_CARD }
+
+priv fn Window.card_wide(w: Window) -> f32 {
+    if w.beside_find() { std.num.min(w.list_w, w.facts.window.w / 2.0).floor() - 2.0 * SIDE } else { std.num.max(std.num.min(w.room().w - 2.0 * EDGE, WIDEST), 1.0) }
+}
+
+/// Everything that is to be said now, what matters most first.
+pub fn Window.cards_now(w: Window) -> Vec<desk.base.Card> {
+    let f: view desk.base.Facts = w.facts
+    let wide = w.card_wide()
+    let out: Vec<desk.base.Card> = []
+    if f.sign is .Some(q) { out.push(desk.base.Card { of: .Sign, high: desk.places.sign_high(f, q, wide) }) }
+    for x in f.frames { for t in x.tiles { if t.wants is .Some(_) { out.push(desk.base.Card { of: .Wants { on: t.pane.clone() }, high: desk.pane.wants_high(f, t, wide) }) } } }
+    for i in 0..f.frames.len() { if f.frames[i].has_card() { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) } }
+    if f.sign is .None && f.plugin_card is .Some(c) { out.push(desk.base.Card { of: .Plugin, high: desk.plugins.card_high(f, c, wide) }) }
+    if desk.make.says_undo(w.areas.make, f) is .Some(undo) { out.push(desk.base.Card { of: .Undo, high: desk.make.undo_high(f, undo, wide) }) }
+    out
+}
+
+/// The cards that have room in that height, and how much they take. The first one always has.
+priv fn Window.fitting(w: Window, room: f32) -> (u64, f32) {
+    let n: u64 = 0
+    let used: f32 = 0.0
+    for c in w.cards {
+        let more = c.high + if n == 0 { 0.0 } else { desk.base.CARD_GAP }
+        if n > 0 && used + more > room { break }
+        used += more
+        n += 1
+    }
+    (n, used)
+}
+
+/// The room that they take below the panes.
+pub fn Window.low(w: Window) -> f32 {
+    if w.beside_find() || w.cards.is_empty() { return 0.0 }
+    w.fitting(w.facts.window.h / 2.0).1 + EDGE
+}
+
+/// Gives each its place, the first one at the bottom. `list` is where the list is.
+pub fn Window.place_cards(mut w: Window, list: Option<ui.Rect>) {
+    let spots: Vec<desk.base.Spot> = []
+    let beside = w.beside_find()
+    let high = w.facts.window.h
+    let (x, y) = if beside && list is .Some(r) { (r.x + SIDE, r.y + r.h - 2.0 * SIDE - FOOT) } else { (EDGE, high - EDGE) }
+    let (n, used) = w.fitting(if beside { high / 2.0 - FOOT } else { high / 2.0 })
+    let wide = w.card_wide()
+    for c in w.cards[0..n] {
+        y -= c.high
+        spots.push(desk.base.Spot { of: c.of.clone(), at: ui.Rect.new(x, y, wide, c.high) })
+        y -= desk.base.CARD_GAP
+    }
+    w.facts.list_gives = if beside { used } else { 0.0 }
+    w.facts.spots = move spots
+}

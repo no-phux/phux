@@ -71,6 +71,10 @@ void phux_native_selected_write(uint64_t window, const uint8_t *text, uint64_t l
 /* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
 int32_t phux_native_give_links(const uint8_t *scheme, uint64_t scheme_len, const uint8_t *app, uint64_t app_len);
 void phux_native_beep(void);
+
+/* Linux: what is missing when no window could be opened. */
+enum { NATIVE_LACKS_NOTHING = 0, NATIVE_LACKS_DISPLAY = 1, NATIVE_LACKS_FONTS = 2, NATIVE_LACKS_DRIVER = 3 };
+int32_t phux_native_lacks(void);
 void phux_native_dock_number(uint64_t n);
 void phux_native_keep_secret(uint32_t on);
 void phux_native_option_is_alt(uint32_t sides);

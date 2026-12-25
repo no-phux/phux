@@ -34,7 +34,8 @@ pub fn head_h(f: desk.base.Facts) -> f32 { if f.corner.h > 0.0 { std.num.max(f.c
 /// The same without what the plugins show.
 priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
     let more = (if f.newer is .None { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
-    std.num.max(h - TOP - head_h(f) - STRIP - 3.0 * PAD - more, 0.0)
+    let cards = if f.list_gives > 0.0 { f.list_gives + PAD } else { 0.0 }
+    std.num.max(h - TOP - head_h(f) - STRIP - 3.0 * PAD - more - cards, 0.0)
 }
 
 /// How many rows of its own the list keeps, whatever the plugins show.

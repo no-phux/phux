@@ -96,6 +96,7 @@ priv fn Read.own(mut r: Read, desk: str) {
         },
     }
     if doc.get_str("start") == .Some("home") { r.start = .Home }
+    for name in typing_keys(doc) { r.fault = "Line ${line_of(desk, name)} of desktop.toml: the key of ${name} is typed in panes, so it needs Ctrl, Alt or Super. The usual one is in use." }
     r.ended = doc.get_bool("notify-ended") ?? true
     r.room(desk, doc)
     // What was chosen here counts, whatever config.toml has for the terminal client.

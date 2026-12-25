@@ -37,7 +37,7 @@ pub fn App.copy_key(mut a: App, n: u64, key: bphux.state.Key) -> bool {
     match move did {
         .Leave => a.lines[n].core.act(.LeaveCopy),
         .Take { text, .. } => {
-            if !text.is_empty() { a.effects.push(.Copy { text }) }
+            if !text.is_empty() { a.copy_later = .None; a.effects.push(.Copy { text }) }
             a.lines[n].core.act(.LeaveCopy)
         },
         .Stay => {

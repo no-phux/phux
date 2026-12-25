@@ -99,7 +99,7 @@ pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
     let need = says.len().to_f32() * LETTER + if x.offer is .None { 80.0 } else { 140.0 }
     let best: Option<ui.Rect> = .None
     for t in if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } {
-        if t.over is .Some(_) || t.copying is .Some(_) || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
+        if t.over is .Some(_) || t.copying is .Some(_) || t.below > 0 || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
         let end = ui.Rect.new(t.head.x + t.head.w - need, t.head.y, need, t.head.h)
         // The top right one, whichever pane has the keyboard, so that it does not move about.
         if best is .Some(b) { if end.y > b.y || end.y == b.y && end.x < b.x { continue } }
@@ -107,6 +107,9 @@ pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
     }
     best
 }
+
+/// What is said about it is a card: it is too long for the row of a name, and there are panes to keep free.
+pub fn Frame.has_card(x: Frame) -> bool { x.says() is .Some(_) && x.aside() is .None && !(x.tiles.is_empty() && x.still.is_empty()) }
 
 /// What a divider moves. A person sees no difference.
 @derive(Eq, Show)

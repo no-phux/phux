@@ -92,3 +92,19 @@ test "a list that cannot be read keeps what is held, and an approval is told onc
     saw(mut s, [], [], [], mut gone)
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "aa" })
 }
+
+test "Tab writes one suggested answer after the other, and leaves what the person typed" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [desk.base.Waiting { answers: ["да", "нет"], ..wait(line, 1, "ship", "Ship it?") }]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    for (by, text) in [(1i64, "да"), (1, "нет"), (1, "да"), (-1, "нет")] {
+        update(mut s, f, .Suggest { by }, mut out)
+        std.test.assert_eq("suggested", draft_for(s, "q1"), text)
+    }
+    update(mut s, f, .Typed { id: "q1", text: "later" }, mut out)
+    update(mut s, f, .Suggest { by: 1 }, mut out)
+    assert draft_for(s, "q1") == "later" && !out.asks.any({ a => a is .Input { .. } })
+}

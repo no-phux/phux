@@ -276,7 +276,8 @@ priv fn side_header(mut f: Frame, t: Theme, label: str, count: u64, x: u64, y: u
 priv fn offer(mut f: Frame, t: Theme, label: str, x: u64, y: u64, w: u64, under: vt.Style) {
     let s = clip(label, w)
     let at = f.write(x, y, std.num.min(x + 1, x + w), s, layered(under, t.fg(CHORD)))
-    if at > x { let _ = f.write(at, y, x + w, s[1..], layered(under, t.fg(DIM))) }
+    // In one column nothing follows, and the sign may be the mark of what was cut.
+    if at > x && w > 1 { let _ = f.write(at, y, x + w, s[1..], layered(under, t.fg(DIM))) }
 }
 
 /// The cursor of `focus-sidebar`: the row turned over, up to the rule.

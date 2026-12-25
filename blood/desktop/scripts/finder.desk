@@ -7,3 +7,46 @@ type spl
 wait Ctrl+Shift+D
 key enter
 gone Split
+# Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.
+key ctrl-shift-k
+wait Sessions
+type wä漢
+key backspace
+key backspace
+type or
+key tab
+type k
+wait work
+key escape
+gone Sessions
+# A line that is found is shown in its pane, though it is far above. Return takes it at once.
+type clear; seq 1 300; echo up-there; seq 301 $((300+299))
+key enter
+wait 599
+key ctrl-shift-k
+wait Sessions
+type up-there
+wait In panes
+key enter
+wait Older match
+wait 1 of 1
+wait up-there
+key escape
+gone Older match
+# A row that waited for a key does not wait after the page is closed, and takes no letter.
+run keys
+wait Return to change it
+key enter
+wait Press the new key
+key space
+wait is typed in panes, so it needs
+key escape
+gone Press the new key
+key ctrl-shift-k
+wait Sessions
+key space
+key escape
+gone Sessions
+type echo a b
+key enter
+wait a b
