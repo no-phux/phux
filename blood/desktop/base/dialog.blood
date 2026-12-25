@@ -24,13 +24,19 @@ pub fn raised(f: Facts) -> ui.Style {
     }
 }
 
-/// A dialog, as high as what is in it. Its node `keys` takes the keys, and is the last one when this returns.
-pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+/// A dialog, as high as what is in it, and `keys` says what its keys do. It does not take the presses beside it, which
+/// close it, but those between its rows.
+pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> (), keys: |mut ui.View<Msg>| -> ()) {
     let top = dialog_top(f, stand)
     let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
-    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
         let look = v.style(ui.Style { pad: ui.Insets.all(pad), ..raised(f) })
-        v.col("box", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
+        v.col("keys", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug }) { mut v =>
+            v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
+        }
+        keys(mut v)
+        // Of two the first counts, so this is for a dialog that takes none of its own.
+        v.on_input { move _e => .Pass }
     }
 }
 

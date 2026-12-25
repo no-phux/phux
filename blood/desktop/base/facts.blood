@@ -272,7 +272,7 @@ pub struct Over {
     /// The pane it is about.
     pub on: Option<PaneRef> = .None,
     /// Which of its nodes takes its keys: a path of names.
-    pub keys: str = "keys",
+    pub keys: str = "place/keys",
 }
 
 /// A panel that the person looks something up in. Its key and those of the others go from one to the next, and

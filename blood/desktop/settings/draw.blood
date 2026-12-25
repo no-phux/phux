@@ -11,7 +11,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let page = page(s, o.what)
     let rows = rows_of(s, f.mac)
     let (title, n) = page.clone() ?? ("Settings", rows.len())
-    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v) { mut v =>
+    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, title, mut v)
         let fault = fault_of(s)
         if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }
@@ -29,21 +29,22 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         let below = desk.base.more_below([i for i in end..n if !(page is .None && is_group(rows[i]))].len())
         let keys: Vec<(str, str)> = if o.what == "old" { [] } else if page is .Some(_) { [(desk.base.sign(f, .Enter), "keep it")] } else { [row_key(f, rows[std.num.min(at, rows.len() - 1)])] }
         desk.base.hint(f, if o.what == "old" { "The old files are as they were." } else { below }, keys, mut v)
-    }
-    v.on_input { move e => match e.kind {
-        .Key { key, .. } => match key {
-            // The keyboard stays with the marked row.
-            .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
-            .Down => .Send(.Step { by: 1 }),
-            .Up => .Send(.Step { by: -1 }),
-            .Left => .Send(.Nudge { by: -1 }),
-            .Right => .Send(.Nudge { by: 1 }),
-            .Enter => .Send(.Take),
+    }) { mut v =>
+        v.on_input { move e => match e.kind {
+            .Key { key, .. } => match key {
+                // The keyboard stays with the marked row.
+                .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
+                .Down => .Send(.Step { by: 1 }),
+                .Up => .Send(.Step { by: -1 }),
+                .Left => .Send(.Nudge { by: -1 }),
+                .Right => .Send(.Nudge { by: 1 }),
+                .Enter => .Send(.Take),
+                _ => .Pass,
+            },
+            .Wheel { dy, .. } => .Send(.Turn { dy }),
             _ => .Pass,
-        },
-        .Wheel { dy, .. } => .Send(.Turn { dy }),
-        _ => .Pass,
-    } }
+        } }
+    }
 }
 
 /// How many rows have room in the window.

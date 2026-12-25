@@ -28,12 +28,12 @@ priv const SAID_MOST: u64 = 4000
 pub fn is_sign_in(what: str) -> bool { what.starts_with("sign-in ") }
 
 /// The field has the keyboard while it is there, and the dialog otherwise.
-priv const FIELD: str = "keys/box/field"
+priv const FIELD: str = "place/keys/box/field"
 
 pub fn State.keys_go(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Some(x) = s.signing else { return }
     if f.over.is_empty() || !is_sign_in(f.over[f.over.len() - 1].what) { return }
-    let keys = if x.asks is .Some(q) && q.kind is .Secret { FIELD.clone() } else { "keys" }
+    let keys = if x.asks is .Some(q) && q.kind is .Secret { FIELD.clone() } else { "place/keys" }
     out.asks.push(.Open { over: desk.base.Over { area: "places", what: "sign-in ${x.computer}", keys } })
 }
 
