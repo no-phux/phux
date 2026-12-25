@@ -35,7 +35,7 @@ priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.Vie
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
-priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink) } }
+priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap } }
 
 /// How wide a message may be.
 priv const CARD: f32 = 380.0

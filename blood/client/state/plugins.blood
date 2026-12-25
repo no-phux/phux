@@ -274,7 +274,7 @@ priv fn key_text(key: [u8]) -> str {
     out
 }
 
-priv fn hex_of(bytes: [u8]) -> str {
+pub fn hex_of(bytes: [u8]) -> str {
     let out = ""
     for b in bytes {
         std.text.push_scalar(mut out, std.enc.hex_digit_lower((b / 16).to_u64()).to_u32())

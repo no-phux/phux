@@ -146,7 +146,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
     loop {
-        ask_for(mut core, target, ui.typing.resumes(), !ui.far.name.is_empty())
+        ask_for(mut core, target, ui.typing.resumes(), bphux.Offer { opens: opens_here(), packs: !ui.far.name.is_empty() })
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {

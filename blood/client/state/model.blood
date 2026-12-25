@@ -449,6 +449,8 @@ pub enum Action {
     LinkDecline,
     LinkScroll { rows: i64 },
     LinkTouch,
+    /// A yes by a button, from a client that showed the whole link itself and never answers by a key.
+    LinkAgree,
     /// The same on "Use your ssh key?".
     SignLeft,
     SignEnter,

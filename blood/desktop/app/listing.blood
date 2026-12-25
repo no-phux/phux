@@ -66,7 +66,7 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
             tab.panes.push(desk.base.PaneRow {
-                pane: desk.base.PaneRef { line: l.id, pane: id }, name: bphux.screen.pane_name(p), agent: p.agent.clone(), state: p.agent_state.clone(),
+                pane: desk.base.PaneRef { line: l.id, pane: id }, name: called(p), agent: p.agent.clone(), state: p.agent_state.clone(),
                 asks: p.ask is .Some(_), mark: mark_of(p), path: p.cwd.trim(), given: !p.title.trim().is_empty(), runs: p.runs(),
             })
         } }
@@ -80,7 +80,7 @@ priv fn App.hidden_of(a: App, l: desk.line.Line) -> Vec<desk.base.PaneRow> {
     let out: Vec<desk.base.PaneRow> = []
     for h in l.core.hidden() {
         let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
-        if l.core.client.pane(h.0) is .Some(p) { row.name = bphux.screen.pane_name(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs(); row.path = p.cwd.trim(); row.given = !p.title.trim().is_empty() }
+        if l.core.client.pane(h.0) is .Some(p) { row.name = called(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs(); row.path = p.cwd.trim(); row.given = !p.title.trim().is_empty() }
         else { for x in a.lines { if x.computer == l.computer && x.core.pane_elsewhere(h.0) is .Some(_) { row = desk.base.PaneRow { pane: row.pane.clone(), ..row_elsewhere(x, h.0) }; break } } }
         out.push(move row)
     }
@@ -119,7 +119,7 @@ priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.Pa
 pub fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
     let out: Vec<desk.base.Waiting> = []
     for l in a.lines { for p in l.core.client.panes {
-        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, bphux.screen.pane_name(p), q, shell_back(p)) }
+        if p.ask is .Some(q) { add_waiting(mut out, l, l.core.client.session.name, p.id, called(p), q, shell_back(p)) }
     } }
     for l in a.lines { for f in l.core.client.far_agents {
         if !f.asks { continue }

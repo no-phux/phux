@@ -11,8 +11,7 @@ pub struct State {
     /// What went wrong, or what came of it.
     pub said: str = "",
     pub failed: bool = false,
-    /// A computer that the person signs in to, and how often it is still tried.
-    pub signing: Option<(str, u64)> = .None,
+    pub signing: Option<Signing> = .None,
     pub update: Update = .Unknown,
     pub channel: Channel = .Unknown,
     /// The computer of a link that waits for a yes.
@@ -32,18 +31,22 @@ pub enum Msg {
     Step { by: i64 },
     /// Takes that row, or the one that is picked.
     Take { row: Option<u64> },
+    /// Typed into the field of the sign-in.
+    Secret { text: str },
+    Rub,
+    Paste,
+    Answer { yes: bool },
+    /// Return, which only sends what was typed.
+    Entered,
+    /// Opens a link that ssh showed.
+    Follow { url: str },
+    Again,
+    Cancel,
     /// Whether a pane of another computer may sign with a key of this one.
     Sign { yes: bool },
     /// Goes to the pane that asks.
     Signer,
 }
-
-/// A sign-in is given this many tries, each so far from the last.
-priv const TRIES: u64 = 60
-priv const TRY_MS: u64 = 3000
-
-/// What the tab runs. It stays when it failed, so that one can read why.
-priv const SIGN_IN: str = "phux host-pipe -- \"$1\" || { echo; echo 'Press Return to close this tab.'; read -r _; }"
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
@@ -58,6 +61,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "pause-computer", title: "Pause", group: .App, given: "name" },
         desk.base.Command { name: "resume-computer", title: "Resume", group: .App, given: "name" },
         desk.base.Command { name: "remove-computer", title: "Remove", group: .App, given: "name" },
+        desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
         desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "show-signer", title: "Show Who Wants to Sign", group: .App, needs: .Sign },
@@ -78,10 +82,12 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "accept-link" => s.accept(name, mut out),
         "reconnect" => { out.asks.push(.Computers); for c in f.computers { if !c.up && c.stands != .Paused { out.asks.push(.Connect { computer: c.name.clone() }) } } },
         "reconnect-one" => out.asks.push(.Connect { computer: name }),
-        "sign-in" => s.sign_in(f, name, mut out),
+        "sign-in" => s.sign_in(name, mut out),
         "pause-computer" => s.start("Pausing ${name}", "changed", ["phux", "host", "disable", "--", name], mut out),
         "resume-computer" => s.start("Resuming ${name}", "changed", ["phux", "host", "enable", "--", name], mut out),
         "remove-computer" => s.start("Removing ${name}", "changed", ["phux", "host", "rm", "--role", "remote", "--", name], mut out),
+        // Its own phux knows what ran, and starts only what is not there.
+        "restore-sessions" => out.asks.push(.Exec { area: "places", what: "restored", args: ["phux", "restore"], cwd: "" }),
         "allow-signature" => sign(f, true, mut out),
         "refuse-signature" => sign(f, false, mut out),
         "show-signer" => show_signer(f, mut out),
@@ -117,15 +123,6 @@ pub fn State.add(mut s: State, address: str, mut out: desk.base.Out) {
 
 pub fn State.say(mut s: State, text: str) { s.said = text.clone(); s.failed = true }
 
-/// Opens a tab where the terminal asks for what the computer wants, and tries until it lets us in.
-priv fn State.sign_in(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
-    let session = ""
-    for c in f.computers { if c.name.is_empty() { for x in c.sessions { if session.is_empty() || x.in_view { session = x.name.clone() } } } }
-    if session.is_empty() { s.say("Open a session on this computer first; the sign-in needs a terminal"); return }
-    s.signing = .Some((name.clone(), TRIES))
-    s.start("Opening a tab to sign in to ${name}", "signing", ["phux", "spawn", "--session", session, "--json", "--", "sh", "-c", SIGN_IN, "sh", name.clone()], mut out)
-}
-
 priv fn sign(f: desk.base.Facts, yes: bool, mut out: desk.base.Out) { if f.sign is .Some(q) { out.input(q.line, .SignPress { yes }) } }
 
 priv fn show_signer(f: desk.base.Facts, mut out: desk.base.Out) {
@@ -156,12 +153,28 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if all[i].leaves { out.asks.push(.Close) }
             if all[i].run is .Some(act) { out.asks.push(.Run { act: act.clone(), on: .None }) }
         },
+        .Secret { text } => s.hear_sign_in("secret", text),
+        .Rub => s.rub(),
+        .Paste => out.asks.push(.Paste { area: "places", what: "secret" }),
+        .Answer { yes } => s.answer(f, yes, mut out),
+        .Entered => if s.signing is .Some(x) && x.asks is .Some(q) && q.kind is .Secret { s.answer(f, true, mut out) },
+        .Follow { url } => out.asks.push(.Link { url }),
+        .Again => if s.signing is .Some(x) { s.sign_in(x.computer.clone(), mut out) },
+        .Cancel => out.asks.push(.Close),
     }
 }
 
 /// What became of a program or a file that this area asked for.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
+        .Ran { what: "signed", status, err, .. } => s.signed(status == .Some(0), err, mut out),
+        .Loaded { what, text, .. } => { s.hear_sign_in(what, text ?? ""); if what == "asked" || what == "unasked" { s.keys_go(f, mut out) } },
+        .Shut { what: "pair" } => s.offer = .None,
+        .Shut { what } => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
+        .Ran { what: "restored", status, out: said, err } => {
+            let text = if status == .Some(0) { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
+            if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text: "On this computer: ${if text.is_empty() { "there is nothing to restore" } else { text }}" }) }
+        },
         .Ran { what, status, out: said, err } => {
             s.doing = ""
             let ok = status == .Some(0)
@@ -170,32 +183,9 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if what == "check" && ok { s.update = checked(said); s.channel = channel_of(said) }
             if what == "paired" && ok { s.paired(f, mut out) }
             if what == "install" { s.installed(ok, said) }
-            if what == "signing" { if ok { s.show_sign_in(f, said, mut out) } else { s.signing = .None } }
         },
-        .Due { .. } => s.try_sign_in(f, mut out),
-        .Shut { what: "pair" } => s.offer = .None,
-        .Loaded { .. } | .Saved { .. } | .Shut { .. } => {},
+        .Due { .. } | .Saved { .. } => {},
     }
-}
-
-priv fn State.show_sign_in(mut s: State, f: desk.base.Facts, said: str, mut out: desk.base.Out) {
-    let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
-    let id = if v.get_view("terminal_id") is .Some(x) { x.as_u64() ?? 0 } else { 0 }
-    for c in f.computers {
-        if !c.name.is_empty() || c.sessions.is_empty() || id == 0 { continue }
-        out.asks.push(.Close)
-        out.asks.push(.Show { place: desk.base.Place { line: c.sessions[0].line, pane: .Some(bphux.state.PaneId.local(id.to_u32())) }, put: .Here })
-    }
-    out.asks.push(.After { area: "places", what: "sign-in", ms: TRY_MS })
-}
-
-priv fn State.try_sign_in(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
-    let .Some((name, left)) = s.signing.clone() else { return }
-    let done = left == 0 || !f.computers.any({ c => c.name == name && !c.up })
-    if done { s.signing = .None; return }
-    s.signing = .Some((name.clone(), left - 1))
-    out.asks.push(.Connect { computer: name })
-    out.asks.push(.After { area: "places", what: "sign-in", ms: TRY_MS })
 }
 
 /// The first thing phux says went wrong, without its own name before it.

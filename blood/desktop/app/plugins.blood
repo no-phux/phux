@@ -15,12 +15,16 @@ pub struct Plugins {
     pub rights: Vec<(str, Vec<str>)> = [],
     /// What the person is to be told or asked.
     pub card: Option<Card> = .None,
+    /// Whose question is shown: that of an action on this line, or else the Lua's.
+    asking: Option<desk.base.LineId> = .None,
 }
 
 /// `run` waits until the person says that its plugin may, or it failed.
 pub enum Card {
     Asks { line: desk.base.LineId, run: bphux.state.PluginRun, wants: Vec<str> },
     Failed { line: desk.base.LineId, of: bphux.net.Failed },
+    /// The person's Lua, or without `run` the file itself.
+    Lua { name: str, how: str, said: Vec<str>, run: Option<LuaRun> },
 }
 
 /// Nobody has to be asked about these: the person sees what they do, and can turn them down.
@@ -35,23 +39,16 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(out)) else { return }
     a.plugins.all = move all
     a.plugins.listed += 1
-    let more = a.plugins.commands(a.mac)
-    let out = desk.base.Out {}
-    for w in mut a.windows {
-        w.facts.commands.retain { c => c.from.is_empty() }
-        w.facts.commands.append_move(more.clone())
-        desk.settings.rebind(w.areas.settings, w.facts, mut out)
-    }
-    if a.front() is .Some(w) { a.carry_out(w, mut out) }
+    a.relist()
 }
 
-/// Every action and every pane of them as a command.
-pub fn Plugins.commands(p: Plugins, mac: bool) -> Vec<desk.base.Command> {
+/// Every action and every pane of them as a command. The keys of those in `had` are taken.
+pub fn Plugins.commands(p: Plugins, mac: bool, had: [desk.base.Command]) -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = []
-    let taken = [desk.base.parse_chord(if mac { c.mac } else { c.linux }, mac) for c in all_commands()]
+    let taken = [desk.base.parse_chord(if mac { c.mac } else { c.linux }, mac) for c in had]
     for x in p.all {
         for a in x.actions {
-            let chord = a.shortcut.replace("+", "-").replace("super-", "cmd-")
+            let chord = chord_of(a.shortcut)
             // One of ours, or of an earlier plugin, stays as it is.
             let key = desk.base.parse_chord(chord, mac)
             if key is .None || taken.contains(key) { chord = "" } else { taken.push(key) }
@@ -101,7 +98,7 @@ priv fn App.refuse_card(mut a: App) {
 
 /// The person lets the plugin, or runs again what failed. No puts the card away.
 pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
-    if !yes { a.refuse_card(); return }
+    if !yes { a.refuse_card(); a.plugins.card = .None; return }
     match std.mem.take(mut a.plugins.card) ?? { return } {
         .Asks { line, run, wants } => {
             let all = move wants
@@ -112,6 +109,8 @@ pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
             out.asks.push(.Run { act, on: .None })
             a.effects.push(.Act { line, run })
         },
+        .Lua { run: .Some(run), .. } => a.start_lua(run),
+        .Lua { run: .None, .. } => a.load_lua(),
         .Failed { line, of } => if a.line(line) is .Some(n) { a.lines[n].core.act(.RunPlugin { plugin: of.run.plugin.clone(), action: of.run.action.clone(), from: .Palette }) },
     }
 }
@@ -119,7 +118,9 @@ pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
 /// Puts in front of the person what an action asks, and takes it away when it is over. True when that is so now.
 pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let ask: Option<desk.base.PluginAsk> = .None
-    for l in a.lines { if ask is .None { ask = asked(l) } }
+    a.plugins.asking = .None
+    for l in a.lines { if ask is .None { ask = asked(l); if ask is .Some(_) { a.plugins.asking = .Some(l.id) } } }
+    if ask is .None && !a.lua.asks.is_empty() { ask = .Some(a.lua.asks[0].ask.clone()) }
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
     a.windows[w].facts.plugin_card = a.plugins.shown()
@@ -133,14 +134,22 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     true
 }
 
+/// Passes on what the person answered to whoever asks.
+pub fn App.answer_ask(mut a: App, picked: [str], text: Option<str>) {
+    let .Some(line) = a.plugins.asking else { a.answer_lua(picked, text); return }
+    let n = a.line(line) ?? { return }
+    let said: Option<str> = if text is .Some(_) { text.clone() } else if picked.is_empty() { .None } else { .Some(picked[0].clone()) }
+    a.lines[n].core.act(if said is .Some(t) { .TellPlugin { text: t } } else { .Dismiss })
+}
+
 priv fn asked(l: desk.line.Line) -> Option<desk.base.PluginAsk> {
     match l.core.client.overlay {
         .Some(.Menu { title, rows, .. }) => {
             let out: Vec<desk.base.PluginRow> = []
             for r in rows { if r.action is .TellPlugin { text } { out.push(desk.base.PluginRow { id: text.clone(), label: r.label.clone(), detail: r.detail.clone() }) } }
-            if out.is_empty() { .None } else { .Some(desk.base.PluginAsk { line: l.id, title: title.clone(), rows: out }) }
+            if out.is_empty() { .None } else { .Some(desk.base.PluginAsk { title: title.clone(), rows: out }) }
         },
-        .Some(.Prompt { ask: .Plugin, text, title, .. }) => .Some(desk.base.PluginAsk { line: l.id, title: title.clone(), text: .Some(text.clone()) }),
+        .Some(.Prompt { ask: .Plugin, text, title, .. }) => .Some(desk.base.PluginAsk { title: title.clone(), text: .Some(text.clone()) }),
         _ => .None,
     }
 }
@@ -149,7 +158,8 @@ priv fn Plugins.shown(p: Plugins) -> Option<desk.base.PluginCard> {
     match p.card {
         .None => .None,
         .Some(.Asks { run, wants, .. }) => .Some(.May { name: p.name_of(run.plugin), wants: [in_words(w) for w in wants] }),
-        .Some(.Failed { of, .. }) => .Some(.Failed { name: "${p.name_of(of.run.plugin)}: ${p.title_of(of.run)}", how: of.how.clone(), said: of.said.clone() }),
+        .Some(.Failed { of, .. }) => .Some(.Failed { name: "${p.name_of(of.run.plugin)}: ${p.title_of(of.run)}", how: of.how.clone(), said: of.said.clone(), again: "Run Again" }),
+        .Some(.Lua { name, how, said, run }) => .Some(.Failed { name: name.clone(), how: how.clone(), said: said.clone(), again: if run is .Some(_) { "Run Again" } else { "Load Again" } }),
     }
 }
 

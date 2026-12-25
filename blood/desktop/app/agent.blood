@@ -45,6 +45,6 @@ pub fn App.asks_to_sign(mut a: App, computers: [desk.base.Computer]) -> Option<d
     let same = if had is .Some(h) && found is .Some(q) { h.line == q.line && h.id == q.id } else { had is .None && found is .None }
     if same { return found }
     if had is .Some(_) { a.effects.push(.Withdraw { id: SIGN }) }
-    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { id: SIGN, title: "Sign with your SSH key?", body: "${q.said()}." }) }
+    if found is .Some(q) && !a.windows.any({ w => w.facts.window.focused }) { a.effects.push(.Notice { note: desk.base.Notice { id: SIGN, title: "Sign with your SSH key?", body: "${q.said()}." } }) }
     found
 }

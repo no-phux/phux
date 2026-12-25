@@ -216,3 +216,14 @@ test "a program reads the clipboard only after a yes, and a no lets it know" {
     update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
     assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
 }
+
+test "a link that a program asks for opens only by the button" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Open { url: "https://a.test/x", host: "a.test", note: "", ready: true })
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut out)
+    update(mut s, f, .Allow { on: on(), yes: false }, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
+}

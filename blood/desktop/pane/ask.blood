@@ -45,7 +45,7 @@ priv fn give(on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
 priv fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool, mut out: desk.base.Out) {
     if clear && target is .Url(url) {
         // One that would open as something else than was shown is asked about.
-        if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Link { url: l.0.clone() }); return } }
+        if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Reach { on: on.clone(), url: l.0.clone() }); return } }
     }
     let here = f.frames.any({ x => x.line == on.line && x.computer.is_empty() }) && on.pane.host.is_empty()
     s.link = .Some(match target {
@@ -65,7 +65,7 @@ priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     else if s.link is .Some(l) { if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
 }
 
-priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.opens { out.asks.push(.Link { url: l.shown.clone() }) } }
+priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.opens { out.asks.push(if l.file { .Link { url: l.shown.clone() } } else { .Reach { on: l.on.clone(), url: l.shown.clone() } }) } }
 
 /// Whether there is an editor to open it in.
 priv fn edits(f: desk.base.Facts, l: Link) -> bool { l.file && desk.base.find_command(f.commands, "edit-file") is .Some(_) }
@@ -139,6 +139,9 @@ priv fn button(f: desk.base.Facts, key: str, label: str, move msg: Msg, main: bo
 }
 
 priv fn caret(ch: u32) -> str { if ch == 127 { "?" } else { "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"[ch.to_u64()..ch.to_u64() + 1].clone() } }
+
+/// The same for text of several lines.
+pub fn visible_lines(text: str) -> str { std.text.join([visible(line) for line in std.text.split(text.replace("\r\n", "\n"), "\n")], "\n") }
 
 /// Characters that show nothing, written out: `^[` for Escape.
 priv fn visible(text: str) -> str {

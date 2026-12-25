@@ -14,19 +14,20 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         let box = v.style(ui.Style { bg: .Some(f.look.raised), radius: 10.0, pad: ui.Insets.all(8.0), border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.col("box", ui.Box { w: .Fixed { pt: wide }, h: .Hug, max_h: f.window.h * 0.8, style: box }) { mut v =>
             words(mut v, "title", q.title, 14.0, f.look.text)
-            let hint = if q.text is .Some(_) { "Type, then Return" } else { "Type to find one" }
+            let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type, then Return" } else if q.several { "Tab ticks one, Return takes them" } else { "Type to find one" }
             if s.typed.is_empty() { words(mut v, "typed", hint, 13.0, f.look.quiet) } else { words(mut v, "typed", s.typed, 13.0, f.look.text) }
             if q.text is .None {
                 v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * ROW, f.window.h * 0.5) } }) { mut v =>
-                    for i in 0..all.len() { row(f, all[i].1, i, i == s.at, mut v) }
+                    for i in 0..all.len() { row(f, all[i].1, i, i == s.at, s.ticked.contains(all[i].1.id), mut v) }
                 }
-                if all.is_empty() { words(mut v, "none", "Nothing matches", 13.0, f.look.quiet) }
+                if all.is_empty() { words(mut v, "none", if q.other { "Return takes what you typed" } else { "Nothing matches" }, 13.0, f.look.quiet) }
             }
         }
     }
     v.on_input { move e => match e.kind {
         .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
         .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+        .Key { key: .Tab, .. } => .Send(.Tick),
         .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
         .Key { key: .Backspace, .. } => if s.typed.is_empty() { .Pass } else { .Send(.Typed { text: s.typed[..s.typed.floor_char_boundary(s.typed.len() - 1)].clone() }) },
         .Text { text } => .Send(.Typed { text: "${s.typed}${text}" }),
@@ -34,10 +35,10 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     } }
 }
 
-priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, here: bool, mut v: ui.View<Msg>) {
+priv fn row(f: desk.base.Facts, r: desk.base.PluginRow, i: u64, here: bool, ticked: bool, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
     v.stack_at("row", i, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
-        v.button_box("take", r.label, .Fill, .Fill, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) }), .Take { row: .Some(i) })
+        v.button_box("take", if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, .Fill, .Fill, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 5.0, font, color: .Some(f.look.text), bg: .Some(if here { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(f.look.picked) }), .Take { row: .Some(i) })
         v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
             v.text("detail", r.detail, v.style(ui.Style { font, color: .Some(f.look.quiet) }))
         }
@@ -57,7 +58,7 @@ pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.col("card", ui.Box { w: .Fixed { pt: std.num.min(WIDE, f.window.w - 32.0) }, h: .Hug, gap: 4.0, style: box }) { mut v =>
             match c {
                 .May { name, wants } => may(f, name, wants, mut v),
-                .Failed { name, how, said } => failed(f, name, how, said, mut v),
+                .Failed { name, how, said, again } => failed(f, "${name} failed: ${how}", said, again, mut v),
             }
         }
     }
@@ -70,10 +71,10 @@ priv fn may(f: desk.base.Facts, name: str, wants: [str], mut v: ui.View<Msg>) {
     buttons(f, "Not Now", "Let It", mut v)
 }
 
-priv fn failed(f: desk.base.Facts, name: str, how: str, said: [str], mut v: ui.View<Msg>) {
-    words(mut v, "title", "${name} failed: ${how}", 13.0, f.look.text)
+priv fn failed(f: desk.base.Facts, title: str, said: [str], again: str, mut v: ui.View<Msg>) {
+    words(mut v, "title", title, 13.0, f.look.text)
     if !said.is_empty() { v.text_box("said", std.text.join(said.to_vec(), "\n"), .Fill, .Hug, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(f.look.quiet) })) }
-    buttons(f, "Close", "Run Again", mut v)
+    buttons(f, "Close", again, mut v)
 }
 
 priv fn buttons(f: desk.base.Facts, no: str, yes: str, mut v: ui.View<Msg>) {

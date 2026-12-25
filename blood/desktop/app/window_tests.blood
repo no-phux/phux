@@ -15,11 +15,11 @@ test "the list and the first name make room for the window's buttons" {
     std.test.assert_eq("with the list", corners(a), "list 32 head 228 32")
     a.windows[0].list = false
     let _ = a.settle()
-    std.test.assert_eq("without the list", corners(a), "head 78 32")
+    std.test.assert_eq("without the list", corners(a), "head 130 32")
     // Full screen.
     let _ = a.windows[0].set_corner(0.0, 0.0)
     let _ = a.settle()
-    std.test.assert_eq("full screen", corners(a), "head 0 30")
+    std.test.assert_eq("full screen", corners(a), "head 52 30")
 }
 
 test "a press on the empty part at the top is taken once" {

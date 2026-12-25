@@ -26,8 +26,8 @@ pub enum Msg {
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "find", title: "Find", group: .App, mac: "cmd-k", linux: "ctrl-shift-k" },
-        desk.base.Command { name: "keys", title: "Keys", group: .App, mac: "cmd-/", linux: "ctrl-shift-/" },
+        desk.base.Command { name: "find", title: "Find", group: .App, also: "search palette commands", mac: "cmd-k", linux: "ctrl-shift-k" },
+        desk.base.Command { name: "keys", title: "Keys", group: .App, also: "shortcuts bindings help", mac: "cmd-/", linux: "ctrl-shift-/" },
     ]
 }
 
@@ -136,6 +136,8 @@ pub struct Row {
     pub detail: str = "",
     pub keys: str = "",
     pub why: str = "",
+    /// Found by these too, and not shown.
+    pub also: str = "",
     /// Where the typed words sit in `title`, as a start and a length.
     pub marks: Vec<(u64, u64)> = [],
     pub go: Go,
@@ -274,7 +276,7 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
         let why = desk.base.why_not(f, c.needs)
         let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), why, marks: marks_of(c.title, words), go: .Run { name: c.name.clone() } }
         if words.is_empty() { out.push(move row); continue }
-        if score(words, c.title, keys) is .Some(n) { scored.push((n, out.len())); out.push(move row) }
+        if score(words, c.title, "${keys} ${c.also}") is .Some(n) { scored.push((n, out.len())); out.push(move row) }
     }
     if words.is_empty() { return out }
     order(mut scored)
@@ -312,7 +314,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         if !c.given.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
-        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), why, go: .Run { name: c.name.clone() } })
+        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
     }
     order(mut scored)
     let out: Vec<Row> = []
@@ -327,7 +329,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
 }
 
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {
-    let n = score(words, row.title, "${row.detail} ${row.keys}") ?? { return }
+    let n = score(words, row.title, "${row.detail} ${row.keys} ${row.also}") ?? { return }
     let marks = marks_of(row.title, words)
     scored.push((n, rows.len()))
     rows.push(Row { marks, ..row })
@@ -405,6 +407,7 @@ priv fn marks_of(title: str, words: [str]) -> Vec<(u64, u64)> {
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     match c.needs {
         .Nothing => true,
+        .Waiting => f.waiting_n() > 0,
         .Sign => f.sign is .Some(_),
         .PluginAsks => f.plugin_card is .Some(.May { .. }),
         .PluginFailed => f.plugin_card is .Some(.Failed { .. }),

@@ -184,3 +184,12 @@ test "a key can be changed, a conflict is named, and backspace puts the usual on
     for a in again.asks { if a is .Run { act, .. } { back = desk.base.argument(act, "chord") } }
     assert back == "usual"
 }
+
+test "a command is found by what a person calls it" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    for (query, title) in [("resize", "Move the Divider Left"), ("new session", "New Pane in Another Place"), ("kill", "Close Pane"), ("sidebar", "Show or Hide the List")] {
+        let all = rows(State { query: query.clone() }, f, open_all())
+        assert all.any({ r => r.title == title })
+    }
+}

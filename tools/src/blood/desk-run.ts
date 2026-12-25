@@ -24,11 +24,11 @@ async function stopOthers(server: Server, home: string): Promise<void> {
   for (const name of readdirSync(home)) await stopAt(server, join(home, name, "s"));
 }
 
-/** The command that a script says it needs, `# needs COMMAND`, when this phux is older than that. */
+/** The command that a script says it needs, `# needs COMMAND [SUBCOMMAND]`, when this phux is older than that. */
 async function lacking(phux: string, script: string): Promise<string> {
-  const command = /^# needs (\S+)$/m.exec(await Bun.file(script).text())?.[1] ?? "";
+  const command = /^# needs (.+)$/m.exec(await Bun.file(script).text())?.[1] ?? "";
   if (command === "") return "";
-  const asked = Bun.spawn([phux, command, "--help"], { stdio: ["ignore", "ignore", "ignore"] });
+  const asked = Bun.spawn([phux, ...command.split(" "), "--help"], { stdio: ["ignore", "ignore", "ignore"] });
   return (await asked.exited) === 0 ? "" : command;
 }
 

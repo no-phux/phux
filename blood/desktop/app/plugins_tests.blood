@@ -1,0 +1,55 @@
+namespace desk.app
+
+priv const LISTED: str = "{\"plugins\":[{\"id\":\"ex.pick\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/p\",\"name\":\"Picker\",\"actions\":[{\"id\":\"file\",\"title\":\"Pick a file\",\"command\":[\"sh\",\"x\"],\"protocol\":\"stdio-v1\",\"capabilities\":[\"client.pick\",\"panes.paste\"],\"shortcut\":\"ctrl+alt+f\"},{\"id\":\"two\",\"title\":\"Two\",\"command\":[\"sh\",\"x\"],\"shortcut\":\"ctrl+alt+f\"}]}]}"
+
+priv fn with_plugins() -> App {
+    let a = app_with("")
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: LISTED, err: "" })
+    let _ = a.settle()
+    a
+}
+
+priv fn runs(mut a: App) -> str {
+    let _ = a.settle()
+    let out: Vec<str> = []
+    for e in std.mem.take(mut a.effects) { if e is .Act { run, .. } { out.push(run.action.clone()) } }
+    std.text.join(out, " ")
+}
+
+test "an action of a plugin is a command with its key, and a key that is taken stays with who has it" {
+    let a = with_plugins()
+    let of = a.plugins.commands(false, [])
+    std.test.assert_eq("both", [c.name.clone() for c in of], ["plugin:ex.pick:file", "plugin:ex.pick:two"])
+    std.test.assert_eq("keys", [c.linux.clone() for c in of], ["ctrl-alt-f", ""])
+    std.test.assert_eq("says whose it is", of[0].from, "Picker")
+}
+
+test "what a plugin may do to a pane is asked once, and before it runs" {
+    let a = with_plugins()
+    a.command("plugin:ex.pick:file")
+    std.test.assert_eq("nothing runs yet", runs(mut a), "")
+    assert a.windows[0].facts.plugin_card == .Some(.May { name: "Picker", wants: ["type into the pane that you run it from"] })
+    a.command("refuse-plugin")
+    std.test.assert_eq("no is no", runs(mut a), "")
+    a.command("plugin:ex.pick:file")
+    let _ = a.settle()
+    a.command("allow-plugin")
+    std.test.assert_eq("then it runs", runs(mut a), "file")
+    a.lines[0].core.end_talk()
+    a.command("plugin:ex.pick:file")
+    std.test.assert_eq("and is not asked about again", runs(mut a), "file")
+}
+
+test "an action that failed says how, and can be run again" {
+    let a = with_plugins()
+    a.command("plugin:ex.pick:two")
+    let _ = a.settle()
+    let of: Vec<bphux.state.PluginRun> = []
+    for e in std.mem.take(mut a.effects) { if e is .Act { run, .. } { of.push(run.clone()) } }
+    a.lines[0].acting.failed.push(bphux.net.Failed { run: of[0].clone(), how: "it ended with 3", said: ["no such file"] })
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card == .Some(.Failed { name: "Picker: Two", how: "it ended with 3", said: ["no such file"], again: "Run Again" })
+    a.command("run-plugin-again")
+    std.test.assert_eq("again", runs(mut a), "two")
+    assert a.windows[0].facts.plugin_card is .None
+}

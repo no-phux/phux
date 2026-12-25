@@ -79,11 +79,11 @@ pub fn Window.carry(mut w: Window, on: desk.base.PaneRef, drag: ui.DragEvent, mu
 priv fn own_commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "go-back", title: "Go Back", group: .Window, mac: "cmd-[", linux: "ctrl-shift-[" },
-        desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, mac: "cmd-b", linux: "ctrl-shift-b" },
-        desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
-        desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
+        desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, also: "sidebar panel", mac: "cmd-b", linux: "ctrl-shift-b" },
+        desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, also: "zoom maximize full", mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },
+        desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, also: "restore reopen", mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
         desk.base.Command { name: "start-again", title: "New Shell in Its Place", group: .Pane, needs: .Ended },
-        desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
+        desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, also: "balance equal size", mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
         desk.base.Command { name: "move-to-window", title: "Move to New Window", group: .Pane, needs: .Pane, menu: true },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
@@ -96,7 +96,8 @@ priv fn own_commands() -> Vec<desk.base.Command> {
 
 /// The commands that no area can carry out, since they are about the window itself.
 pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
-    if name == "quit" { a.quit = true }
+    if is_lua(name) { a.run_lua(w, name, on) }
+    else if name == "quit" { a.quit = true }
     else if name == "restart-app" { a.quit = true; a.again = true }
     else if name == "start-server" { a.start_server() }
     else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
@@ -140,8 +141,7 @@ pub fn App.open_with(mut a: App, move frames: Vec<Held>, at: u64, list: bool, li
     let id = a.next
     a.next += 1
     let facts = desk.base.Facts.new(a.look.clone(), a.mac)
-    facts.commands = all_commands()
-    facts.commands.append_move(a.plugins.commands(a.mac))
+    facts.commands = a.commands()
     for c in facts.commands {
         if desk.base.parse_chord(if a.mac { c.mac } else { c.linux }, a.mac) is .Some(k) { facts.keys.push((k, c.name.clone())) }
     }

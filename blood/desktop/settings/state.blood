@@ -80,7 +80,7 @@ pub enum Msg {
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "settings", title: "Settings", group: .App, mac: "cmd-,", linux: "ctrl-shift-," },
+        desk.base.Command { name: "settings", title: "Settings", group: .App, also: "preferences options font theme colors", mac: "cmd-,", linux: "ctrl-shift-," },
         desk.base.Command { name: "bigger-text", title: "Bigger Text", group: .App, mac: "cmd-=", linux: "ctrl-shift-=" },
         desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, mac: "cmd-minus", linux: "ctrl-shift-minus" },
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },

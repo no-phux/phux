@@ -1,0 +1,38 @@
+# A program asks to open a link on this computer. On another computer localhost is that one, so its port comes here first.
+# Its ssh is not one: what it runs is a second server here.
+# needs host-pipe
+focus
+size 1100 700
+wait $
+type phux open-url "https://example.com/sign-in?code=abc" && echo opened$((1+1))
+key enter
+wait wants to open a link to example.com
+wait https://example.com/sign-in?code=abc
+shot opens.png
+wait Open Link, button
+click Open Link
+wait link: https://example.com/sign-in?code=abc
+wait opened2
+type phux open-url https://example.com/other || echo refused$((1+1))
+key enter
+wait Open Link, button
+click No
+wait refused2
+gone wants to open
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *"-O forward"*) exit 0;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; phux new -s far --json; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run reconnect
+wait far, text
+run show session=far
+type clear; echo far$((1+1))
+key enter
+wait far2
+type phux open-url http://localhost:48713/cb && echo here$((1+1))
+key enter
+wait wants to open a link to localhost
+wait 48713
+shot opens-far.png
+wait Open Link, button
+click Open Link
+wait link: http://localhost:48713/cb
+wait here2

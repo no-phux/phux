@@ -1,0 +1,42 @@
+/// What the list looks like, with letters of the test's own.
+namespace desk.list
+
+@derive(Copy)
+priv struct Letters { m: ui.FontMetrics }
+
+impl ui.engine.TextSystem for Letters {
+    fn line(t: Letters, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics { t.m.ink(7.0 * len.to_f32(), 1) }
+    fn wrap(t: Letters, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics { t.m.ink(width, 1) }
+    fn empty(t: Letters, font: ui.Font) -> ui.engine.GlyphMetrics { t.m.ink(0.0, 1) }
+}
+
+/// How many texts there are, and how far the middle of the capitals is from the middle of its box at worst.
+priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.held = 1
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks)] }] }] }]
+    let v = ui.View.new<Msg>(256, 220.0, 400.0)
+    draw(State {}, f, ui.Rect.new(0.0, 0.0, 220.0, 400.0), mut v)
+    let laid = ui.engine.Laid.new(256)
+    ui.engine.place(v.decl, 220.0, 400.0, Letters { m }, mut laid)
+    let n: u64 = 0
+    let worst: f32 = 0.0
+    for i in 0..v.decl.len() {
+        if !(v.decl.kind[i] is .Text | .Button) { continue }
+        n += 1
+        let middle = ui.engine.resolved_base(v.decl, laid, i, laid.target[i].h) - m.cap_height / 2.0
+        worst = std.num.max(worst, (middle - laid.target[i].h / 2.0).abs())
+    }
+    (n, worst)
+}
+
+test "the letters are in the middle of every button and row, whatever the font" {
+    // One with much room below the letters, one with much above.
+    for m in [ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 }, ui.FontMetrics { ascent: 15.0, descent: 2.0, leading: 0.0, cap_height: 8.0 }] {
+        let (n, worst) = off_centre(m)
+        // Waiting, hide, computer, session, pane, its state, new pane, find.
+        std.test.assert_eq("texts", n, 8)
+        assert worst < 0.01
+    }
+}

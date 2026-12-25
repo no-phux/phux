@@ -1,0 +1,50 @@
+/// What a pane is called before its twins are told apart.
+namespace desk.app
+
+/// A command is longer than a row soon. This much of it says which one it was.
+priv const LONGEST: u64 = 40
+
+/// What runs says most about a pane. A shell that waits is called by the command that ran in it last, when
+/// the shell marks its commands.
+pub fn called(p: view bphux.state.Pane) -> str {
+    let name = bphux.screen.pane_name(p)
+    if !p.title.trim().is_empty() || !p.own_shell { return name }
+    let last = last_command(p.replica.screen)
+    if last.is_empty() { return name }
+    let at = p.cwd.trim()
+    if at.is_empty() { last } else { "${last} · ${bphux.screen.folder(at)}" }
+}
+
+/// The first row of the last command that ran. Empty without a shell that marks where one begins.
+pub fn last_command(t: vt.Terminal) -> str {
+    let i = t.prompt_marks_len()
+    let ran = false
+    while i > 0 {
+        i -= 1
+        let m = t.prompt_mark_at(i) ?? { return "" }
+        match m.phase {
+            .Output { .. } => { ran = true },
+            // Not yet sent, so nothing that ran.
+            .Input => if ran {
+                let text = typed_at(t, m)
+                if !text.is_empty() { return text }
+                ran = false
+            },
+            .Prompt => {},
+        }
+    }
+    ""
+}
+
+/// What stands behind the mark, on its row.
+priv fn typed_at(t: vt.Terminal, m: vt.PromptMark) -> str {
+    let back = t.scrollback_len()
+    let row = if m.abs_row < back { t.scrollback_row_text(m.abs_row) } else { t.row_text(m.abs_row - back) }
+    let out = ""
+    let col: u64 = 0
+    for c in row.chars() {
+        if col >= m.col { std.text.push_scalar(mut out, c) }
+        col += 1
+    }
+    ui.tokens.fit(out.trim(), LONGEST, .Right)
+}

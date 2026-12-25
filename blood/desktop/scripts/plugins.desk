@@ -1,0 +1,32 @@
+# The plugins of this computer: their actions are commands, they ask what they may do and what is wanted.
+focus
+size 1000 640
+wait $
+sh d="$HOME/pick"; mkdir -p "$d"; printf 'id = "ex.pick"\nname = "Fruit"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n\n[[actions]]\nid = "fruit"\ntitle = "Type a Fruit"\ncontexts = ["pane"]\ncommand = ["sh", "pick.sh"]\nprotocol = "stdio-v1"\ncapabilities = ["client.pick", "panes.paste"]\n\n[[actions]]\nid = "bad"\ntitle = "Ask the Weather"\ncontexts = ["pane"]\ncommand = ["sh", "-c", "echo no weather today >&2; exit 3"]\n' > "$d/phux-plugin.toml"; printf 'read -r hello\necho '"'"'{"type":"request","id":1,"effect":{"effect":"pick","title":"Which fruit?","items":[{"id":"apple","label":"Apple","detail":"red"},{"id":"pear","label":"Pear","detail":"green"}]}}'"'"'\nread -r got\ncase "$got" in *pear*) f=pear;; *) f=apple;; esac\necho '"'"'{"type":"request","id":2,"effect":{"effect":"paste","text":"'"'"'"$f"'"'"'"}}'"'"'\nread -r done\necho '"'"'{"type":"complete","message":"Typed"}'"'"'\n' > "$d/pick.sh"; phux plugin link "$d"
+run find
+wait Find
+type fruit
+wait Type a Fruit
+key enter
+wait Fruit wants to:
+shot plugin-may.png
+click Let It
+wait Which fruit?
+type gre
+gone Apple
+shot plugin-pick.png
+key enter
+gone Which fruit?
+wait $ pear
+run plugin:ex.pick:bad
+wait no weather today
+shot plugin-failed.png
+click Run Again
+wait no weather today
+run close-plugin-card
+gone no weather today
+# What was allowed is not asked again.
+run plugin:ex.pick:fruit
+wait Which fruit?
+key escape
+gone Which fruit?

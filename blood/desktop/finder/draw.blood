@@ -58,7 +58,7 @@ priv fn drop_last(text: str) -> str {
 priv fn field(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let empty = s.query.is_empty()
     let word = if !empty { s.query.clone() } else if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }
-    v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
+    v.text("query", word, v.style(ui.Style { pad: ui.Insets.all(8.0), text_trim: .Cap, font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if empty { f.look.quiet } else { f.look.text }) }))
 }
 
 priv fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {
@@ -70,7 +70,7 @@ priv fn hint(s: State, f: desk.base.Facts, all: [Row], mut v: ui.View<Msg>) {
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>) {
     if r.why == "heading" {
-        v.text_box("head", r.title, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(f.look.quiet) }))
+        v.text_box("head", r.title, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), text_trim: .Cap, font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(f.look.quiet) }))
         return
     }
     let can = r.why.is_empty()
@@ -83,15 +83,15 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, here: bool, mut v: ui.View<Msg>)
             for k in 0..parts.len() {
                 let face = if parts[k].1 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
                 let color = if parts[k].1 { f.look.accent } else { ink }
-                v.text("p${k}", parts[k].0, v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(color) }))
+                v.text("p${k}", parts[k].0, v.style(ui.Style { text_trim: .Cap, font: ui.Font.sized(13.0, face), color: .Some(color) }))
             }
             if !r.detail.is_empty() && r.why != "heading" {
-                v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+                v.text("detail", r.detail, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 }, text_trim: .Cap, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
             }
         }
         if !r.keys.is_empty() {
             v.row("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
-                v.text("text", r.keys, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
+                v.text("text", r.keys, v.style(ui.Style { text_trim: .Cap, font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.quiet) }))
             }
         }
     }

@@ -5,12 +5,15 @@ namespace bphux.net
 /// A forward is known by its port.
 priv const FORWARDS: u64 = 2000000000
 /// How long one may take to listen: with ssh it logs in first.
-priv const LISTEN_NS: u64 = 15000000000
+pub const LISTEN_NS: u64 = 15000000000
 
 /// Its first line says that it listens. It ends when the input of this script does, which is when
 /// this client ends, however it ends. That input is kept as 3: some shells give what runs in the
 /// background an empty one.
 priv const FORWARD: str = "exec 3<&0; \"$0\" forward -L \"$1\" \"--remote=$2\" </dev/null 3<&- & f=$!; exec >/dev/null; { cat <&3; kill \"$$f\"; } 2>/dev/null & exec 3<&-; wait \"$$f\""
+
+/// What to run for that port of the server `far`.
+pub fn forward_args(phux: str, port: u16, far: str) -> Vec<str> { ["/bin/sh", "-c", FORWARD.clone(), phux.clone(), "${port}", far.clone()] }
 
 /// A link that waits for its port.
 priv struct Awaited { port: u16, open: bphux.state.Opening }
@@ -22,8 +25,7 @@ pub fn Ui.open_for(mut ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Cor
     if ui.ports.contains(port) && ui.jobs.busy(tag) { core.answer_link(o.pane, o.id, open_link(o.url)); return }
     if !ui.jobs.busy(tag) {
         let phux = if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }
-        let argv: Vec<str> = ["/bin/sh", "-c", FORWARD.clone(), phux, "${port}", ui.far.name.clone()]
-        if !ui.jobs.start(Task { tag, argv, limit_ns: LISTEN_NS, errors: true, listens: true }, core.now_ns) {
+        if !ui.jobs.start(Task { tag, argv: forward_args(phux, port, ui.far.name), limit_ns: LISTEN_NS, errors: true, listens: true }, core.now_ns) {
             core.say(.Failure, "port ${port} was not forwarded: phux could not be started")
             core.answer_link(o.pane, o.id, false)
             return

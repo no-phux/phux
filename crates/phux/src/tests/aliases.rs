@@ -107,6 +107,8 @@ fn no_unregistered_hidden_cli_surface() {
         // A plugin's `[[lua.scripts]]` event script: the server starts it
         // as a `[[startup]]` sidecar; people run `phux lua do`.
         "phux lua script",
+        // The Blood desktop app runs one for each computer it shows.
+        "phux lua serve",
         // Auto-spawn / upgrade plumbing on `phux server`.
         "phux server --daemonize",
         "phux server --seed-command",
