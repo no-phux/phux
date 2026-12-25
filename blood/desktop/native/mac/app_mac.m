@@ -145,6 +145,7 @@ int32_t phux_native_app_start(void) {
 /* What phux_native_app_set_menus added, to take away at the next one. */
 static NSMutableArray<NSMenuItem *> *g_added = nil;
 static NSMutableArray<NSMenuItem *> *g_hidden = nil;
+static NSMutableArray<NSString *> *g_hidden_keys = nil;
 
 static NSString *app_key_equivalent(NSString *key) {
     static NSDictionary<NSString *, NSNumber *> *named = nil;
@@ -258,31 +259,41 @@ static void app_add_menu(NSMenu *bar, NSMenuItem *item) {
     app_insert(bar, item, window >= 0 ? window : bar.numberOfItems);
 }
 
-/* Hides what the bar had with the key of an item of ours: the first one with a key gets it, so the other is dead. */
+/* Hides what the bar has with the key of an item of ours, and takes its key: AppKit empties the key of an item
+   that is added while another one has it. */
 static void app_hide_same_key(NSMenu *menu, NSMenuItem *ours) {
     for (NSMenuItem *item in menu.itemArray) {
         if (item.submenu != nil) app_hide_same_key(item.submenu, ours);
-        if (item.hidden || [g_added containsObject:item] || item.keyEquivalent.length == 0) continue;
+        if (item.hidden || item.keyEquivalent.length == 0) continue;
         if (![item.keyEquivalent isEqualToString:ours.keyEquivalent]) continue;
         if (item.keyEquivalentModifierMask != ours.keyEquivalentModifierMask) continue;
         item.hidden = YES;
         [g_hidden addObject:item];
+        [g_hidden_keys addObject:item.keyEquivalent];
+        item.keyEquivalent = @"";
     }
 }
 
-static void app_hide_replaced(NSMenu *bar, NSMenu *ours) {
-    for (NSMenuItem *item in ours.itemArray) {
-        if (item.submenu != nil) app_hide_replaced(bar, item.submenu);
-        else if (item.action == @selector(menuCommand:) && item.keyEquivalent.length > 0) app_hide_same_key(bar, item);
+static void app_hide_replaced(NSMenu *bar, NSArray<NSMenuItem *> *ours) {
+    for (NSMenuItem *item in ours) {
+        if (item.submenu != nil) app_hide_replaced(bar, item.submenu.itemArray);
+        else if (item.keyEquivalent.length > 0) app_hide_same_key(bar, item);
     }
 }
 
 /* Takes away what the last call added, and shows again what it hid. */
 static void app_reset_menus(void) {
     for (NSMenuItem *item in g_added) [item.menu removeItem:item];
-    for (NSMenuItem *item in g_hidden) item.hidden = NO;
+    [g_hidden enumerateObjectsUsingBlock:^(NSMenuItem *item, NSUInteger i, BOOL *stop) {
+        (void)stop;
+        NSEventModifierFlags mask = item.keyEquivalentModifierMask;
+        item.keyEquivalent = g_hidden_keys[i];
+        item.keyEquivalentModifierMask = mask;
+        item.hidden = NO;
+    }];
     g_added = [NSMutableArray array];
     g_hidden = [NSMutableArray array];
+    g_hidden_keys = [NSMutableArray array];
 }
 
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
@@ -296,8 +307,8 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
         NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
         if (menus == nil) return NATIVE_ERR_INVALID_ARG;
         app_reset_menus();
+        app_hide_replaced(bar, menus);
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
-        app_hide_replaced(bar, bar);
         NSApp.servicesMenu = services;
         return NATIVE_OK;
     }
