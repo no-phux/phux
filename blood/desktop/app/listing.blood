@@ -69,7 +69,7 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
             let .Some(p) = l.core.client.pane(id) else { continue }
             tab.panes.push(desk.base.PaneRow {
                 pane: desk.base.PaneRef { line: l.id, pane: id }, name: called(p), agent: p.agent.clone(), state: p.agent_state.clone(),
-                asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), given: !p.title.trim().is_empty(), runs: p.runs(),
+                asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), given: !p.title.trim().is_empty(), runs: p.runs(), title: p.program_title.clone(), exit: exit_of(p.last_exit),
             })
         } }
         out.push(move tab)
@@ -82,7 +82,7 @@ priv fn App.hidden_of(a: App, l: desk.line.Line) -> Vec<desk.base.PaneRow> {
     let out: Vec<desk.base.PaneRow> = []
     for h in l.core.hidden() {
         let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
-        if l.core.client.pane(h.0) is .Some(p) { row.name = called(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs(); row.path = p.cwd.trim(); row.given = !p.title.trim().is_empty() }
+        if l.core.client.pane(h.0) is .Some(p) { row.name = called(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs(); row.path = p.cwd.trim(); row.given = !p.title.trim().is_empty(); row.title = p.program_title.clone(); row.exit = exit_of(p.last_exit) }
         else { for x in a.lines { if x.computer == l.computer && x.core.pane_elsewhere(h.0) is .Some(_) { row = desk.base.PaneRow { pane: row.pane.clone(), ..row_elsewhere(x, h.0) }; break } } }
         out.push(move row)
     }
@@ -103,12 +103,15 @@ priv fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
 
 priv fn hidden_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.PaneRow> { [row_elsewhere(l, id) for id in l.core.hidden_elsewhere(session)] }
 
+priv fn exit_of(status: Option<i64>) -> str { if status is .Some(n) { "${n}" } else { "" } }
+
 priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.PaneRow {
     let (agent, state) = l.core.agent_elsewhere(id)
     let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: mark_from(false, state) }
     if l.core.pane_elsewhere(id) is .Some(p) {
         row.name = bphux.screen.name_elsewhere(p, row.agent)
         row.runs = p.foreground.clone()
+        row.title = p.program_title.clone()
         row.path = p.cwd.trim()
         row.given = !p.title.trim().is_empty()
         row.asks = p.ask is .Some(_) && !p.asker_gone

@@ -189,7 +189,14 @@ impl Checkout {
             args.push("--cached");
         }
         args.extend(DIFF_FLAGS);
-        args.extend(["--", path]);
+        // Without its old path too, git shows a renamed file as all new.
+        let from = self.renamed_from(path, area);
+        if from.is_some() {
+            args.push("--find-renames");
+        }
+        args.push("--");
+        args.extend(from.as_deref());
+        args.push(path);
         let out = self.git(&args, MAX_TEXT_BYTES)?;
         if !out.status.success() {
             return Err(CheckoutError::Git(failure(&out.stderr, "")));
@@ -380,6 +387,28 @@ impl Checkout {
     fn has_head(&self) -> Result<bool> {
         let out = self.git(&["rev-parse", "-q", "--verify", "HEAD^{commit}"], 4096)?;
         Ok(out.status.success())
+    }
+
+    /// What `path` was called before it was renamed in `area`, under the same
+    /// rename settings as the status list.
+    fn renamed_from(&self, path: &str, area: Area) -> Option<String> {
+        let mut args = vec!["diff", "--name-status", "-z", "--diff-filter=R"];
+        if area == Area::Staged {
+            args.push("--cached");
+        }
+        let out = self.git(&args, MAX_LISTING_OUTPUT).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        // `R100\0from\0to\0` for each.
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut fields = text.split('\0');
+        while let (Some(_), Some(from), Some(to)) = (fields.next(), fields.next(), fields.next()) {
+            if to == path {
+                return Some(from.to_owned());
+            }
+        }
+        None
     }
 
     /// `(added, deleted, binary)` per destination path.

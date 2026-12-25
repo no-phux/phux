@@ -35,6 +35,9 @@ pub struct Core {
     priv link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
     pub signing: Signing = Signing {},
+    /// What programs publish, and what was copied from it, for the app to take.
+    pub mirrors: Vec<Mirror> = [],
+    pub mirror_copy: Option<str> = .None,
     priv early: Vec<Early> = [],
     /// The server announced an approval, and the list has not been read since.
     pub approvals_due: bool = false,
@@ -76,6 +79,8 @@ pub struct Core {
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
     pub touched: bool = false,
+    /// A program wrote something. Whether it can be seen, its pane knows.
+    pub printed: bool = false,
     /// Ask the server only for replays: it sent a state this client could not read.
     pub plain: bool = false,
     /// Actions of plugins to run, for the event loop to take.
@@ -86,6 +91,7 @@ pub struct Core {
     priv talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",
+    pub kind: Kind = .Terminal,
     /// The cells panes share, for keys that move a divider. The event loop keeps it current.
     pub area: Rect,
     pub now_ns: u64 = 0,

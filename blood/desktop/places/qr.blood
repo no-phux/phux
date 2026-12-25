@@ -1,0 +1,200 @@
+/// A text as a QR code, for the camera of a phone (ISO/IEC 18004). Bytes, the lowest level of repair, since a
+/// screen has no stains, and up to version 25, which holds 1269 bytes.
+namespace desk.places
+
+/// For each version from 1: how many bytes of repair each block has, and how many blocks there are.
+priv const REPAIR: [u64; 25] = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26]
+priv const BLOCKS: [u64; 25] = [1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12]
+
+/// The squares, line by line. `fixed` are those that say what the code is, and hold nothing of the text.
+priv struct Grid { n: u64, dark: Vec<bool>, fixed: Vec<bool> }
+
+/// How many bytes the squares of a version hold, repair and all.
+priv fn capacity(version: u64) -> u64 {
+    let squares = (16 * version + 128) * version + 64
+    if version >= 2 {
+        let marks = version / 7 + 2
+        squares -= (25 * marks - 10) * marks - 55
+        if version >= 7 { squares -= 36 }
+    }
+    squares / 8
+}
+
+priv fn room(version: u64) -> u64 { capacity(version) - REPAIR[version - 1] * BLOCKS[version - 1] }
+
+/// The lines of the code, true where it is dark, or none when the text is too long.
+pub fn qr(text: str) -> Option<Vec<Vec<bool>>> {
+    let bytes: [u8] = text
+    let version: u64 = 1
+    // Four bits say that these are bytes, and eight or sixteen how many.
+    while version <= 25 && bytes.len() + (if version < 10 { 2 } else { 3 }) > room(version) { version += 1 }
+    if version > 25 { return .None }
+    let n = version * 4 + 17
+    let g = Grid { n, dark: Vec.filled(n * n, false), fixed: Vec.filled(n * n, false) }
+    g.frame(version)
+    g.fill(woven(data_of(bytes, version), version))
+    .Some([g.dark[y * n..(y + 1) * n].to_vec() for y in 0..n])
+}
+
+priv struct Bits { bytes: Vec<u8> = [], n: u64 = 0 }
+
+priv fn Bits.push(mut b: Bits, value: u64, count: u64) {
+    for i in 0..count {
+        if b.n % 8 == 0 { b.bytes.push(0) }
+        let bit = (value >> (count - 1 - i)) & 1
+        let last = b.bytes.len() - 1
+        b.bytes[last] = b.bytes[last] | (bit << (7 - b.n % 8)).to_u8()
+        b.n += 1
+    }
+}
+
+priv fn data_of(bytes: [u8], version: u64) -> Vec<u8> {
+    let b = Bits {}
+    b.push(4, 4)
+    b.push(bytes.len(), if version < 10 { 8 } else { 16 })
+    for x in bytes { b.push(x.to_u64(), 8) }
+    b.push(0, std.num.min(4, room(version) * 8 - b.n))
+    let pad: u8 = 236
+    while b.bytes.len() < room(version) { b.bytes.push(pad); pad = pad ^ 253 }
+    b.bytes
+}
+
+/// The product of two bytes in the field that the repair is counted in.
+priv fn times(a: u8, b: u8) -> u8 {
+    let out: u64 = 0
+    for i in 0..8 {
+        out = (out << 1) ^ ((out >> 7) * 285)
+        if (b.to_u64() >> (7 - i) & 1) == 1 { out = out ^ a.to_u64() }
+    }
+    out.to_u8()
+}
+
+priv fn divisor(count: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(count, 0)
+    out[count - 1] = 1
+    let root: u8 = 1
+    for _ in 0..count {
+        for i in 0..count {
+            out[i] = times(out[i], root)
+            if i + 1 < count { out[i] = out[i] ^ out[i + 1] }
+        }
+        root = times(root, 2)
+    }
+    out
+}
+
+priv fn repair_of(data: [u8], by: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(by.len(), 0)
+    for x in data {
+        let lead = x ^ out[0]
+        for i in 0..by.len() { out[i] = (if i + 1 < by.len() { out[i + 1] } else { 0 }) ^ times(by[i], lead) }
+    }
+    out
+}
+
+/// The blocks with their repair, a byte of each in turn, so that a stain hits each a little.
+priv fn woven(data: [u8], version: u64) -> Vec<u8> {
+    let blocks = BLOCKS[version - 1]
+    let repair = REPAIR[version - 1]
+    let short = capacity(version) / blocks - repair
+    let long_from = blocks - capacity(version) % blocks
+    let by = divisor(repair)
+    let parts: Vec<Vec<u8>> = []
+    let ends: Vec<Vec<u8>> = []
+    let at: u64 = 0
+    for b in 0..blocks {
+        let size = short + (if b >= long_from { 1 } else { 0 })
+        ends.push(repair_of(data[at..at + size], by))
+        parts.push(data[at..at + size].to_vec())
+        at += size
+    }
+    let out: Vec<u8> = []
+    for i in 0..short + 1 { for p in parts { if i < p.len() { out.push(p[i]) } } }
+    for i in 0..repair { for p in ends { out.push(p[i]) } }
+    out
+}
+
+priv fn Grid.set(mut g: Grid, x: u64, y: u64, dark: bool) { g.dark[y * g.n + x] = dark; g.fixed[y * g.n + x] = true }
+
+/// All that is the same for every text of this version.
+priv fn Grid.frame(mut g: Grid, version: u64) {
+    let n = g.n
+    for i in 0..n { g.set(6, i, i % 2 == 0); g.set(i, 6, i % 2 == 0) }
+    let marks = marks_of(version)
+    let last = if marks.is_empty() { 0 } else { marks[marks.len() - 1] }
+    for x in marks { for y in marks { if !(x == 6 && y == 6 || x == 6 && y == last || x == last && y == 6) { g.ring(x, y, 2, 1) } } }
+    g.ring(3, 3, 4, 2)
+    g.ring(n - 4, 3, 4, 2)
+    g.ring(3, n - 4, 4, 2)
+    g.kind()
+    if version >= 7 { g.number(version) }
+}
+
+/// The squares around a middle: light at `gap` from it and at 4, dark otherwise. Those outside are left out.
+priv fn Grid.ring(mut g: Grid, x: u64, y: u64, reach: u64, gap: u64) {
+    for i in 0..2 * reach + 1 {
+        for j in 0..2 * reach + 1 {
+            if x + i < reach || y + j < reach || x + i - reach >= g.n || y + j - reach >= g.n { continue }
+            let far = std.num.max(if i > reach { i - reach } else { reach - i }, if j > reach { j - reach } else { reach - j })
+            g.set(x + i - reach, y + j - reach, far != gap && far != 4)
+        }
+    }
+}
+
+/// Where the small marks stand, along both sides.
+priv fn marks_of(version: u64) -> Vec<u64> {
+    if version == 1 { return [] }
+    let count = version / 7 + 2
+    let step = (version * 8 + count * 3 + 5) / (count * 4 - 4) * 2
+    let out: Vec<u64> = [6]
+    for i in 0..count - 1 { out.push(version * 4 + 10 - (count - 2 - i) * step) }
+    out
+}
+
+/// The level of repair and the pattern, twice. The pattern is always the first, a chess board: which one
+/// makes no difference to a camera, and saves the search for the prettiest.
+priv fn Grid.kind(mut g: Grid) {
+    let rest: u64 = 8
+    for _ in 0..10 { rest = (rest << 1) ^ ((rest >> 9) * 1335) }
+    let bits = ((8 << 10) | rest) ^ 21522
+    let n = g.n
+    for i in 0..15 {
+        let dark = (bits >> i & 1) == 1
+        if i < 6 { g.set(8, i, dark) } else if i < 8 { g.set(8, i + 1, dark) } else if i == 8 { g.set(7, 8, dark) } else { g.set(14 - i, 8, dark) }
+        if i < 8 { g.set(n - 1 - i, 8, dark) } else { g.set(8, n - 15 + i, dark) }
+    }
+    g.set(8, n - 8, true)
+}
+
+priv fn Grid.number(mut g: Grid, version: u64) {
+    let rest = version
+    for _ in 0..12 { rest = (rest << 1) ^ ((rest >> 11) * 7973) }
+    let bits = (version << 12) | rest
+    for i in 0..18 {
+        let dark = (bits >> i & 1) == 1
+        g.set(g.n - 11 + i % 3, i / 3, dark)
+        g.set(i / 3, g.n - 11 + i % 3, dark)
+    }
+}
+
+/// The bytes go up and down in strips of two, from the right.
+priv fn Grid.fill(mut g: Grid, bytes: [u8]) {
+    let i: u64 = 0
+    let n = g.n
+    let right = n - 1
+    loop {
+        for step in 0..n {
+            let y = if ((right + 1) & 2) == 0 { n - 1 - step } else { step }
+            for x in [right, right - 1] {
+                if g.fixed[y * n + x] { continue }
+                let bit = i < bytes.len() * 8 && (bytes[i / 8].to_u64() >> (7 - i % 8) & 1) == 1
+                g.dark[y * n + x] = bit != ((x + y) % 2 == 0)
+                i += 1
+            }
+        }
+        if right < 3 { return }
+        right -= 2
+        // The line of dots is no part of a strip.
+        if right == 6 { right = 5 }
+    }
+}

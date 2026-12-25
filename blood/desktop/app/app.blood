@@ -53,7 +53,12 @@ pub struct App {
     pub opened: Option<u32> = .None,
     /// The computers whose panes may use this one's ssh-agent, and the question that a notice was made of.
     pub lent: Vec<str> = [],
-    pub asked_sign: Option<(desk.base.LineId, u64)> = .None,
+    pub asked_sign: Option<desk.base.Sign> = .None,
+    pub widgets: Widgets = Widgets {},
+    pub updates: Updates = Updates {},
+    pub plugins: Plugins = Plugins {},
+    pub lua: Lua = Lua {},
+    fetching: Option<Fetching> = .None,
     /// The clock of this turn.
     pub now: u64 = 0,
 }
@@ -69,7 +74,8 @@ pub enum Effect {
     Answer { text: str },
     EndSignIn,
     Reach { to: Reach },
-    Exec { to: Asker, args: Vec<str>, cwd: str, tell: Option<str> = .None },
+    /// It is stopped after `within_ns`, or else after ten minutes.
+    Exec { to: Asker, args: Vec<str>, cwd: str, tell: Option<str> = .None, within_ns: Option<u64> = .None },
     /// Line `n` is of no more use.
     Leave { n: u32 },
     Load { to: Asker, path: str },
@@ -78,11 +84,18 @@ pub enum Effect {
     After { to: Asker, ms: u64 },
     Notice { note: desk.base.Notice },
     Withdraw { id: str },
+    /// Run an action of a plugin, for that connection.
+    Act { line: desk.base.LineId, run: bphux.state.PluginRun },
+    /// Says a line to the Lua of that computer, which is started for it. An empty one ends it.
+    Lua { computer: str, text: str },
     Fonts { to: Asker },
     /// A bell is to be heard.
     Ring,
     /// The picture that was written for a paste is of no more use.
     Forget { path: str },
+    /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.
+    Shoot,
+    Choose,
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
@@ -119,8 +132,14 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
             if to.area == START { a.heard_start(news); return }
+            if to.area == PLUGINS { a.heard_plugins(news); return }
+            if to.area == LUA { a.heard_lua(to.what, news); return }
+            if to.area == WIDGET { a.heard_widget(to.what, news); return }
+            if to.area == UPDATES { a.heard_updates(to.what, news); return }
             if to.area == EARLY { a.pasted(to, news); return }
+            if to.area == FETCHED { a.fetched(to.what, news); return }
             let w = a.window(to.win) ?? { return }
+            if to.area == OPENED { a.heard_opener(w, to.what, news); return }
             let top = a.windows[w].top()
             a.heard(w, to, move news)
             // What came may have opened or closed something. The keyboard follows once it is drawn.
@@ -163,7 +182,7 @@ priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
     // A button of the changes that was pressed may be gone, and the keyboard with it.
-    if now is .Some(o) && (now != top || o.area == "changes") { cmds.focus(over_keys(o)) }
+    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -246,6 +265,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
+            .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
+            .HandBack { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.hand_back(on.pane) },
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
             .Connect { computer } => a.connect(computer),
@@ -253,6 +274,14 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
             .Paint { ink } => { a.look = a.panes.wear(if ink.dark { .Dark } else { .Light }, a.look.size, .Some(ink)) },
             .Lend { to } => a.lend(to),
+            .Grant { rights } => { a.plugins.rights = rights.clone() },
+            .ListPlugins => { a.list_plugins(); a.load_lua() },
+            .AnswerPlugin { picked, text } => a.answer_ask(picked, text),
+            .Under { on, col, row } => a.look_under(w, on, col, row),
+            .OpenWith { plugin, id } => a.open_by(w, plugin, id),
+            .PluginCard { yes } => a.answer_card(yes, mut out),
+            .PluginFailure { id } => a.plugins.shows_again(id),
+            .LookForUpdates { on } => { a.updates.wanted = on },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },
             .Cursor { shape } => a.panes.cursor(shape),
             .Notify { notices } => { a.notices = notices },
@@ -305,10 +334,11 @@ pub fn App.front(a: App) -> Option<u64> {
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
-    if act.name != "changes" && act.name != "view-file" { a.windows[w].to_panes() }
+    a.windows[w].clear_dock(act.name)
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }
+    if act.name == "check-update" { a.updates.seen() }
     if act.name == "paste" && where == a.windows[w].facts.focus {
         // What is copied may be the password, and must not go to the pane below the dialog.
         if a.signs_in(w) { out.asks.push(.Paste { area: "places", what: "secret" }) } else { a.paste(w) }

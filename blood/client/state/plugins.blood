@@ -39,6 +39,10 @@ pub struct Plugin {
     pub themes: Vec<(str, str)> = [],
 }
 
+/// What the client is. An app has no floating pane: one that wants to be alone in view gets a tab.
+@derive(Copy, Eq, Show)
+pub enum Kind { Terminal, App }
+
 /// Where a plugin's action was chosen.
 @derive(Copy, Eq, Show)
 pub enum PluginFrom { Key, Palette }
@@ -53,10 +57,12 @@ pub struct PluginRun {
     /// For one that talks, which of this connection's dialogues it is.
     pub talk: Option<u64> = .None,
     pub can: Vec<str> = [],
+    /// The pane that it is about.
+    pub on: Option<PaneId> = .None,
 }
 
 /// The most sections the sidebar takes.
-priv const MOST_SECTIONS: u64 = 4
+pub const MOST_SECTIONS: u64 = 4
 priv const MOST_ROW_CHARS: u64 = 256
 
 /// Reads what `phux plugin list --json` printed. `.None` when it is not that.
@@ -145,7 +151,7 @@ priv fn table_words(v: std.json.Value) -> Option<str> {
 }
 
 /// A manifest or a part of it that names platforms is for those alone.
-priv fn runs_here(v: std.json.Value) -> bool {
+pub fn runs_here(v: std.json.Value) -> bool {
     let all = words(v, "platforms")
     all.is_empty() || all.contains(if std.os.macos() { "macos" } else { "linux" })
 }
@@ -160,7 +166,7 @@ pub fn words(v: std.json.Value, key: str) -> Vec<str> {
 
 /// A row of a section: `format` with each `{token}` as `facts` has it. `.None` when one is missing or
 /// blank. Programs write titles, so control characters go and the row has an end.
-priv fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
+pub fn section_row(format: str, facts: [(str, str)]) -> Option<str> {
     let full = ""
     let rest = format.clone()
     loop {
@@ -204,7 +210,7 @@ pub fn Core.lay_sections(mut c: Core, names: [str]) {
     } }
 }
 
-priv fn short_home(path: str, home: str) -> str {
+pub fn short_home(path: str, home: str) -> str {
     if home.is_empty() || !path.starts_with(home) { return path.clone() }
     if path.len() == home.len() { "~" } else if path.byte(home.len()) == '/' { "~${path[home.len()..path.len()]}" } else { path.clone() }
 }
@@ -220,9 +226,9 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
     let target = c.target_json(c.focused(), true)
-    let source = match from { .Key => "tui_key", .Palette => "tui_palette" }
+    let source = match c.kind { .App => "rune_palette", .Terminal => match from { .Key => "tui_key", .Palette => "tui_palette" } }
     let context = "{\"schema_version\":1,\"source\":\"${source}\",\"client\":${c.me},\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${target},\"input\":null}"
-    let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone() }
+    let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone(), on: c.focused() }
     if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
     c.running.push(run)
 }
@@ -270,7 +276,7 @@ priv fn key_text(key: [u8]) -> str {
     out
 }
 
-priv fn hex_of(bytes: [u8]) -> str {
+pub fn hex_of(bytes: [u8]) -> str {
     let out = ""
     for b in bytes {
         std.text.push_scalar(mut out, std.enc.hex_digit_lower((b / 16).to_u64()).to_u32())
@@ -288,14 +294,16 @@ pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {
     if !c.client.away.is_empty() { c.say(.Warning, "${plugin} is installed here, and this session is on ${c.client.away}: its pane cannot run there"); return }
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
-    match entry.place {
+    match c.placed_as(entry.place) {
         .Overlay => c.open_box(launch, entry.title, false, ""),
         .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
         .Split | .Zoomed => { if c.focused() is .Some(id) { c.split(id, .Horizontal, launch, entry.place is .Zoomed) } },
     }
 }
 
-priv fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
+pub fn Core.placed_as(c: Core, place: PluginPlace) -> PluginPlace { if place is .Overlay | .Zoomed && c.kind is .App { .Tab } else { place } }
+
+pub fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
     bphux.Launch {
         argv: pane.command.clone(),
         cwd: p.root.clone(),

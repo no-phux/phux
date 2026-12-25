@@ -30,9 +30,8 @@ pub linear struct Ui {
     priv path: str = "",
     priv out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
-    priv acting: Vec<(u64, bphux.state.PluginRun)> = [],
+    priv acting: Acting = Acting {},
     priv actions: u64 = 0,
-    priv talk: Option<Dialogue> = .None,
     /// The links waiting for a port of the server's machine, and the ports that are here.
     priv awaited: Vec<Awaited> = [],
     priv agent: Serving = Serving {},

@@ -26,6 +26,10 @@ pub linear struct Edge {
     priv signs: Option<SignIn> = .None,
     /// The programs that speak for the ssh-agent, by tag, and the line each is for.
     priv agents: Vec<(u64, u32)> = [],
+    /// The actions of plugins, by tag, and the line each is for.
+    priv acts: Vec<(u64, u32)> = [],
+    /// The Lua of the person, one for each computer.
+    priv engines: Vec<Engine> = [],
     /// The server of this computer.
     priv socket: str,
     /// Where phux itself is.
@@ -44,11 +48,17 @@ pub linear struct Edge {
     pub refused: Vec<str> = [],
     /// Pictures that were written for a paste, to be taken away again.
     priv pictures: Vec<str> = [],
+    /// The screenshots that are being taken: the program, and the file it writes.
+    priv shots: Vec<(u64, str)> = [],
     /// What the system was told of the app.
     priv shown: Shown = Shown {},
     /// The menu bar that the system has.
     priv menus: Vec<native.Menu> = [],
 }
+
+/// `open` counts what it was told to do and has not said the end of. It is looked at often only then, and
+/// not while it waits for the person.
+priv struct Engine { tag: u64, computer: str, open: u64 = 0, heard: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 pub struct Watched { pub to: desk.app.Asker, pub path: str, priv stamp: Option<str> = .None }
 
@@ -85,7 +95,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Answer { text } => e.answer(text),
             .EndSignIn => e.end_sign_in(),
             .Reach { to } => e.reach(mut a, to, now_ns),
-            .Exec { to, args, cwd, tell } => e.start(to, args, cwd, tell, now_ns, mut out),
+            .Exec { to, args, cwd, tell, within_ns } => e.start_for(within_ns ?? LIMIT_NS, to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
             .Save { to, path, edits } => {
@@ -96,7 +106,11 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
             .Notice { note } => e.notice(note),
             .Withdraw { id } => e.withdraw(id),
+            .Act { line, run } => e.act(mut a, line, run),
+            .Lua { computer, text } => e.tell_lua(computer, text, now_ns),
             .Forget { path } => e.forget(path),
+            .Shoot => e.shoot(now_ns, mut out),
+            .Choose => e.choose(mut out),
             .Ring => e.ring(now_ns, mut out),
             .Fonts { to } => e.fonts(to, now_ns, mut out),
         }
@@ -115,11 +129,24 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         e.ways.push((tag, l.id.n))
     }
     let done = e.jobs.look(now_ns)
+    e.hear_lua(mut out)
     e.speak_for_agent(mut a)
+    for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }
     e.tend_ports(mut a)
     e.tend_sign_in(mut out)
     for d in done {
-        if e.port_ended(mut a, d) || e.signed_in(d, mut out) { continue }
+        if e.engines.find_index({ x => x.tag == d.tag }) is .Some(i) {
+            let gone = e.engines.remove(i) ?? { continue }
+            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: gone.computer }, news: .Ran { what: "", status: d.status, out: "", err: d.err.clone() } })
+            continue
+        }
+        if e.acts.find_index({ x => x.0 == d.tag }) is .Some(i) {
+            let n = e.acts[i].1
+            e.acts.retain { x => x.0 != d.tag }
+            for l in mut a.lines { if l.id.n == n { with_acting(mut l) { mut x, mut core => x.ended(d, mut core) } } }
+            continue
+        }
+        if e.port_ended(mut a, d) || e.signed_in(d, mut out) || e.shot(d, mut out) { continue }
         if e.agents.find_index({ x => x.0 == d.tag }) is .Some(i) {
             let n = e.agents[i].1
             for l in mut a.lines { if l.id.n == n && std.mem.take(mut l.agent) is .Some(s) { s.ended(d, mut l.core); l.agent = .Some(move s) } }
@@ -139,6 +166,53 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
     out
+}
+
+/// Runs an action of a plugin, whose files are on this computer whatever the pane is on.
+priv fn Edge.act(mut e: Edge, mut a: desk.app.App, line: desk.base.LineId, run: bphux.state.PluginRun) needs { Io } {
+    let i = a.line(line) ?? { return }
+    let tag = e.asked.len()
+    e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+    e.acts.push((tag, line.n))
+    a.lines[i].acting.phux = e.phux.clone()
+    with_acting(mut a.lines[i]) { mut x, mut core => x.begin(run, tag, mut e.jobs, mut core) }
+}
+
+priv fn Edge.tell_lua(mut e: Edge, computer: str, text: str, now_ns: u64) needs { std.sys.Process } {
+    let at = e.engines.find_index({ x => x.computer == computer })
+    if text.is_empty() {
+        if at is .Some(i) { let gone = e.engines.remove(i) ?? { return }; e.jobs.stop(gone.tag) }
+        return
+    }
+    if at is .None {
+        let tag = e.asked.len()
+        let argv: Vec<str> = if computer.is_empty() { [e.phux.clone(), "--socket", e.socket.clone(), "lua", "serve"] } else { [e.phux.clone(), "lua", "serve", "--host", computer.clone()] }
+        if !e.jobs.start(bphux.net.Task { tag, argv, limit_ns: 1 << 62, errors: true, listens: true }, now_ns) { return }
+        e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
+        e.engines.push(Engine { tag, computer: computer.clone() })
+        at = .Some(e.engines.len() - 1)
+    }
+    let i = at ?? { return }
+    if !text.starts_with("{\"did\"") && !text.starts_with("{\"answer\"") { e.engines[i].open += 1 }
+    e.jobs.tell(e.engines[i].tag, "${text}\n", false)
+    e.jobs.rest(e.engines[i].tag, false)
+}
+
+priv fn Edge.hear_lua(mut e: Edge, mut out: Vec<desk.app.Event>) {
+    for x in mut e.engines {
+        for line in bphux.net.lines_of(mut x.heard, e.jobs.hear(x.tag)) {
+            if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && x.open > 0 { x.open -= 1 }
+            e.jobs.rest(x.tag, x.open == 0 || line.starts_with("{\"ask\""))
+            out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: x.computer.clone() }, news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } })
+        }
+    }
+}
+
+/// Lends both parts of a connection at once.
+priv fn with_acting(mut l: desk.line.Line, body: |mut bphux.net.Acting, mut bphux.state.Core| -> ()) {
+    let x = std.mem.replace(mut l.acting, bphux.net.Acting.new())
+    body(mut x, mut l.core)
+    l.acting = move x
 }
 
 /// Passes on between each connection that lends the ssh-agent and the program that knows it.
@@ -205,19 +279,24 @@ pub fn reply_of(button: str, text: str) -> desk.base.Reply {
 
 priv fn opener() -> str { if ui.terminal.HostPlatform.current() is .MacOs { "open" } else { "xdg-open" } }
 
-pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
+pub fn Edge.start(mut e: Edge, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } { e.start_for(LIMIT_NS, to, args, cwd, tell, now_ns, mut out) }
+
+priv fn Edge.start_for(mut e: Edge, limit_ns: u64, to: desk.app.Asker, args: [str], cwd: str, tell: Option<str>, now_ns: u64, mut out: Vec<desk.app.Event>) needs { std.sys.Process, std.sys.Env } {
     let argv = args.to_vec()
     // phux refuses the option where it speaks to no server.
-    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && !args.any({ a => a == "--remote" })
+    let serves = args.len() > 1 && args[1] != "host" && args[1] != "update" && args[1] != "config" && args[1] != "policy" && !is_list(args) && !args.any({ a => a == "--remote" })
     if argv[0] == "phux" { argv[0] = e.phux.clone() }
     if args[0] == "phux" && serves { argv.insert(1, "--socket") ?? {}; argv.insert(2, e.socket.clone()) ?? {} }
-    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns: LIMIT_NS, errors: true, most: MOST, listens: tell is .Some(_) }
+    let task = bphux.net.Task { tag: e.asked.len(), argv, cwd: if cwd == "~" { std.sys.Env.var("HOME") ?? "" } else { cwd.clone() }, limit_ns, errors: true, most: MOST, listens: tell is .Some(_) }
     if e.jobs.start(task, now_ns) {
         if tell is .Some(text) { e.jobs.tell(e.asked.len(), text, true) }
         e.asked.push(to.clone())
     }
     else { out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: .None, out: "", err: "${args[0]} cannot be started" } }) }
 }
+
+/// What phux reads and writes in files only. `phux pair` without a word after it makes a code, and asks the server.
+priv fn is_list(args: [str]) -> bool { args.len() > 2 && (args[1] == "plugin" && args[2] == "list" || args[1] == "pair" && !args[2].starts_with("-")) }
 
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {

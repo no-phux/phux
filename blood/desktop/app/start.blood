@@ -58,7 +58,8 @@ pub fn App.gives_up(a: App, n: u64) -> bool {
 
 /// What is wrong with a connection, and the button that helps, both empty when nothing is.
 pub fn App.trouble(a: App, n: u64) -> (str, str) {
-    if !a.lines[n].computer.is_empty() || !a.lines[n].server.absent { return (a.lines[n].notice(), "") }
+    if !a.lines[n].computer.is_empty() { return (a.lines[n].notice(), if a.lines[n].server.stands is .Lost { "Try Now" } else { "" }) }
+    if !a.lines[n].server.absent { return (a.lines[n].notice(), "") }
     match a.local {
         .New | .Starting => ("Starting phux on this computer", ""),
         .Met => ("The phux server on this computer has stopped.", "Start"),

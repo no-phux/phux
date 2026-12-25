@@ -1,0 +1,99 @@
+namespace desk.app
+
+priv const LOADED: str = "{\"loaded\":{\"path\":\"/c/init.lua\",\"actions\":[{\"name\":\"pick\",\"title\":\"Pick a File\"}],\"keys\":[{\"key\":\"ctrl+shift+k\",\"runs\":\"pick\"},{\"key\":\"ctrl+alt+i\",\"runs\":null}],\"unbound\":[\"ctrl+shift+t\"],\"notes\":[],\"error\":null}}"
+
+priv fn hears_lua(mut a: App, said: str) { a.heard_lua("", .Loaded { what: "said", text: .Some(said.clone()), fault: "" }) }
+
+priv fn tells_lua(mut a: App) -> Vec<str> {
+    let _ = a.settle()
+    let out: Vec<str> = []
+    for e in std.mem.take(mut a.effects) { if e is .Lua { text, .. } { out.push(text.clone()) } }
+    out
+}
+
+priv fn chord_for(a: App, name: str) -> str { for c in a.commands() { if c.name == name { return c.linux.clone() } }; "none" }
+
+priv fn with_lua() -> App {
+    let a = app_with("")
+    a.load_lua()
+    hears_lua(mut a, LOADED)
+    let _ = tells_lua(mut a)
+    a
+}
+
+test "a key of the person's Lua goes before one of ours, and what it unbinds is free" {
+    let a = with_lua()
+    std.test.assert_eq("its own", chord_for(a, "lua:pick"), "ctrl-shift-k")
+    std.test.assert_eq("a function", chord_for(a, "lua-key:ctrl+alt+i"), "ctrl-alt-i")
+    std.test.assert_eq("ours", chord_for(a, "find"), "")
+    std.test.assert_eq("unbound", chord_for(a, "new-pane"), "")
+}
+
+test "a mistake in the file is shown, and what the last good one said stays until it is mended" {
+    let a = with_lua()
+    hears_lua(mut a, "{\"loaded\":{\"path\":\"/c/init.lua\",\"actions\":[],\"keys\":[],\"unbound\":[],\"notes\":[],\"error\":\"init.lua:3: unexpected symbol\"}}")
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card is .Some(.Failed { how: "init.lua:3: unexpected symbol", again: "Load Again", .. })
+    std.test.assert_eq("still there", chord_for(a, "lua:pick"), "ctrl-shift-k")
+    hears_lua(mut a, LOADED)
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card is .None
+}
+
+test "one question at a time, each with its own answer, and none after its time" {
+    let a = with_lua()
+    hears_lua(mut a, "{\"ask\":{\"id\":1,\"title\":\"Which?\",\"items\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}],\"several\":true,\"seconds\":300}}")
+    hears_lua(mut a, "{\"ask\":{\"id\":2,\"title\":\"Name?\",\"text\":\"\",\"seconds\":1}}")
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_ask is .Some(q) && q.title == "Which?"
+    a.told(0, .Plugins(.Take { row: .Some(1) }))
+    a.told(0, .Plugins(.Take { row: .None }))
+    std.test.assert_eq("the ticked one", tells_lua(mut a), ["{\"answer\":{\"id\":1,\"picked\":[\"b\"]}}"])
+    assert a.windows[0].facts.plugin_ask is .Some(q) && q.title == "Name?"
+    a.now += 2000000000
+    std.test.assert_eq("it gave up by itself", tells_lua(mut a), [])
+    assert a.windows[0].facts.plugin_ask is .None && a.windows[0].top() is .None
+}
+
+priv fn asks_for_name(mut a: App, id: u64) { hears_lua(mut a, "{\"ask\":{\"id\":${id},\"title\":\"Name ${id}?\",\"text\":\"\",\"seconds\":300}}") }
+
+test "one that asks again after three times no hears no at once, until something is run" {
+    let a = with_lua()
+    for id in 1u64..4 {
+        asks_for_name(mut a, id)
+        let _ = a.settle()
+        a.answer_ask([], .None)
+        let _ = tells_lua(mut a)
+    }
+    asks_for_name(mut a, 4)
+    std.test.assert_eq("no by itself", tells_lua(mut a), ["{\"answer\":{\"id\":4}}"])
+    assert a.windows[0].facts.plugin_ask is .None
+    a.command("lua:pick")
+    asks_for_name(mut a, 5)
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_ask is .Some(_)
+}
+
+test "Run Again runs what failed, and not what was started after it" {
+    let a = with_lua()
+    a.command("lua:pick")
+    a.command("lua-key:ctrl+alt+i")
+    let _ = tells_lua(mut a)
+    hears_lua(mut a, "{\"done\":{\"id\":1,\"name\":\"pick\",\"why\":\"no such file\"}}")
+    let _ = a.settle()
+    a.command("run-plugin-again")
+    let said = tells_lua(mut a)
+    assert said.len() == 1 && said[0].contains("\"name\":\"pick\"") && said[0].ends_with("\"id\":3}}")
+}
+
+test "what was typed for one question does not answer the next" {
+    let a = with_lua()
+    asks_for_name(mut a, 1)
+    asks_for_name(mut a, 2)
+    let _ = a.settle()
+    a.told(0, .Plugins(.Typed { text: "secret" }))
+    a.lua.asks.retain { q => q.id != 1 }
+    let _ = a.settle()
+    a.told(0, .Plugins(.Take { row: .None }))
+    std.test.assert_eq("nothing was typed for it", tells_lua(mut a), ["{\"answer\":{\"id\":2,\"text\":\"\"}}"])
+}

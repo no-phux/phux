@@ -19,6 +19,7 @@ pub const SET_METADATA: u8 = 81
 pub const SUBSCRIBE_METADATA: u8 = 84
 
 pub const DO_ATTACH: u8 = 1
+pub const DO_DETACH: u8 = 2
 pub const DO_KILL: u8 = 3
 pub const DO_GET_STATE: u8 = 5
 pub const DO_GET_SCREEN: u8 = 7
@@ -34,6 +35,7 @@ pub const DO_CLIPBOARD_REFUSE: u8 = 93
 pub const CLIPBOARD_REPLY: u8 = 24
 pub const DO_GET_FILE: u8 = 59
 pub const DO_CHECKOUT: u8 = 60
+pub const DO_DOCUMENT_INPUT: u8 = 72
 pub const DO_CLOSE_TAB: u8 = 29
 pub const DO_HOLD_CLOSE: u8 = 94
 pub const DO_REOPEN_CLOSED: u8 = 95
@@ -345,6 +347,48 @@ pub fn take_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId)
     put_pane(mut c, p)
     c.push_byte(1)
     c.push_u32_be(0)
+    command(mut out, request, c)
+}
+
+/// The right to type there beside others who only share it, for so long.
+pub fn share_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, ms: u32) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_TAKE_INPUT)
+    put_pane(mut c, p)
+    c.push_byte(0)
+    c.push_u32_be(ms)
+    command(mut out, request, c)
+}
+
+pub fn detach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId) {
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_DETACH)
+    put_pane(mut c, p)
+    command(mut out, request, c)
+}
+
+/// Below zero as the wire has it, in two's complement.
+priv fn signed(n: i64) -> u64 { if n < 0 { 0xFFFFFFFFFFFFFFFF - (-(n + 1)).to_u64() } else { n.to_u64() } }
+
+/// Input to a page or a document: crates/phux-protocol/src/wire/frame/command/document_input.rs.
+pub fn document_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, input: bphux.state.MirrorInput) {
+    let i = std.bytes.Bytes.new()
+    match input {
+        .Visit { url } => { i.push_byte(0); put_text(mut i, url) },
+        .Click { x, y } => { i.push_byte(1); i.push_u32_be(x); i.push_u32_be(y) },
+        .Type { text } => { i.push_byte(2); put_text(mut i, text) },
+        .Key { key } => { i.push_byte(3); i.push_byte(match key { .Enter => 0, .Tab => 1, .Backspace => 2, .Escape => 3, .Up => 4, .Down => 5, .Left => 6, .Right => 7 }) },
+        .Scroll { right, down } => { i.push_byte(4); i.push_u64_be(signed(right)); i.push_u64_be(signed(down)) },
+        .Paste { text } => { i.push_byte(5); put_text(mut i, text); i.push_byte(1) },
+        .Copy => { i.push_byte(6); i.push_u32_be(0) },
+        .Drag { x, y, to_x, to_y } => { i.push_byte(9); for at in [x, y, to_x, to_y] { i.push_u32_be(at) } },
+        .SelectAll => i.push_byte(10),
+    }
+    let c = std.bytes.Bytes.new()
+    c.push_byte(DO_DOCUMENT_INPUT)
+    put_pane(mut c, p)
+    c.push_u32_be(i.len().to_u32())
+    c.push_bytes(i)
     command(mut out, request, c)
 }
 

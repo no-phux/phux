@@ -60,7 +60,7 @@ priv fn check_rows(s: State) -> Vec<Row> {
 priv fn check_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let shown = [x.clone() for x in s.findings if x.bad]
     for x in s.findings { if !x.bad && !x.good { shown.push(x.clone()) } }
-    if !s.phones.is_empty() { words_box(mut v, "phones", s.phones, 12.0, f.look.quiet) }
+    if !s.notified.is_empty() { words_box(mut v, "phones", s.notified, 12.0, f.look.quiet) }
     if shown.is_empty() { return }
     v.scroll("found", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
         for x in shown {

@@ -11,6 +11,16 @@ test "questions lead, oldest first, and a finish is not a row" {
     assert names == "old new "
 }
 
+test "the question of the pane in front is the one that opens" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [wait(line, 1, "old", "First?"), wait(line, 2, "new", "Second?")]
+    f.focus = .Some(desk.base.PaneRef { line, pane: bphux.state.PaneId { host: "", id: 2 } })
+    let s = State {}
+    command(mut s, f, desk.base.named("waiting"), .None, mut desk.base.Out {})
+    assert s.chosen == "q2"
+}
+
 test "return sends the answer, and does not send one the agent has left" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }

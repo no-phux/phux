@@ -1,0 +1,77 @@
+/// The actions of plugins that one connection has running: those that only run, and the one that talks.
+/// `dialogue.blood` has what is of that one alone.
+namespace bphux.net
+
+/// As long as the Rust client lets one take.
+priv const ACTION_NS: u64 = 30000000000
+/// So much of what a failed one printed is shown.
+priv const MOST_SAID: u64 = 10
+
+/// Every variable of this client's that an action sees.
+priv const PASSED: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
+
+pub struct Acting {
+    priv runs: Vec<(u64, bphux.state.PluginRun)> = [],
+    priv talk: Option<Dialogue> = .None,
+    /// Where phux is, for an app that was not started by it.
+    pub phux: str = "",
+    /// Those that failed, for whoever runs them to say.
+    pub failed: Vec<Failed> = [],
+}
+
+pub fn Acting.new() -> Acting { Acting {} }
+
+/// An action that failed: `how` in a few words, and the end of what it printed.
+pub struct Failed { pub run: bphux.state.PluginRun, pub how: str, pub said: Vec<str> }
+
+/// Starts one that `Core` was asked for, as job `tag`.
+pub fn Acting.begin(mut a: Acting, r: bphux.state.PluginRun, tag: u64, mut jobs: Jobs, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    if r.talk is .Some(n) { a.start_talk(r, n, tag, mut jobs, mut core) } else { a.run_action(r, tag, mut jobs, mut core) }
+}
+
+/// Runs an action as `crates/phux-plugin/src/action_process.rs` does: in the plugin's directory, with
+/// few variables and no server to reach by accident.
+priv fn Acting.run_action(mut a: Acting, r: bphux.state.PluginRun, tag: u64, mut jobs: Jobs, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !jobs.start(action_task(r, core.state_dir, tag, "", a.phux), core.now_ns) {
+        log_run(core.state_dir, Run { plugin: r.plugin.clone(), action: r.action.clone(), error: "it could not be started" })
+        a.fails(r, "it could not be started", "")
+        return
+    }
+    a.runs.push((tag, r.clone()))
+}
+
+/// `place` is for one that talks: the directory of this dialogue.
+priv fn action_task(r: bphux.state.PluginRun, dir: str, tag: u64, place: str, phux: str) -> Task needs { std.sys.Env, std.sys.Fs } {
+    let state = bphux.state.plugin_state(dir, r.plugin)
+    create_dirs(state)
+    let env: Vec<str> = []
+    for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
+    if !phux.is_empty() { env.push("PHUX_BIN=${phux}") }
+    for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
+        ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }
+    if !place.is_empty() { env.push("PHUX_PLUGIN_INVOCATION=${place}") }
+    let argv = r.command.clone()
+    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") { argv[0] = "${r.root}/${argv[0]}" }
+    Task { tag, argv, cwd: r.root.clone(), env: .Some(env), limit_ns: ACTION_NS, errors: true }
+}
+
+/// One of them has ended. Nothing is said of one that went well.
+pub fn Acting.ended(mut s: Acting, d: Done, mut core: bphux.state.Core) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    if s.talk is .Some(t) { if t.tag == d.tag { s.talk_done(d, mut core); return } }
+    let .Some(i) = s.runs.find_index({ a => a.0 == d.tag }) else { return }
+    let a = (s.runs.remove(i) ?? { return }).1
+    log_run(core.state_dir, Run {
+        plugin: a.plugin.clone(), action: a.action.clone(), command: a.command.clone(), ended: !d.late && !d.flooded, late: d.late, status: d.status,
+        ran_ns: d.ran_ns, out: d.out.clone(), err: d.err.clone(), error: if d.flooded { "it printed too much" } else { "" },
+    })
+    if d.status == .Some(0) { return }
+    let how = if d.late { "timed out after ${ACTION_NS / 1000000000}s (process killed)" } else if d.status is .Some(n) { "exit code ${n}" } else if d.flooded { "it printed too much" } else { "killed by signal" }
+    s.fails(a, how, if d.err.trim().is_empty() { d.out } else { d.err })
+}
+
+/// The end of what it printed says most often why.
+pub fn Acting.fails(mut a: Acting, r: bphux.state.PluginRun, how: str, said: str) {
+    let lines = [l.clone() for l in said.trim().split("\n") if !l.trim().is_empty()]
+    let from = lines.len() - std.num.min(lines.len(), MOST_SAID)
+    a.failed.push(Failed { run: r.clone(), how: how.clone(), said: lines[from..].to_vec() })
+}
