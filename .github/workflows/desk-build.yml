@@ -20,11 +20,6 @@ on:
         required: false
         type: boolean
         default: false
-      trial:
-        description: A failure shows on the job and leaves the run green.
-        required: false
-        type: boolean
-        default: false
     secrets:
       APPLE_DEVELOPER_ID_P12:
         required: false
@@ -48,7 +43,6 @@ permissions:
 jobs:
   mac:
     runs-on: macos-26
-    continue-on-error: ${{ inputs.trial }}
     timeout-minutes: 90
     env:
       TARGET: aarch64-apple-darwin
@@ -111,7 +105,6 @@ jobs:
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ inputs.trial }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

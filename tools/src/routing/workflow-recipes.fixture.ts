@@ -1,6 +1,8 @@
 // Test-only recipe parity; deliberately not a general shell interpreter.
 import { posix } from "node:path";
-import { str, table, type Table } from "../lib/value.ts";
+import { capture } from "../lib/process.ts";
+import { repoPath } from "../lib/repo.ts";
+import { list, str, table, type Table } from "../lib/value.ts";
 import { action, run, steps, uses } from "../policy/workflows.ts";
 
 export type Script = { script: string; cwd: string };
@@ -72,3 +74,17 @@ export function runsRecipe(
   if (expected === undefined) return false;
   return scripts.some(({ script, cwd }) => Bun.deepEquals(inlineScript(script, cwd), expected));
 }
+
+/** Recipe name to its body lines, from just's own parser. */
+export const RECIPES: Record<string, string[]> = Object.fromEntries(
+  Object.entries(
+    table(
+      table(
+        JSON.parse(capture(["just", "--dump", "--dump-format", "json"], { cwd: repoPath(".") })),
+      )["recipes"],
+    ),
+  ).map(([name, recipe]) => [
+    name,
+    list(table(recipe)["body"]).map((line) => list(line).map(String).join("")),
+  ]),
+);

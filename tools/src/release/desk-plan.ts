@@ -1,11 +1,9 @@
-// Whether blood.yml builds the desktop app for a commit of BLOOD: only when something in it has changed
-// since the last app that was built. Until then the last one stays as it is.
+// Whether blood.yml builds the desktop app for a commit: only when something in it has changed since the one
+// that the channel offers. Until then that one stays as it is.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
-import { api } from "../lib/github.ts";
 import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
-import { list, str, table } from "../lib/value.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { matchesAny } from "../routing/routes.ts";
 import { publishedSha } from "./release-manifest.ts";
@@ -16,40 +14,29 @@ const APP = [
   "blood/{desktop,client,ghostty,engine}/**",
   "packaging/blood-desktop/**",
   "packaging/sign-macos-desktop.sh",
-  ".config/blood-toolchain.json",
-  ".github/workflows/desk-{build,proof}.yml",
+  ".config/{blood-toolchain,wgpu-native}.json",
+  ".github/workflows/desk-build.yml",
   ".github/actions/{blood-engine,wgpu-native}/**",
   "tools/src/blood/desk*.ts",
   "tools/src/dev/blood*.ts",
 ];
-/** Our own tests are in the app's folders, and not in the app. */
-const NOT_APP = ["**/*_tests.blood", "**/*.md", "blood/desktop/scripts/**"];
+/** What tries the app is in its folders, and not in the app. */
+const PROOF = [
+  ".github/workflows/desk-proof.yml",
+  "packaging/blood-desktop/{*-proof.sh,proof-*,mac-probe.swift}",
+  "tools/src/{blood/desk-{run,page},**/*.test}.ts",
+  "**/*_tests.blood",
+  "blood/desktop/scripts/**",
+];
+const TEXT = ["**/*.md"];
 
-/** The first of `paths` that changes the app. */
-export function appChange(paths: readonly string[]): string | undefined {
-  return paths.find((path) => matchesAny(path, APP) && !matchesAny(path, NOT_APP));
-}
-
-/** The commits of BLOOD that a Mac app was built from, newest first, out of the API's artifacts. */
-export function builtFrom(answer: unknown): string[] {
-  return list(table(answer)["artifacts"]).flatMap((each) => {
-    const run = table(table(each)["workflow_run"]);
-    const sha = str(run["head_sha"]);
-    const isOwn =
-      run["repository_id"] !== undefined && run["repository_id"] === run["head_repository_id"];
-    const isKept = isOwn && run["head_branch"] === "BLOOD" && table(each)["expired"] === false;
-    return isKept && sha !== undefined && SHA.test(sha) ? [sha] : [];
+/** The first of `paths` that changes the app, or, when `withProof`, how it is tried. */
+export function appChange(paths: readonly string[], withProof = false): string | undefined {
+  const isProof = (path: string): boolean => matchesAny(path, PROOF);
+  return paths.find((path) => {
+    if (isProof(path)) return withProof;
+    return matchesAny(path, APP) && !matchesAny(path, TEXT);
   });
-}
-
-/** Where the app is published, that one counts: an app that was only tried is on nobody's machine. */
-function lastBuilt(isPublished: boolean): string[] {
-  if (isPublished) {
-    return [publishedSha("blood", "phux-blood")].filter((sha) => SHA.test(sha));
-  }
-  const repository = process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux";
-  const query = "name=desk-aarch64-apple-darwin&per_page=50";
-  return builtFrom(api.json(`repos/${repository}/actions/artifacts?${query}`));
 }
 
 function isBelow(older: string, sha: string): boolean {
@@ -61,11 +48,12 @@ function isBelow(older: string, sha: string): boolean {
   }
 }
 
-function why(sha: string, isPublished: boolean): string | undefined {
+function why(sha: string): string | undefined {
   try {
-    const last = lastBuilt(isPublished).find((each) => isBelow(each, sha));
-    if (last === undefined) return "no earlier app";
-    const change = appChange(diffPaths(last, sha));
+    const last = publishedSha("blood", "phux-blood");
+    if (!SHA.test(last) || !isBelow(last, sha)) return "no earlier app";
+    // On BLOOD a new app goes to everybody, so there a changed proof waits for the next one.
+    const change = appChange(diffPaths(last, sha), process.env["GITHUB_REF_NAME"] !== "BLOOD");
     if (change === undefined) console.error(`the app of ${last} stays`);
     return change === undefined ? undefined : `${change} changed since ${last}`;
   } catch (error) {
@@ -74,9 +62,9 @@ function why(sha: string, isPublished: boolean): string | undefined {
 }
 
 /** For blood.yml's `plan`: whether SHA needs an app of its own. */
-export function main(sha: string, isPublished: boolean): number {
+export function main(sha: string): number {
   if (!SHA.test(sha)) throw new Failure(`not a git SHA: ${sha}`);
-  const reason = why(sha, isPublished);
+  const reason = why(sha);
   if (reason !== undefined) console.error(`the app is built: ${reason}`);
   writeOutputs({ desk: reason !== undefined });
   return 0;

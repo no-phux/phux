@@ -97,49 +97,6 @@ pub struct App {
     pub now: u64 = 0,
 }
 
-/// What `main` has to do for the app.
-pub enum Effect {
-    /// Connect to a session of a computer, as line `n`.
-    Dial { n: u32, computer: str, target: bphux.Target },
-    Copy { text: str },
-    Paste { to: Asker },
-    /// Lets a middle click in any program paste this.
-    Selected { text: str },
-    PasteSelected { to: Asker },
-    Link { url: str },
-    SignIn { to: Asker, computer: str },
-    Answer { text: str },
-    EndSignIn,
-    Reach { to: Reach },
-    /// It is stopped after `within_ns`, or else after ten minutes.
-    Exec { to: Asker, args: Vec<str>, cwd: str, tell: Option<str> = .None, within_ns: Option<u64> = .None },
-    /// Line `n` is of no more use.
-    Leave { n: u32 },
-    Load { to: Asker, path: str },
-    Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
-    Watch { to: Asker, path: str },
-    After { to: Asker, ms: u64 },
-    Notice { note: desk.base.Notice },
-    Withdraw { id: str },
-    /// Run an action of a plugin, for that connection.
-    Act { line: desk.base.LineId, run: bphux.state.PluginRun },
-    /// Says a line to the Lua of that computer, which is started for it. An empty one ends it.
-    Lua { computer: str, text: str },
-    Fonts { to: Asker },
-    Login { to: Asker, change: Option<bool> },
-    /// A bell is to be heard.
-    Ring,
-    /// The picture that was written for a paste is of no more use.
-    Forget { path: str },
-    /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.
-    Shoot,
-    Choose,
-}
-
-/// Who hears what became of it.
-@derive(Eq, Show)
-pub struct Asker { pub win: u32, pub area: str, pub what: str }
-
 pub enum Event {
     In { win: u32, msg: Msg },
     Heard { to: Asker, news: desk.base.News },

@@ -56,6 +56,28 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && matrix.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
+      # What the window kit lacks, in C, also on a machine without libdbus.
+      - name: The app's own C
+        if: "!cancelled() && matrix.part == 'tests'"
+        run: |
+          bun tools/main.ts desk check native
+          bun tools/main.ts desk test native/app_tests.blood
+          # Where the build left what bindings.sh wrote.
+          cd blood/.work/desk/desktop/native/linux
+          read -ra dbus <<<"$(pkg-config --cflags dbus-1)"
+          tested() { # NAME OUT FLAG...
+            clang-20 "-fsanitize=address,undefined" -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. -I. "${dbus[@]}" "${@:3}" \
+              ./*.c "tests/$1_linux_tests.c" -ldbus-1 -lwayland-client -lxcb -lxkbcommon -lm -o "$RUNNER_TEMP/$2"
+          }
+          tested app with-bus
+          dbus-run-session -- "$RUNNER_TEMP/with-bus"
+          tested app without-bus '-DNATIVE_BUS_LIBRARY="libnone.so.0"'
+          "$RUNNER_TEMP/without-bus"
+          tested reader reader
+          dbus-run-session -- "$RUNNER_TEMP/reader"
+          tested x11 x11
+          xvfb-run -a "$RUNNER_TEMP/x11"
+          "$RUNNER_TEMP/without-bus"
       - name: The client's state and its connections
         if: "!cancelled() && matrix.part == 'tests'"
         working-directory: blood/client
@@ -80,11 +102,10 @@ jobs:
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
           bun tools/main.ts desk run --out "$RUNNER_TEMP/desktop" "${half[@]}" | tee "$RUNNER_TEMP/said"
           tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/keep-evidence
         if: always() && matrix.part != 'tests'
         with:
           name: desktop-scripts-${{ strategy.job-index }}
           path: ${{ runner.temp }}/desktop
           if-no-files-found: ignore
           retention-days: 7
-          overwrite: true

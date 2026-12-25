@@ -2,13 +2,90 @@
 import { readFileSync } from "node:fs";
 import { Server } from "./live.ts";
 import { clientCommand, comes } from "./outer.ts";
-import { Glass } from "./soak.ts";
 
 /** Longer than a client goes on looking around after something happened. */
 const QUIET_MS = 8000;
 const WATCH_S = 3;
 /** The bar has a clock, which is looked at once a second. */
 const MOST_WAKES = 2;
+
+/** What a client answers a terminal with, and no more of what it draws than the end. */
+class Glass {
+  readonly #child: Bun.Subprocess;
+  #tail = "";
+  exited = false;
+
+  constructor(
+    readonly name: string,
+    command: string[],
+    env: Record<string, string>,
+    cols: number,
+    rows: number,
+  ) {
+    this.#child = Bun.spawn(["nice", "-n", "10", ...command], {
+      env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      terminal: {
+        cols,
+        rows,
+        data: (_, bytes) => {
+          this.#take(Buffer.from(bytes).toString("utf8"));
+        },
+      },
+      onExit: () => {
+        this.exited = true;
+      },
+    });
+  }
+
+  #take(text: string): void {
+    if (text.includes("\x1b[?u")) this.type("\x1b[?5u");
+    if (text.includes("\x1bP$q q")) this.type("\x1bP1$r2 q\x1b\\");
+    if (text.includes("]10;?")) this.type("\x1b]10;rgb:ffff/ffff/ffff\x1b\\");
+    if (text.includes("]11;?")) this.type("\x1b]11;rgb:0000/0000/0000\x1b\\");
+    if (text.includes("\x1b[5n")) this.type("\x1b[0n");
+    this.#tail = (this.#tail + text).slice(-200_000);
+  }
+
+  get pid(): number {
+    return this.#child.pid;
+  }
+
+  type(text: string): void {
+    this.#child.terminal?.write(text);
+  }
+
+  resize(cols: number, rows: number): void {
+    this.#child.terminal?.resize(cols, rows);
+  }
+
+  /** Whether it drew `text` since `forget`. */
+  shows(text: string): boolean {
+    return this.#tail.includes(text);
+  }
+
+  forget(): void {
+    this.#tail = "";
+  }
+
+  /** The end of what it drew, without the control sequences. */
+  words(): string {
+    const plain = this.#tail.replace(
+      // oxlint-disable-next-line no-control-regex -- it is control sequences that are left out
+      /\x1b(?:\[[<-?]?[\d:;]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)/g,
+      " ",
+    );
+    return plain.replace(/\s+/g, " ").slice(-900);
+  }
+
+  async leave(): Promise<boolean> {
+    this.type("\x01d");
+    const left = await comes(() => this.exited, 5000);
+    if (!left) this.#child.kill("SIGKILL");
+    await this.#child.exited;
+    this.#child.terminal?.close();
+    return left;
+  }
+}
 
 function wakes(pid: number): number {
   const status = readFileSync(`/proc/${pid}/status`, "utf8");

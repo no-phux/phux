@@ -48,5 +48,7 @@ protocols() {
     printf '\n## %s (Wayland protocol)\n\n```text%s\n```\n' "$(basename "$header" -client-protocol.h)" "$text"
   done
 }
-wayland="$(protocols)"
+# A Mac's program has none of them, and bindings.sh makes no headers there.
+wayland=""
+[ "$(uname -s)" != Linux ] || wayland="$(protocols)"
 { cat "$here/NOTICES.md" && echo "$wayland" && echo && sed 's/^#/##/' "$theirs"; } >"$out-notices.md"

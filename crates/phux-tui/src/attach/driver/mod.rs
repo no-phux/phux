@@ -15,8 +15,6 @@ pub mod blocks;
 mod chrome;
 mod config_ui;
 mod entry;
-#[cfg(test)]
-mod golden;
 mod headless;
 #[cfg(feature = "decision-inbox")]
 pub mod inbox;

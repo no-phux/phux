@@ -1,4 +1,4 @@
-# What the desktop app in Blood links and draws with, on ARM Linux, for a job that tests it.
+# What the desktop app in Blood links and draws with on Linux, for a job that tests it.
 name: desk-libs
 description: Install the libraries of the desktop app in Blood.
 
@@ -9,8 +9,9 @@ runs:
       run: |
         sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev wayland-protocols libxkbcommon-dev \
           libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
-          libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
-        curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-aarch64-release.zip
-        echo "015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a  $RUNNER_TEMP/wgpu.zip" | sha256sum --check
-        sudo unzip -qo "$RUNNER_TEMP/wgpu.zip" 'include/*' 'lib/*.so' -d /usr/local
-        sudo ldconfig
+          libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon xvfb xauth mesa-vulkan-drivers fonts-dejavu-core
+    - uses: ./.github/actions/wgpu-native
+      with:
+        ready: "true"
+    - shell: bash
+      run: sudo ldconfig

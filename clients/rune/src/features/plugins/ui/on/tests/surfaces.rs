@@ -128,7 +128,8 @@ fn actions_run_only_the_plugins_own_from_a_press_once() {
     assert!(!out.exists(), "a timer ran an action");
     click(&mut rt, "run");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !out.exists() && Instant::now() < deadline {
+    // The shell makes the file before `printf` fills it.
+    while std::fs::read(&out).map_or(true, |text| text.is_empty()) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
     }
     let context: serde_json::Value =

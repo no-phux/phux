@@ -1,48 +1,18 @@
 # Runs Blood's own tests of its window kit on Linux, with phux's patches (blood/desktop/patches) and without
-# them, and fails for a test that fails only with them. Apart from desk-ui-proof, whose Mac may be long in
-# coming. No secrets.
+# them, and fails for a test that fails only with them. blood.yml calls it for each head with another Blood or
+# a changed patch, and by hand with `gh workflow run blood.yml --ref BRANCH -f only=windows`. No secrets.
 name: desk-ui-linux
 
 on:
-  workflow_dispatch:
-  # By blood.yml, for each head with another Blood or a changed patch.
   workflow_call:
 
 permissions:
+  # Takes the compiler that the job `engine` left.
+  actions: read
   contents: read
 
-concurrency:
-  group: desk-ui-linux-${{ github.workflow == 'desk-ui-linux' && github.ref || github.run_id }}
-  cancel-in-progress: true
-
-env:
-  BLOOD_CC: clang-20
-  PACKAGES: clang-20 libclang-rt-20-dev lld-20 libwayland-dev wayland-protocols libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon xvfb xauth mesa-vulkan-drivers fonts-dejavu-core
-
 jobs:
-  compiler:
-    if: github.repository == 'no-phux/phux'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-20 lld-20
-          bun tools/main.ts install-blood "$RUNNER_TEMP/toolchains"
-          tar -cf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains" .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-compiler
-          path: ${{ runner.temp }}/toolchain.tar
-          retention-days: 3
-
   tests:
-    needs: compiler
     strategy:
       fail-fast: false
       matrix:
@@ -55,22 +25,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/blood-engine
         with:
-          name: windows-compiler
-          path: ${{ runner.temp }}
-      - uses: ./.github/actions/wgpu-native
-      - name: Install what the tests use
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          # shellcheck disable=SC2086 # A list of names.
-          sudo apt-get install -y --no-install-recommends $PACKAGES
-          # The tests call it by this name.
-          sudo ln -s "$(command -v clang-20)" /usr/local/bin/clang-23
-          sudo ldconfig
-          mkdir "$RUNNER_TEMP/toolchains"
-          tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/desk-libs
+      # The tests call it by this name.
+      - run: sudo ln -s "$(command -v clang-20)" /usr/local/bin/clang-23
       - name: Get Blood
         env:
           TREE: ${{ matrix.tree }}
@@ -90,7 +50,6 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           set -euo pipefail
-          blood="$(ls "$RUNNER_TEMP"/toolchains/blood-*/blood)"
           cd "$RUNNER_TEMP/blood"
           shopt -s nullglob extglob
           case "$SUITE" in
@@ -98,7 +57,7 @@ jobs:
             terminal) files=(pkg/ui/terminal/*_tests.blood pkg/vt/*snapshot*_tests.blood) ;;
             rest) files=(pkg/ui/!(linux_shell|window_host|host_quick_wins|xim|drop)_tests.blood) ;;
           esac
-          "$blood" test "${files[@]}" >"$RUNNER_TEMP/log" 2>&1 || true
+          "$BLOOD" test "${files[@]}" >"$RUNNER_TEMP/log" 2>&1 || true
           tail -n 60 "$RUNNER_TEMP/log"
           # Without this line the run did not get to its end.
           grep -E '^(ok )?listed=' "$RUNNER_TEMP/log" | grep -v 'picked=0'
@@ -133,46 +92,3 @@ jobs:
             if [ -s only ]; then worse=1; fi
           done
           exit "$worse"
-
-  desk:
-    needs: compiler
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: windows-compiler
-          path: ${{ runner.temp }}
-      - run: |
-          set -euo pipefail
-          sudo apt-get update
-          # shellcheck disable=SC2086 # A list of names.
-          sudo apt-get install -y --no-install-recommends $PACKAGES
-          mkdir "$RUNNER_TEMP/toolchains"
-          tar -xf "$RUNNER_TEMP/toolchain.tar" -C "$RUNNER_TEMP/toolchains"
-          BLOOD="$(ls "$RUNNER_TEMP"/toolchains/blood-*/blood)"
-          export BLOOD
-          bun tools/main.ts desk-patches
-          bun tools/main.ts desk check
-          bun tools/main.ts desk check native
-          bun tools/main.ts desk test native/app_tests.blood
-          # With what bindings.sh wrote.
-          cd blood/.work/desk/desktop/native/linux
-          tested() { # NAME OUT FLAG...
-            # shellcheck disable=SC2046
-            clang-20 -fsanitize=address,undefined -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. -I. "${@:3}" \
-              $(pkg-config --cflags dbus-1) ./*.c "tests/$1_linux_tests.c" -ldbus-1 -lwayland-client -lxcb -lxkbcommon -lm -o "$RUNNER_TEMP/$2"
-          }
-          tested app app_tests
-          dbus-run-session -- "$RUNNER_TEMP/app_tests"
-          # And on a machine without libdbus.
-          tested app app_none '-DNATIVE_BUS_LIBRARY="libnone.so.0"'
-          "$RUNNER_TEMP/app_none"
-          tested reader reader_tests
-          dbus-run-session -- "$RUNNER_TEMP/reader_tests"
-          tested x11 x11_tests
-          xvfb-run -a "$RUNNER_TEMP/x11_tests"

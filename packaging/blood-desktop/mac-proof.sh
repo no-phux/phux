@@ -4,7 +4,7 @@
 # says all that does not work; exits 1 if anything did not.
 #
 # usage: mac-proof.sh APP OUT_DIR [ARGUMENT...]   (the arguments go to the app, such as the
-# `--socket` of phux-server.sh)
+# `--socket` of a server)
 set -uo pipefail
 [ "$#" -ge 2 ] || { sed -n '6p' "$0" >&2; exit 2; }
 app=$1 out=$2

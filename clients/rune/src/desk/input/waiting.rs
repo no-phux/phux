@@ -169,7 +169,7 @@ impl Waiting {
                 && (control.input_ready(&self.terminal) || control.input_waits(&self.terminal))
         });
         if !eligible {
-            return Err(super::PASTE_OFFLINE);
+            return Err(super::paste::PASTE_OFFLINE);
         }
         if text.is_empty()
             || self.bytes == WAIT_BYTES
@@ -343,7 +343,7 @@ impl Desk {
                 Input::Paste { text, epoch } if *epoch == self.connection.view_epoch => {
                     self.send_paste(&waiting.terminal, text);
                 }
-                Input::Paste { .. } => self.say(NoticeKind::Error, super::PASTE_OFFLINE),
+                Input::Paste { .. } => self.say(NoticeKind::Error, super::paste::PASTE_OFFLINE),
             }
             if let Some(mut again) = self.connection.opening.waiting.take() {
                 // Replaying found the terminal no longer taking input: what
