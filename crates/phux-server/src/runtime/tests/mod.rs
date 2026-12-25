@@ -287,5 +287,6 @@ mod geometry;
 mod lifecycle;
 mod listeners;
 mod organization;
+mod palette;
 mod size_lock;
 mod upgrade;
