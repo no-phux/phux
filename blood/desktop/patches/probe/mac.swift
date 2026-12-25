@@ -177,9 +177,11 @@ func notices(_ element: AXUIElement, _ visit: (AXUIElement, String, [String]) ->
 /// Prints them, or does what is called `wanted`: a button, or an action of the notice.
 /// Presses that button of a notice, within ten seconds. `text` is said when the notice shows it.
 func answer(_ wanted: String, _ text: String?) {
+  var shown = text == nil
   for _ in 0..<50 {
-    if let text, notices(shower(), { _, said, _ in said.contains(text) }) { print("shown \(text)") }
-    if notice(wanted) { return }
+    // It may come up between the two looks, so its button waits for its text.
+    if !shown, let text, notices(shower(), { _, said, _ in said.contains(text) }) { print("shown \(text)"); shown = true }
+    if shown && notice(wanted) { return }
     pause(200)
   }
   fail("no notice with \(wanted)")

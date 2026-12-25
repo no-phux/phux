@@ -11,3 +11,7 @@ key ctrl-shift-k
 wait Sessions
 shot finder-light.png
 key escape
+# A program that asks what is behind its text hears of the theme that is on, in a pane that was there before it.
+type clear; bash -c 'stty raw -echo min 0 time 20; printf "\033]11;?\033\\"; dd bs=1 count=28 2>/dev/null | cut -c6-; stty sane'
+key enter
+wait rgb:f

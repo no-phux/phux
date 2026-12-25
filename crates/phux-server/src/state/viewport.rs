@@ -68,6 +68,38 @@ impl ServerState {
         }
     }
 
+    /// Give `client`'s default colours the say over the panes it views, as
+    /// the view that was just used. `None` when they have it already or
+    /// `client` never told its colours.
+    pub(crate) fn take_palette(
+        &mut self,
+        client: ClientId,
+    ) -> Option<phux_protocol::caps::TerminalDefaultColors> {
+        if self.clients.palette_of == Some(client) {
+            return None;
+        }
+        let colors = self
+            .clients
+            .attached
+            .get(&client)?
+            .client_caps
+            .default_colors?;
+        self.clients.palette_of = Some(client);
+        Some(colors)
+    }
+
+    /// Whether `client`'s new colours show at once: not while another view
+    /// that is still here was used after it.
+    pub(crate) fn has_palette_say(&self, client: ClientId) -> bool {
+        let used = |id: ClientId| self.clients.attached.get(&id).map(|c| c.active_seq);
+        match self.clients.palette_of {
+            Some(other) if other != client => {
+                used(other).is_none_or(|seq| used(client) > Some(seq))
+            }
+            _ => used(client).is_some(),
+        }
+    }
+
     /// `client` was just used (typed, clicked, pasted, gained focus), so it
     /// is the most recently used view under every policy (a spawn takes its
     /// size, [`Self::spawn_dims`]). True when that changed and the `active`

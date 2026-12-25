@@ -1,9 +1,13 @@
 # After more output than can be sent, the pane comes with its newest lines only, and the older ones follow.
+# They come in four parts, as a busy Mac takes longer for all than a wait lasts.
 focus
 size 1000 640
 wait $
-sh phux spawn --retain --session work --json -- seq -f 'line %.0f of many that are long enough to fill the way to the app' 1 200000
-wait ended 0
+sh phux spawn --retain --session work --json -- sh -c 'for n in 1 2 3 4; do seq -f "line %.0f of many that are long enough to fill the way to the app" $((n * 50000 - 49999)) $((n * 50000)); touch "$HOME/line-$n"; done'
+repeat 4
+sh until [ -e "$HOME/line-{n}" ]; do sleep 0.1; done; echo lines-{n}-there
+wait lines-{n}-there
+end
 wait 5 of 5
 click 5 of 5
 wait line 200000 of
@@ -14,7 +18,11 @@ run copy
 wait lines copied
 wait copied: line 1
 # A search made at once finds what comes.
-sh phux spawn --retain --session work --json -- seq -f 'row %.0f of many that are long enough to fill the way to the app' 1 200000
+sh phux spawn --retain --session work --json -- sh -c 'for n in 1 2 3 4; do seq -f "row %.0f of many that are long enough to fill the way to the app" $((n * 50000 - 49999)) $((n * 50000)); touch "$HOME/row-$n"; done'
+repeat 4
+sh until [ -e "$HOME/row-{n}" ]; do sleep 0.1; done; echo rows-{n}-there
+wait rows-{n}-there
+end
 wait 6 of 6
 click 6 of 6
 wait row 200000 of
