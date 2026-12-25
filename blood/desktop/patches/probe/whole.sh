@@ -79,6 +79,18 @@ if [ "${ONLY:-}" = keys ]; then
   exit "$failed"
 fi
 
+# What is typed right after something closes, ten times over.
+if [ "${ONLY:-}" = closing ]; then
+  mode=closing
+  settle_in
+  begin
+  reads "the window shows the session" work
+  for round in $(seq 10); do mode="closing-$round"; closings; done
+  act chord cmd-q
+  tail -n 20 "$out/closing.log"
+  exit "$failed"
+fi
+
 for mode in dark light; do
   n=0
   system_is "$mode"

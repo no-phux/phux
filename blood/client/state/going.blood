@@ -1,0 +1,85 @@
+/// What is typed right after a pane was asked to close. Until the server has taken it away it has the
+/// keyboard here, and its program is about to end. The pane that has the keyboard next gets the keys.
+namespace bphux.state
+
+/// Nobody asked for the end: its program has ended, and the server's layout is about to lose it.
+pub const ENDED: u32 = 0
+
+/// `panes` are to go once the server has done what `request` asks.
+pub fn Core.sends_away(mut c: Core, panes: [PaneId], request: u32) {
+    for p in panes { if c.pane_at(p) is .Some(i) { if !c.client.panes[i].going.contains(request) { c.client.panes[i].going.push(request) } } }
+    let typed = if std.mem.take(mut c.after) is .Some(w) { w.typed.clone() } else { [] }
+    c.after = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS, typed })
+}
+
+/// The server refused that, so its panes stay, and have what was typed meanwhile.
+pub fn Core.lets_stay(mut c: Core, request: u32) {
+    if request == ENDED { return }
+    let stay: Vec<PaneId> = []
+    for p in mut c.client.panes { if p.going.contains(request) { p.going.retain { r => r != request }; stay.push(p.id.clone()) } }
+    if stay.is_empty() { return }
+    c.closed.retain { p => !stay.contains(p) }
+    c.pass_on()
+}
+
+/// Whether the pane that has the keyboard is about to go, or went and left the keyboard to none.
+priv fn Core.is_between(c: Core) -> bool {
+    let .Some(w) = c.after else { return false }
+    if c.client.popup is .Some(_) { return false }
+    let p = c.focused() ?? { return !w.typed.is_empty() }
+    if c.client.pane(p) is .Some(x) { !x.going.is_empty() } else { false }
+}
+
+/// Keeps what is meant for the pane that has the keyboard next. False when it can go now.
+pub fn Core.type_after(mut c: Core, a: Action) -> bool {
+    if c.after is .None { return false }
+    c.pass_on()
+    if !c.is_between() { return false }
+    // The person goes elsewhere: that pane is not the one these keys were for.
+    if goes_elsewhere(a) { c.drop_after("You went to another pane."); return false }
+    if !for_the_focused(a) { return false }
+    let w = std.mem.take(mut c.after) ?? { return false }
+    // The end of a key that the pane before had.
+    let is_rest = a is .SendKey { key } && key.press is .Release && w.typed.is_empty()
+    if !is_rest && w.typed.len() < MOST_AHEAD { w.typed.push(a.clone()) }
+    c.after = .Some(move w)
+    true
+}
+
+priv fn goes_elsewhere(a: Action) -> bool {
+    a is .FocusPane { .. } | .FocusDirection { .. } | .NextPane | .PreviousPane | .LastPane | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab
+        | .NextSplitTab | .PreviousSplitTab
+}
+
+/// After any change: hands over what waits, once and in order, or drops it when that took too long.
+pub fn Core.pass_on(mut c: Core) {
+    if c.after is .None || c.client.popup is .Some(_) { return }
+    let shown: Vec<PaneId> = []
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { shown.push(e.pane.clone()) } } }
+    // One that comes back is there to stay.
+    for p in mut c.client.panes { if !shown.contains(p.id) { p.going.clear() } }
+    if c.is_between() {
+        let late = if c.after is .Some(w) { c.now_ns >= w.until_ns } else { false }
+        if !late { return }
+        for p in mut c.client.panes { p.going.clear() }
+        c.no_landing = true
+        c.drop_after("The server did not say whether the pane is closed.")
+        c.after = .None
+        return
+    }
+    let typed = if std.mem.take(mut c.after) is .Some(w) { if c.is_going() { c.after = .Some(Ahead { until_ns: w.until_ns }) }; w.typed.clone() } else { [] }
+    for a in typed { c.act(a) }
+}
+
+/// Whether some pane is still about to go.
+priv fn Core.is_going(c: Core) -> bool { c.client.panes.any({ p => !p.going.is_empty() }) }
+
+/// Drops what waits, and says so with the reason.
+priv fn Core.drop_after(mut c: Core, why: str) {
+    let w = std.mem.take(mut c.after) ?? { return }
+    if !w.typed.is_empty() { c.say(.Warning, "${why} What was typed since is left out.") }
+    c.after = .Some(Ahead { until_ns: w.until_ns })
+}
+
+/// Until when the pane that has the keyboard next is waited for.
+pub fn Core.passes_on(c: Core) -> Option<u64> { if c.is_between() { match c.after { .Some(w) => .Some(w.until_ns), .None => .None } } else { .None } }

@@ -29,5 +29,5 @@ pub fn Core.end_session_two(mut c: Core, id: u32, empty: bool) {
     if c.two is .Some(l) { for s in l.sessions.lines { if id_of_two(s.key) == id { key = .Some(s.key) } } }
     if key is .None { if id == c.client.session.id { key = c.session_two() } }
     let .Some(k) = key else { c.say(.Warning, "that session no longer exists; nothing changed"); return }
-    c.ask_two(bphux.two.end_session(k, empty))
+    if id == c.client.session.id { c.send_away_two([p.id.clone() for p in c.client.panes], bphux.two.end_session(k, empty)) } else { c.ask_two(bphux.two.end_session(k, empty)) }
 }
