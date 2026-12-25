@@ -60,7 +60,10 @@
 - No input method on X11, and the window class comes from the program's file name.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
-- No primary selection on Linux, so a middle click pastes nothing. No system beep.
+- No primary selection on Linux, so a middle click pastes nothing (Blood #4739). No system beep.
+- On X11 the window is drawn at 100 %, whatever scale the desktop has (Blood #2268, with a patch there). Wayland
+  follows the scale of the screen the window is on.
+- Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
 - On Linux a click is timed when the app reads it, not when the hand made it: on a machine that is busy for
   longer than 0.4 s two clicks may count as one each.
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.

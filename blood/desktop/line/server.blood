@@ -166,10 +166,11 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, "the server went away") }
-        heard = true
         if (try frames(mut s.rx, mut core, mut s.typing)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
+        // The answer to a ping, which follows every key, can not be seen.
+        if std.mem.take(mut core.touched) { heard = true }
         if s.rx.len() == 0 { s.unheard = false }
-        if std.sys.Clock.now() >= until { s.more = true; return true }
+        if std.sys.Clock.now() >= until { s.more = true; return heard }
     }
 }
 

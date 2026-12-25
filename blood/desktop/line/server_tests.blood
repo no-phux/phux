@@ -1,0 +1,13 @@
+namespace desk.line
+
+test "the answer to the ping behind a key is no reason to draw, and a pane's words are" {
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    let typing = bphux.net.Typing {}
+    let rx = std.bytes.Bytes.new()
+    bphux.pong(mut rx, 1)
+    frames(mut rx, mut core, mut typing)?
+    assert rx.len() == 0 && !core.touched
+    bphux.ping(mut rx, 2)
+    frames(mut rx, mut core, mut typing)?
+    assert core.touched
+}

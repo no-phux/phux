@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 23:16:57 +0000
+Subject: [PATCH] fix(ui): skip the frames of an X11 window that nobody sees
+
+A minimised window went on laying out and drawing on every change. It now
+skips frames while it is unmapped or called hidden, as Wayland's does, and
+repaints once it is shown again.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index 9e56a78a2749204ce8bbe24dae131b4edfae77a7..ac6ead29d129d105341b5731ccfbd3c55427d701 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -1687,6 +1687,8 @@ static uint64_t present_scene(
+         uint32_t w = s->w_pt, h = s->h_pt;
+         if (!wayland_frame_ready(s) || s->w_pt != w || s->h_pt != h) return 0;
+         wayland_request_frame(s);
++    } else if (!offscreen_only && (s->x11_unmapped || s->x11_minimised)) {
++        return 0;
+     }
+     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
+     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 376e4c86226efbf9dc815340f0c526fb5e027afd..2c4f4e21c2159c3236032c340a419fb1403f955e 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -219,7 +219,9 @@ typedef struct LinuxShell {
+     xcb_window_t      xroot;
+     bool              x11_positioned;
+     uint16_t          xscr_w, xscr_h;
+-    xcb_atom_t        wm_protocols, wm_delete, net_state, net_full, net_above, net_workarea;
++    xcb_atom_t        wm_protocols, wm_delete, net_state, net_full, net_above, net_hidden, net_workarea;
++    // Either one means that no one sees the window, so its frames are skipped until it is shown again.
++    bool              x11_unmapped, x11_minimised;
+     uint32_t          x11_last_rel_time;
+     uint8_t           x11_last_rel_detail;
+     bool              x11_has_rel;
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 48283342e532328a61b4ee2be4ee5e5945eb667b..30560d4b27853529fd1ec40dbb11a9201f4c6b24 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1104,6 +1104,7 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+     s->net_state = intern(s->xcb, "_NET_WM_STATE");
+     s->net_full = intern(s->xcb, "_NET_WM_STATE_FULLSCREEN");
+     s->net_above = intern(s->xcb, "_NET_WM_STATE_ABOVE");
++    s->net_hidden = intern(s->xcb, "_NET_WM_STATE_HIDDEN");
+     s->net_workarea = intern(s->xcb, "_NET_WORKAREA");
+     X11ClipState *cs = x11_clip_acquire(s);
+     if (cs) {
+@@ -1190,6 +1191,21 @@ UI_LINUX_INTERNAL void x11_key_down(LinuxShell *s, const xcb_key_press_event_t *
+     }
+ }
+ 
++// Whether the window manager calls the window minimised. Some keep such a window mapped.
++static bool x11_read_minimised(LinuxShell *s) {
++    xcb_get_property_reply_t *r = xcb_get_property_reply(
++        s->xcb, xcb_get_property(s->xcb, 0, s->xwin, s->net_state, XCB_ATOM_ATOM, 0u, 32u), NULL);
++    if (!r) return false;
++    bool found = false;
++    if (r->type == XCB_ATOM_ATOM && r->format == 32u) {
++        const xcb_atom_t *states = xcb_get_property_value(r);
++        int n = xcb_get_property_value_length(r) / 4;
++        for (int i = 0; i < n; i++) found = found || states[i] == s->net_hidden;
++    }
++    free(r);
++    return found;
++}
++
+ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+     X11ClipState *cs = x11_clip_find(s);
+     xcb_generic_event_t *ev;
+@@ -1288,6 +1304,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+             const xcb_property_notify_event_t *pn = (const xcb_property_notify_event_t *)ev;
+             if (cs && cs->reading && cs->read_incr && pn->window == s->xwin && pn->atom == cs->atom_prop && pn->state == XCB_PROPERTY_NEW_VALUE) {
+                 x11_clip_read_prop(s, cs, cs->atom_prop);
++            } else if (pn->window == s->xwin && pn->atom == s->net_state && s->net_hidden != XCB_ATOM_NONE) {
++                bool was = s->x11_minimised;
++                s->x11_minimised = x11_read_minimised(s);
++                if (was && !s->x11_minimised) exposed = true;
+             } else if (!s->no_key && s->xkb_ctx && s->xkb_rules_names != XCB_ATOM_NONE
+                        && pn->window == s->xroot && pn->atom == s->xkb_rules_names
+                        && pn->state == XCB_PROPERTY_NEW_VALUE) {
+@@ -1298,7 +1318,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+             if (ex->window == s->xwin && ex->count == 0u) exposed = true;
+         } else if (type == XCB_MAP_NOTIFY) {
+             const xcb_map_notify_event_t *mn = (const xcb_map_notify_event_t *)ev;
+-            if (mn->window == s->xwin) exposed = true;
++            if (mn->window == s->xwin) {
++                s->x11_unmapped = false;
++                exposed = true;
++            }
++        } else if (type == XCB_UNMAP_NOTIFY) {
++            if (((const xcb_unmap_notify_event_t *)ev)->window == s->xwin) s->x11_unmapped = true;
+         } else if (s->x11_xkb_ev != 0u && type == s->x11_xkb_ev && !s->no_key) {
+             // XKB MapNotify/NewKeyboardNotify carry only the changed range, not the keysym payload
+             // at send time: refresh immediately so persistent remaps, layout switches, and delayed
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 97c1d5016fb27b861dcade800c8b13a3f15d2180..9a8ea64435a5bf5caab6f81099fe47fa3ae3fafc 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -3707,6 +3707,122 @@ int main(void) {
+     }
+ }
+ 
++test "an X11 window that is unmapped or minimised skips frames, and repaints once shown" {
++    if std.os.target_os() != 0u8 { return }
++    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
++        // A list of events stands in for the X server, and a counter for the GPU.
++        let probe: str = r##"#define _GNU_SOURCE
++#include <stdlib.h>
++#include <xcb/xcb.h>
++static xcb_generic_event_t *next_event;
++static xcb_atom_t wm_states[2];
++static uint32_t wm_count = 0u;
++static xcb_generic_event_t *fake_poll(xcb_connection_t *) {
++    xcb_generic_event_t *ev = next_event;
++    next_event = NULL;
++    return ev;
++}
++static xcb_get_property_cookie_t fake_ask(xcb_connection_t *, uint8_t, xcb_window_t, xcb_atom_t, xcb_atom_t, uint32_t, uint32_t) {
++    return (xcb_get_property_cookie_t){ 0 };
++}
++static xcb_get_property_reply_t *fake_answer(xcb_connection_t *, xcb_get_property_cookie_t, xcb_generic_error_t **) {
++    xcb_get_property_reply_t *r = calloc(1, sizeof(*r) + sizeof(wm_states));
++    if (!r) abort();
++    r->type = XCB_ATOM_ATOM;
++    r->format = 32u;
++    r->length = wm_count;
++    r->value_len = wm_count;
++    for (uint32_t i = 0u; i < wm_count; i++) ((xcb_atom_t *)(r + 1))[i] = wm_states[i];
++    return r;
++}
++#define xcb_poll_for_event fake_poll
++#define xcb_get_property fake_ask
++#define xcb_get_property_reply fake_answer
++#undef _POSIX_C_SOURCE
++#include "pkg/ui/linux/shell_linux.c"
++
++static int renders = 0;
++uint64_t ui_gpu_render_scene(
++    UiGpu *, const TriInst *, uint32_t, const QuadInst *, uint32_t, const TextRun *, uint32_t, const uint8_t *, uint64_t,
++    const StrokeInst *, uint32_t, const ImageInst *, uint32_t, const ClipRect *, uint32_t, float
++) {
++    renders++;
++    return 1uLL;
++}
++void ui_gpu_resize(UiGpu *, uint32_t, uint32_t, float) {}
++void ui_gpu_retire_swapchain(UiGpu *) {}
++void ui_gpu_set_icon_run_prefix(UiGpu *, uint32_t) {}
++UiText *ui_gpu_text(UiGpu *) { return NULL; }
++float ui_text_measure(UiText *, float, const uint8_t *, uint64_t, float, uint32_t, const uint8_t *, uint64_t) { return 0.0f; }
++
++enum { WIN = 7, STATE = 50, HIDDEN = 51, FULL = 52 };
++static LinuxShell s = {
++    .kind = UI_SURFACE_XCB, .w_pt = 100u, .h_pt = 50u, .wake_fds = { -1, -1 }, .no_key = true,
++    .xwin = WIN, .net_state = STATE, .net_hidden = HIDDEN,
++};
++static uint64_t host;
++
++// Reads one event. Whether it asked for a repaint.
++static bool read_event(uint8_t type, xcb_window_t window) {
++    xcb_generic_event_t *ev = calloc(1, sizeof(*ev));
++    if (!ev) abort();
++    ev->response_type = type;
++    if (type == XCB_MAP_NOTIFY) ((xcb_map_notify_event_t *)ev)->window = window;
++    if (type == XCB_UNMAP_NOTIFY) ((xcb_unmap_notify_event_t *)ev)->window = window;
++    if (type == XCB_PROPERTY_NOTIFY) {
++        ((xcb_property_notify_event_t *)ev)->window = window;
++        ((xcb_property_notify_event_t *)ev)->atom = STATE;
++    }
++    s.repaint_pending = false;
++    next_event = ev;
++    pump_x11(&s);
++    return s.repaint_pending;
++}
++
++static bool draws(void) {
++    int before = renders;
++    (void)blood_linux_present(host, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0, 0);
++    return renders > before;
++}
++
++int main(void) {
++    pthread_mutex_init(&s.mu, NULL);
++    ui_shell_core_init(&s.core, true);
++    s.gpu = (UiGpu *)&s;
++    s.xcb = (xcb_connection_t *)&s;
++    host = ui_host_table_alloc(&g_shells, &s);
++    if (!draws()) return 1;
++
++    // Unmapped, as most window managers do it.
++    if (read_event(XCB_UNMAP_NOTIFY, WIN + 1) || !draws()) return 2;
++    if (read_event(XCB_UNMAP_NOTIFY, WIN) || draws()) return 3;
++    if (!read_event(XCB_MAP_NOTIFY, WIN) || !draws()) return 4;
++
++    // Still mapped, and only called hidden.
++    wm_states[0] = FULL;
++    wm_count = 1u;
++    if (read_event(XCB_PROPERTY_NOTIFY, WIN) || !draws()) return 5;
++    wm_states[1] = HIDDEN;
++    wm_count = 2u;
++    if (read_event(XCB_PROPERTY_NOTIFY, WIN) || draws()) return 6;
++    wm_count = 0u;
++    if (!read_event(XCB_PROPERTY_NOTIFY, WIN) || !draws()) return 7;
++
++    // Both: it is seen again when both are over.
++    wm_count = 2u;
++    (void)read_event(XCB_UNMAP_NOTIFY, WIN);
++    (void)read_event(XCB_PROPERTY_NOTIFY, WIN);
++    (void)read_event(XCB_MAP_NOTIFY, WIN);
++    if (draws()) return 8;
++    wm_count = 0u;
++    if (!read_event(XCB_PROPERTY_NOTIFY, WIN) || !draws()) return 9;
++    return 0;
++}
++"##
++        assert run_wayland_probe(probe)?
++    }
++}
++
+ test "a Wayland window shown again gets back its title, app id, minimum size, decoration and fullscreen, and never acks a configure from before it hid" {
+     if std.os.target_os() != 0 { return }
+     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {

@@ -84,7 +84,8 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
-    a.behind = true
+    // A frame now would show nothing new, and make the program's answer wait.
+    if only_types(a, e) { cmds.unseen() } else { a.behind = true }
     match move e {
         .Quit => { a.quit = true },
         .Heard { to, news } => {
@@ -113,6 +114,18 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         },
     }
     if a.quit { cmds.quit() }
+}
+
+/// Whether all that this does is to send a key to a program. The picture changes when the program answers.
+priv fn only_types(a: App, e: Event) -> bool {
+    let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
+    let w = a.window(win) ?? { return false }
+    let line = a.keyed(w) ?? { return false }
+    if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) { return false }
+    let n = a.numbered(line) ?? { return false }
+    let on = a.lines[n].core.client.focus() ?? { return false }
+    // Typing goes back to the newest rows.
+    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
 }
 
 /// Gives the keyboard to what is open now, where `top` was. A press gave it to what it hit; while nothing is
