@@ -305,12 +305,13 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && matrix.part == 'tests'"
         run: bun tools/main.ts desk test .
-      - name: The client's state
+      - name: The client's state and its connections
         if: "!cancelled() && matrix.part == 'tests'"
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test state
+          "$BLOOD" test net
       - name: Run the scripts
         if: matrix.part != 'tests'
         env:
