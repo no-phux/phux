@@ -378,7 +378,7 @@ export async function liveCheck(
     await server.stop("SIGKILL");
     await step(
       "a server that stays away ends the client with a reason",
-      () => left(1) && text().includes("went away"),
+      () => left(69) && text().includes("went away"),
     );
   } finally {
     await server.close();
