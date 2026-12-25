@@ -20,7 +20,7 @@
 
 int32_t phux_native_app_start(void);
 
-/* Linux: becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
+/* Linux: the connections to the display and the bus, and what has come from them. Becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
 int32_t phux_native_app_wake_fd(void);
 
 /* macOS. `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
@@ -46,6 +46,7 @@ int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
  * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why),
+ * 'p' dropped files and links, 't' dropped text (`ui`'s handle of the window, x, y in points, then what),
  * 'l' open at login ("on", "off", "ask" or "none", why a change failed), 'd' "dark" or "light".
  * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
 uint64_t phux_native_app_event_len(void);
@@ -57,6 +58,13 @@ int32_t phux_native_watch_look(void);
 /* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
+
+/* macOS. The window takes drops from now on. On Linux every window does. */
+void phux_native_take_drops(uint64_t window);
+
+/* Linux with X11. Makes a 'm' event of `command` at each press of `key`, whatever program is in front. `mods` are
+ * `ui`'s. A key of 0 ends it, and so does another one. */
+int32_t phux_native_hold_key(uint32_t key, uint32_t mods, const uint8_t *command, uint64_t len);
 
 /* macOS. The files on the clipboard, each path ending in NUL. Fills `out` when `cap` holds all; returns their length. */
 uint64_t phux_native_clipboard_files(uint8_t *out, uint64_t cap);

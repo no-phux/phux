@@ -21,7 +21,7 @@ index 65db3c303835743d4ca7adf1d96ef51a0c04339e..e6f251df39a7ad52c9c79a12cc46775e
      assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
  
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e392508ba 100644
+index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..ed2dfb6d1363650e5c3d65dd0450fe1f40e86773 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -58,8 +58,9 @@ test "shell_linux.c names every key and modifier the wire's way, so the one deco
@@ -74,7 +74,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
          ] {
              assert pkg.contains(opt)
          }
-@@ -2368,8 +2370,67 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
+@@ -2368,8 +2370,69 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
      assert(ev.kind == kind && ev.mods == mods);
  }
  
@@ -135,6 +135,8 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
 +    expect_scroll(s, 0, 0, -384);
 +}
 +
++static bool hear_nothing(const UiLinuxNative *, uint32_t, void *) { return false; }
++
  int main(void) {
      LinuxShell s = { .mu = PTHREAD_MUTEX_INITIALIZER };
 +    check_scrolls(&s);
@@ -142,16 +144,16 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      send_x11(&s, XCB_BUTTON_PRESS, 1, XCB_MOD_MASK_SHIFT);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL);
      send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_1);
-@@ -2429,6 +2490,19 @@ int main(void) {
+@@ -2429,6 +2492,19 @@ int main(void) {
      expect(&s, EV_BLUR, 0);
      expect(&s, EV_DOWN, 0);
      expect(&s, EV_UP, 0);
 +
-+    // Ctrl+Q quits, unless the app has asked for the shell's keys.
++    // Ctrl+Q quits, unless the app hears what the display says.
 +    xkb_state_update_mask(s.xkb_st, XCB_MOD_MASK_CONTROL, 0, 0, 0, 0, 0);
 +    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
 +    expect(&s, EV_QUIT, 0);
-+    s.app_chords = true;
++    blood_linux_tap(hear_nothing);
 +    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
 +    assert(s.inbox[s.head].a == 'q');
 +    expect(&s, EV_KEY, UI_MOD_CMD);
@@ -162,7 +164,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      xkb_state_unref(s.xkb_st);
      xkb_keymap_unref(s.xkb_map);
      xkb_context_unref(s.xkb_ctx);
-@@ -2531,11 +2605,9 @@ static void check_x11(void) {
+@@ -2531,11 +2607,9 @@ static void check_x11(void) {
      assert(sc.kind == EV_SCROLL && sc.mods == UI_MOD_OPT && sc.b == 24 * 16);
      assert(mv.t_ns == sc.t_ns);
  
@@ -175,7 +177,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      assert(s.head == s.tail);
      s.ignores_mouse = true;
      send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 100, 100);
-@@ -2630,6 +2702,7 @@ static void check_wayland(void) {
+@@ -2630,6 +2704,7 @@ static void check_wayland(void) {
      // Enter without motion emits EV_MOVE divided by ui_scale only (not buffer scale), then axis.
      ptr_l.enter(&s, s.wl_ptr, 4, s.wl_surf, wl_fixed_from_int(100), wl_fixed_from_int(50));
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(10));
@@ -183,7 +185,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      HostEvent mv = pop_ev(&s);
      HostEvent sc = pop_ev(&s);
      assert(s.ptr_inside && s.head == s.tail);
-@@ -2642,6 +2715,7 @@ static void check_wayland(void) {
+@@ -2642,6 +2717,7 @@ static void check_wayland(void) {
      assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16 && !s.ptr_inside);
      ptr_l.enter(&s, s.wl_ptr, 6, s.wl_surf, wl_fixed_from_int(250), wl_fixed_from_int(150));
      ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(-10));
@@ -191,24 +193,15 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      mv = pop_ev(&s);
      sc = pop_ev(&s);
      assert(s.ptr_inside && s.head == s.tail);
-@@ -2681,7 +2755,7 @@ test "X11 and Linux key repeat classification helpers match UI_MOD_REPEAT contra
-         assert focus.contains("s->x11_has_rel = false;")
-         assert c.contains("static inline uint32_t linux_key_event_mods(uint32_t mods, bool is_repeat)")
-         assert c.contains("uint32_t ev_mods = linux_key_event_mods(mods, is_repeat);")
--        assert press.contains("key_down_repeat(s, kp->detail, is_rep);")
-+        assert press.contains("x11_key_down(s, kp, is_rep);") && x11.contains("key_down_repeat(s, kp->detail, is_rep);")
-         assert c.contains("key_down_repeat(s, key, false);")
-         assert c.contains("key_down_repeat(s, s->rep_key, true);")
-         assert x11.contains("static inline bool x11_repeat_consume_press(")
-@@ -2736,6 +2810,7 @@ struct xkb_state {
- 
+@@ -2737,6 +2813,7 @@ struct xkb_state {
  typedef struct LinuxShell {
      struct xkb_state *xkb_st;
-+    bool app_chords;
  } LinuxShell;
++static void *g_tap;
  
  static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
-@@ -2749,6 +2824,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
+     (void)key;
+@@ -2749,6 +2826,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
  static uint32_t xkb_keysym_to_utf32(xkb_keysym_t sym) { return (uint32_t)sym; }
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static int32_t named_key_code(xkb_keysym_t sym) { return sym == XKB_KEY_Return ? 13 : 0; }
@@ -216,7 +209,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
  static uint64_t mono_ns(void) { return 1uLL; }
  static int g_fs_toggles = 0;
  static uint64_t toggle_fullscreen(LinuxShell *s) { (void)s; g_fs_toggles++; return 0u; }
-@@ -5303,7 +5379,7 @@ int main(void) {
+@@ -5303,7 +5381,7 @@ int main(void) {
      }
  }
  
@@ -225,7 +218,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      if std.os.target_os() != 0 { return }
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let probe = r##"#define _POSIX_C_SOURCE 200809L
-@@ -5312,12 +5388,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
+@@ -5312,12 +5390,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
  #include <webgpu/webgpu.h>
  #include <webgpu/wgpu.h>
  
@@ -242,7 +235,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
  }
  static void count_release(WGPUInstance instance) {
      released++;
-@@ -5331,8 +5408,9 @@ static size_t fake_enumerate_adapters(
+@@ -5331,8 +5410,9 @@ static size_t fake_enumerate_adapters(
      assert(instance != NULL);
      assert(options != NULL);
      assert(options->nextInChain == NULL);
@@ -253,7 +246,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      enumerated++;
      return fake_adapter_count;
  }
-@@ -5363,24 +5441,24 @@ int main(void) {
+@@ -5363,24 +5443,24 @@ int main(void) {
  
      fake_adapter_count = 0u;
      assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
@@ -285,25 +278,15 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      return 0;
  }
  "##
-@@ -6517,7 +6595,7 @@ typedef uint32_t xkb_keysym_t;
- #define XKB_KEY_F11 0xFFBEu
+@@ -6518,6 +6598,7 @@ typedef uint32_t xkb_keysym_t;
  #define XKB_KEY_space 0x20u
  struct xkb_state { uint32_t mods; };
--typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
-+typedef struct LinuxShell { struct xkb_state *xkb_st; bool app_chords; } LinuxShell;
+ typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
++static void *g_tap;
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
  static uint64_t mono_ns(void) { return 1uLL; }
-@@ -6533,7 +6611,7 @@ static void push(LinuxShell *s, HostEvent ev) { (void)s; if (g_n < 16) g_ev[g_n+
-         ksrc.push(r##"
- int main(void) {
-     struct xkb_state st = { 0u };
--    LinuxShell s = { &st };
-+    LinuxShell s = { .xkb_st = &st };
-     key_down_sym_repeat(&s, 0xE9u, 0xE9u, false);
-     key_down_sym_repeat(&s, 0x10065E5u, 0x65E5u, false);
-     key_down_sym_repeat(&s, 0x101F600u, 0x1F600u, false);
-@@ -7380,7 +7458,7 @@ static int test_basic_and_sizing(void) {
+@@ -7380,7 +7461,7 @@ static int test_basic_and_sizing(void) {
      if (er[1].size_milli != (uint16_t)(16u * 16u)) return 13;
      if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
      if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
@@ -312,7 +295,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
      if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
      linux_oob_filter_free(&oob);
-@@ -8035,7 +8113,7 @@ int main(void) {
+@@ -8035,7 +8116,7 @@ int main(void) {
  }
  
  test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
@@ -321,7 +304,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
          let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
-@@ -8047,7 +8125,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -8047,7 +8128,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -330,7 +313,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
          ] { assert abi.contains(row) }
          assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
          for row in [
-@@ -8062,7 +8140,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -8062,7 +8143,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
              "x11_button_code(bp->detail, &btn)",
              "push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),",
@@ -339,7 +322,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
          ] { assert x11.contains(row) }
  
          let w_ix = wl.find("static inline bool wayland_button_code(") ?? 0
-@@ -8088,11 +8166,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+@@ -8088,11 +8169,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
  _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
  _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
  _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
@@ -353,7 +336,7 @@ index f92396f431c6f57dd2fcc5f3858ea699a67a48bb..a8b7fe66afa378227824ad3c2164620e
  
  "##
          c_src.push(wl_helper)
-@@ -8104,13 +8182,19 @@ int main(void) {
+@@ -8104,13 +8185,19 @@ int main(void) {
      if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
      if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
      if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;

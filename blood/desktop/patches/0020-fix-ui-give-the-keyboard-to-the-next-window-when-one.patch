@@ -9,10 +9,10 @@ a turn. AppKit then made no other window key: the one that stayed took no
 letter until a click.
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 68ffdb8d0a01a8e01b74369ef0523ec9d502ff23..d42af4421947be9d34f508ca8917f65f7319e23e 100644
+index b9df27d302879cb01afe7210f20d14fbf94215e7..28270434a0b1eac869cedb56431109ee3757655e 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -2285,6 +2285,19 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+@@ -2284,6 +2284,19 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
  }
  @end
  
@@ -32,7 +32,7 @@ index 68ffdb8d0a01a8e01b74369ef0523ec9d502ff23..d42af4421947be9d34f508ca8917f65f
  // Unhooks every AppKit callback that names s and drops s's strong fields: ARC releases a field
  // only when it is assigned, and free(s) assigns nothing, so each one goes to nil here first.
  // Leaves the singleton NSApp delegate intact for any other open or future windows.
-@@ -2307,8 +2320,11 @@ static void detach_appkit(MacShell *s) {
+@@ -2306,8 +2319,11 @@ static void detach_appkit(MacShell *s) {
      if (s->window) {
          if (s->tabbed || g_close_menu_tabbed || g_close_menu_desired) sync_close_menu_for_key_window(s->window);
          s->window.delegate = nil;

@@ -437,10 +437,10 @@ index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a
 +    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index ce15234de4467cd9246e0e4721c4cf24daae6498..a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d 100644
+index 2bae8bf9abc59c7f11cbf489bd86f922b904bdac..02c06385c61f7296b17bc2ab4a8d39676ef6e161 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1540,6 +1540,8 @@ static void linux_lower_icons(
+@@ -1560,6 +1560,8 @@ static void linux_lower_icons(
              glyph = ui_lookup_symbol(name, ic->byte_len);
          }
          tr.face = 0u;
@@ -449,7 +449,7 @@ index ce15234de4467cd9246e0e4721c4cf24daae6498..a4b1e3fc468acdd3ffd497f6a2fc905c
  
          // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
          // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
-@@ -1551,7 +1553,7 @@ static void linux_lower_icons(
+@@ -1571,7 +1573,7 @@ static void linux_lower_icons(
              float req_pt = (float)ic->size_milli / 16.0f;
              pt = req_pt < cap_pt ? req_pt : cap_pt;
          } else {
@@ -459,10 +459,10 @@ index ce15234de4467cd9246e0e4721c4cf24daae6498..a4b1e3fc468acdd3ffd497f6a2fc905c
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 4de230028ddd46ee16d3cba952a3e00779437fcf..59a6e1e4977a46472e95e77258561e0c1b239269 100644
+index d656f49e6529d23c4c3aab47bed5c35901195a8a..b34bf33455c2a48c1a0e44cde5fbf3d9d55959a7 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -180,7 +180,7 @@ typedef struct LinuxShell {
+@@ -178,7 +178,7 @@ typedef struct LinuxShell {
      // The app's cursor, which the compositor hears of while it has given this window its text input.
      UiImeCursor                       ti_cursor;
      bool                              ti_here, ti_enabled;
@@ -942,10 +942,10 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      (void)t;
      errno = ENOSYS;
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index afff16ab8075dbf2f93c6871cbb56dcacbf9cf4d..011bc867c4a885cddfa158c257f215e047be34a8 100644
+index edd8bac05150dd934730db206390d8eb6e90a6f0..c52810d7e6e5b2167a6295b8643c1e7a781b4950 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -185,6 +185,11 @@ uint32_t       ui_text_shape_band(
+@@ -179,6 +179,11 @@ uint32_t       ui_text_shape_band(
  // The atlas rows written since the last call, [*y0, *y1); false when there are none.
  bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
  const uint8_t *ui_text_atlas(const UiText *t);

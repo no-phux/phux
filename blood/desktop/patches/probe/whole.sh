@@ -211,6 +211,10 @@ for mode in dark light; do
   result $? "the password arrives"
   finds "secure false" act secure
   result $? "and the keyboard is free again"
+  act drag "$home/a folder"
+  prints "a dropped folder is its path, quoted" "a folder'" work:0.0
+  act drag "dropped-$mode"
+  prints "dropped text is typed" "dropped-$mode" work:0.0
   open -a "$app" "$home/a folder"
   sleep 2
   shot folder

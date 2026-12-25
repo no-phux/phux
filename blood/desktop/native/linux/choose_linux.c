@@ -111,27 +111,10 @@ int32_t phux_native_choose(const uint8_t *encoded, uint64_t len) {
     return native_call(msg, dialog_answered, a);
 }
 
-static int hex(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    c = (char)(c | 32);
-    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-}
-
 /* The path of a file URL, or NULL. Paths that are not UTF-8 are left out, as elsewhere in the app. */
 static char *path_of(const char *url) {
-    if (strncmp(url, "file://", 7) != 0) return NULL;
-    url = strchr(url + 7, '/');
-    char *path = url != NULL ? malloc(strlen(url) + 1) : NULL;
-    if (path == NULL) return NULL;
-    char *at = path;
-    while (*url != 0) {
-        int high = *url == '%' ? hex(url[1]) : -1;
-        int low = high >= 0 ? hex(url[2]) : -1;
-        *at++ = low >= 0 ? (char)(high * 16 + low) : *url;
-        url += low >= 0 ? 3 : 1;
-    }
-    *at = 0;
-    if (memchr(path, 0, (size_t)(at - path)) == NULL && dbus_validate_utf8(path, NULL)) return path;
+    char *path = native_path_of(url);
+    if (path == NULL || dbus_validate_utf8(path, NULL)) return path;
     free(path);
     return NULL;
 }

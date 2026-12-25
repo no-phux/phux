@@ -10,7 +10,7 @@ caret and selection, presses and focus, and what changes. libdbus is opened
 at run time.
 
 diff --git a/pkg/ui/linux/AGENTS.md b/pkg/ui/linux/AGENTS.md
-index 3f65a9f9691c5af5a76f6fcdefd18fce3359cc01..f0c3414dd79c5f24809f4a35a709330844ac45de 100644
+index 26b565c54dcff8f4420e11c45b5d05b318375837..42a086df9ad3bc9ff70d91dc42d4443e913b0f78 100644
 --- a/pkg/ui/linux/AGENTS.md
 +++ b/pkg/ui/linux/AGENTS.md
 @@ -32,6 +32,6 @@ Run `blood test pkg/ui/window/wayland_tests.blood` with `DISPLAY` unset and `WAY
@@ -1673,7 +1673,7 @@ index 0000000000000000000000000000000000000000..5f737b4763a1c803336b653beecb9d59
 +    return g_atspi_wake >= 0;
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41e45ed22a 100644
+index 02c06385c61f7296b17bc2ab4a8d39676ef6e161..1d9cbca46b04d1fa18d88e2192e8a1a79b9c1b45 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -374,6 +374,7 @@ UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
@@ -1702,7 +1702,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
  UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt) {
      push(s, (HostEvent){ .kind = kind, .mods = mods, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = mono_ns() });
  }
-@@ -1919,8 +1931,7 @@ uint64_t blood_ui_capabilities(void) {
+@@ -1939,8 +1951,7 @@ uint64_t blood_ui_capabilities(void) {
      const char *wl = getenv("WAYLAND_DISPLAY");
      const char *x = getenv("DISPLAY");
      if (x && *x && !(wl && *wl)) caps |= UI_CAP_PANEL_ORIGIN;
@@ -1712,7 +1712,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
  #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
      caps |= UI_CAP_A11Y;
  #endif
-@@ -2060,6 +2071,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
+@@ -2080,6 +2091,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
      s->title[tl] = '\0';
      if (s->kind == UI_SURFACE_WAYLAND) wayland_set_title(s);
      else if (s->kind == UI_SURFACE_XCB) x11_set_title(s);
@@ -1720,7 +1720,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
      return s->dead ? 0u : 1u;
  }
  
-@@ -2334,6 +2346,18 @@ uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t
+@@ -2354,6 +2366,18 @@ uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t
  uint64_t blood_ui_shader_reload_status(uint64_t host, uint8_t *msg_out, uint64_t msg_cap) {
      (void)host; (void)msg_out; (void)msg_cap; return 0u;
  }
@@ -1739,7 +1739,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
  uint64_t blood_ui_a11y_update(
      uint64_t host,
      const UiA11yNode *nodes, uint64_t node_count,
-@@ -2345,7 +2369,7 @@ uint64_t blood_ui_a11y_update(
+@@ -2365,7 +2389,7 @@ uint64_t blood_ui_a11y_update(
      BORROW_SHELL(s, host);
      if (!s || s->dead) return 0u;
      pthread_mutex_lock(&g_linux_a11y_mu);
@@ -1748,7 +1748,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
      uint64_t ok = 0u;
      if (s->a11y) {
          ok = ui_linux_a11y_update(
-@@ -2368,7 +2392,7 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
+@@ -2388,7 +2412,7 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
      BORROW_SHELL(s, host);
      if (!s || s->dead || !text || text_len == 0u) return 0u;
      pthread_mutex_lock(&g_linux_a11y_mu);
@@ -1757,7 +1757,7 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
      uint64_t ok = 0u;
      if (s->a11y) ok = ui_linux_a11y_announce(s->a11y, text, text_len, polite != 0uLL) ? 1u : 0u;
      pthread_mutex_unlock(&g_linux_a11y_mu);
-@@ -2384,6 +2408,9 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
+@@ -2404,6 +2428,9 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
  uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint64_t count) {
      BORROW_SHELL(s, host);
      if (!s || s->dead || !cursor || count == 0u) return 0u;
@@ -1768,10 +1768,10 @@ index a4b1e3fc468acdd3ffd497f6a2fc905c73ed505d..27e057e0b1b8ec287af527ec53122c41
      UiImeCursor next = cursor[0];
      if (next.active == 0u) {
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 59a6e1e4977a46472e95e77258561e0c1b239269..1405de2ecd2667306e3dc7ff1ffbc46192fb7f1f 100644
+index b34bf33455c2a48c1a0e44cde5fbf3d9d55959a7..419da5dee796b6d9ecc1d421a64e6a63ff59afe4 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -340,6 +340,7 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
+@@ -315,6 +315,7 @@ UI_LINUX_INTERNAL int      ui_linux_poll_fds(LinuxShell *s, uint64_t host, struc
  UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
  UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
  UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
@@ -1779,7 +1779,7 @@ index 59a6e1e4977a46472e95e77258561e0c1b239269..1405de2ecd2667306e3dc7ff1ffbc461
  UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);
  UI_LINUX_INTERNAL float    ui_scale_of(const LinuxShell *s);
  UI_LINUX_INTERNAL float    effective_scale(const LinuxShell *s);
-@@ -377,6 +378,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
+@@ -352,6 +353,9 @@ UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor ne
  // X11/XCB backend (x11_linux.c).
  UI_LINUX_INTERNAL void     configure_x11_window_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     x11_panel_origin(LinuxShell *s, float *xy);
@@ -1790,10 +1790,10 @@ index 59a6e1e4977a46472e95e77258561e0c1b239269..1405de2ecd2667306e3dc7ff1ffbc461
  UI_LINUX_INTERNAL void     sync_x11_min_size(LinuxShell *s);
  UI_LINUX_INTERNAL bool     open_x11(LinuxShell *s);
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index 011bc867c4a885cddfa158c257f215e047be34a8..1c058e9acc66efb81b564101b08869ff778fd643 100644
+index c52810d7e6e5b2167a6295b8643c1e7a781b4950..cbeada1b5ed9c509ecac8fd639bff500b1d90a87 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -138,9 +138,10 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
+@@ -132,9 +132,10 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
  #define UI_MAX_IMAGE_DIM 16384u
  #define UI_NO_CLIP      0xFFFFFFFFu
  
@@ -1806,7 +1806,7 @@ index 011bc867c4a885cddfa158c257f215e047be34a8..1c058e9acc66efb81b564101b08869ff
  bool         ui_linux_a11y_update(
      UiLinuxA11y *a,
      const UiA11yNode *nodes, uint64_t node_count,
-@@ -150,6 +151,9 @@ bool         ui_linux_a11y_update(
+@@ -144,6 +145,9 @@ bool         ui_linux_a11y_update(
  );
  bool         ui_linux_a11y_announce(UiLinuxA11y *a, const uint8_t *text, uint64_t text_len, bool polite);
  void         ui_linux_a11y_destroy(UiLinuxA11y *a);
@@ -1817,7 +1817,7 @@ index 011bc867c4a885cddfa158c257f215e047be34a8..1c058e9acc66efb81b564101b08869ff
  // Text (text_linux.c, for wgpu_linux.c): an R8 2048x2048 glyph atlas in 4 subpixel bins, rasterized
  // by FreeType from the faces Fontconfig finds, shaped by HarfBuzz.
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 794978877feee0479c83a3692ab1039639767f8f..e4f6e67d7fe2b31420b3d3f820c1f66e2f6f3178 100644
+index 832280a1487edfbea8a5bd7508a815d5c2fa0c79..cfa94df443250cd548a8f3822c56d69eae93a88c 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -134,6 +134,14 @@ UI_LINUX_INTERNAL bool x11_panel_origin(LinuxShell *s, float *xy) {
@@ -1835,7 +1835,7 @@ index 794978877feee0479c83a3692ab1039639767f8f..e4f6e67d7fe2b31420b3d3f820c1f66e
  UI_LINUX_INTERNAL bool x11_set_panel_origin(LinuxShell *s, float x, float y) {
      // Match display metrics: UI zoom changes content size, not screen coordinates.
      float px = roundf(x * s->scale), py = roundf(y * s->scale);
-@@ -1321,6 +1329,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1305,6 +1313,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              if (x11_configure_size_pt(cn->width, cn->height, effective_scale(s), &nw, &nh)) {
                  set_size(s, nw, nh);
              }
@@ -1843,7 +1843,7 @@ index 794978877feee0479c83a3692ab1039639767f8f..e4f6e67d7fe2b31420b3d3f820c1f66e
 +            x11_a11y_origin(s);
 +#endif
          } else if (type == XCB_KEY_PRESS) {
-             xcb_key_press_event_t *kp = (xcb_key_press_event_t *)ev;
+             const xcb_key_press_event_t *kp = (const xcb_key_press_event_t *)ev;
              bool is_rep = x11_repeat_consume_press(
 diff --git a/pkg/ui/package.blood b/pkg/ui/package.blood
 index ce009341439ea478a4fcab94e0c07c9dad8eacd3..7f2e0cbd00a627be0aad9c5bc838ed509cc5d8da 100644

@@ -36,10 +36,10 @@ index 6d95f9bdb2b0644e280abfb6d2ffc438c4553cc4..43682d8127394c68034f408050f3c29d
  pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
      c.items.push(ui.Effect<Msg>.Send { msg: move msg })
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 61f81a5550563fdeb0ed3d4962bbabd7ee60893c..d15374aad96dcd9d7fa02b4136932c41c3b08ff0 100644
+index b6a8fd3f15a30e08d0702e361108e7bb6b1f027d..3c4f4d12023e1b88f0571b237dfc91cab987a021 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -2461,8 +2461,9 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
+@@ -2459,8 +2459,9 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
  }
  
  pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, slot: u64, move sink: ui.Cmds<Msg>) -> ui.app.TurnPump<Msg> {

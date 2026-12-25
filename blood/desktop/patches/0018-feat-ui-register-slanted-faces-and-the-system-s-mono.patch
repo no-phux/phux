@@ -22,10 +22,10 @@ index 392cf4bfe871fd86ce1fe3c1ded5823dcef7142f..15ff5392f1112719f9c90c7ec1a25bda
  namespace ui.engine
  
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 3a8e39a7c62150bdedcf0cf94c28ad835578534d..16eb40d3348b4d746663e42ba8b3c78d0fbca8f6 100644
+index 1d9cbca46b04d1fa18d88e2192e8a1a79b9c1b45..e788f4265842831b7476118e0e12ca910975ce02 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1804,7 +1804,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
+@@ -1824,7 +1824,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
  uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || face > 255u) return 0;
@@ -78,10 +78,10 @@ index f6a6d8d7d5cafb05c2066deff609edd39ce951e0..285560bbe9b794b59eaa9abc2a41ea52
      // Whatever the slot held before, no glyph or sized face made from it is used again.
      for (uint32_t i = 0; i < FONT_CACHE; i++) {
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index fcf5f3df7ef6dffcca8ee0b88b32b33d1df0af0f..64eeaf57eb685f3de003ec0d8858318a8a63a9eb 100644
+index cbeada1b5ed9c509ecac8fd639bff500b1d90a87..87bdec2174809a5fd5850f583d233e9378f6a211 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -125,6 +125,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
+@@ -115,6 +115,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
  #define UI_FACE_LIGHT        5u
  #define UI_FACE_TABULAR_MONO 6u
  #define UI_FACE_USER         16u
@@ -155,10 +155,10 @@ index ffd7e807c2a65aec01c51d8f52e6a8c3f21ba639..b5115d15bf766f75cd45d49700a40e8c
      replace_face(m, (uint8_t)face, desc);
      return desc != NULL;
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index c6a91ad3751cca40a349f4475ad577b967bdc02a..d1043f526a846e8c5d5545555a0fbc6ade23f36d 100644
+index 9d5df3e8c3d7cbe10f7d452e33774e001ad0b211..7642aeeea9d90367e79ecd5179325641b2572998 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -3871,7 +3871,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
+@@ -3870,7 +3870,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
      if (!s || !s->metal || face > 255u) return 0;
      bool ok;
      @autoreleasepool {

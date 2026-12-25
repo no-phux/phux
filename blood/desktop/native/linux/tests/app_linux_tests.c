@@ -224,9 +224,9 @@ static void check_look(void) {
 int main(void) {
     CHECK(phux_native_app_wake_fd() == -1 && POST("a\0a\0a\0\0") == NATIVE_ERR_UNSUPPORTED);
 #ifdef NATIVE_BUS_LIBRARY /* one that is not there */
-    CHECK(phux_native_app_start() == NATIVE_ERR_UNSUPPORTED && phux_native_app_start() == NATIVE_ERR_UNSUPPORTED);
+    CHECK(phux_native_app_start() == NATIVE_OK && phux_native_app_start() == NATIVE_OK);
     CHECK(POST("a\0a\0a\0\0") == NATIVE_ERR_UNSUPPORTED && CHOOSE("a\0\0\0\0\0\0") == NATIVE_ERR_UNSUPPORTED);
-    CHECK(phux_native_app_wake_fd() == -1 && phux_native_app_event_len() == 0);
+    CHECK(phux_native_app_wake_fd() >= 0 && phux_native_app_event_len() == 0);
     if (g_failed == 0) puts("app_linux without libdbus: ok");
     return g_failed != 0;
 #endif

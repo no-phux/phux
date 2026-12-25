@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:05:47 +0000
+Subject: [PATCH] feat(ui): an activating panel on Linux has no title bar and
+ keeps the keyboard
+
+
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index 170fd8605bedd79686e4a7ef4f1aec79e5f9166f..263a7580837001612e8ff2372fc9b4aee78df5a7 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -1213,7 +1213,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+     if (reg->manager) {
+         reg->request = has_staged_layer ? staged_layer : (LayerRequest){
+             .layer = s->is_overlay ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+-            .keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND,
++            // Some compositors take the keyboard back at once from a panel that has it on demand.
++            .keyboard = s->activating ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE
++                                      : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND,
+             .output = UINT32_MAX,
+         };
+         uint32_t index = reg->request.output;
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index cfa94df443250cd548a8f3822c56d69eae93a88c..e921781ebaf7dc12f5d610107eb535b03876e058 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1233,6 +1233,11 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
+     if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE) {
+         xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, s->wm_protocols, XCB_ATOM_ATOM, 32, 1, &s->wm_delete);
+     }
++    if (s->is_panel) {
++        // Without a title bar, as Motif's hints say it: flags, functions, decorations.
++        xcb_atom_t motif = intern(s->xcb, "_MOTIF_WM_HINTS");
++        if (motif != XCB_ATOM_NONE) xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, motif, motif, 32, 5, (const uint32_t[5]){ 2u });
++    }
+     if (override_redirect || s->is_panel) {
+         const char *type_name = override_redirect ? "_NET_WM_WINDOW_TYPE_NOTIFICATION"
+                               : (!s->activating ? "_NET_WM_WINDOW_TYPE_UTILITY" : NULL);

@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 20:51:59 +0000
+Subject: [PATCH] feat(ui): let an app with C of its own hear what the display
+ says to a window
+
+blood_linux_tap gives the window of the system and its events before ui has them, and blood_linux_ime takes what an input method composes or enters.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3bd34daf6 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -585,6 +585,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
+ }
+ 
+ static uint64_t toggle_fullscreen(LinuxShell *s);
++static UiLinuxTap g_tap;
+ static void push_text(LinuxShell *s, uint32_t ch, uint32_t mods, uint64_t ts);
+ 
+ // Dead keys and Compose sequences, from the locale's Compose table. EV_TEXT is Unicode in every
+@@ -698,6 +699,25 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
+ #include "x11_linux.c"
+ #endif
+ 
++void blood_linux_tap(UiLinuxTap tap) { g_tap = tap; }
++
++static UiLinuxNative native_of(const LinuxShell *s) {
++    if (s->kind != UI_SURFACE_WAYLAND) return (UiLinuxNative){ .host = s->host, .display = s->xcb, .window = s->xwin, .scale = effective_scale(s) };
++    const WlClipState *cs = wl_clip_find(s);
++    return (UiLinuxNative){ .host = s->host, .display = s->wl_dpy, .seat = s->wl_seat, .serial = cs ? cs->last_serial : 0u, .scale = effective_scale(s) };
++}
++
++UI_LINUX_INTERNAL bool tapped(const LinuxShell *s, uint32_t what, void *said) {
++    UiLinuxNative w = native_of(s);
++    return g_tap && w.display && g_tap(&w, what, said);
++}
++
++bool blood_linux_native(uint64_t host, UiLinuxNative *out) {
++    BORROW_SHELL(s, host);
++    if (s && !s->dead) *out = native_of(s);
++    return s && !s->dead && out->display;
++}
++
+ // --- Shared dispatch -------------------------------------------------------------------------
+ 
+ static uint64_t toggle_fullscreen(LinuxShell *s) {
+@@ -873,10 +893,12 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+     if (slot < UI_MAX_WINDOWS) {
+         pthread_mutex_lock(&g_linux_slot_mu);
+         g_linux_slot_handle[slot] = handle;
++        s->host = handle;
+         g_linux_shell_at[slot] = s;
+         g_linux_resize_synthetic[slot] = false;
+         pthread_mutex_unlock(&g_linux_slot_mu);
+     }
++    (void)tapped(s, UI_TAP_OPENED, NULL);
+     return handle;
+ }
+ 
+@@ -1847,6 +1869,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
+     pthread_mutex_unlock(&g_linux_a11y_mu);
+ #endif
+     ui_gpu_destroy(s->gpu);
++    (void)tapped(s, UI_TAP_CLOSED, NULL);
+     teardown_wayland(s);
+     teardown_x11(s);
+     compose_close(s);
+@@ -2364,12 +2387,21 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
+         pthread_mutex_unlock(&s->mu);
+     }
+     if (s->kind == UI_SURFACE_WAYLAND) return wayland_sync_ime_cursor(s, next);
+-    return 0u;
++    return tapped(s, UI_TAP_CURSOR, &next) ? 1u : 0u;
+ #endif
+ #if !UI_LINUX_HAS_TEXT_INPUT
+     return 0u;
+ #endif
+ }
++void blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit) {
++    BORROW_SHELL(s, host);
++#if UI_LINUX_HAS_TEXT_INPUT
++    if (!s || s->dead) return;
++    if (preedit) ti_preedit(s, NULL, preedit, caret, caret);
++    if (commit) ti_commit(s, NULL, commit);
++    ti_done(s, NULL, 0u);
++#endif
++}
+ uint64_t blood_ui_ime_preedit(uint64_t host, uint8_t *out, uint64_t out_cap) {
+ #if UI_LINUX_HAS_TEXT_INPUT
+     BORROW_SHELL(s, host);
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 7d1373eb108ab917e91d52129caa7c9dad5df96c..7356bd902a954df380f002eeb6209a1c73a9aaeb 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -242,6 +242,7 @@ typedef struct LinuxShell {
+     bool              x11_cursor_font_failed;
+     xcb_cursor_t      x11_cursors[UI_CURSOR_RESIZE_NS + 1u];
+ 
++    uint64_t        host;
+     pthread_mutex_t mu;
+     bool            mu_init;
+     int             wake_fds[2];
+@@ -287,6 +288,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
+     for (size_t i = 0u; i < len; i++) p[i] = 0u;
+ }
+ 
++UI_LINUX_INTERNAL bool tapped(const LinuxShell *s, uint32_t what, void *said);
++
+ // Core dispatcher helpers (shell_linux.c).
+ UI_LINUX_INTERNAL uint64_t mono_ns(void);
+ #if UI_LINUX_HAS_TEXT_INPUT
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..edd8bac05150dd934730db206390d8eb6e90a6f0 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -203,6 +203,31 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
+ bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
+ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
+ 
++// For an app with C of its own: hears first what the display says to a window of `ui`, and returns true to
++// keep it from `ui`. `said` is what `what` names. Set it before the first window; NULL ends it.
++enum { UI_TAP_X11 = 1, UI_TAP_OFFER, UI_TAP_CURSOR, UI_TAP_OPENED, UI_TAP_CLOSED };
++typedef struct UiLinuxNative {
++    uint64_t host;            // Window.host_handle
++    void    *display;         // struct wl_display or xcb_connection_t
++    void    *seat;            // struct wl_seat, NULL on X11
++    uint32_t serial;          // of the last press, on Wayland
++    uint32_t window;          // 0 on Wayland
++    float    scale;
++} UiLinuxNative;
++// UI_TAP_X11 is an xcb_generic_event_t, and UI_TAP_CURSOR on X11 the UiImeCursor. UI_TAP_OFFER:
++typedef struct UiLinuxOffer {
++    enum { UI_OFFER_TYPE, UI_OFFER_SELECTION, UI_OFFER_ENTER, UI_OFFER_MOTION, UI_OFFER_DROP, UI_OFFER_LEAVE } phase;
++    void       *offer;        // struct wl_data_offer, NULL for none
++    const char *type;         // with UI_OFFER_TYPE: one of its MIME types
++    uint32_t    serial;       // with UI_OFFER_ENTER
++    double      x, y;         // with UI_OFFER_ENTER and UI_OFFER_MOTION, in points
++} UiLinuxOffer;
++typedef bool (*UiLinuxTap)(const UiLinuxNative *window, uint32_t what, void *said);
++void     blood_linux_tap(UiLinuxTap tap);
++bool     blood_linux_native(uint64_t host, UiLinuxNative *out);
++// What an input method composes, with the caret after `caret` bytes, or enters; NULL for neither.
++void     blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit);
++
+ UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
+ // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
+ uint32_t ui_gpu_max_dim(const UiGpu *g);
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index a675bf710b0ce5ceda82ddd90159657480bcd92f..8c9c9909fd6e1f955052159a258cc8d40dbd44f9 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -199,6 +199,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
+ static void wl_clip_offer_ev(void *d, struct wl_data_offer *offer, const char *mime) {
+     WlClipState *cs = (WlClipState *)d;
+     if (!cs || !offer || !mime) return;
++    (void)tapped(cs->owner, UI_TAP_OFFER, &(UiLinuxOffer){ .phase = UI_OFFER_TYPE, .offer = offer, .type = mime });
+     for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) {
+         if (cs->pending_offers[i].offer == offer) {
+             wl_clip_record_mime(cs->pending_offers[i].mime, WL_CLIP_MIME_CAP, &cs->pending_offers[i].rank, mime);
+@@ -249,14 +250,16 @@ static void wl_clip_dd_offer(void *d, struct wl_data_device *dev, struct wl_data
+ }
+ 
+ static void wl_clip_dd_enter(void *d, struct wl_data_device *dev, uint32_t ser, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *id) {
+-    (void)dev; (void)sf; (void)x; (void)y;
++    (void)dev; (void)sf;
+     WlClipState *cs = (WlClipState *)d;
+     if (!cs) { if (id) wl_data_offer_destroy(id); return; }
+     if (cs->dnd_offer && cs->dnd_offer != id) wl_data_offer_destroy(cs->dnd_offer);
+     cs->dnd_offer = id;
+     if (id) {
+         (void)wl_clip_take_pending(cs, id, NULL, NULL);
+-        wl_data_offer_accept(id, ser, NULL);
++        double us = (double)ui_scale_of(cs->owner);
++        UiLinuxOffer o = { .phase = UI_OFFER_ENTER, .offer = id, .serial = ser, .x = wl_fixed_to_double(x) / us, .y = wl_fixed_to_double(y) / us };
++        if (!tapped(cs->owner, UI_TAP_OFFER, &o)) wl_data_offer_accept(id, ser, NULL);
+     }
+ }
+ 
+@@ -264,19 +267,29 @@ static void wl_clip_dd_leave(void *d, struct wl_data_device *dev) {
+     (void)dev;
+     WlClipState *cs = (WlClipState *)d;
+     if (cs && cs->dnd_offer) {
++        (void)tapped(cs->owner, UI_TAP_OFFER, &(UiLinuxOffer){ .phase = UI_OFFER_LEAVE, .offer = cs->dnd_offer });
+         wl_data_offer_destroy(cs->dnd_offer);
+         cs->dnd_offer = NULL;
+     }
+ }
+ static void wl_clip_dd_motion(void *d, struct wl_data_device *dev, uint32_t tm, wl_fixed_t x, wl_fixed_t y) {
+-    (void)d; (void)dev; (void)tm; (void)x; (void)y;
++    (void)dev; (void)tm;
++    WlClipState *cs = (WlClipState *)d;
++    if (!cs || !cs->dnd_offer) return;
++    double us = (double)ui_scale_of(cs->owner);
++    (void)tapped(cs->owner, UI_TAP_OFFER, &(UiLinuxOffer){ .phase = UI_OFFER_MOTION, .offer = cs->dnd_offer, .x = wl_fixed_to_double(x) / us, .y = wl_fixed_to_double(y) / us });
++}
++static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) {
++    WlClipState *cs = (WlClipState *)d;
++    if (cs && cs->dnd_offer) (void)tapped(cs->owner, UI_TAP_OFFER, &(UiLinuxOffer){ .phase = UI_OFFER_DROP, .offer = cs->dnd_offer });
++    wl_clip_dd_leave(d, dev);
+ }
+-static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) { (void)d; (void)dev; }
+ 
+ static void wl_clip_dd_selection(void *d, struct wl_data_device *dev, struct wl_data_offer *id) {
+     (void)dev;
+     WlClipState *cs = (WlClipState *)d;
+     if (!cs) { if (id) wl_data_offer_destroy(id); return; }
++    (void)tapped(cs->owner, UI_TAP_OFFER, &(UiLinuxOffer){ .phase = UI_OFFER_SELECTION, .offer = id });
+     if (cs->sel_offer && cs->sel_offer != id) wl_data_offer_destroy(cs->sel_offer);
+     cs->sel_offer = NULL;
+     cs->sel_mime[0] = '\0';
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 2ac47ef7b19bc1a5a34886b78bf942e577f6d4a1..73ca7a353893b54e78d1127b305556efcc8af043 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1287,7 +1287,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+     while ((ev = xcb_poll_for_event(s->xcb)) != NULL) {
+         uint8_t type = ev->response_type & 0x7Fu;
+         bool synthetic = (ev->response_type & 0x80u) != 0u;
+-        if (type == XCB_CLIENT_MESSAGE) {
++        if (tapped(s, UI_TAP_X11, ev)) {
++            // The app has it.
++        } else if (type == XCB_CLIENT_MESSAGE) {
+             const xcb_client_message_event_t *cm = (const xcb_client_message_event_t *)ev;
+             if (s->wm_protocols != XCB_ATOM_NONE && s->wm_delete != XCB_ATOM_NONE
+                 && cm->type == s->wm_protocols && cm->data.data32[0] == s->wm_delete) {

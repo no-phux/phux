@@ -86,8 +86,18 @@ pub enum AppEvent {
     Failed { id: str, message: str },
     /// Whether the app opens at login. `message` says why it could not be changed, or is empty.
     Login { state: AtLogin, message: str },
+    /// Dropped by another app at this point of a window, in points. `window` is `ui`'s handle.
+    Dropped { window: u64, x: u64, y: u64, what: Dropped },
     /// Whether the system is dark. It comes only after `watch_look`.
     Look { dark: bool },
+}
+
+/// What was dropped.
+@derive(Eq, Show)
+pub enum Dropped {
+    /// Absolute paths of files and folders, and links.
+    Items(Vec<str>),
+    Text(str),
 }
 
 /// Capability-gated host service for the app's menu bar and what the system asks of it.
@@ -113,7 +123,7 @@ pub service AppHost {
     /// Opens a file dialog, and does not wait for it.
     fn choose(c: Choice) fails { Error }
     /// Takes the oldest event. Take all before you wait for more. On macOS the window's `poll` returns when a
-    /// new one arrives; on Linux give `wake_fd` to `ui.Window.watch_fd`.
+    /// new one arrives; on Linux give `wake_fd` to `ui.app.Shell.fd`.
     fn poll_app_event() -> Option<AppEvent> fails { Error }
     /// Readable when there is something to poll for; `.None` where the window wakes by itself.
     fn wake_fd() -> Option<i32>
@@ -213,9 +223,18 @@ priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
         'c' => AppEvent.Chosen { request: texts[0].clone(), items: app_after_first(texts) }
         'n' if texts.len() == 3u64 => AppEvent.Notice { id: texts[0].clone(), button: texts[1].clone(), text: texts[2].clone() }
         'f' if texts.len() == 2u64 => AppEvent.Failed { id: texts[0].clone(), message: texts[1].clone() }
+        'p' | 't' if texts.len() > 3u64 => dropped_of(texts, raw[0] == 't')
         'd' if texts[0] == "dark" || texts[0] == "light" => AppEvent.Look { dark: texts[0] == "dark" }
         'l' if texts.len() == 2u64 => AppEvent.Login { state: login_state(texts[0]), message: texts[1].clone() }
         _ => fail .Failed { message: "unknown app event" }
+    }
+}
+
+/// What lies over the edge counts as on it.
+priv fn dropped_of(texts: Vec<str>, is_text: bool) -> AppEvent {
+    AppEvent.Dropped {
+        window: std.text.parse_u64(texts[0]) ?? 0, x: std.text.parse_u64(texts[1]) ?? 0, y: std.text.parse_u64(texts[2]) ?? 0
+        what: if is_text { .Text(texts[3].clone()) } else { .Items([x.clone() for x in texts[3u64..]]) }
     }
 }
 
@@ -270,6 +289,10 @@ pub extern service AppSys {
     priv fn clipboard_files(mut out: [u8]) -> u64 = "phux_native_clipboard_files"
     @target(os = "macos", os = "linux")
     priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
+    @target(os = "macos")
+    priv fn take_drops(window: u64) = "phux_native_take_drops"
+    @target(os = "linux")
+    priv fn hold_key(key: u32, mods: u32, command: [u8]) -> i32 = "phux_native_hold_key"
     @target(os = "linux")
     priv fn selected_read(window: u64, mut out: [u8]) -> u64 = "phux_native_selected_read"
     @target(os = "linux")

@@ -48,6 +48,8 @@ pub linear struct Edge {
     priv picked: str = "",
     /// What a dry run would have done, for the script to look at.
     pub said: str,
+    /// What other apps dropped.
+    pub drops: Vec<Drop> = [],
     /// What the system refused, for whoever started the app.
     pub refused: Vec<str> = [],
     /// Pictures that were written for a paste, to be taken away again.
@@ -61,6 +63,9 @@ pub linear struct Edge {
     /// The menu bar that the system has.
     priv menus: Vec<native.Menu> = [],
 }
+
+/// `window` is `ui`'s handle, and the point is in it.
+pub struct Drop { pub window: u64, pub x: f32, pub y: f32, pub text: str }
 
 /// `open` counts what it was told to do and has not said the end of. It is looked at often only then, and
 /// not while it waits for the person.

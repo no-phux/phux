@@ -113,7 +113,7 @@ function packages(cache: string, commit: string): void {
     done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
   }
   applyPatches(WORK, patches, UNPATCHED);
-  done(["sh", BINDINGS, "pkg/ui"], WORK);
+  done(["sh", BINDINGS, "pkg/ui", "desktop/native"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
     const path = join(WORK, file);
     writeFileSync(path, asMember(readFileSync(path, "utf8")));
@@ -147,6 +147,8 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
+    // From bindings.sh.
+    "--exclude=third_party",
   ];
   done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");

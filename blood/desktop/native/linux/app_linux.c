@@ -1,40 +1,10 @@
 /* The session bus and what comes from it. Nothing waits for an answer: answers are read when the app polls.
  * See ../app_native.h. */
-#define _GNU_SOURCE /* program_invocation_short_name */
 #include "bus_linux.h"
-
-#include <errno.h>
-
-/* A screen reader says this for the app. Without it that is the program's file name. */
-static char g_app_name[] = "Phux Blood";
 
 #ifdef NATIVE_HAS_BUS
 #include <stdlib.h>
 #include <string.h>
-
-/* ---- Events ---- */
-
-typedef struct Event { struct Event *next; size_t len; uint8_t bytes[]; } Event;
-static Event *g_events = NULL;
-
-void native_push_event(char kind, const char *const *texts, size_t n) {
-    size_t len = 1;
-    for (size_t i = 0; i < n; i++) len += strlen(texts[i]) + 1;
-    Event *ev = malloc(sizeof *ev + len);
-    if (ev == NULL) return;
-    *ev = (Event){ .len = len };
-    uint8_t *at = ev->bytes;
-    *at++ = (uint8_t)kind;
-    for (size_t i = 0; i < n; i++) at = (uint8_t *)stpcpy((char *)at, texts[i]) + 1;
-    size_t before = 0;
-    Event **end = &g_events;
-    while (*end != NULL) { end = &(*end)->next; before++; }
-    *end = ev;
-    if (before < NATIVE_APP_EVENT_CAP) return;
-    Event *oldest = g_events;
-    g_events = oldest->next;
-    free(oldest);
-}
 
 void native_push_failed(const char *of, const char *why) {
     native_push_event('f', (const char *[]){ of, why }, 2);
@@ -157,23 +127,23 @@ static DBusHandlerResult on_message(DBusConnection *bus, DBusMessage *msg, void 
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
-int32_t phux_native_app_start(void) {
-    program_invocation_short_name = g_app_name;
-    if (native_bus != NULL) return NATIVE_OK;
-    if (!native_bus_load()) return NATIVE_ERR_UNSUPPORTED;
+void native_bus_start(void) {
+    if (native_bus != NULL || !native_bus_load()) return;
     DBusConnection *bus = dbus_bus_get_private(DBUS_BUS_SESSION, NULL);
-    if (bus == NULL) return NATIVE_ERR_UNSUPPORTED;
+    if (bus == NULL) return;
     dbus_connection_set_exit_on_disconnect(bus, FALSE);
-    if (!dbus_connection_add_filter(bus, on_message, NULL, NULL)) {
+    int fd = -1;
+    if (!dbus_connection_add_filter(bus, on_message, NULL, NULL) || !dbus_connection_get_unix_fd(bus, &fd)) {
         dbus_connection_close(bus);
         dbus_connection_unref(bus);
-        return NATIVE_ERR_FAILED;
+        return;
     }
     native_bus = bus;
+    native_watch(fd);
     dbus_bus_add_match(bus, "type='signal',sender='" NOTES "',interface='" NOTES "'", NULL);
     dbus_bus_add_match(bus, "type='signal',sender='" PORTAL "',interface='" PORTAL_REQUEST "',member='Response'", NULL);
     DBusMessage *msg = dbus_message_new_method_call(NOTES, NOTES_PATH, NOTES, "GetCapabilities");
-    return msg != NULL ? native_call(msg, native_capabilities_answered, NULL) : NATIVE_ERR_FAILED;
+    if (msg != NULL) (void)native_call(msg, native_capabilities_answered, NULL);
 }
 
 /* Another program on the bus must not press a button for the person. */
@@ -181,43 +151,21 @@ bool native_is_from(const NativeAsk *ask, DBusMessage *msg) {
     return ask != NULL && ask->sender != NULL && dbus_message_has_sender(msg, ask->sender);
 }
 
-int32_t phux_native_app_wake_fd(void) {
-    int fd = -1;
-    return native_bus != NULL && dbus_connection_get_is_connected(native_bus) && dbus_connection_get_unix_fd(native_bus, &fd) ? fd : -1;
-}
-
-static void read_bus(void) {
+/* A bus that has ended stays readable: it is let go, and the app goes on without. */
+void native_read_bus(void) {
     if (native_bus == NULL) return;
-    dbus_connection_read_write(native_bus, 0);
+    bool lives = dbus_connection_read_write(native_bus, 0);
     while (dbus_connection_dispatch(native_bus) == DBUS_DISPATCH_DATA_REMAINS) {}
-}
-
-uint64_t phux_native_app_event_len(void) {
-    if (g_events == NULL) read_bus();
-    return g_events != NULL ? (uint64_t)g_events->len : 0;
-}
-
-uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap) {
-    Event *head = g_events;
-    if (head == NULL || out == NULL || head->len > cap) return 0;
-    uint64_t len = (uint64_t)head->len;
-    memcpy(out, head->bytes, head->len);
-    g_events = head->next;
-    free(head);
-    return len;
+    if (lives) return;
+    dbus_connection_close(native_bus);
+    dbus_connection_unref(native_bus);
+    native_bus = NULL;
 }
 
 #else
 
-int32_t phux_native_app_start(void) {
-    program_invocation_short_name = g_app_name;
-    return NATIVE_ERR_UNSUPPORTED;
-}
-int32_t phux_native_app_wake_fd(void) { return -1; }
 int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) { (void)encoded; (void)len; return NATIVE_ERR_UNSUPPORTED; }
 int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len) { (void)id; (void)len; return NATIVE_ERR_UNSUPPORTED; }
 int32_t phux_native_choose(const uint8_t *encoded, uint64_t len) { (void)encoded; (void)len; return NATIVE_ERR_UNSUPPORTED; }
-uint64_t phux_native_app_event_len(void) { return 0; }
-uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap) { (void)out; (void)cap; return 0; }
 
 #endif

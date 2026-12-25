@@ -8,10 +8,10 @@ NSApp's untilDate ends about 60 ms late while a window is in front: a
 nothing, and a strict dispatch timer took 17.3 ms.
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index d42af4421947be9d34f508ca8917f65f7319e23e..04e87ec9197dc814707628db33bd7d079c6e000c 100644
+index 28270434a0b1eac869cedb56431109ee3757655e..a9a25331c5f75d7dca498bb4c1f5e588e4095b45 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -724,6 +724,20 @@ static void post_wakeup_event(void) {
+@@ -723,6 +723,20 @@ static void post_wakeup_event(void) {
      });
  }
  
@@ -32,7 +32,7 @@ index d42af4421947be9d34f508ca8917f65f7319e23e..04e87ec9197dc814707628db33bd7d07
  static void sync_metal_view_layer(const MacShell *s, NSView *view) {
      if (!s || s->headless || !view) return;
      CALayer *ml = view.layer;
-@@ -3173,7 +3187,9 @@ static uint64_t blood_ui_poll_impl(
+@@ -3172,7 +3186,9 @@ static uint64_t blood_ui_poll_impl(
              ? [NSDate distantPast]
              : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
  

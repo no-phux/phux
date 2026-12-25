@@ -1,16 +1,15 @@
-/* What notice_linux.c and choose_linux.c share: the session bus, open asks, and the event queue. */
+/* What notice_linux.c and choose_linux.c share: the session bus, and open asks. */
 #ifndef PHUX_NATIVE_BUS_LINUX_H
 #define PHUX_NATIVE_BUS_LINUX_H
 
 #define _GNU_SOURCE
 
 #include "app_native.h"
+#include "events_linux.h"
 
 #if __has_include(<dbus/dbus.h>) && __has_include(<dbus/dbus-arch-deps.h>)
 #define NATIVE_HAS_BUS
 #include <dbus/dbus.h>
-#include <stdbool.h>
-#include <stddef.h>
 #include "bus_calls.h"
 
 #define NOTES      "org.freedesktop.Notifications"
@@ -31,7 +30,9 @@ typedef struct NativeAsk {
     char *sender;    /* who answered: only its signals are believed; NULL until it is known */
 } NativeAsk;
 
+/* NULL without a bus. */
 extern DBusConnection *native_bus;
+void native_bus_start(void);
 
 NativeAsk *native_ask_new(bool notice, const char *id);
 void native_ask_drop(NativeAsk *gone);
@@ -42,7 +43,6 @@ bool native_ask_is_open(const NativeAsk *ask);
 /* Whether `msg` is from who answered `ask`. */
 bool native_is_from(const NativeAsk *ask, DBusMessage *msg);
 
-void native_push_event(char kind, const char *const *texts, size_t n);
 void native_push_failed(const char *of, const char *why);
 
 /* Splits `encoded` into its texts; 0 when it is not made of them. */

@@ -47,10 +47,10 @@ index 573965d0eb704d32a0c186fc8c53902b5ac8b20a..627b4a7f7a5f9d0adf4673cb546e3565
 +    out
 +}
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 7cd5c110a42a0c6dc469595839799b6fe3f107a5..e5966439708c3555c733b19a901da34c24a6b545 100644
+index 43f0d24003d5631cd079bbb13b1f95ac909dbf85..13aa81d2a3b889be68b222b2aa4e7b8f671988ce 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -645,6 +645,12 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
+@@ -644,6 +644,12 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
      if is_open && host_clock_ns > win_now { host_clock_ns } else { win_now }
  }
  

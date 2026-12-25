@@ -152,10 +152,10 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..90e4710f930b304ac0c62d355fd49b26
  }
  
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index f1ad0601400355eb5ac57e49d34ae01a2671ef69..c6a91ad3751cca40a349f4475ad577b967bdc02a 100644
+index de67d6e56402585f092d0c447ac2637663ed7f17..9d5df3e8c3d7cbe10f7d452e33774e001ad0b211 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1656,7 +1656,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1655,7 +1655,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
      BORROW_SHELL(s, self.shellHandle);
      if (!s || !s->a11y) return @[];
      NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);

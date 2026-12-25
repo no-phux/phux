@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 20:48:59 +0000
+Subject: [PATCH] perf(ui): make a pipeline on Linux when something is drawn
+ with it
+
+
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 53cadb1f17f6eaf1654b741762ff7a127e51f581..07bee203e438707f245b2aa8fa2413633804eef6 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -533,17 +533,20 @@ static bool make_pipelines(UiGpu *g) {
+     g->image_pl = wgpuDeviceCreatePipelineLayout(g->device, &pld);
+     if (!g->frame_pl || !g->image_pl) return false;
+ 
+-    WGPUBlendState vib_blend = {
+-        .color = { .operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha },
+-        .alpha = { .operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha },
+-    };
+     g->quad_pso = make_pso(g, g->frame_pl, "quad_vs", "quad_fs");
+-    g->vibrancy_pso = make_pso_with_blend(g, g->frame_pl, "quad_vs", "vibrancy_fs", vib_blend);
+     g->glyph_pso = make_pso(g, g->frame_pl, "glyph_vs", "glyph_fs");
+-    g->tri_pso = make_pso(g, g->frame_pl, "tri_vs", "tri_fs");
+-    g->stroke_pso = make_pso(g, g->frame_pl, "stroke_vs", "stroke_fs");
+-    g->image_pso = make_pso(g, g->image_pl, "image_vs", "image_fs");
+-    return g->tri_pso && g->quad_pso && g->vibrancy_pso && g->glyph_pso && g->stroke_pso && g->image_pso;
++    return g->quad_pso && g->glyph_pso;
++}
++
++// The other pipelines. Each takes the driver some milliseconds, so it is made when something is drawn with it.
++static WGPURenderPipeline need(UiGpu *g, WGPURenderPipeline *pso) {
++    WGPUBlendComponent cut = { .operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha };
++    if (*pso) return *pso;
++    if (pso == &g->tri_pso) *pso = make_pso(g, g->frame_pl, "tri_vs", "tri_fs");
++    else if (pso == &g->stroke_pso) *pso = make_pso(g, g->frame_pl, "stroke_vs", "stroke_fs");
++    else if (pso == &g->image_pso) *pso = make_pso(g, g->image_pl, "image_vs", "image_fs");
++    else *pso = make_pso_with_blend(g, g->frame_pl, "quad_vs", "vibrancy_fs", (WGPUBlendState){ .color = cut, .alpha = cut });
++    return *pso;
+ }
+ 
+ // Makes the texture of emoji 'dim' pixels wide in place of the one there is.
+@@ -1105,7 +1108,7 @@ void ui_gpu_release_image(UiGpu *g, uint32_t image) {
+ // an instance whose image is not uploaded draws nothing.
+ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint32_t count) {
+     if (count == 0) return;
+-    wgpuRenderPassEncoderSetPipeline(rp, g->image_pso);
++    wgpuRenderPassEncoderSetPipeline(rp, need(g, &g->image_pso));
+     wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
+     uint32_t i = first, end = first + count;
+     while (i < end) {
+@@ -1136,7 +1139,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
+         bool is_vib = g->quads[i].kind == 1u;
+         uint32_t j = i + 1;
+         while (j < end && (g->quads[j].kind == 1u) == is_vib) j++;
+-        wgpuRenderPassEncoderSetPipeline(rp, is_vib ? g->vibrancy_pso : g->quad_pso);
++        wgpuRenderPassEncoderSetPipeline(rp, is_vib ? need(g, &g->vibrancy_pso) : g->quad_pso);
+         wgpuRenderPassEncoderDraw(rp, 6, j - i, 0, i);
+         i = j;
+     }
+@@ -1229,11 +1232,11 @@ static void draw_layer(
+     if (max_band == 0u) {
+         draw_quads(g, rp, q_start, q_count);
+         if (t_count) {
+-            wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
++            wgpuRenderPassEncoderSetPipeline(rp, need(g, &g->tri_pso));
+             wgpuRenderPassEncoderDraw(rp, 3, t_count, 0, t_start);
+         }
+         draw_images(g, rp, i_start, i_count);
+-        draw(rp, g->stroke_pso, s_start, s_count);
++        if (s_count) draw(rp, need(g, &g->stroke_pso), s_start, s_count);
+         draw(rp, g->glyph_pso, ig_start, ig_count);
+         draw(rp, g->glyph_pso, g_start, g_count);
+         return;
+@@ -1251,7 +1254,7 @@ static void draw_layer(
+         if (ti < te) {
+             uint32_t t_end = ui_tri_band_end(g->tris, ti, te, b);
+             if (t_end > ti) {
+-                wgpuRenderPassEncoderSetPipeline(rp, g->tri_pso);
++                wgpuRenderPassEncoderSetPipeline(rp, need(g, &g->tri_pso));
+                 wgpuRenderPassEncoderDraw(rp, 3, t_end - ti, 0, ti);
+             }
+             ti = t_end;
+@@ -1263,7 +1266,7 @@ static void draw_layer(
+         }
+         if (si < se) {
+             uint32_t s_end = ui_stroke_band_end(s_src, si, se, b);
+-            draw(rp, g->stroke_pso, si, s_end - si);
++            if (s_end > si) draw(rp, need(g, &g->stroke_pso), si, s_end - si);
+             si = s_end;
+         }
+         if (ig_first && ui_band_mask_has(ig_mask, b)) {
