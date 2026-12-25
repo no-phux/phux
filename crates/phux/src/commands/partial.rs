@@ -56,6 +56,7 @@ pub(crate) fn target_miss(target: Option<&str>, miss: &Miss, degraded_status: u8
         // `--json` keeps the document that scripts know.
         let human = std::iter::once(err.message.clone())
             .chain(miss.why.clone())
+            .chain(crate::commands::attach::far::asked().map(|name| format!("asked of '{name}'")))
             .chain(std::iter::once(err.remedy.clone()))
             .collect();
         return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE).with_human(human);

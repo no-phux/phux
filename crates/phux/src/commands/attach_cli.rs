@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::selector::{Selector, parse};
+use phux_config::socket::default_socket_path;
+
 use crate::{commands, exit_codes};
 
 /// usage-rs `requires(a, b)` is all-of, so `--token` / `--cert-fingerprint` /
@@ -116,6 +119,18 @@ pub(crate) const fn declared_attach_role(
     }
 }
 
+/// The session on `computer` that holds what `target` names there.
+fn session_on(computer: &str, target: &str) -> Result<String, ExitCode> {
+    if matches!(parse(target), Ok(Selector::Session(_))) {
+        return Ok(target.to_owned());
+    }
+    let far =
+        commands::attach::far::Far::open(computer, true).map_err(|refusal| refusal.emit(false))?;
+    commands::cli_runtime()?
+        .block_on(commands::attach::session_of_target(far.socket(), target))
+        .map_err(|refusal| refusal.emit(false))
+}
+
 /// Run `phux attach`: resolve the recording plan, then dial whichever
 /// transport the flags named.
 pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -188,6 +203,19 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     }
     if let Some(target) = remote {
         return attach_remote_target(&target, session, code.as_deref(), no_enroll, rec_spec);
+    }
+    if quic.is_none()
+        && ws.is_none()
+        && socket.is_none()
+        && let Some(text) = session.as_deref()
+        && let Some((computer, there)) = commands::attach::far::split(text, &default_socket_path())
+    {
+        return match session_on(&computer, &there) {
+            Ok(session) => {
+                attach_remote_target(&computer, Some(session), None, no_enroll, rec_spec)
+            }
+            Err(code) => code,
+        };
     }
     match (quic, ws) {
         (Some(addr), None) => commands::attach::remote::run_attach_quic(

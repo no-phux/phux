@@ -198,7 +198,7 @@ pub(super) fn missing_session_lines(
 
 /// The session that `text` names: by its name, or the one that holds the pane
 /// or tab.
-async fn session_of_target(socket: &Path, text: &str) -> Result<String, Refusal> {
+pub(crate) async fn session_of_target(socket: &Path, text: &str) -> Result<String, Refusal> {
     let selector = parse_target(Some(text))?;
     if let Selector::Session(name) = selector {
         return Ok(name);
@@ -239,10 +239,13 @@ pub(crate) fn missing_session_without_tty(
     if remote || args.remote.is_some() {
         return None;
     }
-    if socket.is_none() && host_registry::find(name).is_some() {
+    let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
+    if socket.is_none()
+        && (host_registry::find(name).is_some()
+            || crate::commands::attach::far::split(name, &socket_path).is_some())
+    {
         return None;
     }
-    let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

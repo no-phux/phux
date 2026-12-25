@@ -20,6 +20,7 @@ grammar (tabs, tags, agents, keys, linked machines); for example:
 | `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests` |
 | `@N` | a pane by id | `phux run @7 'cargo test'` |
 | `%name` | the pane a named agent runs in | `phux snapshot %reviewer` |
+| `HOST/@N`, `HOST/work:1` | the same on another computer in `phux host ls` | `phux snapshot box/@7` |
 | `#tag` | every pane carrying a tag | `phux kill #build` |
 | `phux://…` | a link to a pane, session or tab | `phux snapshot phux://pane/@7` |
 
@@ -28,6 +29,10 @@ A link is an address with a word before it: `phux://pane/` goes before
 `work:1.0`. `phux pane link` prints one, and the desktop app opens it. Tabs
 count from 0 everywhere; only the older link `phux://tab/NAME/N`, still
 read, counts them from 1.
+
+`HOST/` works for commands that read or change one session, tab or pane, and for
+`phux attach`. If a linked machine and a host you added have the same name, the
+linked one is meant, and the command says so.
 
 `phux attach` takes the same forms, and opens the session that holds the
 pane or tab. A target that names nothing says which part of it is not there,
