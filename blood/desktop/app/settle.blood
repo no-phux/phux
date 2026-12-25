@@ -10,7 +10,12 @@ pub fn App.settle(mut a: App) -> bool {
     a.reach_hosts()
     a.find_kept()
     a.look_everywhere()
+    a.show_started()
     a.share_agent()
+    a.look_for_updates()
+    a.settle_plugins()
+    a.settle_lua()
+    a.settle_widgets()
     for l in mut a.lines { l.core.learn_folders() }
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
@@ -40,9 +45,11 @@ pub fn App.settle(mut a: App) -> bool {
     let waiting = a.waiting()
     for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
     for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
-    let asked = a.asked_sign
-    let sign = a.asks_to_sign()
+    let asked = a.asked_sign.clone()
+    let sign = a.asks_to_sign(computers)
     if asked != a.asked_sign { changed = true }
+    let sections = sections_of(a.plugins.all, computers)
+    let says = a.widgets.says()
     let undo = if a.undo.is_empty() { "" } else { a.undo[a.undo.len() - 1].said() }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
@@ -52,11 +59,17 @@ pub fn App.settle(mut a: App) -> bool {
         w.facts.search = found.clone()
         w.facts.computers = seen_from(computers, w.facts.frames)
         w.facts.sign = .None
+        w.facts.newer = a.updates.newer.clone()
+        w.facts.sections = sections.clone()
+        w.facts.widgets = says.clone()
+        w.facts.plugin_ask = .None
+        w.facts.plugin_card = .None
         w.facts.selection = selection_in(a.panes, w.facts.frames)
     }
     if !a.windows.is_empty() {
         let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
         a.windows[front].facts.sign = move sign
+        if a.show_plugins(front) { changed = true }
         let waiting = a.windows[front].facts.waiting.clone()
         let shown: Vec<desk.base.PaneRef> = []
         if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
@@ -68,8 +81,10 @@ pub fn App.settle(mut a: App) -> bool {
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)
+        a.tell_lost(front, computers)
     }
     if a.checked() { changed = true }
+    if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
         a.windows[w].look(mut asks)
@@ -113,6 +128,12 @@ priv fn App.find_kept(mut a: App) {
     }
 }
 
+priv fn by_line(mut s: desk.base.Session, line: desk.base.LineId) {
+    s.line = line
+    for t in mut s.tabs { for p in mut t.panes { p.pane.line = line } }
+    for p in mut s.hidden { p.pane.line = line }
+}
+
 /// Marks what one window has in view.
 priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<desk.base.Computer> {
     let out = computers.to_vec()
@@ -120,9 +141,11 @@ priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) ->
         let name = c.name.clone()
         for s in mut c.sessions {
             let session = s.name.clone()
-            let here = frames.any({ f => f.computer == name && f.session == session })
-            s.in_view = here
-            for t in mut s.tabs { t.in_view = here && t.in_view }
+            let at = frames.find_index({ f => f.computer == name && f.session == session })
+            s.in_view = at is .Some(_)
+            for t in mut s.tabs { t.in_view = s.in_view && t.in_view }
+            // Of several connections to a session, each window goes by its own.
+            if at is .Some(i) { by_line(mut s, frames[i].line) }
         }
     }
     out
@@ -195,7 +218,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     for i in 0..shown.len() {
         let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
         let (head, body) = p.frames[i]
-        let frame = a.frame(n, head, body, scale, mut dividers)
+        let frame = a.frame(n, head, body, scale, a.gives_size(w, shown[i]), mut dividers)
         if frame.tiles.is_empty() && !a.lines[n].core.placed { frame.still = last_of(a.windows[w].facts.frames, frame) }
         let has: Option<view bphux.state.PaneId> = if shown[i] == at && a.lines[n].core.awaits() is .None { a.lines[n].core.client.focus() } else { .None }
         if has is .Some(id) { focus = .Some(desk.base.PaneRef { line: a.lines[n].id, pane: id.to_owned() }) }
@@ -212,6 +235,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     }
     end_level(frames, mut dividers)
     if focus is .Some(f) && a.past(f) is .Some(p) { a.windows[w].visited(p) }
+    if !changed && looks_other(a.windows[w].facts.frames, frames) { changed = true }
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
@@ -220,11 +244,31 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock
-    if fresh && desk.changes.has_keys(a.windows[w].facts) { a.opened = .Some(a.windows[w].id) }
+    if fresh && a.windows[w].facts.beside_has_keys() { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.cell = ui.Size { w: cell.cell_w, h: cell.cell_h }
     a.windows[w].facts.faces = a.panes.faces
     a.windows[w].facts.show = p.show
     changed
+}
+
+/// How much of a picture that is larger than its room is left out at the start, so that `at` is in view.
+priv fn beyond(at: u64, room: u64, all: u64) -> u64 {
+    if all <= room || at < room { 0 } else { std.num.min(at + 1 - room, all - room) }
+}
+
+/// Whether more than the pictures differs: a name, or what a program wants of the mouse. How many rows are below
+/// is not said, only that there are some.
+priv fn looks_other(before: [desk.base.Frame], now: [desk.base.Frame]) -> bool {
+    if before.len != now.len { return true }
+    for i in 0..now.len {
+        if before[i].tiles.len() != now[i].tiles.len() { return true }
+        for k in 0..now[i].tiles.len() {
+            let was = before[i].tiles[k].clone()
+            if (was.below > 0) == (now[i].tiles[k].below > 0) { was.below = now[i].tiles[k].below }
+            if was != now[i].tiles[k] { return true }
+        }
+    }
+    false
 }
 
 /// What that session showed before its connection was lost.
@@ -244,13 +288,13 @@ priv fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider
 
 /// Shares the room out as the tab in view says, and tells the server the sizes. Only a line in view gets
 /// here, so what is out of sight never sizes anything.
-priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
+priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
     let pad = a.manner.pad
     let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body: whole, notice, help, note: a.lines[n].note.clone(), in_step: a.lines[n].core.client.sync_panes }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice.is_empty(), head, body: whole, notice, help, note: a.lines[n].note.clone(), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let cols = (body.w / m.cell_w).to_u64()
@@ -261,7 +305,8 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))
     let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
-    a.lines[n].core.fit(spots)
+    // What another window sizes is told again when that is this one's to do.
+    if gives { a.lines[n].core.fit(spots) } else { a.lines[n].core.size_again() }
     // What is left of a cell goes to both sides, on whole pixels. Below the last row it cannot be seen, and
     // the first rows of all frames are level.
     let x = ((body.x + (body.w - cols.to_f32() * m.cell_w) / 2.0) * scale).floor() / scale
@@ -272,8 +317,11 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.name = called(p)
             tile.agent = p.agent.clone()
             tile.state = p.agent_state.clone()
-            tile.runs = p.runs()
+            tile.runs = runs_of(p)
             tile.folder = p.cwd.clone()
+            let cursor = p.replica.screen.cursor()
+            tile.left = beyond(cursor.col, t.rect.w, p.replica.screen.cols())
+            tile.top = beyond(cursor.row, t.rect.h, p.replica.screen.rows())
             let modes = p.replica.screen.modes()
             tile.mouse = !(modes.mouse_tracking is .None)
             tile.whole = modes.bracketed_paste
@@ -287,7 +335,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.ended = p.ended is .Some(_)
             tile.moves = modes.mouse_tracking is .Any
             tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
-            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found() }
+            if a.panes.of(tile.pane) is .Some(g) { tile.below = g.below; tile.found = g.found(); tile.copying = g.has_all(p.replica) }
             if a.lines[n].core.client.copy is .Some(c) { if c.pane == t.pane { tile.copying = copying(c) } }
             tile.releases = !p.replica.screen.kitty_flags().is_empty()
         }

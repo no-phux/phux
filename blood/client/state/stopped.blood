@@ -1,0 +1,113 @@
+/// The panes that a restart of the server ended and that it does not start by itself: their programs were
+/// given as a command, and phux runs a saved command only when a person has seen it and says so.
+namespace bphux.state
+
+pub struct Stopped {
+    /// Its lasting name.
+    pub key: Vec<u8>,
+    pub session: Vec<u8>,
+    /// What a person called it.
+    pub title: str = "",
+    pub argv: Vec<str> = [],
+    pub cwd: str = "",
+    /// What the saved command sets, as `NAME=value`.
+    pub env: Vec<str> = [],
+    /// Why it cannot be started from here.
+    pub fault: str = "",
+    priv revision: u64,
+    /// The server's own words of what it would run. They go back to it as they are.
+    priv proposal: str = "",
+}
+
+/// Whether what would run has been read, so that a person can say yes to it.
+pub fn Stopped.is_known(s: Stopped) -> bool { !s.proposal.is_empty() }
+
+/// Asks what would run in the panes that stopped since the last look, and forgets those that are gone.
+pub fn Core.watch_stopped(mut c: Core) {
+    if !c.elsewhere.on { return }
+    let old = std.mem.take(mut c.stopped)
+    c.dismissed.retain { k => c.members.any { m => m.key == k } }
+    for i in 0..c.members.len() {
+        let m: view Member = c.members[i]
+        if m.kind != 0 || !m.stopped || m.live is .Some(_) || c.dismissed.contains(m.key) { continue }
+        let one = Stopped { key: m.key.clone(), session: m.session.clone(), title: m.name.clone(), revision: m.revision }
+        if old.find_index({ o => o.key == one.key && o.revision == one.revision }) is .Some(k) {
+            c.stopped.push(Stopped { title: one.title.clone(), session: one.session.clone(), ..old.remove(k) ?? { continue } })
+            continue
+        }
+        let n = c.ask(.Proposal { key: one.key.clone() })
+        let op = c.operation(n)
+        bphux.ask_agents(mut c.out, n, "{\"type\":\"prepare_relaunch\",\"operation\":\"${hex_of(op)}\",\"resource\":\"${key_text(one.key)}\",\"expected\":${one.revision}}")
+        c.stopped.push(move one)
+    }
+}
+
+pub fn Core.proposed(mut c: Core, key: [u8], text: str) {
+    let .Some(i) = c.stopped.find_index({ s => s.key == key }) else { return }
+    let v = std.json.decode<std.json.Value>(text) ?? { c.stopped[i].fault = "the server did not say what it would run"; return }
+    if part(v, "execution") is .Some(run) {
+        c.stopped[i].argv = if run.get_view("argv") is .Some(all) { texts(all) } else { [] }
+        c.stopped[i].cwd = word(run, "cwd")
+    }
+    if part(v, "recipe") is .Some(saved) {
+        let all = saved.get_view("env")
+        let n: u64 = 0
+        while all is .Some(env) {
+            let pair = texts(env.at_view(n) ?? break)
+            n += 1
+            if pair.len() == 2 { c.stopped[i].env.push("${pair[0]}=${pair[1]}") }
+        }
+    }
+    c.stopped[i].proposal = text.clone()
+}
+
+priv fn texts(all: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    while all.at_view(out.len()) is .Some(x) { out.push(x.as_str() ?? "") }
+    out
+}
+
+priv fn part(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let of = v.get_view(key)?
+    .Some(of.get_view("terminal")?.to_owned())
+}
+
+pub fn Core.not_proposed(mut c: Core, key: [u8], why: str) {
+    if c.stopped.find_index({ s => s.key == key }) is .Some(i) { c.stopped[i].fault = why.clone() }
+}
+
+/// Says yes to exactly what the server proposed. It refuses when anything about it has changed since.
+pub fn Core.start_stopped(mut c: Core, key: [u8]) {
+    let .Some(i) = c.stopped.find_index({ s => s.key == key && s.is_known() }) else { return }
+    let text = c.stopped[i].proposal.clone()
+    let n = c.ask(.Plain { what: "Could not start it again" })
+    bphux.ask_agents(mut c.out, n, "{\"type\":\"approve_relaunch\",\"approval\":${text}}")
+}
+
+/// Drops the server's record of it for good.
+pub fn Core.dismiss_stopped(mut c: Core, key: [u8]) {
+    let .Some(i) = c.stopped.find_index({ s => s.key == key }) else { return }
+    let one = c.stopped.remove(i) ?? { return }
+    c.dismissed.push(one.key.clone())
+    let n = c.ask(.Plain { what: "Could not remove the pane" })
+    let op = c.operation(n)
+    bphux.remove_pane(mut c.out, n, op, one.key)
+}
+
+/// The live pane with that lasting name, in whatever session.
+pub fn Core.pane_keyed(c: Core, key: [u8]) -> Option<PaneId> {
+    for m in c.members { if m.key == key { return m.live.clone() } }
+    .None
+}
+
+/// Its lasting name, as `phux` writes it.
+pub fn Stopped.name(s: Stopped) -> str { key_text(s.key) }
+
+/// The same for a pane of any session, or empty.
+pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.member_of(id) is .Some(m) { key_text(m.key) } else { "" } }
+
+/// Those of one session.
+pub fn Core.stopped_in(c: Core, session: u32) -> Vec<Stopped> {
+    let key = c.key_of(session) ?? { return [] }
+    [s.clone() for s in c.stopped if s.session == key]
+}

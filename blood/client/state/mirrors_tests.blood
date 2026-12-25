@@ -1,0 +1,88 @@
+namespace bphux.state
+
+priv fn page() -> PaneId { PaneId { host: "far", id: 7 } }
+
+/// A client that looks at a page of a program in pane 1.
+priv fn looks(kind: u8) -> Core {
+    let c = Core.new(80, 24, [])
+    c.client.connection = .Attached
+    c.now_ns = 1000
+    let s = bphux.Snapshot {}
+    s.panes.push(bphux.SnapPane { id: page(), kind, title: "the plan", parent: .Some(PaneId { id: 1 }), controlled: true })
+    c.learn_mirrors(s)
+    c.watch_mirrors([page()])
+    c.out.clear()
+    c
+}
+
+/// A frame about the page: fields by their numbers.
+priv fn says(mut c: Core, kind: u8, fields: [(u64, Vec<u8>)]) {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.pane_bytes(page()))
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    c.apply(kind, b) ?? { assert false }
+}
+
+priv fn begins(mut c: Core, bootstrap: u8, data: [u8]) {
+    says(mut c, bphux.BOOTSTRAP_BEGIN, [(2, [1]), (3, [bootstrap]), (8, [5])])
+    says(mut c, bphux.BOOTSTRAP_CHUNK, [(2, [1]), (3, [bootstrap]), (5, data.to_vec())])
+    says(mut c, bphux.BOOTSTRAP_READY, [(2, [1]), (3, [bootstrap])])
+}
+
+priv fn moves_on(mut c: Core, bootstrap: u8, seq: u8, data: [u8]) { says(mut c, bphux.RESOURCE_OUTPUT, [(2, [seq]), (3, data.to_vec()), (4, [1]), (5, [bootstrap])]) }
+
+test "only the newest of what a program publishes is kept" {
+    let c = looks(3)
+    begins(mut c, 1, b"one")
+    assert c.mirrors[0].bytes == b"one".to_vec() && c.mirrors[0].name == "the plan"
+    // Some between may be left out.
+    moves_on(mut c, 1, 9, b"nine")
+    moves_on(mut c, 1, 8, b"eight")
+    assert c.mirrors[0].bytes == b"nine".to_vec() && c.mirrors[0].version == 2
+    begins(mut c, 2, b"new")
+    moves_on(mut c, 1, 10, b"old")
+    assert c.mirrors[0].bytes == b"new".to_vec()
+    c.watch_mirrors([])
+    assert c.mirrors[0].bytes.is_empty() && c.out.len() > 0
+}
+
+test "a document says what it is" {
+    let c = looks(4)
+    begins(mut c, 1, b"\x0atext/plainhello")
+    assert c.mirrors[0].media == "text/plain" && c.mirrors[0].bytes == b"hello".to_vec()
+    begins(mut c, 2, b"\xffshort")
+    assert c.mirrors[0].bytes.is_empty()
+}
+
+test "a person who uses a page takes the right to it, and gives it back" {
+    let c = looks(3)
+    c.drive(page(), .Click { x: 1, y: 2 })
+    assert c.drives(page()) && c.waiting.len() >= 2
+    let first = c.waiting.len()
+    c.drive(page(), .Type { text: "a" })
+    assert c.waiting.len() == first + 1
+    // The server ends it by itself when nothing was done for a while.
+    c.now_ns += HOLD_NS
+    assert !c.drives(page())
+    c.drive(page(), .Key { key: .Enter })
+    assert c.drives(page())
+    c.hand_back(page())
+    assert !c.drives(page())
+}
+
+test "a refusal says whether looking is all there is" {
+    let c = looks(3)
+    c.drive(page(), .Copy)
+    let n = c.request
+    c.answer(n, b"\x01\x04\x00\x00\x00\x02hi") ?? {}
+    assert c.mirror_copy == .Some("hi")
+    c.drive(page(), .SelectAll)
+    c.answer(c.request, b"\x02\x00\xcc\x00\x00\x00\x02no") ?? {}
+    assert !c.mirrors[0].says.is_empty() && c.mirrors[0].refused.is_empty() && !c.drives(page())
+    c.drive(page(), .SelectAll)
+    c.answer(c.request, b"\x02\x00\xc9\x00\x00\x00\x02no") ?? {}
+    assert !c.mirrors[0].refused.is_empty()
+    let before = c.request
+    c.drive(page(), .SelectAll)
+    assert c.request == before
+}

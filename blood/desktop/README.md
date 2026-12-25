@@ -12,7 +12,7 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | `line/` | One connection to one session. Only `app` reads it. |
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
-| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` | The areas. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `plugins` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
@@ -70,6 +70,8 @@ Rules:
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
+- What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
+  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` shows them.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
@@ -98,6 +100,8 @@ code, with the reason here. The findings from before the gate are counts in `blo
 lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
+
+`desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own with one session, `work`, and stops it afterwards. `PHUX` names the
 program to use for it. CONFIG is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without

@@ -17,7 +17,8 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
-        if !x.notice.is_empty() || !x.note.is_empty() { at(mut v, "message", i, x.body) { mut v => message(f, x, mut v) } }
+        if x.says().is_empty() { continue }
+        if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, end, mut v) } } else { at(mut v, "message", i, x.body) { mut v => message(f, x, mut v) } }
     }
     if s.carried is .Some(p) && f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } }
     if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.08), f.look.accent, mut v) } }
@@ -40,17 +41,32 @@ priv fn small(ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(12.0, 
 /// How wide a message may be.
 priv const CARD: f32 = 380.0
 
-/// A card at the top right of the frame. The names stay in view, and no pane changes its size.
+/// What is too long for that row: a card at the top right of the frame. The names stay in view, and no pane changes its size.
 priv fn message(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
         let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: 8.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, border_w: 1.0, border: .Some(f.look.line), blocks_input: true })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(CARD, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
-            let lasts = x.notice.is_empty()
-            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", if lasts { x.note.clone() } else { x.notice.clone() }, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.warn) })) }
-            if lasts { button(f, "away", "OK", "put-away", mut v) }
-            else if !x.help.is_empty() { button(f, "help", x.help, "start-server", mut v) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", x.says(), v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(f.look.warn) })) }
+            helps(f, x, mut v)
         }
     }
+}
+
+/// The same in the row of the names, where there is room for it.
+priv fn aside(f: desk.base.Facts, x: desk.base.Frame, end: ui.Rect, mut v: ui.View<Msg>) {
+    v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: 10.0, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(f.look.ground) }) }) { mut v =>
+        v.text("text", x.says(), v.style(small(f.look.warn)))
+        helps(f, x, mut v)
+    }
+}
+
+/// The button that ends it.
+priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
+    if x.notice.is_empty() {
+        if !x.offer.is_empty() { button(f, "offer", "Show", x.offer, mut v) }
+        button(f, "away", "OK", "put-away", mut v)
+    }
+    else if !x.help.is_empty() { button(f, "help", x.help, if x.computer.is_empty() { "start-server" } else { "reconnect" }, mut v) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, name: str, mut v: ui.View<Msg>) {
@@ -71,8 +87,9 @@ priv fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
 
 priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     let ink = f.look.line
+    // Between two panes there is one cell. Letters begin right after it and seldom reach it from the left.
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new((d.at.w / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
+        let r = if d.upright { ui.Rect.new(if d.of is .Split { .. } { 1.0 } else { (d.at.w / 2.0).floor() }, 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, 0.0, d.at.w, 1.0) }
         let _ = v.paint_rect(ui.PaintRect { at: r, fill: ink })
     }
     v.on_drag { e =>

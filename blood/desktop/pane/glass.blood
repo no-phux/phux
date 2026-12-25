@@ -13,6 +13,8 @@ pub struct Glass {
     /// The window that keeps its images.
     pub win: Option<u32> = .None,
     pub seen: Option<Seen> = .None,
+    /// When that was.
+    priv drawn_ns: u64 = 0,
     /// The person lets the cursor blink.
     priv blinks: bool = true,
     /// It has the letters of its size and font.
@@ -34,6 +36,8 @@ pub struct Glass {
     pub below: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
     pub cursor: Option<bphux.state.Pos> = .None,
+    /// Everything was selected, and what is older still comes.
+    pub whole: bool = false,
 }
 
 pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
@@ -219,12 +223,15 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)
+    p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows() }
     let metrics = p.cell_on(scale)
     let fitted = p.all[i].fitted && p.all[i].cell.scale_factor == metrics.scale_factor && p.all[i].view.snap.size == pane.replica.screen.size()
     if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
+    if fitted && !p.all[i].view.snap_dirty && p.all[i].only_grew(now, now_ns) { return changed }
+    p.all[i].drawn_ns = now_ns
     let size = p.size
     let shape = p.shape
     let block = pane.scan.block
@@ -266,7 +273,12 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Leave => { v.hover = .None },
     } }
     p.all[i].moved(mut pane, now_ns)
-    pane.searched = p.all[i].view.overlay is .Find(_)
+    match touch {
+        .SelectAll => { p.all[i].whole = true },
+        .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
+        .Input { .. } | .Bottom | .By { .. } | .Leave => {},
+    }
+    pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole
     if p.all[i].view.drag is .None { p.all[i].hold(pane.replica.screen, pane.replica.gen) }
     out.retain { a => !(a is .SendBytes(_)) }
     out
@@ -321,6 +333,19 @@ priv fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
         at = v.next_tick_deadline_ns(now_ns)
     }
     g.wake = at
+}
+
+/// How often the bar moves beside rows that stand still.
+priv const BAR_NS: u64 = 250000000
+
+/// The person reads rows that scrolled away, which nothing changes any more: there is only more below. Sets when
+/// the bar at the side is due.
+priv fn Glass.only_grew(mut g: Glass, now: Seen, now_ns: u64) -> bool {
+    let .Some(was) = g.seen else { return false }
+    let above = now.scroll >= now.rows && was.scroll >= was.rows && now.all - now.scroll == was.all - was.scroll
+    if !above || was.gen != now.gen || now_ns >= g.drawn_ns + BAR_NS { return false }
+    g.wake = .Some(std.num.min(g.wake ?? now_ns + BAR_NS, g.drawn_ns + BAR_NS))
+    true
 }
 
 /// All rows that a terminal has had, those it let go of too.

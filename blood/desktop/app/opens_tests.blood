@@ -1,0 +1,24 @@
+namespace desk.app
+
+priv fn opener(command: str, pattern: str) -> Opener {
+    Opener { of: desk.base.Handler { plugin: "p", id: "edit", title: "Edit", from: "P" }, root: "/p", schemes: ["Zed"], patterns: [pattern.clone()], command: command.split(" "), there: false }
+}
+
+test "a plugin takes the links of its patterns and schemes, and none that could pass as an option" {
+    let o = opener("nvim {path}", "*.rs:*")
+    assert o.takes("/a/src/main.rs:3:7") && o.takes("zed://x") && !o.takes("/a/main.rs") && !o.takes("-x.rs:3") && !o.takes("/a/b\n.rs:3")
+    assert glob("a*b*c", "a--b--c") && !glob("a*b", "ab c") && glob("*", "") && !glob("ab*ba", "aba")
+}
+
+test "a link fills arguments once, and is never a part of what a shell reads" {
+    let at = Pressed { link: "/a/{line}.rs:12:4", pane: "@3", host: "", cwd: "/a" }
+    let argv: Vec<str> = if opener("bin/open +{line} {path}", "*").argv(at) is .Ok(v) { v.clone() } else { [] }
+    std.test.assert_eq("filled", argv[argv.len() - 3..].to_vec(), ["/p/bin/open", "+12", "/a/{line}.rs"])
+    assert argv.contains("PHUX_LINK_URL=/a/{line}.rs:12:4") && argv.contains("PHUX_LINK_LINE=12")
+    assert opener("/bin/sh -c {url}", "*").argv(at) is .Err(_)
+}
+
+test "a way to open links that is for another system takes none here" {
+    let v = std.json.decode<std.json.Value>("{\"id\":\"a\",\"name\":\"A\",\"links\":[{\"id\":\"x\",\"title\":\"X\",\"platforms\":[\"plan9\"],\"schemes\":[\"https\"],\"command\":[\"open\"]},{\"id\":\"y\",\"title\":\"Y\",\"schemes\":[\"https\"],\"command\":[\"see\"]}]}") ?? std.json.Value.Null
+    std.test.assert_eq("one is left", openers_of(v).len(), 1)
+}

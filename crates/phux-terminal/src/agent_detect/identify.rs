@@ -16,6 +16,8 @@ const RUNTIME_WRAPPERS: [&str; 14] = [
     "node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "zsh", "fish", "env",
     "npx", "uv", "uvx",
 ];
+/// A longer file name than this is not worth the room on the wire.
+const MAX_SCRIPT_NAME: usize = 64;
 const PANE_SHELLS: [&str; 4] = ["sh", "bash", "zsh", "fish"];
 
 /// Suffixes stripped from a script name before matching (`cli.js` -> `cli`).
@@ -164,8 +166,57 @@ fn pane_occupant(
         password: false,
         line_mode: false,
         icon: None,
+        script: (kind.is_none() && !is_pane_shell)
+            .then(|| script_name(argv))
+            .flatten(),
         host: !is_pane_shell && is_runtime_wrapper(leader),
         group: pgid,
+    }
+}
+
+/// The file name of the script an interpreter was started with. Only the name:
+/// folders and arguments may be private. None when it runs a string of code.
+fn script_name(argv: &[String]) -> Option<String> {
+    let leader = basename(argv.first()?).trim_start_matches('-');
+    if !RUNTIME_WRAPPERS.contains(&leader) {
+        return None;
+    }
+    let mut after_flag = false;
+    for arg in argv.iter().skip(1) {
+        if arg.starts_with('-') {
+            if runs_a_string(leader, arg) {
+                return None;
+            }
+            after_flag = true;
+            continue;
+        }
+        // `bun run dev`, `uv run tool.py`.
+        if arg == "run" && ["bun", "deno", "uv"].contains(&leader) {
+            continue;
+        }
+        // What follows a flag may be its value: `bash -o pipefail build.sh`.
+        if after_flag && !arg.contains(['/', '.']) {
+            continue;
+        }
+        let name = basename(arg);
+        let is_plain =
+            (1..=MAX_SCRIPT_NAME).contains(&name.len()) && !name.chars().any(char::is_control);
+        return is_plain.then(|| name.to_owned());
+    }
+    None
+}
+
+/// `bash -lc CODE`, `python -c CODE`, `node -e CODE`, `node --eval=CODE`.
+fn runs_a_string(leader: &str, flag: &str) -> bool {
+    if let Some(long) = flag.strip_prefix("--") {
+        return ["command", "eval", "print"]
+            .iter()
+            .any(|word| long.starts_with(word));
+    }
+    if PANE_SHELLS.contains(&leader) || leader.starts_with("python") {
+        flag.contains('c')
+    } else {
+        flag.contains(['e', 'p'])
     }
 }
 

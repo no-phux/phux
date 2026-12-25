@@ -13,15 +13,21 @@ pub struct State {
     pub failed: bool = false,
     pub signing: Option<Signing> = .None,
     pub update: Update = .Unknown,
+    pub channel: Channel = .Unknown,
     pub findings: Vec<Finding> = [],
-    pub phones: str = "",
+    pub notified: str = "",
     /// The computer of a link that waits for a yes.
     pub offer: Option<Offer> = .None,
+    pub phones: Phones = Phones {},
 }
 
 /// What is known of a newer phux.
 @derive(Eq, Show)
 pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
+
+/// Which versions phux takes. The ones in Blood have a line of their own.
+@derive(Copy, Eq, Show)
+pub enum Channel { Unknown, Stable, Early, Other }
 
 pub enum Msg {
     Typed { text: str },
@@ -41,6 +47,8 @@ pub enum Msg {
     Cancel,
     /// Whether a pane of another computer may sign with a key of this one.
     Sign { yes: bool },
+    /// Goes to the pane that asks.
+    Signer,
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -59,11 +67,19 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
         desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
+        desk.base.Command { name: "show-signer", title: "Show Who Wants to Sign", group: .App, needs: .Sign },
+        desk.base.Command { name: "phones", title: "Phones", group: .App, also: "pair device mobile iphone android" },
+        desk.base.Command { name: "pair-phone", title: "Pair a Phone", group: .App, also: "qr code scan mobile iphone android" },
+        desk.base.Command { name: "paired-device", title: "Paired Device", group: .App, given: "id" },
+        desk.base.Command { name: "unpair-device", title: "Take a Pairing Back", group: .App, given: "id" },
+        desk.base.Command { name: "copy-phone-link", title: "Copy the Link for the Phone", group: .App, given: "code" },
+        desk.base.Command { name: "get-tailscale", title: "Get Tailscale", group: .App, given: "code" },
         desk.base.Command { name: "check-computer", title: "Check This Computer", group: .App, also: "doctor health problem broken diagnostics" },
         desk.base.Command { name: "copy-diagnostics", title: "Copy a Report of This Computer", group: .App, also: "diagnostics bug debug logs" },
         desk.base.Command { name: "whats-new", title: "What Is New", group: .App, also: "changelog release notes changes" },
         desk.base.Command { name: "check-update", title: "Check for a New Version", group: .App },
         desk.base.Command { name: "install-update", title: "Install the New Version", group: .App },
+        desk.base.Command { name: "update-channel", title: "Choose the Versions", group: .App, given: "channel" },
     ]
 }
 
@@ -86,12 +102,20 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "restore-sessions" => out.asks.push(.Exec { area: "places", what: "restored", args: ["phux", "restore"], cwd: "" }),
         "allow-signature" => sign(f, true, mut out),
         "refuse-signature" => sign(f, false, mut out),
+        "show-signer" => show_signer(f, mut out),
+        "phones" => s.phones_open(mut out),
+        "pair-phone" => s.pair_phone(desk.base.argument(act, "way"), mut out),
+        "paired-device" => s.open("phone ${desk.base.argument(act, "id")}", mut out),
+        "unpair-device" => s.take_back(desk.base.argument(act, "id"), mut out),
+        "copy-phone-link" => s.copy_phone_link(mut out),
+        "get-tailscale" => out.asks.push(.Link { url: TAILSCALE.clone() }),
         "check-computer" => { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) },
         // It is shown before it is copied, so nobody sends what they have not seen.
         "copy-diagnostics" => if s.findings.is_empty() { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) } else { out.asks.push(.Copy { text: report(s, f) }); s.said = "Copied"; s.failed = false },
         "whats-new" => out.asks.push(.Link { url: NEWS.clone() }),
         "check-update" => { s.open("update", mut out); s.start("Looking for a new version", "check", ["phux", "update", "--check", "--json"], mut out) },
         "install-update" => { s.open("update", mut out); s.start("Installing the new version; everything goes on running", "install", ["phux", "update", "--json"], mut out) },
+        "update-channel" => s.follow(desk.base.argument(act, "channel"), mut out),
         _ => {},
     }
 }
@@ -123,14 +147,27 @@ pub fn State.say(mut s: State, text: str) { s.said = text.clone(); s.failed = tr
 
 priv fn sign(f: desk.base.Facts, yes: bool, mut out: desk.base.Out) { if f.sign is .Some(q) { out.input(q.line, .SignPress { yes }) } }
 
+priv fn show_signer(f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(q) = f.sign else { return }
+    if q.pane is .Some(p) { out.asks.push(.Show { place: desk.base.Place { line: p.line, pane: .Some(p.pane.clone()) }, put: .Here }) }
+}
+
+/// phux writes the choice down, and installs what is the newest of them.
+priv fn State.follow(mut s: State, channel: str, mut out: desk.base.Out) {
+    if channel != "stable" && channel != "next" { return }
+    s.open("update", mut out)
+    s.start("Installing the newest ${if channel == "next" { "early" } else { "stable" }} version; everything goes on running", "install", ["phux", "update", "--channel", channel.clone(), "--json"], mut out)
+}
+
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .Signer { show_signer(f, mut out); return }
     if msg is .Sign { yes } { sign(f, yes, mut out); return }
     let what = if f.over.is_empty() { return } else { f.over[f.over.len() - 1].what.clone() }
     let all = rows(s, f, what)
     match move msg {
         .Typed { text } => { s.typed = text; s.at = 0; s.said = "" },
         .Step { by } => if !all.is_empty() { s.at = ((s.at.to_i64() + by + all.len().to_i64()) % all.len().to_i64()).to_u64() },
-        .Sign { .. } => {},
+        .Sign { .. } | .Signer => {},
         .Take { row } => {
             let i = std.num.min(row ?? s.at, all.len())
             if i >= all.len() { return }
@@ -155,6 +192,10 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         .Ran { what: "signed", status, err, .. } => s.signed(status == .Some(0), err, mut out),
         .Loaded { what, text, .. } => { s.hear_sign_in(what, text ?? ""); if what == "asked" || what == "unasked" { s.keys_go(f, mut out) } },
         .Shut { what: "pair" } => s.offer = .None,
+        .Shut { what: "phone-code" } => s.phones.code = .None,
+        .Due { what } if what.starts_with("phone-late ") => s.code_late(what[11..].clone()),
+        .Due { what: "phones-again" } => s.watch_phones(mut out),
+        .Ran { what: "phones", out: said, .. } => s.heard_devices(f, said, mut out),
         .Shut { what } => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
         .Ran { what: "restored", status, out: said, err } => {
             let text = if status == .Some(0) { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
@@ -162,15 +203,17 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         },
         .Ran { what, status, out: said, err } => {
             s.doing = ""
-            if what == "checked" { s.findings = findings_of(said); s.phones = phones_of(said) }
+            if what == "checked" { s.findings = findings_of(said); s.notified = phones_of(said) }
             let ok = status == .Some(0) || what == "checked" && !s.findings.is_empty()
             if !ok { s.say(why_failed(err)) }
             if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
+            if what == "check" && ok { s.update = checked(said); s.channel = channel_of(said) }
+            if what == "phone-code" { s.coded(f, ok, said, err, mut out) }
+            if what == "phone-gone" && ok { list_devices(mut out) }
             if what == "paired" && ok { s.paired(f, mut out) }
-            if what == "check" && ok { s.update = checked(said) }
             if what == "install" { s.installed(ok, said) }
         },
-        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .AtLogin { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .Published { .. } | .AtLogin { .. } => {},
     }
 }
 
@@ -185,7 +228,16 @@ priv fn why_failed(err: str) -> str {
 
 priv fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-priv fn checked(said: str) -> Update {
+priv fn channel_of(said: str) -> Channel {
+    match text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, "channel") {
+        "stable" => .Stable,
+        "next" => .Early,
+        "" => .Unknown,
+        _ => .Other,
+    }
+}
+
+pub fn checked(said: str) -> Update {
     let v = std.json.decode<std.json.Value>(said) ?? { return .Unknown }
     let now = text_at(v, "current_label")
     let newer = if v.get_view("update_available") is .Some(x) { x.as_bool() ?? false } else { false }

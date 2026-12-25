@@ -28,6 +28,22 @@ priv fn around(t: vt.Terminal, row: u64, from: u64, to: u64) -> str {
     "${before[before.len() - 1]}${cells(t, row, from, to)}${after[0]}"
 }
 
+pub fn word_at(t: vt.Terminal, row: u64, col: u64) -> str { if col >= t.cols() { "" } else { around(t, row, col, col) } }
+
+/// The link in that cell, and whether its text names another address. Its label is not shown for this.
+pub fn Panes.link_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, col: u64, row: u64, now_ns: u64) -> (Option<ui.terminal.LinkTarget>, bool) {
+    let mods = vt.KeyMods { ctrl: true, super_key: true }
+    let _ = p.touch(on, mut pane, .Input { input: .PointerMove { col, row, x_pt: 0.0, y_pt: 0.0, mods } }, now_ns)
+    let found: Option<ui.terminal.LinkTarget> = .None
+    let belied = false
+    if p.of(on) is .Some(g) && g.view.hover is .Some(h) {
+        found = .Some(h.target.clone())
+        if h.target is .Url(url) { belied = names_another(around(pane.replica.screen, h.row, h.start_col, h.end_col), url) }
+    }
+    let _ = p.touch(on, mut pane, .Leave, now_ns)
+    (found, belied)
+}
+
 priv fn cells(t: vt.Terminal, row: u64, from: u64, to: u64) -> str {
     if from >= to { return "" }
     let at = t.scrollback_len() - t.viewport_offset() + row

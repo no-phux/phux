@@ -1,0 +1,200 @@
+/// What programs publish beside their pane: a browser's page as pictures, or a document. This client has it sent
+/// only while somebody looks at it, and always the newest one alone.
+namespace bphux.state
+
+@derive(Copy, Eq, Show)
+pub enum MirrorKind { Picture, Document }
+
+pub struct Mirror {
+    pub id: PaneId,
+    /// The pane of the program that publishes it.
+    pub parent: Option<PaneId> = .None,
+    pub kind: MirrorKind,
+    pub name: str = "",
+    /// It can be clicked and typed into.
+    pub takes: bool = false,
+    /// Its program is gone, and nothing new comes.
+    pub gone: bool = false,
+    /// Why this client may only look, or empty.
+    pub refused: str = "",
+    /// What became of the last input, when that is for the person to know.
+    pub says: str = "",
+    /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
+    pub bytes: Vec<u8> = [],
+    /// What a document is, such as `text/markdown`.
+    pub media: str = "",
+    /// Counts what came. 0 before the first.
+    pub version: u64 = 0,
+    priv watched: bool = false,
+    priv live: bool = false,
+    priv gen: bphux.Generation = bphux.Generation {},
+    priv seq: u64 = 0,
+    priv sent: std.bytes.Bytes,
+    /// When this client last took the right to type there.
+    priv held_ns: Option<u64> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum MirrorKey { Enter, Tab, Backspace, Escape, Up, Down, Left, Right }
+
+/// What a person does to a page. Places and ways are in the pixels of its picture.
+@derive(Eq)
+pub enum MirrorInput {
+    Click { x: u32, y: u32 },
+    Drag { x: u32, y: u32, to_x: u32, to_y: u32 },
+    /// Down shows what is below, right what is to the right.
+    Scroll { right: i64, down: i64 },
+    Type { text: str },
+    Key { key: MirrorKey },
+    Paste { text: str },
+    /// What is selected there. It comes to `mirror_copy`.
+    Copy,
+    SelectAll,
+    /// Goes to an address.
+    Visit { url: str },
+}
+
+/// More than a server sends. What is longer is not kept.
+priv const MOST_BYTES: u64 = 8 * 1024 * 1024
+/// The right to type there ends so long after the last input, and is asked for again after half of it.
+priv const HOLD_MS: u32 = 60000
+priv const HOLD_NS: u64 = 60000000000
+
+pub fn Core.mirror_at(c: Core, id: PaneId) -> Option<u64> { c.mirrors.find_index({ m => m.id == id }) }
+
+/// Takes over what the server has now. What is shown stays as it is.
+pub fn Core.learn_mirrors(mut c: Core, s: bphux.Snapshot) {
+    c.mirrors.retain { m => s.panes.any({ p => p.id == m.id }) }
+    for p in s.panes {
+        let kind: MirrorKind = if p.kind == 3 { .Picture } else if p.kind == 4 { .Document } else { continue }
+        if c.mirror_at(p.id) is .None { c.mirrors.push(Mirror { id: p.id.clone(), kind, sent: std.bytes.Bytes.new() }) }
+        let i = c.mirror_at(p.id) ?? { continue }
+        c.mirrors[i].parent = p.parent.clone()
+        c.mirrors[i].name = one_line(p.title)
+        c.mirrors[i].takes = p.controlled
+        if c.mirrors[i].gone && !p.absent { c.mirrors[i].refused = "" }
+        c.mirrors[i].gone = p.absent
+    }
+}
+
+/// Has these sent, and no others.
+pub fn Core.watch_mirrors(mut c: Core, ids: [PaneId]) {
+    if !(c.client.connection is .Attached) || c.two is .Some(_) { return }
+    for i in 0..c.mirrors.len() {
+        let wanted = ids.any({ x => x == c.mirrors[i].id })
+        if wanted == c.mirrors[i].watched { continue }
+        c.mirrors[i].watched = wanted
+        let id = c.mirrors[i].id.clone()
+        if wanted {
+            let n = c.ask(.Plain { what: "Could not show what the program publishes" })
+            bphux.attach_pane(mut c.out, n, id, bphux.VIEWER)
+            // Nothing tells when its program comes or goes, so that is read now.
+            c.missed_events()
+        } else {
+            c.hand_back(id)
+            let n = c.ask(.Gone)
+            bphux.detach_pane(mut c.out, n, id)
+            c.mirrors[i].live = false
+            c.mirrors[i].bytes = []
+            c.mirrors[i].version = 0
+            c.mirrors[i].says = ""
+        }
+    }
+}
+
+pub fn Core.mirror_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    if kind == bphux.RESOURCE_CLOSED { let id = c.mirrors[i].id.clone(); c.mirrors.retain { m => m.id != id }; return }
+    if !c.mirrors[i].watched { return }
+    c.mirrors[i].take(kind, body)
+}
+
+/// Every one is a whole picture or document, so one that was left out is no loss.
+priv fn Mirror.take(mut m: Mirror, kind: u8, body: [u8]) {
+    if kind == bphux.BOOTSTRAP_BEGIN {
+        m.gen = bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 3) }
+        m.seq = bphux.uint(body, 8)
+        m.sent.clear()
+        m.live = false
+        return
+    }
+    let gen = if kind == bphux.RESOURCE_OUTPUT { bphux.Generation { stream: bphux.uint(body, 4), bootstrap: bphux.uint(body, 5) } } else { bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 3) } }
+    if gen != m.gen { return }
+    if kind == bphux.BOOTSTRAP_CHUNK {
+        let part = bphux.field(body, 5) ?? b""
+        if m.sent.len() + part.len <= MOST_BYTES { m.sent.push_bytes(part) }
+    } else if kind == bphux.BOOTSTRAP_READY {
+        let sent = std.mem.take(mut m.sent)
+        m.live = true
+        m.began(sent)
+    } else if kind == bphux.RESOURCE_OUTPUT {
+        let seq = bphux.uint(body, 2)
+        let data = bphux.field(body, 3) ?? b""
+        if !m.live || seq <= m.seq || data.len > MOST_BYTES { return }
+        m.seq = seq
+        m.show(data)
+    } else if kind == bphux.BOOTSTRAP_TOMBSTONE { m.live = false }
+}
+
+/// The first of a document has before it what it is.
+priv fn Mirror.began(mut m: Mirror, sent: [u8]) {
+    if m.kind is .Picture { m.show(sent); return }
+    if sent.is_empty() || sent.len <= sent[0].to_u64() { m.show(b""); return }
+    let end = 1 + sent[0].to_u64()
+    m.media = std.text.from_utf8_lossy(sent[1..end])
+    m.show(sent[end..])
+}
+
+priv fn Mirror.show(mut m: Mirror, data: [u8]) {
+    m.bytes = data.to_vec()
+    m.version += 1
+}
+
+/// Whether this client has the right to type there.
+pub fn Core.drives(c: Core, id: PaneId) -> bool {
+    let i = c.mirror_at(id) ?? { return false }
+    if c.mirrors[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS } else { false }
+}
+
+pub fn Core.drive(mut c: Core, id: PaneId, input: MirrorInput) {
+    let i = c.mirror_at(id) ?? { return }
+    if !c.mirrors[i].takes || c.mirrors[i].gone || !c.mirrors[i].refused.is_empty() { return }
+    let fresh = if c.mirrors[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS / 2 } else { false }
+    if !fresh {
+        c.mirrors[i].held_ns = .Some(c.now_ns)
+        let n = c.ask(.Drive { id: id.clone(), copies: false })
+        bphux.share_input(mut c.out, n, id, HOLD_MS)
+    }
+    c.mirrors[i].says = ""
+    let n = c.ask(.Drive { id: id.clone(), copies: input is .Copy })
+    bphux.document_input(mut c.out, n, id, input)
+}
+
+/// The agent, or whoever else, may go on.
+pub fn Core.hand_back(mut c: Core, id: PaneId) {
+    let i = c.mirror_at(id) ?? { return }
+    if std.mem.take(mut c.mirrors[i].held_ns) is .None { return }
+    let n = c.ask(.Gone)
+    bphux.give_input(mut c.out, n, id)
+}
+
+/// `text` is what was copied, when that was asked for.
+pub fn Core.drove(mut c: Core, id: PaneId, copies: bool, text: Option<str>) {
+    if !copies { return }
+    let i = c.mirror_at(id) ?? { return }
+    match text {
+        .None => c.mirrors[i].says = TOO_OLD,
+        .Some(t) => if t.is_empty() { c.mirrors[i].says = "Nothing is selected there." } else { c.mirror_copy = .Some(t.clone()) },
+    }
+}
+
+priv const TOO_OLD: str = "The program there is too old to copy. Update phux on that computer."
+
+pub fn Core.not_driven(mut c: Core, id: PaneId, copies: bool, code: u64, text: str) {
+    let i = c.mirror_at(id) ?? { return }
+    match code {
+        201 => { c.mirrors[i].refused = "You may look at this, but not use it."; c.mirrors[i].held_ns = .None },
+        204 => { c.mirrors[i].says = "Someone else is using this. It is yours once they hand it back."; c.mirrors[i].held_ns = .None },
+        209 => { c.mirrors[i].gone = true; c.mirrors[i].held_ns = .None },
+        _ => c.mirrors[i].says = if copies { TOO_OLD } else { "That did not work: ${one_line(text)}" },
+    }
+}

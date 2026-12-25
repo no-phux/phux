@@ -37,13 +37,14 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
             if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
             out[at].sessions[i].known = l.core.knows_elsewhere(s.id)
             let tabs = tabs_elsewhere(l, s.id)
-            let hidden = hidden_elsewhere(l, s.id)
+            let hidden = hidden_elsewhere(l, s.id, a.gone)
             if tabs.is_empty() && hidden.is_empty() { continue }
             out[at].sessions[i].line = l.id
             out[at].sessions[i].tabs = move tabs
             out[at].sessions[i].hidden = move hidden
         }
     }
+    a.add_lost(mut out)
     let had: Vec<(u64, u64)> = []
     for l in a.lines {
         let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
@@ -67,22 +68,28 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
-            tab.panes.push(desk.base.PaneRow {
-                pane: desk.base.PaneRef { line: l.id, pane: id }, name: called(p), agent: p.agent.clone(), state: p.agent_state.clone(),
-                asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), given: !p.title.trim().is_empty(), runs: p.runs(),
-            })
+            tab.panes.push(row_of(l.id, p))
         } }
         out.push(move tab)
     }
     out
 }
 
+priv fn row_of(line: desk.base.LineId, p: view bphux.state.Pane) -> desk.base.PaneRow {
+    let given = !p.title.trim().is_empty()
+    desk.base.PaneRow {
+        pane: desk.base.PaneRef { line, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: p.agent.clone(), state: p.agent_state.clone(),
+        asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), runs: runs_of(p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
+    }
+}
+
 /// The connection that follows every pane of that computer knows those that are out of sight too.
 priv fn App.hidden_of(a: App, l: desk.line.Line) -> Vec<desk.base.PaneRow> {
     let out: Vec<desk.base.PaneRow> = []
     for h in l.core.hidden() {
+        if a.gone.contains(l.core.key_name(h.0)) { continue }
         let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
-        if l.core.client.pane(h.0) is .Some(p) { row.name = called(p); row.agent = p.agent.clone(); row.state = p.agent_state.clone(); row.runs = p.runs(); row.path = p.cwd.trim(); row.given = !p.title.trim().is_empty() }
+        if l.core.client.pane(h.0) is .Some(p) { row = row_of(l.id, p) }
         else { for x in a.lines { if x.computer == l.computer && x.core.pane_elsewhere(h.0) is .Some(_) { row = desk.base.PaneRow { pane: row.pane.clone(), ..row_elsewhere(x, h.0) }; break } } }
         out.push(move row)
     }
@@ -101,16 +108,20 @@ priv fn tabs_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.Tab> {
     out
 }
 
-priv fn hidden_elsewhere(l: desk.line.Line, session: u32) -> Vec<desk.base.PaneRow> { [row_elsewhere(l, id) for id in l.core.hidden_elsewhere(session)] }
+priv fn hidden_elsewhere(l: desk.line.Line, session: u32, gone: Vec<str>) -> Vec<desk.base.PaneRow> { [row_elsewhere(l, id) for id in l.core.hidden_elsewhere(session) if !gone.contains(l.core.key_name(id))] }
+
+priv fn exit_of(status: Option<i64>) -> str { if status is .Some(n) { "${n}" } else { "" } }
 
 priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.PaneRow {
     let (agent, state) = l.core.agent_elsewhere(id)
     let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: mark_from(false, state) }
     if l.core.pane_elsewhere(id) is .Some(p) {
-        row.name = bphux.screen.name_elsewhere(p, row.agent)
-        row.runs = p.foreground.clone()
+        row.name = called_elsewhere(p, row.agent)
+        row.runs = if p.own_shell { "" } else { program(p.script, p.foreground) }
+        row.title = p.program_title.clone()
         row.path = p.cwd.trim()
         row.given = !p.title.trim().is_empty()
+        row.idle = p.own_shell && !row.given && row.agent.is_empty()
         row.asks = p.ask is .Some(_) && !p.asker_gone
         row.mark = mark_from(row.asks, row.state)
     }
@@ -129,7 +140,7 @@ pub fn App.waiting(a: App) -> Vec<desk.base.Waiting> {
         let ask = bphux.state.Question { id: "", text: "" }
         let doubtful = false
         if l.core.pane_elsewhere(f.pane) is .Some(p) {
-            name = bphux.screen.name_elsewhere(p, name)
+            name = called_elsewhere(p, name)
             if p.ask is .Some(q) { ask = q.clone() }
             if p.asker_gone { continue }
             // Its screen is not known here. These may be at their prompt without the server's knowing.

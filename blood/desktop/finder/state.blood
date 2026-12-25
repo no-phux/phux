@@ -259,11 +259,23 @@ priv fn pane_row(f: desk.base.Facts, pane: desk.base.PaneRef) -> Option<Row> {
 
 priv fn menu_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     let out: Vec<Row> = []
+    if f.under is .Some(u) && o.on == .Some(u.on.clone()) {
+        for h in u.with { out.push(Row { title: h.title.clone(), detail: h.from.clone(), go: .Run { name: "open-with plugin=${h.plugin} id=${h.id}" } }) }
+        if bphux.state.web_link(u.link) is .Some(_) { out.push(Row { title: "Open Link", go: .Run { name: "open-under" } }) }
+        out.push(Row { title: "Copy Link", detail: middle(u.link, 40), go: .Run { name: "copy-under" } })
+    }
     for c in f.commands {
         if !c.menu || !c.given.is_empty() || !applies(f, c, o.on) { continue }
         out.push(Row { title: c.title.clone(), keys: f.keys_of(c.name), go: .Run { name: c.name.clone() } })
     }
     out
+}
+
+/// A long text without its middle: what a link is shows at both ends.
+priv fn middle(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let half = most / 2
+    "${text[..text.floor_char_boundary(half)]}…${text[text.floor_char_boundary(text.len() - half)..]}"
 }
 
 priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
@@ -313,7 +325,8 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     for c in f.commands {
         if !c.given.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
-        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail: why.clone(), keys: f.keys_of(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
+        let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
+        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
     }
     order(mut scored)
     let out: Vec<Row> = []
@@ -334,7 +347,7 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move 
     rows.push(Row { marks, ..row })
 }
 
-priv fn words_of(query: str) -> Vec<str> {
+pub fn words_of(query: str) -> Vec<str> {
     let out: Vec<str> = []
     for w in query.split(" ") { let t = w.trim().lower(); if !t.is_empty() { out.push(t) } }
     out
@@ -345,7 +358,7 @@ priv fn order(mut scored: Vec<(i64, u64)>) {
 }
 
 /// How well the words find a title, or nothing when one word is nowhere in it.
-priv fn score(words: [str], title: str, detail: str) -> Option<i64> {
+pub fn score(words: [str], title: str, detail: str) -> Option<i64> {
     if words.is_empty() { return .Some(0) }
     let t = title.lower()
     let d = detail.lower()
@@ -408,8 +421,11 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         .Nothing => true,
         .Waiting => f.waiting_n() > 0,
         .Sign => f.sign is .Some(_),
+        .PluginAsks => f.plugin_card is .Some(.May { .. }),
+        .PluginFailed => f.plugin_card is .Some(.Failed { .. }),
         .Undo => !f.undo.is_empty(),
         .Kept => f.kept(),
+        .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Split => f.panes_shown() > 1,

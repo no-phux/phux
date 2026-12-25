@@ -140,6 +140,8 @@ pub fn Core.act_on_place(mut c: Core, a: Action) {
         .NewPaneIn { cwd, argv } => { c.create(bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false); c.await_pane() },
         .NewPaneBeside { pane, side, cwd, argv } => { c.split(pane, dir_of(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, false); c.await_pane() },
         .Browse { path } => c.browse(path),
+        .StartStopped { key } => c.start_stopped(key),
+        .DismissStopped { key } => c.dismiss_stopped(key),
         .SendPane { pane, session } => { c.sending.push(Sending { pane: pane.clone(), session: session.clone() }); c.send_panes() },
         .TakePane { pane, beside, side, .. } => { c.want = .Some(pane.clone()); c.expected.push(Expected { pane: pane.clone(), beside: beside.clone(), side, until_ns: c.now_ns + MOVE_NS }) },
         _ => {},

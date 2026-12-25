@@ -84,7 +84,7 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
-    /// Someone searches it, and so wants every older row.
+    /// Someone searches it or selects all of it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,
     /// Its program reads a password: the terminal does not show what is typed.
@@ -95,6 +95,8 @@ pub struct Pane {
     pub asker_gone: bool = false,
     /// Nothing but its own shell is in front, at a prompt or reading a line.
     pub own_shell: bool = false,
+    /// The file that an interpreter runs, as "build.sh" for a `bash`.
+    pub script: str = "",
     pub scan: CopyScan = CopyScan {},
     pub ended: Option<Ended> = .None,
     /// Its programs are stopped.
@@ -159,7 +161,8 @@ pub enum Connection {
 @derive(Copy, Eq, Show)
 pub enum Level { Info, Warning, Failure }
 
-pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64 }
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
 
 /// Zero-based cells of the whole terminal.
 @derive(Copy, Eq, Show)
@@ -335,6 +338,10 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
+    /// For a pane that a restart ended, by its lasting name: runs its command again, which the person has
+    /// seen, or drops the record of it.
+    StartStopped { key: Vec<u8> },
+    DismissStopped { key: Vec<u8> },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.

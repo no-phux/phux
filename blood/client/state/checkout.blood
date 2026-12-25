@@ -42,8 +42,9 @@ pub struct Checkout {
 /// `text` is as Git writes it. `cut`: this is the start of it.
 pub struct FileDiff { pub text: str, pub cut: bool = false, pub binary: bool = false }
 
-/// `cut`: this is the start of it. `text` is empty for a file that is not text.
-pub struct FileText { pub text: str, pub cut: bool = false, pub binary: bool = false }
+/// `cut`: this is the start of it. `text` is empty for a file that is not text, whose `bytes` are there when they
+/// are all of it. `size` is that of the whole file.
+pub struct FileText { pub text: str, pub cut: bool = false, pub binary: bool = false, pub size: u64 = 0, pub bytes: Vec<u8> = [] }
 
 pub enum CheckoutAnswer {
     Status(Checkout),
@@ -56,8 +57,15 @@ pub enum CheckoutAnswer {
 /// `request` is what `check_out` gave.
 pub struct CheckedOut { pub request: u32, pub answer: CheckoutAnswer }
 
-/// The most of a file that is asked for.
+/// The most of a file that is asked for. A picture is nothing without its end, so more of it: all that a server sends.
 priv const FILE_BYTES: u32 = 1048576
+priv const PICTURE_BYTES: u32 = 8388608
+
+/// By its name.
+pub fn is_picture(path: str) -> bool {
+    let name = path.lower()
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"].any({ x => name.ends_with(x) })
+}
 
 /// Asks about the checkout that `pane` is in, or for a file. The answer comes to `checked`, also when the server cannot
 /// say.
@@ -72,7 +80,7 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     match ask {
         .Status => bphux.checkout(mut c.out, n, pane, "{\"op\":\"status\"}"),
         .Diff { path, area } => bphux.checkout(mut c.out, n, pane, "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}"),
-        .File { path } => bphux.get_file(mut c.out, n, pane.host, path, FILE_BYTES),
+        .File { path } => bphux.get_file(mut c.out, n, pane.host, path, if is_picture(path) { PICTURE_BYTES } else { FILE_BYTES }),
     }
     n
 }
@@ -121,7 +129,7 @@ priv fn read_file(data: [u8], size: u64) -> FileText {
     if torn { end = data.len() }
     let part = data[..end]
     let binary = part.any({ b => b == 0 }) || !torn && !std.bytes.is_valid_utf8(part)
-    FileText { text: if binary { "" } else { std.text.from_utf8_lossy(part) }, cut, binary }
+    FileText { text: if binary { "" } else { std.text.from_utf8_lossy(part) }, cut, binary, size, bytes: if binary && !cut { data.to_vec() } else { [] } }
 }
 
 /// The command itself came to nothing.

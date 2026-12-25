@@ -36,6 +36,7 @@ pub fn Core.learn_folders(mut c: Core) {
 
 pub fn Core.caught_up(mut c: Core, s: bphux.Snapshot) {
     c.titles_elsewhere(s)
+    c.learn_mirrors(s)
     for p in s.panes {
         if p.kind != 0 { continue }
         if c.pane_at(p.id) is .Some(i) {

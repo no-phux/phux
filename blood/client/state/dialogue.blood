@@ -215,6 +215,8 @@ pub fn Core.effect(mut c: Core, e: Effect) {
         .Notify { text, failure } => {
             let line = clean(text, 4096)
             if failure { c.say(.Failure, "Plugin error: ${line}") } else { c.say(.Info, "Plugin: ${line}") }
+            let last = c.client.notices.len() - 1
+            c.client.notices[last].from = .Some(c.talking.plugin.clone())
             c.well("{\"kind\":\"notified\"}")
         },
     }
@@ -280,7 +282,8 @@ priv fn Core.tell_screen(mut c: Core) {
     c.well("{\"kind\":\"screen\",\"text\":${std.json.encode(text)},\"truncated\":${text.len() < all.len()}}")
 }
 
-priv fn Core.open_for_plugin(mut c: Core, name: str, place: PluginPlace) {
+priv fn Core.open_for_plugin(mut c: Core, name: str, wish: PluginPlace) {
+    let place = c.placed_as(wish)
     let .Some(from) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane anchor"); return }
     if !from.host.is_empty() || !c.client.away.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
     if c.talking.owned.len() >= MOST_OPENED { c.no(.Refused, "invocation pane limit reached"); return }

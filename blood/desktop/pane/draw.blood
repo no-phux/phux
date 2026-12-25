@@ -23,8 +23,8 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
 }
 
 pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
-    v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
-        if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+    v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
         if t.wants is .Some(w) { wanted(f, t, w, mut v) } else if t.below > 0 { news(f, t, mut v) }
         v.describe(0, t.name)
@@ -34,6 +34,19 @@ pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
         _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
     } }
+}
+
+/// The part of it with the cursor, when another screen gave the pane a larger size.
+priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
+    let (cell_w, cell_h) = (g.view.metrics.cell_w, g.view.metrics.cell_h)
+    let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane(g.view, mut v); return }
+    // At the end of a box that is too small it reaches out at the start by as much.
+    v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane(g.view, mut v) }
+        }
+    }
 }
 
 /// The last picture of a pane whose server is not reached now, paler than one that lives.

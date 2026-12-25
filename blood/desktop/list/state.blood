@@ -21,7 +21,30 @@ pub fn heights(all: [Row], size: f32) -> Vec<f32> { [row_h(size) + space_above(r
 priv fn space_above(r: Row) -> f32 { if r.depth == 1 || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
 
 /// The room for the rows in a list that is so high.
-pub fn tree_h(h: f32) -> f32 { std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD, 0.0) }
+pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
+    let room = list_h(f, h)
+    for s in f.sections[0..sections_in(f, h)] { room -= section_h(f, s) + PAD }
+    room
+}
+
+/// The same without what the plugins show.
+priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
+    let more = (if f.newer.is_empty() { 0.0 } else { STRIP + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f.look.size) + PAD })
+    std.num.max(h - TOP - 2.0 * STRIP - 3.0 * PAD - more, 0.0)
+}
+
+/// How many rows of its own the list keeps, whatever the plugins show.
+priv const KEPT: f32 = 8.0
+
+/// How many of the plugins' sections there is room for. Their rows are always as many, so that nothing moves.
+pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
+    let left = list_h(f, h) - KEPT * row_h(f.look.size)
+    let n: u64 = 0
+    for s in f.sections { left -= section_h(f, s) + PAD; if left < 0.0 { break }; n += 1 }
+    n
+}
+
+priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f.look.size) }
 
 pub struct State {
     /// The first row of the tree that the person scrolled to.
@@ -34,6 +57,7 @@ pub struct State {
 pub enum Msg {
     Go { to: desk.base.Place, put: desk.base.Put },
     Run { name: str },
+    Lost { key: str },
     Scroll { by: i64 },
     /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
@@ -74,9 +98,14 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Go { to, put } => out.asks.push(.Show { place: to, put }),
         .Run { name } => out.run(name),
+        .Lost { key } => {
+            let act = desk.base.named("not-back")
+            act.args.push(toml.Entry { key: "key", value: .Str(key) })
+            out.asks.push(.Run { act, on: .None })
+        },
         .Scroll { by } => {
             let tall = heights(all, f.look.size)
-            let room = tree_h(if f.list is .Some(r) { r.h } else { 400.0 })
+            let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
             s.anchor = shift(shown_from(s.anchor, tall, room, current(f), s.seen != f.focus), by, tall, room)
             s.seen = f.focus.clone()
         },
@@ -107,6 +136,10 @@ pub struct Row {
     pub names: bool = false,
     /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
     pub dim: bool = false,
+    /// Nothing runs there.
+    pub idle: bool = false,
+    /// The lasting name of a pane that did not come back. A click tells what ran there.
+    pub lost: str = "",
     /// The computer wants a person to sign in. Empty otherwise.
     pub help: Option<Help> = .None,
 }
@@ -120,8 +153,9 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             out.push(Row { text: s.name.clone(), depth: 1, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: !s.key.is_empty(), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
+            for p in s.lost { out.push(Row { text: p.name.clone(), depth: 2, dim: true, mark: .Lost, computer: c.name.clone(), line: s.line, session: s.name.clone(), lost: p.key.clone() }) }
             // An empty session says why it is empty.
-            if s.tabs.is_empty() && s.hidden.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
+            if s.tabs.is_empty() && s.hidden.is_empty() && s.lost.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
     }
     out
@@ -176,14 +210,14 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
     let here = !several && pane_here(f, t.panes)
     out.push(Row {
-        text: t.name.clone(), depth: 2, here, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
+        text: t.name.clone(), depth: 2, here, idle: t.panes.len() == 1 && t.panes[0].idle, mark: if several { loudest(t.panes) } else { mark_of(t.panes) },
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
         line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
     })
     if !several { return }
     for p in t.panes {
         out.push(Row {
-            text: p.name.clone(), depth: 3, here: f.focus == .Some(p.pane.clone()), mark: p.mark,
+            text: p.name.clone(), depth: 3, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark,
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
             line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
@@ -205,7 +239,7 @@ priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden => 0, .Working => 1, .Finished => 2, .Failed => 3, .Asks => 4 }
+    match mark { .Quiet | .Hidden | .Lost => 0, .Working => 1, .Finished => 2, .Failed => 3, .Asks => 4 }
 }
 
 /// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.
@@ -257,7 +291,7 @@ pub fn current(f: desk.base.Facts) -> u64 {
 /// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
 pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
     let tall = heights(rows(f), f.look.size)
-    let start = shown_from(s.anchor, tall, tree_h(at.h), row, true)
+    let start = shown_from(s.anchor, tall, tree_h(f, at.h), row, true)
     let down: f32 = 0.0
     if row > start { for h in tall[start..row] { down += h } }
     let y = at.y + TOP + STRIP + PAD + down + (row_h(f.look.size) - 24.0) / 2.0

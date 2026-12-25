@@ -120,6 +120,17 @@ pub fn Jobs.hear(mut j: Jobs, tag: u64) -> std.bytes.Bytes {
     if at is .Some(i) { std.mem.take(mut j.all[i].out) } else { std.bytes.Bytes.new() }
 }
 
+/// The lines that are whole once `more` has come. The rest of the last one stays in `heard`.
+pub fn lines_of(mut heard: std.bytes.Bytes, more: std.bytes.Bytes) -> Vec<str> {
+    let out: Vec<str> = []
+    heard.push_bytes(more)
+    while heard.view_of().find_index({ b => b == 10 }) is .Some(end) {
+        out.push(std.text.from_utf8_lossy(heard.view_of()[0..end]))
+        heard.consume(end + 1)
+    }
+    out
+}
+
 /// Lets a job run for as long as this client does.
 pub fn Jobs.keep(mut j: Jobs, tag: u64) {
     let at = j.all.find_index { x => x.tag == tag }

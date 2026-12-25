@@ -38,14 +38,29 @@ priv fn whole_file(s: State, f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.
     v.row("head", row_box(HEAD, mut v)) { mut v =>
         let (name, folder) = parts(d.path)
         v.text("name", name, v.style(face(f, f.look.text)))
-        one_row("folder", folder, face(f, f.look.quiet), mut v)
+        // Its end says more than its start.
+        let room = at.w - 2.0 * EDGE - 230.0 - name.len().to_f32() * desk.base.LETTER
+        v.text("folder", ui.tokens.fit(folder, (std.num.max(room, 0.0) / desk.base.LETTER).to_u64(), .Left), v.style(face(f, f.look.quiet)))
+        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
         if s.page.paper is .Some(_) { button(f, "source", if s.shows is .Drawn { "Source" } else { "Drawn" }, if s.shows is .Drawn { "Show it as it is written" } else { "Show it as a document" }, .Source, mut v) }
-        button(f, "copy", "Copy", "Copy this file", .Copy, mut v)
-        button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
+        if !s.page.raw.is_empty() { button(f, "copy", "Copy", "Copy this file", .Copy, mut v) }
+        if s.can_edit() { button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v) }
         if d.after == .Changes { button(f, "whole", "Changes", "Back to the changes", .Whole, mut v) } else { button(f, "close", "Close", "Close this file", .Close, mut v) }
     }
+    if s.page.holds is .Picture { picture(f, at, d, mut v); return }
     if s.page.note.is_empty() && s.rows() == 0 { said(f, "wait", "Reading…", f.look.quiet, mut v) }
     body(s, f, at, mut v)
+}
+
+/// Never larger than it is.
+priv fn picture(f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.View<Msg>) {
+    let .Some(p) = f.picture else { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
+    if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
+    let size = desk.pages.fitted(f, p.w, p.h)
+    v.row("picture", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
+        v.image("image", size, p.image)
+        v.describe(0, "${parts(d.path).0}, a picture, ${p.w} by ${p.h}")
+    }
 }
 
 /// This area has nothing over the window.
@@ -107,7 +122,7 @@ priv fn one_row(key: str, text: str, look: ui.Style, mut v: ui.View<Msg>) {
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..face(f, f.look.quiet) })
     v.button_styled(key, label, style, move msg)
     v.describe(0, says)
 }
@@ -195,7 +210,8 @@ priv fn title(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.row("title", row_box(HEAD, mut v)) { mut v =>
         let x: view bphux.state.ChangedFile = all.files[s.picked]
         let name = bphux.state.one_line(x.path)
-        one_row("name", if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, face(f, f.look.text), mut v)
+        let room = std.num.max(at.w - 2.0 * EDGE - 185.0, 0.0) / desk.base.LETTER
+        one_row("name", ui.tokens.fit(if x.from.is_empty() { name } else { "${bphux.state.one_line(x.from)} → ${name}" }, room.to_u64(), .Left), face(f, f.look.text), mut v)
         if x.code != "D" { button(f, "whole", "Whole File", "Read this whole file", .Whole, mut v) }
         button(f, "copy", "Copy", "Copy the diff of this file", .Copy, mut v)
         button(f, "edit", "Edit", "Edit this file in a pane", .Edit, mut v)
@@ -223,8 +239,8 @@ priv fn line(s: State, f: desk.base.Facts, i: u64, mut v: ui.View<Msg>) {
     let r = s.page.sheet.rows[i]
     let kind = s.page.sheet.kind_of(r)
     let (sign, ink, fill) = match kind {
-        .Added => ("+", f.look.text, f.look.good.with_alpha(0.14)),
-        .Removed => ("-", f.look.text, f.look.bad.with_alpha(0.14)),
+        .Added => ("+", f.look.text, f.look.added),
+        .Removed => ("-", f.look.text, f.look.removed),
         .Same => (" ", f.look.quiet, ui.Color.clear()),
         .Hunk => (" ", f.look.accent, ui.Color.clear()),
         .Note => (" ", f.look.quiet, ui.Color.clear()),
@@ -244,15 +260,19 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 
 /// What the keys do, while they do it, or what the last one did.
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else { keys_line(s, at.w >= 560.0) }
-    v.row("foot", row_box(FOOT, mut v)) { mut v => one_row("text", text, face(f, f.look.quiet), mut v) }
+    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else { keys_line(s, at.w) }
+    v.row("foot", row_box(FOOT, mut v)) { mut v =>
+        if s.away { one_row("text", "Its computer is out of reach. This is from before.", face(f, f.look.warn), mut v) } else { one_row("text", text, face(f, f.look.quiet), mut v) }
+    }
 }
 
 /// What a button does too is left out where there is no room.
-priv fn keys_line(s: State, wide: bool) -> str {
+priv fn keys_line(s: State, wide: f32) -> str {
+    if wide < 380.0 { return if s.doc is .Some(_) { "Space page   Return edit   Esc close" } else if s.count() == 0 { "r read again   Esc close" } else { "↑↓ file   o whole file   Esc close" } }
     if s.page.paper is .Some(_) { return "Space page   m ${if s.shows is .Drawn { "source" } else { "drawn" }}   r read again   c copy   Return edit   Esc close" }
+    if s.page.holds != .Text { return "r read again   Esc close" }
     if s.doc is .Some(_) { return "Space page   r read again   c copy   Return edit   Esc close" }
     if s.count() == 0 { return "r read again   Esc close" }
     let most = "↑↓ file   Space page   n p change   o whole file"
-    if wide { "${most}   r read again   c copy   Return edit   Esc close" } else { "${most}   Esc close" }
+    if wide >= 560.0 { "${most}   r read again   c copy   Return edit   Esc close" } else { "${most}   Esc close" }
 }

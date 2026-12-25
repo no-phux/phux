@@ -393,6 +393,17 @@ pub(crate) enum LuaAction {
         capabilities: Option<String>,
     },
 
+    /// Run the Lua configuration for a client, over stdin and stdout
+    ///
+    /// The Blood desktop app starts this for each computer it shows. A line
+    /// of JSON for each thing said (`commands/lua/serve.rs`).
+    #[usage(hide)]
+    Serve {
+        /// The registered computer whose server the Lua calls.
+        #[usage(long, value_name = "HOST")]
+        host: Option<String>,
+    },
+
     /// List the actions the Lua configuration defines
     Actions {
         /// The file to load instead of the configured one.

@@ -188,7 +188,7 @@ pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: b
 }
 
 /// Names the computer, for this one goes on when another is gone.
-priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "the server went away" } else { "${s.host} went away" } }
+priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "The server went away" } else { "${s.host} went away" } }
 
 priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()

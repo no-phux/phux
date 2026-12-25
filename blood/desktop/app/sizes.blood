@@ -1,0 +1,34 @@
+/// Which window gives a pane its size when several show it.
+namespace desk.app
+
+/// The one that had the keyboard last, else the first. The others show the pane as it is, so that a program
+/// is not drawn again for each window in turn.
+pub fn App.gives_size(a: App, w: u64, i: u64) -> bool {
+    let mine = a.numbered(a.windows[w].frames[i].line) ?? { return true }
+    // It is about to show another pane.
+    if a.makes(a.lines[mine].id.n) || a.lines[mine].core.awaits() is .Some(_) { return false }
+    for k in 0..a.windows.len() {
+        let x: view Window = a.windows[k]
+        for j in 0..x.frames.len() {
+            if k == w && j == i || x.closed || x.facts.filled && j != x.facts.at { continue }
+            let n = a.numbered(x.frames[j].line) ?? { continue }
+            if a.shows_same(mine, n) && a.goes_before(k, j, w, i) { return false }
+        }
+    }
+    true
+}
+
+/// Two connections with the same tab in view.
+priv fn App.shows_same(a: App, one: u64, other: u64) -> bool {
+    if a.lines[one].computer != a.lines[other].computer || a.lines[one].core.client.session.id != a.lines[other].core.client.session.id { return false }
+    let .Some(x) = a.lines[one].core.client.tab() else { return false }
+    let .Some(y) = a.lines[other].core.client.tab() else { return false }
+    x.id == y.id
+}
+
+/// Whether frame `j` of window `k` comes before frame `i` of window `w`.
+priv fn App.goes_before(a: App, k: u64, j: u64, w: u64, i: u64) -> bool {
+    if k == w { return j == a.windows[w].facts.at || i != a.windows[w].facts.at && j < i }
+    if a.windows[k].id == a.keyed_win { return true }
+    a.windows[w].id != a.keyed_win && k < w
+}

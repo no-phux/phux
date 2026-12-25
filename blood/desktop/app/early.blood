@@ -146,6 +146,9 @@ pub fn App.keep(mut a: App, w: u64, line: u32, to: Meant, move what: Typed) -> b
     true
 }
 
+/// Whether a pane is still to be opened there.
+pub fn App.makes(a: App, line: u32) -> bool { a.early.any({ e => e.line == line && e.what is .Make { .. } }) }
+
 /// Hands over what can go now, and leaves out what can go no more.
 pub fn App.hand_over(mut a: App) {
     for n in 0..a.lines.len() {
