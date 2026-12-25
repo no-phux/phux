@@ -8,6 +8,8 @@ pub struct Hold {
     /// Rows between the view and the end.
     pub back: u64 = 0,
     pub picked: Option<Picked> = .None,
+    /// How many rows that is above the cursor. The blank ones below the cursor come and go with the height.
+    priv above: u64 = 0,
     /// Where the view was put in the terminal `gen`, and how many rows that had had by then.
     priv put: u64 = 0,
     priv rows: u64 = 0,
@@ -21,7 +23,7 @@ pub fn Hold.scrolled(h: Hold, t: vt.Terminal) -> bool {
     now < h.put || now - h.put > ever(t).saturating_sub(h.rows)
 }
 
-pub struct Picked { priv sel: vt.Selection, pub text: str, priv from_end: u64 }
+pub struct Picked { priv sel: vt.Selection, pub text: str }
 
 /// A selection of more than this is not looked for again.
 priv const MOST_PICKED: u64 = 100000
@@ -36,18 +38,23 @@ pub fn Glass.hold(mut g: Glass, r: bphux.Replica) {
     // Until the new terminal is whole, the one before it is on screen.
     let gen = if r.phase is .Live { r.gen } else if g.held is .Some(h) { h.gen } else { bphux.Generation {} }
     let picked: Option<Picked> = .None
+    let above = 0
     if t.selection() is .Some(sel) {
         let had: Option<Picked> = if std.mem.take(mut g.held) is .Some(h) { h.picked } else { Option<Picked>.None }
         picked = if had is .Some(p) && p.sel == sel { had } else { pick(t, sel) }
+        above = cursor_row(t).saturating_sub(std.num.min(sel.anchor.abs_row, sel.focus.abs_row))
     }
-    g.held = .Some(Hold { gen, back: t.viewport_offset(), picked: move picked })
+    g.held = .Some(Hold { gen, back: t.viewport_offset(), picked: move picked, above })
 }
 
 priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
     let text = text_of(t, sel)
     if text.is_empty() || text.len() > MOST_PICKED { return .None }
-    .Some(Picked { sel, text, from_end: t.primary.pages.total_rows.saturating_sub(std.num.min(sel.anchor.abs_row, sel.focus.abs_row)) })
+    .Some(Picked { sel, text })
 }
+
+/// Counted like the rows of a selection.
+priv fn cursor_row(t: vt.Terminal) -> u64 { t.primary.pages.total_rows.saturating_sub(t.rows()) + t.cursor().row }
 
 /// Puts back what was held, in a terminal that came in place of another. Its older rows may still be on
 /// their way: until then nothing is let go.
@@ -74,7 +81,7 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     pane.scroll = pane.replica.screen.viewport_offset()
     g.left = if pane.scroll > 0 { .Some(ever(pane.replica.screen).saturating_sub(g.below)) } else { .None }
     if l.picked is .Some(p) {
-        if again(pane.replica.screen, p) is .Some(s) { pane.replica.screen.set_selection(s); l.picked = .None }
+        if again(pane.replica.screen, p, l.above) is .Some(s) { pane.replica.screen.set_selection(s); l.picked = .None }
     }
     let more = pane.replica.older is .Some(_)
     l.gen = gen
@@ -89,11 +96,11 @@ priv fn below(r: bphux.Replica, was: bphux.state.LookingBack) -> Option<u64> {
     .Some((r.screen.scrollback_len() + r.screen.rows()).saturating_sub(top + was.place.rows.len()))
 }
 
-/// Where the text is now: of the places nearest to the one it had, counted from the end.
-priv fn again(t: vt.Terminal, p: Picked) -> Option<vt.Selection> {
+/// Where the text is now: of the places nearest to the one it had, counted from the cursor.
+priv fn again(t: vt.Terminal, p: Picked, above: u64) -> Option<vt.Selection> {
     let lines = p.text.trim_end().split("\n")
     if lines[0].trim().is_empty() { return .None }
-    let want = t.primary.pages.total_rows.saturating_sub(p.from_end)
+    let want = cursor_row(t).saturating_sub(above)
     let heads = near(t.find_all(lines[0]), want)
     let tails = if lines.len() == 1 { heads.clone() } else { near(t.find_all(lines[lines.len() - 1]), want + lines.len() - 1) }
     for h in heads { for l in tails {
