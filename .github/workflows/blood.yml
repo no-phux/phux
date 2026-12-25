@@ -265,7 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, scripts]
+        part: [tests, scripts 1/2, scripts 2/2]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -312,12 +312,17 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test state
       - name: Run the scripts
-        if: matrix.part == 'scripts'
+        if: matrix.part != 'tests'
+        env:
+          PART: ${{ matrix.part }}
         run: |
           export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
           bun tools/main.ts desk build desk.main -o "$DESK"
-          failed=()
+          failed=() count=0
           for script in blood/desktop/scripts/*.desk; do
+            # Every other one, as the first or the second half.
+            count=$((count + 1))
+            [ "scripts $((count % 2 + 1))/2" = "$PART" ] || continue
             name=$(basename "$script" .desk)
             folder=$RUNNER_TEMP/desktop/$name
             mkdir -p "$folder"
@@ -330,9 +335,9 @@ jobs:
           echo "failed: ${failed[*]:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${#failed[@]}" = 0 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.part == 'scripts'
+        if: always() && matrix.part != 'tests'
         with:
-          name: desktop-scripts
+          name: desktop-scripts-${{ strategy.job-index }}
           path: ${{ runner.temp }}/desktop
           if-no-files-found: ignore
           retention-days: 7
