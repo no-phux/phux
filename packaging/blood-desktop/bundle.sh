@@ -15,11 +15,11 @@ APP="Phux Blood.app"
 die() { echo "bundle.sh: $*" >&2; exit 1; }
 usage() { sed -n '4,6p' "$0" >&2; exit 2; }
 
-# PROGRAM INTO: what the licences of its parts ask for. build.sh wrote the program's own list.
+# PROGRAM INTO PART...: what the licences of its parts ask for. build.sh wrote the program's own list.
 legal() {
   local program=$1 into=$2 name
-  # Blood's own list, and the kit's Wayland protocols with those of our patches.
-  for name in 'Blood is released under the MIT License' 'Ghostty' 'xdg-shell (Wayland protocol)' 'text-input-unstable-v3 (Wayland protocol)'; do
+  shift 2
+  for name in 'Blood is released under the MIT License' 'Ghostty' "$@"; do
     grep -qF -- "$name" "$program-notices.md" || die "the notices do not name $name"
   done
   cp "$program-notices.md" "$into/PHUX-BLOOD-NOTICES.md"
@@ -116,7 +116,8 @@ linux() {
   install -m 755 "$library" "$dir/lib/libwgpu_native.so"
   cp "$here/sh.phux.blood.desktop" "$dir/"
   cp "$here/icon.png" "$dir/sh.phux.blood.png"
-  legal "$program" "$dir"
+  # The kit's Wayland protocols and those of our patches.
+  legal "$program" "$dir" 'xdg-shell (Wayland protocol)' 'text-input-unstable-v3 (Wayland protocol)'
   grep -q '^## .*wgpu-core ' "$wgpu/share/wgpu-native/NOTICES.md" || die "no notices of wgpu-native in $wgpu"
   cp "$wgpu/share/wgpu-native/NOTICES.md" "$dir/lib/WGPU-NATIVE-NOTICES.md"
   cp "$wgpu/share/wgpu-native/RUST-LIBRARY-COPYRIGHT.html" "$dir/lib/"
