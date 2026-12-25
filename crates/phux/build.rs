@@ -13,6 +13,7 @@
 mod identity;
 
 use std::fmt::Write as _;
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 
 /// Repo-relative directories compiled into the binary for `phux config distro`.
@@ -46,8 +47,23 @@ fn bundle_blood_client() {
         return;
     }
     println!("cargo::rerun-if-changed={}", client.display());
+    let bytes = match std::fs::read(&client) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            println!("cargo::error=reading {}: {error}", client.display());
+            return;
+        }
+    };
     println!("cargo::rustc-env=PHUX_BLOOD_CLIENT={}", client.display());
+    println!("cargo::rustc-env=PHUX_BLOOD_CLIENT_ID={}", id_of(&bytes));
     println!("cargo::rustc-cfg=blood_client");
+}
+
+/// Tells one client from another. Made here, as an attach would wait for it.
+fn id_of(bytes: &[u8]) -> String {
+    let mut hasher = std::hash::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 /// Write `$OUT_DIR/bundled_files.rs`: every shipped file under
