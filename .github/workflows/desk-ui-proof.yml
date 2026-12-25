@@ -1,16 +1,10 @@
 # Tries phux's patches to Blood's window kit (blood/desktop/patches) on a Mac: its tests of them, and the
-# probe in a real window. Runs by hand, or on a push to the branch they are made on. No secrets.
+# probe in a real window. Runs by hand only, as all of phux shares five Mac runners:
+# `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
 name: desk-ui-proof
 
 on:
   workflow_dispatch:
-  push:
-    branches: [blooddesk/ui]
-    paths:
-      - .github/workflows/desk-ui-proof.yml
-      - blood/desktop/native/**
-      - blood/desktop/patches/*.patch
-      - blood/desktop/patches/probe/**
 
 permissions:
   actions: read
