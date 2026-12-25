@@ -7,10 +7,10 @@ permissions:
   actions: read
   contents: read
 env:
-  OLD: f4b70b74eed2da7eee8d2445d14f16b171de4516
-  OLD_RUN: "51797623862"
+  OLD: ad74c5e4a93e853528fdfc5c3891ec5f092c678d
+  OLD_RUN: "51817418882"
   # The client that people had with that app.
-  CLIENT: 7806afda26e7e566de94f4d19fef2c8d98bd3163
+  CLIENT: ad74c5e4a93e853528fdfc5c3891ec5f092c678d
 jobs:
   update:
     runs-on: macos-26
