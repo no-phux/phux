@@ -121,7 +121,8 @@ pub fn main() -> u8 needs { Io } {
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
-            if pace.draws(changed, now) { r.invalidate_all() }
+            // A script reads the panes and not the picture, so its next step must not come before the picture.
+            if pace.draws(a.news(changed || scripted && a.flowed), now) { r.invalidate_all() }
             for l in mut a.lines { l.rest(pace.reads_at(now)) }
             let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
             if pace.wake() is .Some(t) { wake = sooner(wake, t) }
