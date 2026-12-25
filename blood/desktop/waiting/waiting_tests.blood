@@ -358,6 +358,15 @@ test "the list closes after the person's answer, and stays when a question goes 
     assert tend(mut s, f) == .Stays && tend(mut s, gone) == .Closes
 }
 
+test "a notice has no buttons when the system would cut one of them" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let out = desk.base.Out {}
+    let long = "Yes, install the update and all that it needs; rm -r work"
+    saw(mut State {}, [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, desk.base.Waiting { answers: [long, "No"], ..wait(line, 2, "two", "Go on?") }], [], mut out)
+    assert out.asks[0] is .Notice { note } && note.answers.len() == 2
+    assert out.asks[1] is .Notice { note } && note.answers.is_empty() && note.typed is .Some(_)
+}
+
 test "a notice answers its own question, and approves only what it showed whole" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let s = State {}
@@ -380,7 +389,7 @@ test "a notice answers its own question, and approves only what it showed whole"
 }
 
 priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
-    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: .Some("q${id}"), text: desk.base.if_any(text) }
+    desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: .Some("q${id}"), asked: "q${id}", text: desk.base.if_any(text) }
 }
 
 test "an approval that comes into the open list is chosen, and not decided before it can be read" {

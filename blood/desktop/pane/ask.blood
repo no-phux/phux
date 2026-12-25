@@ -160,8 +160,9 @@ priv fn visible(text: str) -> str {
     let out = ""
     for ch in text.chars() {
         if ch < 32 || ch == 127 { out.push("^"); out.push(caret(ch)) }
+        else if ch > 127 && ch < 160 { out.push("?") }
         // Marks that turn the direction of what follows would show another text than there is.
-        else if ch >= 0x202A && ch <= 0x202E || ch >= 0x2066 && ch <= 0x2069 || ch >= 0x200B && ch <= 0x200F { out.push("?") }
+        else if ch == 0x061C || ch >= 0x2028 && ch <= 0x202E || ch >= 0x2066 && ch <= 0x2069 || ch >= 0x200B && ch <= 0x200F { out.push("?") }
         else { out.push_char(ch) }
     }
     out

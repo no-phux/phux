@@ -155,6 +155,7 @@ priv fn first_question(json: str) -> Option<Question> {
         if q.get_view("suggestions") is .Some(a) {
             let k: u64 = 0
             while a.at_view(k) is .Some(x) { ask.answers.push(x.as_str() ?? ""); k += 1 }
+            ask.answers = plain_answers(ask.answers)
         }
         return .Some(ask)
     }
@@ -163,7 +164,7 @@ priv fn first_question(json: str) -> Option<Question> {
 
 /// The question in an event, or none when it is withdrawn.
 priv fn question_in(v: [u8]) -> Option<Question> {
-    let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: bphux.each_text(v, 3) }
+    let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: plain_answers(bphux.each_text(v, 3)) }
     if q.text.trim().is_empty() { .None } else { .Some(q) }
 }
 

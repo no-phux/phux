@@ -22,7 +22,7 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if row.doubtful { s.fault = DOUBT.clone(); return }
     let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
     // The draft of this id goes only to this id. A card that moved into its place is not it.
-    out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: id.clone(), text: .Some(text.clone()) } })
+    out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: row.asked.clone(), text: .Some(text.clone()) } })
     // Told stays, so the next redraw does not tell it again while the server still lists it.
     out.asks.push(.Withdraw { id: id.clone() })
     s.answered.push(id.clone())
