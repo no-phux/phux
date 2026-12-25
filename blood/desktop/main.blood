@@ -115,6 +115,7 @@ pub fn main() -> u8 needs { Io } {
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
+            for l in mut a.lines { if changed { l.core.printed = false } else { l.not_drawn() } }
             if changed { r.invalidate_all() }
             let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }

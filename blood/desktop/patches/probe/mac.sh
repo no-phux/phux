@@ -23,7 +23,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>LSItemContentTypes</key><array><string>public.folder</string><string>public.data</string></array></dict></array>
 <key>NSServices</key><array><dict><key>NSMessage</key><string>phuxService</string><key>NSPortName</key><string>Probe</string>
 <key>NSUserData</key><string>tab-at-folder</string><key>NSSendFileTypes</key><array><string>public.folder</string></array>
-<key>NSMenuItem</key><dict><key>default</key><string>New phux Tab at Folder</string></dict></dict></array>
+<key>NSMenuItem</key><dict><key>default</key><string>Give the Probe a Folder</string></dict></dict></array>
 </dict></plist>
 PLIST
 codesign --force --sign - "$app"
@@ -92,7 +92,8 @@ act drag "$out/a folder" "phux://dropped/3"
 check "files and links dropped" "dropped $out/a folder" "dropped phux://dropped/3"
 act drag "some text"
 check "text dropped" "dropped text some text"
-act service "New phux Tab at Folder" "$out/a folder"
+# The released app has a "New phux Tab at Folder" of its own, and the system would take that one.
+act service "Give the Probe a Folder" "$out/a folder"
 check "a Services entry" "tab-at-folder"
 act tree
 check "a button in groups that carry nothing" "found AXButton 'Press me' alone=false"
