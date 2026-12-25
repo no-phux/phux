@@ -43,7 +43,7 @@ fn offered(outcome: &Outcome) -> Option<&str> {
 }
 
 #[test]
-fn the_newest_build_is_taken_once_its_manifest_and_signature_fit() {
+fn the_newest_build_is_taken_once_its_manifest_and_signature_fit() -> Result<(), UpdateError> {
     let fake = torn(body("a", OLD));
     let (half, whole) = (body("b", &now()), body("c", &now()));
     *fake.anew.borrow_mut() = VecDeque::from([
@@ -51,8 +51,9 @@ fn the_newest_build_is_taken_once_its_manifest_and_signature_fit() {
         Ok((half, signed("another manifest"))),
         Ok((whole.clone(), signed(&whole))),
     ]);
-    let outcome = check_blood(&fake).unwrap();
+    let outcome = check_blood(&fake)?;
     assert_eq!(offered(&outcome), Some("c".repeat(40).as_str()));
+    Ok(())
 }
 
 #[test]
@@ -68,11 +69,12 @@ fn a_publish_that_does_not_end_changes_nothing_and_says_so() {
 }
 
 #[test]
-fn an_old_manifest_whose_signature_never_fits_is_read_without_a_wait() {
+fn an_old_manifest_whose_signature_never_fits_is_read_without_a_wait() -> Result<(), UpdateError> {
     let fake = torn(body("a", OLD));
     let old = || Ok((body("a", OLD), signed("another manifest")));
     *fake.anew.borrow_mut() = VecDeque::from([old(), old()]);
-    let outcome = check_blood(&fake).unwrap();
+    let outcome = check_blood(&fake)?;
     assert_eq!(offered(&outcome), Some("a".repeat(40).as_str()));
     assert_eq!(fake.anew.borrow().len(), 1);
+    Ok(())
 }
