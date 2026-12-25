@@ -64,6 +64,12 @@ impl NativeTerminalManager {
         self.terminal.as_ref()
     }
 
+    /// The canonical terminal to change in place, or `None` while a capture
+    /// holds it.
+    pub(crate) const fn try_terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static>> {
+        self.terminal.as_mut()
+    }
+
     /// Apply VT bytes. The actor queues live output during a capture, so the
     /// `None` arm should be unreachable; it drops the write rather than
     /// abort (a resync repairs it).

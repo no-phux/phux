@@ -36,6 +36,9 @@ pub(crate) struct ClientTable {
     /// Currently attached clients. Read outside `state` only through
     /// [`super::ServerState::attached`].
     pub(super) attached: HashMap<ClientId, AttachedClient>,
+    /// Whose default colours the panes were last given. The view last used
+    /// decides, as with `window-size = "active"`.
+    pub(super) palette_of: Option<ClientId>,
     /// Next [`ClientId`]: monotonic from 1 (0 reads as a placeholder),
     /// never reused, saturating rather than wrapping.
     next_id: u64,
@@ -104,6 +107,7 @@ impl ClientTable {
     pub(super) fn new() -> Self {
         Self {
             attached: HashMap::new(),
+            palette_of: None,
             next_id: 1,
             layers: HashMap::new(),
             event_subscriptions: HashMap::new(),
