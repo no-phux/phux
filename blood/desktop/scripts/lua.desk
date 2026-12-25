@@ -3,7 +3,7 @@
 focus
 size 1000 640
 wait $
-sh c="$XDG_CONFIG_HOME/phux"; mkdir -p "$c"; cp examples/lua/sessions.lua integrations/rex/phux_chat.lua blood/desktop/scripts/lua/*.lua "$c/"; phux new -s other --json -- sh -c 'echo the other one; cat'; printf 'for _, f in ipairs{ "greet", "layer", "window", "phux_chat", "sessions" } do require(f) end\n' > "$c/init.lua"; printf '\n' >> "$c/config.toml"
+sh c="$XDG_CONFIG_HOME/phux"; mkdir -p "$c"; cp "$REPO/examples/lua/sessions.lua" "$REPO/integrations/rex/phux_chat.lua" "$REPO"/blood/desktop/scripts/lua/*.lua "$c/"; phux new -s other --json -- sh -c 'echo the other one; cat'; printf 'for _, f in ipairs{ "greet", "layer", "window", "phux_chat", "sessions" } do require(f) end\n' > "$c/init.lua"; printf '\n' >> "$c/config.toml"
 # sessions.lua: an action that asks the server, on its key.
 run find
 wait Find

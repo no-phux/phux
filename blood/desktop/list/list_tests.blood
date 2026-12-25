@@ -39,9 +39,9 @@ test "a drag puts the session where it was dropped, and the order is what is wri
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [
-        desk.base.Session { name: "a", line, key: "a" },
-        desk.base.Session { name: "b", line, key: "b" },
-        desk.base.Session { name: "c", line, key: "c" },
+        desk.base.Session { name: "a", line, key: .Some("a") },
+        desk.base.Session { name: "b", line, key: .Some("b") },
+        desk.base.Session { name: "c", line, key: .Some("c") },
     ] }]
     let s = State {}
     let out = desk.base.Out {}
@@ -178,7 +178,7 @@ priv fn marked(line: desk.base.LineId, id: u32, mark: desk.base.Mark) -> desk.ba
 }
 
 test "a computer that is lost can be tried at once, and one that is up needs no help" {
-    let lost = desk.base.Computer { name: "box", up: false, stands: .Lost, why: "" }
+    let lost = desk.base.Computer { name: "box", up: false, stands: .Lost }
     assert help_for(lost) == .Some(.TryNow)
     lost.up = true
     assert help_for(lost) is .None
@@ -195,9 +195,9 @@ test "a session with one pane is one row, which goes to that pane and can be dra
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [
-        desk.base.Session { name: "a", line, key: "a", tabs: only(line, 1) },
-        desk.base.Session { name: "b", line, key: "b", tabs: only(line, 2) },
-        desk.base.Session { name: "c", line, key: "c", tabs: only(line, 3), lost: [desk.base.Lost { key: "x", name: "vim" }] },
+        desk.base.Session { name: "a", line, key: .Some("a"), tabs: only(line, 1) },
+        desk.base.Session { name: "b", line, key: .Some("b"), tabs: only(line, 2) },
+        desk.base.Session { name: "c", line, key: .Some("c"), tabs: only(line, 3), lost: [desk.base.Lost { key: "x", name: "vim" }] },
     ] }]
     let all = rows(f)
     std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1ap1", "1bp2", "1c", "2p3", "2vim"])

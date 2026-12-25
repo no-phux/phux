@@ -4,7 +4,7 @@ priv fn one_pane(runs: str) -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     let line = desk.base.LineId { n: 1, gen: 0 }
     let pane = desk.base.PaneRef { line, pane: bphux.state.PaneId.local(7) }
-    f.frames = [desk.base.Frame { line, session: "work", tiles: [desk.base.Tile { pane: pane.clone(), at: ui.Rect.new(0.0, 0.0, 100.0, 100.0), name: "sh", runs: runs.clone() }] }]
+    f.frames = [desk.base.Frame { line, session: "work", tiles: [desk.base.Tile { pane: pane.clone(), at: ui.Rect.new(0.0, 0.0, 100.0, 100.0), name: "sh", runs: desk.base.if_any(runs) }] }]
     f.focus = .Some(pane)
     f
 }
@@ -92,7 +92,7 @@ priv fn at_home() -> desk.base.Facts {
     let folder = bphux.state.Folder { path: "/home/me", entries: [("src", false), ("Sound", false), (".cache", false)] }
     f.window.h = 640.0
     f.frames[0].tiles[0].folder = "/home/me/src"
-    f.computers = [desk.base.Computer { name: "", up: true, line, sessions: [desk.base.Session { name: "work", line }], home: "/home/me", folder: .Some(("/home/me", folder)) }]
+    f.computers = [desk.base.Computer { name: "", up: true, line, sessions: [desk.base.Session { name: "work", line }], home: .Some("/home/me"), folder: .Some(("/home/me", folder)) }]
     f
 }
 

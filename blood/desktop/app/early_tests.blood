@@ -232,7 +232,7 @@ test "a question of another session is answered from here only when its program 
     a.lines[0].core.watch_elsewhere([], [])
     a.lines[0].core.asked_elsewhere(there, .Some(bphux.state.Question { id: "q", text: "Ship it?" }))
     a.lines[0].core.client.far_agents = [bphux.state.FarAgent { pane: there.clone(), session: "there", session_id: 2, name: "", state: "", asks: true }]
-    assert a.waiting().len() == 1 && a.waiting()[0].text == "Ship it?" && a.waiting()[0].doubtful
+    assert a.waiting().len() == 1 && a.waiting()[0].text == .Some("Ship it?") && a.waiting()[0].doubtful
     for (program, doubtful) in [("dash", true), ("claude", false)] {
         let said = std.json.decode<std.json.Value>("{\"foreground\":\"${program}\"}") ?? { assert false; return }
         a.lines[0].core.occupied_elsewhere(there, said)

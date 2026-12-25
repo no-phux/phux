@@ -85,5 +85,5 @@ priv fn short_path(path: str) -> str {
 }
 
 priv fn tokens_of(c: desk.base.Computer, t: desk.base.Tab, p: desk.base.PaneRow) -> Vec<(str, str)> {
-    [("index", "${t.index}"), ("window", t.name.clone()), ("title", p.title.clone()), ("cwd", short_path(bphux.state.short_home(p.path, c.home))), ("exit", p.exit.clone()), ("agent", p.agent.clone()), ("state", p.state.clone())]
+    [("index", "${t.index}"), ("window", t.name.clone()), ("title", p.title.clone()), ("cwd", short_path(bphux.state.short_home(p.path, c.home ?? ""))), ("exit", p.exit.clone()), ("agent", p.agent.clone() ?? ""), ("state", p.state.clone() ?? "")]
 }

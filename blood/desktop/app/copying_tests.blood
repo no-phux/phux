@@ -32,7 +32,7 @@ priv fn copied(a: App) -> str {
     out
 }
 
-priv fn says(a: App) -> str { a.windows[0].facts.frames[0].tiles[0].copying.clone() }
+priv fn says(a: App) -> str { a.windows[0].facts.frames[0].tiles[0].copying.clone() ?? "" }
 
 test "copy mode takes what the keys selected, and the program gets none of them" {
     let a = reading("one two three\r\nfour")

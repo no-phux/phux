@@ -24,9 +24,12 @@ wait Line 1
 key down
 wait TWO words
 shot changes.png
-key c
+key ctrl-c
 wait copied: diff --git a/sub/short
 # The pane has the keyboard again, and the panel stays.
+type sho
+wait Looking for sho, 1 of 3
+key escape
 click cell 4 4
 wait brings the keyboard here
 type echo in-the-$((1+1))-pane

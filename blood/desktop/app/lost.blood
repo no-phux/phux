@@ -25,7 +25,7 @@ priv fn lost_of(s: bphux.state.Stopped, session: str) -> desk.base.Lost {
     let what = if s.argv.is_empty() { "" } else { command_name(s.argv) }
     let name = if s.title.trim().is_empty() { placed_name(what, s.cwd, session) } else { s.title.trim() }
     let line = std.text.join([worded_part(w) for w in s.argv], " ")
-    desk.base.Lost { key: s.name(), name, path: s.cwd.clone(), command: line, env: [bphux.screen.plain_line(e) for e in s.env], fault: s.fault.clone() }
+    desk.base.Lost { key: s.name(), name, path: desk.base.if_any(s.cwd), command: desk.base.if_any(line), env: [bphux.screen.plain_line(e) for e in s.env], fault: desk.base.if_any(s.fault) }
 }
 
 /// One word of a command, so that a person sees where it ends.
@@ -80,13 +80,13 @@ pub fn App.tell_lost(mut a: App, front: u64, computers: [desk.base.Computer]) {
         let new: Vec<desk.base.Lost> = []
         for s in c.sessions { for x in s.lost { if !a.told.contains(x.key) { new.push(x.clone()) } } }
         // What they are called comes a moment after them.
-        if new.is_empty() || new.any({ x => x.command.is_empty() && x.fault.is_empty() }) { continue }
+        if new.is_empty() || new.any({ x => x.command is .None && x.fault is .None }) { continue }
         for x in new { a.told.push(x.key.clone()) }
         let where = if c.name == a.lines[n].computer { "" } else { " on ${if c.name.is_empty() { "this computer" } else { c.name }}" }
         let text = if new.len() == 1 { "${new[0].name} did not come back${where}." } else { "${new.len()} panes did not come back${where}." }
         a.lines[n].say(text)
         a.missing.push(text)
-        a.lines[n].offer = "not-back"
+        a.lines[n].offer = .Some("not-back")
     }
 }
 
@@ -95,7 +95,7 @@ priv fn App.told_enough(mut a: App, front: u64, computers: [desk.base.Computer])
     let open = a.windows[front].top() is .Some(o) && o.what == "not-back"
     if a.missing.is_empty() || !open && computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) { return }
     for text in std.mem.take(mut a.missing) { for l in mut a.lines { l.unsay(text) } }
-    for l in mut a.lines { l.offer = "" }
+    for l in mut a.lines { l.offer = .None }
 }
 
 /// The newest of them, for the file.

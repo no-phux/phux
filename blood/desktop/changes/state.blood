@@ -56,6 +56,10 @@ pub struct State {
     /// None until the first answer, and when `why` says that there is none.
     pub all: Option<bphux.state.Checkout> = .None,
     pub why: str = "",
+    /// What was typed. Only the files that have every word of it in their path are listed.
+    pub query: str = "",
+    /// Those, as places in `all`. `picked` and `files_top` count in it.
+    pub hits: Vec<u64> = [],
     pub picked: u64 = 0,
     /// The first file in view.
     pub files_top: u64 = 0,
@@ -78,11 +82,14 @@ pub struct State {
     pub rest: f32 = 0.0,
 }
 
-@derive(Copy)
 pub enum Msg {
     /// The keyboard goes to the panel.
     Take,
     Pick { at: u64 },
+    /// Looks for files by name.
+    Look { text: str },
+    /// Takes the last letter back.
+    Erase,
     /// Files up or down.
     Step { by: i64 },
     Files { dy: f32 },
@@ -257,9 +264,44 @@ priv fn State.show_nothing(mut s: State) {
 }
 
 priv fn State.file(s: State) -> Option<File> {
-    let .Some(all) = s.all else { return .None }
-    if s.picked >= all.files.len() { return .None }
-    .Some(File { path: all.files[s.picked].path.clone(), area: all.files[s.picked].area })
+    let x = s.changed()?
+    .Some(File { path: x.path.clone(), area: x.area })
+}
+
+/// The file that is picked, if one is listed.
+pub fn State.changed(s: State) -> Option<view bphux.state.ChangedFile> {
+    if s.picked >= s.hits.len() { return .None }
+    if s.all is .Some(all) { .Some(all.files[s.hits[s.picked]]) } else { .None }
+}
+
+/// Lists what has the words that were typed, and picks `kept` again when that is still there.
+priv fn State.narrow(mut s: State, f: desk.base.Facts, kept: Option<File>) {
+    let words = desk.finder.words_of(s.query)
+    let hits: Vec<u64> = []
+    if s.all is .Some(all) {
+        for i in 0..all.files.len() {
+            let path = all.files[i].path.lower()
+            if words.all({ w => path.contains(w) }) { hits.push(i) }
+        }
+        s.picked = if kept is .Some(k) { hits.find_index({ i => all.files[i].path == k.path && all.files[i].area == k.area }) ?? hits.find_index({ i => all.files[i].path == k.path }) ?? 0 } else { 0 }
+    }
+    s.hits = move hits
+    s.keep_in_view(f)
+}
+
+/// Without its last letter.
+priv fn shorter(text: str) -> str {
+    let out = ""
+    let last = ""
+    for c in text.chars() { out.push(last); last = std.text.from_scalar(c) }
+    out
+}
+
+priv fn seek(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
+    let kept = s.file()
+    s.query = move text
+    s.narrow(f, kept)
+    if s.file() != kept { read_diff(mut s, mut out) }
 }
 
 /// Whether the diff in view is of the file that is picked.
@@ -291,11 +333,10 @@ priv fn listed(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
     match move answer {
         .Status(all) => {
             s.why = ""
-            s.picked = if kept is .Some(k) { all.files.find_index({ x => x.path == k.path && x.area == k.area }) ?? all.files.find_index({ x => x.path == k.path }) ?? 0 } else { 0 }
             s.all = .Some(move all)
-            s.keep_in_view(f)
+            s.narrow(f, kept)
         },
-        .Refused { why } => { s.why = why; s.all = .None; s.picked = 0; s.files_top = 0 },
+        .Refused { why } => { s.why = why; s.all = .None; s.hits = []; s.picked = 0; s.files_top = 0 },
         .Diff(_) | .File(_) => {},
     }
 }
@@ -395,6 +436,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Take => take(mut out),
         .Pick { at } => { take(mut out); pick(mut s, f, at, mut out) },
+        .Look { text } => seek(mut s, f, "${s.query}${text}", mut out),
+        .Erase => seek(mut s, f, shorter(s.query), mut out),
         .Step { by } => pick(mut s, f, shift(s.picked, by, 1, s.count()), mut out),
         .Files { dy } => { let by = s.turned(dy, FILE); s.files_top = shift(s.files_top, by, files_shown(s, f), s.count()) },
         .Scroll { dy } => { let by = s.turned(dy, f.cell.h); s.scroll(f, by) },
@@ -407,7 +450,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Whole => whole(mut s, f, mut out),
         .Source => turn_over(mut s, f),
         .Paper(m) => match m { .Follow { n } => { take(mut out); follow(mut s, f, n, mut out) } },
-        .Close => close(mut s, f, mut out),
+        // What was typed goes first.
+        .Close => if s.doc is .None && !s.query.is_empty() { seek(mut s, f, "", mut out) } else { close(mut s, f, mut out) },
     }
 }
 
@@ -422,10 +466,8 @@ priv fn again(mut s: State, mut out: desk.base.Out) {
 priv fn whole(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.doc is .Some(d) { if d.after == .Changes { s.put_back() }; return }
     let .Some(on) = s.on.clone() else { return }
-    let path = if s.all is .Some(all) && s.picked < all.files.len() {
-        if all.files[s.picked].code == "D" { s.said = "This file is gone, so there is nothing to read."; return }
-        "${all.root}/${all.files[s.picked].path}"
-    } else { return }
+    let (path, gone) = if s.changed() is .Some(x) && s.all is .Some(all) { ("${all.root}/${x.path}", x.code == "D") } else { return }
+    if gone { s.said = "This file is gone, so there is nothing to read."; return }
     view(mut s, f, on, path, if s.is_fresh() { s.page.sheet.line_at(s.page.top) } else { 0 }, mut out)
 }
 
@@ -436,7 +478,8 @@ priv fn pick(mut s: State, f: desk.base.Facts, at: u64, mut out: desk.base.Out) 
     read_diff(mut s, mut out)
 }
 
-pub fn State.count(s: State) -> u64 { if s.all is .Some(all) { all.files.len() } else { 0 } }
+/// How many are listed.
+pub fn State.count(s: State) -> u64 { s.hits.len() }
 
 priv fn State.keep_in_view(mut s: State, f: desk.base.Facts) {
     let fit = files_shown(s, f)
@@ -480,8 +523,7 @@ priv fn edit(mut s: State, mut out: desk.base.Out) {
     }
     let .Some(all) = s.all else { return }
     let .Some(on) = s.on.clone() else { return }
-    if s.picked >= all.files.len() { return }
-    let file: view bphux.state.ChangedFile = all.files[s.picked]
+    let .Some(file) = s.changed() else { return }
     if file.code == "D" { s.said = "This file is gone, so there is nothing to edit."; return }
     let line = if s.is_fresh() { s.page.sheet.line_at(s.page.top) } else { 1 }
     let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(file.path.clone()) }, toml.Entry { key: "line", value: .Str("${line}") }, toml.Entry { key: "cwd", value: .Str(all.root.clone()) }]

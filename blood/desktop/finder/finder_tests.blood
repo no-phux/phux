@@ -31,7 +31,7 @@ priv fn some_facts() -> desk.base.Facts {
             ] }],
         }],
     }]
-    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: "which file?" }]
+    f.waiting = [desk.base.Waiting { place: desk.base.Place { line: pane(2).line, pane: .Some(pane(2).pane.clone()) }, computer: "gcp", name: "desk", text: .Some("which file?") }]
     f.recent = [pane(2), pane(1)]
     f
 }

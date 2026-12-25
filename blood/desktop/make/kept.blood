@@ -11,10 +11,10 @@ priv struct Kept { place: desk.base.Place, name: str, where: str }
 priv fn all_kept(f: desk.base.Facts) -> Vec<Kept> {
     let out: Vec<Kept> = []
     for c in f.computers { for s in c.sessions { for p in s.hidden {
-        let name = if p.name.is_empty() { p.runs.clone() } else { p.name.clone() }
+        let name = if p.name.is_empty() { p.runs.clone() ?? "shell" } else { p.name.clone() }
         out.push(Kept {
             place: desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) },
-            name: if name.is_empty() { "shell" } else { name }, where: if c.name.is_empty() { s.name.clone() } else { "${s.name} on ${c.name}" },
+            name, where: if c.name.is_empty() { s.name.clone() } else { "${s.name} on ${c.name}" },
         })
     } } }
     out

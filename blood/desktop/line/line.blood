@@ -11,8 +11,8 @@ pub struct Line {
     pub deaf_ns: u64 = 0,
     /// A message that stays until the person puts it away.
     pub note: str = "",
-    /// The command that shows more of it, or empty.
-    pub offer: str = "",
+    /// The command that shows more of it.
+    pub offer: Option<str> = .None,
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
     pub runs: Vec<Run> = [],
@@ -177,15 +177,15 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     .Some(std.num.min(a ?? b, b))
 }
 
-/// Why there is no connection, or empty.
-pub fn Line.why(l: Line) -> str { match l.core.client.connection { .Lost { why, .. } => why.clone(), .Ended { why } => why.clone(), .Connecting | .Attached => "" } }
+/// Why there is no connection.
+pub fn Line.why(l: Line) -> Option<str> { match l.core.client.connection { .Lost { why, .. } | .Ended { why } => desk.base.if_any(why), .Connecting | .Attached => .None } }
 
-/// What to say of a line that is not up, or empty.
-pub fn Line.notice(l: Line) -> str {
+/// What to say of a line that is not up.
+pub fn Line.notice(l: Line) -> Option<str> {
     match l.core.client.connection {
-        .Attached | .Connecting => "",
-        .Lost { why, .. } => if l.server.stands is .Lost | .Trying { "${why}; trying again" } else { why.clone() },
-        .Ended { why } => if why.is_empty() { "this session ended" } else { why.clone() },
+        .Attached | .Connecting => .None,
+        .Lost { why, .. } => .Some(if l.server.stands is .Lost | .Trying { "${why}; trying again" } else { why.clone() }),
+        .Ended { why } => .Some(if why.is_empty() { "this session ended" } else { why.clone() }),
     }
 }
 
