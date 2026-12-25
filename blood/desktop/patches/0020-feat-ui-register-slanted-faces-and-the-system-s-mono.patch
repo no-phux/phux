@@ -111,10 +111,10 @@ index 10ad51e87a4bbf56b2abe6cba09ced25575f2c4d..121808312ab814e3ffacb822f8089f8d
  // TextRun.align: bits 0..1 horizontal align (0..2), bit 2 trim cap, bit 3 banded (clip lane 1
  // holds draw band), bits 4..5 backdrop polarity, bit 6 clip-indexed, bit 7 overlay.
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index df95123f5176a0b02d1587060690cc8bcfd2abf1..03efb05d1b1e26fd123012fd88afbf2787b407b9 100644
+index 44cb81298717b28d259f6d9d69698886ebc050d1..53ec0733a7030b6b199477fc0f11383294616148 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2496,7 +2496,9 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+@@ -2517,7 +2517,9 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
          memcpy(name, spec, (size_t)spec_len);
          name[spec_len] = '\0';
          MeasureFaceFile ff;

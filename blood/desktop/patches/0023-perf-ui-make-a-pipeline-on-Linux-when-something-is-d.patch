@@ -9,7 +9,7 @@ Quads and letters are in every window. Triangles, strokes, images and cut-outs a
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6290088fc 100644
+index 53ec0733a7030b6b199477fc0f11383294616148..37139111e8a56c7326f37694e4201e2d50b0a9c2 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -529,17 +529,33 @@ static bool make_pipelines(UiGpu *g) {
@@ -55,7 +55,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
  }
  
  static WGPUBindGroup make_frame_group(UiGpu *g) {
-@@ -1057,7 +1073,7 @@ void ui_gpu_release_image(UiGpu *g, uint32_t image) {
+@@ -1072,7 +1088,7 @@ void ui_gpu_release_image(UiGpu *g, uint32_t image) {
  // Draws 'count' image instances from 'first', one draw per run of instances naming the same image;
  // an instance whose image is not uploaded draws nothing.
  static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint32_t count) {
@@ -64,7 +64,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
      wgpuRenderPassEncoderSetPipeline(rp, g->image_pso);
      wgpuRenderPassEncoderSetBindGroup(rp, 0, g->frame_bg, 0, NULL);
      uint32_t i = first, end = first + count;
-@@ -1075,11 +1091,17 @@ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint
+@@ -1090,11 +1106,17 @@ static void draw_images(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint
  }
  
  static void draw(WGPURenderPassEncoder rp, WGPURenderPipeline pso, uint32_t first, uint32_t count) {
@@ -83,7 +83,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
  // Coalesces contiguous runs of regular quads vs QUAD_VIBRANCY (kind == 1) hole punches while
  // preserving exact painter's order.
  static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint32_t count) {
-@@ -1089,8 +1111,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
+@@ -1104,8 +1126,7 @@ static void draw_quads(UiGpu *g, WGPURenderPassEncoder rp, uint32_t first, uint3
          bool is_vib = g->quads[i].kind == 1u;
          uint32_t j = i + 1;
          while (j < end && (g->quads[j].kind == 1u) == is_vib) j++;
@@ -93,7 +93,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
          i = j;
      }
  }
-@@ -1181,12 +1202,9 @@ static void draw_layer(
+@@ -1196,12 +1217,9 @@ static void draw_layer(
  ) {
      if (max_band == 0u) {
          draw_quads(g, rp, q_start, q_count);
@@ -108,7 +108,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
          draw(rp, g->glyph_pso, ig_start, ig_count);
          draw(rp, g->glyph_pso, g_start, g_count);
          return;
-@@ -1203,10 +1221,7 @@ static void draw_layer(
+@@ -1218,10 +1236,7 @@ static void draw_layer(
          }
          if (ti < te) {
              uint32_t t_end = ui_tri_band_end(g->tris, ti, te, b);
@@ -120,7 +120,7 @@ index 03efb05d1b1e26fd123012fd88afbf2787b407b9..420fca837d7c15b741b88df934cfc6c6
              ti = t_end;
          }
          if (ii < ie) {
-@@ -1216,7 +1231,7 @@ static void draw_layer(
+@@ -1231,7 +1246,7 @@ static void draw_layer(
          }
          if (si < se) {
              uint32_t s_end = ui_stroke_band_end(s_src, si, se, b);

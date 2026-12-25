@@ -444,7 +444,7 @@ index 0000000000000000000000000000000000000000..a603bbd864296d9884d4c3e9dda6ecc6
 +
 +#endif
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index c4c1f68f7d020d0fa1cf2298cd3a074e9c0fd297..60e1eb38af5ede917ac9c87ccc344c45cf641212 100644
+index 57d66d8bae99114deefc60bc5544d6dcd2f2a25d..a6acfb2376dbd8f20d276a107614b10fac6553ac 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2769,7 +2769,7 @@ test "X11 and Linux key repeat classification helpers match UI_MOD_REPEAT contra

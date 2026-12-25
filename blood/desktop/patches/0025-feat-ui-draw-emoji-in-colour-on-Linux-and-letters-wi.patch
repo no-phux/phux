@@ -771,7 +771,7 @@ index 121808312ab814e3ffacb822f8089f8d86b1cf47..ab1562da9eddfa604753d65b8271f858
  // out[0..4] = ascent, descent (positive), leading, cap height in points.
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63635cb672 100644
+index 413e2d03f5dd506d08b1e0d5f0cda4ff22240b3c..1b2772b646adad5c2fc70f05c8255950d51e0d77 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -117,6 +117,9 @@ struct UiGpu {
@@ -869,7 +869,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
  // Doubles the storage buffer in *buf until `need` instances fit, points the frame's bind group at it
  // and returns a CPU copy of the same size, which the caller owns. Returns NULL with nothing changed
  // when they already fit or there is no memory; past the device's limit it grows as far as that.
-@@ -716,7 +763,7 @@ static bool make_resources(UiGpu *g) {
+@@ -731,7 +778,7 @@ static bool make_resources(UiGpu *g) {
      g->nearest = wgpuDeviceCreateSampler(g->device, &sd);
      sd.magFilter = WGPUFilterMode_Linear; sd.minFilter = WGPUFilterMode_Linear;
      g->linear = wgpuDeviceCreateSampler(g->device, &sd);
@@ -878,15 +878,15 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
  
      g->frame_bg = make_frame_group(g);
  
-@@ -1502,6 +1549,7 @@ uint64_t ui_gpu_render_scene(
+@@ -1521,6 +1568,7 @@ uint64_t ui_gpu_render_scene(
          WGPUExtent3D ext = { UI_ATLAS_DIM, dy1 - dy0, 1 };
          wgpuQueueWriteTexture(g->queue, &dst, ui_text_atlas(g->text) + (size_t)dy0 * UI_ATLAS_DIM, (size_t)(dy1 - dy0) * UI_ATLAS_DIM, &lay, &ext);
      }
 +    upload_colours(g);
      FrameUniforms u = { .viewport_pt = { (float)g->width_pt, (float)g->height_pt }, .scale = g->scale, .frame_ix = g->frame_ix++ };
      wgpuQueueWriteBuffer(g->queue, g->uni_buf, 0, &u, sizeof(u));
-     if (in_n) wgpuQueueWriteBuffer(g->queue, g->image_buf, 0, g->imgs, (size_t)in_n * sizeof(ImageInst));
-@@ -2030,6 +2078,8 @@ void ui_gpu_destroy(UiGpu *g) {
+     if (gn) wgpuQueueWriteBuffer(g->queue, g->glyph_buf, 0, g->glyphs, (size_t)gn * sizeof(GlyphInst));
+@@ -2051,6 +2099,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->frame_bg) wgpuBindGroupRelease(g->frame_bg);
      if (g->linear) wgpuSamplerRelease(g->linear);
      if (g->nearest) wgpuSamplerRelease(g->nearest);
@@ -895,7 +895,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
      if (g->atlas_view) wgpuTextureViewRelease(g->atlas_view);
      if (g->atlas_tex) wgpuTextureRelease(g->atlas_tex);
      WGPUBuffer bufs[6] = { g->uni_buf, g->quad_buf, g->glyph_buf, g->clip_buf, g->stroke_buf, g->image_buf };
-@@ -2293,6 +2343,8 @@ typedef struct {
+@@ -2314,6 +2364,8 @@ typedef struct {
      uint32_t   px_q4;
      FT_Face    ft;
      hb_font_t *hb;
@@ -904,7 +904,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
      uint64_t   last_use;
      bool       used;
  } MeasureSizedFont;
-@@ -2434,22 +2486,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2455,22 +2507,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      }
      FT_Face ft_face = NULL;
      if (FT_New_Face(g_measure.ft, ff->path, ff->face_ix, &ft_face) != 0) return NULL;
@@ -931,7 +931,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
      }
      hb_font_t *hb = hb_ft_font_create_referenced(ft_face);
      if (!hb) {
-@@ -2462,6 +2502,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2483,6 +2523,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      slot->px_q4 = px_q4;
      slot->ft = ft_face;
      slot->hb = hb;
@@ -939,7 +939,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
      slot->last_use = ++g_measure.clock;
      slot->used = true;
      return slot;
-@@ -2546,23 +2587,69 @@ static void ui_measure_forget_text(const UiText *t) {
+@@ -2567,23 +2608,69 @@ static void ui_measure_forget_text(const UiText *t) {
  }
  #endif
  
@@ -1021,7 +1021,7 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
  }
  
  // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
-@@ -2644,25 +2731,20 @@ float ui_text_measure(
+@@ -2665,25 +2752,20 @@ float ui_text_measure(
      }
      if (fb == f) fb = NULL;
  
@@ -1060,23 +1060,13 @@ index d5061e0865646e60d648bb80caa4003068b3a97e..c71519c35bed8819f888a1e33741ce63
      float out_pt = w_px > 0.0 ? (float)(w_px / (double)sc) : 0.0f;
      if (cacheable) {
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index af9613f568945d95218a6b57a496ab35546a14b9..484642b62b038d72035e06bb23601923a3335630 100644
+index 3809b9a32cad9fcf83332715d990f7ded3b7ae37..e3355ab3e68ea925fe7388714a76e628395e04de 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -7591,7 +7591,7 @@ static int test_basic_and_sizing(void) {
-     if (er[1].size_milli != (uint16_t)(16u * 16u)) return 13;
-     if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
-     if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
--    if (er[3].size_milli != (uint16_t)(13u * 16u) || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
-+    if (er[3].size_milli != 243u || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
-     if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
-     if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
-     linux_oob_filter_free(&oob);
-@@ -8458,3 +8458,82 @@ test "a letter that the usual fonts lack comes from an installed font that has i
-         assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
+@@ -158,6 +158,85 @@ test "a letter that the usual fonts lack comes from an installed font that has i
      }
  }
-+
+ 
 +priv const EMOJI_C: str = r##"#include "pkg/ui/linux/ui_linux.h"
 +#include "pkg/ui/linux/letters_linux.h"
 +#include <string.h>
@@ -1155,3 +1145,16 @@ index af9613f568945d95218a6b57a496ab35546a14b9..484642b62b038d72035e06bb23601923
 +        assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)
+@@ -7714,7 +7793,7 @@ static int test_basic_and_sizing(void) {
+     if (er[1].size_milli != (uint16_t)(16u * 16u)) return 13;
+     if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
+     if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
+-    if (er[3].size_milli != (uint16_t)(13u * 16u) || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
++    if (er[3].size_milli != 243u || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
+     if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
+     if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
+     linux_oob_filter_free(&oob);

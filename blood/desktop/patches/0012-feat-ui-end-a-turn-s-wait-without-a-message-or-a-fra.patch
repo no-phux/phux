@@ -49,14 +49,13 @@ index faeb69da1a89b251bad21f688e8979bdc8e4d9cf..77f7ee123d9a82c95aa598172c73f5c0
      r.shell_then_step = false
      advance_shell(mut r)
 diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index a9cc8c651886746039093c1beecc7a4999acff3d..055bebbd7d0e89386549d1189f205a1b16814b76 100644
+index 9c83d86d4b107b73314d1f2ce83461a7eb62aa5c..78cc404dfc4a5a6ce32559fdcffa27b86f1532cb 100644
 --- a/pkg/ui/app/runner_internal_tests.blood
 +++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -2958,3 +2958,44 @@ test "drops from other apps are kept in order with their window and point, and a
-         assert oldest.x == 1.0
+@@ -258,6 +258,47 @@ test "drops from other apps are kept in order with their window and point, and a
      }
  }
-+
+ 
 +@derive(Copy)
 +priv struct WakeApp { said: u64 = 0u64, wake_ns: u64 = 0u64 }
 +
@@ -97,6 +96,10 @@ index a9cc8c651886746039093c1beecc7a4999acff3d..055bebbd7d0e89386549d1189f205a1b
 +        assert lookup_fd_msg_idx(r, 77i32) is .None && r.sh.fd_len() == 1u64
 +    }
 +}
++
+ test "take_slot, restore_slot, and with_window preserve order across 3 windows" {
+     provide { ui.WindowHost } {
+         let r = ui.app.Runner.open_headless<TWin, TMsg>()
 diff --git a/pkg/ui/app/sinks.blood b/pkg/ui/app/sinks.blood
 index 6b4d3789b4afb4195c1ad8ef7e743094663e6330..c7c299eeef328f5568ecaf0fbf7f88be12ce85e2 100644
 --- a/pkg/ui/app/sinks.blood

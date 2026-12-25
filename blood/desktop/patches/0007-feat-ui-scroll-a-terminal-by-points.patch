@@ -64,14 +64,13 @@ index de57b83cad651b910dfb366150a90e031eed3dc6..0e7a3d6e0c2e25e08168d8ba297ae868
  
          emit_scrollbar(mut v, state, pad_y, ch)
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 92abd46dafb04b6ebb32d9a8b4caf968dfecd4d2..78b719debc440f4ebfe3c31b1db53c650455906d 100644
+index 92abd46dafb04b6ebb32d9a8b4caf968dfecd4d2..d1c6e854634fed3da80ab732e133ee71b16fb729 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -2039,3 +2039,47 @@ test "SafePaste keeps its card and title on screen in panes too small for the wh
-         assert layout.title.bottom() <= layout.card.bottom()
-     }
+@@ -16,6 +16,50 @@ priv fn rnt_feed(mut s: PaneState, text: str) {
+     s.feed(bytes.view_of(), 100u64, mut actions)
  }
-+
+ 
 +test "scroll_by stops between two rows, shows the row that comes in, and takes the pointer to the row under it" {
 +    let s: PaneState = PaneState.new(4u64, 20u64, .Dark)
 +    s.metrics = CellMetrics { cell_w: 10.0, cell_h: 20.0, ascent: 15.0, descent: 5.0, pad_x: 0.0, pad_y: 0.0, scale_factor: 2.0, ..s.metrics }
@@ -115,8 +114,12 @@ index 92abd46dafb04b6ebb32d9a8b4caf968dfecd4d2..78b719debc440f4ebfe3c31b1db53c65
 +    assert app.pane.term.viewport_offset() == 0u64 && app.pane.snap_shift_pt == 0.0 && app.pane.snap.rows.len() == 4u64
 +    view.close()
 +}
++
+ test "view_pane renders colorful ANSI reverse video box drawing Braille curly underline and cursor cleanly" {
+     let s: PaneState = PaneState.new(12u64, 160u64, .Dark)
+     s.min_contrast = 4.5
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
-index 0d3b331e05790ce0e13a90fe1db71d7092a4bbf9..d2b4ec95b07d7f4d082faec9782891cf5c58dbac 100644
+index f3b60350febfaefb49d040d6ec478e39f5aef4e6..62080bfd795b01ec97654fd89d075e021e70a9da 100644
 --- a/pkg/ui/terminal/session.blood
 +++ b/pkg/ui/terminal/session.blood
 @@ -158,6 +158,10 @@ pub struct PaneState {
@@ -216,7 +219,7 @@ index 0d3b331e05790ce0e13a90fe1db71d7092a4bbf9..d2b4ec95b07d7f4d082faec9782891cf
      let abs_r: u64 = top + clamped_row
      if total == 0u64 { 0u64 } else if abs_r >= total { total - 1u64 } else { abs_r }
  }
-@@ -2486,14 +2552,14 @@ priv fn se_apply_resize(mut state: PaneState, next: vt.GridSize, mut actions: Ve
+@@ -2561,14 +2627,14 @@ priv fn se_apply_resize(mut state: PaneState, next: vt.GridSize, mut actions: Ve
      actions.push(PaneAction.ResizePty { size: next, pixels })
  }
  
@@ -233,7 +236,7 @@ index 0d3b331e05790ce0e13a90fe1db71d7092a4bbf9..d2b4ec95b07d7f4d082faec9782891cf
          if off > 0u64 && c.row + off >= rows {
              .ScrolledAway
          } else {
-@@ -2539,14 +2605,14 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
+@@ -2614,14 +2680,14 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
          || modes.screen != state.snap.screen
          || rows != state.snap.size.rows
          || cols != state.snap.size.cols
@@ -250,7 +253,7 @@ index 0d3b331e05790ce0e13a90fe1db71d7092a4bbf9..d2b4ec95b07d7f4d082faec9782891cf
          || state.selection != state.term.selection()
          || state.term.sink.title_str != state.snap_title
          || state.term.sink.cwd_str != state.snap_cwd
-@@ -3021,6 +3087,18 @@ pub fn PaneState.handle_input(
+@@ -3096,6 +3162,18 @@ pub fn PaneState.handle_input(
      if state.has_pending_snapshot() {
          state.flush_snapshot()
      }
@@ -269,7 +272,7 @@ index 0d3b331e05790ce0e13a90fe1db71d7092a4bbf9..d2b4ec95b07d7f4d082faec9782891cf
      if state.overlay is Overlay.SafePaste(_) {
          se_handle_safepaste_input(mut state, input, now_ns, mut actions)
          return
-@@ -3168,7 +3246,7 @@ pub fn PaneState.handle_input(
+@@ -3243,7 +3321,7 @@ pub fn PaneState.handle_input(
                      let cr: u64 = if row >= rows { rows - 1u64 } else { row }
                      (rn_viewport_abs_row(state.snap, cr), state.snap.rows[cr].key.id, state.snap.screen)
                  } else {

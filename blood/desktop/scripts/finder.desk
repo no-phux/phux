@@ -1,6 +1,7 @@
 # The finder: empty shows the sessions, typing finds a command.
 focus
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 wait Sessions
 shot finder.png
 type spl
@@ -8,7 +9,8 @@ wait Ctrl+Shift+D
 key enter
 gone Split
 # Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 wait Sessions
 type wä漢
 key backspace
@@ -23,7 +25,8 @@ gone Sessions
 type clear; seq 1 300; echo up-there; seq 301 $((300+299))
 key enter
 wait 599
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 wait Sessions
 type up-there
 wait In panes
@@ -42,7 +45,8 @@ key space
 wait is typed in panes, so it needs
 key escape
 gone Press the new key
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 wait Sessions
 key space
 key escape

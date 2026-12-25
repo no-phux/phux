@@ -418,7 +418,7 @@ index 2d381659190899e4e9bb2865fa981b73b6f52d67..22a483ab3291eca67cfae20d0fa874e0
                      cs->read_done = true;
                      cs->read_ok = false;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 883ed1d7f12a90ba86dec746e844544d4ccd5fcb..5f4b6db6e1819e3791e7af9ff07174cb3a8a9621 100644
+index ee25a2edb6c3055023b45d617ac77209189a3802..429fdb65b6a6f0260e7b10e7cf1d3d79c23a7691 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2425,9 +2425,25 @@ static void check_scrolls(LinuxShell *s) {

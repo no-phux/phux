@@ -76,14 +76,13 @@ index 4d00e5cc2929b0d01546c5b527ad4ca9bccb47d4..faeb69da1a89b251bad21f688e8979bd
              let wid = r.live[ix].id
              let slot_seq = r.live[ix].seq
 diff --git a/pkg/ui/app/runner_internal_tests.blood b/pkg/ui/app/runner_internal_tests.blood
-index 4b07fc54b1c84c2931bbd822dfe7f35fad7b7862..a9cc8c651886746039093c1beecc7a4999acff3d 100644
+index 4b07fc54b1c84c2931bbd822dfe7f35fad7b7862..9c83d86d4b107b73314d1f2ce83461a7eb62aa5c 100644
 --- a/pkg/ui/app/runner_internal_tests.blood
 +++ b/pkg/ui/app/runner_internal_tests.blood
-@@ -2929,3 +2929,32 @@ test "Runner clears applied_origin on rejection, height change, or removal so su
-         assert r.live[0u64].applied_origin is .None
-     }
+@@ -229,6 +229,35 @@ priv fn title_is(bytes: Vec<u8>, want: str) -> bool {
+     true
  }
-+
+ 
 +test "drops from other apps are kept in order with their window and point, and a posted one with what it brought" {
 +    provide { ui.WindowHost, ui.DropSys } {
 +        let r = ui.app.Runner.open_headless<TWin, TMsg>()
@@ -112,3 +111,7 @@ index 4b07fc54b1c84c2931bbd822dfe7f35fad7b7862..a9cc8c651886746039093c1beecc7a49
 +        assert oldest.x == 1.0
 +    }
 +}
++
+ test "take_slot, restore_slot, and with_window preserve order across 3 windows" {
+     provide { ui.WindowHost } {
+         let r = ui.app.Runner.open_headless<TWin, TMsg>()

@@ -23,7 +23,7 @@ index 6059acd92cbf396a3ed591d15cc92f0749cc93fe..136649ba211d44612e13c4dd7f477976
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8bcfd2abf1 100644
+index b6899595c446d5f363b10d1f873325cb353b09b3..44cb81298717b28d259f6d9d69698886ebc050d1 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -91,6 +91,7 @@ struct UiGpu {
@@ -34,7 +34,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
      WGPUSurface         surface;
      WGPUAdapter         adapter;
      WGPUDevice          device;
-@@ -716,12 +717,45 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
+@@ -731,12 +732,45 @@ static pthread_mutex_t g_instance_mu = PTHREAD_MUTEX_INITIALIZER;
  static WGPUInstance    g_instance;
  static uint32_t        g_instance_refs;
  
@@ -84,7 +84,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
      WGPUInstance instance = g_instance;
      if (instance) g_instance_refs++;
      pthread_mutex_unlock(&g_instance_mu);
-@@ -737,7 +771,10 @@ static void release_instance(void) {
+@@ -752,7 +786,10 @@ static void release_instance(void) {
      pthread_mutex_unlock(&g_instance_mu);
  }
  
@@ -96,7 +96,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -747,8 +784,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -762,8 +799,14 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
      g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
  
@@ -112,7 +112,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
      if (!g->headless) {
          WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
          WGPUSurfaceSourceWaylandSurface wl = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
-@@ -766,19 +809,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -781,19 +824,6 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
              ui_gpu_destroy(g);
              return NULL;
          }
@@ -132,7 +132,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
          g->surface = wgpuInstanceCreateSurface(g->instance, &sd);
          if (!g->surface) {
              fprintf(stderr, "ui wgpu: no surface for the window\n");
-@@ -788,7 +818,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -803,7 +833,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      }
  
      WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
@@ -141,7 +141,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
      aopts.compatibleSurface = g->surface;
      AdapterWait *aw = calloc(1, sizeof(*aw));
      if (!aw) { ui_gpu_destroy(g); return NULL; }
-@@ -811,7 +841,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -826,7 +856,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
          aw->adapter = NULL;
      }
      adapter_wait_release(aw);
@@ -150,7 +150,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
  
      // A device allows textures up to 8192 pixels a side unless asked for more.
      WGPULimits lim = WGPU_LIMITS_INIT;
-@@ -869,6 +899,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+@@ -884,6 +914,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      return g;
  }
  
@@ -169,7 +169,7 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
  void ui_gpu_enable_transparency(UiGpu *g) {
      if (!g) return;
      if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
-@@ -1990,7 +2032,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -2011,7 +2053,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->surface) wgpuSurfaceRelease(g->surface);
      device_lost_release(g->device_lost);
      g->device_lost = NULL;
@@ -180,10 +180,10 @@ index 0132c1a4ccccf543b37a4d597ed0d19dfd6525ea..df95123f5176a0b02d1587060690cc8b
  }
  
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 75e29c9882f1636f9a222f4f4099d3d1c61fc9c8..1f0430c763fdc5604aca7f9ec28ebc72a6deb0a8 100644
+index a3302354a0e6129b38c3ebcdbf9f4e09eb8a8d63..92261876091b964aeccdd6117b849d75be897b89 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -5509,7 +5509,7 @@ int main(void) {
+@@ -5575,7 +5575,7 @@ int main(void) {
      }
  }
  
@@ -192,7 +192,7 @@ index 75e29c9882f1636f9a222f4f4099d3d1c61fc9c8..1f0430c763fdc5604aca7f9ec28ebc72
      if std.os.target_os() != 0 { return }
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let probe = r##"#define _POSIX_C_SOURCE 200809L
-@@ -5518,12 +5518,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
+@@ -5584,12 +5584,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
  #include <webgpu/webgpu.h>
  #include <webgpu/wgpu.h>
  
@@ -209,7 +209,7 @@ index 75e29c9882f1636f9a222f4f4099d3d1c61fc9c8..1f0430c763fdc5604aca7f9ec28ebc72
  }
  static void count_release(WGPUInstance instance) {
      released++;
-@@ -5537,8 +5538,9 @@ static size_t fake_enumerate_adapters(
+@@ -5603,8 +5604,9 @@ static size_t fake_enumerate_adapters(
      assert(instance != NULL);
      assert(options != NULL);
      assert(options->nextInChain == NULL);
@@ -220,7 +220,7 @@ index 75e29c9882f1636f9a222f4f4099d3d1c61fc9c8..1f0430c763fdc5604aca7f9ec28ebc72
      enumerated++;
      return fake_adapter_count;
  }
-@@ -5569,24 +5571,25 @@ int main(void) {
+@@ -5635,24 +5637,25 @@ int main(void) {
  
      fake_adapter_count = 0u;
      assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);

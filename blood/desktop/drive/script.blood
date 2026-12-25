@@ -37,16 +37,24 @@ priv const POINTERS: [str; 8] = ["click", "right", "middle", "move", "scroll", "
 pub fn read_script(text: str, mac: bool) -> Result<Vec<Step>, str> {
     let out: Vec<Step> = []
     let lines = repeated(text) ?? { return .Err("a repeat without its number or its end") }
-    for (at, line) in lines {
+    for (at, whole) in lines {
+        let .Some(line) = here(whole, mac) else { continue }
         if line.is_empty() || line.byte(0) == '#' { continue }
         let steps = read_line(line, mac)
         if in_points(line, Grid { x: 0.0, y: 0.0, cell_w: 1.0, cell_h: 1.0 }) is .Some(placed) {
             steps = if read_line(placed, mac).is_empty() { [] } else { [.Cells { line: line.clone() }] }
         }
-        if steps.is_empty() { return .Err("line ${at}: ${line}") }
+        if steps.is_empty() { return .Err("line ${at}: ${whole}") }
         out.append_move(move steps)
     }
     .Ok(out)
+}
+
+/// The step in `line`, or none when it is for the other system: `mac key cmd-k` and `linux key ctrl-shift-k`.
+priv fn here(line: str, mac: bool) -> Option<str> {
+    if line.starts_with("mac ") { return if mac { .Some(line[4..].trim().clone()) } else { .None } }
+    if line.starts_with("linux ") { return if mac { .None } else { .Some(line[6..].trim().clone()) } }
+    .Some(line.clone())
 }
 
 /// The lines with their numbers. Those from `repeat N` to `end` come N times, with the count for `{n}`.

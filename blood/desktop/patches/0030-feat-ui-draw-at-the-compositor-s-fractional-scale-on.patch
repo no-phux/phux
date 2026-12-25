@@ -977,14 +977,13 @@ index 83e972d87bcf6c637f1c1c9ada3d2aa9a87353fa..38b408d05a5e241a90a335426f8d4082
      float h_pt = (float)h_px / sc;
      memset(out, 0, sizeof(*out));
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 6a14e7b75f62ac49f3776f3e14f69320cb0dd83b..adbdc5be1b217d83447902877ec3685aef7349f7 100644
+index 529f7730fb4e04f570da499587940a4aee4fb706..769525a7c382d6cdde6fee3bc3615fb4f2838262 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -8546,3 +8546,23 @@ test "an emoji is one picture with all that is joined to it, and a letter no fon
-         assert std.sys.Process.run_status(std.sys.command(program))?.status is std.sys.Exit.Code { code: 0 }
+@@ -237,6 +237,26 @@ test "an emoji is one picture with all that is joined to it, and a letter no fon
      }
  }
-+
+ 
 +test "Linux Wayland takes the fractional preferred scale of the compositor" {
 +    if std.os.target_os() != 0 { return }
 +    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
@@ -1004,3 +1003,7 @@ index 6a14e7b75f62ac49f3776f3e14f69320cb0dd83b..adbdc5be1b217d83447902877ec3685a
 +        assert run_wayland_probe(probe)?
 +    }
 +}
++
+ test "a headless LinuxShell presents a canvas, an image and a face-named run through the shared core, and a closed host takes none" {
+     let app = Meter { rms: 0.42, image: ui.ImageId { raw: 7u32 } }
+     let w = ui.Scene.open<Msg>(64, 600.0, 400.0)

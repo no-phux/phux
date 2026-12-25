@@ -496,10 +496,10 @@ index e9f8174f2e70425c826d530e064268b141bac900..7327f57bd75c58958b98c08e1131b5b3
      xim_close(s);
      x11_clip_release(s);
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 1f0430c763fdc5604aca7f9ec28ebc72a6deb0a8..483dded796d57c8e1eba58495571cc4c2747c248 100644
+index 92261876091b964aeccdd6117b849d75be897b89..e969a662d5f0ea54ff8f673fe9489d19157d95b7 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -1581,6 +1581,8 @@ test "Linux font metrics and clipboard ABI: FreeType metrics + Wayland/X11 selec
+@@ -1647,6 +1647,8 @@ test "Linux font metrics and clipboard ABI: FreeType metrics + Wayland/X11 selec
          assert stubs.contains("blood_ui_clipboard_read(") && stubs.contains("blood_ui_clipboard_write(")
          assert wl.contains("wl_data_device_manager_interface") && wl.contains("wl_data_source_offer(") && wl.contains("wl_data_offer_receive(")
          assert x11.contains("\"CLIPBOARD\"") && x11.contains("XCB_SELECTION_REQUEST") && x11.contains("\"INCR\"")

@@ -1,6 +1,7 @@
 # Settings, then a light theme so both looks are on record.
 focus
-key ctrl-shift-,
+linux key ctrl-shift-,
+mac key cmd-,
 wait Settings
 wait Theme
 gone Could not find the settings file

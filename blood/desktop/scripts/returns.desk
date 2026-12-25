@@ -4,7 +4,8 @@ size 1000 640
 wait $
 sh for i in 1 2 3 4 5 6 7 8 9 10 11 12; do phux new -s other$i --json > /dev/null; done; phux new -s mine --json > /dev/null
 wait ended 0
-key ctrl-shift-k
+linux key ctrl-shift-k
+mac key cmd-k
 type mine
 wait session
 key enter

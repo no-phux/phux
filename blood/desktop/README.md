@@ -133,6 +133,8 @@ A script has one step a line. `#` starts a comment.
 | `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
 | `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
+| `mac STEP`, `linux STEP` | Any step, on that system alone: `linux key ctrl-shift-k`, `mac key cmd-k`. A script presses the keys that a person on each system has. |
+| `# only linux: WHY` | The script is skipped on another system. |
 | `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
 | `# before SHELL COMMAND` | Runs before the app starts, such as to write a file that it reads then. |
 | `# ssh agent` | The app runs with an ssh-agent that has one key, whose public half is `~/id.pub`. |
