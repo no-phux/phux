@@ -86,3 +86,12 @@ test "a state that cannot be read leaves the old screen, and a replay still work
     sent_native(mut q, [0], b"hello".to_vec())
     assert !q.unreadable && q.phase is .Live && q.screen.row_text(0).trim() == "hello" && q.older is .None
 }
+
+test "the last screen stands while a resize brings the next" {
+    let r = bphux.Replica.new(24, 5)
+    assert !r.drawable()
+    sent_native(mut r, [0], b"hello".to_vec())
+    assert r.drawable()
+    r.apply(bphux.BOOTSTRAP_TOMBSTONE, frame([]))
+    assert r.phase is .Waiting && r.drawable() && r.screen.row_text(0).trim() == "hello"
+}
