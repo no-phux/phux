@@ -385,3 +385,30 @@ fn program_cursor_color_ignores_the_theme_default() {
     terminal.vt_write(b"\x1b]112\x07");
     assert_eq!(program_cursor_color(&terminal), None);
 }
+
+/// Nobody has set `RUST_BACKTRACE` when it happens.
+#[test]
+fn a_panic_logs_the_names_of_functions() {
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    #[inline(never)]
+    fn breaks_here() {
+        panic!("forced");
+    }
+
+    let buf = crate::test_util::LogBuf::default();
+    let layer = tracing_subscriber::fmt::layer()
+        .with_ansi(false)
+        .with_writer(buf.clone());
+    let subscriber = tracing_subscriber::registry().with(layer);
+    tracing::subscriber::with_default(subscriber, || {
+        tracing_core::callsite::rebuild_interest_cache();
+        super::install_panic_hook_once();
+        std::panic::catch_unwind(breaks_here).expect_err("it breaks");
+    });
+    let log = buf.text();
+    assert!(
+        log.contains("client panic") && log.contains("breaks_here"),
+        "{log}"
+    );
+}
