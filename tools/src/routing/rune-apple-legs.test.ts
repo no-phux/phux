@@ -130,7 +130,7 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   for (const [index, id] of ["evidence", "archive"].entries()) {
     const first = uploads[index * 2] ?? {};
     const retry = uploads[index * 2 + 1] ?? {};
-    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'`;
+    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'${id === "archive" ? " && inputs.release == 'true'" : ""}`;
     expect(first["id"]).toBe(id);
     expect(first["if"]).toBe(gate);
     expect(first["continue-on-error"]).toBe(true);

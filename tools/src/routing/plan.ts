@@ -152,6 +152,25 @@ export const ICOUNT_PR_PATHS = [
   ".github/workflows/ci.yml",
 ] as const;
 
+/**
+ * What decides how a Linux package of Rune is built, a version bump included.
+ * A main commit that touches none of it packages and launches an unoptimized
+ * build; the release PR and the tag always build what ships.
+ */
+export const RUNE_PACKAGE_PATHS = [
+  ".github/actions/rune-host/**",
+  ".github/workflows/ci.yml",
+  ".github/workflows/rune-build.yml",
+  "clients/rune/.cargo/**",
+  "clients/rune/Cargo.lock",
+  "clients/rune/Cargo.toml",
+  "clients/rune/packaging/**",
+  "clients/rune/scripts/notice*",
+  "clients/rune/xtask/**",
+  "rust-toolchain.toml",
+  "tools/src/routing/plan.ts",
+] as const;
+
 /** What the diff is, for the two lanes a pull request may deliberately skip. */
 export type PathScope =
   | { readonly kind: "diff"; readonly paths: readonly string[] }
@@ -180,6 +199,8 @@ export interface PlanOptions {
 export interface Plan {
   readonly lanes: ReadonlySet<Lane>;
   readonly runeQualify: boolean;
+  /** Package Rune as it ships, not unoptimized. */
+  readonly runeRelease: boolean;
   /**
    * PR lanes plus linux-aarch64 and packaging when Linux qualified.
    * Apple coverage belongs to its own workflow receipt.
@@ -264,6 +285,9 @@ export function plan(
   return {
     lanes: chosen(needed(c, trigger, options)),
     runeQualify,
+    runeRelease:
+      runeQualify &&
+      ((!push && options.pullRequestFast !== true) || touches(options.scope, RUNE_PACKAGE_PATHS)),
     coverage: [...chosen(covered), ...(runeQualify ? LINUX_QUALIFY : [])].join(","),
     unitMode: push ? "workspace" : c.unitMode,
     unitTargets: push ? "" : c.unitTargets,
@@ -291,6 +315,7 @@ export function planOutputs(p: Plan, c: Classification): Record<string, string |
   return {
     ...Object.fromEntries(LANES.map((lane) => [lane, p.lanes.has(lane)])),
     rune_qualify: p.lanes.has("rune") && p.runeQualify,
+    rune_release: p.lanes.has("rune") && p.runeRelease,
     docs_only: c.docsOnly,
     web_engine: p.lanes.has("web") && c.needed.has("web_engine"),
     content: c.contentNeeded,

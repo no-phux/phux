@@ -97,6 +97,17 @@ pass on its own diff; the slow lanes first run on the `main` push. A red
 `ci/main-red` issue listing the suspect commits and closes it once every
 tracked workflow is green again. Fix forward or revert the suspect.
 
+## The Linux packages of Rune
+
+A `main` push that touches Rune packages it for both Linux hosts and launches
+the archive. The build is optimized, as it ships, only when the push changes
+what decides the package: Rune's `Cargo.toml` or `Cargo.lock` (so each version
+bump), its packaging, the workflow or the toolchain
+([`RUNE_PACKAGE_PATHS`](../tools/src/routing/plan.ts)). Any other push takes an
+unoptimized build through the same steps, about ten minutes faster. The
+release train's PR, at most every two hours, and the tag always build what
+ships, and the tag publishes only after its own archives have launched.
+
 ## Native Apple qualification
 
 `ci.yml` tests Rune on Linux. [Apple checks](../.github/workflows/rune-macos.yml)
