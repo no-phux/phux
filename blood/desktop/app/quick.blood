@@ -1,0 +1,34 @@
+/// The session of the quick terminal, a small window of the Rust app that a key of the whole system opens. That app
+/// keeps it out of its lists, and so does this one.
+namespace desk.app
+
+/// The server marks it by nothing but this name. So it only counts for a person who has switched a quick
+/// terminal on, and only on this computer; any other session of that name is one like all.
+priv const QUICK: str = "quick"
+
+pub fn App.is_quick(a: App, computer: str, session: str) -> bool { a.quick && computer.is_empty() && session == QUICK }
+
+/// Leaves it out of what a window lists, unless that window shows it.
+pub fn without_quick(move all: Vec<desk.base.Computer>) -> Vec<desk.base.Computer> {
+    for c in mut all { if c.name.is_empty() { c.sessions.retain { s => s.in_view || s.name != QUICK } } }
+    all
+}
+
+/// The server was asked for the session that was used last, and that may be this one. Then the frame goes on to
+/// another, before anything of it is shown and before what was typed arrives.
+pub fn App.not_on_quick(mut a: App) {
+    for line in std.mem.take(mut a.any_line) {
+        let n = a.numbered(line) ?? { a.any_line.push(line); continue }
+        if !a.lines[n].core.placed { a.any_line.push(line); continue }
+        if !a.is_quick(a.lines[n].computer, a.lines[n].core.client.session.name) || !a.used(line) { continue }
+        let other: Option<(u64, str)> = .None
+        for s in a.lines[n].core.client.sessions {
+            let before = if other is .Some(o) { s.place < o.0 } else { true }
+            if s.name != QUICK && before { other = .Some((s.place, s.name.clone())) }
+        }
+        let to: bphux.Target = if other is .Some(o) { .Name { name: o.1.clone() } } else { .Create { name: "default" } }
+        let next = a.dial("", to)
+        for w in mut a.windows { for f in mut w.frames { if f.line == line { f.line = next } } }
+        for e in mut a.early { if e.line == line { e.line = next } }
+    }
+}

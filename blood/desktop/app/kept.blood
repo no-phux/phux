@@ -19,8 +19,9 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         let frames: Vec<Held> = []
         for f in w.frames {
             if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
-            let line = a.dial(f.computer, .Name { name: f.session.clone() })
-            if !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
+            let quick = a.is_quick(f.computer, f.session)
+            let line = a.dial(f.computer, if quick { .Last } else { .Name { name: f.session.clone() } })
+            if !quick && !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
             frames.push(Held { line, share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
         }
         if frames.is_empty() { continue }

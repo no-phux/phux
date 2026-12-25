@@ -203,6 +203,15 @@ priv fn Moved.others(mut m: Moved, doc: toml.Value, rune: toml.Value, old: toml.
 
 priv fn either(first: toml.Value, then: toml.Value, key: str) -> Option<toml.Value> { if first.get(key) is .Some(v) { .Some(v) } else { then.get(key) } }
 
+/// Whether the person has switched the quick terminal of the old app on: in `config.toml`, or else in that app.
+pub fn has_quick(config: str, prefs: str) -> bool {
+    let doc = toml.parse(config) ?? toml.Value.Table { entries: [] }
+    let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
+    if rune.get_str("quick-terminal") is .Some(key) { return !key.trim().is_empty() && key.trim() != "none" }
+    let v = std.json.decode<std.json.Value>(prefs) ?? { return false }
+    if v.get_view("quick_terminal") is .Some(on) { on.as_bool() ?? false } else { false }
+}
+
 priv fn plain(v: toml.Value) -> str {
     match v {
         .Str(t) => t.clone(),

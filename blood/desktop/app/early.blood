@@ -59,6 +59,7 @@ pub fn App.keyed(a: App, w: u64) -> Option<u32> {
 /// The pane that what is typed has to wait for, or none when it can go at once.
 pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let .Some(n) = a.numbered(line) else { return .Some(.First) }
+    if a.any_line.contains(line) { return .Some(.First) }
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
