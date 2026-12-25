@@ -19,8 +19,9 @@ export const WORK = join(ROOT, "blood/.work/desk");
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
  */
-const PACKAGES =
-  "abi ansi html http image md pty schedule tls toml ui vt".split(" ").map((name) => `pkg/${name}`);
+const PACKAGES = "abi ansi html http image md pty schedule tls toml ui vt"
+  .split(" ")
+  .map((name) => `pkg/${name}`);
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
 /** The same, as a patch names them: Blood's patches change its tests too. */
@@ -37,7 +38,8 @@ function done(argv: readonly string[], cwd: string): void {
 function source(cache: string, commit: string): string {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
   // One that an older phux fetched may lack a package.
-  if (PACKAGES.every((name) => existsSync(join(directory, name, "package.blood")))) return directory;
+  if (PACKAGES.every((name) => existsSync(join(directory, name, "package.blood"))))
+    return directory;
   status("info", `fetching Blood's packages at ${commit.slice(0, 10)}`);
   mkdirSync(directory, { recursive: true });
   done(["git", "init", "-q"], directory);
@@ -95,7 +97,9 @@ function cacheDirectory(): string {
 function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
   const text = patches.map((name) => readFileSync(name, "utf8"));
-  const stamp = Bun.hash([commit, asMember.toString(), ...PACKAGES, ...LEFT_OUT, ...text].join("\0")).toString();
+  const stamp = Bun.hash(
+    [commit, asMember.toString(), ...PACKAGES, ...LEFT_OUT, ...text].join("\0"),
+  ).toString();
   const mark = join(WORK, "packages");
   if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
   const from = source(cache, commit);

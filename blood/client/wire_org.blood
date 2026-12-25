@@ -165,11 +165,24 @@ pub fn read_page(b: [u8]) -> bphux.state.Page {
                 live: pane_field(v, 28),
                 instance: key_of(field(v, 34) ?? b""),
                 activation: uint(v, 17),
+                revision: uint(v, 26),
+                stopped: stopped_by_restart(v),
             })
         } else if f.id == 1 { out.authority = key_of(v) } else if f.id == 2 { out.inbox = v.to_vec() } else if f.id == 10 { out.next = v.to_vec() }
     }
     out
 }
+
+/// Its program ended without the server's seeing how, or never got to run before the server stopped.
+priv fn stopped_by_restart(v: [u8]) -> bool {
+    let state = uint(v, 29)
+    let how = field(v, 30) ?? b""
+    state == COMPLETED && how.len() > 0 && how[0] == UNOBSERVED || state == FAILED && uint(v, 52) == 1
+}
+
+priv const COMPLETED: u64 = 3
+priv const FAILED: u64 = 4
+priv const UNOBSERVED: u8 = 2
 
 /// The pane is in the live target of the change.
 pub fn read_committed(b: [u8]) -> bphux.state.Committed {
@@ -304,6 +317,13 @@ pub fn rename_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], memb
     let c = org_change(DO_RESOURCE_RENAME, operation)
     put_field(mut c, 3, member)
     if !name.is_empty() { put_field(mut c, 5, std.bytes.of_str(name)) }
+    command(mut out, request, c)
+}
+
+/// Refused while its program runs.
+pub fn remove_pane(mut out: std.bytes.Bytes, request: u32, operation: [u8], member: [u8]) {
+    let c = org_change(DO_RESOURCE_REMOVE, operation)
+    put_field(mut c, 3, member)
     command(mut out, request, c)
 }
 

@@ -1,0 +1,33 @@
+namespace desk.make
+
+priv fn with_two_lost() -> desk.base.Facts {
+    let f = one_pane("")
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let lost: Vec<desk.base.Lost> = [desk.base.Lost { key: "aa", name: "build.sh", command: "bash build.sh" }, desk.base.Lost { key: "bb", name: "a program", fault: "not allowed" }]
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, lost }] }]
+    f
+}
+
+priv fn asked(out: desk.base.Out) -> str {
+    let all = ""
+    for a in out.asks { if a is .Run { act, .. } { all.push("${act.name} ${desk.base.argument(act, "key")};") } }
+    all
+}
+
+test "Return starts a lost pane only when a person picked it" {
+    let s = State {}
+    let f = with_two_lost()
+    let _ = run(mut s, mut f, "not-back")
+    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() })) == ""
+    let _ = say(mut s, f, .NextLost { way: .On })
+    assert asked(say(mut s, f, .StartLost { key: s.lost.clone() })) == "start-lost aa;"
+}
+
+test "the card stays while there are lost panes left to look at" {
+    let s = State {}
+    let f = with_two_lost()
+    let _ = run(mut s, mut f, "not-back")
+    assert !say(mut s, f, .DismissLost { key: "bb" }).asks.any({ a => a is .Close })
+    f.computers[0].sessions[0].lost.truncate(1)
+    assert say(mut s, f, .DismissLost { key: "aa" }).asks[0] is .Close
+}

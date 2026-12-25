@@ -20,6 +20,8 @@ pub struct OtherPane {
     pub program_title: str = "",
     pub cwd: str = "",
     pub foreground: str = "",
+    pub script: str = "",
+    pub own_shell: bool = false,
     pub asker_gone: bool = false,
     pub ask: Option<Question> = .None,
 }
@@ -131,6 +133,8 @@ pub fn Core.titled_elsewhere(mut c: Core, id: PaneId, folder: bool, text: str) {
 pub fn Core.occupied_elsewhere(mut c: Core, id: PaneId, v: std.json.Value) {
     let .Some(i) = c.elsewhere.panes.find_index({ o => o.id == id }) else { return }
     c.elsewhere.panes[i].foreground = word(v, "foreground")
+    c.elsewhere.panes[i].script = word(v, "script")
+    c.elsewhere.panes[i].own_shell = yes(v, "is_pane_shell")
     c.elsewhere.panes[i].asker_gone = shell_waits(v)
 }
 

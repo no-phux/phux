@@ -78,6 +78,21 @@ pub fn Paper.of(source: str) -> Paper {
     out
 }
 
+pub fn Paper.none() -> Paper { Paper {} }
+
+/// Text as it is written, each line for itself.
+pub fn Paper.plain(source: str) -> Paper {
+    let out = Paper {}
+    let n: u64 = 1
+    for row in source.split("\n") {
+        let from = out.runs.len()
+        out.add(.Plain, 0, std.bytes.of_str(row).view_of())
+        out.items.push(Item { kind: .Text, line: n, from, to: out.runs.len() })
+        n += 1
+    }
+    out
+}
+
 priv fn newlines(source: str) -> Vec<u64> {
     let raw = std.bytes.of_str(source)
     let all = raw.view_of()

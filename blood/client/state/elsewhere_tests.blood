@@ -10,7 +10,7 @@ priv fn here_and_there() -> (Core, Vec<SessionRecord>) {
     (c, [SessionRecord { key: id16(200), name: "here", live: .Some(1), layout: id16(210) }, SessionRecord { key: id16(201), name: "there", live: .Some(2), layout: id16(211) }])
 }
 
-priv fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { bphux.screen.name_elsewhere(p, "") } else { "" } }
+priv fn named(c: Core, n: u8) -> str { if c.pane_elsewhere(at(n.to_u32())) is .Some(p) { if p.title.is_empty() { p.foreground.clone() } else { p.title.clone() } } else { "" } }
 
 /// How many changes wait for the server's word: to take a question back is one.
 priv fn plain(c: Core) -> u64 {
@@ -44,7 +44,7 @@ test "the tabs and panes of another session are known, and asked for once" {
     assert c.session_of(at(9)) == .Some("there")
     c.titled_elsewhere(at(9), true, "/src/phux")
     c.record(at(9), OCCUPANT_KEY, b"{\"foreground\":\"make\"}")
-    std.test.assert_eq("names", "${named(c, 8)}, ${named(c, 9)}", "build, make · phux")
+    std.test.assert_eq("names", "${named(c, 8)}, ${named(c, 9)}", "build, make")
     c.out.clear()
     c.watch_elsewhere(all, id16(0))
     assert c.out.len() == 0

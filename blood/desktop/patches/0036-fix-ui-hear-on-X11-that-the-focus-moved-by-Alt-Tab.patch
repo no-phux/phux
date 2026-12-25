@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 06:04:29 +0000
+Subject: [PATCH] fix(ui): hear on X11 that the focus moved by Alt+Tab
+
+The window manager holds the keyboard then, so the event has the mode
+WhileGrabbed. It was thrown away, and the window went on as if it had no
+focus: no caret, and no focus event.
+
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 2f353c5ea03114f488eea9c6f0c150a955e9ee5c..5580eeea5f05d2aedecb97157fd703615e2cc678 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1255,9 +1255,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+         } else if (type == XCB_FOCUS_IN || type == XCB_FOCUS_OUT) {
+             s->x11_has_rel = false;
+             compose_reset(s);
+-            // A keyboard grab (a menu, a WM drag) or the pointer's own focus moves no window focus.
++            // A keyboard grab (a menu, a WM drag) or the pointer's own focus moves no window focus. The window
++            // manager holds the keyboard for its Alt+Tab, and the focus that moves then says WHILE_GRABBED.
+             const xcb_focus_in_event_t *fe = (const xcb_focus_in_event_t *)ev;
+-            if (!s->no_key && fe->mode == XCB_NOTIFY_MODE_NORMAL && fe->detail != XCB_NOTIFY_DETAIL_POINTER) {
++            if (!s->no_key && (fe->mode == XCB_NOTIFY_MODE_NORMAL || fe->mode == XCB_NOTIFY_MODE_WHILE_GRABBED) && fe->detail != XCB_NOTIFY_DETAIL_POINTER) {
+                 set_focus(s, type == XCB_FOCUS_IN);
+                 s->x11_focused = type == XCB_FOCUS_IN;
+                 xim_sync(s);

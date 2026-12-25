@@ -4,15 +4,55 @@ namespace desk.app
 /// A command is longer than a row soon. This much of it says which one it was.
 priv const LONGEST: u64 = 40
 
-/// What runs says most about a pane. A shell that waits is called by the command that ran in it last, when
-/// the shell marks its commands.
+/// The name that a person gave, or else what runs: an agent, a script by its file, a program. A shell that
+/// waits is called by the command that ran in it last, when it marks its commands, and else has no name here.
 pub fn called(p: view bphux.state.Pane) -> str {
-    let name = bphux.screen.pane_name(p)
-    if !p.title.trim().is_empty() || !p.own_shell { return name }
-    let last = last_command(p.replica.screen)
-    if last.is_empty() { return name }
-    let at = p.cwd.trim()
-    if at.is_empty() { last } else { "${last} · ${bphux.screen.folder(at)}" }
+    let given = p.title.trim()
+    if !given.is_empty() { return given }
+    if !p.agent.is_empty() { return p.agent.clone() }
+    if p.own_shell { last_command(p.replica.screen) } else { program(p.script, p.foreground) }
+}
+
+/// The same for a pane of a session that is not shown here.
+priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
+    let given = p.title.trim()
+    if !given.is_empty() { return given }
+    if !agent.is_empty() { return agent.clone() }
+    if p.own_shell { "" } else { program(p.script, p.foreground) }
+}
+
+/// `bash` says nothing about a pane that builds.
+priv fn program(script: str, name: str) -> str { if script.is_empty() { name.clone() } else { script.clone() } }
+
+/// What closing the pane would end, or empty at an idle prompt.
+pub fn runs_of(p: view bphux.state.Pane) -> str {
+    let runs = p.runs()
+    if runs.is_empty() || !p.agent.is_empty() { runs } else { program(p.script, runs) }
+}
+
+/// What a saved command would run, by the same rule.
+pub fn command_name(argv: [str]) -> str {
+    if argv.is_empty() { return "shell" }
+    let leader = file_name(argv[0])
+    let i: u64 = 1
+    while i < argv.len {
+        let word = argv[i]
+        i += 1
+        if !word.starts_with("-") { return if reads_scripts(leader) { file_name(word) } else { leader } }
+        // The code itself says what it does.
+        if reads_scripts(leader) && word.ends_with("c") && i < argv.len { return ui.tokens.fit(bphux.screen.plain_line(argv[i]), LONGEST, .Right) }
+    }
+    leader
+}
+
+priv fn reads_scripts(leader: str) -> bool {
+    for name in ["sh", "bash", "zsh", "fish", "dash", "ksh", "node", "bun", "deno", "python", "python3", "ruby", "perl"] { if name == leader { return true } }
+    false
+}
+
+priv fn file_name(path: str) -> str {
+    let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
+    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
 }
 
 /// The first row of the last command that ran. Empty without a shell that marks where one begins.

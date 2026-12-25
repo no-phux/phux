@@ -27,6 +27,8 @@ priv enum Why {
     Plain { what: str },
     /// What a pane asked before this client came.
     Asked { pane: PaneId },
+    /// What would run in a pane that a restart ended.
+    Proposal { key: Vec<u8> },
     /// An answer that was typed into a pane that is not shown. Its question ends when it has arrived.
     Answered { pane: PaneId, id: str },
     /// The panes a search will read, and then one of them.
@@ -45,6 +47,8 @@ priv enum Why {
     Send,
     /// About the checkout that a pane is in.
     Checkout,
+    /// Input to what a program publishes, or the right to it.
+    Drive { id: PaneId, copies: bool },
 }
 
 priv struct Waiting { request: u32, why: Why }

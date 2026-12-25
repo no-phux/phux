@@ -51,6 +51,8 @@ pub enum Msg {
     No,
     /// An input method puts letters together. Empty when it is done.
     Composing { text: str },
+    /// What its program publishes is to be shown.
+    Shares { on: desk.base.PaneRef },
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
     Rename { on: desk.base.PaneRef },
     Menu { on: desk.base.PaneRef, x: f32, y: f32 },
@@ -128,6 +130,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Composing { text } => s.composing = text,
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
+        .Shares { on } => out.run_on("pages", .Some(on)),
         .Rename { on } => out.run_on("rename-pane", .Some(on)),
         .Pull { on, drag } => {
             if drag.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }

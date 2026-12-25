@@ -29,6 +29,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
         name(f, t, here, mut v)
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
+        shares(f, t, mut v)
         if f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) {
             v.button_styled("answer", "Answer", button_look(f, f.look.warn, mut v), .Answer { on: t.pane.clone() })
             v.describe(0, "Answer what this pane asks")
@@ -51,6 +52,15 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
             if t.head.x + t.head.w < x.body.x + x.body.w - desk.base.LETTER { v.col("end", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } }) { _ => } }
         }
     }
+}
+
+/// A button for what its program publishes, whoever has the keyboard.
+priv fn shares(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let all = f.shares_of(t.pane)
+    if all.is_empty() { return }
+    let label = if all.len() > 1 { "${all.len()} pages" } else if all[0].picture { "Page" } else { "Document" }
+    v.button_styled("shares", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 1.0), radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), ..small(f.look.accent) }), .Shares { on: t.pane.clone() })
+    v.describe(0, "Show what the program in this pane publishes")
 }
 
 priv fn button_look(f: desk.base.Facts, ink: ui.Color, mut v: ui.View<Msg>) -> ui.StyleId {

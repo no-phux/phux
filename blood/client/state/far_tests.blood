@@ -21,3 +21,34 @@ test "panes of a machine that is away are marked until it answers" {
     bphux.put_field(mut begin, 1, bphux.pane_bytes(far))
     assert takes(mut c, bphux.BOOTSTRAP_BEGIN, begin) && !c.client.panes[0].down
 }
+
+test "a machine that says nothing to a key is asked, then called silent, and gets nothing once it is away" {
+    let c = a_core()
+    let far = PaneId { host: "box", id: 3 }
+    let at = c.focused() ?? { assert false; return }
+    let i = c.pane_at(at) ?? { assert false; return }
+    c.client.panes[i].id = far.clone()
+    c.client.popup = .Some(Popup { title: "", pane: far.clone() })
+    let s = ASK_NS
+    c.now_ns = 10 * s
+    let key = Key { text: "a" }
+    c.send_key(key)
+    c.now_ns = 11 * s
+    c.out.clear()
+    c.settle_reach()
+    assert c.out.len() > 0 && c.silent_far() is .None
+    c.now_ns = 14 * s
+    c.out.clear()
+    c.settle_reach()
+    assert c.out.len() == 0 && c.silent_far() == .Some(("box", 4))
+    // Its output is an answer.
+    c.heard_far("box")
+    assert c.silent_far() is .None
+    c.send_key(key)
+    let _ = c.note_away(UNREACHABLE, "satellite box link is down")
+    assert c.reach is .None && c.client.notices[0].text.contains("may not have arrived")
+    c.out.clear()
+    c.send_key(key)
+    c.send_key(key)
+    assert c.out.len() == 0 && c.client.notices.len() == 2
+}

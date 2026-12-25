@@ -180,7 +180,7 @@ priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base
         .Take { row } => take(mut s, f, all, row, mut out),
         .Enter => if picked(s, all) is .Some(i) { take(mut s, f, all, i, mut out) } else { open_pane(s, f, mut out) },
         .Open => open_pane(s, f, mut out),
-        .Typed { .. } | .Named | .Pick { .. } | .Answer { .. } | .Undo | .Back { .. } | .Next { .. } => {},
+        .Typed { .. } | .Named | .Pick { .. } | .Answer { .. } | .Undo | .Back { .. } | .Next { .. } | .StartLost { .. } | .DismissLost { .. } | .NextLost { .. } => {},
     }
 }
 

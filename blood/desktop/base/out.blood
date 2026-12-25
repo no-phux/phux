@@ -113,6 +113,9 @@ pub enum Ask {
     After { area: str, what: str, ms: u64 },
     /// Asks Git about the checkout that a pane is in. `heard` of `changes` gets `Checkout` with the same `turn`.
     Checkout { on: PaneRef, of: bphux.state.CheckoutAsk, turn: u64 },
+    /// What the person does with a page that a program publishes, and that someone else may go on with it.
+    Drive { on: PaneRef, input: bphux.state.MirrorInput },
+    HandBack { on: PaneRef },
     /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
     /// does closing the finder.
     Search { text: str },
@@ -123,6 +126,9 @@ pub enum Ask {
     Answer { text: str },
     /// Ends the sign-in that is going on.
     EndSignIn,
+    /// Runs the command of a pane that did not come back, or drops it. `key` is its lasting name.
+    StartLost { computer: str, key: str },
+    DismissLost { computer: str, key: str },
     /// Tries to reach a computer again, now.
     Connect { computer: str },
     /// The registry of computers was changed.
@@ -224,6 +230,8 @@ pub enum News {
     Saved { what: str, text: str, fault: str },
     Due { what: str },
     Checkout { turn: u64, answer: bphux.state.CheckoutAnswer },
+    /// A newer document. No text when it has none.
+    Published { on: PaneRef, version: u64, media: str, text: Option<str> },
     /// What the area had open over the window was closed.
     Shut { what: str },
 }

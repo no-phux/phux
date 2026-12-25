@@ -17,6 +17,9 @@ const MOST: usize = 64 << 10;
 /// behind may have it too.
 const QUIET: Duration = Duration::from_secs(1);
 
+/// The status of a client whose server did not come back. phux says that itself.
+pub(super) const SERVER_GONE: i32 = 69;
+
 /// What a client says while it runs.
 pub(super) struct Words {
     task: tokio::task::JoinHandle<()>,
@@ -51,6 +54,9 @@ impl Words {
     /// said, or keeps it if it crashed. Answers how it crashed, in a line.
     pub(super) async fn over(self, status: ExitStatus) -> Option<String> {
         let said = self.all().await;
+        if status.code() == Some(SERVER_GONE) {
+            return None;
+        }
         if !crashed(status) {
             let _ = std::io::stderr().write_all(&said);
             return None;

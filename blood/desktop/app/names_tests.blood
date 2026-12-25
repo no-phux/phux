@@ -1,6 +1,6 @@
 namespace desk.app
 
-priv fn shell(pane: str, name: str, path: str) -> Called { Called { pane: pane.clone(), name: name.clone(), path: path.clone(), given: false } }
+priv fn shell(pane: str, name: str) -> Called { Called { pane: pane.clone(), name: name.clone(), given: false } }
 
 /// Names them, and gives the numbers of now.
 priv fn apart(mut all: Vec<Called>, had: [Number]) -> Vec<Number> {
@@ -11,69 +11,76 @@ priv fn apart(mut all: Vec<Called>, had: [Number]) -> Vec<Number> {
 
 priv fn said(all: [Called]) -> str { std.text.join([c.name.clone() for c in all], "|") }
 
-test "panes in folders of one name are told apart by the folder above" {
-    let all: Vec<Called> = [shell("1", "zsh · src", "/w/client/src"), shell("2", "zsh · src", "/w/server/src")]
-    let _ = apart(mut all, [])
-    assert said(all) == "zsh · client/src|zsh · server/src"
+test "a pane is called by what runs in it, and by its folder when that is not the name of the session" {
+    assert placed_name("build.sh", "/w/api", "api") == "build.sh"
+    assert placed_name("build.sh", "/w/api/tools", "api") == "build.sh · tools"
+    assert placed_name("", "/w/api/tools", "api") == "tools"
+    assert placed_name("", "/w/api", "api") == "shell"
 }
 
-test "a name without a folder gains it, and a given name is left alone" {
-    let given = Called { given: true, ..shell("3", "claude", "/w/desk") }
-    let all: Vec<Called> = [shell("1", "claude", "/w/desk"), shell("2", "claude", "/w/client"), given]
-    let _ = apart(mut all, [])
-    assert said(all) == "claude · desk|claude · client|claude"
+test "a saved command is called by its script, and code by itself" {
+    assert command_name(["bash", "-eu", "/w/build.sh", "all"]) == "build.sh"
+    assert command_name(["/usr/bin/vim", "notes"]) == "vim"
+    assert command_name(["sh", "-c", "npm run dev"]) == "npm run dev"
+    assert command_name([]) == "shell"
 }
 
-test "panes in one folder are numbered, and a number stays when another pane closes" {
-    let one = shell("1", "zsh · src", "/w/src")
-    let two = shell("2", "zsh · src", "/w/src")
+test "a name that a person gave is left alone" {
+    let given = Called { given: true, ..shell("3", "claude") }
+    let all: Vec<Called> = [shell("1", "claude"), given, shell("2", "claude")]
+    let _ = apart(mut all, [])
+    assert said(all) == "claude|claude|claude · 2"
+}
+
+test "panes of one name are numbered, and a number stays when another pane closes" {
+    let one = shell("1", "zsh · src")
+    let two = shell("2", "zsh · src")
     let all: Vec<Called> = [one, two.clone()]
     let numbers = apart(mut all, [])
     assert said(all) == "zsh · src|zsh · src · 2"
     let left: Vec<Called> = [two]
     numbers = apart(mut left, numbers)
     assert said(left) == "zsh · src · 2"
-    left = [shell("2", "zsh · src", "/w/src"), shell("9", "zsh · src", "/w/src")]
+    left = [shell("2", "zsh · src"), shell("9", "zsh · src")]
     let _ = apart(mut left, numbers)
     assert said(left) == "zsh · src · 2|zsh · src"
 }
 
 test "a pane with no twin has a plain name" {
-    let all: Vec<Called> = [shell("1", "zsh · src", "/w/src"), shell("2", "vim · src", "/w/src")]
+    let all: Vec<Called> = [shell("1", "zsh · src"), shell("2", "vim · src")]
     let numbers = apart(mut all, [])
     assert said(all) == "zsh · src|vim · src"
     assert numbers.is_empty()
 }
 
 test "two hundred shells in one folder have two hundred names" {
-    let all: Vec<Called> = [shell("${i}", "sh · home", "/home/ann") for i in 0..200]
+    let all: Vec<Called> = [shell("${i}", "sh · home") for i in 0..200]
     let numbers = apart(mut all, [])
     assert numbers.len() == 200 && all[0].name == "sh · home" && all[199].name == "sh · home · 200"
-    let less: Vec<Called> = [shell("${i}", "sh · home", "/home/ann") for i in 0..201 if i != 5]
+    let less: Vec<Called> = [shell("${i}", "sh · home") for i in 0..201 if i != 5]
     let _ = apart(mut less, numbers)
     assert less[198].name == "sh · home · 200" && less[199].name == "sh · home · 6"
 }
 
-test "a pane of which nothing is known yet has a name and no number" {
+test "a pane of which nothing is known yet gets no number" {
     let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 4 } }, name: "" }
-    let all: Vec<Called> = [called_of("", row), called_of("", row)]
-    assert apart(mut all, []).is_empty() && said(all) == "Pane|Pane"
+    let all: Vec<Called> = [called_of("", "api", row), called_of("", "api", row)]
+    assert apart(mut all, []).is_empty() && said(all) == "shell|shell"
 }
 
-test "panes are numbered within their session" {
+test "panes are numbered within their session, and a split is called by what runs in it" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let id: u32 = 0
     let sessions: Vec<desk.base.Session> = []
     for name in ["one", "two"] {
         let panes: Vec<desk.base.PaneRow> = []
-        for i in 0..2 { id += 1; panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "sh · home", path: "/home/ann" }) }
+        for what in ["vim", "", ""] { id += 1; panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: what.clone(), path: "/w/${name}", idle: what.is_empty() }) }
         sessions.push(desk.base.Session { name: name.clone(), line, tabs: [desk.base.Tab { index: 0, name: "", panes }] })
     }
     let a = App.new(false)
     let all: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: true, sessions }]
     a.name_panes(mut all)
-    let said = [std.text.join([p.name.clone() for p in s.tabs[0].panes], "|") for s in all[0].sessions]
-    assert said == ["sh · home|sh · home · 2", "sh · home|sh · home · 2"]
+    for s in all[0].sessions { assert s.tabs[0].name == "vim, shell × 2" && std.text.join([p.name.clone() for p in s.tabs[0].panes], "|") == "vim|shell|shell · 2" }
 }
 
 /// What a shell that marks its commands wrote.

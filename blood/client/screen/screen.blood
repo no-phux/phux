@@ -174,7 +174,9 @@ priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state
     let t: view Theme = look.theme
     let end = r.x + r.w
     // The whole row, so that a frozen screen is never taken for a quiet one.
-    let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" } else { look.problem.clone() }
+    let alarm = if c.connection is .Lost { why, tries } { "lost the server: ${why} · trying again (${tries})" }
+        else if c.silent is .Some(q) { "no answer from ${q.0} for ${q.1} s; what you type may be lost" }
+        else { look.problem.clone() }
     if !alarm.is_empty() {
         f.fill(r, t.chip(ERROR))
         let _ = f.write(r.x, r.y, end, clip(alarm, r.w), t.chip(ERROR))

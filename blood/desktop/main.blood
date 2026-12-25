@@ -71,6 +71,11 @@ pub fn main() -> u8 needs { Io } {
         a.now = std.sys.Clock.now()
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
+        let studio = Studio {}
+        let jobs = std.sync.Channel<Work>.new(1)
+        let done = std.sync.Channel<desk.app.Painted>.new(1)
+        provide { std.tasks.PoolTasks } { scope {
+        let painter = fork { paint_all(jobs, done) }
         loop {
             // The servers are read between turns; a window draws and waits inside one. Until there is a window to
             // show them in, none is read.
@@ -101,11 +106,13 @@ pub fn main() -> u8 needs { Io } {
             if a.settle() { changed = true }
             if front is .Some(win) && !takes.contains(win) { takes.push(win); let _ = r.with_window(win) { mut w => { let _ = w.accept_drops(true) } } }
             for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
+            if paint(mut studio, jobs, done, mut r, mut a) { changed = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
             if changed { r.invalidate_all() }
             let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
+            if studio.busy { wake = sooner(wake, now + PAINT_NS) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
             let calls = alone.watch()
             if scripted {
@@ -122,6 +129,12 @@ pub fn main() -> u8 needs { Io } {
             if !more { break }
             take_drops(mut r, mut a)
             if r.open_error_count() > 0 { say("no window could be opened"); status = 1; break }
+        }
+        jobs.close()
+        painter.join_ok()
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move done)
         }
         for l in mut a.lines { l.server.close() }
         edge.close()
@@ -186,6 +199,7 @@ priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wak
 priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.busy || a.opened is .Some(_) { wake = .Some(now) }
+    if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }

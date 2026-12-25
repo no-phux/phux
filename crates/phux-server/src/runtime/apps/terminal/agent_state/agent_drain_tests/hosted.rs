@@ -21,6 +21,7 @@ async fn a_hosted_agent_is_named_after_its_declared_name() {
             password: false,
             line_mode: false,
             icon: None,
+            script: None,
             host,
             group: 0,
         })
@@ -58,6 +59,7 @@ async fn a_declared_name_leaves_with_the_group_that_hosted_it() {
             password: false,
             line_mode: false,
             icon: None,
+            script: None,
             host: true,
             group,
         })

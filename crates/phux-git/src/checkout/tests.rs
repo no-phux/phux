@@ -1,5 +1,6 @@
 //! Checkout reads and writes against the real `git` binary.
 
+use super::parse::Counts;
 use super::*;
 
 mod collapse;
@@ -154,6 +155,28 @@ fn diff_shows_one_file_per_area_and_untracked_whole() {
         checkout.diff("nope.txt", Area::Untracked),
         Err(CheckoutError::NotFound(_))
     ));
+}
+
+#[test]
+fn diff_of_a_renamed_file_shows_only_what_changed_in_it() -> Result<()> {
+    let dir = repo("diff-renamed");
+    let lines = "a\nb\nc\nd\ne\nf\ng\nh\nline 7\nj\nk\nl\n";
+    write(&dir, "old.txt", lines);
+    write(&dir, "same.txt", "same\n");
+    commit(&dir, "base");
+    git(&dir, &["mv", "old.txt", "new.txt"]);
+    git(&dir, &["mv", "same.txt", "moved.txt"]);
+    write(&dir, "new.txt", &lines.replace("line 7\n", "seven\n"));
+    git(&dir, &["add", "-A"]);
+    let checkout = Checkout::open(&dir)?;
+
+    let renamed = checkout.diff("new.txt", Area::Staged)?.text;
+    assert!(renamed.contains("rename from old.txt") && renamed.contains("rename to new.txt"));
+    assert!(renamed.contains("-line 7") && renamed.contains("+seven"));
+    assert!(!renamed.contains("+a\n") && !renamed.contains("moved.txt"));
+    let moved = checkout.diff("moved.txt", Area::Staged)?.text;
+    assert!(moved.contains("rename from same.txt") && !moved.contains("+same"));
+    Ok(())
 }
 
 #[test]

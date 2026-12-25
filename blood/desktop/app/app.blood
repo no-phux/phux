@@ -7,6 +7,8 @@ pub struct App {
     /// The number of the next connection, and of the next window.
     pub next: u32 = 1,
     pub windows: Vec<Window> = [],
+    /// The one that had the keyboard last. It gives the size to what other windows show too.
+    pub keyed_win: u32 = 0,
     pub panes: desk.pane.Panes,
     pub look: desk.base.Look,
     /// The families for the text in the panes, or none for the system's own.
@@ -33,6 +35,13 @@ pub struct App {
     priv seek: Vec<(u32, str)> = [],
     /// What was closed and moved, the newest last.
     pub undo: Vec<Undo> = [],
+    /// The lasting names of the panes that were closed. The server still has them for a while.
+    priv gone: Vec<str> = [],
+    /// Those of the panes that did not come back, once the person has been told.
+    priv told: Vec<str> = [],
+    priv awaited: Vec<Awaited> = [],
+    /// What was said of them.
+    priv missing: Vec<str> = [],
     /// There is work left for the next turn, which is to come at once.
     pub busy: bool = false,
     /// Something was told since the last `settle`, which works out what is drawn of it.
@@ -184,7 +193,7 @@ priv fn App.give_keys(a: App, w: u64, top: Option<desk.base.Over>, mut cmds: ui.
     let now = a.windows[w].top()
     if now is .None { cmds.focus(keyboard()) }
     // A button of the changes that was pressed may be gone, and the keyboard with it.
-    if now is .Some(o) && (now != top || o.area == "changes") { cmds.focus(over_keys(o)) }
+    if now is .Some(o) && (now != top || desk.base.is_beside(o.area)) { cmds.focus(over_keys(o)) }
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -200,6 +209,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     match move msg {
         .Window { info } => {
             a.windows[w].facts.window = info
+            if info.focused { a.keyed_win = a.windows[w].id }
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
@@ -267,8 +277,12 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
+            .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
+            .HandBack { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.hand_back(on.pane) },
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
+            .StartLost { computer, key } => a.start_lost(w, computer, key),
+            .DismissLost { computer, key } => a.dismiss_lost(computer, key),
             .Connect { computer } => a.connect(computer),
             .Computers => a.ask_hosts(),
             .Restyle { kind, size } => { a.look = a.panes.themed(kind, size) },
@@ -337,7 +351,7 @@ pub fn App.front(a: App) -> Option<u64> {
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
-    if act.name != "changes" && act.name != "view-file" && act.name != "ask-link" { a.windows[w].to_panes() }
+    a.windows[w].clear_dock(act.name)
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }

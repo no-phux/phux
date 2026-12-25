@@ -128,12 +128,17 @@ test "a config read again keeps the session before and takes the new keys" {
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "one" } else { false } })
 }
 
-test "a card goes at any key, which still does what it does" {
+test "a card goes at any key, which still does what it does unless it is Esc" {
     let r = Rig.new("")
     r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
     r.send("x")
     assert r.core.client.overlay is .None
     std.test.assert_eq("typed ${r.typed()}", r.typed(), "x")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send("\x1b")
+    r.wait(200)
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("the program sees no Esc", r.typed(), "")
     r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
     r.send(sgr(0, 5, 5, true))
     assert r.core.client.overlay is .None

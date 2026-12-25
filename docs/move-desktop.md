@@ -16,7 +16,7 @@ lists each thing, and what did not come along.
 
 Both apps read these, so a change shows in both:
 
-- your computers (`phux host list`), sessions and panes
+- your computers (`phux host ls`), sessions and panes
 - plugins (`phux plugin list`), and your Lua in `init.lua`
 - themes from `phux theme install`, and `[theme]` in `config.toml`
 - fonts, text size, cursor, copy on select, Option as Alt and notifications
@@ -47,7 +47,7 @@ The new app doesn't have these yet:
 - **Look:** glass, background pictures, density, motion, interface size, the
   system's accent colour, font features and weight, cell width, cursor
   thickness and glide, padding colour, Display P3
-- **Window:** tab bar, title bar, sidebar views and width, quick terminal, menu
+- **Around the panes:** tab bar, title bar, sidebar views and width, quick terminal, menu
   bar icon, tab previews, corner of the messages
 - **Behaviour:** smooth scrolling, trackpad gestures, asking before closing,
   alerts for the pane in front, the time to undo a close, reading output aloud

@@ -1,0 +1,31 @@
+# A page of a real Chrome, used by hand. `desk page` starts the browser, and says where it and what it says are.
+focus
+size 1400 800
+wait $
+type clear; phux agent page mirror --port @PORT@ --json Shop
+key enter
+wait Page
+click Page
+wait Click in it to use it
+# The link, 300 150 on the page.
+click 996 130
+wait You are using this page
+sh until grep -q '^basket' "@SAID@"; do sleep 0.1; done; echo heard the link
+wait heard the link
+# The field, 400 330 on the page.
+click 1038 204
+type hello
+sh until grep -q 'typed hello' "@SAID@"; do sleep 0.1; done; echo heard the letters
+wait heard the letters
+key enter
+sh until grep -q 'typed hello, key Enter' "@SAID@"; do sleep 0.1; done; echo heard the key
+wait heard the key
+scroll 1040 300 -200
+sh until grep -q 'at [1-9]' "@SAID@"; do sleep 0.1; done; echo heard the wheel
+wait heard the wheel
+sleep 1000
+shot page.png
+click Hand Back
+wait Click in it to use it
+key escape
+gone Click in it to use it

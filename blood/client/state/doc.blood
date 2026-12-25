@@ -47,6 +47,9 @@ pub struct Member {
     pub live: Option<PaneId> = .None,
     pub instance: Vec<u8> = [],
     pub activation: u64 = 0,
+    pub revision: u64 = 0,
+    /// A restart of the server ended its program.
+    pub stopped: bool = false,
 }
 
 /// One page of the server's sessions and resources. `next` is empty on the last page.

@@ -23,6 +23,7 @@ pub fn Core.settle(mut c: Core) {
     c.settle_signing()
     c.settle_looking()
     c.settle_far()
+    c.settle_reach()
     c.settle_machines()
     c.settle_missed()
     c.settle_expected()
@@ -75,6 +76,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     let at: Option<u64> = .None
     for n in c.client.notices { at = .Some(std.num.min(at ?? n.until_ns, n.until_ns)) }
     if c.reading is .Some(r) { if r.asked { at = .Some(std.num.min(at ?? (r.since_ns + READING_NS), r.since_ns + READING_NS)) } }
+    if c.reach_wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if c.looking is .Some(l) { at = .Some(std.num.min(at ?? l.until_ns, l.until_ns)) }
     if c.client.overlay is .Some(.Sign { ask }) { 
         let next = if c.now_ns < ask.armed_ns() { ask.armed_ns() } else { ask.until_ns }

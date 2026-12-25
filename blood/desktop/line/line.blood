@@ -11,6 +11,8 @@ pub struct Line {
     pub deaf_ns: u64 = 0,
     /// A message that stays until the person puts it away.
     pub note: str = "",
+    /// The command that shows more of it, or empty.
+    pub offer: str = "",
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
     pub runs: Vec<Run> = [],
@@ -57,6 +59,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
     let changed = l.server.turn(mut l.core) || due
     if l.server.dials != dials { l.id.gen += 1 }
+    l.tell_silence()
     l.keep_failures()
     if !shown { l.back_to_last() }
     if l.core.placed {
@@ -75,6 +78,13 @@ pub fn Line.back_to_last(mut l: Line) {
     if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
 }
 
+/// Says once that a computer does not answer what was typed: long before the connection to it is given up.
+pub fn Line.tell_silence(mut l: Line) {
+    let silent: Option<(str, u64)> = if l.server.typing.silent(l.core.now_ns) is .Some(n) { .Some((l.server.host.clone(), n)) } else { l.core.silent_far() }
+    if l.core.client.silent is .None { if silent is .Some(q) { l.say("${if q.0.is_empty() { "The server" } else { q.0.clone() }} does not answer. What you type may be lost.") } }
+    l.core.client.silent = move silent
+}
+
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
 /// client without room for it.
 priv fn Line.keep_failures(mut l: Line) {
@@ -84,32 +94,23 @@ priv fn Line.keep_failures(mut l: Line) {
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.
 pub fn Line.look_for_new(mut l: Line) {
     let n: u64 = 0
-    let name = ""
     for p in l.core.client.panes {
         let .Some((instance, activation)) = l.core.run_of(p.id) else { continue }
-        let run = Run { pane: p.id.clone(), instance, activation, name: bphux.screen.pane_name(p) }
+        let run = Run { pane: p.id.clone(), instance, activation }
         match l.runs.find_index({ r => r.pane == p.id }) {
             .Some(i) => if l.runs[i].instance != run.instance || l.runs[i].activation != run.activation {
                 n += 1
-                name = run.name.clone()
                 l.runs[i] = move run
-            } else { l.runs[i].name = run.name.clone() },
+            },
             .None => l.runs.push(move run),
         }
     }
-    // One that is closed while the server runs is no surprise.
-    let lost = [r.name.clone() for r in l.runs if l.core.client.pane(r.pane) is .None]
-    if !lost.is_empty() { l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) } }
-    if n > 0 { l.say(started_again(n, name)); l.say(not_back(lost)) }
+    l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) }
+    if n > 0 { l.say(started_again(n)) }
 }
 
-priv fn started_again(n: u64, name: str) -> str {
-    if n == 1 { "${name} was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
-}
-
-/// The server starts shells again, and no other program.
-priv fn not_back(names: [str]) -> str {
-    if names.is_empty() { "" } else if names.len == 1 { "${names[0]} did not come back." } else { "${names.len} other panes did not come back." }
+priv fn started_again(n: u64) -> str {
+    if n == 1 { "A pane was started again. What ran there before has ended." } else { "${n} panes were started again. What ran in them before has ended." }
 }
 
 /// Whether it shows that session.
@@ -139,6 +140,12 @@ pub fn Line.say(mut l: Line, text: str) {
     l.note = if l.note.is_empty() { text.clone() } else { "${l.note} · ${text}" }
 }
 
+/// Takes that back, as far as it is still there.
+pub fn Line.unsay(mut l: Line, text: str) {
+    // The text may itself have the dot in it, as names do.
+    l.note = l.note.replace(" · ${text}", "").replace("${text} · ", "").replace(text, "")
+}
+
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".
 pub fn Line.post(mut l: Line, text: str) {
     let before = std.mem.replace(mut l.posted, text.clone())
@@ -165,6 +172,7 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     let a = l.server.wake(l.core.now_ns)
     // The button of a link looks another way from then on.
     if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
+    if l.core.client.silent is .None { if l.server.typing.wake(l.core.now_ns) is .Some(t) { a = .Some(std.num.min(a ?? t, t)) } }
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }
