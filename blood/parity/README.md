@@ -33,7 +33,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 
 ## phux's own end-to-end tests
 
-40 of 40 pass with the Blood client in the Rust UI's place, unchanged.
+40 of 41 pass with the Blood client in the Rust UI's place, unchanged.
 
 | Test | Result |
 |---|---|
@@ -52,6 +52,7 @@ Those are with libghostty in the server. With [the Blood engine](../ghostty) the
 | `far_host_e2e::a_recording_goes_on_over_a_broken_link` | pass |
 | `far_host_e2e::keys_lost_with_the_link_are_reported_and_not_sent_again` | pass |
 | `far_host_e2e::a_revoked_token_ends_the_reconnect_at_once` | pass |
+| `far_host_e2e::a_token_revoked_while_attached_ends_the_attach_and_says_so` | not run |
 | `far_host_e2e::another_certificate_ends_the_reconnect_at_once` | pass |
 | `far_host_e2e::a_wrong_token_or_certificate_never_attaches` | pass |
 | `far_host_e2e::an_attach_works_after_one_that_was_killed` | pass |
