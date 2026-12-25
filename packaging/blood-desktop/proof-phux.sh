@@ -15,7 +15,9 @@ first=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 source="$out/source"
 mkdir "$source"
 git -C "$root" archive HEAD | tar -xf - -C "$source"
-minisign -G -W -f -p "$out/key.pub" -s "$out/key" >/dev/null
+# New keys of minisign 2 are of a kind that phux does not read yet. -E asks for one of the old kind.
+minisign -G -E -W -f -p "$out/key.pub" -s "$out/key" >/dev/null 2>&1 ||
+  minisign -G -W -f -p "$out/key.pub" -s "$out/key" >/dev/null
 key="$(tail -n 1 "$out/key.pub")"
 export key
 perl -0pi -e 's/(RELEASE_KEYS: &\[&str\] = &\[).*?\];/$1"$ENV{key}"];/s or die' \
