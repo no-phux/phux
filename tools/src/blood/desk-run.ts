@@ -1,5 +1,6 @@
 // Runs the desktop app under scripts, each against a phux server of its own that ends with it.
 import {
+  copyFileSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -155,6 +156,20 @@ async function drive(
   }
 }
 
+/**
+ * Keeps what a failed script said, and its server, where the next run does not write over it:
+ * `failed/NAME-TIME`. A fault that comes once in twenty runs has no other witness.
+ */
+function keep(name: string, folder: string, out: string | undefined): void {
+  if (out === undefined) return;
+  const time = new Date().toISOString().replace(/\W/g, "-");
+  const place = join(out, "failed", `${name}-${time}`);
+  mkdirSync(place, { recursive: true });
+  for (const from of [join(out, name, "log"), join(folder, "server.log")])
+    if (existsSync(from)) copyFileSync(from, join(place, basename(from)));
+  process.stdout.write(`kept: ${place}\n`);
+}
+
 /** Runs one script against a server of its own. */
 async function runOne(path: string, options: Options): Promise<Ending> {
   const name = basename(path, ".desk");
@@ -169,6 +184,7 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   const server = await Server.start(options.phux, folder, extra);
   try {
     const why = await drive(server, folder, path, options);
+    if (why !== "") keep(name, folder, options.out);
     return why === "" ? { name, status: "passed" } : { name, status: "failed", why };
   } finally {
     await stopOthers(server, join(folder, "home"));
