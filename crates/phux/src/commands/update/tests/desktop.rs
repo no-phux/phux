@@ -211,7 +211,10 @@ fn stable_and_next_never_look_at_an_installed_app() -> Tested {
         };
         publish_app(&mut fake, scratch.path(), &cli, &tag, RELEASE_SEED)?;
         let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
-        assert_eq!((outcome.action, &outcome.desktop), (Action::Installed, &None));
+        assert_eq!(
+            (outcome.action, &outcome.desktop),
+            (Action::Installed, &None)
+        );
         assert!(!outcome.lines().iter().any(|line| line.contains("Blood")));
         assert!(
             !fake

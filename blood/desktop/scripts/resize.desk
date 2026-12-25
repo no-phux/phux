@@ -2,7 +2,7 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 400; echo last
+type clear; seq 1 400; echo la''st
 key enter
 wait last
 run scroll-up

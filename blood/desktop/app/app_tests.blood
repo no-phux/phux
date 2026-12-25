@@ -232,7 +232,7 @@ test "evening out counts the panes on both sides of any line" {
     with_panes(mut a, 0, [1, 2])
     with_panes(mut a, 1, [3])
     a.command("even-out")
-    let cell = a.panes.metrics.cell_w
+    let cell = a.panes.cell_on(2.0).cell_w
     let (one, two) = (a.windows[0].frames[0].share - rest_of(2, cell), a.windows[0].frames[1].share - rest_of(1, cell))
     assert one > 100.0 && (one - 2.0 * two).abs() < 0.1
 }
@@ -246,10 +246,10 @@ test "a window comes back with its size and place" {
 }
 
 test "a pane says how its program ended, and whether that is as it should be" {
-    assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == ("exited 3 \u{b7} 1.2 s", false)
-    assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == ("exited 0", true)
-    assert ending(.None, true, "box") == ("box does not answer", false)
-    assert ending(.None, false, "") == ("", true)
+    assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == (.Some("exited 3 \u{b7} 1.2 s"), false)
+    assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == (.Some("exited 0"), true)
+    assert ending(.None, true, "box") == (.Some("box does not answer"), false)
+    assert ending(.None, false, "") == (.None, true)
 }
 
 test "the clipboard's part of what a program sends is found" {
@@ -343,4 +343,26 @@ test "a pane that was closed is not shown at the next start, though the server h
     again.gone = []
     let _ = again.settle()
     assert again.windows[0].facts.kept()
+}
+
+test "a new window on a Mac is beside the last one, and not over it" {
+    for mac in [true, false] {
+        let a = App.new(mac)
+        a.open_window("", .Last)
+        a.windows[0].place = .Some((40.0, 50.0))
+        a.open_window("", .Last)
+        assert a.windows[1].opens_at == (if mac { .Some((64.0, 26.0)) } else { .None })
+    }
+}
+
+test "the first window names the finder, until the finder was opened" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.greeting = .Due
+    let _ = a.settle()
+    assert a.lines[0].note.contains("Find (")
+    let _ = a.settle()
+    a.command("find")
+    let _ = a.settle()
+    assert a.lines[0].note.is_empty() && a.greeting is .Known
 }

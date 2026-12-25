@@ -9,6 +9,9 @@ pub fn App.touch(mut a: App, w: u64, on: desk.base.PaneRef, touch: desk.base.Tou
     if touch is .Input { input: .PointerDown { .. } } | .Find { .. } | .SelectAll | .Bottom && a.copies(n, on.pane) { a.stop_copying(n, k, on) }
     let had = a.panes.selected(on)
     for act in a.panes.touch(on, mut a.lines[n].core.client.panes[k], touch, a.now) { a.follow(w, on, act, mut out) }
+    if a.panes.selected(on) && (touch is .SelectAll || touch is .Input { input: .PointerUp { button: .Left, .. } }) {
+        a.effects.push(.Selected { text: a.lines[n].core.client.panes[k].replica.screen.selected_text() })
+    }
     // One thing is selected at a time.
     if !had && a.panes.selected(on) { a.deselect_all_but(on) }
 }

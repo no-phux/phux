@@ -91,6 +91,8 @@ pub enum Ask {
     Copy { text: str },
     /// Reads the clipboard. `heard` gets it as `Loaded`.
     Paste { area: str, what: str },
+    /// The same with what was selected last, in whichever program, where the system keeps that.
+    PasteSelected { area: str, what: str },
     /// Opens a link in the system's browser. The person has said yes to all of it.
     Link { url: str },
     /// The same for one that a pane shows. It may be to a port of that pane's computer.
@@ -136,7 +138,7 @@ pub enum Ask {
     /// Another theme or text size, and other keys, for every window at once.
     Restyle { kind: ui.terminal.ThemeKind, size: f32 },
     /// The colours of a theme file, for every window. `dark` picks the chrome.
-    Paint { ink: Ink },
+    Paint { ink: Option<Ink> },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
     /// The cursor where a program did not choose one.
@@ -165,6 +167,8 @@ pub enum Ask {
     Manner { manner: Manner },
     /// Which families have letters of one width. The answer is `Ran` with a line for each.
     Fonts { area: str, what: str },
+    /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.
+    Login { area: str, what: str, change: Option<bool> },
     /// What the system is to show a notice for.
     Notify { notices: Notices },
 }
@@ -189,6 +193,8 @@ pub struct Manner {
     pub bell: bool = false,
     /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
     pub secure: bool = true,
+    /// An icon in the menu bar says how much waits. Only a Mac has it.
+    pub icon: bool = false,
 }
 
 /// What makes a notice while nobody looks at the pane.
@@ -230,6 +236,8 @@ pub enum News {
     Saved { what: str, text: str, fault: str },
     Due { what: str },
     Checkout { turn: u64, answer: bphux.state.CheckoutAnswer },
+    /// How it stands with opening at login. `why` says why it could not be changed, or is empty.
+    AtLogin { state: native.AtLogin, why: str },
     /// A newer document. No text when it has none.
     Published { on: PaneRef, version: u64, media: str, text: Option<str> },
     /// What the area had open over the window was closed.

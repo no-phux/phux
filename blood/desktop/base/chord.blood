@@ -6,9 +6,9 @@ namespace desk.base
 @derive(Copy, Eq, Show)
 pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods = ui.Mods {} }
 
-priv const KEYS: [(str, ui.KeyIn); 15] = [
+priv const KEYS: [(str, ui.KeyIn); 16] = [
     ("tab", .Tab), ("enter", .Enter), ("escape", .Escape), ("backspace", .Backspace), ("space", .Space),
-    ("delete", .Delete), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown),
+    ("delete", .Delete), ("insert", .Insert), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown),
     ("left", .Left), ("right", .Right), ("up", .Up), ("down", .Down), ("minus", .Char { ch: 45 }),
 ]
 

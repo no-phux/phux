@@ -1,0 +1,50 @@
+# Someone who had the Rust desktop app: their choices come along when this one starts, once, and the old files stay as they were.
+# before c="$XDG_CONFIG_HOME"; mkdir -p "$c/sh.phux.rune"; printf '{"font_size": 17.0, "theme": "nord", "glass": 40, "copy_on_select": true, "density": "compact", "tour_offered": true}' > "$c/sh.phux.rune/prefs.json"
+# before cat "$XDG_CONFIG_HOME/sh.phux.rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" > "$HOME/old"
+focus
+size 1000 700
+wait $
+wait came along
+shot old-app-note.png
+run put-away
+gone came along
+run settings
+wait Nord
+wait 17 pt
+# Its row is the last one.
+key up
+wait From the old app
+key enter
+wait Did not come along
+wait popup, no such command here
+wait 40, not in this app
+wait Ctrl+Shift+U
+shot old-app-page.png
+key escape
+key escape
+# Both kinds of keys work in the app now.
+type echo a$((1+1))
+key enter
+wait a2
+key ctrl-shift-u
+type echo b$((1+1))
+key enter
+wait b2
+wait a2
+key ctrl-b
+type s
+type echo c$((1+1))
+key enter
+wait c2
+wait a2
+wait b2
+sh cat "$XDG_CONFIG_HOME/sh.phux.rune/prefs.json" "$XDG_CONFIG_HOME/phux/config.toml" | cmp - "$HOME/old" && grep -c "^.old-app" "$XDG_CONFIG_HOME/phux/desktop.toml"
+wait ended 0
+# A window that opens later does not do it again.
+sh cp "$XDG_CONFIG_HOME/phux/desktop.toml" "$HOME/new"
+run new-window
+type echo d$((1+1))
+key enter
+wait d2
+sh cmp "$XDG_CONFIG_HOME/phux/desktop.toml" "$HOME/new"
+wait ended 0

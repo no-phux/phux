@@ -221,7 +221,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if what == "paired" && ok { s.paired(f, mut out) }
             if what == "install" { s.installed(ok, said) }
         },
-        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .Published { .. } => {},
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Checkout { .. } | .Published { .. } | .AtLogin { .. } => {},
     }
 }
 

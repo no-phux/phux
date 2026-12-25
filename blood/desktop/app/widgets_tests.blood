@@ -27,8 +27,8 @@ test "a widget's program runs at its times, once at a time, and what fails leave
 
 priv fn one_pane(name: str, n: u32, agent: str) -> desk.base.Computer {
     let line = desk.base.LineId { n: 1, gen: 0 }
-    let pane = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { host: "", id: n } }, name: "x", agent: agent.clone(), path: "/home/me/src" }
-    desk.base.Computer { name: name.clone(), up: true, home: "/home/me", sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "t", panes: [pane] }] }] }
+    let pane = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { host: "", id: n } }, name: "x", agent: desk.base.if_any(agent), path: "/home/me/src" }
+    desk.base.Computer { name: name.clone(), up: true, home: .Some("/home/me"), sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "t", panes: [pane] }] }] }
 }
 
 test "a section has the panes of every computer that have what it is about" {

@@ -207,12 +207,7 @@ fn publish_next(fake: &mut FakeReleases, workdir: &Path, sha: &str) -> Asset {
     publish_commit(fake, workdir, Channel::Next, sha)
 }
 
-fn publish_commit(
-    fake: &mut FakeReleases,
-    workdir: &Path,
-    channel: Channel,
-    sha: &str,
-) -> Asset {
+fn publish_commit(fake: &mut FakeReleases, workdir: &Path, channel: Channel, sha: &str) -> Asset {
     let build = Build::Commit(channel, sha.to_owned());
     let (artifact, digest) = publish_artifact(fake, workdir, &build, sha);
     fake.name(channel, "9.9.9", sha, &digest);

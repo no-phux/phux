@@ -9,7 +9,7 @@ Window.font takes ui.FONT_SLANTED with a weight, and the name monospace, so that
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/gpu/abi.blood b/pkg/ui/gpu/abi.blood
-index 8c6e2b18983d0ed789d7fb295abcf197b1a82998..b8137baa91c8227c4149ba53063880164befa46e 100644
+index 543fd958f1a7c8a0bbfa227c34ef637a4fe4f459..3c697476c6441a39e9611cc8f6d07abe6d3444b5 100644
 --- a/pkg/ui/gpu/abi.blood
 +++ b/pkg/ui/gpu/abi.blood
 @@ -617,6 +617,8 @@ pub const FACE_MONO: u8 = 4u8

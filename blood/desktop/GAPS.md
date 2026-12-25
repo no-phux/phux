@@ -15,6 +15,10 @@
 - **2.0: a program for a new pane.** This client only knows how to start the shell there, and says so.
 - **2.0: what runs in a pane.** The server does not say, so closing always asks. Its undo takes back the newest
   close only.
+- **Panes that did not come back** after a restart of the server are started again only when the person says so. That is
+  phux's own rule (`docs/recovery.md`): it starts shells and trusted agents by itself, and a saved command never.
+- **Two views on one tab** have one size: that of the one that had the keyboard last. The other shows the end of it when
+  it is smaller.
 - **Panes of two computers** share a window, never a tab: such a move is kept by this window.
   Not yet tried with two live servers: `scripts/computers.desk` has the stand-in `ssh` for a script that does.
 - **Tabs of other sessions on a 2.0 server.** It says how many tabs a session has, but not what is in them, to
@@ -33,7 +37,6 @@
   another size. No right click, no pointer that only moves, no letters of an input method, and no address field. A page
   of which the program has ended says so at the next prompt, when it is opened again, or when it is used. The tree of a
   page is for agents and is not read out, so a screen reader hears only its name.
-- **Many changed files.** Three thousand are listed at once, but none can be looked for by name.
 - **Long files.** Of a text the first 1 MB is there, with a word about the rest. A picture is shown up to 8 MB, never
   larger than it is, and one with clear parts stands on the ground of the theme.
 - **Changes while an agent works.** No server tells that a file was written. The panel reads again when the agent stops, the
@@ -56,8 +59,6 @@
 - **Keep the computer awake** is for the computer whose server it is. For another one it is set there. The server drops a
   choice made here when it stops, and reads the file at its next start.
 - **"What Is New"** opens the page of all releases, since the blood channel has no page of its own for a version.
-- **`computers.desk`, `typing-far.desk`, `typing-cut.desk` and `sign-in.desk` are left out with an older phux.** CI installs the
-  published blood build, which has no `host-pipe` yet. They must run there as soon as it has.
 - **Packages.** macOS 14.4 is the oldest that Blood builds for, and GitHub has no Mac with macOS 14, so nothing older than
   15 was tried. A Linux without glibc 2.39 is refused by the installer.
 - **phux's settings are shared with the Rust app**, by plan: theme, notifications and the `[rune]` keys of
@@ -69,14 +70,12 @@
   place of a terminal's cursor (it is told as the end of the text), the boxes of single characters, a change of the
   text or the selection by the reader, links in a text, and tables as tables. When the screen scrolls, all of it
   counts as new. Not tried with Orca itself, only with the library that it uses.
-- Without a name for a reader, in our own code: the finder's field, which gets the focus (what is typed is not told
-  either), the rows of the finder, and the buttons that are only a picture. `View.describe` gives them one.
 - Text cannot be selected across the rows of a list, so the changes copy a file's whole diff.
 - `ui.desktop` (notifications, links, files on the clipboard) does nothing on Linux.
 - The window class comes from the program's file name: `Phux-blood`, not the id that Wayland has.
 - 256 images in a window at most.
 - A pane in two windows keeps its images in one of them.
-- No primary selection on Linux, so a middle click pastes nothing (Blood #4739). A bell is heard only
+- A middle click pastes into panes, not into a field of the app's own. A bell is heard only
   where `canberra-gtk-play` is installed.
 - A file copied on Linux is pasted as the text its file manager gives; only a Mac tells files apart.
 - Letters from fonts that the chosen one lacks come from the system's choice. `font-weight`, `font-features` and
@@ -84,14 +83,13 @@
 - What was copied on X11 is gone when phux closes, as X11 works, unless the desktop has a clipboard manager.
 - On X11 a computer without a Vulkan driver opens no window, and says so (wgpu's OpenGL can not draw there). Wayland
   falls back to OpenGL.
-- On X11 the window is drawn at 100 %, whatever scale the desktop has (Blood #2268, with a patch there). Wayland
-  follows the scale of the screen the window is on.
 - Linux does not tell when a key is let go, so a program that asks for that hears nothing (Blood #3340).
-- On Linux a click is timed when the app reads it, not when the hand made it: on a machine that is busy for
-  longer than 0.4 s two clicks may count as one each.
 - The label of a link under the pointer is cut at the pane's width. The question before it opens has all of it.
 - A size that the program gives a window makes no resize event.
-- One cell size for all windows: on two screens of different scale, one of them is measured for the other.
+- The theme "System" is always the dark one: `ui` does not say whether the system is light.
+- X11 has one scale for all screens (`Xft.dpi`), read when a window opens: a later change needs a new window.
+- "Open With" and folders dropped on the icon of the app need `CFBundleDocumentTypes` in its Info.plist: `public.folder`
+  and `public.item`, role Viewer, rank Alternate, as the Rust app has. The app takes both; packaging has to add it.
 - `ui` needs wgpu-native, which a package cannot bring.
 - Not tried in the whole app on a Mac: the menu bar, the number on the Dock, secure input at a password, Option as
   Alt, and files and pictures from the clipboard. CI tests the native parts and `ui` alone.

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Uses the whole app on a Mac as a person does, against a server and a home of its own, in the dark and in the
+# light, with a picture of each step. usage: whole.sh DESK PHUX OUT_DIR
+set -uo pipefail
+desk=$1 phux=$2 out=$3
+here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$out"
+app="$out/phux.app"
+mkdir -p "$app/Contents/MacOS"
+cp "$desk" "$app/Contents/MacOS/phux-desk"
+cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>sh.phux.desk-proof</string>
+<key>CFBundleName</key><string>phux</string>
+<key>CFBundleExecutable</key><string>phux-desk</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.0.1</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Folder</string>
+<key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.folder</string></array></dict></array>
+</dict></plist>
+PLIST
+codesign --force --sign - "$app"
+xcrun swiftc -swift-version 5 -o "$out/mac" "$here/mac.swift" || exit 1
+home='' server='' pid='' failed=0 mode='' n=0
+trap 'kill $server $pid; rm -rf "$home"' EXIT
+# A server and a home that nobody used. A short path: the name of a socket has little room.
+settle_in() {
+  home="$(mktemp -d /tmp/whole.XXXX)"
+  mkdir -p "$home/.config/phux" "$home/a folder"
+  printf 'appearance = "%s"\n' "$mode" >"$home/.config/phux/desktop.toml"
+  printf '[defaults]\nshell = "/bin/bash"\n' >"$home/.config/phux/config.toml"
+  export HOME="$home" PHUX_SOCKET="$home/s" SHELL=/bin/bash PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1
+  unset XDG_CONFIG_HOME XDG_STATE_HOME
+  "$phux" server --session work --socket "$PHUX_SOCKET" >"$out/server-$mode.log" 2>&1 &
+  server=$!
+  for _ in $(seq 50); do [ -S "$PHUX_SOCKET" ] && break; sleep 0.2; done
+}
+leave() {
+  kill "$server"
+  wait "$server"
+  rm -rf "$home"
+  server='' pid=''
+}
+shot() { n=$((n + 1)); screencapture -x "$out/$mode-$(printf %02d "$n")-$1.png"; }
+act() { "$out/mac" "$1" "$pid" "${@:2}" 2>&1; }
+result() { if [ "$1" = 0 ]; then echo "ok    $mode: $2"; else echo "FAIL  $mode: $2"; failed=1; fi; }
+# TEXT within 8 seconds: in what a screen reader gets, on the pane's screen, or in what COMMAND prints.
+finds() { for _ in $(seq 40); do "${@:2}" 2>&1 | grep -F -- "$1" >/dev/null && return; sleep 0.2; done; return 1; }
+reads() { finds "$2" act tree; result $? "$1"; }
+prints() { finds "$2" "$phux" snapshot "${3:-work}"; result $? "$1"; }
+begin() {
+  open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
+  for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
+  [ -n "$pid" ] || { echo "FAIL  $mode: the app did not start"; cat "$out/$mode.log"; exit 1; }
+  sleep 2
+  osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true'
+}
+
+for mode in dark light; do
+  n=0
+  settle_in
+  begin
+  reads "the window shows the session" work
+  shot start
+  act type "echo hello-$mode"
+  act chord return
+  prints "what is typed runs" "hello-$mode"
+  act chord cmd-d
+  sleep 1
+  act type "ls -la / | head -20"
+  act chord return
+  sleep 1
+  shot split
+  act chord cmd-k
+  sleep 1
+  act type set
+  reads "the finder finds" Settings
+  shot finder
+  act chord escape cmd-,
+  reads "the settings open" "Open at login"
+  sleep 1
+  shot settings
+  act click "Icon in the menu bar"
+  sleep 1
+  act iconmenu "Show phux"
+  shot menu-bar-icon
+  act chord cmd-,
+  sleep 1
+  act click Theme
+  sleep 1
+  shot themes
+  act chord escape escape
+  "$phux" ask --id "q-$mode" --suggest Yes --suggest No work:0.0 "Ship it to the $mode side?" >"$out/ask-$mode.log" 2>&1 &
+  reads "a question is counted" "Waiting 1"
+  shot question
+  act chord cmd-j
+  reads "and opens" "Ship it to the $mode side?"
+  sleep 1
+  shot waiting
+  act chord escape
+  sleep 1
+  act tree >"$out/tree-$mode.txt"
+  act menus >"$out/menus-$mode.txt"
+  act picture "$out/$mode-01-start.png"
+  act chord cmd-v
+  sleep 2
+  prints "a picture is pasted as a file" "phux-paste-" "work:0.1"
+  shot picture
+  act chord ctrl-c 2>/dev/null
+  act type 'read -s -p "Password: " x; echo; echo got-${#x}'
+  act chord return
+  sleep 2
+  finds "secure true" act secure
+  result $? "no other app reads a password"
+  shot password
+  act type secret
+  act chord return
+  finds "got-6" "$phux" snapshot work:0.1
+  result $? "the password arrives"
+  finds "secure false" act secure
+  result $? "and the keyboard is free again"
+  open -a "$app" "$home/a folder"
+  sleep 2
+  shot folder
+  act chord cmd-n
+  sleep 2
+  shot second-window
+  act chord cmd-shift-w
+  sleep 1
+  if kill -0 "$pid" 2>/dev/null; then result 0 "one window closed leaves the other"; else result 1 "one window closed leaves the other"; fi
+  shot closed
+  osascript -e 'tell application "Finder" to activate'
+  act dockmenu phux "New Window"
+  sleep 2
+  shot dock-menu
+  act chord cmd-q
+  for _ in $(seq 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$pid" 2>/dev/null; then result 1 "it quits"; else result 0 "it quits"; fi
+  begin
+  sleep 1
+  shot opened-again
+  prints "the panes went on" "hello-$mode" work:0.0
+  act chord cmd-q
+  sleep 2
+  leave
+  echo "--- the app said"; tail -n 20 "$out/$mode.log"
+done
+exit "$failed"

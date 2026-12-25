@@ -10,9 +10,9 @@ Package {
         symbols: ["phux_native_*"]
         common: Link { include_dirs: ["."] }
         macos: Link {
-            c_sources: ["mac/app_mac.m", "mac/ask_mac.m", "mac/title_mac.m", "mac/clip_mac.m", "mac/signs_mac.m"]
+            c_sources: ["mac/app_mac.m", "mac/ask_mac.m", "mac/title_mac.m", "mac/clip_mac.m", "mac/signs_mac.m", "mac/outside_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "Carbon", "Foundation", "UniformTypeIdentifiers", "UserNotifications"]
+            frameworks: ["AppKit", "Carbon", "Foundation", "ServiceManagement", "UniformTypeIdentifiers", "UserNotifications"]
         }
         linux: Link {
             c_sources: ["linux/app_linux.c", "linux/bus_linux.c", "linux/notice_linux.c", "linux/choose_linux.c", "linux/clip_linux.c"]

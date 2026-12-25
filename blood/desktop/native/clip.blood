@@ -1,4 +1,4 @@
-/// What is on the clipboard besides text: files, and a picture.
+/// What is on the clipboard besides text: files, and a picture. And what is only selected.
 namespace native
 
 /// The files that were copied, by their paths. Only a Mac tells them apart from text.
@@ -20,3 +20,19 @@ pub fn clipboard_save(window: u64, path: str) -> bool needs { AppSys } {
     if !(std.os.target() is .MacOs | .Linux) { return false }
     AppSys.clipboard_save(window, path) == 0i32
 }
+
+/// What was selected last in any program, which a middle click pastes. Only Linux keeps that.
+pub fn selected(window: u64) -> Option<str> needs { AppSys } {
+    if !(std.os.target() is .Linux) { return .None }
+    let nothing: [u8; 0] = []
+    let len = AppSys.selected_read(window, mut nothing)
+    if len == 0 { return .None }
+    let room = Vec.filled(len, 0u8)
+    let _ = AppSys.selected_read(window, mut room)
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(room)
+    try text.to_str()
+}
+
+/// Says that `text` was selected last.
+pub fn select(window: u64, text: str) needs { AppSys } { if std.os.target() is .Linux { AppSys.selected_write(window, text) } }

@@ -26,6 +26,15 @@ int32_t phux_native_app_wake_fd(void);
 /* macOS. `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len);
 
+/* macOS. The menu of the app's picture in the Dock, and an icon on the right of the menu bar. `encoded` is
+ * what `encode_menus` writes for one menu, whose title is the text beside the icon; none takes them away.
+ * `hint` says what the icon is. What is picked there also brings the app to the front. */
+int32_t phux_native_app_set_dock(const uint8_t *encoded, uint64_t len);
+int32_t phux_native_app_set_icon(const uint8_t *encoded, uint64_t len, const uint8_t *hint, uint64_t hint_len);
+
+/* macOS. Whether the app opens at login. `change` is 1 or 0 to have it so, and -1 to ask. The answer is an event. */
+int32_t phux_native_login_item(int32_t change);
+
 /* `encoded` is what `encode_notice` writes: id, title, body, sound, reply label, then id and title of each
  * button. Every text ends in NUL. */
 int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len);
@@ -36,7 +45,8 @@ int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len);
 int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
- * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why).
+ * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why),
+ * 'l' open at login ("on", "off", "ask" or "none", why a change failed).
  * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
 uint64_t phux_native_app_event_len(void);
 uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap);
@@ -50,6 +60,10 @@ uint64_t phux_native_clipboard_files(uint8_t *out, uint64_t cap);
 
 /* Writes the picture on the clipboard as a PNG to a new file for this user alone. `window` is `ui`'s handle. */
 int32_t phux_native_clipboard_save(uint64_t window, const uint8_t *path, uint64_t path_len);
+
+/* Linux. What was selected last in any program: its size without room for it, and then its bytes. */
+uint64_t phux_native_selected_read(uint64_t window, uint8_t *out, uint64_t cap);
+void phux_native_selected_write(uint64_t window, const uint8_t *text, uint64_t len);
 
 /* macOS. `signs.blood` says what they do. `sides` is 1 for the left Option key and 2 for the right one. */
 int32_t phux_native_give_links(const uint8_t *scheme, uint64_t scheme_len, const uint8_t *app, uint64_t app_len);

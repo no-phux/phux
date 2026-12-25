@@ -37,4 +37,14 @@ bun tools/main.ts desk build desk.main --release -o "$out"
 commit="$(jq -r .commit .config/blood-toolchain.json)"
 theirs="${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood/source-${commit:0:10}/THIRD-PARTY-NOTICES.md"
 grep -q '^## wayland-protocols ' "$theirs"
-{ cat "$here/NOTICES.md" && echo && sed 's/^#/##/' "$theirs"; } >"$out-notices.md"
+# The Wayland protocols of the window kit and of our patches, each with the licence at the top of its header.
+protocols() {
+  local header text
+  for header in blood/.work/desk/pkg/ui/linux/*/*-client-protocol.h; do
+    text="$(sed -n '/@section page_copyright_/,/<\/pre>/p' "$header" | sed '1,2d;$d;s/^ \* \{0,1\}//')"
+    grep -q '^Copyright ' <<<"$text" || { echo "build.sh: no licence in $header" >&2; return 1; }
+    printf '\n## %s (Wayland protocol)\n\n```text%s\n```\n' "$(basename "$header" -client-protocol.h)" "$text"
+  done
+}
+wayland="$(protocols)"
+{ cat "$here/NOTICES.md" && echo "$wayland" && echo && sed 's/^#/##/' "$theirs"; } >"$out-notices.md"

@@ -1,0 +1,84 @@
+/// Takes the rows of a pane that have not changed from the frame before, and has `paint` pass over
+/// those that also stand where they stood. Most of a screen is such rows when a key is typed.
+namespace bphux.screen
+
+/// A pane's cells in a frame. The keys of its rows are in `Frame.keys` from `first` on.
+@derive(Copy)
+priv struct Stood { terminal: u64, inner: bphux.state.Rect, dim: bool, first: u64 }
+
+/// Cells of a row that are the same in the frame before, columns `from` to before `to`. `next` is
+/// the number of the row's next span, counted from 1.
+@derive(Copy)
+pub struct Still { from: u64, to: u64, next: u64 }
+
+/// A row that is not to be taken again. A terminal's rows are numbered from 1.
+priv fn no_key() -> vt.RowKey { vt.RowKey.new(vt.RowId.new(0), vt.RowGen.new(0)) }
+
+/// Whether nothing but the panes, the rules and the bars is drawn, so that a pane's cells are its own.
+priv fn plain(c: bphux.state.Client) -> bool { c.popup is .None && c.copy is .None && c.overlay is .None }
+
+/// Where the same terminal was drawn in the same way.
+priv fn Frame.where_stood(f: Frame, now: Stood) -> Option<Stood> {
+    if !f.plain { return .None }
+    for was in f.stood {
+        if was.terminal == now.terminal && was.inner.w == now.inner.w && was.inner.h == now.inner.h && was.dim == now.dim { return .Some(was) }
+    }
+    .None
+}
+
+/// The row that had `key`, asked at `guess` first: rows keep their place, or all move alike.
+priv fn Frame.row_of(f: Frame, was: Stood, key: vt.RowKey, guess: u64) -> Option<u64> {
+    if key.id.raw() == 0 { return .None }
+    if guess < was.inner.h && f.keys[was.first + guess] == key { return .Some(guess) }
+    for y in 0..was.inner.h { if f.keys[was.first + y] == key { return .Some(y) } }
+    .None
+}
+
+/// Draws a pane as `draw_cells` does, with what `last` has of it.
+priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, r: bphux.state.Rect, dim: bool) {
+    let t: view vt.Terminal = p.replica.screen
+    let inner = letterbox(r, t.cols(), t.rows())
+    let now = Stood { terminal: t.instance_id(), inner, dim, first: f.keys.len() }
+    // A color the program changed is in no row's key.
+    let own_colors = !t.palette.overrides.is_empty()
+    let was: Option<Stood> = if own_colors { .None } else { last.where_stood(now) }
+    let moved: u64 = 0
+    for y in 0..inner.h {
+        let key = t.row_key(y)
+        let found: Option<u64> = if was is .Some(w) { last.row_of(w, key, y + moved) } else { .None }
+        if found is .Some(from) && was is .Some(w) {
+            moved = from - std.num.min(from, y)
+            f.take_row(last, w.inner, from, inner, y)
+        } else {
+            let texts = f.clusters.len()
+            draw_line(mut f, t, inner, y, y, Marks { dim })
+            // Its glyphs are numbers in this frame's own list.
+            if f.clusters.len() != texts { key = no_key() }
+        }
+        f.keys.push(if own_colors { no_key() } else { key })
+    }
+    f.stood.push(now)
+}
+
+/// Copies row `from` of `there` in `last` to row `y` of `here`.
+priv fn Frame.take_row(mut f: Frame, last: Frame, there: bphux.state.Rect, from: u64, here: bphux.state.Rect, y: u64) {
+    let source = (there.y + from) * last.cols + there.x
+    let to = (here.y + y) * f.cols + here.x
+    f.cells.items.copy_from_slice(to, last.cells.view_of(), source, here.w)
+    if !f.plain || there != here || from != y { return }
+    let row = here.y + y
+    f.still.push(Still { from: here.x, to: here.x + here.w, next: f.first_still[row] })
+    f.first_still[row] = f.still.len()
+}
+
+/// The first cells of row `y` at or after column `x` that are as they were.
+pub fn Frame.still_after(f: Frame, y: u64, x: u64) -> Still {
+    let first = Still { from: f.cols, to: f.cols, next: 0 }
+    let n = f.first_still[y]
+    while n > 0 {
+        let s = f.still[n - 1]
+        if s.from >= x && s.from < first.from { first = s }
+        n = s.next
+    }
+    first
+}

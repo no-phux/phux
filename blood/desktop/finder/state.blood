@@ -181,7 +181,7 @@ priv fn home(f: desk.base.Facts) -> Vec<Row> {
     if !f.waiting.is_empty() {
         out.push(head("Waiting"))
         for w in f.waiting {
-            let detail = if w.text.is_empty() { "needs you" } else { w.text.clone() }
+            let detail = w.text.clone() ?? "needs you"
             out.push(Row { title: w.name.clone(), detail, go: .Show { place: w.place.clone() } })
         }
     }
@@ -423,7 +423,7 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         .Sign => f.sign is .Some(_),
         .PluginAsks => f.plugin_card is .Some(.May { .. }),
         .PluginFailed => f.plugin_card is .Some(.Failed { .. }),
-        .Undo => !f.undo.is_empty(),
+        .Undo => f.undo is .Some(_),
         .Kept => f.kept(),
         .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
@@ -441,10 +441,18 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
 priv fn step(all: [Row], from: u64, by: i64) -> u64 {
     let n = all.len()
     if n == 0 { return 0 }
+    if by > 1 || by < -1 { return leap(all, from, by) }
     let i = from
     for _ in 0..n {
         i = if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
         if all[i].why.is_empty() { return i }
     }
     from
+}
+
+/// Several rows at once stop at the end, on the last row there that can be taken.
+priv fn leap(all: [Row], from: u64, by: i64) -> u64 {
+    let i = std.num.min(std.num.max(from.to_i64() + by, 0), all.len().to_i64() - 1).to_u64()
+    while i != from && !all[i].why.is_empty() { i = if i > from { i - 1 } else { i + 1 } }
+    i
 }

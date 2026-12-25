@@ -1,0 +1,122 @@
+/// The keys of the Rust desktop app, `"ctrl+b>v" = "split-right"` under `[rune.keys]`, as this app has them:
+/// `split-right = "ctrl-b v"`.
+namespace desk.settings
+
+/// Commands that have another name here.
+priv const RENAMED: [(str, str); 41] = [
+    ("new-terminal", "new-pane"), ("new-session", "new-pane-in"), ("jump-to-attention", "waiting"), ("inbox", "waiting"),
+    ("switch-session", "find"), ("palette", "find"), ("insert-path", "insert-file"), ("screenshot", "paste-screenshot"),
+    ("keyboard-shortcuts", "keys"), ("check-for-updates", "check-update"), ("machines", "computers"), ("hosts", "computers"),
+    ("what-works-here", "check-computer"), ("retry-connection", "reconnect"), ("rename-tab", "rename-pane"), ("close-session", "end-session"),
+    ("zoom-pane", "fill-window"), ("close-terminal", "close-pane"), ("close-other-tabs", "close-others"), ("close-tabs-to-right", "close-after"),
+    ("reopen-closed-tab", "undo"), ("find", "find-in-pane"), ("next-terminal", "next-pane"), ("previous-terminal", "previous-pane"),
+    ("last-pane", "go-back"), ("toggle-sidebar", "toggle-list"), ("sync-panes", "type-in-all"), ("zoom-in", "bigger-text"),
+    ("zoom-out", "smaller-text"), ("zoom-reset", "text-size"), ("scroll-to-top", "scroll-top"), ("scroll-to-bottom", "scroll-bottom"),
+    ("scroll-page-up", "scroll-up"), ("scroll-page-down", "scroll-down"), ("scroll-half-page-up", "scroll-up-half"), ("scroll-half-page-down", "scroll-down-half"),
+    ("prompt-up", "previous-prompt"), ("prompt-down", "next-prompt"), ("scroll-top", "scroll-top"), ("scroll-bottom", "scroll-bottom"),
+    ("close-pane", "close-pane"),
+]
+
+/// Commands whose name means something else there, or that only seem to be here.
+priv const UNLIKE: [str; 2] = ["undo", "waiting"]
+
+priv const NAMED: [(str, str); 34] = [
+    ("bracketleft", "["), ("bracketright", "]"), ("comma", ","), ("period", "."), ("dot", "."), ("slash", "/"), ("backslash", "\\"),
+    ("semicolon", ";"), ("quote", "'"), ("apostrophe", "'"), ("equal", "="), ("equals", "="), ("plus", "="), ("-", "minus"), ("hyphen", "minus"),
+    ("backquote", "`"), ("grave", "`"), ("return", "enter"), ("numpadenter", "enter"), ("esc", "escape"), ("spacebar", "space"), ("pgup", "pageup"),
+    ("pgdn", "pagedown"), ("pgdown", "pagedown"), ("ins", "insert"), ("del", "delete"), ("arrowleft", "left"), ("arrowright", "right"),
+    ("arrowup", "up"), ("arrowdown", "down"), ("control", "ctrl"), ("option", "alt"), ("opt", "alt"), ("super", "cmd"),
+]
+
+priv const COMMAND_KEYS: [str; 4] = ["command", "logo", "meta", "win"]
+
+/// One press, `ctrl+shift+bracketleft`, or none when this app cannot have it.
+priv fn old_chord(text: str, mac: bool) -> Option<str> {
+    let mods: Vec<str> = []
+    let key: Option<str> = .None
+    for part in text.split("+") {
+        let low = std.text.ascii_lower_str(part.trim())
+        let word = if low == "mod" { if mac { "cmd" } else { "ctrl" } } else if COMMAND_KEYS.any({ k => k == low }) { "cmd" } else if NAMED.find_index({ n => n.0 == low }) is .Some(i) { NAMED[i].1.clone() } else { low }
+        if word == "cmd" || word == "ctrl" || word == "alt" || word == "shift" {
+            if key is .Some(_) || mods.contains(word) { return .None }
+            mods.push(word)
+        } else {
+            if key is .Some(_) { return .None }
+            key = .Some(if word.len() == 4 && word.starts_with("key") { word[3..].clone() } else if word.len() == 6 && word.starts_with("digit") { word[5..].clone() } else { word })
+        }
+    }
+    mods.push(key?)
+    let out = std.text.join(mods, "-")
+    if desk.base.parse_chord(out, mac) is .Some(_) { .Some(out) } else { .None }
+}
+
+/// The presses one after the other. One character alone is the key that types it.
+priv fn old_way(text: str, mac: bool) -> Option<str> {
+    if !text.contains(">") { return old_chord(text, mac) }
+    let out: Vec<str> = []
+    for step in text.split(">") {
+        let one = step.trim()
+        out.push(if one.len() == 1 && one != "-" { one.clone() } else { old_chord(one, mac)? })
+    }
+    .Some(std.text.join(out, " "))
+}
+
+/// The command here that does what `name` did.
+priv fn old_command(f: desk.base.Facts, name: str) -> Option<str> {
+    if name.starts_with("plugin:") {
+        let rest = name[7..]
+        let both: Vec<str> = if rest.starts_with("[") { std.json.decode<Vec<str>>(rest) ?? { return .None } } else {
+            let cut = rest.find("/") ?? { return .None }
+            [rest[..cut].clone(), rest[cut + 1..].clone()]
+        }
+        return if both.len() == 2 && !name.contains("\n") { .Some("plugin:${both[0]}:${both[1]}") } else { .None }
+    }
+    if UNLIKE.any({ u => u == name }) { return .None }
+    let here = if RENAMED.find_index({ r => r.0 == name }) is .Some(i) { RENAMED[i].1.clone() } else { name.clone() }
+    if desk.base.find_command(f.commands, here) is .Some(c) && c.given.is_empty() { .Some(here) } else { .None }
+}
+
+/// What a command gets: its usual key, unless that was given away, and the ones the person chose.
+priv struct Given { name: str, ways: Vec<str> }
+
+pub fn Moved.keys(mut m: Moved, f: desk.base.Facts, rune: toml.Value, own: toml.Value) {
+    let .Some(.Table { entries }) = rune.get("keys") else { return }
+    let all: Vec<Given> = []
+    // Usual keys that do something else from now on, or nothing.
+    let away: Vec<desk.base.Chord> = []
+    for e in entries {
+        let .Str(what) = e.value else { m.left.push(("Key modes", "not in this app")); continue }
+        let .Some(way) = old_way(e.key, f.mac) else { m.left.push(("Key ${e.key}", "${what}, no such key here")); continue }
+        let one = desk.base.parse_chord(way, f.mac)
+        if what == "none" { if one is .Some(c) { away.push(c) }; continue }
+        let .Some(name) = old_command(f, what) else { m.left.push(("Key ${e.key}", "${what}, no such command here")); continue }
+        if one is .Some(c) { away.push(c) }
+        if all.find_index({ g => g.name == name }) is .Some(i) { all[i].ways.push(way) } else { all.push(Given { name, ways: [way] }) }
+    }
+    let chosen = own.get("keys") ?? toml.Value.Table { entries: [] }
+    for c in f.commands {
+        let usual = if f.mac { c.mac } else { c.linux }
+        let .Some(k) = desk.base.parse_chord(usual, f.mac) else { continue }
+        let at = all.find_index({ g => g.name == c.name })
+        if !away.contains(k) { if at is .Some(i) { all[i].ways = with_usual(usual, all[i].ways) } }
+        else if at is .None && chosen.get(c.name) is .None { m.edits.push(set_string(key_path(c.name), "none")); m.took.push((c.title.clone(), "no key")) }
+    }
+    for g in all {
+        let title = title_of(f, g.name)
+        if chosen.get(g.name) is .Some(_) { m.left.push((title, "you chose its key here")); continue }
+        m.edits.push(if g.ways.len() == 1 { set_string(key_path(g.name), g.ways[0]) } else { set_value(key_path(g.name), listed(g.ways)) })
+        m.took.push((title, std.text.join([shown_way(w, f.mac) for w in g.ways], ", ")))
+    }
+}
+
+priv fn with_usual(usual: str, ways: [str]) -> Vec<str> {
+    let out = [usual.clone()]
+    for w in ways { if w != usual { out.push(w.clone()) } }
+    out
+}
+
+priv fn key_path(name: str) -> str { if name.contains(":") { "keys.${std.json.encode(name)}" } else { "keys.${name}" } }
+
+priv fn listed(all: [str]) -> str { "[${std.text.join([std.json.encode(x) for x in all], ", ")}]" }
+
+priv fn shown_way(way: str, mac: bool) -> str { std.text.join([c.shown(mac) for c in desk.base.parse_chords(way, mac) ?? []], " ") }

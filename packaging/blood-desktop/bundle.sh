@@ -18,8 +18,8 @@ usage() { sed -n '4,6p' "$0" >&2; exit 2; }
 # PROGRAM INTO: what the licences of its parts ask for. build.sh wrote the program's own list.
 legal() {
   local program=$1 into=$2 name
-  # Blood's own list, and what our patches and the kit's Wayland files add to it.
-  for name in 'Blood is released under the MIT License' 'wayland-protocols' 'Kristian Høgsberg' 'Copyright © 2017 Drew DeVault' 'Copyright © 2018       Purism SPC' 'Ghostty'; do
+  # Blood's own list, and the kit's Wayland protocols with those of our patches.
+  for name in 'Blood is released under the MIT License' 'Ghostty' 'xdg-shell (Wayland protocol)' 'text-input-unstable-v3 (Wayland protocol)'; do
     grep -qF -- "$name" "$program-notices.md" || die "the notices do not name $name"
   done
   cp "$program-notices.md" "$into/PHUX-BLOOD-NOTICES.md"

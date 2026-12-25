@@ -72,7 +72,7 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Nothing => "",
         .Pane => if f.focus is .Some(_) { "" } else { "no pane has the focus" },
         .Split => if f.panes_shown() > 1 { "" } else { "there is one pane here" },
-        .Undo => if f.undo.is_empty() { "nothing was closed or moved" } else { "" },
+        .Undo => if f.undo is .None { "nothing was closed or moved" } else { "" },
         .Kept => if f.kept() { "" } else { "every pane that runs is on the screen" },
         .Lost => if f.lost() { "" } else { "every pane came back" },
         .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },

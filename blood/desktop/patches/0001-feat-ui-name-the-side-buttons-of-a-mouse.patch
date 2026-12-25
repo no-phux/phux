@@ -43,7 +43,7 @@ index 98b3d20854125e95621ee4172f7fab6c7a193f83..d397fcce22efb4641be3fa82036e6d09
  #define UI_ICON_SYMBOL     0u
  #define UI_ICON_FILE       1u
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 9149eb73ebacb192544960f0717ed365be6512fd..c788f60b79f422f3cd1e980a08c114e5d2f262e8 100644
+index cf68c8c9acb028b2ff64a8e22d0cf056e56c011d..9543cbbade0664555a504624733742f1283c1b41 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
@@ -63,7 +63,7 @@ index 9149eb73ebacb192544960f0717ed365be6512fd..c788f60b79f422f3cd1e980a08c114e5
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index 30555829706fd320e8b0885fb314a2669b5cbd2e..e181bfc9a843777b910dae73b73562c1143528a9 100644
+index fd304a6ec4d634a5e79df45573081cab29b9c173..c3723af6a8dbc270a1afacec9b5bfb780c8d0a30 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
 @@ -52,9 +52,10 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32

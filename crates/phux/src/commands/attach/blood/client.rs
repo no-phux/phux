@@ -24,6 +24,14 @@ impl Client {
             Self::Named(path) | Self::Own(path) => path,
         }
     }
+
+    /// Have the next attach write this build's own client again: the file may
+    /// be why it could not run.
+    pub(super) fn forget(&self) {
+        if let Self::Own(path) = self {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// The client to attach with, or none for the Rust UI. Says so when the client
@@ -34,12 +42,12 @@ pub(in crate::commands::attach) async fn chosen() -> Option<Client> {
         return Some(Client::Named(path.into()));
     }
     // Without a terminal there is nothing to choose, and the Rust UI says so.
-    let bytes = CARRIED.filter(|_| std::io::stdin().is_terminal())?;
+    let carried = CARRIED.filter(|_| std::io::stdin().is_terminal())?;
     if !wanted(std::env::var(UI_ENV).ok().as_deref(), setting) {
         return None;
     }
     let directory = phux_config::instance::state_dir().join("blood-ui");
-    match own::ready(&directory, bytes).await {
+    match own::ready(&directory, &carried).await {
         Ok(path) => Some(Client::Own(path)),
         Err(why) => {
             warn!("the Blood UI cannot start ({why}); using the Rust UI");
@@ -67,37 +75,76 @@ fn wanted(asked: Option<&str>, setting: impl FnOnce() -> bool) -> bool {
 }
 
 #[cfg(blood_client)]
-const CARRIED: Option<&[u8]> = Some(include_bytes!(env!("PHUX_BLOOD_CLIENT")));
+const CARRIED: Option<own::Carried> = Some(own::Carried {
+    id: env!("PHUX_BLOOD_CLIENT_ID"),
+    bytes: include_bytes!(env!("PHUX_BLOOD_CLIENT")),
+});
 #[cfg(not(blood_client))]
-const CARRIED: Option<&[u8]> = None;
+const CARRIED: Option<own::Carried> = None;
 
 mod own {
     use std::io::{self, Write as _};
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
     use std::path::{Path, PathBuf};
     use std::process::{ExitStatus, Stdio};
     use std::time::Duration;
-
-    use sha2::{Digest as _, Sha256};
 
     /// How long the client may take to say its version.
     const PATIENCE: Duration = Duration::from_secs(5);
     const NAME: &str = "bphux-";
 
-    /// The client as a program in `directory` that has been seen to start.
-    pub(super) async fn ready(directory: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
-        let digest = hex::encode(Sha256::digest(bytes));
-        let path = directory.join(format!("{NAME}{}", &digest[..16]));
-        // Compared whole: a file that was cut short or changed is written again.
-        if std::fs::read(&path).is_ok_and(|found| found == bytes) {
-            starts(&path).await?;
+    /// The client in this executable. Another build's has another `id`.
+    pub(super) struct Carried {
+        pub(super) id: &'static str,
+        pub(super) bytes: &'static [u8],
+    }
+
+    /// Beside the client: what [`seen`] said of the file that was last found
+    /// to be the carried one.
+    const NOTE: &str = "seen";
+
+    /// The client as a program in `directory`. Reading the file and trying it
+    /// takes longer than the client takes to start, so it is read again only
+    /// when anything about it differs from the note, and tried when written.
+    pub(super) async fn ready(directory: &Path, client: &Carried) -> Result<PathBuf, String> {
+        let path = directory.join(format!("{NAME}{}", client.id));
+        let now = seen(&path, client);
+        if now.is_some() && now == std::fs::read_to_string(directory.join(NOTE)).ok() {
             return Ok(path);
         }
-        write(directory, &path, bytes)
+        // Looked at before it is read: a change meanwhile is another time.
+        if now.is_some() && std::fs::read(&path).is_ok_and(|found| found == client.bytes) {
+            note(directory, now);
+            return Ok(path);
+        }
+        write(directory, &path, client.bytes)
             .map_err(|error| format!("writing {}: {error}", path.display()))?;
-        starts(&path).await?;
+        if let Err(why) = starts(&path).await {
+            let _ = std::fs::remove_file(&path);
+            return Err(why);
+        }
+        note(directory, seen(&path, client));
         remove_others(directory, &path);
         Ok(path)
+    }
+
+    /// What tells of a change to the file, whose change time nobody can set.
+    /// None unless it has the client's length and is this user's alone.
+    fn seen(path: &Path, client: &Carried) -> Option<String> {
+        let file = std::fs::symlink_metadata(path).ok()?;
+        let me = rustix::process::geteuid().as_raw();
+        let own = file.is_file() && file.uid() == me && file.mode() & 0o7777 == 0o700;
+        (own && file.len() == client.bytes.len() as u64).then(|| {
+            let (at, nanos) = (file.ctime(), file.ctime_nsec());
+            format!("{} {me} {} {at}.{nanos:09}\n", client.id, file.ino())
+        })
+    }
+
+    /// Without a note the file is only read again next time.
+    fn note(directory: &Path, seen: Option<String>) {
+        if let Some(seen) = seen {
+            let _ = std::fs::write(directory.join(NOTE), seen);
+        }
     }
 
     fn write(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -111,7 +158,7 @@ mod own {
             .create_new(true)
             .mode(0o700)
             .open(&new)
-            .and_then(|mut file| file.write_all(bytes))
+            .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
             .and_then(|()| std::fs::rename(&new, path));
         if written.is_err() {
             let _ = std::fs::remove_file(&new);
@@ -162,37 +209,68 @@ mod own {
 
     #[cfg(test)]
     mod tests {
-        use super::ready;
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+        use super::{Carried, ready};
 
         type Tested = Result<(), Box<dyn std::error::Error>>;
-        const RUNS: &[u8] = b"#!/bin/sh\nexit 0\n";
+        const RUNS: Carried = Carried {
+            id: "2",
+            bytes: b"#!/bin/sh\nexit 0\n",
+        };
 
         #[tokio::test]
         async fn a_client_is_written_once_and_replaces_an_earlier_one() -> Tested {
             let home = tempfile::tempdir()?;
             let directory = home.path().join("state/blood-ui");
-            let earlier = ready(&directory, b"#!/bin/sh\nexit 0 # 1\n").await?;
-            let path = ready(&directory, RUNS).await?;
+            let earlier = ready(&directory, &Carried { id: "1", ..RUNS }).await?;
+            let path = ready(&directory, &RUNS).await?;
             assert!(!earlier.exists());
             let made = std::fs::metadata(&path)?.modified()?;
-            assert_eq!(ready(&directory, RUNS).await?, path);
+            assert_eq!(ready(&directory, &RUNS).await?, path);
             assert_eq!(std::fs::metadata(&path)?.modified()?, made);
-            std::fs::write(&path, b"#!/bin/sh\nexit 1\n")?;
-            assert_eq!(ready(&directory, RUNS).await?, path);
-            assert_eq!(std::fs::read(&path)?, RUNS);
             Ok(())
         }
 
         #[tokio::test]
-        async fn a_client_that_cannot_start_says_why() -> Tested {
+        async fn a_client_cut_short_or_forgotten_is_written_again() -> Tested {
             let home = tempfile::tempdir()?;
-            let failed = ready(home.path(), b"#!/bin/sh\nexit 3\n").await;
+            let path = ready(home.path(), &RUNS).await?;
+            // Cut short, and changed at the same length.
+            for damaged in [&b"#!/bin/sh\n"[..], b"#!/bin/sh\nexit 1\n"] {
+                std::fs::write(&path, damaged)?;
+                assert_eq!(ready(home.path(), &RUNS).await?, path);
+                assert_eq!(std::fs::read(&path)?, RUNS.bytes);
+            }
+            super::super::Client::Own(path.clone()).forget();
+            assert!(!path.exists());
+            assert_eq!(ready(home.path(), &RUNS).await?, path);
+            assert_eq!(std::fs::read(&path)?, RUNS.bytes);
+            Ok(())
+        }
+
+        #[tokio::test]
+        async fn a_client_others_may_write_is_replaced() -> Tested {
+            let home = tempfile::tempdir()?;
+            let path = ready(home.path(), &RUNS).await?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o722))?;
+            assert_eq!(ready(home.path(), &RUNS).await?, path);
+            assert_eq!(std::fs::metadata(&path)?.mode() & 0o7777, 0o700);
+            Ok(())
+        }
+
+        #[tokio::test]
+        async fn a_client_that_cannot_start_says_why_and_is_not_kept() -> Tested {
+            let home = tempfile::tempdir()?;
+            let of = |bytes| Carried { id: "3", bytes };
+            let failed = ready(home.path(), &of(b"#!/bin/sh\nexit 3\n")).await;
             assert_eq!(failed, Err("exited with status 3".to_owned()));
-            let missing = ready(home.path(), b"#!/no/such/program\n").await;
+            assert!(!home.path().join("bphux-3").exists());
+            let missing = ready(home.path(), &of(b"#!/no/such/program\n")).await;
             assert!(missing.is_err_and(|why| why.starts_with("running ")));
             let file = home.path().join("file");
             std::fs::write(&file, "")?;
-            let nowhere = ready(&file, RUNS).await;
+            let nowhere = ready(&file, &RUNS).await;
             assert!(nowhere.is_err_and(|why| why.starts_with("writing ")));
             Ok(())
         }

@@ -24,16 +24,16 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         }
         if l.core.client.connection is .Attached {
             if !out[at].up { out[at].line = l.id }
-            out[at].up = true; out[at].stands = .Here; out[at].why = ""
+            out[at].up = true; out[at].stands = .Here; out[at].why = .None
         } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = l.why() }
-        if out[at].home.is_empty() { out[at].home = l.core.client.home.clone() }
+        if out[at].home is .None { out[at].home = desk.base.if_any(l.core.client.home) }
         if l.id == out[at].line { out[at].folder = l.core.browsed.clone() }
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
-                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: l.core.order_key(s.id), place: s.place })
+                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
                 out[at].sessions.len() - 1
             }
-            if out[at].sessions[i].key.is_empty() { out[at].sessions[i].key = l.core.order_key(s.id); out[at].sessions[i].place = s.place }
+            if out[at].sessions[i].key is .None { out[at].sessions[i].key = desk.base.if_any(l.core.order_key(s.id)); out[at].sessions[i].place = s.place }
             if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
             out[at].sessions[i].known = l.core.knows_elsewhere(s.id)
             let tabs = tabs_elsewhere(l, s.id)
@@ -78,7 +78,7 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
 priv fn row_of(line: desk.base.LineId, p: view bphux.state.Pane) -> desk.base.PaneRow {
     let given = !p.title.trim().is_empty()
     desk.base.PaneRow {
-        pane: desk.base.PaneRef { line, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: p.agent.clone(), state: p.agent_state.clone(),
+        pane: desk.base.PaneRef { line, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: desk.base.if_any(p.agent), state: desk.base.if_any(p.agent_state),
         asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), runs: runs_of(p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
     }
 }
@@ -114,16 +114,16 @@ priv fn exit_of(status: Option<i64>) -> str { if status is .Some(n) { "${n}" } e
 
 priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.PaneRow {
     let (agent, state) = l.core.agent_elsewhere(id)
-    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent, state, mark: mark_from(false, state) }
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: id.clone() }, name: id.host.clone(), agent: desk.base.if_any(agent), state: desk.base.if_any(state), mark: mark_from(false, state) }
     if l.core.pane_elsewhere(id) is .Some(p) {
-        row.name = called_elsewhere(p, row.agent)
-        row.runs = if p.own_shell { "" } else { program(p.script, p.foreground) }
+        row.name = called_elsewhere(p, agent)
+        row.runs = if p.own_shell { .None } else { desk.base.if_any(program(p.script, p.foreground)) }
         row.title = p.program_title.clone()
         row.path = p.cwd.trim()
         row.given = !p.title.trim().is_empty()
-        row.idle = p.own_shell && !row.given && row.agent.is_empty()
+        row.idle = p.own_shell && !row.given && agent.is_empty()
         row.asks = p.ask is .Some(_) && !p.asker_gone
-        row.mark = mark_from(row.asks, row.state)
+        row.mark = mark_from(row.asks, state)
     }
     row
 }
@@ -165,9 +165,9 @@ priv fn like_prompt(p: view bphux.state.Pane) -> bool {
 /// Two connections to one computer tell of the same pane. The one that knows the question is kept.
 priv fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session: str, pane: bphux.state.PaneId, name: str, q: bphux.state.Question, doubtful: bool) {
     let place = desk.base.Place { line: l.id, session: session.clone(), pane: .Some(pane.clone()) }
-    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: q.id.clone(), text: q.text.clone(), answers: q.answers.clone(), doubtful }
+    let one = desk.base.Waiting { place, computer: l.computer.clone(), name: name.clone(), id: desk.base.if_any(q.id), text: desk.base.if_any(q.text), answers: q.answers.clone(), doubtful }
     match out.find_index({ x => x.computer == one.computer && x.place.pane == one.place.pane }) {
-        .Some(i) => if out[i].text.is_empty() { out[i] = move one },
+        .Some(i) => if out[i].text is .None { out[i] = move one },
         .None => out.push(move one),
     }
 }

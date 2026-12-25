@@ -109,10 +109,10 @@ index aba71656bc1e49e601bf18684b284a6a78fbfc6d..c55ffdac618333793882f561f89b30e1
  #  define UI_LINUX_HAS_TEXT_INPUT 0
  #endif
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 6af7d62699e11d0a0b1c22968fe15d81dd5b52d0..955d1fdc2050eb7ee6a502ca386c1c4492057ded 100644
+index e218be6ef1781d6794a98c25b0a07a63ff9b63c8..98ed9901e52f3d42b2163601864054650cd1c2b8 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -821,7 +821,7 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
+@@ -823,7 +823,7 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
      *len_out = (uint32_t)n;
  }
  
@@ -121,7 +121,7 @@ index 6af7d62699e11d0a0b1c22968fe15d81dd5b52d0..955d1fdc2050eb7ee6a502ca386c1c44
      return isfinite(pt) ? (int32_t)lroundf(fminf(fmaxf(pt * scale, least), 1000000.0f)) : (int32_t)lroundf(fmaxf(least, 0.0f));
  }
  // `enable` starts over and drops what is being composed, so it is sent only when input begins.
-@@ -911,6 +911,11 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -913,6 +913,11 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
      }
      pthread_mutex_unlock(&s->mu);
  }
@@ -134,7 +134,7 @@ index 6af7d62699e11d0a0b1c22968fe15d81dd5b52d0..955d1fdc2050eb7ee6a502ca386c1c44
      .enter = ti_enter,
      .leave = ti_leave,
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 663c50602df8b6fb4e4904e207906eae471ee05f..739d2ccbd760ee7af1a935062e6773a8352eeb12 100644
+index f6ccc5529eebbc8eeaf337c8b9493d33a3202bbb..b7b75572f77963dddb690efb2f7a2eb0428b7870 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1168,6 +1168,20 @@ static int32_t x11_button(uint8_t detail) {
@@ -209,7 +209,7 @@ index 663c50602df8b6fb4e4904e207906eae471ee05f..739d2ccbd760ee7af1a935062e6773a8
              }
          } else if (type == XCB_MOTION_NOTIFY) {
              if (!s->ignores_mouse) {
-@@ -1479,6 +1485,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
+@@ -1487,6 +1493,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
  }
  
  UI_LINUX_INTERNAL void teardown_x11(LinuxShell *s) {
@@ -444,10 +444,10 @@ index 0000000000000000000000000000000000000000..a603bbd864296d9884d4c3e9dda6ecc6
 +
 +#endif
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index a97567ddafa126f5c172dd15b816440d4a95cbca..b8b097bc0d80ab05d6611943be958fccd29402b4 100644
+index 1a2a5d38686493b67b053ab85f801021402f2ec8..559e9f22ec624b7caf57e3f4367480cc1a627020 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2389,7 +2389,7 @@ test "X11 and Linux key repeat classification helpers match UI_MOD_REPEAT contra
+@@ -2609,7 +2609,7 @@ test "X11 and Linux key repeat classification helpers match UI_MOD_REPEAT contra
          assert focus.contains("s->x11_has_rel = false;")
          assert c.contains("static inline uint32_t linux_key_event_mods(uint32_t mods, bool is_repeat)")
          assert c.contains("uint32_t ev_mods = linux_key_event_mods(mods, is_repeat);")

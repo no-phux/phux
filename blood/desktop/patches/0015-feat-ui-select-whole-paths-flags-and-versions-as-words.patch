@@ -7,7 +7,7 @@ A word in a terminal ends at space, quotes, brackets and ` | : ; , < > $ and the
 line of a box, no longer at any other sign, and goes on over a wrapped line.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 6328a41262a6eec1b8edcbb574106699308e9367..16efc523779848a568f0c753243278ed9f1f8581 100644
+index 51ff214ac310730b83aa6a2d865c8b7447fc35c9..ae11cc131579db6ce67d216929ef8f17ac0c2cba 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -153,17 +153,6 @@ fn rn_viewport_abs_row(snap: vt.Snapshot, row: u64) -> u64 {
@@ -137,10 +137,10 @@ index 6328a41262a6eec1b8edcbb574106699308e9367..16efc523779848a568f0c753243278ed
  }
  
 diff --git a/pkg/ui/terminal/render_tests.blood b/pkg/ui/terminal/render_tests.blood
-index 58257f2f3f37478d1ce9617f861e8a5bf55b410e..9329782b293ca31298571ce19a15d28fc2936f07 100644
+index 6c8186e50bc55387e5cee2225fdca47e7a83c6de..5d4b29b10324647b555a4eb101a2bd1b98355288 100644
 --- a/pkg/ui/terminal/render_tests.blood
 +++ b/pkg/ui/terminal/render_tests.blood
-@@ -1734,3 +1734,17 @@ test "own_overlays leaves the find bar and the paste card to the app" {
+@@ -2007,3 +2007,17 @@ test "own_overlays leaves the find bar and the paste card to the app" {
          assert rnt_shows(move paste, root.child("term_paste_backdrop").child("term_paste_card")) != own
      }
  }

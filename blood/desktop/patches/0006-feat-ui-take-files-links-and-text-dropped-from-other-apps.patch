@@ -331,7 +331,7 @@ index 95f85e7260330e2844db8c63ecb57de7b8c5f771..24ff546ce7609b4ee3ead072a82805e9
  UI_LINUX_INTERNAL uint64_t mono_ns(void);
  #if UI_LINUX_HAS_TEXT_INPUT
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index d87d7a72789ded5a5d32f79e525c80dca70c9d32..8bbf64974782c492c3250e0aa1b8934fed0b92d6 100644
+index 77215101b636b649529b5a12e09318a75e7a332c..03364892142ab3af3c79ef3bffe99204d80dfcb6 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -66,6 +66,7 @@ typedef struct WlClipOffer {
@@ -396,7 +396,7 @@ index d87d7a72789ded5a5d32f79e525c80dca70c9d32..8bbf64974782c492c3250e0aa1b8934f
  static void wl_clip_dd_selection(void *d, struct wl_data_device *dev, struct wl_data_offer *id) {
      (void)dev;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index b6c8e3242437ae90281c3722e1847c782528ab19..663c50602df8b6fb4e4904e207906eae471ee05f 100644
+index 3ef153203328a161156fd00e2d50b2297cefcbda..f6ccc5529eebbc8eeaf337c8b9493d33a3202bbb 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1180,6 +1180,8 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
@@ -408,7 +408,7 @@ index b6c8e3242437ae90281c3722e1847c782528ab19..663c50602df8b6fb4e4904e207906eae
              }
          } else if (type == XCB_CONFIGURE_NOTIFY) {
              const xcb_configure_notify_event_t *cn = (const xcb_configure_notify_event_t *)ev;
-@@ -1256,7 +1258,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1264,7 +1266,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
              x11_clip_handle_request(s, cs, (const xcb_selection_request_event_t *)ev);
          } else if (type == XCB_SELECTION_NOTIFY) {
              const xcb_selection_notify_event_t *sn = (const xcb_selection_notify_event_t *)ev;
@@ -418,10 +418,10 @@ index b6c8e3242437ae90281c3722e1847c782528ab19..663c50602df8b6fb4e4904e207906eae
                      cs->read_done = true;
                      cs->read_ok = false;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 96785420eec6d5e002df0f5e3289f62e0c886adc..2bae3571a058a23e02503167df2b995b3d8faf89 100644
+index 44ac16b6df131f3fa33baae91629844c0edecf56..41a23ea8b4045bc91c00fda2c7b9732098fc0e36 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
-@@ -2241,9 +2241,25 @@ static void check_scrolls(LinuxShell *s) {
+@@ -2242,9 +2242,25 @@ static void check_scrolls(LinuxShell *s) {
      expect_scroll(s, 0, 0, -384);
  }
  

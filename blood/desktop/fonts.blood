@@ -45,15 +45,15 @@ priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
     true
 }
 
-/// Measures the letters when the screen's scale, the font or its size is another. The answer is the scale.
-priv fn measured_again(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, measured: f32, mut a: desk.app.App) -> f32 needs { ui.WindowHost } {
-    let scale = if r.window(win) is .Some(info) { info.scale } else { measured }
-    let size = a.look.size
-    if scale == measured && size == a.panes.size && a.manner.line == a.panes.line { return measured }
-    let got = a.panes.metrics
-    let _ = r.with_window(win) { mut w => got = measure(mut w, a.panes.faces.plain, size, scale, a.manner.line) }
-    a.panes.measure(got, size, a.manner.line)
-    scale
+/// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
+priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    let (size, line) = (a.look.size, a.manner.line)
+    a.panes.resize(size, line)
+    for id in [w.id for w in a.windows] {
+        let .Some(info) = r.window(id) else { continue }
+        if info.scale <= 0.0 || a.panes.cells.any({ c => c.scale_factor == info.scale }) { continue }
+        let _ = r.with_window(id) { mut w => a.panes.cells.push(measure(mut w, a.panes.faces.plain, size, info.scale, line)) }
+    }
 }
 
 /// `line` is the height of a row in text sizes, or 0 for what the font wants.
@@ -75,5 +75,7 @@ priv fn measure(mut w: ui.Window, face: u8, size: f32, scale: f32, line: f32) ->
         out.ascent += std.num.max((high - out.cell_h) / 2.0, 0.0)
         out.cell_h = high
     }
+    // Rows of whole pixels: a frame that a program draws has no gap from one to the next.
+    out.cell_h = std.num.max((out.cell_h * scale).round(), 1.0) / scale
     out
 }
