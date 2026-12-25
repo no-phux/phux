@@ -1,4 +1,4 @@
-/// Questions: a square box with a title, a text or a field, and two buttons.
+/// Questions: a box with a title, a text or a field, and two buttons.
 namespace bphux.screen
 
 /// `slot`'s color as a fill, moved `percent` towards white or black. Terminals without enough
@@ -31,10 +31,10 @@ priv fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
     f.fill(r, sheet(t, TEXT))
     for x in r.x + 1..right { f.put(x, r.y, 0x2500, line); f.put(x, low, 0x2500, line) }
     for y in r.y + 1..low { f.put(r.x, y, 0x2502, line); f.put(right, y, 0x2502, line) }
-    f.put(r.x, r.y, 0x250C, line)
-    f.put(right, r.y, 0x2510, line)
-    f.put(r.x, low, 0x2514, line)
-    f.put(right, low, 0x2518, line)
+    f.put(r.x, r.y, 0x256D, line)
+    f.put(right, r.y, 0x256E, line)
+    f.put(r.x, low, 0x2570, line)
+    f.put(right, low, 0x256F, line)
     let _ = f.write(r.x + 1, r.y, right, " ${title} ", sheet_bold(t, ACCENT))
 }
 
@@ -144,9 +144,9 @@ priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux
     draw_buttons(mut f, r, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
 }
 
-/// The title, the button that agrees, and the one that does not.
+/// The title, the button that agrees, and the one that does not, each with the key that presses it.
 priv fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
-    match yes {
+    let (title, agree, refuse) = match yes {
         .ClosePane { .. } => ("Kill pane", "Kill pane", "Cancel"),
         .CloseTab { .. } => ("Kill tab", "Kill tab", "Cancel"),
         .KillSession | .KillSessionId { .. } => ("Kill session", "Kill session", "Cancel"),
@@ -156,6 +156,7 @@ priv fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
         .CopyText { .. } => ("Clipboard?", "Allow", "Deny"),
         _ => ("Confirm", "OK", "Cancel"),
     }
+    (title, "${agree}  y", "${refuse}  ⏎")
 }
 
 priv fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
@@ -167,7 +168,7 @@ priv fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes:
 priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
     let t: view Theme = look.theme
     let words = confirm_words(yes)
-    let ends = yes is .ClosePane { .. } || yes is .CloseTab { .. } || yes is .KillSession
+    let ends = yes is .ClosePane { .. } | .CloseTab { .. } | .KillSession | .KillSessionId { .. }
     let r = confirm_box(look, area, text, words.2, words.1)
     let lines = wrapped(text, r.w - std.num.min(r.w, 4))
     draw_dialog(mut f, t, r, words.0)
@@ -175,8 +176,8 @@ priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str
         if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
     }
     // Enter takes the safe answer, which is the lit one.
-    let loud = if ends { vt.Style { attrs: if t.depth == .Mono { vt.ATTR_REVERSE } else { 0 }, ..t.chip(ERROR) } } else { t.selected(t.fg(SELECTION_FG)) }
-    draw_buttons(mut f, r, words.2, moved(t, SURFACE, dark_sheet(t), 6, DIM), words.1, loud)
+    let raised = moved(t, SURFACE, dark_sheet(t), 6, if ends { ERROR } else { TEXT })
+    draw_buttons(mut f, r, words.2, t.selected(t.fg(SELECTION_FG)), words.1, raised)
 }
 
 /// "Use your ssh key?". Refuse is on the right and lit until Left moves off it.

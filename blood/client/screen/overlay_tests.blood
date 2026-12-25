@@ -30,7 +30,7 @@ priv fn menu_of(rows: u64, filter: str) -> bphux.state.Overlay {
 
 /// The row of a box's lower left corner.
 priv fn box_foot(f: Frame) -> u64 {
-    for y in 0..f.rows { for x in 0..f.cols { if f.cells[y * f.cols + x].glyph == 0x2514 { return y } } }
+    for y in 0..f.rows { for x in 0..f.cols { if f.cells[y * f.cols + x].glyph == 0x2570 { return y } } }
     0
 }
 
@@ -160,12 +160,17 @@ test "a click finds a menu's rows and a question's buttons" {
     assert f.row_text(first.1).contains("▌Kill pane") && f.row_text(second.1).contains(" Zoom pane")
     assert s.hit(c, 0, 5) == .Nothing && s.hit(c, first.0 - 1, first.1) == .Overlay
 
+    let lit = s.look.theme.selected(s.look.theme.fg(SELECTION_FG)).bg
     c.overlay = .Some(.Confirm { text: "Sure?", yes: .KillSession })
     let yes = cells_for(s, c, .Answer { yes: true })
     let no = cells_for(s, c, .Answer { yes: false })
-    assert yes.2 == "Kill session".len() + 4 && no.2 == "Cancel".len() + 4 && yes.1 == no.1
+    assert yes.2 == width("Kill session  y") + 4 && no.2 == width("Cancel  ⏎") + 4 && yes.1 == no.1
     let f = s.frame(c, NOON)
     assert f.text_at(yes.0 + 2, yes.1) == "K" && f.text_at(no.0 + 2, no.1) == "C"
+
+    // The keys stand on the buttons, and the one that Enter presses is lit.
+    assert f.row_text(yes.1).contains("Cancel  ⏎") && f.row_text(yes.1).contains("Kill session  y")
+    assert f.at(no.0 + 2, no.1).style.bg == lit && f.at(yes.0 + 2, yes.1).style.bg != lit
 
     c.overlay = .Some(.PaneNumbers)
     assert s.hit(c, 5, 5) is .Pane { .. }
@@ -211,4 +216,14 @@ test "the path list's box does not shrink while someone types, and starts anew w
     let _ = s.frame(c, 0)
     c.overlay = .Some(listing(1, 0))
     assert box_foot(s.frame(c, 0)) < tall
+}
+
+test "a short key list uses its height for keys" {
+    let keys: Vec<KeyRow> = []
+    for group in ["Pane", "Tab", "Session", "phux"] { for i in 0..12u64 { keys.push(KeyRow { group: group.clone(), keys: "${i}", label: "Do ${i}" }) } }
+    for h in [14u64, 16, 20] {
+        let l = legend_of(keys, bphux.state.Rect { x: 0, y: 0, w: 24, h })
+        assert l.columns.len() == 1
+        std.test.assert_eq("${h}", l.columns[0].len(), h - 3)
+    }
 }
