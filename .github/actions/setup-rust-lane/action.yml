@@ -135,7 +135,10 @@ runs:
           x86_64) platform=linux-x64 ;;
           *) platform="linux-$(uname -m)" ;;
         esac
-        generation="phux-${CACHE_LANE}-${flake}"
+        # One release of mbx may find nothing in what another one stored: 2.5.1
+        # imported 1269 results of 1.29.0 and used none.
+        mbx="$("$(head -n 1 "$RUNNER_TEMP/mbx-path")/mbx" --version | tr -c 'a-z0-9.\n' '-')"
+        generation="phux-${CACHE_LANE}-${mbx}-${flake}"
         {
           echo "generation=${generation}"
           echo "cache_key=${platform}-mbx-${generation}-${lock}-${day}"
