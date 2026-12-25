@@ -16,6 +16,7 @@ import { NOTICES } from "./probes-notices.ts";
 import { PANES } from "./probes-panes.ts";
 import { PLACES } from "./probes-places.ts";
 import { PROJECTS } from "./probes-projects.ts";
+import { SETTINGS } from "./probes-settings.ts";
 import { SIDE } from "./probes-side.ts";
 import { TERMINAL } from "./probes-terminal.ts";
 import { WEEKLY } from "./probes-weekly.ts";
@@ -35,6 +36,7 @@ export const PROBES: Record<string, Probe> = {
   ...MORE,
   ...CREDENTIALS,
   ...PROJECTS,
+  ...SETTINGS,
   ...CONFIG,
   ...WEEKLY,
 };
