@@ -284,15 +284,6 @@ priv fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bo
     changed
 }
 
-/// Tells the screen readers of a Linux what the windows show.
-priv fn tell_readers(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) needs { native.AppSys } {
-    for w in a.windows {
-        let room = w.facts.window
-        let things = r.with_access(w.id) { x => desk.edge.things_in(x, room.focused) }
-        if things is .Some(things) { native.tell_reader(r.window_handle(w.id), w.title(), room.focused, (room.w, room.h), things) }
-    }
-}
-
 /// The window with the focus of those that are open.
 priv fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<u32> {
     let last: Option<u32> = .None
