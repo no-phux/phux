@@ -4,7 +4,7 @@ namespace desk.base
 /// Draws those from `first` to `end`. The picked one has its ground, when it is one of them.
 pub fn rows<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
     v.stack("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        if at is .Some(i) && i >= first && i < end { picked_ground(f, first, (i - first).to_f32() * ROW, ROW, mut v) { _ => } }
+        if at is .Some(i) && i >= first && i < end { picked_ground(f, first, true, (i - first).to_f32() * ROW, ROW, mut v) { _ => } }
         v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(i, mut v) } }
     }
 }

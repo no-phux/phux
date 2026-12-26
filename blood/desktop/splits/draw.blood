@@ -23,12 +23,8 @@ pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.notice is .None || x.help is .Some(_) { desk.base.card_row("answers", mut v) { mut v => helps(f, x, mut v) } } } }
         else { at(mut v, "message", i, x.body) { mut v => alone(f, x, says, mut v) } }
     }
-    if s.carried is .Some(p) && f.tile(p) is .Some(t) { at(mut v, "carried", 0, t.at) { mut v => wash(t.at, f.look.ground.with_alpha(0.6), ui.Color.clear(), mut v) } }
-    if s.landing is .Some(l) { at(mut v, "landing", 0, l.at) { mut v => wash(l.at, f.look.accent.with_alpha(0.08), f.look.accent, mut v) } }
-}
-
-priv fn wash(r: ui.Rect, fill: ui.Color, edge: ui.Color, mut v: ui.View<Msg>) {
-    v.stack("wash", ui.Box.fixed(r.w, r.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill, radius: desk.base.ROUND, border_w: 1.0, border_color: edge }) }
+    if s.carried is .Some(p) && f.tile(p) is .Some(t) { desk.base.lifts(f, t.at, mut v) }
+    if s.landing is .Some(l) { desk.base.lands(f, l.at, mut v) }
 }
 
 /// What this area has open over the window.

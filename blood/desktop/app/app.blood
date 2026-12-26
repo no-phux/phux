@@ -31,6 +31,8 @@ pub struct App {
     pub key_held: bool = false,
     /// Connections to whichever session was used last, until it is known which that is.
     pub any_line: Vec<u32> = [],
+    /// The sessions that the person folded, by computer and key.
+    pub folded: Vec<(str, str)> = [],
     /// What to say in connections that are still to be made.
     pub to_say: Vec<(u32, str)> = [],
     /// The app before this one crashed.
@@ -239,6 +241,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Shut { on, undo } => a.shut(w, on, undo),
             .Hide { on } => a.keep_running(w, on),
             .Divide { of, ratio } => a.divide(w, of, ratio),
+            .Fold { computer, key, on } => a.fold(computer, key, on),
             .MoveSession { line, key, onto } => if a.line(line) is .Some(n) { a.lines[n].core.move_session(key, onto) },
             .Open { over } => {
                 let top = a.windows[w].top()

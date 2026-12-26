@@ -9,7 +9,9 @@ priv struct KeptDraft { id: str = "", name: str = "", ask: str = "", text: str =
 @derive(std.Json)
 priv struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [], drafts: Vec<KeptDraft> = [] }
 @derive(std.Json)
-pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [] }
+priv struct KeptFold { computer: str = "", session: str = "" }
+@derive(std.Json)
+pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [], folded: Vec<KeptFold> = [] }
 
 /// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
 pub fn App.restore(mut a: App, text: str) -> bool {
@@ -17,6 +19,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
     a.updates.told = all.version.clone()
     a.gone = all.closed.clone()
     a.told = all.told.clone()
+    a.folded = [(x.computer.clone(), x.session.clone()) for x in all.folded]
     for w in all.windows {
         let frames: Vec<Held> = []
         for f in w.frames {
@@ -85,7 +88,7 @@ priv fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].
 
 /// What to write down, or empty while a connection has not said what it shows.
 pub fn App.kept(a: App) -> str {
-    let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told) }
+    let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told), folded: [KeptFold { computer: x.0.clone(), session: x.1.clone() } for x in a.folded] }
     for w in a.windows {
         if w.is_quick() { continue }
         let one = KeptWindow { at: w.facts.at, list: w.list, list_width: w.list_w.to_f64(), full: w.full.clone() }

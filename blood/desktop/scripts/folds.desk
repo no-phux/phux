@@ -1,0 +1,34 @@
+# Drags a session to its place in the list, and folds one by its arrow and by a key. A jump into it unfolds it.
+size 1000 640
+focus
+wait $
+run split-right
+sh for s in other third; do phux new -s $s --json; done
+wait third
+sleep 500
+hold 60 118 60 300
+shot folds-dragged.png
+drop 60 300
+sleep 500
+tree -
+shot folds-dropped.png
+move 60 200
+shot folds-arrow.png
+click Fold work
+wait 2 panes, text
+gone Fold work
+shot folds-folded.png
+linux key ctrl-shift-l
+mac key cmd-l
+wait Fold work
+click Fold work
+wait 2 panes, text
+click other folds
+sleep 300
+wait 2 panes, text
+linux key ctrl-shift-k
+mac key cmd-k
+type work shell
+key enter
+gone 2 panes, text
+shot folds-jumped.png

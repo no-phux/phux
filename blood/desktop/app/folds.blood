@@ -1,0 +1,30 @@
+/// The sessions that the person folded in the list. Nothing folds by itself, and it is for this computer alone.
+namespace desk.app
+
+pub fn App.fold(mut a: App, computer: str, key: str, on: bool) {
+    a.folded.retain { x => x.0 != computer || x.1 != key }
+    if on { a.folded.push((computer.clone(), key.clone())) }
+    a.behind = true
+}
+
+/// One that is gone from a computer which has said all of its sessions is forgotten.
+pub fn App.mark_folded(mut a: App, mut all: Vec<desk.base.Computer>) {
+    for c in all {
+        if !(c.stands is .Here) || c.sessions.is_empty() || c.sessions.any({ s => s.key is .None }) { continue }
+        a.folded.retain { x => x.0 != c.name || c.sessions.any({ s => s.key == .Some(x.1.clone()) }) }
+    }
+    for c in mut all { for s in mut c.sessions { if s.key is .Some(key) { s.folded = a.folded.any({ x => x.0 == c.name && x.1 == key }) } } }
+}
+
+/// The session that the keyboard has come to is not folded any longer. The one it begins in stays as it was left.
+pub fn App.unfold_where(mut a: App, w: u64, computers: [desk.base.Computer]) {
+    let at = a.windows[w].facts.at
+    if at >= a.windows[w].facts.frames.len() { return }
+    let (computer, session) = (a.windows[w].facts.frames[at].computer.clone(), a.windows[w].facts.frames[at].session.clone())
+    let key: Option<str> = .None
+    for c in computers { if c.name == computer { for s in c.sessions { if s.name == session { key = s.key.clone() } } } }
+    let .Some(key) = key else { return }
+    let here = (computer, key)
+    let was = std.mem.replace(mut a.windows[w].areas.list.stood, .Some(here.clone()))
+    if was is .Some(x) && x != here && a.folded.contains(here) { a.fold(here.0, here.1, false) }
+}
