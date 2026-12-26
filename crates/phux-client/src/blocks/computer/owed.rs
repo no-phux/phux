@@ -186,30 +186,43 @@ impl Owed {
     /// Another connection is there: everything is to be asked for again on it,
     /// but for what is over with the one before.
     pub(super) fn again(&mut self, hello: &HelloOk) -> Vec<Settled> {
-        for one in &mut self.0 {
-            one.request = None;
-        }
-        self.gives_up(|one| one.is_old().or_else(|| one.is_over(hello)))
+        self.breaks();
+        self.gives_up(BTreeSet::new(), |one| {
+            one.is_old().or_else(|| one.is_over(hello))
+        })
     }
 
     /// No connection is there: what nobody waits for any more is over.
     pub(super) fn runs_out(&mut self) -> Vec<Settled> {
-        self.gives_up(One::is_old)
+        self.breaks();
+        self.gives_up(BTreeSet::new(), One::is_old)
     }
 
     /// No connection is to come: everything is over.
     pub(super) fn ends(&mut self, why: &str) -> Vec<Settled> {
-        self.gives_up(|one| Some(one.given_up(why)))
+        self.gives_up(BTreeSet::new(), |one| Some(one.given_up(why)))
     }
 
-    /// Forget each one that something became of, and what was typed into the
-    /// same block after it: without that it may mean something else.
-    fn gives_up(&mut self, what: impl Fn(&One) -> Option<Became>) -> Vec<Settled> {
-        let mut stopped = BTreeSet::new();
+    /// Nobody answers on the connection before any more.
+    fn breaks(&mut self) {
+        for one in &mut self.0 {
+            one.request = None;
+        }
+    }
+
+    /// Forget each one that something became of, and what is still to go into
+    /// the same block after it, or into one that is `stopped`: without what was
+    /// before, it may mean something else.
+    fn gives_up(
+        &mut self,
+        mut stopped: BTreeSet<wire::BlockRef>,
+        what: impl Fn(&One) -> Option<Became>,
+    ) -> Vec<Settled> {
         let mut over = Vec::new();
         self.0.retain(|one| {
             let into = one.typed_into();
-            let is_behind = into.is_some_and(|block| stopped.contains(&block));
+            let is_behind =
+                one.request.is_none() && into.is_some_and(|block| stopped.contains(&block));
             let became = what(one).or_else(|| {
                 is_behind.then(|| one.given_up("what was typed before it did not go in"))
             });
@@ -249,8 +262,23 @@ impl Owed {
         Ok(due)
     }
 
-    /// What came of one of them, if this server says it.
-    pub(super) fn hear(&mut self, message: &ToClient, server: wire::InstanceId) -> Option<Settled> {
+    /// What this server says that became of one, and with it of what waits
+    /// behind it.
+    pub(super) fn hear(&mut self, message: &ToClient, server: wire::InstanceId) -> Vec<Settled> {
+        let Some((one, became)) = self.settle(message) else {
+            return Vec::new();
+        };
+        if matches!(became, Became::Done(_)) {
+            return vec![(one.operation, became)];
+        }
+        let stopped = one.typed_into().into_iter().collect();
+        let mut over = vec![(one.operation, one.did_not(server, became))];
+        over.extend(self.gives_up(stopped, |_| None));
+        over
+    }
+
+    /// Take the one that the message is about, and what it says of it.
+    fn settle(&mut self, message: &ToClient) -> Option<(One, Became)> {
         let (number, became) = match message {
             ToClient::Done(done) => (done.request_id, Became::Done(None)),
             ToClient::AppliedOk(done) => {
@@ -281,10 +309,6 @@ impl Owed {
         };
         let is_it = |one: &One| one.request == Some(number);
         let one = self.0.remove(self.0.iter().position(is_it)?)?;
-        let became = match became {
-            Became::Done(_) => became,
-            became => one.did_not(server, became),
-        };
-        Some((one.operation, became))
+        Some((one, became))
     }
 }

@@ -5,9 +5,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phux_client_runtime::Target;
 use phux_client_runtime::connection::{Way, WayError};
 use phux_client_runtime::session::{Session, control_caps};
+use phux_client_runtime::{Target, Transport};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
@@ -92,13 +92,18 @@ impl Line {
 }
 
 /// Whether a 1.x server answers there. Over QUIC one hangs up before its
-/// refusal of a 2.0 client is out, so it is asked in its own words.
+/// refusal of a 2.0 client is out, so it is asked in its own words. Nowhere
+/// else: another way may ask the person to sign in once more.
 async fn is_old(target: &Target, name: &str, within: Duration) -> bool {
-    let Ok(dial) = target.plan().await else {
+    if !matches!(target.transport, Transport::Quic(_) | Transport::Iroh(_)) {
         return false;
-    };
-    let asks = Box::pin(Session::connect(&dial, name.to_owned(), control_caps()));
-    matches!(tokio::time::timeout(within, asks).await, Ok(Ok(_)))
+    }
+    let asks = Box::pin(async {
+        let dial = target.plan().await.ok()?;
+        let session = Session::connect(&dial, name.to_owned(), control_caps());
+        session.await.ok()
+    });
+    matches!(tokio::time::timeout(within, asks).await, Ok(Some(_)))
 }
 
 async fn local(socket: &Path) -> Result<Way, LinkError> {

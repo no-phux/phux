@@ -6,14 +6,14 @@ use std::time::Duration;
 use bytes::{Buf as _, Bytes};
 use tokio::io::AsyncWriteExt as _;
 
-use super::{Io, LinkError, budgeted, refused_or};
+use super::{Io, LinkError, budgeted, message_budget, refused_or};
 
 /// Frames that wait to be written, the oldest first.
 #[derive(Debug, Default)]
 pub(crate) struct Waits {
     frames: VecDeque<Bytes>,
-    /// What was taken may not be on its way.
-    unflushed: bool,
+    /// How much was taken that may not be on its way.
+    unflushed: usize,
 }
 
 impl Waits {
@@ -28,7 +28,8 @@ impl Waits {
 }
 
 impl Io {
-    /// Write all that waits. Each part of it has `stall` to be taken.
+    /// Write all that waits. Each part of it has `stall` to be taken,
+    /// and a long message of a WebSocket more.
     pub(crate) async fn write_waits(
         &mut self,
         waits: &mut Waits,
@@ -43,29 +44,33 @@ impl Io {
                         let zero = std::io::ErrorKind::WriteZero;
                         return Err(LinkError::Write(zero.into()));
                     }
-                    waits.unflushed = true;
+                    waits.unflushed += written;
                     frame.advance(written);
                     if frame.is_empty() {
                         waits.frames.pop_front();
                     }
                 }
-                if waits.unflushed {
+                if waits.unflushed > 0 {
                     let flushed = budgeted(stall, writer.flush(), LinkError::Write).await;
                     flushed.map_err(|why| refused_or(why, quic.as_ref()))?;
                 }
             }
             Self::Ws { writer, .. } => {
+                // It takes whole messages, and a long one takes its time.
+                let within = |len| message_budget(len).max(stall);
                 while let Some(frame) = waits.frames.front() {
-                    budgeted(stall, writer.feed(frame), LinkError::Ws).await?;
-                    waits.unflushed = true;
+                    let len = waits.unflushed + frame.len();
+                    budgeted(within(len), writer.feed(frame), LinkError::Ws).await?;
+                    waits.unflushed = len;
                     waits.frames.pop_front();
                 }
-                if waits.unflushed {
-                    budgeted(stall, writer.flush(), LinkError::Ws).await?;
+                if waits.unflushed > 0 {
+                    let within = within(waits.unflushed);
+                    budgeted(within, writer.flush(), LinkError::Ws).await?;
                 }
             }
         }
-        waits.unflushed = false;
+        waits.unflushed = 0;
         Ok(())
     }
 

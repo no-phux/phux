@@ -365,6 +365,37 @@ fn over_websocket_each_key_goes_in_once_whatever_breaks() -> Tested {
     types_through(paired, target, &between)
 }
 
+/// It is no break if a picture takes long to go up.
+#[test]
+fn what_takes_long_to_go_up_goes_up_once() -> Tested {
+    const LONG: usize = 128 * 1024;
+    let mut paired = Paired::new()?;
+    let between = Between::tcp(paired.web)?;
+    let mut phone = Phone::new(paired.target(&format!("wss://{}", between.at))?)?;
+    let session = phone.shows();
+    phone.is_back();
+    let block = phone.opens(session)?;
+    let line = format!("stty raw -echo; printf 1 >got; head -c {LONG} | wc -c >>got");
+    let keys = phone.types(block, &line);
+    phone.are_done(keys);
+    paired.here.has("1");
+    between.is_slow(Duration::from_millis(500));
+    let long = phone.computer.once(Once::Input {
+        block: block.block,
+        run: block.run,
+        act: Act::Pasted,
+        input: wire::Opaque::new(TYPED, vec![b'x'; LONG]),
+    });
+    phone.computer.look();
+    phone.are_done(vec![long]);
+    paired.here.has(&format!("1{LONG}\n"));
+    let broke = |news: &News| matches!(news, News::Away | News::Here);
+    assert!(!phone.news.iter().any(broke), "{:?}", phone.news);
+    paired.here.stops()?;
+    paired.server.wait()?;
+    Ok(())
+}
+
 /// It was paired before there was any 2.0, and nobody pairs it again.
 #[test]
 fn a_phone_finds_out_by_itself_that_its_computer_switched() -> Tested {

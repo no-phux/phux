@@ -23,9 +23,8 @@ fn another(hello: &HelloOk) -> HelloOk {
     }
 }
 
-fn typed() -> Owed {
-    let mut owed = Owed::default();
-    let input = Once::Input {
+fn key() -> Once {
+    Once::Input {
         block: wire::BlockRef {
             host: wire::HostKey::from_bytes([2; 16]),
             block: wire::BlockKey::from_bytes([3; 16]),
@@ -33,8 +32,12 @@ fn typed() -> Owed {
         run: wire::RunId(5),
         act: Act::Typed,
         input: wire::Opaque::new("terminal.bytes/1", vec![b'a']),
-    };
-    owed.add(KEY, input);
+    }
+}
+
+fn typed() -> Owed {
+    let mut owed = Owed::default();
+    owed.add(KEY, key());
     owed
 }
 
@@ -82,7 +85,7 @@ fn a_key_is_sent_again_as_the_same_one_for_the_same_run() -> Tested {
         operation: None,
     };
     let became = owed.hear(&done.into(), next.server);
-    assert!(matches!(became, Some((KEY, Became::Done(None)))));
+    assert!(matches!(became[..], [(KEY, Became::Done(None))]));
     assert!(owed.is_empty());
     Ok(())
 }
@@ -95,7 +98,7 @@ fn a_key_for_a_program_that_is_gone_is_said_not_to_be_typed() -> Tested {
     sends(&mut owed, &hello, 8)?;
     let became = owed.hear(&other_run(8), hello.server);
     assert!(
-        matches!(became, Some((KEY, Became::NotSent(_)))),
+        matches!(became[..], [(KEY, Became::NotSent(_))]),
         "{became:?}"
     );
     Ok(())
@@ -111,7 +114,7 @@ fn what_another_server_did_with_a_key_is_not_known() -> Tested {
     sends(&mut owed, &next, 8)?;
     let became = owed.hear(&other_run(8), next.server);
     assert!(
-        matches!(became, Some((KEY, Became::Unknown(_)))),
+        matches!(became[..], [(KEY, Became::Unknown(_))]),
         "{became:?}"
     );
     Ok(())
@@ -152,5 +155,34 @@ fn what_was_asked_for_long_ago_is_not_done_a_second_time() -> Tested {
     kept.0[0].since -= ASKED_FOR * 2;
     let over = kept.again(&hello);
     assert!(matches!(over[..], [(KEY, Became::NotSent(_))]), "{over:?}");
+    Ok(())
+}
+
+/// Half a line and its Enter may be another command.
+#[test]
+fn nothing_goes_in_behind_a_key_that_did_not() -> Tested {
+    let hello = minds_the_run();
+    let many = || {
+        let mut owed = Owed::default();
+        for _ in 0..ON_THE_WAY + 2 {
+            owed.add(KEY, key());
+        }
+        owed
+    };
+    let next = std::cell::Cell::new(0);
+    let number = || {
+        next.set(next.get() + 1);
+        next.get()
+    };
+    let mut owed = many();
+    assert_eq!(owed.due(hello.server, &number)?.len(), ON_THE_WAY);
+    let over = owed.hear(&other_run(3), hello.server);
+    let is_said = |(_, how): &Settled| matches!(how, Became::NotSent(_));
+    assert!(over.len() == 3 && over.iter().all(is_said), "{over:?}");
+    assert!(owed.due(hello.server, &number)?.is_empty());
+
+    let mut owed = many();
+    owed.0[0].since -= TYPED_FOR * 2;
+    assert_eq!(owed.again(&hello).len(), ON_THE_WAY + 2);
     Ok(())
 }
