@@ -120,8 +120,10 @@ fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
     await_occupant_where(&server, &target, "bash at its prompt", PaneOccupantRecord::asker_gone);
     server.success(&["ask", "--id", "q1", "--suggest", "Yes", &target, "Deploy?"]);
     let (code, _, stderr) = server.run(&["agent", "answer", "--id", "q1", "--choice", "1", &target]);
+    // The server withdraws the question itself, and the client asks for that
+    // when it was quicker: the words differ, the refusal does not.
     assert_ne!(code, 0, "refused");
-    assert!(stderr.contains("question was closed"), "{stderr}");
+    assert!(stderr.contains("question"), "{stderr}");
     let questions = server.run_with_env(&["agent", "questions", &target], &[]);
     assert!(!questions.contains("\"q1\""), "the dead question is withdrawn: {questions}");
     let shot = server.run_with_env(&["snapshot", &target], &[]);
