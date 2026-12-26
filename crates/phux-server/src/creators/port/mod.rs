@@ -327,8 +327,17 @@ impl Inner {
                 saved,
                 kept,
             } => {
-                let answer = self.creator.review(&flavor, &saved, kept.as_ref()).into();
-                self.core.said(FromCreator::StartReview { request, answer });
+                // It may read files, and there may be many to look at.
+                let creator = self.creator.clone();
+                let review = tokio::task::spawn_blocking(move || {
+                    creator.review(&flavor, &saved, kept.as_ref())
+                });
+                let failed = |_| Err(Refused::new("its creator failed to say it"));
+                let work = Box::pin(async move { review.await.unwrap_or_else(failed) });
+                self.later(work, move |_, review| FromCreator::StartReview {
+                    request,
+                    answer: review.into(),
+                });
             }
             ToCreator::BlockAnnounced { external, answer } => {
                 self.announced(&external, answer.into());
