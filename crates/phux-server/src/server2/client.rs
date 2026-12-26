@@ -72,6 +72,8 @@ pub(super) struct Out {
     waits: Rc<Cell<usize>>,
     /// So much of that is of pictures.
     pictures: Rc<Cell<usize>>,
+    /// And so much is carried for its forwards.
+    carried: Rc<Cell<usize>>,
     /// It is to be let go.
     over: Rc<Notify>,
     /// Nothing that waits is for it any more, but the last.
@@ -87,7 +89,18 @@ struct Queued {
     frame: Bytes,
     /// The view it is for.
     stream: Option<StreamId>,
-    is_picture: bool,
+    turn: Turn,
+}
+
+/// What a message waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    /// Nothing.
+    Soon,
+    /// It is part of a picture, which everything of another view overtakes.
+    Picture,
+    /// Everything else, for it is a piece of what a forward carries.
+    Last,
 }
 
 /// The writer's end.
@@ -101,12 +114,17 @@ pub(super) struct Written {
     /// The views take turns, so nor does it hold up a small picture there and
     /// the keys behind that.
     later: VecDeque<VecDeque<Queued>>,
+    /// What forwards carry, one piece at a time behind all that.
+    last_of_all: VecDeque<Queued>,
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
+    carried: Rc<Cell<usize>>,
     last: Rc<Cell<bool>>,
     is_cut: Rc<Cell<bool>>,
     /// Bytes of pictures that were taken and not written yet.
     taken: usize,
+    /// The same of what forwards carry.
+    taken_last: usize,
     /// Where each message of the last batch ends in it.
     ends: Vec<usize>,
 }
@@ -116,11 +134,13 @@ impl Out {
         let (send, recv) = mpsc::unbounded_channel();
         let waits = Rc::new(Cell::new(0));
         let pictures = Rc::new(Cell::new(0));
+        let carried = Rc::new(Cell::new(0));
         let last = Rc::new(Cell::new(false));
         let out = Self {
             send,
             waits: waits.clone(),
             pictures: pictures.clone(),
+            carried: carried.clone(),
             over: Rc::new(Notify::new()),
             is_cut: Rc::default(),
             last: last.clone(),
@@ -130,11 +150,14 @@ impl Out {
             recv,
             soon: VecDeque::new(),
             later: VecDeque::new(),
+            last_of_all: VecDeque::new(),
             waits,
             pictures,
+            carried,
             last,
             is_cut: out.is_cut.clone(),
             taken: 0,
+            taken_last: 0,
             ends: Vec::new(),
         };
         (out, written)
@@ -142,15 +165,20 @@ impl Out {
 
     /// Queue a message.
     pub(super) fn say(&self, message: impl Into<ToClient>) {
-        self.queue(&message.into(), false);
+        self.queue(&message.into(), Turn::Soon);
     }
 
     /// Queue a part of a picture.
     pub(super) fn say_picture(&self, message: impl Into<ToClient>) {
-        self.queue(&message.into(), true);
+        self.queue(&message.into(), Turn::Picture);
     }
 
-    fn queue(&self, message: &ToClient, is_picture: bool) {
+    /// Queue a piece of what a forward carries, which holds up nothing else.
+    pub(super) fn say_last(&self, message: impl Into<ToClient>) {
+        self.queue(&message.into(), Turn::Last);
+    }
+
+    fn queue(&self, message: &ToClient, turn: Turn) {
         if self.is_cut.get() {
             return;
         }
@@ -162,8 +190,10 @@ impl Out {
             return;
         }
         self.waits.set(self.waits.get() + frame.len());
-        if is_picture {
-            self.pictures.set(self.pictures.get() + frame.len());
+        match turn {
+            Turn::Soon => {}
+            Turn::Picture => self.pictures.set(self.pictures.get() + frame.len()),
+            Turn::Last => self.carried.set(self.carried.get() + frame.len()),
         }
         if self.waits.get() > MOST_BYTES {
             tracing::warn!("a client does not read what it is sent");
@@ -174,7 +204,7 @@ impl Out {
         drop(self.send.send(Queued {
             frame: frame.freeze(),
             stream: stream_of(message),
-            is_picture,
+            turn,
         }));
     }
 
@@ -216,7 +246,7 @@ impl Out {
         drop(self.send.send(Queued {
             frame: Bytes::new(),
             stream: None,
-            is_picture: false,
+            turn: Turn::Soon,
         }));
     }
 
@@ -233,7 +263,7 @@ impl Out {
     /// Whether so much waits that another picture has to wait too. So at most
     /// one large one is held for a client that does not read.
     pub(super) fn is_full(&self) -> bool {
-        self.waits.get() > BEHIND_BYTES
+        self.waits.get() - self.carried.get() > BEHIND_BYTES
     }
 
     /// Whether some of a picture waits. The next one waits for that, so a key
@@ -246,7 +276,7 @@ impl Out {
     /// waits otherwise, and would put a view behind by itself: that would get
     /// a new one each time, for as long as the program says anything.
     pub(super) fn is_behind(&self) -> bool {
-        self.waits.get() - self.pictures.get() > BEHIND_BYTES
+        self.waits.get() - self.pictures.get() - self.carried.get() > BEHIND_BYTES
     }
 
     /// Until the server gives the client up.
@@ -274,7 +304,7 @@ impl Written {
     /// Put what to write next into `batch`, once there is something. `false`
     /// when nothing more comes.
     pub(super) async fn fill(&mut self, batch: &mut BytesMut) -> bool {
-        if self.soon.is_empty() && self.later.is_empty() {
+        if self.soon.is_empty() && self.later.is_empty() && self.last_of_all.is_empty() {
             let next = if self.last.get() {
                 self.recv.try_recv().ok()
             } else {
@@ -297,6 +327,7 @@ impl Written {
         }
         if self.is_cut.get() {
             self.later.clear();
+            self.last_of_all.clear();
             let last = self.soon.len().saturating_sub(1);
             self.soon.drain(..last);
         }
@@ -317,7 +348,7 @@ impl Written {
             while let Some(next) = view.pop_front() {
                 batch.extend_from_slice(&next.frame);
                 self.ends.push(batch.len());
-                if next.is_picture {
+                if next.turn == Turn::Picture {
                     self.taken += next.frame.len();
                     break;
                 }
@@ -326,6 +357,11 @@ impl Written {
                 self.later.push_back(view);
             }
         }
+        if let Some(piece) = self.last_of_all.pop_front() {
+            batch.extend_from_slice(&piece.frame);
+            self.ends.push(batch.len());
+            self.taken_last += piece.frame.len();
+        }
         batch.len() > had
     }
 
@@ -333,9 +369,13 @@ impl Written {
         let is_its = |view: &&mut VecDeque<Queued>| {
             queued.stream.is_some() && view.front().map(|held| held.stream) == Some(queued.stream)
         };
+        if queued.turn == Turn::Last {
+            self.last_of_all.push_back(queued);
+            return;
+        }
         match self.later.iter_mut().find(is_its) {
             Some(view) => view.push_back(queued),
-            None if queued.is_picture => self.later.push_back(VecDeque::from([queued])),
+            None if queued.turn == Turn::Picture => self.later.push_back(VecDeque::from([queued])),
             None => self.soon.push_back(queued),
         }
     }
@@ -350,7 +390,9 @@ impl Written {
         let taken = std::mem::take(&mut self.taken);
         self.pictures.set(self.pictures.get().saturating_sub(taken));
         self.waits.set(self.waits.get().saturating_sub(bytes));
-        self.waits.get() < BEHIND_BYTES / 4
+        let taken = std::mem::take(&mut self.taken_last);
+        self.carried.set(self.carried.get().saturating_sub(taken));
+        self.waits.get() - self.carried.get() < BEHIND_BYTES / 4
     }
 }
 
@@ -385,5 +427,54 @@ impl Client {
                 self.out.say(event);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::{Bytes, BytesMut};
+    use phux_protocol::v2::Opaque;
+    use phux_protocol::v2::server::{BlockResult, ToClient};
+    use phux_protocol::wire::framing::split_frame;
+
+    use super::{BEHIND_BYTES, Out};
+
+    fn piece(request_id: u32, bytes: usize) -> BlockResult {
+        BlockResult {
+            request_id,
+            result: Opaque::new("a/1", vec![0; bytes]),
+            operation: None,
+        }
+    }
+
+    fn numbers(batch: &mut BytesMut) -> Vec<u32> {
+        let mut numbers = Vec::new();
+        while let Ok(Some(frame)) = split_frame(batch) {
+            let frame: Bytes = frame.freeze();
+            let message = phux_protocol::v2::FromServer::decode(&frame);
+            if let Ok(phux_protocol::v2::FromServer::Client(ToClient::BlockResult(one))) = message {
+                numbers.push(one.request_id);
+            }
+        }
+        numbers
+    }
+
+    /// So a key waits for one piece at most, and no view stops because of a copy.
+    #[test]
+    fn what_a_forward_carries_waits_for_all_else() {
+        let (out, mut written) = Out::new();
+        for number in 1..=3 {
+            out.say_last(piece(number, BEHIND_BYTES));
+        }
+        out.say(piece(10, 1));
+        assert!(!out.is_behind() && !out.is_full());
+        let mut batch = BytesMut::new();
+        assert!(written.pull(&mut batch));
+        let first = batch.len();
+        assert_eq!(numbers(&mut batch), [10, 1]);
+        assert!(written.wrote(first));
+        out.say(piece(11, 1));
+        assert!(written.pull(&mut batch));
+        assert_eq!(numbers(&mut batch), [11, 2]);
     }
 }

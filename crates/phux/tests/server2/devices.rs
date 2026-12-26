@@ -76,6 +76,19 @@ fn a_paired_device_does_what_the_owner_does_here() -> Result<(), Box<dyn Error>>
     }
     let said = here.phux(&["run", "near/@1", "echo", "from-afar"])?;
     assert!(said.out.contains("from-afar"), "{said:?}");
+    // Whose listener it is says who the device is, and not what it is called.
+    let mut listens = here.command(&["forward", "-L", "0:localhost:1"]).spawn()?;
+    let id = until("a listener", || {
+        let said = here
+            .phux(&["forward", "ls", "--json", "--remote", "near"])
+            .ok()?;
+        let id = said.json()["listeners"][0]["id"].as_u64()?;
+        Some(id.to_string())
+    });
+    let said = here.phux(&["forward", "close", &id, "--remote", "near"])?;
+    assert!(said.err.contains("only the owner"), "{said:?}");
+    here.does(&["forward", "close", &id])?;
+    assert!(listens.wait()?.success());
     let doctor = here.phux(&["doctor", "--json"])?;
     assert!(doctor.out.contains(&quic), "{doctor:?}");
 

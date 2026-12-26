@@ -95,8 +95,11 @@ pub async fn serve_accepted(
 }
 
 /// A dialed local target.
-enum Local {
+#[derive(Debug)]
+pub enum Local {
+    /// A TCP connection.
     Tcp(TcpStream),
+    /// A Unix socket's.
     #[cfg(unix)]
     Unix(tokio::net::UnixStream),
 }
@@ -108,7 +111,11 @@ fn abandon(client: &Client, forward: u64, why: String) -> ForwardError {
     ForwardError::Local(why)
 }
 
-async fn dial(target: &LocalTarget) -> std::io::Result<Local> {
+/// Connect to `target`.
+///
+/// # Errors
+/// The machine's policy forbids it, or nothing answers there.
+pub async fn dial(target: &LocalTarget) -> std::io::Result<Local> {
     phux_dial::network::MachinePolicy::read().transport("forward", None)?;
     match target {
         LocalTarget::Tcp { host, port } => dial_tcp(host, *port).await,

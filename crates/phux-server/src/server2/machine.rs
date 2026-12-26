@@ -9,6 +9,7 @@ use bytes::Bytes;
 use phux_config::instance::running_executable;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
+use phux_protocol::v2::forward;
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS, CheckoutAsked,
     FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS,
@@ -24,6 +25,7 @@ use tokio::time::Instant;
 
 use super::again;
 use super::approvals;
+use super::forwards;
 use super::host::Host;
 use super::keys;
 use super::search;
@@ -38,6 +40,20 @@ use crate::ssh_agent::Brokers as _;
 /// A little more than the work behind each of them allows itself.
 const WITHIN_MS: u32 = 100_000;
 
+/// Those that do more than read.
+const WRITES: [&str; 10] = [
+    APPROVE,
+    KEEP_AWAKE,
+    PUT,
+    SSH_REPLY,
+    forward::ANNOUNCE,
+    forward::CLOSE,
+    forward::LISTEN,
+    forward::OPEN,
+    forward::STOP,
+    forward::WRITE,
+];
+
 pub(super) type Answered = Result<Opaque, CallFailed>;
 
 /// Whoever has the right to type could run the same in a shell, and nobody else
@@ -49,7 +65,7 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
-        effect: if [APPROVE, KEEP_AWAKE, PUT, SSH_REPLY].contains(&name) {
+        effect: if WRITES.contains(&name) {
             Effect::Write
         } else {
             Effect::Read
@@ -71,13 +87,41 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         ..method((name, &[][..]))
     };
     let types = [
-        AGENTS, CHECKLIST, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, LISTENERS, PATHS, PUT, SSH_NEXT,
+        AGENTS,
+        CHECKLIST,
+        CHECKOUT,
+        FILE,
+        FOLDER,
+        KEEP_AWAKE,
+        LISTENERS,
+        PATHS,
+        PUT,
+        SSH_NEXT,
         SSH_REPLY,
+        forward::ANNOUNCE,
+        forward::CLOSE,
+        forward::LISTEN,
+        forward::NEXT,
+        forward::OPEN,
+        forward::STOP,
     ];
     let types = types.map(|name| (name, &[Verb::Input][..]));
-    let looks = [(AWAKE, &[Verb::Observe][..])];
+    let looks = [
+        (AWAKE, &[Verb::Observe][..]),
+        (forward::LIST, &[Verb::Inventory]),
+    ];
+    // Whoever is at the other end may take as long as it likes.
+    let carries = [forward::READ, forward::WRITE].map(|name| MethodSpec {
+        timeout_ms: u32::MAX,
+        ..method((name, &[Verb::Input][..]))
+    });
     let others = [APPROVALS, APPROVE, SEARCH].map(|name| (name, &[][..]));
-    let reads = types.into_iter().chain(looks).chain(others).map(method);
+    let reads = types
+        .into_iter()
+        .chain(looks)
+        .chain(others)
+        .map(method)
+        .chain(carries);
     let wholes = [
         whole(RELOAD, Effect::Write, Repeat::Safe),
         whole(COMPUTERS, Effect::Read, Repeat::Safe),
@@ -109,11 +153,11 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         AWAKE => json(&host.with(|server, _| server.awake.held.clone())),
         LISTENERS => json(&host.with(|server, _| server.reached_at.read())),
         SSH_NEXT => {
-            forwards(&host)?;
+            lends_keys(&host)?;
             Ok(opaque(SSH_AGENT, keys::next(&host, client).await))
         }
         SSH_REPLY => {
-            forwards(&host)?;
+            lends_keys(&host)?;
             let (id, message) = ssh_replied(&call)?;
             if !host.broker(|broker| broker.reply(client, id, message)) {
                 return Err(refused(format!("no ssh-agent request {id} waits for you")));
@@ -178,15 +222,16 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             json(&door.ask(ask).await.map_err(refused)?)
         }
         PUT => super::put::answer(&host, client, &call).await,
+        name if name.starts_with(forward::FORWARDS) => forwards::answer(&host, client, &call).await,
         other => Err(refused(format!("no method {other}"))),
     }
 }
 
-fn refused(why: impl Into<String>) -> CallFailed {
+pub(super) fn refused(why: impl Into<String>) -> CallFailed {
     CallFailed::Refused { why: why.into() }
 }
 
-fn asked<T: DeserializeOwned>(call: &Method) -> Result<T, CallFailed> {
+pub(super) fn asked<T: DeserializeOwned>(call: &Method) -> Result<T, CallFailed> {
     if &*call.args.format != JSON {
         return Err(refused(format!("{} is asked in {JSON}", call.name)));
     }
@@ -194,7 +239,7 @@ fn asked<T: DeserializeOwned>(call: &Method) -> Result<T, CallFailed> {
 }
 
 /// Whether the person's config lets programs here use a client's ssh keys.
-fn forwards(host: &Host) -> Result<(), CallFailed> {
+fn lends_keys(host: &Host) -> Result<(), CallFailed> {
     if host.broker(|broker| broker.socket.is_some()) {
         return Ok(());
     }
@@ -213,14 +258,14 @@ fn ssh_replied(call: &Method) -> Result<(u64, Vec<u8>), CallFailed> {
     })
 }
 
-fn opaque(format: &str, bytes: Bytes) -> Opaque {
+pub(super) fn opaque(format: &str, bytes: Bytes) -> Opaque {
     Opaque {
         format: format.into(),
         bytes,
     }
 }
 
-fn json(answer: &impl Serialize) -> Answered {
+pub(super) fn json(answer: &impl Serialize) -> Answered {
     let json = serde_json::to_vec(answer).map_err(|why| CallFailed::Failed {
         why: why.to_string(),
     })?;
