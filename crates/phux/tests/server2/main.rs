@@ -23,6 +23,7 @@ mod input;
 mod lease;
 mod life;
 mod looks;
+mod moving;
 mod open;
 mod person;
 mod pictures;
