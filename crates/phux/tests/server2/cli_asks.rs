@@ -184,6 +184,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
         ],
     );
     assert_eq!(level, "unsupported_server");
+    let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
+    assert_eq!(shared, "unsupported_server");
     let noted = phux(
         &server,
         &["notify", "--json", "--pane", &at, "built", "done"],
