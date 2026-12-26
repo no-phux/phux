@@ -183,6 +183,38 @@ while read -r line; do :; done
     does("blocked");
 }
 
+/// A person says yes in the dialog itself, and no hook tells of that: the
+/// question is over at once and not when the tool is.
+#[test]
+fn a_question_is_over_when_its_dialog_is_gone() {
+    const ASKS: &str = r"
+printf '────────\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n'
+read -r line
+printf '\033[2J\033[Hbuilding\n'
+while read -r line; do :; done
+";
+    let server = Server::new();
+    let at = with(&server, "work", &[&claude(&server), "-c", ASKS]);
+    let does = |wanted: &str| until(wanted, || (state(&server, &at) == wanted).then_some(()));
+    let asks = || phux(&server, &["agent", "questions", &at]).json()["questions"][0].is_object();
+    does("blocked");
+    open(&server, &at);
+    emit(&server, &at, "tool_start", &json!({}));
+    does("working");
+    emit(
+        &server,
+        &at,
+        "ask",
+        &json!({"id": "q", "question": "Build?"}),
+    );
+    does("blocked");
+    until("it is asked", || asks().then_some(()));
+    let typed = phux(&server, &["send-keys", &at, "Enter"]);
+    assert_eq!(typed.code, Some(0), "{typed:?}");
+    does("working");
+    until("nothing is asked", || (!asks()).then_some(()));
+}
+
 /// With the codes and exits of a 1.x server.
 #[test]
 fn what_is_wrong_is_refused() {

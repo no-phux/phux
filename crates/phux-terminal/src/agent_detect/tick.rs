@@ -44,6 +44,7 @@ impl AgentDetector {
             // re-arm one republish from the screen.
             self.invalidate_published();
             self.stream_state = None;
+            self.dialog_seen = false;
         }
         self.live_session_held = live_session;
 
@@ -92,7 +93,8 @@ impl AgentDetector {
         let (derived, visible_idle, matched) = match screen {
             // Nothing ever derived and no scan: hold. Guessing `idle` here
             // would latch, since `wants_screen` would then never scan.
-            None if self.current.is_none() => return DetectOutcome::Quiet,
+            // And the same screen says nothing new of a dialog.
+            None if self.current.is_none() || self.dialog_seen => return DetectOutcome::Quiet,
             // Scan skipped: hold the last derivation (not a fresh match).
             None => (self.current.unwrap_or(DetectedState::Idle), false, false),
             Some(lines) => {
@@ -126,6 +128,9 @@ impl AgentDetector {
             }
         };
 
+        self.dialog = matched && derived == DetectedState::Blocked;
+        self.dialog_seen |= self.dialog && self.stream_state == Some(DetectedState::Blocked);
+
         // 4. Asymmetric hysteresis.
         let publishable = match derived {
             DetectedState::Blocked | DetectedState::Working | DetectedState::Done => {
@@ -133,6 +138,13 @@ impl AgentDetector {
                 true
             }
             DetectedState::Idle => self.settle_idle(now, visible_idle),
+        };
+        // A dialog that is gone was answered, and its agent goes on, unless the
+        // screen says that it does not.
+        let derived = if self.dialog_seen && !matched {
+            DetectedState::Working
+        } else {
+            derived
         };
         self.current = Some(derived);
         if !publishable {

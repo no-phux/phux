@@ -39,6 +39,9 @@ impl AgentDetector {
         state: Option<DetectedState>,
         now: Instant,
     ) -> Option<AgentReport> {
+        let blocked = Some(DetectedState::Blocked);
+        let still = self.dialog_seen && self.stream_state == blocked;
+        self.dialog_seen = state == blocked && (still || self.dialog);
         self.stream_state = state;
         let Some(state) = state else {
             // Withdrawing a claim publishes nothing by itself.
@@ -93,6 +96,8 @@ impl AgentDetector {
             live_session: None,
             live_session_held: false,
             stream_state: None,
+            dialog: false,
+            dialog_seen: false,
             identity: Box::new(KernelIdentity),
         }
     }
@@ -129,6 +134,8 @@ impl AgentDetector {
             // After `stop`, a positive idle may take over; the fail-safe
             // idle may not overwrite `done`.
             Some(DetectedState::Done) => idle && matched,
+            // Its dialog was seen, so the screen says when it is gone.
+            Some(DetectedState::Blocked) if self.dialog_seen => true,
             // Still asserting `working`/`blocked`: the screen yields.
             Some(_) => false,
         }

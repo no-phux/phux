@@ -7,7 +7,7 @@
 mod ask;
 mod told;
 
-pub use told::{Commands, Ended, NoteLevel, Notify};
+pub use told::{Commands, Conversation, Ended, NoteLevel, Notify, Report};
 
 use std::fmt;
 
@@ -15,7 +15,6 @@ use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
-use super::{Activity, Open};
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
@@ -116,18 +115,6 @@ const OLDER: u8 = 1;
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
 
-/// A conversation of an agent, as the agent itself names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Conversation {
-    /// Whose it is, such as `claude`.
-    pub provider: String,
-    /// The name that the agent gave it.
-    pub native_id: String,
-    /// It is over. That is forgotten unless another one began meanwhile.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub closed: bool,
-}
-
 /// What the server sees of the program in a terminal: the `detail` of its
 /// [`Status`](super::Status).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,18 +184,6 @@ pub struct ScreenAsked {
     pub cells: bool,
     /// How to render it as well; 0 is not at all.
     pub format: u8,
-}
-
-/// What an agent does, as the hook that its integration installed says it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Report {
-    /// Working, waiting for a person, or done. Only the program and its screen
-    /// say that it is idle.
-    pub activity: Open<Activity>,
-    /// The server alone says this: whether the agent has a session that is
-    /// open. What that says goes over what the screen shows, until it is not.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session: Option<bool>,
 }
 
 /// What to send a program, and what it started that is still in its process

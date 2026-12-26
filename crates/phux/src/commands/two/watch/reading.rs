@@ -105,7 +105,7 @@ impl Reading {
                 None => return Err(LinkError::Refused(failed.into())),
             },
             ToClient::HostViewed(part) if !self.is_listed => self.host(link, &part).await?,
-            ToClient::SessionViewed(part) => self.viewed(part),
+            ToClient::SessionViewed(part) => self.viewed(&part)?,
             ToClient::EventSent(event) if self.is_ahead_of(&event) => Vec::new(),
             ToClient::EventSent(event) if is_missed(&event) => {
                 self.all(link).await?;
@@ -156,20 +156,22 @@ impl Reading {
     }
 
     /// A part of a session. The blocks of one can come in several.
-    fn viewed(&mut self, part: SessionViewed) -> Vec<Line> {
-        let key = part.view.session.key;
+    fn viewed(&mut self, part: &SessionViewed) -> Result<Vec<Line>, LinkError> {
+        let view = part.view.read();
+        let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        let key = view.session.key;
         let Some((_, whole)) = self.waits.get_mut(&key) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         match whole {
-            None => *whole = Some(*part.view),
-            Some(whole) => whole.blocks.extend(part.view.blocks),
+            None => *whole = Some(view),
+            Some(whole) => whole.blocks.extend(view.blocks),
         }
         if part.more == Some(true) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let whole = self.waits.remove(&key).and_then(|(_, whole)| whole);
-        whole.map_or_default(|whole| self.known.read(&whole))
+        Ok(whole.map_or_default(|whole| self.known.read(&whole)))
     }
 }
 

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::v2::Open;
+use crate::v2::{Activity, Open};
 
 /// How a command of a shell ended.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,4 +46,28 @@ pub enum NoteLevel {
     Warn,
     /// Something went wrong, told likewise.
     Error,
+}
+
+/// A conversation of an agent, as the agent itself names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    /// Whose it is, such as `claude`.
+    pub provider: String,
+    /// The name that the agent gave it.
+    pub native_id: String,
+    /// It is over. That is forgotten unless another one began meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
+}
+
+/// What an agent does, as the hook that its integration installed says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// Working, waiting for a person, or done. Only the program and its screen
+    /// say that it is idle.
+    pub activity: Open<Activity>,
+    /// The server alone says this: whether the agent has a session that is
+    /// open. What that says goes over what the screen shows, until it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<bool>,
 }
