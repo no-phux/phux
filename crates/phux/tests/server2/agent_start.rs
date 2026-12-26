@@ -130,7 +130,7 @@ fn nothing_is_typed_where_no_shell_waits() {
         let why = start(&server, "helper", &busy, &[]).refusal();
         (why.0 == "agent_pane_not_available").then_some(())
     });
-    let moves = r"printf '\033]7;file://localhost/\033\\'; exec cat";
+    let moves = "cd /; echo there; exec cat";
     let elsewhere = with(&server, "elsewhere", &["/bin/sh", "-c", moves]);
     until("it is known where it is", || {
         (block(&server, &elsewhere)["directory"] == "/").then_some(())

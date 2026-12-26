@@ -281,11 +281,12 @@ fn a_question_that_is_asked_again_is_another_one() -> Result<(), &'static str> {
 #[test]
 fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
     let mut question = Question::default();
+    let before = question.asked;
     let mut ask = |id: &str, payload| {
         let turn = question.open_named(id, payload, By::Command)?;
         let asks = turn
             .ask
-            .map(|ask| (ask.id.as_str().to_owned(), ask.revision));
+            .map(|ask| (ask.id.as_str().to_owned(), ask.revision - before));
         Ok::<_, String>((asks, turn.withdraw.map(|id| id.as_str().to_owned())))
     };
     let deploy = |revision| Some(("deploy".to_owned(), revision));

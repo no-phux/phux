@@ -17,6 +17,7 @@ use tokio::time::Instant;
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Two, agents, codes, without};
 use crate::commands::AskArgs;
+use crate::commands::update::handoff::command_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
 /// `--elapsed-seconds` and `--surface` are not on this server.
@@ -124,7 +125,8 @@ async fn keeps_answers(two: &mut Two, block: &wire::Match) -> Result<(), Refusal
         "nothing was asked: the server runs an older phux ({}), which keeps no answers",
         two.link.version()
     );
-    let remedy = "`phux upgrade` takes it along, and what runs in it goes on";
+    let upgrade = command_at(&two.socket);
+    let remedy = format!("`{upgrade}` takes it along, and what runs in it goes on");
     let code = codes::UNSUPPORTED_SERVER;
     Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
 }
