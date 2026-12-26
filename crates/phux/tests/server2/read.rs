@@ -5,7 +5,7 @@ use std::process::Command;
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::OperationId;
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, OnEnd, RunState};
 use phux_protocol::checkout::CheckoutAnswer;
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
 use phux_protocol::v2::server::{Failed, ToClient};
@@ -183,4 +183,30 @@ fn the_answer_to_a_question_is_typed_for_the_program() {
     };
     assert_eq!(answered.verdict, wire::Verdict::Taken);
     client.shows(view, "got no");
+}
+
+/// A program's question does not outlive the program that asked it.
+#[test]
+fn a_question_ends_with_the_program_that_asked_it() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    client.watch(session);
+    let script = r"printf '\033]2;phux-ask[q]:Go on?s=yes|no\007'; sleep 0.5";
+    let mut opening = command(&["/bin/sh", "-c", script]);
+    opening.block.on_end = OnEnd::Keep;
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
+    client.until("the question", |client| {
+        let live = client.mirror.view().and_then(|view| view.live_of(block));
+        live.is_some_and(|live| !live.asks.is_empty())
+    });
+    client.until("it ended", |client| {
+        crate::life::state(client, block) == Some(RunState::Ended)
+    });
+    let live = client.mirror.view().and_then(|view| view.live_of(block));
+    assert!(
+        live.is_none_or(|live| live.asks.is_empty()),
+        "it still asks: {:?}",
+        live.map(|live| &live.asks)
+    );
 }

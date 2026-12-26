@@ -45,6 +45,11 @@ impl Question {
         (had.map(|had| had.id), ask)
     }
 
+    /// The program is gone. Nothing it asked is for a person any more.
+    pub(super) fn close(&mut self) -> Option<AskId> {
+        self.open.take().map(|ask| ask.id)
+    }
+
     /// Type an answer as a person would, if the program still asks.
     pub(super) fn answer(&mut self, answer: &Answer, typed: &typing::Queue) -> AnswerVerdict {
         let asks = |ask: &Ask| (&ask.id, ask.revision) == (&answer.ask, answer.revision);

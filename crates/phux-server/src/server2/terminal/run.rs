@@ -410,6 +410,10 @@ impl Follow {
         if self.status.note.take().is_some() {
             self.run.port.status(self.status.clone());
         }
+        let asked = lock(&self.run.question).close();
+        if let Some(ask) = asked {
+            self.run.port.withdraw_ask(&ask);
+        }
         self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
