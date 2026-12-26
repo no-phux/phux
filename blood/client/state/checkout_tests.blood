@@ -83,7 +83,7 @@ test "files, folders and Git of another computer are not asked of this server" {
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json().replace("\"home\":\"here\"", "\"home\":{\"on\":\"${T.text()}\"}")))]))?
     c.client.panes[0].cwd = "/w"
     let _ = gone_out(mut c)
-    for ask in [CheckoutAsk.Status, .File { path: "/w/a" }] { let _ = c.check_out(PaneId.local(1), ask) }
+    for ask in [CheckoutAsk.Status, .File { path: "/w/a" }] { let _ = c.check_out(c.client.panes[0].id.clone(), ask) }
     assert gone_out(mut c).is_empty() && c.checked.len() == 2 && c.checked.all({ x => x.answer is .Refused { .. } })
 }
 

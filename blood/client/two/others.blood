@@ -47,7 +47,7 @@ pub fn Link.look_everywhere(mut l: Link, mut out: std.bytes.Bytes) {
     l.everywhere = true
     let .Some(s) = l.session else { return }
     if !(l.stage is .Watching) { return }
-    subscribe(mut out, l.number(), l.host, s, true)
+    subscribe(mut out, l.number(), l.host, .Some(s), true)
     l.read_others(mut out)
 }
 

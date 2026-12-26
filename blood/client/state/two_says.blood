@@ -75,6 +75,7 @@ pub fn Core.launch_box_two(mut c: Core, what: bphux.Launch, title: str, hold: bo
 
 /// Whether a pane, of this session or another, runs on the machine of the server.
 pub fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
+    if !pane.host.is_empty() { return false }
     let .Some(k) = c.block_of(pane) else { return true }
     let .Some(l) = c.two else { return true }
     if l.mirror.view is .Some(v) { if v.row(k) is .Some(r) { return r.block.home is .Here } }

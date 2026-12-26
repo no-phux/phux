@@ -6,6 +6,7 @@ pub fn Core.lock_size_two(mut c: Core, locked: bool) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.lock_size(mut c.out, locked)
     c.two = .Some(move l)
+    for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.lock_size(mut out, locked) } }
     c.locked = locked
     c.say(.Info, if locked { "view size locked; other clients see these panes letterboxed or cropped" } else { "view size unlocked; whoever types in a pane sizes it" })
 }
@@ -21,9 +22,10 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
         c.in_view.push(s.pane.clone())
         if c.cell is .Some(cell) { if c.pane_at(s.pane) is .Some(i) { c.client.panes[i].replica.set_cell(cell) } }
     }
+    c.fit_far(at)
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.cell = c.cell
     l.trim(mut c.out)
-    for s in at { l.fit(mut c.out, s.0, s.1, s.2) }
+    for s in at { if c.far_of(s.0) is .None { l.fit(mut c.out, s.0, s.1, s.2) } }
     c.two = .Some(move l)
 }

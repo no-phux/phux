@@ -1,0 +1,136 @@
+/// The ways to other computers whose blocks have a tile here. Each is a connection of its own to the server
+/// here, which passes it on. `bphux.state` says what is wanted and what is said there; here it is only carried.
+namespace bphux.net
+
+priv const FAR_READ: u64 = 65536
+/// When a server that had no room is offered the rest again.
+priv const FAR_FULL_NS: u64 = 2000000
+priv const CALL_NS: u64 = 1000000000
+/// Each call costs a login over there.
+priv const LONGEST_CALL_NS: u64 = 60000000000
+
+priv struct FarWay {
+    priv host: bphux.two.Key,
+    /// The socket, or -1 while there is none.
+    priv fd: i32 = -1,
+    priv rx: std.bytes.Bytes,
+    /// What the server had no room for yet.
+    priv tx: std.bytes.Bytes,
+    priv tries: u64 = 0,
+    priv next_ns: u64 = 0,
+}
+
+pub struct FarWays {
+    priv path: str,
+    priv all: Vec<FarWay> = [],
+    /// Sockets that nobody was told of yet.
+    priv fresh: Vec<i32> = [],
+}
+
+/// `path` is where the server here listens.
+pub fn FarWays.to(path: str) -> FarWays { FarWays { path: path.clone() } }
+
+/// Opens the ways that are missing, closes those that are over, and passes on what waits at each end.
+pub fn FarWays.turn(mut w: FarWays, mut core: bphux.state.Core) needs { std.os.Libc } {
+    for f in mut w.all { if core.far_at(f.host) is .None { f.close() } }
+    w.all.retain { f => core.far_at(f.host) is .Some(_) }
+    for i in 0..std.num.min(core.far.len(), bphux.state.MOST_FAR) {
+        let host = core.far[i].host
+        let k = w.all.find_index { f => f.host == host } ?? {
+            w.all.push(FarWay { host, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
+            w.all.len() - 1
+        }
+        match core.far[i].stands {
+            .Waits | .Lost { .. } => {
+                w.all[k].close()
+                if core.now_ns >= w.all[k].next_ns && !core.far[i].name.is_empty() { w.call(k, mut core, i) }
+            },
+            .Greeted => {},
+            .Here => { w.all[k].tries = 0 },
+        }
+        w.all[k].carry(mut core, i)
+    }
+}
+
+priv fn FarWays.call(mut w: FarWays, k: u64, mut core: bphux.state.Core, i: u64) needs { std.os.Libc } {
+    w.all[k].next_ns = core.now_ns + std.num.min(CALL_NS << std.num.min(w.all[k].tries, 6), LONGEST_CALL_NS)
+    w.all[k].tries += 1
+    if w.path.is_empty() { core.lose_far(i, "this window shows only what runs on ${core.client.away} itself"); return }
+    let got = dial(w.path)
+    match move got {
+        .Ok(fd) => {
+            std.os.set_nonblocking(fd) ?? {}
+            let raw = std.os.into_raw(move fd)
+            w.all[k].fd = raw
+            w.fresh.push(raw)
+            core.call_far(i)
+        },
+        .Err(_) => core.lose_far(i, "no phux server answers here"),
+    }
+}
+
+priv fn FarWay.close(mut f: FarWay) needs { std.os.Libc } {
+    if f.fd >= 0 { std.os.close_quiet(std.os.from_raw(f.fd)) }
+    f.fd = -1
+    f.rx.clear()
+    f.tx.clear()
+}
+
+/// One read, and as much as it takes: a computer that prints a lot lets the keys go first like any other.
+priv fn FarWay.carry(mut f: FarWay, mut core: bphux.state.Core, i: u64) needs { std.os.Libc } {
+    if f.fd < 0 { return }
+    f.send(mut core, i)
+    let fd = std.os.from_raw(f.fd)
+    let got = try f.rx.read_from_fd_upto(fd, FAR_READ)
+    let _ = std.os.into_raw(move fd)
+    let gone = match got { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    // It may have said why, and then gone.
+    if (try f.hear(mut core, i)) is .Err(_) { core.lose_far(i, "it sent something this client cannot read") }
+    if i >= core.far.len() || core.far[i].host != f.host { return }
+    if gone { core.lose_far(i, "it went away") } else { f.send(mut core, i) }
+}
+
+priv fn FarWay.send(mut f: FarWay, mut core: bphux.state.Core, i: u64) needs { std.os.Libc } {
+    f.tx.push_bytes(core.far[i].out)
+    core.far[i].out.clear()
+    let fd = std.os.from_raw(f.fd)
+    let sent: u64 = 0
+    while sent < f.tx.len() {
+        let n = std.os.send(fd, f.tx.view_of()[sent..]) ?? 0
+        if n == 0 { break }
+        sent += n
+    }
+    let _ = std.os.into_raw(move fd)
+    f.tx.consume(sent)
+}
+
+priv fn FarWay.hear(mut f: FarWay, mut core: bphux.state.Core, i: u64) fails { std.Malformed } {
+    let at: u64 = 0
+    while bphux.frame_len(f.rx, at)? is .Some(n) {
+        core.hear_far(i, f.rx.view_of()[at + 4], f.rx.view_of()[at + 5..at + 4 + n])?
+        at += 4 + n
+        if core.far[i].stands is .Lost { .. } { break }
+    }
+    f.rx.consume(at)
+}
+
+/// The sockets that were opened since this was last asked.
+pub fn FarWays.opened(mut w: FarWays) -> Vec<i32> { std.mem.take(mut w.fresh) }
+
+pub fn FarWays.sockets(w: FarWays) -> Vec<i32> { [f.fd for f in w.all if f.fd >= 0] }
+
+/// When there is something to do though nothing came.
+pub fn FarWays.wake(w: FarWays, now_ns: u64) -> Option<u64> {
+    let at: Option<u64> = .None
+    for f in w.all {
+        if f.fd >= 0 && f.tx.is_empty() { continue }
+        let next = if f.fd < 0 { f.next_ns } else { now_ns + FAR_FULL_NS }
+        at = .Some(std.num.min(at ?? next, next))
+    }
+    at
+}
+
+pub fn FarWays.close(mut w: FarWays) needs { std.os.Libc } {
+    for f in mut w.all { f.close() }
+    w.all.clear()
+}

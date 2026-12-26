@@ -1,0 +1,187 @@
+/// A tile of what runs on another computer, whose server is played here.
+namespace bphux.state
+
+/// The other computer, a session on it, and the block there that has a tile here.
+priv const YONDER: bphux.two.Key = bphux.two.Key { hi: 2, lo: 1 }
+priv const THERE: bphux.two.Key = bphux.two.Key { hi: 2, lo: 2 }
+priv const GUEST: bphux.two.Key = bphux.two.Key { hi: 2, lo: 3 }
+
+priv fn guest_json(home: str, alias: u64, session: bphux.two.Key, run: str) -> str {
+    ",{\"block\":{\"key\":\"${GUEST.text()}\",\"alias\":${alias},\"session\":\"${session.text()}\",\"home\":${home},\"facts\":{\"can_run_again\":true},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"build\"${run}}}"
+}
+
+/// The session here, with a tile on the right of what runs on the box.
+priv fn with_guest() -> Core fails { std.Malformed } {
+    let c = met()?
+    let json = session_of(5, leaf_json(GUEST), guest_json("{\"on\":\"${YONDER.text()}\"}", 7, S, ""))
+    let v = bphux.two.View.of(bphux.two.read_view(std.bytes.of_str(json)) ?? { fail std.Malformed { at: 0 } })
+    let l = std.mem.take(mut c.two) ?? { fail std.Malformed { at: 0 } }
+    l.mirror.view = .Some(move v)
+    l.sessions.take(std.bytes.of_str("{\"change\":{\"host\":{\"host\":\"${YONDER.text()}\",\"name\":\"box\",\"link\":\"up\",\"note\":null}}}")) ?? { fail std.Malformed { at: 0 } }
+    c.two = .Some(move l)
+    c.show_two()
+    let _ = gone_out(mut c)
+    c
+}
+
+/// What was sent to the box, and then nothing waits.
+priv fn sent_there(mut c: Core) -> Vec<(u8, Vec<u8>)> {
+    let here = std.mem.take(mut c.out)
+    c.out = std.mem.take(mut c.far[0].out)
+    let all = gone_out(mut c)
+    c.out = move here
+    all
+}
+
+priv fn draw_both(mut c: Core) {
+    let right = c.pane_of(GUEST) ?? 0
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: c.client.panes[right].id.clone(), rect: Rect { x: 41, w: 40, h: 23 } }])
+}
+
+priv fn there_json(run: str) -> str {
+    let tab = "{\"key\":\"${T.text()}\",\"session\":\"${THERE.text()}\",\"locked\":false,\"layout\":${leaf_json(GUEST)}}"
+    let block = guest_json("\"here\"", 3, THERE, run)
+    "{\"host\":\"${YONDER.text()}\",\"server\":\"${YONDER.text()}\",\"view\":1,\"live\":0,\"session\":{\"key\":\"${THERE.text()}\",\"name\":\"far\",\"tabs\":[\"${T.text()}\"]},\"tabs\":[${tab}],\"blocks\":[${block[1..]}],\"closes\":[],\"left\":[]}"
+}
+
+/// The box answers, and says what it has.
+priv fn answers(mut c: Core, host: bphux.two.Key, run: str) fails { std.Malformed } {
+    c.call_far(0)
+    let _ = sent_there(mut c)
+    c.hear_far(0, bphux.HELLO_OK, frame([(5, host.bytes().view_of().to_vec()), (12, host.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    if host != YONDER { return }
+    let lists = sent_there(mut c)
+    let list = lists.find_index({ f => f.0 == bphux.two.HOST_READ }) ?? { fail std.Malformed { at: 0 } }
+    let line = "{\"live\":1,\"sessions\":[{\"session\":{\"key\":\"${THERE.text()}\",\"name\":\"far\",\"tabs\":[\"${T.text()}\"]}}],\"hosts\":[],\"clients\":[]}"
+    c.hear_far(0, bphux.two.HOST_VIEW, frame([(1, (bphux.field(lists[list].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(line))]))?
+    let reads = sent_there(mut c)
+    assert reads.len() == 1 && reads[0].0 == bphux.two.SESSION_READ
+    c.hear_far(0, bphux.two.SESSION_VIEW, frame([(1, (bphux.field(reads[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(there_json(run)))]))?
+}
+
+priv const RUNS: str = ",\"run\":{\"id\":1,\"state\":\"running\"}"
+
+/// Its picture is here, on stream 5 of the way.
+priv fn shows_there(mut c: Core, text: str) fails { std.Malformed } {
+    draw_both(mut c)
+    let asked = sent_there(mut c)
+    assert asked.len() == 1 && asked[0].0 == bphux.two.VIEW_OPEN
+    let input = std.bytes.Bytes.new()
+    input.push_u16_be(16)
+    input.push_str("terminal.event/1")
+    input.push_u16_be(17)
+    input.push_str("terminal.colors/1")
+    c.hear_far(0, bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[0].1, 1) ?? b"").to_vec()), (2, num(5, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, input.view_of().to_vec())]))?
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(40)
+    size.push_u32_be(23)
+    size.push_u32_be(0)
+    size.push_str("cells")
+    c.hear_far(0, bphux.two.CUT_BEGIN, frame([(2, num(5, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
+    c.hear_far(0, bphux.two.CUT_CHUNK, frame([(2, num(5, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str(text))]))?
+    c.hear_far(0, bphux.two.CUT_READY, frame([(2, num(5, 8)), (4, num(0, 4))]))?
+}
+
+priv fn text_there(c: Core) -> str { if c.pane_of(GUEST) is .Some(i) { c.client.panes[i].replica.text() } else { "" } }
+
+test "a tile of another computer is asked for there and nothing of it here" {
+    let c = with_guest()?
+    assert c.far.len() == 1 && c.far[0].name == "box" && c.far[0].stands is .Waits
+    draw_both(mut c)
+    assert gone_out(mut c).all { f => f.0 != bphux.two.VIEW_OPEN || (bphux.field(f.1, 4) ?? b"")[16..] == A.bytes().view_of() }
+    assert text_there(c).contains("Reaching box")
+    c.call_far(0)
+    let greeting = sent_there(mut c)
+    assert greeting.len() == 2 && greeting[0].0 == bphux.two.TO && greeting[1].0 == bphux.HELLO
+    assert (bphux.field(greeting[0].1, 4) ?? b"") == b"box"
+    answers(mut c, YONDER, RUNS)?
+    // It goes by its number there, which commands take too.
+    assert c.client.tabs[0].root.slots()[1].pane() == PaneId { host: "box", id: 3 }
+    shows_there(mut c, "$ far away")?
+    assert text_there(c).starts_with("$ far away")
+}
+
+test "what is typed into it goes there" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$")?
+    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    let _ = gone_out(mut c)
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    assert gone_out(mut c).all { f => f.0 != bphux.two.INPUT }
+    let out = sent_there(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 2) == 5
+}
+
+test "its programs hear the colours of the terminal here, and new ones too" {
+    let c = with_guest()?
+    c.host_colors([1, 2, 3])
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$")?
+    let first = sent_there(mut c)
+    assert first.any { m => m.0 == bphux.two.INPUT && m.1.view_of().ends_with(b"\x01\x02\x03") }
+    c.host_colors([4, 5, 6])
+    let next = sent_there(mut c)
+    assert next.len() == 1 && next[0].1.view_of().ends_with(b"\x04\x05\x06")
+}
+
+test "a computer that goes away leaves its picture, takes no keys, and shows a new one when it is back" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$ old")?
+    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    c.lose_far(0, "box went away")
+    assert c.client.notices.any { n => n.text.contains("may not have arrived") }
+    let i = c.pane_of(GUEST) ?? 9
+    assert c.client.panes[i].down && text_there(c).starts_with("$ old")
+    let _ = sent_there(mut c)
+    c.act(.SendKey { key: Key { code: 20, text: "b" } })
+    assert sent_there(mut c).is_empty() && c.client.notices.any { n => n.text.contains("nothing was typed") }
+    answers(mut c, YONDER, RUNS)?
+    assert !c.client.panes[i].down
+    shows_there(mut c, "$ new")?
+    assert text_there(c).starts_with("$ new")
+}
+
+test "another computer by the same name is not shown" {
+    let c = with_guest()?
+    answers(mut c, S, RUNS)?
+    assert c.far[0].stands is .Lost { .. } && text_there(c).contains("another computer answers")
+}
+
+test "a computer that cannot be reached says why in its tile" {
+    let c = with_guest()?
+    c.call_far(0)
+    c.hear_far(0, bphux.ERROR, frame([(1, num(1, 4)), (2, num(107, 2)), (3, std.bytes.of_str("'box' did not answer"))]))?
+    assert text_there(c).contains("'box' did not answer")
+}
+
+test "what ended there is started again there" {
+    let c = with_guest()?
+    answers(mut c, YONDER, ",\"run\":{\"id\":1,\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":3}}}")?
+    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    assert text_there(c).contains("This ended with code 3")
+    let _ = gone_out(mut c)
+    let _ = sent_there(mut c)
+    c.act(.SendKey { key: Key { code: bphux.KEY_ENTER } })
+    assert sent_there(mut c).any({ f => f.0 == bphux.two.APPLY }) && gone_out(mut c).all { f => f.0 != bphux.two.APPLY }
+}
+
+test "the way is let go when the last tile of its computer is" {
+    let c = with_guest()?
+    let v = bphux.two.View.of(bphux.two.read_view(std.bytes.of_str(session_json()))?)
+    let l = std.mem.take(mut c.two) ?? { return }
+    l.mirror.view = .Some(move v)
+    c.two = .Some(move l)
+    c.show_two()
+    assert c.far.is_empty()
+}
+
+test "whoever only watches types nothing there either" {
+    let c = with_guest()?
+    c.far[0].link.watches = true
+    c.call_far(0)
+    let out = sent_there(mut c)
+    assert (bphux.field(out[1].1, 20) ?? b"") == [1]
+}

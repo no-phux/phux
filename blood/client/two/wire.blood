@@ -75,17 +75,19 @@ pub fn ask_session(mut out: std.bytes.Bytes, request: u32, session: Key) {
 }
 
 /// Hears of every change of one session, or with `every` of them all, and of the server's list of them.
-pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Key, every: bool) {
+pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Option<Key>, every: bool) {
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_bool("host", true)
     w.field_bool("every_session", every)
     w.key("sessions")
     w.begin_array()
-    w.begin_object()
-    w.field_str("host", host.text())
-    w.field_str("session", session.text())
-    w.end_object()
+    if session is .Some(s) {
+        w.begin_object()
+        w.field_str("host", host.text())
+        w.field_str("session", s.text())
+        w.end_object()
+    }
     w.end_array()
     w.key("blocks")
     w.begin_array()
