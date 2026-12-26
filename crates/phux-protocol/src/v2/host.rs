@@ -362,7 +362,6 @@ pub fn read_piece(bytes: &[u8]) -> Result<FileChunk, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "a round trip")]
 mod tests {
     use bytes::Bytes;
 
@@ -379,19 +378,18 @@ mod tests {
             data: b"ab".to_vec(),
             sha256: Some([7; 32]),
         };
-        let back = read_piece(&piece_bytes(&whole)).expect("a piece");
-        assert_eq!(back, whole);
+        assert_eq!(read_piece(&piece_bytes(&whole)).ok(), Some(whole));
         let open = FileChunk {
             size: 4,
             data: b"ab".to_vec(),
             sha256: None,
         };
-        assert_eq!(read_piece(&piece_bytes(&open)).expect("open"), open);
+        assert_eq!(read_piece(&piece_bytes(&open)).ok(), Some(open));
         assert!(read_piece(b"no").is_err());
     }
 
     #[test]
-    fn a_put_reads_back_without_copying() {
+    fn a_put_reads_back_without_copying() -> Result<(), Box<dyn std::error::Error>> {
         let put = Put {
             upload_id: [9; 16],
             offset: 3,
@@ -400,7 +398,7 @@ mod tests {
             sha256: Some([4; 32]),
         };
         let bytes = put_bytes(&put);
-        let back = read_put(&bytes).expect("a put");
+        let back = read_put(&bytes)?;
         assert_eq!(back, put);
         let start = bytes.as_ptr() as usize;
         let data = back.data.as_ptr() as usize;
@@ -409,11 +407,12 @@ mod tests {
             sha256: None,
             ..put.clone()
         };
-        assert_eq!(read_put(&put_bytes(&open)).expect("open"), open);
+        assert_eq!(read_put(&put_bytes(&open))?, open);
         let mut leftover = put_bytes(&put).to_vec();
         leftover.push(1);
         assert!(read_put(&Bytes::from(leftover)).is_err());
         assert!(read_put(&Bytes::from_static(b"no")).is_err());
+        Ok(())
     }
 
     #[test]
@@ -439,8 +438,8 @@ mod tests {
                 path: Some("/tmp/up".to_owned()),
             })),
         };
-        let back = read_reply(TYPE_COMMAND_RESULT, &reply_bytes(&message)).expect("a reply");
-        assert_eq!(back, message);
+        let back = read_reply(TYPE_COMMAND_RESULT, &reply_bytes(&message));
+        assert_eq!(back.ok(), Some(message));
         assert!(read_reply(TYPE_COMMAND_RESULT, b"no").is_err());
     }
 }

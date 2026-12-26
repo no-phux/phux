@@ -96,6 +96,7 @@ impl Link {
     ///
     /// [`LinkError`].
     pub async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
+        phux_config::socket::refuse_dev_on_production(socket).map_err(io::Error::other)?;
         phux_config::socket::refuse_shared_tmp(socket)?;
         let mut link = Self {
             stream: UnixStream::connect(socket).await?,

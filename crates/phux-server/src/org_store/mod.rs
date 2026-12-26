@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use phux_config::socket::LINE_ONE_SOCKET;
 use phux_core::{
     Arrangement, Authority, InstanceId, InvariantViolation, OperationId, Org, Receipt, Resource,
     Session, Stamp, Transition,
@@ -82,7 +83,7 @@ impl OrgStoreLocation {
 /// Where in the state directory `state` the server on `socket` keeps its store.
 pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
     let org = state.join("org");
-    if socket == phux_config::instance::runtime_dir().join("phux.sock") {
+    if socket == phux_config::instance::runtime_dir().join(LINE_ONE_SOCKET) {
         return org.join("v1.sqlite3");
     }
     org.join("sockets")

@@ -102,6 +102,7 @@ impl Address {
     pub(super) fn claim(path: &Path) -> Result<Self, Error> {
         let refuse = |why: crate::ServerError| Error::Place(why.to_string());
         let path = std::path::absolute(path)?;
+        phux_config::socket::refuse_dev_on_production(&path).map_err(Error::Place)?;
         prepare_socket_dir(&path).map_err(refuse)?;
         let lock = SocketLock::acquire(&path).map_err(|why| Error::Place(why.to_string()))?;
         Ok(Self {

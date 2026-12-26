@@ -17,6 +17,10 @@ mod path_len;
 mod shared_tmp;
 pub use denied::denied_remedy;
 pub use line_two::{DEFAULT_SOCKET, LINE_ONE_SOCKET, LINE_TWO_SOCKET, is_line_two};
+/// What the socket of a server can be called.
+#[cfg(unix)]
+const BOTH: [&str; 2] = [LINE_ONE_SOCKET, LINE_TWO_SOCKET];
+
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 pub use shared_tmp::refuse_shared_tmp;
 
@@ -72,7 +76,8 @@ fn inherited_socket(env: Option<OsString>, dev: bool) -> Option<PathBuf> {
     (!(dev && production)).then_some(path)
 }
 
-/// Where the day-to-day installation's socket can live on this machine.
+/// Where the day-to-day installation's sockets can live on this machine: that
+/// of a 1.x server and that of a 2.0 one, which may run side by side.
 ///
 /// Deliberately not "the default profile's path in this environment": test
 /// harnesses pin `PHUX_PROFILE=default` inside a sandboxed `XDG_RUNTIME_DIR`
@@ -83,15 +88,18 @@ fn inherited_socket(env: Option<OsString>, dev: bool) -> Option<PathBuf> {
 #[must_use]
 #[cfg(unix)]
 pub fn production_socket_candidates() -> Vec<PathBuf> {
-    let mut candidates =
-        vec![PathBuf::from(format!("/tmp/phux-{}", instance::user_segment())).join("phux.sock")];
+    let mut dirs = vec![PathBuf::from(format!(
+        "/tmp/phux-{}",
+        instance::user_segment()
+    ))];
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
         let dir = PathBuf::from(dir);
         if !guard::is_inside(&dir, &std::env::temp_dir()) {
-            candidates.push(dir.join("phux").join("phux.sock"));
+            dirs.push(dir.join("phux"));
         }
     }
-    candidates
+    let in_it = |dir: PathBuf| BOTH.map(|name| dir.join(name));
+    dirs.into_iter().flat_map(in_it).collect()
 }
 
 /// A native non-Unix client owns no Unix coordinator socket on this OS.
@@ -101,7 +109,7 @@ pub const fn production_socket_candidates() -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A login session's runtime directory: `/run/user/<uid>/phux/phux.sock`.
+/// A server in a login session's runtime directory, `/run/user/<uid>/phux`.
 #[cfg(unix)]
 fn is_login_runtime_socket(socket: &Path) -> bool {
     let Ok(rest) = socket.strip_prefix("/run/user") else {
@@ -112,7 +120,8 @@ fn is_login_runtime_socket(socket: &Path) -> bool {
         .next()
         .and_then(|uid| uid.to_str())
         .is_some_and(|uid| !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()));
-    numeric_uid && parts.as_path() == Path::new("phux/phux.sock")
+    let of_a_server = |name| parts.as_path() == Path::new("phux").join(name);
+    numeric_uid && BOTH.into_iter().any(of_a_server)
 }
 
 #[cfg(not(unix))]
@@ -172,7 +181,7 @@ fn refusal(production: &Path) -> String {
 #[must_use]
 pub fn spawn_lock_path(socket: &Path) -> PathBuf {
     let lock_name = match socket.file_name() {
-        Some(name) if name != "phux.sock" => {
+        Some(name) if name != LINE_ONE_SOCKET => {
             let mut lock_name = name.to_os_string();
             lock_name.push(".spawn.lock");
             lock_name
@@ -367,7 +376,12 @@ mod tests {
         for production in production_socket_candidates() {
             assert!(refuse_dev_on_production(&production).is_err());
         }
-        assert!(refuse_dev_on_production(Path::new("/run/user/1000/phux/phux.sock")).is_err());
+        for name in BOTH {
+            let socket = Path::new("/run/user/1000/phux").join(name);
+            assert!(refuse_dev_on_production(&socket).is_err(), "{name}");
+            let known = production_socket_candidates();
+            assert!(known.iter().any(|path| path.ends_with(name)), "{name}");
+        }
         // A sandbox that pins the released layout under a temp runtime dir
         // is not production.
         let dir = tempfile::tempdir().unwrap();
@@ -392,6 +406,8 @@ mod tests {
     fn only_the_login_runtime_layout_matches() {
         for (path, login) in [
             ("/run/user/501/phux/phux.sock", true),
+            ("/run/user/501/phux/phux2.sock", true),
+            ("/run/user/501/phux/other.sock", false),
             ("/run/user/501/phux-dev/phux.sock", false),
             ("/run/user/x/phux/phux.sock", false),
             ("/tmp/run/user/501/phux/phux.sock", false),
