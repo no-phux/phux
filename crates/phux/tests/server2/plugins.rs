@@ -110,13 +110,13 @@ min_phux_version = "0.0.2"
 
 [[startup]]
 id = "stays"
-command = ["sh", "-c", 'echo $$ > "$PHUX_PLUGIN_STATE/pid"; echo "$PHUX_SOCKET" > "$HOME/socket"; echo "$PHUX_PLUGIN_STATE" > "$HOME/state"; exec sleep 600']
+command = ["sh", "-c", 'echo $$ > "$PHUX_PLUGIN_STATE/pid"; echo "$PHUX_SOCKET" > "$HOME/socket"; echo "$PHUX_PLUGIN_STATE" > "$HOME/state"; echo "$PHUX_PLUGIN_STATE_ROOT" > "$HOME/keeps"; exec sleep 600']
 
 [[events]]
 id = "new"
 title = "A new block"
 on = "after-new-pane"
-command = ["sh", "-c", 'echo "$PHUX_PLUGIN_ID,$PHUX_TERMINAL_ID" >> "$HOME/heard"']
+command = ["sh", "-c", 'echo "$PHUX_PLUGIN_STATE" > "$HOME/hook-keeps"; echo "$PHUX_PLUGIN_ID,$PHUX_TERMINAL_ID" >> "$HOME/heard"']
 "#,
     )?;
     let manifest = root.join("phux-plugin.toml");
@@ -134,11 +134,24 @@ fn a_plugin_runs_beside_the_server_and_ends_with_it() -> Tested {
     let mut server = Server::at(home);
     let home = server.home.path().to_path_buf();
     let state = PathBuf::from(until("its state", || line(&home.join("state"))));
-    assert!(state.starts_with(server.dir().canonicalize()?), "{state:?}");
     let pid = || line(&state.join("pid"))?.parse::<u32>().ok();
     let first = until("it runs", pid);
     let socket = until("a socket", || line(&home.join("socket")));
     assert_eq!(Path::new(&socket), server.socket());
+
+    // The same directory for all that it runs, whatever runs it. Its data is
+    // no part of the server, so the next kind of server finds it too.
+    let root = home.join("plugin").display().to_string();
+    let keeps = phux(&server, &["plugin", "state-path", &root]).out;
+    with(&server, "hook", &["true"]);
+    for from in ["keeps", "hook-keeps"] {
+        let told = until(from, || line(&home.join(from)));
+        assert_eq!(told, keeps.trim_end(), "{from}");
+    }
+    assert!(
+        !state.starts_with(server.dir().canonicalize()?),
+        "{state:?}"
+    );
 
     let inspect = ["plugin", "inspect", "test.beside", "--json"];
     until("the server says that it runs", || {
@@ -269,7 +282,9 @@ print(why, #rex.call("session.list").sessions)
 local kept = rex.call("phux.data.set", { key = "test.asks/own", value = "mine" })
 local _, other = rex.call("phux.data.get", { key = "test.else/own" })
 local _, all = rex.call("phux.data.list", {})
-print(kept and "kept", other, all)
+local _, trick = rex.call("phux.data.list", { key = "test.asks/x", prefix = "" })
+local _, both = rex.call("phux.data.get", { key = "test.else/own", prefix = "test.asks/" })
+print(kept and "kept", other, all, trick, both)
 rex.stop(0)
 "#;
     std::fs::write(root.join("asks.lua"), script)?;
@@ -279,7 +294,7 @@ rex.stop(0)
     until("its refusal", || {
         let said = phux(&server, &["plugin", "log", "--startup=asks"]).out;
         let refused = said.matches("permission_denied").count();
-        (refused == 2 && said.contains("kept\t") && said.contains("capability denied"))
+        (refused == 4 && said.contains("kept\t") && said.contains("capability denied"))
             .then_some(())
     });
     Ok(())

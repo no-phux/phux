@@ -101,7 +101,8 @@ impl Live {
     }
 
     /// A value kept for a plugin changed, or went when it has no revision. It
-    /// does not say the value: who hears of it may read it.
+    /// does not say the value. Whoever listens is the owner and may read it; a
+    /// listener who may not has to be left out here once there are any.
     pub fn data(
         &mut self,
         model: &Model,

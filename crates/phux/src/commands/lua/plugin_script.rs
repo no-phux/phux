@@ -113,7 +113,7 @@ struct PluginHost {
 impl Host for PluginHost {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
         if let (Some(own), true) = (&self.own, method.starts_with("phux.data.")) {
-            only_own(own, &args)?;
+            only_own(own, method, &args)?;
         }
         self.server.call(method, args)
     }
@@ -128,13 +128,18 @@ impl Host for PluginHost {
 }
 
 /// A script without every grant neither reads nor changes the values of others.
-fn only_own(own: &str, args: &Args) -> Result<(), ApiError> {
-    let named = args.get("key").or_else(|| args.get("prefix"));
-    let named = named.and_then(Value::as_str);
+fn only_own(own: &str, method: &str, args: &Args) -> Result<(), ApiError> {
+    // The one that the method reads: another beside it says nothing.
+    let names = if method == "phux.data.list" {
+        "prefix"
+    } else {
+        "key"
+    };
+    let named = args.get(names).and_then(Value::as_str);
     if named.is_some_and(|key| key.starts_with(own)) {
         return Ok(());
     }
-    let why = format!("without every grant, a key or prefix has to begin with {own:?}");
+    let why = format!("without every grant, its {names} has to begin with {own:?}");
     Err(ApiError::new("permission_denied", why))
 }
 
