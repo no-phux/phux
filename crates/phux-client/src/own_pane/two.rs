@@ -9,6 +9,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use serde_json::Value;
 
 use super::check::{Pane, Seen, out_of_sight};
+use super::tmux;
 use crate::attach::AttachError;
 use crate::blocks::{Asker, Link, LinkError, same};
 
@@ -26,7 +27,10 @@ pub(super) async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
     let mut link = Link::connect(socket, "phux").await?;
     let server = link.server_pid();
     let pane = pane(&mut link, id).await?;
-    let hidden = matches!(pane, Pane::Runs(Some(root)) if out_of_sight(server, root));
+    // The server sees what a sandbox does not let this process see. Only what
+    // runs in tmux is not below its pane, and has to look for itself.
+    let hidden =
+        matches!(pane, Pane::Runs(Some(root)) if !tmux::named() || out_of_sight(server, root));
     let says = if hidden { own(&mut link).await? } else { None };
     Ok(Seen {
         server,

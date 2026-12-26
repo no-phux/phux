@@ -63,11 +63,13 @@ pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError};
+use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
@@ -297,6 +299,13 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
             if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
         {
             old::none_answers(socket)
+        }
+        // One runs there, as far as this can tell.
+        Ok(Err(LinkError::Io(why))) if why.kind() == io::ErrorKind::PermissionDenied => {
+            let forbids = "a sandbox may forbid it: allow this socket there, or run phux outside";
+            let remedy = socket_denied_remedy(&why, socket).unwrap_or_else(|| forbids.to_owned());
+            let message = format!("phux may not open the socket {}: {why}", socket.display());
+            Refusal::new(codes::TRANSPORT, message, remedy, EXIT_FAILURE)
         }
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(
