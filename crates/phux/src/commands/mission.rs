@@ -332,7 +332,12 @@ fn keeper(idle_exit: Option<u64>, server_socket: Option<std::path::PathBuf>) -> 
     match phux_work::run_keeper_with(
         &endpoint(),
         idle,
-        move || super::mission_project::spawn(socket),
+        move || {
+            // No task follows a program on a 2.0 server yet.
+            if !phux_config::socket::is_line_two(&socket) {
+                super::mission_project::spawn(socket);
+            }
+        },
         server_alive,
     ) {
         Ok(KeeperExit::StoreFailed) => ExitCode::from(1),
