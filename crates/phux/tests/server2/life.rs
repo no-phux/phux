@@ -106,7 +106,7 @@ fn a_terminal_from_hello_to_after_a_restart() {
     let view = client.open_view(one, Some((90, 25)));
     client.type_in(view, "echo pid''-$$ phux-[$PHUX_SOCKET]\n");
     let pid = number(&mut client, view, "pid-");
-    client.shows(view, "phux-[]");
+    client.shows(view, "phux2.sock]");
     assert!(runs(pid));
 
     // Resize it.

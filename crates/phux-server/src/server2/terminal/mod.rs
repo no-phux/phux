@@ -22,6 +22,7 @@ mod start;
 mod typing;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -49,6 +50,8 @@ pub(super) struct Terminals {
     shell: String,
     /// Whether their notifications are for the person.
     notes: bool,
+    /// Where `phux` finds this server from inside.
+    socket: PathBuf,
     runs: Runs,
 }
 
@@ -84,11 +87,17 @@ fn no_such_method(call: &Call) -> CallFailed {
 }
 
 impl Terminals {
-    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>, shell: String, notes: bool) -> Self {
+    pub(super) fn new(
+        engine: Arc<dyn TerminalEngineFactory>,
+        shell: String,
+        notes: bool,
+        socket: PathBuf,
+    ) -> Self {
         Self {
             engine,
             shell,
             notes,
+            socket,
             runs: Runs::default(),
         }
     }
