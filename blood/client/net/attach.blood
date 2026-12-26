@@ -152,16 +152,19 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         came = came || !core.client.session.name.is_empty()
         if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
         if core.restarts { patience = std.num.max(patience, RESTART_NS) }
+        if core.placed && core.two is .None { ui.meant = .Some(core.meant()); ui.missed = false }
         let two = std.mem.take(mut core.two)
         match move next {
             .Over { why } => {
                 let first: Option<bphux.Target> = if came { .None } else { first_session(core, target, here(ui.far.name)) }
                 let .Some(to) = first else { core.two = move two; return why }
+                ui.meant = .None
                 target = to.clone()
                 at_once = true
                 ui.typing.anew()
             },
             .Go { target: to } => {
+                ui.meant = .None
                 target = move to
                 at_once = true
                 ui.typing.anew()
@@ -210,6 +213,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             match move waited {
                 .Over { why } => return why,
                 .Go { target: to } => {
+                    ui.meant = .None
                     target = move to
                     let had = std.mem.take(mut core.two)
                     if had is .Some(_) { core.two = .Some(link_to(target, had, .Begins {})) }
