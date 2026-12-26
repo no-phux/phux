@@ -315,7 +315,11 @@ impl super::host::Server {
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
             you: same::attribution(&caller).map(Box::new),
-            features: None,
+            features: Some(
+                [wire::FOR_READER, wire::OPEN_LINK]
+                    .map(str::to_owned)
+                    .into(),
+            ),
             program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
         });
         let client = Client {

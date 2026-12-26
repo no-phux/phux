@@ -162,6 +162,11 @@
         "byte": 5,
         "doc": "Someone else alone may type there. Nothing happened.",
         "name": "Held"
+      },
+      {
+        "byte": 6,
+        "doc": "The program it was for does not read there now. Nothing happened.",
+        "name": "NoReader"
       }
     ],
     "Verdict": [
@@ -2206,7 +2211,7 @@
     },
     {
       "answer": "DONE",
-      "doc": "Puts input into a block without watching it, and says what became of it.",
+      "doc": "Puts input into a block, and says what became of it.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2256,6 +2261,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there. Else `no_reader`.",
+          "id": 9,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         },
         {
           "doc": "Who asked another host for it.",
@@ -2701,7 +2713,7 @@
     },
     {
       "answer": "AGENT_REGISTERED",
-      "doc": "Gives an agent a block and an identity. The same conversation gets the same block.",
+      "doc": "Gives an agent a block and an identity, one per conversation.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2855,7 +2867,7 @@
           "type": "data"
         },
         {
-          "doc": "Only if this is its revision now; 0 is for one that is not there.",
+          "doc": "Only if this is its revision now; 0 is none.",
           "id": 7,
           "name": "expected",
           "required": false,
@@ -3089,7 +3101,7 @@
           "type": "Attribution"
         },
         {
-          "doc": "Names of optional things that are on.",
+          "doc": "Names of optional things that are on: `for_reader`.",
           "id": 15,
           "name": "features",
           "required": false,
@@ -3345,6 +3357,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there.",
+          "id": 13,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         }
       ],
       "from": "server, to a creator",
@@ -7491,6 +7510,11 @@
             ]
           },
           "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it."
+        },
+        "knows_reader": {
+          "default": false,
+          "description": "Whether its creator sees which program reads the input, so that input\ncan be for that program alone.",
+          "type": "boolean"
         },
         "methods": {
           "default": [],

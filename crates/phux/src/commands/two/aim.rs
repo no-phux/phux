@@ -8,7 +8,7 @@
 //!   its keyboard in, or for its only block. Otherwise its blocks are listed.
 
 use phux_client::blocks::{Asker, LinkError, NotOne, only_one, row, same};
-use phux_client_core::blocks::SessionView;
+use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
@@ -45,8 +45,9 @@ impl Two {
     }
 
     /// The one block a target means. Without one it is the block that has the
-    /// keyboard of the client that came last, else the only block there is.
-    /// In a block, both are of its own session.
+    /// keyboard of the client that came last, else the only block there is, else
+    /// where this person was last, which is said. In a block, all are of its own
+    /// session. It is a guess, so nothing that types or ends a program uses it.
     pub(crate) async fn block_or_shown(
         &mut self,
         target: Option<&str>,
@@ -59,25 +60,53 @@ impl Two {
         if let Some(shown) = last_shown(&host, own) {
             return self.block(&format!("^{}", shown.block)).await;
         }
-        let mut filled = host
+        let filled = host
             .sessions
             .iter()
             .filter(|line| line.blocks > 0 && own.is_none_or(|own| line.session.key == own));
-        match (filled.next(), filled.next()) {
-            (Some(only), None) => self.block(&only.session.name).await,
-            (None, _) => Err(Refusal::new(
-                codes::NO_SUCH_TARGET,
-                "there is no block here",
-                "`phux new` makes a session",
-                EXIT_FAILURE,
-            )),
-            _ => Err(Refusal::new(
-                codes::AMBIGUOUS_TARGET,
-                "no client shows a block now, so say which you mean",
-                LIST,
-                EXIT_USAGE,
-            )),
+        let filled: Vec<_> = filled.collect();
+        if filled.is_empty() {
+            let message = "there is no block here";
+            let remedy = "`phux new` makes a session";
+            let code = codes::NO_SUCH_TARGET;
+            return Err(Refusal::new(code, message, remedy, EXIT_FAILURE));
         }
+        let is_one = matches!(filled[..], [only] if only.blocks == 1);
+        if !is_one && let Some(left) = self.left_at(&host, own).await? {
+            return Ok(left);
+        }
+        if let [only] = filled[..] {
+            return self.block(&only.session.name).await;
+        }
+        let message = "no client shows a block now, so say which you mean";
+        let code = codes::AMBIGUOUS_TARGET;
+        Err(Refusal::new(code, message, LIST, EXIT_USAGE))
+    }
+
+    /// The block that had this person's keyboard last, while it is still there.
+    async fn left_at(
+        &mut self,
+        host: &wire::HostView,
+        own: Option<wire::SessionKey>,
+    ) -> Result<Option<wire::Match>, Refusal> {
+        let here = |line: &&SessionLine| {
+            line.host == host.host && own.is_none_or(|own| line.session.key == own)
+        };
+        let shown = host.sessions.iter().filter(here);
+        let shown = shown.filter(|line| line.shown_at.is_some());
+        let Some(last) = shown.max_by_key(|line| line.shown_at) else {
+            return Ok(None);
+        };
+        let shown = self.link.left_at(last.session.key).await?;
+        let Some(block) = shown.and_then(|shown| shown.block) else {
+            return Ok(None);
+        };
+        let found = self.block(&format!("^{block}")).await?;
+        if !self.json {
+            let (at, name) = (found.alias.0, &last.session.name);
+            info!("nobody is attached; this is @{at} in {name}, where you were last");
+        }
+        Ok(Some(found))
     }
 
     /// The session a target means or is in, and the block to show it at. Without
@@ -148,6 +177,21 @@ impl Two {
             }
             found => Ok(found?),
         }
+    }
+
+    /// Do it. Blocks have a number for a person, and the server's words of why
+    /// not have their keys.
+    pub(crate) async fn done(&mut self, request: &Request) -> Result<(), Refusal> {
+        let Err(why) = self.link.done(request).await else {
+            return Ok(());
+        };
+        let mut refusal = Refusal::from(why);
+        for block in self.view().iter().flat_map(|view| view.blocks()) {
+            let words = &mut refusal.err.message;
+            let key = format!("block {}", block.key);
+            *words = words.replace(&key, &format!("@{}", block.alias.0));
+        }
+        Err(refusal)
     }
 
     /// What is on this host. A server that is replaced meanwhile is asked again.

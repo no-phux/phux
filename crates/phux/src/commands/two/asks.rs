@@ -11,50 +11,19 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{
-    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, NoteLevel, Notify, REPORT, REPORT_ARGS, Report,
+    NOTIFY, NOTIFY_BODY, NoteLevel, Notify, REPORT, REPORT_ARGS, Report,
 };
 use phux_protocol::v2::{Activity, AskForm, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, not_yet, turn, without,
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, fork, not_yet, start,
+    turn, without,
 };
 use crate::commands::agent::AgentAction;
-use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
+use crate::commands::{AgentArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
-
-/// `phux ask`. `--elapsed-seconds` and `--surface` are not on this server.
-pub(super) async fn ask(mut two: Two, args: AskArgs) -> Done {
-    without(&[
-        ("--elapsed-seconds", args.elapsed_seconds.is_some()),
-        ("--surface", args.surface.is_some()),
-    ])?;
-    let found = two.block(&args.target).await?;
-    let id = args
-        .id
-        .filter(|id| !id.is_empty())
-        .unwrap_or_else(|| format!("ask-{}", std::process::id()));
-    let asked = Asked {
-        id: id.clone(),
-        question: args.question.clone(),
-        suggestions: args.suggestions.clone(),
-    };
-    call(&mut two, &found, ASK, ASK_ARGS, &asked).await?;
-    let at = at_of(found.alias.0);
-    if two.json {
-        return Ok(crate::output::json(&json!({
-            "schema_version": 1,
-            "event": "asked",
-            "terminal": at,
-            "id": id,
-            "question": args.question,
-            "suggestions": args.suggestions,
-        })));
-    }
-    outln!("reported ask {id} to {at}");
-    Ok(ExitCode::SUCCESS)
-}
 
 /// `phux notify`. An id is not on this server.
 pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
@@ -133,6 +102,10 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             two.json |= flags.json;
             agents::show(two, flags.target.as_deref()).await
         }
+        AgentAction::Start { name, flags, args } => {
+            two.json |= flags.json;
+            start::run(two, &name, &flags, &args).await
+        }
         AgentAction::Set { target, flags } => {
             two.json |= flags.json;
             agents::set(two, target.as_deref(), &flags).await
@@ -168,6 +141,12 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
         } => {
             two.json |= flags.json;
             turn::send_keys(two, &target, &keys, &flags).await
+        }
+        AgentAction::Fork {
+            target, tab, json, ..
+        } => {
+            two.json |= json;
+            fork::run(two, &target, tab).await
         }
         AgentAction::Session { action } => agent_log::session(two, action).await,
         AgentAction::Emit { target, flags } => {
@@ -234,6 +213,18 @@ async fn answer(
         ));
     };
     let reply = reply_for(ask, choice, text, allow_unlisted)?;
+    let is_custom = matches!(
+        &reply,
+        Reply::Choice {
+            custom: Some(_),
+            ..
+        }
+    );
+    let source = match choice {
+        Some(_) => "choice",
+        None if is_custom => "unlisted",
+        None => "text",
+    };
     let found = two.block(target).await?;
     let operation = wire::OperationId::from_bytes(*Uuid::new_v4().as_bytes());
     let request_id = two.link.number();
@@ -259,7 +250,7 @@ async fn answer(
     verdict(
         &at,
         ask,
-        &said,
+        (&said, source),
         &operation,
         answered.verdict,
         answered.why,
@@ -285,7 +276,7 @@ fn shown(ask: &wire::Ask, choice: Option<usize>, text: Option<&str>) -> String {
 fn verdict(
     at: &str,
     ask: &wire::Ask,
-    said: &str,
+    (said, source): (&str, &str),
     operation: &wire::OperationId,
     verdict: Verdict,
     why: Option<String>,
@@ -316,7 +307,9 @@ fn verdict(
         "terminal": at,
         "ask": question_json(ask),
         "answer": said,
+        "source": source,
         "verdict": "taken",
+        "delivered": true,
         "operation_id": operation.to_string(),
     })))
 }
@@ -329,6 +322,14 @@ fn reply_for(
 ) -> Result<Reply, Refusal> {
     let options = match ask.form.known() {
         Some(AskForm::Choice { options, .. }) => options.as_slice(),
+        Some(AskForm::OpenLink) => {
+            return Err(Refusal::new(
+                codes::ANSWER_REFUSED,
+                "only the person's own client opens a link, so it is answered there",
+                "",
+                EXIT_FAILURE,
+            ));
+        }
         _ => &[],
     };
     if let Some(n) = choice {
@@ -386,13 +387,21 @@ async fn open_asks(two: &mut Two, target: &str) -> Result<(String, Vec<wire::Ask
     Ok((at_of(found.alias.0), view.asks.clone()))
 }
 
+/// `body` is there when the question is longer than its one line.
 fn question_json(ask: &wire::Ask) -> Value {
-    json!({
+    let mut question = json!({
         "id": ask.id.as_str(),
         "revision": ask.revision,
         "question": ask.title,
         "suggestions": labels(ask),
-    })
+    });
+    if let Some(body) = &ask.body {
+        question["body"] = json!(body);
+    }
+    if let Some(link) = &ask.open_in {
+        question["link"] = json!(link);
+    }
+    question
 }
 
 fn labels(ask: &wire::Ask) -> Vec<String> {
@@ -404,19 +413,21 @@ fn labels(ask: &wire::Ask) -> Vec<String> {
     }
 }
 
-async fn call(
+pub(super) async fn call(
     two: &mut Two,
     found: &wire::Match,
     method: &str,
     format: &str,
     args: &impl serde::Serialize,
 ) -> Result<wire::Opaque, Refusal> {
-    let bytes = serde_json::to_vec(args)
-        .map_err(|why| Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE))?;
-    two.link
-        .call_block(found.block, method, wire::Opaque::new(format, bytes), false)
-        .await
-        .map_err(Refusal::from)
+    let args = wire::Opaque::new(format, written(args)?);
+    let said = two.link.call_block(found.block, method, args, false).await;
+    said.map_err(Refusal::from)
+}
+
+pub(super) fn written(args: &impl serde::Serialize) -> Result<Vec<u8>, Refusal> {
+    serde_json::to_vec(args)
+        .map_err(|why| Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE))
 }
 
 pub(super) fn at_of(alias: u32) -> String {

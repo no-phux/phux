@@ -260,8 +260,7 @@ messages! {
             /// The bytes.
             bytes: Data = 4,
         }
-        /// Puts input into a block without watching it, and says what became
-        /// of it.
+        /// Puts input into a block, and says what became of it.
         SendInput = 0x64 "SEND_INPUT" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
@@ -277,6 +276,8 @@ messages! {
             input: Opaque = 7,
             /// Only if nobody typed there for this long.
             quiet_ms: Option<u32> = 8,
+            /// Only while the program of this name reads there. Else `no_reader`.
+            for_reader: Option<String> = 9,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
@@ -438,8 +439,7 @@ messages! {
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
-        /// Gives an agent a block and an identity. The same conversation
-        /// gets the same block.
+        /// Gives an agent a block and an identity, one per conversation.
         AgentRegister = 0x6E "AGENT_REGISTER" => "AGENT_REGISTERED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
@@ -488,8 +488,7 @@ messages! {
             key: String = 5,
             /// The value. Absent: remove it.
             value: Option<Data> = 6,
-            /// Only if this is its revision now; 0 is for one that is not
-            /// there.
+            /// Only if this is its revision now; 0 is none.
             expected: Option<u64> = 7,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,

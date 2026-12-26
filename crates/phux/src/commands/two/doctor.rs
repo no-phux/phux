@@ -5,6 +5,7 @@ use std::path::Path;
 use super::{Refusal, connect};
 use crate::commands::doctor::Check;
 use crate::commands::doctor::count;
+use crate::commands::update::handoff::command_at;
 
 /// Whether it answers, and what it has.
 pub(crate) async fn doctor(socket: &Path) -> Check {
@@ -37,6 +38,7 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     if program == ours {
         return Check::pass("server", detail);
     }
-    let upgrade = "`phux upgrade` takes it along; what runs in it goes on";
+    let upgrade = command_at(socket);
+    let upgrade = format!("`{upgrade}` takes it along; what runs in it goes on");
     Check::warn("server", format!("{detail}; this phux is {ours}"), upgrade)
 }

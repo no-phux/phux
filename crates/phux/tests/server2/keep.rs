@@ -265,10 +265,15 @@ fn what_is_left_of_nothing_is_said() {
     let at = made.out.trim();
     phux(&server, &["resource", "wait", at]);
     server.restart();
-    let why = "it has ended, and nothing it showed was kept. Press Enter in it to start it";
-    for verb in [&["snapshot", at][..], &["rec", "-o", "a.cast", at]] {
+    for verb in [
+        &["snapshot", at][..],
+        &["rec", "-o", "a.cast", at],
+        &["send-keys", at, "hi"],
+    ] {
         let said = phux(&server, verb);
         assert_ne!(said.code, Some(0), "{said:?}");
-        assert!(said.err.contains(why), "{said:?}");
+        for part in ["it has ended", "`phux relaunch @N` starts"] {
+            assert!(said.err.contains(part), "{said:?}");
+        }
     }
 }

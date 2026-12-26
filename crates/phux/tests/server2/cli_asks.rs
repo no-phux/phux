@@ -32,10 +32,6 @@ fn a_question_is_asked_and_stays_open() {
 
     let other = answer(&server, &at, "other", "yes");
     assert_ne!(other.code, Some(0), "{other:?}");
-    // Nobody can say who would read it there.
-    let said = answer(&server, &at, "deploy", "yes");
-    assert_ne!(said.code, Some(0), "{said:?}");
-    assert!(said.err.contains("does not work"), "{said:?}");
     assert_eq!(open_in(&server, &at)["id"], "deploy");
 }
 
@@ -65,18 +61,18 @@ fn an_agent_that_asks_gets_one_answer() {
 const MARK: &str = r"printf '\033]2;phux-ask[go]:Deploy?\007'";
 
 /// What is asked there now.
-fn open_in(server: &Server, at: &str) -> Value {
+pub fn open_in(server: &Server, at: &str) -> Value {
     let listed = phux(server, &["agent", "questions", at]).json();
     listed["questions"][0].clone()
 }
 
-fn asks_in(server: &Server, at: &str) -> String {
+pub fn asks_in(server: &Server, at: &str) -> String {
     until("a question", || {
         open_in(server, at)["id"].as_str().map(str::to_owned)
     })
 }
 
-fn answer(server: &Server, at: &str, id: &str, text: &str) -> Said {
+pub fn answer(server: &Server, at: &str, id: &str, text: &str) -> Said {
     let args = ["agent", "answer", "--allow-unlisted", "--id", id];
     phux(server, &[&args[..], &["--text", text, at]].concat())
 }
@@ -136,9 +132,15 @@ fn an_answer_is_no_command_for_a_shell() {
                     if way == 2 {
                         shows(server, &at, "ended");
                     }
+                    let text = format!("touch {}", ran.display());
+                    if way == 0 {
+                        answer(server, &at, &id, &text).ok();
+                        let read = phux(server, &["ask", "--result", &id, &at]);
+                        assert_eq!(read.out.trim_end(), text);
+                    }
                     let end = Instant::now() + Duration::from_secs(3);
                     while Instant::now() < end {
-                        let said = answer(server, &at, &id, &format!("touch {}", ran.display()));
+                        let said = answer(server, &at, &id, &text);
                         assert_ne!(said.code, Some(0), "{shell:?} {asks}: {said:?}");
                     }
                     phux(server, &["send-keys", &at, "echo aft''er", "Enter"]).ok();

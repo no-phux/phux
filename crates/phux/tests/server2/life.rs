@@ -159,7 +159,12 @@ fn a_terminal_from_hello_to_after_a_restart() {
         client.mirror.view().unwrap().block(two).is_none() && client.views[&view].end.is_some()
     });
 
-    // What it was told is what a new read gives.
+    // What it was told is what a new read gives, once no more is to come.
+    client.until("the shell's folder", |client| {
+        let live = client.mirror.view().unwrap().live_of(one);
+        let status = live.and_then(|live| live.status.as_ref());
+        status.is_some_and(|status| status.directory.is_some())
+    });
     let told = client.mirror.view().unwrap().clone();
     let read = client.read();
     _ = client.mirror.read(read);

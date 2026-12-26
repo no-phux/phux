@@ -226,7 +226,10 @@ set_state() {{
   stream_state "$1"
   # The attention ladder and the record cleanup.
   case "$1" in
-    blocked) run_phux ask "$target" "Claude needs attention" ;;
+    blocked)
+      "$phux" ask --for-program "$target" "Claude needs attention" >/dev/null 2>&1 ||
+        run_phux notify --pane "$target" "Claude needs attention"
+      ;;
     clear) run_phux agent clear "$target" ;;
   esac
 }}

@@ -123,17 +123,8 @@ pub(super) struct Address {
 }
 
 impl Address {
-    /// The one to serve at, which a server that goes on after an upgrade has.
-    pub(super) fn of(path: &Path, goes_on: bool) -> Result<Self, Error> {
-        if goes_on {
-            Self::keep(path)
-        } else {
-            Self::claim(path)
-        }
-    }
-
     /// Take it, unless another server has it.
-    fn claim(path: &Path) -> Result<Self, Error> {
+    pub(super) fn claim(path: &Path) -> Result<Self, Error> {
         let refuse = |why: crate::ServerError| Error::Place(why.to_string());
         let path = std::path::absolute(path)?;
         phux_config::socket::refuse_dev_on_production(&path).map_err(Error::Place)?;
@@ -147,7 +138,7 @@ impl Address {
 
     /// Have it again after an upgrade, which goes on also without the lock:
     /// whoever wants to start here finds the socket answering.
-    fn keep(path: &Path) -> Result<Self, Error> {
+    pub(super) fn keep(path: &Path) -> Result<Self, Error> {
         let path = std::path::absolute(path)?;
         let lock = SocketLock::acquire(&path)
             .inspect_err(|why| tracing::warn!(%why, "the socket's lock was not had again"));

@@ -328,7 +328,7 @@ impl Client {
             read.into()
         };
         let ToClient::HostViewed(answer) = self.ask(asked).unwrap() else {
-            panic!("no answer");
+            panic!("none");
         };
         *answer.view
     }
@@ -373,12 +373,12 @@ impl Client {
             .into()
         };
         let ToClient::SessionViewed(answer) = self.ask(asked).unwrap() else {
-            panic!("no answer");
+            panic!("none");
         };
         answer.view.read().unwrap()
     }
 
-    /// For a mirror.
+    /// The same for a mirror.
     pub fn read(&mut self) -> Read {
         let view = self.session_view();
         let blocks = view.blocks.iter();

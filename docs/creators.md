@@ -346,7 +346,8 @@ and give the first answer again. **Remember finished operations for 24 hours.**
 ```
 
 You decide whether it counts. The first one you take closes the question
-everywhere.
+everywhere. To ask under the same `id` again, raise `revision` above the last
+one: an answer names both, so an old answer never meets a new question.
 
 **You send**
 
@@ -694,8 +695,12 @@ The exact JSON of each is in the
 - **A field you don't know:** ignore it.
 - **Nobody watches an output:** draw nothing for it, and go on with everything
   else: a page loads, a job runs. Once `block_watched` says `true`, send what is
-  true then. A method that reads (`block_read`) is answered from what is true
-  then too, watched or not: a script needs no view.
+  true then. `block_read` is always answered from what is true then.
+- **To open a web page on the person's machine**, ask with the form `open_link`
+  and the address in `open_in`. The answer `{"confirm": true}` means that they
+  agreed; their client opens it.
+- **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
+  program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
 - **Events are for what happens now and then.** You may send 400 `block_event` at
@@ -709,10 +714,8 @@ The exact JSON of each is in the
 
 - **Counting records from 0.** The first is 1.
 - **Reconnecting after `creator_replaced`.** Someone started a second copy with
-  your proof. If both come back by themselves, they throw each other out
-  forever.
-- **A new `external` on every reconnect.** Each is another block, and phux
-  keeps every id.
+  your proof. If both come back by themselves, neither ever stays.
+- **A new `external` on every reconnect.** Each is another block, kept forever.
 - **Trusting a name.** `"principal": "owner"` with other evidence than `issued`
   is somebody saying so.
 - **Asking again after a lost answer** under a new `operation`. Then it happens

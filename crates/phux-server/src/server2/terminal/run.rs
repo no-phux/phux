@@ -5,18 +5,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
-use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Activity, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
-    StreamWriter,
+    AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status, StreamWriter,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
-use phux_terminal_api::actor::{ProcessFacetRequest, TerminalHandle, TerminalResource as _};
+use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -28,6 +26,7 @@ use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
+use super::reader::{Speaker, agent_in_front};
 use super::says::{Said, Says};
 use super::signals::Signals;
 use super::typing;
@@ -100,7 +99,14 @@ impl Run {
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
         let settings = of.settings.now();
-        let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
+        let speaker = Speaker::default();
+        let typing = typing::write(
+            terminal.clone(),
+            of.colors.clone(),
+            port.clone(),
+            speaker.clone(),
+            queue,
+        );
         let run = Arc::new(Self {
             key,
             port,
@@ -124,6 +130,7 @@ impl Run {
             found: engine.agent_state,
             branch: Branch::default(),
             own: Own::new(engine.program_status),
+            speaker,
             says: Says::new(settings.notes.then_some(engine.program_note)),
             wants: Wants::new(engine.resume, engine.program_resume, &settings.restore),
             screen: Some(screen),
@@ -172,22 +179,6 @@ impl Run {
     }
 }
 
-/// The agent that has the terminal, or `None` when it is any other program or
-/// nobody can say.
-async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInFront> {
-    let (reply, process) = oneshot::channel();
-    let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
-    asked.ok().and(process.await.ok())?.agent
-}
-
-/// Take back what a hook asked for an agent that went on by itself.
-fn went_on(question: &Mutex<Question>, port: &BlockPort) {
-    let over = lock(question).went_on();
-    if let Some(over) = over {
-        port.withdraw_ask(&over);
-    }
-}
-
 /// Passes on what one engine says.
 struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
@@ -197,6 +188,7 @@ struct Follow {
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
     branch: Branch,
     own: Own,
+    speaker: Speaker,
     says: Says,
     wants: Wants,
     /// Always there, but while it is moved past a picture.
@@ -252,7 +244,17 @@ impl Follow {
         }
     }
 
+    /// What the program says of itself, which is known before anyone hears it.
+    async fn says_itself(&self) {
+        let name = self.own.name();
+        self.speaker.says(&self.run.terminal, name).await;
+        self.tell(lock(&self.run.told));
+    }
+
     async fn all(mut self) {
+        if self.own.name().is_some() {
+            self.says_itself().await;
+        }
         self.say_first();
         let mut exit = self.exit.take();
         let outcome = loop {
@@ -286,7 +288,7 @@ impl Follow {
                 Some(said) = self.events.recv() => self.event(said.event),
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
-                () = self.own.next() => self.tell(lock(&self.run.told)),
+                () = self.own.next() => self.says_itself().await,
                 () = owed => self.run.keep(),
                 due = self.says.due() => if self.says.tell(due, &self.run) {
                     self.tell_detail(lock(&self.run.told));
@@ -333,9 +335,7 @@ impl Follow {
         if let AgentDetectEvent::AskSentinel(asked) = found {
             let agent = agent_in_front(&self.run.terminal).await;
             let (over, ask) = lock(&self.run.question).asks(asked, agent);
-            if let Some(over) = over {
-                self.run.port.withdraw_ask(&over);
-            }
+            self.withdraw(over);
             if let Some(ask) = ask {
                 self.run.port.ask(ask);
             }
@@ -346,13 +346,17 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
-            let is_new = told.status.activity != activity;
+            let over = lock(&self.run.question).agent_is(activity);
             told.status.activity = activity;
-            if is_new && !matches!(activity, Activity::NeedsYou | Activity::Idle) {
-                went_on(&self.run.question, &self.run.port);
-            }
+            self.withdraw(over);
         }
         self.tell_detail(told);
+    }
+
+    fn withdraw(&self, over: Option<AskId>) {
+        if let Some(over) = over {
+            self.run.port.withdraw_ask(&over);
+        }
     }
 
     fn is_on(&self, branch: Option<String>) {
@@ -367,6 +371,7 @@ impl Follow {
 
     fn tell_detail(&self, mut told: MutexGuard<'_, Told>) {
         told.status.detail = serde_json::to_value(&told.detail).ok();
+        self.withdraw(lock(&self.run.question).close_if_gone());
         self.tell(told);
     }
 
