@@ -2,7 +2,7 @@
 namespace bphux.state
 
 /// This client, waiting for the server to pass on what a program wants. `at` is the number of that question.
-priv fn clip_waits(mut c: Core) -> u32 fails { std.Malformed } {
+priv fn clip_waits(mut c: Core) -> u32 {
     let said = gone_out(mut c).filter({ f => f.0 == bphux.two.BLOCK_READ && text_of(f.1, 5) == "host.clipboard_next" })
     assert said.len() == 1
     bphux.uint(said[0].1, 1).to_u32()
@@ -35,7 +35,7 @@ priv fn clip_in_use() -> Core fails { std.Malformed } {
 
 test "the first client in front copies for a program, and says so" {
     let c = clip_in_use()?
-    let at = clip_waits(mut c)?
+    let at = clip_waits(mut c)
     c.tty.clear()
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(7, ",\"copy\":\"hi\"")))?
     assert c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
@@ -43,19 +43,19 @@ test "the first client in front copies for a program, and says so" {
     let sent = std.mem.take(mut c.out)
     c.out = std.bytes.Bytes.new()
     c.out.push_bytes(sent.view_of())
-    let next = clip_waits(mut c)?
+    let next = clip_waits(mut c)
     c.out = move sent
     assert clip_replied(mut c) == "{\"id\":7}" && next != at
     // Nothing came for a while, and then the server does not know the question any more.
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(next, "null"))?
-    let last = clip_waits(mut c)?
+    let last = clip_waits(mut c)
     c.apply(bphux.ERROR, frame([(1, num(last.to_u64(), 4)), (3, b"what?".to_vec())]))?
     assert gone_out(mut c).is_empty() && c.client.notices.is_empty()
 }
 
 test "the config and the person decide about it, and the program hears each no" {
     let c = clip_in_use()?
-    let at = clip_waits(mut c)?
+    let at = clip_waits(mut c)
     c.copies = .Deny
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(1, ",\"copy\":\"hi\"")))?
     at = c.next_number()?
@@ -93,7 +93,7 @@ test "the config and the person decide about it, and the program hears each no" 
 test "what is read goes to the program that asked, and to none that is not in front" {
     let c = clip_in_use()?
     c.reads = .Ask
-    let at = clip_waits(mut c)?
+    let at = clip_waits(mut c)
     c.tty.clear()
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(5, "")))?
     at = c.next_number()?
@@ -119,7 +119,7 @@ test "what is read goes to the program that asked, and to none that is not in fr
 priv fn Core.next_number(mut c: Core) -> u32 fails { std.Malformed } {
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(c.out.view_of())
-    let n = clip_waits(mut c)?
+    let n = clip_waits(mut c)
     c.out = move kept
     n
 }
