@@ -67,6 +67,26 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
     (target.into_iter().collect(), json)
 }
 
+/// The `--remote` of a command that asks one server and is done, and whether
+/// it answers in JSON.
+pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool)> {
+    let (remote, json) = match command {
+        C::Ls(args) => (&mut args.remote, args.json.json),
+        C::Whoami(args) => (&mut args.remote, args.json.json),
+        C::New(args) => (&mut args.remote, args.json),
+        C::Kill(args) => (&mut args.remote, args.json),
+        C::Rename(args) => (&mut args.remote, args.json.json),
+        C::Lock(args) => (&mut args.remote, args.json.json),
+        C::Unlock(args) => (&mut args.remote, args.json.json),
+        C::Detach(args) => (&mut args.remote, args.json.json),
+        C::Upload(args) => (&mut args.remote, args.json),
+        C::Download(args) => (&mut args.remote, args.json),
+        C::Cp(args) => (&mut args.remote, args.json),
+        _ => return None,
+    };
+    Some((&mut remote.remote, json))
+}
+
 const fn of_git(action: &mut GitAction) -> (Option<&mut String>, bool) {
     match action {
         GitAction::Status { target, json }
