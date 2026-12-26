@@ -51,6 +51,7 @@ pub linear struct Ui {
     /// This attach is for replays only, and the person has not been told why.
     priv tell_plain: bool = false,
     priv tell_again: bool = false,
+    priv card: str = "",
     /// The session that `keep_place` wrote down last.
     priv kept: str = "",
     /// The machine the server is on, for one that is not this machine's.
@@ -208,6 +209,7 @@ priv fn Ui.mind_run(mut ui: Ui, mut core: bphux.state.Core) {
 /// ahead of the plugins, which may be about them.
 pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std.os.Libc } {
     let now = core.now_ns
+    if core.placed && !ui.card.is_empty() && core.client.overlay is .None { core.act(card_of(std.mem.take(mut ui.card))); ui.dirty = true }
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
     if core.placed && ui.tell_again { ui.tell_again = false; core.say(.Warning, AGAIN); ui.dirty = true }

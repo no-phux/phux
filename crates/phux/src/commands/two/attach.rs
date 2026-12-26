@@ -112,7 +112,9 @@ impl Two {
             // That UI has a connection of its own.
             let Self { link, json, socket } = self;
             drop(link);
-            if let Some(end) = attach_in_blood(&Dial::uds(&socket), &target, rec).await {
+            let card = super::old::card(&socket);
+            let dial = Dial::uds(&socket);
+            if let Some(end) = attach_in_blood(&dial, &target, rec, card).await {
                 finalize_recording(rec);
                 return over(end);
             }
