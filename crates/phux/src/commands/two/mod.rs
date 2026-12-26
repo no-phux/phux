@@ -48,9 +48,10 @@ use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
 
+use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{Command, socketless_verb, verb_remote};
+use crate::commands::{AgentArgs, Command, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -142,6 +143,10 @@ const fn stays(command: &Command) -> bool {
     matches!(
         command,
         Command::Server(_)
+            | Command::AgentStatsWorker { .. }
+            | Command::Agent(AgentArgs {
+                action: AgentAction::Usage { .. } | AgentAction::Stats { .. },
+            })
             | Command::Creator(_)
             | Command::Audit(_)
             // Tasks, mail and claims are in a store of their own.
