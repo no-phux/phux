@@ -1,7 +1,7 @@
 //! Devices that are paired with a 2.0 server, over the network.
 
 use std::error::Error;
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -175,6 +175,94 @@ fn a_port_that_the_1x_server_does_not_have_is_taken_at_once() -> Result<(), Box<
     until("its port again", || TcpStream::connect(at).ok());
     here.stops()?;
     server.wait()?;
+    let mut stop = here.command(&["server", "stop", "--yes"]);
+    assert!(
+        stop.env("PHUX_SOCKET", here.old())
+            .output()?
+            .status
+            .success()
+    );
+    old.wait()?;
+    Ok(())
+}
+
+/// The programs in the old one may live for days. Until then a device that is
+/// paired reaches the new one two ports further, and only it.
+#[test]
+fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>> {
+    let here = Computer::new()?;
+    let home = here.home.path();
+    let config = home.join(".config/phux/config.toml");
+    paired::write_paired_policy(&config);
+    let enrolled = paired::enroll_client(home, |args, stdin| {
+        paired::output_with_stdin(here.command(args), stdin)
+    });
+    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
+    let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let (quic_at, web_at) = (quic.to_string(), web.to_string());
+    let ports = ["--quic", &quic_at, "--listen", &web_at];
+    std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
+    let mut old = here.command(&[&["server", "--session", "old"], &ports[..]].concat());
+    old.env("PHUX_SOCKET", here.old())
+        .env("PHUX_WS_SECURE", "1");
+    let mut old = old.spawn()?;
+    until("the ports of 1.x", || {
+        let mut status = here.command(&["status"]);
+        let said = status.env("PHUX_SOCKET", here.old()).output().ok()?;
+        let said = String::from_utf8(said.stdout).ok()?;
+        (said.contains(&format!("quic {quic_at}")) && said.contains(&format!("wss {web_at}")))
+            .then_some(())
+    });
+    let mut new = here.command(&[&["server", "--session", "work"], &ports[..]].concat());
+    let mut new = new.env("PHUX_WS_SECURE", "1").spawn()?;
+    let beside = |at: SocketAddr| SocketAddr::new(at.ip(), at.port() + 2);
+    for (kind, at) in [("quic", quic), ("wss", web)] {
+        let open = format!(
+            "{kind} {} for {at} while phux 1.x has that port",
+            beside(at)
+        );
+        until(&open, || {
+            here.phux(&["status"])
+                .ok()?
+                .out
+                .contains(&open)
+                .then_some(())
+        });
+    }
+    // The new one began with the sessions of the old.
+    let made = here.phux(&["new", "--json", "-s", "work", "--", "/bin/cat"])?;
+    assert_eq!(made.code, Some(0), "{made:?}");
+    let doctor = here.phux(&["doctor"])?;
+    assert!(
+        doctor.out.contains("while phux 1.x has that port"),
+        "{doctor:?}"
+    );
+
+    // What pairs a new device names the port that stays.
+    let pair = here.phux(&["pair", "--json"])?.json();
+    assert_eq!(pair["quic_addr"], quic_at.as_str(), "{pair}");
+    let text = |key: &str| {
+        pair[key]
+            .as_str()
+            .ok_or_else(|| format!("no {key}: {pair}"))
+    };
+    let token = home.join("token");
+    std::fs::write(&token, text("token")?)?;
+    let more = format!(
+        "token-file = \"{}\"\ncert-fingerprint = \"{}\"\n{}",
+        token.display(),
+        text("cert_fingerprint")?,
+        enrolled.remote_lines()
+    );
+    dials(&config, "near", &format!("quic://{}", beside(quic)), &more)?;
+    dials(&config, "web", &format!("wss://{}", beside(web)), &more)?;
+    for way in ["near", "web"] {
+        let said = here.phux(&["ls", "--json", "--remote", way])?;
+        assert_eq!(said.code, Some(0), "{way}: {said:?}");
+        assert!(named(&said.json(), "work"), "{way}: {said:?}");
+    }
+    here.stops()?;
+    new.wait()?;
     let mut stop = here.command(&["server", "stop", "--yes"]);
     assert!(
         stop.env("PHUX_SOCKET", here.old())

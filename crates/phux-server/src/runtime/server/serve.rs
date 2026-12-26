@@ -307,6 +307,7 @@ impl ServerRuntime {
                     state.with(|s| s.config().server_env.no_auto_listen),
                     state.with(|s| s.config().policy_posture),
                     mode_unset,
+                    phux_config::instance::is_default_profile(),
                 );
 
                 let mut accepts = configured.accept_loops(&listener, &home);
