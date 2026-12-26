@@ -42,6 +42,8 @@ pub enum Dial {
         destination: String,
         /// The `phux` to run on the host.
         remote_phux: String,
+        /// What to do when no server runs there.
+        no_server: NoServer,
         /// [`Target::ssh_askpass`](crate::connection::Target::ssh_askpass):
         /// how a login this lane makes itself asks.
         askpass: Option<PathBuf>,
@@ -64,7 +66,26 @@ pub enum Dial {
     Iroh(phux_dial::iroh::IrohDial),
 }
 
+/// What a dial over ssh does on a computer where no phux server runs. No
+/// other way to one can start it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoServer {
+    /// Start it: a person wants to be there.
+    Start,
+    /// Only say so. Somebody may have stopped it on purpose.
+    Say,
+}
+
 impl Dial {
+    /// The same way, with what happens when no server runs there.
+    #[must_use]
+    pub const fn without_a_server(mut self, wanted: NoServer) -> Self {
+        if let Self::Ssh { no_server, .. } = &mut self {
+            *no_server = wanted;
+        }
+        self
+    }
+
     /// A [`Dial::Uds`] for `path`.
     #[must_use]
     pub fn uds(path: &Path) -> Self {

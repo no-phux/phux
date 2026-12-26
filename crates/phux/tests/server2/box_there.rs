@@ -1,5 +1,7 @@
-//! A computer you added, from one 2.0 server to another. The way there is `phux stdio-bridge`, started by a stand-in for ssh.
+//! A computer you added, from one 2.0 server to another. The way there is a
+//! stand-in for ssh, which runs what it is given as that computer would.
 
+use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
@@ -52,10 +54,7 @@ impl Any {
     }
 
     pub fn says(&self, args: &[&str]) -> Said {
-        let output = command(self.home(), &self.socket())
-            .args(args)
-            .output()
-            .unwrap();
+        let output = self.command(args).output().unwrap();
         Said {
             code: output.status.code(),
             out: String::from_utf8(output.stdout).unwrap(),
@@ -83,19 +82,47 @@ impl Any {
 
     /// Add `there` as `box`.
     pub fn adds(&self, there: &Self) {
-        self.knows("remote", there);
+        self.knows("remote", &there.command(&[]));
     }
 
     /// Have the server here reach `there` as `box`.
     pub fn links(&self, there: &Self) {
-        self.knows("satellites", there);
+        self.knows("satellites", &there.command(&[]));
     }
 
-    fn knows(&self, as_one_of: &str, there: &Self) {
+    /// The commands that the stand-in for ssh was given.
+    pub fn ran_there(&self) -> String {
+        std::fs::read_to_string(self.home().join("ssh.log")).unwrap_or_default()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = command(self.home(), &self.socket());
+        command.args(args);
+        command
+    }
+
+    /// Have `box` in the config, where phux runs as in `there`.
+    pub fn knows(&self, as_one_of: &str, there: &Command) {
+        let phux = PathBuf::from(built("phux"));
+        let mut env = OsString::new();
+        for (key, value) in there.get_envs() {
+            for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
+                env.push(part);
+            }
+            // Where that computer finds phux.
+            if key == "PATH" {
+                env.push(":");
+                env.push(phux.parent().unwrap());
+            }
+            env.push("'");
+        }
+        // Without a command it is asked to sign in, or whether it has.
         let ssh = format!(
-            "#!/bin/sh\nexec '{}' stdio-bridge --socket '{}'\n",
-            Path::new(&built("phux")).display(),
-            there.socket().display()
+            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
+             [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
+             exec env -i{} /bin/sh -c \"$*\"\n",
+            self.home().join("ssh.log").display(),
+            env.display(),
         );
         let path = self.home().join("ssh");
         std::fs::write(&path, ssh).unwrap();
