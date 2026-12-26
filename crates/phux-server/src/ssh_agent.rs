@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use phux_config::socket::DEFAULT_SOCKET;
 use phux_protocol::forward::{
     AGENT_REQUEST_SECS, MAX_AGENT_MESSAGE_BYTES, SSH_AGENT_FAILURE, agent_answer_type,
     sign_request_key,
@@ -182,7 +183,7 @@ impl<O: Offers> Broker<O> {
 fn socket_path_for(server_socket: &Path) -> PathBuf {
     let mut name = server_socket
         .file_name()
-        .map_or_else(|| "phux.sock".into(), std::ffi::OsStr::to_os_string);
+        .map_or_else(|| DEFAULT_SOCKET.into(), std::ffi::OsStr::to_os_string);
     name.push(".ssh-agent");
     server_socket.with_file_name(name)
 }

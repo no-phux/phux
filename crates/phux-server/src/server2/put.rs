@@ -117,6 +117,8 @@ mod tests {
     use super::{bound_id, land_in};
     use crate::runtime::apps::terminal::upload::UploadLimits;
 
+    type Tested = Result<(), Box<dyn std::error::Error>>;
+
     const LIMITS: UploadLimits = UploadLimits {
         max_bytes: 0,
         max_files: 0,
@@ -141,8 +143,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_second_principal_starts_a_file_of_its_own() {
-        let root = tempfile::tempdir().unwrap();
+    async fn a_second_principal_starts_a_file_of_its_own() -> Tested {
+        let root = tempfile::tempdir()?;
         let asked = [7u8; 16];
         let owner = PrincipalId::Owner;
         let other = PrincipalId::Credential("other".to_owned());
@@ -162,15 +164,16 @@ mod tests {
             LIMITS,
         )
         .await);
-        let (path, other_path) = (path.unwrap(), other_path.unwrap());
+        let (path, other_path) = (path.ok_or("no file")?, other_path.ok_or("no file")?);
         assert_ne!(path, other_path);
-        assert_eq!(std::fs::read(&path).unwrap(), b"mine");
-        assert_eq!(std::fs::read(&other_path).unwrap(), b"theirs");
+        assert_eq!(std::fs::read(&path)?, b"mine");
+        assert_eq!(std::fs::read(&other_path)?, b"theirs");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_piece_sent_twice_is_the_same_file() {
-        let root = tempfile::tempdir().unwrap();
+    async fn a_piece_sent_twice_is_the_same_file() -> Tested {
+        let root = tempfile::tempdir()?;
         let owner = PrincipalId::Owner;
         let piece = put(3, 0, b"ab", false);
         let (next, path) = ack(land_in(&owner, &piece, root.path().into(), LIMITS).await);
@@ -185,12 +188,13 @@ mod tests {
         };
         let (next, path) = ack(land_in(&owner, &whole, root.path().into(), LIMITS).await);
         assert_eq!(next, 3);
-        assert_eq!(std::fs::read(path.unwrap()).unwrap(), b"abc");
+        assert_eq!(std::fs::read(path.ok_or("no file")?)?, b"abc");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_wrong_digest_leaves_no_file() {
-        let root = tempfile::tempdir().unwrap();
+    async fn a_wrong_digest_leaves_no_file() -> Tested {
+        let root = tempfile::tempdir()?;
         let mut put = put(4, 0, b"no", true);
         put.sha256 = Some([9; 32]);
         let result = land_in(&PrincipalId::Owner, &put, root.path().into(), LIMITS).await;
@@ -200,10 +204,7 @@ mod tests {
         assert_eq!(code, ErrorCode::InvalidCommand);
         assert!(message.contains("SHA-256"), "{message}");
         assert!(!message.contains("principal"), "{message}");
-        let left: Vec<_> = std::fs::read_dir(root.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(std::fs::read_dir(root.path())?.count(), 0);
+        Ok(())
     }
 }

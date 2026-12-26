@@ -222,7 +222,9 @@ mod tests {
     /// methods that change something.
     #[test]
     fn who_only_looks_may_not_put() {
-        let spec = method(PUT).expect("host.put");
+        let Some(spec) = method(PUT) else {
+            panic!("it is not declared");
+        };
         assert_eq!(spec.effect, Effect::Write);
         assert_eq!(spec.repeat, Repeat::Safe);
         assert!(spec.need.verbs.contains(Verb::Input));
