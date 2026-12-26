@@ -89,34 +89,33 @@ mod tests {
     use super::*;
     use crate::actor::test_support::on_local;
 
-    fn pane(lines: u32) -> TerminalActor {
-        let mut actor = TerminalActor::new(80, 24).expect("new").actor;
+    type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn pane(lines: u32) -> Tested<TerminalActor> {
+        let mut actor = TerminalActor::new(80, 24)?.actor;
         for line in 0..lines {
             actor.feed_for_test(
                 format!("\x1b[3{}mline {line}\x1b[0m 漢字\r\n", line % 8).as_bytes(),
             );
         }
-        actor
+        Ok(actor)
     }
 
-    fn held(actor: &TerminalActor) -> u64 {
+    fn held(actor: &TerminalActor) -> Tested<u64> {
         let canonical = actor.terminal.borrow();
-        let used = canonical.try_terminal().expect("terminal").memory_usage();
-        used.expect("usage").primary.resident_bytes
+        let terminal = canonical.try_terminal().ok_or("no terminal")?;
+        Ok(terminal.memory_usage()?.primary.resident_bytes)
     }
 
-    fn replay(actor: &TerminalActor) -> Vec<u8> {
-        actor
-            .synthesize_with_scrollback(Some(u32::MAX))
-            .expect("replay")
-            .scrollback
+    fn replay(actor: &TerminalActor) -> Tested<Vec<u8>> {
+        Ok(actor.synthesize_with_scrollback(Some(u32::MAX))?.scrollback)
     }
 
     #[tokio::test(flavor = "current_thread", start_paused = true)]
-    async fn history_is_packed_once_output_settles_and_reads_the_same() {
+    async fn history_is_packed_once_output_settles_and_reads_the_same() -> Tested {
         on_local!(async {
-            let mut actor = pane(9_000);
-            let (before, text) = (held(&actor), replay(&actor));
+            let mut actor = pane(9_000)?;
+            let (before, text) = (held(&actor)?, replay(&actor)?);
             let mut steps = 0;
             while let Some(at) = actor.packing_at() {
                 tokio::time::sleep_until(at).await;
@@ -124,17 +123,19 @@ mod tests {
                 steps += 1;
             }
             assert!(steps > 5, "a page a step: {steps}");
-            assert!(held(&actor) * 4 < before, "{before} to {}", held(&actor));
-            assert_eq!(replay(&actor), text);
+            let after = held(&actor)?;
+            assert!(after * 4 < before, "{before} to {after}");
+            assert_eq!(replay(&actor)?, text);
             assert!(actor.packing_at().is_none(), "no timer at rest");
+            Ok(())
         })
-        .await;
+        .await
     }
 
     #[tokio::test(flavor = "current_thread", start_paused = true)]
-    async fn panes_take_turns_and_output_does_not_put_packing_off() {
+    async fn panes_take_turns_and_output_does_not_put_packing_off() -> Tested {
         on_local!(async {
-            let mut panes: Vec<_> = (0..5).map(|_| pane(3_000)).collect();
+            let mut panes: Vec<_> = (0..5).map(|_| pane(3_000)).collect::<Tested<_>>()?;
             let due = panes[0].packing_at();
             tokio::time::advance(SETTLE).await;
             panes[0].feed_for_test(b"more\r\n");
@@ -142,15 +143,14 @@ mod tests {
             for pane in &mut panes {
                 pane.service_packing();
             }
-            let turns: Vec<_> = panes
-                .iter()
-                .map(|pane| pane.packing_at().expect("a turn"))
-                .collect();
+            let turns: Vec<_> = panes.iter().filter_map(TerminalActor::packing_at).collect();
+            assert_eq!(turns.len(), panes.len());
             assert!(
                 turns.windows(2).all(|two| two[1] - two[0] >= APART),
                 "{turns:?}"
             );
+            Ok(())
         })
-        .await;
+        .await
     }
 }

@@ -298,7 +298,8 @@ impl Pair {
             "{ctx}: mirror soft wraps"
         );
         let (shown, wanted) = (seen_on_screen(&self.mirror), seen_on_screen(&self.b));
-        let (shown, wanted) = (shown.expect("mirror cells"), wanted.expect("cells"));
+        assert!(shown.is_ok() && wanted.is_ok(), "{ctx}: read cells");
+        let (shown, wanted) = (shown.unwrap_or_default(), wanted.unwrap_or_default());
         for (row, (shown, wanted)) in shown.iter().zip(&wanted).enumerate() {
             assert_eq!(
                 &shown[..wanted.len()],
