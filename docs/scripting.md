@@ -386,6 +386,8 @@ refused by name with `unsupported_server`, exit 2.
 | `resource methods`: `facet` | `effect` |
 | `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
 | `notify --id` | Each note stands by itself |
+| `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
+| `agent set --state`, `agent answer` for a question of `phux ask` | Refused. An integration says its state with `agent emit`; answer in the pane |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
 
