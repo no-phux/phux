@@ -9,7 +9,7 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
-    AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
+    AGENTS, APPROVALS, APPROVE, ApproveAsked, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
     KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
     SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
@@ -18,6 +18,7 @@ use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::approvals;
 use super::host::Host;
 use super::keys;
 use super::search;
@@ -37,11 +38,12 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 /// Whoever has the right to type could run the same in a shell, and nobody else
 /// reads more of the machine than what its blocks show. The search takes nothing
 /// by itself: it asks for each block that it looks in. Only who may do
-/// everything replaces the server, or makes it read the config again.
+/// everything replaces the server, or makes it read the config again. What is
+/// about approvals takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
-        effect: if [KEEP_AWAKE, PUT, SSH_REPLY].contains(&name) {
+        effect: if [APPROVE, KEEP_AWAKE, PUT, SSH_REPLY].contains(&name) {
             Effect::Write
         } else {
             Effect::Read
@@ -66,14 +68,20 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, PUT, SSH_NEXT, SSH_REPLY,
     ];
     let types = types.map(|name| (name, &[Verb::Input][..]));
-    let looks = [(AWAKE, &[Verb::Observe][..]), (SEARCH, &[][..])];
-    let reads = types.into_iter().chain(looks).map(method);
+    let looks = [(AWAKE, &[Verb::Observe][..])];
+    let others = [APPROVALS, APPROVE, SEARCH].map(|name| (name, &[][..]));
+    let reads = types.into_iter().chain(looks).chain(others).map(method);
     let wholes = [whole(RELOAD, Repeat::Safe), whole(UPGRADE, Repeat::Once)];
     reads.chain(wholes).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
+}
+
+/// Whether only who approves things may ask it.
+pub(super) fn is_owners(name: &str) -> bool {
+    [APPROVALS, APPROVE].contains(&name)
 }
 
 /// `client` asks it.
@@ -100,6 +108,10 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             host.with(|server, _| server.awake.asked = Some(mode));
             keep_awake::nudge();
             json(&())
+        APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
+        APPROVE => {
+            let ask: ApproveAsked = asked(&call)?;
+            json(&approvals::decide(&host, client, &ask).map_err(refused)?)
         }
         SEARCH => {
             let ask: SearchAsked = asked(&call)?;

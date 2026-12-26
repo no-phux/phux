@@ -52,6 +52,7 @@ pub fn Core.look_everywhere(mut c: Core) {
     let .Some(l) = std.mem.take(mut c.two) else { if c.placed { c.refresh() }; return }
     l.look_everywhere(mut c.out)
     c.two = .Some(move l)
+    c.hear_approvals(.None)
 }
 
 pub fn Core.looks_everywhere(c: Core) -> bool { c.elsewhere.on }

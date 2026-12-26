@@ -31,6 +31,12 @@ impl HeldWords {
 /// catalog name in sentence case ("Rename session").
 #[must_use]
 pub fn held_words(approval: &Approval) -> HeldWords {
+    if let Some(says) = &approval.says {
+        return HeldWords {
+            verb: plain(says),
+            object: String::new(),
+        };
+    }
     let sessions: Vec<_> = (approval.subjects.iter())
         .filter(|subject| subject.starts_with("session:"))
         .cloned()
@@ -160,6 +166,8 @@ mod tests {
             method: method.to_owned(),
             signal: signal.map(str::to_owned),
             subjects: subjects.iter().map(|s| (*s).to_owned()).collect(),
+            says: None,
+            sent: None,
             credential: None,
             requested_at_ms: 0,
             expires_at_ms: 0,
