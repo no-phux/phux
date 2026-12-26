@@ -16,24 +16,25 @@ use crate::workload::PAIRED_DEVICE_SCOPE;
 const GOOD: &str = "https://push.example/live";
 
 /// Leave word where the counts go, as the device of that name.
-fn leaves(device: &str, gateway: &str) -> Tested<FromClient> {
+fn leaves(device: &str, gateway: &str) -> Tested<impl FnOnce(u32) -> FromClient> {
     let to = json!({ "gateway": gateway, "grant": "0123456789abcdef", "host": "mini" });
     let asked = AwayAsked {
         device: device.to_owned(),
         to: Some(to),
     };
-    let call = ask::BlockCall {
-        request_id: 77,
+    let args = wire::Opaque::new(JSON, serde_json::to_vec(&asked)?);
+    let call = |request_id| ask::BlockCall {
+        request_id,
         caller: None,
         to: Box::new(Target::Host),
         method: AWAY.to_owned(),
-        args: wire::Opaque::new(JSON, serde_json::to_vec(&asked)?),
+        args,
         operation: wire::OperationId::from_bytes(OsKeys.fresh()),
         confirm: None,
         within_ms: None,
         asked_by: None,
     };
-    Ok(call.into())
+    Ok(|request_id| call(request_id).into())
 }
 
 impl Site {
@@ -90,13 +91,15 @@ async fn a_device_of_the_owners_tailnet_hears_them_while_it_is_let_in() -> Teste
             source_addr: None,
         };
         let grant = policy.authorize_hello(&peer, Some(&owner)).await?;
-        host.with(|server, _| server.tailnet_owner = true);
+        host.with(|server, _| server.tailnet_owner = None);
         let mut phone = site.place.join(&grant);
-        let kept = phone.ask(|_| leaves("mine", GOOD).unwrap()).await?;
+        let kept = phone.ask(leaves("mine", GOOD)?).await?;
         assert!(kept.is_ok(), "{kept:?}");
         phone.leave();
+        assert!(site.posts().is_empty(), "nobody knows yet whether it may");
+        host.with(|server, _| server.tailnet_owner = Some(true));
         assert_eq!(site.posts(), [("mini".to_owned(), waiting(0))]);
-        host.with(|server, _| server.tailnet_owner = false);
+        host.with(|server, _| server.tailnet_owner = Some(false));
         assert!(site.posts().is_empty() && site.left()? == 0);
         Ok(())
     })
@@ -111,10 +114,10 @@ async fn a_phone_that_is_away_hears_counts_until_its_record_goes() -> Tested {
         let mut phone = Far::dial(&way).await?;
         phone.greet().await?;
         for (device, gateway) in [("a b", GOOD), ("", GOOD), ("phone", "http://push.example")] {
-            let no = phone.ask(|_| leaves(device, gateway).unwrap()).await?;
+            let no = phone.ask(leaves(device, gateway)?).await?;
             assert!(no.is_err(), "{device:?} at {gateway}");
         }
-        let kept = phone.ask(|_| leaves("phone", GOOD).unwrap()).await?;
+        let kept = phone.ask(leaves("phone", GOOD)?).await?;
         assert!(kept.is_ok(), "{kept:?}");
         assert!(site.posts().is_empty(), "it is here, and sees for itself");
 
@@ -123,7 +126,7 @@ async fn a_phone_that_is_away_hears_counts_until_its_record_goes() -> Tested {
         assert_eq!(site.posts(), [("mini".to_owned(), waiting(0))]);
         assert!(site.posts().is_empty(), "nothing is new");
         let (mut guest, _) = site.device("guest", ASKS).await?;
-        let no = guest.ask(|_| leaves("guest", GOOD).unwrap()).await?;
+        let no = guest.ask(leaves("guest", GOOD)?).await?;
         assert!(no.is_err(), "only the owner's own devices");
         asks_to_close(&site, &mut guest).await?;
         one_waits(&mut site.owner()).await?;

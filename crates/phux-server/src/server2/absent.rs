@@ -131,7 +131,7 @@ impl Server {
             return Some(true);
         };
         if is_tailnet_owner_id(id) {
-            return Some(self.tailnet_owner);
+            return self.tailnet_owner;
         }
         let mut theirs = paired?.iter().filter(|grant| grant.principal() == by);
         Some(theirs.any(|grant| Rights::new(grant, false, &self.known).approves()))

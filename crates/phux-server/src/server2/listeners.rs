@@ -84,7 +84,7 @@ impl Outside {
     pub(super) fn new(entry: &Entry, listening: Listening, stop: &CancellationToken) -> Self {
         let tailnet_owner = listening.tailnet_owner;
         let host = &entry.host;
-        host.with(|server, _| server.tailnet_owner = tailnet_owner);
+        host.with(|server, _| server.tailnet_owner = Some(tailnet_owner));
         Self {
             entry: entry.clone(),
             listening,
