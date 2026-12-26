@@ -45,6 +45,15 @@ impl Turn {
     }
 }
 
+/// Who reads what is typed, as the system has it at this moment.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct InFront {
+    /// What the terminal was started with.
+    pub(super) is_first: bool,
+    /// And that is a shell that waits for a command.
+    pub(super) at_prompt: bool,
+}
+
 /// What a program asks now, if anything.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -52,6 +61,9 @@ pub(super) struct Question {
     open: Option<Ask>,
     /// How the program asked it.
     said: Option<AskedPayload>,
+    /// It was asked by a command for whatever reads the answer, so it stays
+    /// when that command has ended.
+    by_command: bool,
     /// The one that was open in the server process before, which the engine may
     /// find once more.
     #[serde(skip)]
@@ -59,8 +71,6 @@ pub(super) struct Question {
     /// Names the next one. A program may use its own name again, and a
     /// question that was settled may not.
     asked: u64,
-    /// The program is gone and its shell waits for a command.
-    at_prompt: bool,
     /// A program was last seen that a shell started, which is there again when
     /// that ends.
     has_shell: bool,
@@ -70,7 +80,6 @@ pub(super) struct Question {
 
 impl Question {
     pub(super) const fn occupied(&mut self, by: &Occupant) {
-        self.at_prompt = by.is_pane_shell && !by.line_mode;
         self.in_shell |= by.is_pane_shell;
         self.has_shell = self.in_shell && !by.is_pane_shell;
     }
@@ -98,20 +107,21 @@ impl Question {
         self.asked += 1;
         self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
+        self.by_command = false;
         let had = std::mem::replace(&mut self.open, ask.clone());
         (had.map(|had| had.id), ask)
     }
 
     /// Open `asked` under `id`. The same id while it is open replaces that
     /// question. Anything else that was open is withdrawn: the last question
-    /// wins, as a title does. `is_back` as for [`Self::answer`].
+    /// wins, as a title does.
     pub(super) fn open_named(
         &mut self,
         id: &str,
         asked: AskedPayload,
-        is_back: bool,
+        front: InFront,
     ) -> Result<Turn, String> {
-        if (self.at_prompt || self.has_shell) && is_back {
+        if front.at_prompt {
             return Err(
                 "the shell there is at its prompt, so nothing would read the answer; ask while a \
                  program there waits for one"
@@ -120,6 +130,7 @@ impl Question {
         }
         let id = AskId::new(id).map_err(|why| why.to_string())?;
         let fresh = named_ask(&id, asked).ok_or_else(|| "the question is empty".to_owned())?;
+        self.by_command = true;
         let Some(open) = &self.open else {
             self.open = Some(fresh.clone());
             return Ok(Turn::open(fresh));
@@ -146,20 +157,20 @@ impl Question {
         self.open.take().map(|ask| ask.id)
     }
 
-    /// Type an answer as a person would, if the program still asks. `is_back`:
-    /// what the terminal was started with reads what is typed now, which the
-    /// last look at it may not know yet.
+    /// Type an answer as a person would, if the program still asks. Not every
+    /// shell tells its prompt from a line that a command of its own reads, so
+    /// a program that asked by itself has to be there still.
     pub(super) fn answer(
         &mut self,
         answer: &Answer,
         typed: &typing::Queue,
-        is_back: bool,
+        front: InFront,
     ) -> AnswerVerdict {
         let asks = |ask: &Ask| (&ask.id, ask.revision) == (&answer.ask, answer.revision);
         if !self.open.as_ref().is_some_and(asks) {
             return AnswerVerdict::TooLate;
         }
-        if self.at_prompt || self.has_shell && is_back {
+        if front.at_prompt || self.has_shell && front.is_first && !self.by_command {
             // The shell would run it as a command.
             return refused("the program that asked has ended, so it was not typed");
         }
@@ -299,7 +310,7 @@ mod tests {
     use phux_protocol::v2::terminal::Occupant;
     use phux_resource::creator::{Answer, AnswerVerdict, Ask, Reply};
 
-    use super::{Question, text_of, typing};
+    use super::{InFront, Question, text_of, typing};
     use crate::server2::host::owner;
 
     fn asked(suggestions: &[&str]) -> AskedPayload {
@@ -342,33 +353,19 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_shell_at_its_prompt_is_told_apart_from_a_program() {
-        let mut question = Question::default();
-        for (is_pane_shell, line_mode, at_prompt) in [
-            (true, false, true),
-            (true, true, false),
-            (false, false, false),
-        ] {
-            question.occupied(&Occupant {
-                is_pane_shell,
-                line_mode,
-                ..Occupant::default()
-            });
-            assert_eq!(question.at_prompt, at_prompt);
-        }
-    }
-
     /// Whoever asked may end after the last look at what runs, and its shell
     /// would run the answer as a command.
     #[test]
     fn no_answer_is_typed_for_the_shell_of_who_asked() -> Result<(), &'static str> {
         let (typed, _waiting) = typing::Queue::new();
-        for (in_shell, is_back, is_typed) in [
-            (true, false, true),
-            (true, true, false),
+        for (in_shell, by_command, is_first, at_prompt, is_typed) in [
+            (true, false, false, false, true),
+            (true, false, true, false, false),
             // What the terminal was started with is what asks.
-            (false, true, true),
+            (false, false, true, false, true),
+            // `phux ask` has ended, and `read answer` of its shell waits.
+            (true, true, true, false, true),
+            (true, true, true, true, false),
         ] {
             let mut question = Question::default();
             question.occupied(&Occupant {
@@ -376,7 +373,20 @@ mod tests {
                 ..Occupant::default()
             });
             question.occupied(&Occupant::default());
-            let ask = asks(&mut question, &["yes"])?;
+            let front = InFront {
+                is_first,
+                at_prompt,
+            };
+            let ask = if by_command {
+                let front = InFront {
+                    at_prompt: false,
+                    ..front
+                };
+                let turn = question.open_named("go", asked(&["yes"]), front);
+                turn.ok().and_then(|turn| turn.ask).ok_or("no question")?
+            } else {
+                asks(&mut question, &["yes"])?
+            };
             let answer = Answer {
                 ask: ask.id,
                 revision: ask.revision,
@@ -384,7 +394,7 @@ mod tests {
                 by: owner().attribution(),
                 reply: Open::Known(Reply::Text("yes".to_owned())),
             };
-            let verdict = question.answer(&answer, &typed, is_back);
+            let verdict = question.answer(&answer, &typed, front);
             assert_eq!(verdict == AnswerVerdict::Taken, is_typed, "{verdict:?}");
         }
         Ok(())
@@ -424,8 +434,12 @@ mod tests {
     #[test]
     fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
         let mut question = Question::default();
+        let front = InFront {
+            is_first: true,
+            at_prompt: false,
+        };
         let mut ask = |id: &str, payload| {
-            let turn = question.open_named(id, payload, true)?;
+            let turn = question.open_named(id, payload, front)?;
             let asks = turn
                 .ask
                 .map(|ask| (ask.id.as_str().to_owned(), ask.revision));

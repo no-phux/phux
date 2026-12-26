@@ -29,7 +29,7 @@ use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
 use super::picture::draw;
-use super::question::Question;
+use super::question::{InFront, Question};
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
@@ -160,16 +160,21 @@ impl Run {
     }
 }
 
-/// Whether the program the terminal was started with is the one that reads what
-/// is typed, as the system has it now. When nobody can say, it may be.
-async fn is_child_in_front(terminal: &TerminalHandle) -> bool {
+/// Who reads what is typed. When nobody can say, a shell may run it.
+async fn in_front(terminal: &TerminalHandle) -> InFront {
     let (reply, process) = oneshot::channel();
     let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
     let Some(process) = asked.ok().and(process.await.ok()) else {
-        return true;
+        return InFront {
+            is_first: true,
+            at_prompt: true,
+        };
     };
     let child = process.child.map(|child| child.pid);
-    child.is_some() && process.foreground.map(|front| front.pgid) == child
+    InFront {
+        is_first: child.is_some() && process.foreground.map(|front| front.pgid) == child,
+        at_prompt: process.at_prompt,
+    }
 }
 
 /// Passes on what one engine says.
@@ -436,8 +441,8 @@ impl BlockIo for Run {
             let (calls, question) = (self.calls.clone(), self.question.clone());
             let (port, terminal) = (self.port.clone(), self.terminal.clone());
             return Box::pin(async move {
-                let is_back = is_child_in_front(&terminal).await;
-                super::asks::answer(&calls, &question, &port, &call, is_back)
+                let front = in_front(&terminal).await;
+                super::asks::answer(&calls, &question, &port, &call, front)
             });
         }
         if self.is_over() {
@@ -453,8 +458,8 @@ impl BlockIo for Run {
         let (question, typed) = (self.question.clone(), self.typed.clone());
         let terminal = self.terminal.clone();
         Box::pin(async move {
-            let is_back = is_child_in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, is_back)
+            let front = in_front(&terminal).await;
+            lock(&question).answer(&answer, &typed, front)
         })
     }
 
