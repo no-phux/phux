@@ -58,6 +58,8 @@ export interface Lanes {
   readonly windows: boolean;
   readonly browser: boolean;
   readonly rune: boolean;
+  /** How many instructions the server's hot paths take, against the baseline. Only by the clock. */
+  readonly counts: boolean;
   /** Any of the above, or a release: they all start from the engine. */
   readonly engine: boolean;
   /** For `just test-archive`. */
@@ -93,6 +95,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     windows,
     browser,
     rune,
+    counts: paths === undefined,
     engine: pool || client || desktop || windows || browser || rune || released,
     ...archive,
   };
@@ -109,6 +112,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     windows: chosen.windows && wants("windows"),
     browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
+    counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
   return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : narrow) };
