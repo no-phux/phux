@@ -30,6 +30,16 @@ pub(super) const SIZE: Size = Size {
     height: 24,
     unit: Open::Known(SizeUnit::Cells),
     cell: Some((8, 16)),
+    scale: None,
+};
+
+/// On a display with two pixels for each point.
+pub(super) const DENSE: Size = Size {
+    width: 1600,
+    height: 1200,
+    unit: Open::Known(SizeUnit::Pixels),
+    cell: None,
+    scale: Some(200),
 };
 
 pub(super) const LOG: LogId = LogId::from_bytes([0x10; 16]);

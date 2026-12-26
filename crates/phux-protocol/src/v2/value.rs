@@ -61,7 +61,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ),
     (
         "size",
-        "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), then the unit: `none`, `cells`, `pixels` or another word",
+        "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), u16 scale in percent (0 when not said), then the unit: `none`, `cells`, `pixels` or another word",
     ),
 ];
 

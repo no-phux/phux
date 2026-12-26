@@ -108,6 +108,10 @@ pub struct Size {
     pub unit: Open<SizeUnit>,
     /// One cell's width and height in pixels, when known.
     pub cell: Option<(u16, u16)>,
+    /// How dense the display is, in percent of one pixel for each point, for a
+    /// size in pixels: 200 when two make one point. Absent: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u16>,
 }
 
 impl SizeUnit {
@@ -140,13 +144,14 @@ impl Value for Size {
             return Err(Fault::Long("a size's unit"));
         }
         let (cell_width, cell_height) = self.cell.unwrap_or_default();
-        let mut bytes = [0; 12 + MAX_UNIT_BYTES];
+        let mut bytes = [0; 14 + MAX_UNIT_BYTES];
         bytes[..4].copy_from_slice(&self.width.to_be_bytes());
         bytes[4..8].copy_from_slice(&self.height.to_be_bytes());
         bytes[8..10].copy_from_slice(&cell_width.to_be_bytes());
         bytes[10..12].copy_from_slice(&cell_height.to_be_bytes());
-        bytes[12..12 + unit.len()].copy_from_slice(unit.as_bytes());
-        Encoder::new(out).write_field(id, &bytes[..12 + unit.len()]);
+        bytes[12..14].copy_from_slice(&self.scale.unwrap_or_default().to_be_bytes());
+        bytes[14..14 + unit.len()].copy_from_slice(unit.as_bytes());
+        Encoder::new(out).write_field(id, &bytes[..14 + unit.len()]);
         Ok(())
     }
 
@@ -157,6 +162,7 @@ impl Value for Size {
             u16::from_be_bytes(span.cut_exact()?),
             u16::from_be_bytes(span.cut_exact()?),
         );
+        let scale = u16::from_be_bytes(span.cut_exact()?);
         let unit = span.text()?;
         if unit.is_empty() || unit.len() > MAX_UNIT_BYTES {
             return Err(span.damaged("its unit is 1 to 32 bytes"));
@@ -170,6 +176,7 @@ impl Value for Size {
                 |(unit, _)| Open::Known(*unit),
             ),
             cell: (cell != (0, 0)).then_some(cell),
+            scale: (scale != 0).then_some(scale),
         })
     }
 }

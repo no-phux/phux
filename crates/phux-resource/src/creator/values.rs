@@ -31,6 +31,10 @@ pub struct Size {
     /// One cell in pixels, when the viewer knows it.
     #[serde(default)]
     pub cell: Option<(u16, u16)>,
+    /// How dense the viewer's display is, in percent of one pixel for each
+    /// point, for a size in pixels: 200 when two make one point. Absent: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u16>,
 }
 
 /// What a block is doing, in the few words every list can show.

@@ -89,6 +89,7 @@ pub(super) fn cells((cols, rows): (u16, u16), cell: Option<(u16, u16)>) -> Size 
         height: rows.into(),
         unit: SizeUnit::Cells.into(),
         cell,
+        scale: None,
     }
 }
 

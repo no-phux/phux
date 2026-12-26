@@ -518,6 +518,7 @@ fn cells((width, height): (u32, u32)) -> wire::Size {
         height,
         unit: wire::SizeUnit::Cells.into(),
         cell: None,
+        scale: None,
     }
 }
 

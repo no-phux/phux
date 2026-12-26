@@ -313,6 +313,7 @@ fn live_facts_read_from_what_a_server_sends() {
         height: 24,
         unit: cells,
         cell: Some((8, 16)),
+        scale: None,
     };
     assert_eq!((size.owner, size.size), (Some(phone), eighty));
     let lease: InputLease = serde_json::from_value(json!({
@@ -346,6 +347,7 @@ fn a_client_knows_itself_from_its_other_windows() {
             height: 24,
             unit: phux_client_core::blocks::SizeUnit::Cells.into(),
             cell: None,
+            scale: None,
         },
         owner,
         pinned: false,

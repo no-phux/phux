@@ -151,6 +151,10 @@ pub struct Size {
     pub unit: Open<SizeUnit>,
     /// One cell's width and height in pixels, when known.
     pub cell: Option<(u16, u16)>,
+    /// How dense the display is, in percent of one pixel for each point, for a
+    /// size in pixels. Absent: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u16>,
 }
 
 /// What a size counts.

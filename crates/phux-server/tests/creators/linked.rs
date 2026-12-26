@@ -436,6 +436,7 @@ const WIDE: Size = Size {
     height: 40,
     unit: SizeUnit::Cells,
     cell: None,
+    scale: None,
 };
 
 /// Starts only when told, and records what it hears.

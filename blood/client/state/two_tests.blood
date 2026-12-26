@@ -70,6 +70,7 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     size.push_u32_be(40)
     size.push_u32_be(23)
     size.push_u32_be(0)
+    size.push_u16_be(0)
     size.push_str("cells")
     c.apply(bphux.two.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
     c.apply(bphux.two.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("$ hel"))]))?

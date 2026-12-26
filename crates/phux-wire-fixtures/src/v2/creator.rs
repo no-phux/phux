@@ -15,7 +15,7 @@ use phux_protocol::v2::{
 use serde_json::{Value, json};
 
 use super::blocks::{OPERATION, SERVER, facts, outcomes};
-use super::client::{SIZE, data, opaque};
+use super::client::{DENSE, SIZE, data, opaque};
 use super::live::{ACTIVITIES, status};
 use super::{HOST, block, here, read, sample};
 
@@ -351,7 +351,7 @@ fn told() -> Vec<ToCreator> {
             operation: Some(OPERATION),
             quiet_ms: Some(1000),
         }),
-        about!(BlockResize { size: SIZE }),
+        about!(BlockResize { size: DENSE }),
         about!(OutputWatched {
             output: "screen".to_owned(),
             watched: true,

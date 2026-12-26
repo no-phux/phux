@@ -13,6 +13,7 @@ priv fn drawn(mut c: Core, cut: u64, after: u64, text: str, short: bool) fails {
     size.push_u32_be(40)
     size.push_u32_be(23)
     size.push_u32_be(0)
+    size.push_u16_be(0)
     size.push_str("cells")
     let begin: Vec<(u64, Vec<u8>)> = [(2, num(9, 8)), (4, num(cut, 4)), (5, num(after, 8)), (6, size.view_of().to_vec())]
     if short { begin.push((8, [1])) }
