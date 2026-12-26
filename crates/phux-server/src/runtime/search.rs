@@ -19,6 +19,9 @@ use tokio::time::{Instant, timeout};
 /// How long one answer looks.
 const PAGE: Duration = Duration::from_millis(100);
 
+/// How long the first answer looks once it has something: a person waits for it.
+const FIRST: Duration = Duration::from_millis(20);
+
 /// How long a Terminal has to give a block. One that is busy with a new client
 /// may not answer for much longer, and holds up every search meanwhile.
 const ANSWER: Duration = Duration::from_millis(50);
@@ -33,13 +36,15 @@ pub(crate) async fn page<P, R: Reads>(
     query: &SearchQuery<P>,
     resource: impl Fn(usize) -> Option<Result<R, SearchSkipReason>>,
 ) -> SearchPage {
-    let deadline = Instant::now() + PAGE;
+    let began = Instant::now();
     let needle = fold(&query.text, query.exact);
     let limit = usize::from(query.limit.clamp(1, MAX_SEARCH_HITS));
     let mut page = SearchPage::default();
     let mut at = query.after.unwrap_or_default();
     while usize::from(at.pane) < query.panes.len() {
-        if page.hits.len() >= limit || Instant::now() >= deadline {
+        let is_first = query.after.is_none() && !page.hits.is_empty();
+        let long = if is_first { FIRST } else { PAGE };
+        if page.hits.len() >= limit || began.elapsed() >= long {
             page.next = Some(at);
             break;
         }

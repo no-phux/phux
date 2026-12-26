@@ -10,7 +10,7 @@ use super::projection::plain_rows;
 use super::{GhosttyTerminal, Point, PointCoordinate, SynthesisError};
 
 /// Rows read in one turn of the actor, which holds up its input that long.
-const ROWS: u32 = 256;
+const ROWS: u32 = 512;
 /// Rows a block may grow by so that it does not begin inside a line. A longer
 /// line is read in parts.
 const WRAPPED: u32 = 256;
@@ -35,11 +35,14 @@ impl RowCount {
     ) -> Result<u32, SynthesisError> {
         let screen = terminal.active_screen()?;
         let y = rows.saturating_sub(1);
-        let was = self.pin.take().filter(|(_, on)| *on == screen);
+        let was = self.pin.as_ref().filter(|(_, on)| *on == screen);
         let was = was.and_then(|(pin, _)| pin.point(Space::Screen).ok()?);
         let new = was.map_or(rows, |was| y.saturating_sub(was.y));
         self.number = self.number.wrapping_add(new);
-        self.pin = Some((terminal.track_grid_ref(at(0, y))?, screen));
+        // A new pin packs the history again that the block before opened.
+        if was.is_none_or(|was| was.y != y) {
+            self.pin = Some((terminal.track_grid_ref(at(0, y))?, screen));
+        }
         Ok(self.number)
     }
 }
