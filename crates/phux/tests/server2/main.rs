@@ -34,5 +34,6 @@ mod says;
 mod server;
 mod sessions;
 mod signals;
+mod tiles;
 mod verbs;
 mod watch;
