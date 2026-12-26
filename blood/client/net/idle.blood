@@ -33,3 +33,19 @@ priv fn wake_on_resize() needs { std.sys.ProcSys, ResizeSym } {
 priv fn look_after(now_ns: u64, active_ns: u64, wall_ns: u64) -> u64 {
     if now_ns < active_ns + QUIET_NS { LOOK_NS } else { SECOND_NS - wall_ns % SECOND_NS }
 }
+
+/// When to look again if nothing happens until then. `active_ns` is when something last did.
+priv fn Ui.wait_until(ui: Ui, core: bphux.state.Core, now: u64, active_ns: u64, until: Option<u64>) -> u64 needs { std.sys.Clock } {
+    let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
+    if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
+    if ui.look.screen.pictures.busy() { wait = now }
+    if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if core.packs_ns is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.typing.wake(now) is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
+    if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
+    if until is .Some(t) { wait = std.num.min(wait, t) }
+    wait
+}

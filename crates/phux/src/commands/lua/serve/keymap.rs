@@ -85,8 +85,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_layer_has_modes_sequences_and_keys_given_up() {
-        let dir = tempfile::tempdir().expect("a folder");
+    fn the_layer_has_modes_sequences_and_keys_given_up() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("init.lua");
         std::fs::write(
             &file,
@@ -101,11 +101,10 @@ rex.bind("resize/q", "client.mode.exit")
 rex.bind("ctrl+alt+r", "client.mode.enter", { name = "resize" })
 rex.unbind("alt+x")
 "#,
-        )
-        .expect("the file");
+        )?;
         let loaded = phux_lua::worker::inspect(&file);
         assert_eq!(loaded.error, None);
-        let layer: Table = layer(&loaded).parse().expect("TOML");
+        let layer: Table = layer(&loaded).parse()?;
         let keys = &layer["keybindings"];
         let lua = |id: &str| action("plugin-action", &[("plugin", "lua"), ("id", id)]);
         assert_eq!(keys["global"]["C-M-g"], lua("greet"));
@@ -122,5 +121,6 @@ rex.unbind("alt+x")
             keys["mode-options"]["resize"]["exclusive"].as_bool(),
             Some(true)
         );
+        Ok(())
     }
 }
