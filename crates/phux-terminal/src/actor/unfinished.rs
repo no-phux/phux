@@ -13,6 +13,10 @@ const BEL: u8 = 0x07;
 /// ends it is not.
 const MOST: usize = 4 * 1024 * 1024;
 
+/// Bytes of room that stay for the next one, so that ordinary output takes no
+/// memory anew.
+const ROOM: usize = 1024;
+
 /// See the [module](self).
 #[derive(Debug, Default)]
 pub(super) struct Unfinished(Vec<u8>);
@@ -43,12 +47,15 @@ impl Unfinished {
             }
             None => {
                 self.0.extend_from_slice(last(bytes));
-                self.0 = cut_character(&self.0).to_vec();
+                let open = cut_character(&self.0).len();
+                self.0.drain(..self.0.len() - open);
                 return;
             }
         };
         if is_over(&self.0, known) {
-            self.0 = cut_character(last(bytes)).to_vec();
+            self.0.clear();
+            self.0.shrink_to(ROOM);
+            self.0.extend_from_slice(cut_character(last(bytes)));
         }
     }
 }
@@ -103,6 +110,16 @@ fn cut_character(bytes: &[u8]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::Unfinished;
+
+    #[test]
+    fn a_long_one_does_not_keep_its_room() {
+        let mut open = Unfinished::default();
+        open.wrote(b"\x1b_G");
+        open.wrote(&[b'A'; 1024 * 1024]);
+        open.wrote(b"\x1b\\");
+        assert!(open.bytes().is_empty());
+        assert!(open.0.capacity() < 1024 * 1024);
+    }
 
     /// Written whole and cut at every byte, what is open is the same.
     fn open_after(text: &str) -> Vec<u8> {
