@@ -322,3 +322,16 @@ fn creator_run_stops_on_term() {
     assert_eq!(status.signal(), None);
     assert_eq!(status.code(), Some(128 + libc::SIGTERM));
 }
+
+#[test]
+fn creator_run_ends_where_no_server_can_come_back() {
+    let mut server = Server::new();
+    let started = server.home.path().join("started");
+    let script = format!("echo > '{}'; exec cat", started.display());
+    let mut run = Run::start(&server, Path::new("sh"), &["-c", &script]);
+    until("the program started", || started.exists().then_some(()));
+    server.end();
+    std::fs::remove_dir_all(server.dir()).unwrap();
+    let status = until("the command ends", || run.child.try_wait().unwrap());
+    assert_eq!(status.code(), Some(1));
+}

@@ -83,7 +83,14 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
         let connected = match connect(socket, hello_within).await {
             Ok(door) => door,
             Err(why) => {
-                if let Some(code) = away(&mut ends, why, was_connected, retry).await {
+                if let Some(code) = away(
+                    &mut ends,
+                    why,
+                    was_connected && can_come_back(socket),
+                    retry,
+                )
+                .await
+                {
                     return code;
                 }
                 retry = next_pause(retry);
@@ -104,7 +111,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
                 }
                 Ok(again) => again,
                 Err(why) => {
-                    if let Some(code) = away(&mut ends, why, true, retry).await {
+                    if let Some(code) = away(&mut ends, why, can_come_back(socket), retry).await {
                         return code;
                     }
                     retry = next_pause(retry);
@@ -143,18 +150,24 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
     }
 }
 
+/// A server that is replaced or started again keeps its folder. Where that is
+/// gone, no other comes.
+fn can_come_back(socket: &Path) -> bool {
+    socket.parent().is_some_and(Path::exists)
+}
+
 /// `None` after a pause, so the caller tries again. A code ends the command.
 async fn away(
     ends: &mut Ends,
     why: ConnectError,
-    was_connected: bool,
+    waits: bool,
     retry: Duration,
 ) -> Option<ExitCode> {
     if matches!(why, ConnectError::Legacy) {
         error!("creators need a phux 2.0 server, and this one is 1.x");
         return Some(ExitCode::FAILURE);
     }
-    if was_connected && why.is_away() {
+    if waits && why.is_away() {
         warn!("creator run: {why}; waiting for the server");
         return ends.again(retry).await.map(signal_code);
     }
