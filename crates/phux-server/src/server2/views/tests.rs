@@ -193,19 +193,17 @@ impl Waiting {
 
     /// The views that were sent the newest since the last time.
     fn shown_to(&mut self) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
-        let mut streams = Vec::new();
-        while let Some(frame) = self.written.try_next() {
-            let message = wire::FromServer::decode(&frame)?;
-            if let wire::FromServer::Client(ToClient::Snapshot(newest)) = message {
-                streams.push(newest.stream.get());
-            }
-        }
-        Ok(streams)
+        let streams = self.messages()?.into_iter().filter_map(|message| {
+            let ToClient::Snapshot(newest) = message else {
+                return None;
+            };
+            Some(newest.stream.get())
+        });
+        Ok(streams.collect())
     }
 
-    /// What the client was sent since the last time.
-    fn sent(&mut self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-        let mut sent = Vec::new();
+    fn messages(&mut self) -> Result<Vec<ToClient>, Box<dyn std::error::Error>> {
+        let mut messages = Vec::new();
         let mut bytes = BytesMut::new();
         while self.written.pull(&mut bytes) {}
         while let Some(frame) = split_frame(&mut bytes)? {
@@ -213,6 +211,15 @@ impl Waiting {
             let wire::FromServer::Client(message) = wire::FromServer::decode(&frame)? else {
                 return Err("that is for creators".into());
             };
+            messages.push(message);
+        }
+        Ok(messages)
+    }
+
+    /// What the client was sent since the last time.
+    fn sent(&mut self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        let mut sent = Vec::new();
+        for message in self.messages()? {
             sent.push(match message {
                 ToClient::Output(output) => format!("chunk {}", output.seq),
                 ToClient::CutBegin(cut) => format!("picture after {}", cut.after),
