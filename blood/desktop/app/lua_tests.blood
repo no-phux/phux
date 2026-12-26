@@ -92,7 +92,7 @@ test "what was typed for one question does not answer the next" {
     asks_for_name(mut a, 2)
     let _ = a.settle()
     a.told(0, .Plugins(.Typed { text: "secret" }))
-    a.lua.asks.retain { q => q.id != 1 }
+    a.lua.asks.all.retain { q => q.id != 1 }
     let _ = a.settle()
     a.told(0, .Plugins(.Take { row: .None }))
     std.test.assert_eq("nothing was typed for it", tells_lua(mut a), ["{\"answer\":{\"id\":2,\"text\":\"\"}}"])
