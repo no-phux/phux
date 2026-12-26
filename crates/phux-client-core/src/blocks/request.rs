@@ -323,8 +323,11 @@ impl Request {
     /// if need be. What it is called then, its records say.
     #[must_use]
     pub const fn name_apart(block: BlockKey, name: String) -> Self {
-        let (name, apart) = (Some(name), true);
-        Self::plain(Op::BlockRename { block, name, apart })
+        Self::plain(Op::BlockRename {
+            block,
+            name: Some(name),
+            apart: true,
+        })
     }
 
     /// Add tags to a block, and take tags off it.
