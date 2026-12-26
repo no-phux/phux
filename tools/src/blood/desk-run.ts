@@ -17,6 +17,7 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Failure, required, UsageError } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
+import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
 import { Server } from "./rig.ts";
 
@@ -147,6 +148,10 @@ async function drive(
 ): Promise<string> {
   const { phux, program, out } = options;
   const text = await Bun.file(path).text();
+  const { protocol } = await server.json("status", "--json");
+  if (table(protocol)["major"] !== Number(options.line[0])) {
+    return `${phux} started no ${options.line} server; --features line2 gives it 2.0`;
+  }
   // A script that says `# no server` begins as the app does for a person who never ran phux.
   const alone = /^# no server$/m.test(text);
   // One that says `# keeps windows` has a file of windows, and can start a second app on it.
