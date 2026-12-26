@@ -4,6 +4,8 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
+#[cfg(feature = "blood-tui")]
+use phux_config::socket::LINE_ONE_SOCKET;
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
@@ -63,6 +65,39 @@ pub(super) fn say(socket: &Path) {
     }
 }
 
+/// The same for the screen of an attach, which covers what was said before it.
+/// Once for each such server; one that can't be named by its process is not.
+#[cfg(feature = "blood-tui")]
+pub(super) fn card(socket: &Path) -> Option<String> {
+    let pid = server_pid(&socket.with_file_name(LINE_ONE_SOCKET))?.to_string();
+    let told = phux_config::instance::state_dir().join("told-of-old");
+    if std::fs::read_to_string(&told).is_ok_and(|known| known == pid) {
+        return None;
+    }
+    let old = Old::beside(socket)?;
+    // Told again and again is worse than not at all.
+    std::fs::write(&told, pid).ok()?;
+    let is_here = Came::to(socket).is_some_and(|came| came.why.is_none());
+    Some(on_card(&old, is_here))
+}
+
+/// The first line is its title. `is_here`: what they were called came along.
+#[cfg(feature = "blood-tui")]
+fn on_card(old: &Old, is_here: bool) -> String {
+    let came = if is_here {
+        "\nTheir names, tabs and folders came along."
+    } else {
+        ""
+    };
+    format!(
+        "The phux from before 2.0 still runs\n{} stay in it until they end.{came}\n\n\
+         To see them:\n  {}\nTo end it and them:\n  {}",
+        kept(old),
+        typed_at(&old.socket, "attach"),
+        typed_at(&old.socket, "server stop")
+    )
+}
+
 /// The server on that computer speaks 1.x.
 pub(super) fn there(computer: Option<&str>) -> Refusal {
     let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
@@ -116,16 +151,7 @@ fn many(count: usize, one: &str) -> String {
 
 fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
     let pid = pid.map_or_else(String::new, |pid| format!(" (pid {pid})"));
-    let kept = old.kept.map_or_else(
-        || "its programs".to_owned(),
-        |(panes, sessions)| {
-            let (panes, sessions) = (
-                many(panes as usize, "pane"),
-                many(sessions as usize, "session"),
-            );
-            format!("{panes} in {sessions}")
-        },
-    );
+    let kept = kept(old);
     let came = came.map_or_else(String::new, |came| {
         let what = came.why.as_ref().map_or_else(
             || format!("came along{}", left(&came.along)),
@@ -134,6 +160,19 @@ fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
         format!("; their names, tabs and folders {what}")
     });
     format!("a phux 1.x server still runs here{pid}. {kept} stay in it until they end{came}")
+}
+
+fn kept(old: &Old) -> String {
+    old.kept.map_or_else(
+        || "its programs".to_owned(),
+        |(panes, sessions)| {
+            let (panes, sessions) = (
+                many(panes as usize, "pane"),
+                many(sessions as usize, "session"),
+            );
+            format!("{panes} in {sessions}")
+        },
+    )
 }
 
 /// The same when that server is gone.
@@ -210,6 +249,25 @@ mod tests {
              computers and 1 document or page"
         ));
         Ok(())
+    }
+
+    #[cfg(feature = "blood-tui")]
+    #[test]
+    fn a_card_has_the_commands_to_copy() {
+        let mut old = old(Some((30, 4)));
+        assert_eq!(
+            on_card(&old, false),
+            "The phux from before 2.0 still runs\n30 panes in 4 sessions stay in it until they end.\n\n\
+             To see them:\n  phux --socket /run/phux.sock attach\n\
+             To end it and them:\n  phux --socket /run/phux.sock server stop"
+        );
+        old.socket = "/run/my own/phux.sock".into();
+        let card = on_card(&old, true);
+        assert!(card.contains("\nTheir names, tabs and folders came along.\n\n"));
+        assert!(
+            card.contains("--socket '/run/my own/phux.sock' attach"),
+            "{card}"
+        );
     }
 
     #[test]

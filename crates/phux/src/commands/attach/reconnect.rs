@@ -258,7 +258,7 @@ pub(crate) async fn attach_with_reconnect(
     let first = match super::blood::chosen().await {
         Some(client) => {
             drop(first);
-            if let Some(end) = super::blood::attach(&client, dial, &target, rec).await {
+            if let Some(end) = super::blood::attach(&client, dial, &target, rec, None).await {
                 return end;
             }
             None
