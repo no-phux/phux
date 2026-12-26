@@ -180,8 +180,10 @@ final class QualificationProbe {
         guard let before = glassBefore, !glassRecorded, let surface else { return }
         let after = surface.glassEvidence
         let ids = Set(after.compactMap { $0["id"] as? String })
-        let topBar: Set<String> = ["phone-back", "phone-more"]
-        guard ids.contains("phone-session-new"), ids.contains("phone-navigation-close"),
+        let isTwo = try surface.bridge?.report(marker: marker)["protocol"] as? Int == 2
+        let topBar: Set<String> = ["phone-back", isTwo ? "phone-inbox" : "phone-more"]
+        // Over protocol 2 a phone makes no sessions yet.
+        guard isTwo || ids.contains("phone-session-new"), ids.contains("phone-navigation-close"),
               ids.isDisjoint(with: topBar) else { return }
         try write(["schema": 1, "tapped": "phone-back", "terminal": before, "sessions": after],
                   name: "rune-glass.json")
@@ -208,7 +210,8 @@ final class QualificationProbe {
         recordProbe(report, input: input)
         injectInput(report, input: input, bridge: bridge)
         guard progress.injected, report["marker_seen"] as? Bool == true else { return }
-        if !resuming {
+        // The view of protocol 2 has no composer yet.
+        if !resuming, report["protocol"] as? Int != 2 {
             guard try exerciseComposer(input, bridge: bridge, report: report) else { return }
             report["composer_through_native"] = true
         }

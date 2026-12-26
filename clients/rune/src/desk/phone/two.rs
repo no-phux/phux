@@ -190,6 +190,7 @@ impl Desk {
     /// Say what a turn brought, and have its picture ready to paint.
     pub(crate) fn took_turn(&mut self, turn: Turn) -> bool {
         for refused in turn.refused {
+            self.input_refusals += 1;
             self.say(NoticeKind::Error, refused);
         }
         if let Some(on) = &mut self.two {
@@ -251,6 +252,7 @@ impl Desk {
         }
         let refused = on.two.put(events).err();
         if let Some(why) = refused {
+            self.input_refusals += 1;
             self.say(NoticeKind::Error, why);
         }
         true

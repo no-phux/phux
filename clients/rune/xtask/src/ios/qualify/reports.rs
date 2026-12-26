@@ -26,6 +26,7 @@ pub(crate) const INPUT_CONTRACTS: [&str; 23] = [
 ];
 pub(crate) const GLASS_SIGNAL: &str = "sh.phux.rune.qualification.glass";
 pub(crate) const TOP_BAR: [&str; 2] = ["phone-back", "phone-more"];
+pub(crate) const TOP_BAR_TWO: [&str; 2] = ["phone-back", "phone-inbox"];
 pub(crate) const DOCK: &str = "phone-session-new";
 pub(crate) const DONE: &str = "phone-navigation-close";
 
@@ -55,7 +56,12 @@ fn composer_claimed(report: &Value) -> bool {
 
 /// The process connected with the requested transport and onboarding
 /// phase, drew, and took native input through every contract group.
-pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) -> Result<()> {
+pub(crate) fn validate_report(
+    report: &Value,
+    transport: &str,
+    resumed: bool,
+    line_two: bool,
+) -> Result<()> {
     let error = report.get("error").unwrap_or(&Value::Null);
     if !matches!(error, Value::Null | Value::Bool(false)) && error != "" {
         let error = error.as_str().unwrap_or("(not text)");
@@ -63,11 +69,12 @@ pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) ->
     }
     let mut expected = json!({
         "schema": 1, "session": SESSION, "connected": true, "input_ready": true,
-        "input_refusals": 0, "input_through_native": true, "marker_seen": true,
+        "protocol": if line_two { 2 } else { 1 }, "input_refusals": 0, "input_through_native": true, "marker_seen": true,
         "transport": format!("paired-{transport}"), "onboarding_import": !resumed,
         "onboarding_confirmed": !resumed, "resumed_identity": resumed, "surface_at_scale": true,
     });
-    if !resumed {
+    // The view of protocol 2 has no composer yet.
+    if !resumed && !line_two {
         expected["composer_through_native"] = true.into();
     }
     require(report, &expected, "qualification")?;
@@ -228,7 +235,10 @@ fn find<'a>(controls: &'a [Control], id: &str) -> Option<&'a Control> {
 
 /// The terminal's top bar was native glass; tapping its real back button
 /// opened Sessions, whose page hid that bar's glass and showed the dock's.
-pub(crate) fn validate_glass(glass: &Value) -> Result<()> {
+///
+/// Over protocol 2 the bar has the Inbox instead of the menu, and a phone
+/// makes no sessions yet, so there is no dock.
+pub(crate) fn validate_glass(glass: &Value, line_two: bool) -> Result<()> {
     let glass = Glass::deserialize(glass).context("invalid Liquid Glass qualification")?;
     let tapped = glass.tapped.as_deref() == Some("phone-back");
     let tapped = glass.schema == 1 && tapped;
@@ -240,14 +250,15 @@ pub(crate) fn validate_glass(glass: &Value) -> Result<()> {
         ensure!(usable, "invalid Liquid Glass control: {}", control.id);
     }
     let enabled = |id: &&str| find(&glass.terminal, id).is_some_and(|c| c.enabled);
-    let glassy = TOP_BAR.iter().all(enabled);
+    let top_bar = if line_two { TOP_BAR_TWO } else { TOP_BAR };
+    let glassy = top_bar.iter().all(enabled);
     ensure!(glassy, "terminal top bar is not native glass");
-    let covered = TOP_BAR.iter().any(|id| find(&glass.sessions, id).is_some());
+    let covered = top_bar.iter().any(|id| find(&glass.sessions, id).is_some());
     let dock = find(&glass.sessions, DOCK);
     let done = find(&glass.sessions, DONE);
-    let shown = !covered && dock.is_some() && done.is_some();
+    let shown = !covered && dock.is_some() != line_two && done.is_some();
     ensure!(shown, "Sessions page glass is wrong");
-    let enabled = dock.is_some_and(|d| d.enabled);
+    let enabled = line_two || dock.is_some_and(|d| d.enabled);
     ensure!(enabled, "the connected Sessions dock is disabled");
     Ok(())
 }

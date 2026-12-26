@@ -14,7 +14,7 @@ pub(super) fn glass() -> Value {
 
 #[test]
 fn top_bar_then_sessions_dock_is_valid() {
-    validate_glass(&glass()).unwrap();
+    validate_glass(&glass(), false).unwrap();
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn rejects_missing_covered_undersized_hidden_or_disabled_glass() {
     for (index, case) in cases.iter().enumerate() {
         let mut value = glass();
         case(&mut value);
-        assert!(validate_glass(&value).is_err(), "case {index}");
+        assert!(validate_glass(&value, false).is_err(), "case {index}");
     }
 }
 
@@ -111,4 +111,15 @@ fn lifecycle_baseline_must_match_the_fresh_background_receipt() {
         let result = resumed.and_then(|resumed| validate_cycle(&background, &resumed));
         assert!(result.is_err(), "{field}={value}");
     }
+}
+
+#[test]
+fn over_protocol_2_the_bar_has_the_inbox_and_there_is_no_dock() {
+    let mut two = glass();
+    validate_glass(&two, true).unwrap_err();
+    two["terminal"][1]["id"] = json!(TOP_BAR_TWO[1]);
+    validate_glass(&two, true).unwrap_err();
+    two["sessions"].as_array_mut().unwrap().remove(0);
+    validate_glass(&two, true).unwrap();
+    validate_glass(&two, false).unwrap_err();
 }

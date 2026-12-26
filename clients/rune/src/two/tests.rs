@@ -375,3 +375,36 @@ fn beside_a_desk(look: Look) {
     phone.turn();
     phone.picture(&format!("{}-desk-size", look.name));
 }
+
+#[test]
+fn the_report_is_of_the_screen_that_is_shown() {
+    let mut phone = Phone::new();
+    let waiting = crate::mobile::report(&phone.rt, 1, "Finished");
+    assert_eq!(waiting["protocol"], 2);
+    assert_eq!(waiting["connected"], false);
+    assert_eq!(waiting["input_ready"], false);
+    assert_eq!(
+        crate::mobile::take_requests(&mut phone.rt)["attached"],
+        false
+    );
+
+    let mut phone = Phone::showing(BUILD);
+    let shown = crate::mobile::report(&phone.rt, 1, "Finished");
+    assert_eq!(shown["connected"], true);
+    assert_eq!(shown["input_ready"], true);
+    assert_eq!(shown["marker_seen"], true);
+    assert_eq!(shown["session"], "release");
+    let grid = format!("grid-{}", shown["terminal_id"].as_str().unwrap());
+    assert!(phone.rt.find(&grid).is_some(), "{grid}");
+    let requests = crate::mobile::take_requests(&mut phone.rt);
+    assert_eq!(
+        requests["attached"], true,
+        "a link from outside can open now"
+    );
+
+    phone.scene.goes(State::Refused("not today".to_owned()));
+    phone.turn();
+    let refused = crate::mobile::report(&phone.rt, 1, "Finished");
+    assert_eq!(refused["connected"], false);
+    assert_eq!(refused["error"], "not today");
+}

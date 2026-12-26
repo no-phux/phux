@@ -64,7 +64,7 @@ impl Lane {
         let kept = self.out.join(format!("{prefix}rune-qualification.json"));
         fs::copy(&source, &kept)?;
         let report = json(&kept)?;
-        validate_report(&report, &self.transport, resumed)?;
+        validate_report(&report, &self.transport, resumed, self.line_two)?;
         let tree = self.out.join(format!("{prefix}rune-tree.json"));
         fs::copy(documents.join("rune-tree.json"), &tree)?;
         let marker = if resumed {
@@ -145,7 +145,7 @@ impl Lane {
         let missing = "native Liquid Glass controls were not qualified";
         let glass = self.await_scene_report(&source, pid, missing)?;
         fs::copy(&source, self.out.join("rune-glass.json"))?;
-        validate_glass(&glass)?;
+        validate_glass(&glass, self.line_two)?;
         // The page's entrance settles before its picture is evidence.
         self.host.clock.sleep(2.0);
         self.require_alive(pid)?;
@@ -165,7 +165,7 @@ impl Lane {
         let missing = "Rune's accessibility elements were not qualified";
         let reader = self.await_scene_report(&source, pid, missing)?;
         fs::copy(&source, self.out.join("rune-reader.json"))?;
-        validate_reader(&reader)?;
+        validate_reader(&reader, self.line_two)?;
         self.require_alive(pid)?;
         self.screenshot("ios-reader-inbox.png")?;
         Ok(reader)

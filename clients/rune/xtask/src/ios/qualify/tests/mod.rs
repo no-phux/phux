@@ -277,7 +277,7 @@ pub(super) fn error<T: std::fmt::Debug>(result: anyhow::Result<T>) -> String {
 
 pub(super) fn valid_report() -> Value {
     json!({
-        "schema": 1, "session": SESSION, "frames": 3, "terminal_id": "123", "connected": true,
+        "schema": 1, "protocol": 1, "session": SESSION, "frames": 3, "terminal_id": "123", "connected": true,
         "input_through_native": true, "input_ready": true, "input_refusals": 0,
         "composer_through_native": true, "composer": {"draft_empty": true, "pending": false},
         "marker_seen": true, "transport": "paired-quic", "input_contracts": INPUT_CONTRACTS,
