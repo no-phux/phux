@@ -1,0 +1,15 @@
+# The app was updated and phux was not: this one does not know `phux host-pipe --start`. Another computer is reached
+# all the same, and a server is started there, which that phux does by itself.
+# needs host-pipe
+focus
+wait $
+sh b="$(dirname "$(command -v phux)")"; p="$(readlink -f "$b/phux")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; PHUX_SOCKET="$HOME/box/$SOCK" phux new -s far --json; phux host add box ssh://box; rm "$b/phux"; printf '#!/bin/sh\ncase "$*" in "host-pipe --start "*) echo asked >> "$HOME/asked"; echo "phux: error: unexpected argument '"'--start'"' found" >&2; exit 2;; esac\nexec "%s" "$@"\n' "$p" > "$b/phux"; chmod 755 "$b/phux"
+wait ended 0
+run reconnect-one name=box
+wait far, text
+sh [ -s "$HOME/asked" ] && echo "it was asked"
+wait it was asked
+run show session=far
+type clear; echo far$((1+1))
+key enter
+wait far2

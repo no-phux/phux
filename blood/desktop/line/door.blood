@@ -10,7 +10,7 @@ pub fn Server.open_door(mut s: Server, mut core: bphux.state.Core) -> bool needs
         .Err(e) => return s.no_way(mut core, .Lost, "cannot open a socket at ${s.door_path} (${e.code})"),
     }
     s.opened_ns = core.now_ns
-    s.calls = .Some(if s.starts { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
+    s.calls = .Some(if s.starts && !s.untold { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
     let was = s.stands
     if s.tries == 0 { s.stands = .Trying }
     was != s.stands
@@ -74,6 +74,9 @@ priv fn too_old(host: str) -> str { "phux on ${host} is too old" }
 /// What a phux says of a command that a later one has.
 priv const UNKNOWN: str = "unrecognized subcommand"
 
+/// What a phux from before that flag says of it. The two are updated apart, so the app may be the newer one.
+priv const NO_START: str = "unexpected argument '--start'"
+
 /// `sign-in WHY`, `refused WHY` or `lost WHY`.
 priv fn said_of_way(host: str, line: str) -> (desk.base.Stands, str) {
     if line.contains(UNKNOWN) { return (.Old, too_old(host)) }
@@ -92,8 +95,9 @@ pub fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.S
 }
 
 /// The program that should have called has ended without doing so.
-pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { std.os.Libc } {
+pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { Io } {
     if s.door < 0 { return }
+    if s.starts && !s.untold && said.contains(NO_START) { s.untold = true; let _ = s.again(mut core); return }
     if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, "this phux is too old"); return }
     let _ = s.no_way(mut core, .Lost, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
 }
@@ -103,6 +107,8 @@ pub fn Server.try_now(mut s: Server) {
     if s.stuck { s.renews = true; return }
     if s.fd >= 0 || s.door >= 0 || s.left { return }
     s.stands = .Trying
+    // It may be another phux by now.
+    s.untold = false
     s.tries = 0
     s.retry_ns = 0
 }

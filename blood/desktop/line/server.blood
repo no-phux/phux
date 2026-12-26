@@ -46,6 +46,8 @@ pub struct Server {
     /// A person goes there, so a server may be started on it. One that comes back by itself starts none: somebody may
     /// have stopped it.
     pub starts: bool = false,
+    /// The phux here is older than the app and is not told that: it starts one whenever none runs.
+    priv untold: bool = false,
     pub target: bphux.Target,
     /// The socket, or -1 while there is none.
     pub fd: i32 = -1,
