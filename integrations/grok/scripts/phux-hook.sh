@@ -28,6 +28,7 @@ ask_for_dialog() {
   "$phux" ask --for-program "$target" "$1" >/dev/null 2>&1 && return
   case $? in
     2) run_phux ask "$target" "$1" ;;
+    4) ;; # It hangs, and would do so again.
     *) run_phux notify --pane "$target" "$1" ;;
   esac
 }
@@ -145,7 +146,7 @@ case $1:$on in
   working:*) [ -z "$kept" ] || [ "$hook_session" = - ] || set -- back ;;
   # Word of one that it left. A question there waits for the person all the same.
   *:?*)
-    [ "$1" != blocked ] || run_phux ask "$target" "Grok needs attention"
+    [ "$1" != blocked ] || ask_for_dialog "Grok needs attention"
     exit 0
     ;;
 esac

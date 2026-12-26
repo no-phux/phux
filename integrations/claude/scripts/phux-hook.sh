@@ -28,6 +28,7 @@ ask_for_dialog() {
   "$phux" ask --for-program "$target" "$1" >/dev/null 2>&1 && return
   case $? in
     2) run_phux ask "$target" "$1" ;;
+    4) ;; # It hangs, and would do so again.
     *) run_phux notify --pane "$target" "$1" ;;
   esac
 }
