@@ -49,6 +49,9 @@ pub linear struct Ui {
     priv told: u64 = 0,
     /// This attach is for replays only, and the person has not been told why.
     priv tell_plain: bool = false,
+    priv tell_again: bool = false,
+    /// The session that `keep_place` wrote down last.
+    priv kept: str = "",
     /// The machine the server is on, for one that is not this machine's.
     priv far: Far = Far {},
     priv typing: Typing = Typing {},
@@ -189,6 +192,8 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     let now = core.now_ns
     if core.placed && ui.moment != .None { greet(mut ui.moment, ui.state, ui.look, mut core); ui.dirty = true }
     // After the welcome, since the bar shows the newest only.
+    if core.placed && ui.tell_again { ui.tell_again = false; core.say(.Warning, AGAIN); ui.dirty = true }
+    ui.keep_place(core)
     if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
     if core.placed { if std.mem.take(mut ui.start) is .Some(s) {
         core.act(match s { .Pane { pane } => .FocusPane { pane: pane.clone() }, .Tab { index } => .SelectTab { index } })
@@ -250,6 +255,15 @@ pub fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
 pub fn Ui.hand_off(ui: Ui, host: str, session: str) -> bool needs { std.sys.Fs } {
     if ui.far.handoff.is_empty() { return false }
     try { std.sys.Fs.write_atomic(ui.far.handoff, std.bytes.of_str("${host}\n${session}"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv const AGAIN: str = "phux's screen crashed and was started again; nothing on the server stopped"
+
+/// Writes down the session shown, for the launcher: after a crash it starts this client in that one again.
+priv fn Ui.keep_place(mut ui: Ui, core: bphux.state.Core) needs { std.sys.Fs } {
+    if !core.placed || ui.far.handoff.is_empty() || core.client.session.name == ui.kept { return }
+    ui.kept = core.client.session.name.clone()
+    std.sys.Fs.write_atomic("${ui.far.handoff}.at", std.bytes.of_str(ui.kept)) ?? {}
 }
 
 /// `rgb:ffff/8080/0000`, with one to four digits a part.

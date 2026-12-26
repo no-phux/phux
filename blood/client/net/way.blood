@@ -37,5 +37,7 @@ pub struct Way {
     pub locked: bool = false,
     /// Standard output is a pipe that leads to the terminal.
     pub recorded: bool = false,
+    /// The one before it crashed.
+    pub again: bool = false,
     pub start: Option<Start> = .None,
 }

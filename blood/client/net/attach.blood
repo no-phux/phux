@@ -69,6 +69,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     ui.moment = moment(ui.state)
     ui.parent = ParentSym.parent()
     ui.start = way.start.clone()
+    ui.tell_again = way.again
     // Somewhere other programs hardly number their pictures.
     let r = std.sys.Random.bytes(3) ?? [80, 72, 85]
     ui.look.screen.pictures.base = 0x10_0000 + (((r[0].to_u32() << 16) | (r[1].to_u32() << 8) | r[2].to_u32()) % 0xE0_0000)
