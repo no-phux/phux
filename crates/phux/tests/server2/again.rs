@@ -285,3 +285,20 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
     until("the shell is there", || after.exists().then_some(()));
     assert!(!ran.exists(), "the shell ran the prompt");
 }
+
+/// Whoever waits for a text only reads, and so reads on.
+#[test]
+fn a_wait_goes_on_over_an_upgrade() {
+    let server = Server::new();
+    let pane = with(&server, "work", &["cat"]);
+    let said = std::thread::scope(|scope| {
+        let args = ["wait", "--until", "at last", "--timeout", "30s", &pane];
+        let waits = scope.spawn(|| phux(&server, &args));
+        for _ in 0..3 {
+            upgrade(&server);
+        }
+        phux(&server, &["send-keys", &pane, "at last", "Enter"]).ok();
+        waits.join().unwrap()
+    });
+    said.ok();
+}

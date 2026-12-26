@@ -89,6 +89,10 @@ export async function allCheck(
     copyFileSync(newer, `${home.phux}.next`);
     renameSync(`${home.phux}.next`, home.phux);
     const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
+    // Until it is upgraded, the server of before serves the new program.
+    const asked = [home.phux, "ask", "--json", "--id", "go", "work", "Go on?"];
+    const answer = table(JSON.parse(await run(asked, at(SOCKETS["2.0"] ?? ""))));
+    if (answer["event"] !== "asked") throw new Failure(`phux ask: ${JSON.stringify(answer)}`);
     const said = table(JSON.parse(await run([home.phux, "upgrade", "--all", "--json"], usual)));
     const results = list(said["servers"]).map(table);
     const other = results.find((one) => one["socket"] === strange);
