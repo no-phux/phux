@@ -27,6 +27,8 @@ pub struct Settings {
     pub(super) notes: bool,
     /// How much a terminal keeps of what it showed.
     pub(super) history: ScrollbackLimits,
+    /// Most bytes of records in one agent's session.
+    pub(super) agent_log: usize,
     sections: ConfigSections,
 }
 
@@ -41,6 +43,7 @@ impl Settings {
             agent: config.forward.agent,
             notes: config.notifications.from_programs == FromPrograms::Notes,
             history: config.defaults.scrollback_limits(),
+            agent_log: usize::try_from(config.defaults.agent_log_bytes).unwrap_or(usize::MAX),
             sections: ConfigSections::default(),
         }
     }

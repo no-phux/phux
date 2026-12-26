@@ -34,7 +34,7 @@ use crate::commands::{json_err, parse_selector, partial, report_agent_resolve_er
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 mod report;
-use report::{read_data, report_session_error};
+pub(crate) use report::{read_data, report_session_error};
 
 /// `phux agent session <open|close>`.
 #[derive(Debug, usage::Subcommands)]

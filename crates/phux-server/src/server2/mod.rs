@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod agents;
 mod answers;
 mod asker;
 mod asks;
@@ -124,6 +125,7 @@ use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
+use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
@@ -155,7 +157,8 @@ pub struct Config {
     pub engine: Arc<dyn TerminalEngineFactory>,
     /// What the person's config says.
     pub settings: Settings,
-    /// More creators that are built into it, beside the one of terminals.
+    /// More creators that are built into it, beside those of terminals and of
+    /// agents' sessions.
     pub creators: Vec<Arc<dyn Creator>>,
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
@@ -245,8 +248,12 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // The store is locked, so nobody else writes in this directory.
     let _audit = Recording::start_in(&config.dir);
 
+    let settings = host.with(|server, _| server.settings.clone());
+    let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
+    let others: Vec<_> = config.creators.into_iter().chain([agents]).collect();
+
     let mut before = take_over(config.again.as_ref());
-    let names = config.creators.iter().map(|one| one.declare().name);
+    let names = others.iter().map(|one| one.declare().name);
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
@@ -259,7 +266,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(_) => Address::keep(socket)?,
         None => Address::claim(socket)?,
     };
-    let settings = host.with(|server, _| server.settings.clone());
     if settings.now().agent {
         ssh_agent::start(&host, address.path(), &config.stop);
     }
@@ -273,7 +279,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     );
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
-    let others = config.creators.into_iter();
+    let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
     let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
     creators.push(first);
