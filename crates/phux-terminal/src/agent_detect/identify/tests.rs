@@ -1,5 +1,5 @@
 use super::{
-    Occupancy, Occupant, foreground_occupancy, kind_from_argv, pane_occupant, waits_for_commands,
+    Occupancy, Occupant, foreground_occupancy, is_agent_for_sure, kind_from_argv, pane_occupant,
 };
 use crate::agent_detect::rules::{ManifestSpec, RuleSet};
 
@@ -127,27 +127,32 @@ fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// What is typed into one of these runs, or goes to a program.
+/// A shell or a console that found an agent's name somewhere runs what is
+/// typed.
 #[test]
-fn a_shell_with_no_command_of_its_own_waits_for_one() {
-    for shell in [
-        &["-dash"][..],
-        &["/bin/sh", "-i"],
-        &["busybox", "sh"],
-        &["bash", "--norc", "-o", "vi"],
-        &["fish", "--no-config"],
+fn only_an_agent_for_sure_gets_an_answer_typed() {
+    for agent in [
+        &["claude", "--resume"][..],
+        &["/home/me/.local/bin/claude"],
+        &["node", "/usr/bin/claude"],
+        &["node", "--no-warnings", "/lib/claude/cli.js"],
+        &["sh", "/tmp/phux-agent-wrap.sh", "--", "claude"],
     ] {
-        assert!(waits_for_commands(&argv(shell)), "{shell:?}");
+        assert!(is_agent_for_sure(&argv(agent), &rules()), "{agent:?}");
     }
     for other in [
         &[][..],
-        &["sh", "-c", "read a"],
-        &["dash", "deploy.sh"],
-        &["busybox", "vi"],
-        &["busybox"],
-        &["claude"],
+        &["bash"],
+        &["-zsh"],
+        &["vim", "claude"],
+        &["ssh", "host", "claude"],
+        &["/opt/claude/bin/fish"],
+        &["/opt/claude/bin/dash"],
+        &["bash", "--rcfile", "/home/me/claude/rc.sh", "-i"],
+        &["python3", "-i", "/home/me/claude/tool.py"],
+        &["node", "--interactive", "/lib/claude/cli.js"],
     ] {
-        assert!(!waits_for_commands(&argv(other)), "{other:?}");
+        assert!(!is_agent_for_sure(&argv(other), &rules()), "{other:?}");
     }
 }
 
