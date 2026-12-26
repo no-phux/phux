@@ -10,7 +10,7 @@ use phux_protocol::v2 as wire;
 use super::client::Client;
 use super::host::Server;
 use super::rights::On;
-use crate::org_store::v2::Place;
+use crate::org_store::v2::{DataRefuse, Place};
 
 /// What a client says that it draws.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -85,7 +85,9 @@ impl Server {
         let place = shown.place().filter(|_| is_back);
         let place = place.map(|(_, place)| place);
         let store = self.registry.keep_mut().store_mut();
-        if let Err(why) = store.show(&person, session, place, now) {
+        let shown = store.map_err(DataRefuse::from);
+        let shown = shown.and_then(|store| store.show(&person, session, place, now));
+        if let Err(why) = shown {
             tracing::warn!(%why, "what was shown last is not kept");
         }
     }
@@ -100,7 +102,10 @@ impl Server {
         let Some((person, (session, place))) = one.keeps_its_place().zip(one.shown.place()) else {
             return;
         };
-        let store = self.registry.keep_mut().store_mut();
+        // At the server's end nothing is stored any more.
+        let Ok(store) = self.registry.keep_mut().store_mut() else {
+            return;
+        };
         let was = store.place(&person, session).ok().flatten();
         if was.is_none_or(|was| was.tab != place.tab) {
             return;
@@ -118,8 +123,8 @@ impl Server {
         session: SessionKey,
         view: &wire::SessionView,
     ) -> Option<wire::Shown> {
-        let store = self.registry.stored().store();
-        let was = store.place(&one.caller.actor.principal, session);
+        let store = self.registry.stored().store().map_err(DataRefuse::from);
+        let was = store.and_then(|store| store.place(&one.caller.actor.principal, session));
         let was = was.unwrap_or_else(|why| {
             tracing::warn!(%why, "what was shown last can't be read");
             None
@@ -144,8 +149,8 @@ impl Server {
     /// Say in the host's view when this person was shown each session. Nobody
     /// is told what another one was looking at.
     pub(super) fn say_shown(&self, one: &Client, view: &mut wire::HostView) {
-        let shown = self.registry.stored().store();
-        let shown = shown.shown(&one.caller.actor.principal);
+        let store = self.registry.stored().store();
+        let shown = store.and_then(|store| store.shown(&one.caller.actor.principal));
         let shown = shown.unwrap_or_else(|why| {
             tracing::warn!(%why, "which session was shown last can't be read");
             Vec::new()
