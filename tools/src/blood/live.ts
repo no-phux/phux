@@ -23,6 +23,8 @@ export class Server {
   readonly dir = mkdtempSync(join(tmpdir(), "bphux-"));
   readonly env: Record<string, string>;
   #process: Bun.Subprocess | undefined;
+  /** The one that runs was started by `phux server restart`, so it is no child of this. */
+  #restarted = false;
   /** What the socket is called says which protocol `phux server` speaks at it. */
   static socketName = "s";
   readonly socket = join(this.dir, Server.socketName);
@@ -55,7 +57,16 @@ export class Server {
   }
 
   async stop(signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<void> {
+    if (this.#restarted) this.run("kill", "--server");
+    this.#restarted = false;
     this.#process?.kill(signal);
+    await this.#process?.exited;
+    this.#process = undefined;
+  }
+
+  async restart(): Promise<void> {
+    this.#restarted = true;
+    this.run("server", "restart");
     await this.#process?.exited;
     this.#process = undefined;
   }
@@ -393,6 +404,8 @@ export async function liveCheck(
     await step("what was typed for a program that has ended is left out", () =>
       text().includes("Left out: what you typed"),
     );
+    // So is the end of a line that a person is still typing then.
+    await Bun.sleep(800);
     await restarted();
     await step(
       "and is attached to again when it returns",
@@ -405,6 +418,21 @@ export async function liveCheck(
     await step(
       "a server that stays away ends the client with a reason",
       () => left(69) && text().includes("went away"),
+    );
+    if (Server.socketName === "s") return;
+
+    await revive();
+    start();
+    await restarted();
+    await step("attached once more", () => text().includes("+ session") && shows(pane(0)));
+    await server.restart();
+    await restarted();
+    keys("echo again", "Enter");
+    await step("a restart keeps the client", () => says(pane(0), "again") && shows(pane(0)));
+    await server.stop();
+    await step(
+      "a server that is ended ends it, and says so",
+      () => left(0) && text().includes("the server is shutting down"),
     );
   } finally {
     await server.close();
