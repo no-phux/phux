@@ -12,11 +12,11 @@ use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
 use phux_protocol::v2::host::clipboard;
 use phux_protocol::v2::host::{
-    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS, CheckoutAsked,
-    FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS,
-    PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH, SSH_AGENT,
-    SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied,
-    reply_bytes,
+    AGENTS, APPROVALS, APPROVE, AWAKE, AWAY, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS,
+    CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked,
+    LISTENERS, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH,
+    SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes,
+    read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -43,8 +43,9 @@ use crate::ssh_agent::Brokers as _;
 const WITHIN_MS: u32 = 100_000;
 
 /// Those that do more than read.
-const WRITES: [&str; 13] = [
+const WRITES: [&str; 14] = [
     APPROVE,
+    AWAY,
     KEEP_AWAKE,
     PUT,
     SSH_REPLY,
@@ -66,7 +67,7 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 /// clipboard take nothing by themselves: they ask for each block that they are
 /// about. Only who may do everything replaces the server, makes it read the
 /// config again, or reads the command line of a block, which may hold a secret.
-/// What is about approvals takes no verb: it is for the owner alone ([`is_owners`]).
+/// What is about approvals, and what a phone hears while it is away, takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
@@ -123,6 +124,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let others = [
         APPROVALS,
         APPROVE,
+        AWAY,
         SEARCH,
         clipboard::COPY,
         clipboard::NEXT,
@@ -150,9 +152,9 @@ pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
 }
 
-/// Whether only who approves things may ask it.
+/// Whether only the owner may ask it, here or on a device of their own.
 pub(super) fn is_owners(name: &str) -> bool {
-    [APPROVALS, APPROVE].contains(&name)
+    [APPROVALS, APPROVE, AWAY].contains(&name)
 }
 
 /// Whether it asks for the right to type into the block that it is about, and
@@ -202,6 +204,10 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         APPROVE => {
             let ask: ApproveAsked = asked(&call)?;
             json(&approvals::decide(&host, client, &ask)?)
+        }
+        AWAY => {
+            let ask = asked(&call)?;
+            json(&host.with(|server, _| server.goes_away(client, ask))?)
         }
         SEARCH => {
             let ask: SearchAsked = asked(&call)?;

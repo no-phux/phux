@@ -52,6 +52,13 @@ pub(super) struct Approvals {
     changed: Rc<Notify>,
 }
 
+impl Approvals {
+    /// How many wait.
+    pub(super) const fn waiting(&self) -> usize {
+        self.held.len()
+    }
+}
+
 #[derive(Debug)]
 struct Held {
     id: ApprovalId,
