@@ -24,6 +24,9 @@ struct Way {
 
 /// Run the tool `name`, on the computer that its targets name.
 pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolError> {
+    if crate::line_two::serves(&args) {
+        return by_verb(name, &args).await;
+    }
     let named = targets(name, &args);
     let far = if named.is_empty() || args.get("socket").is_some() {
         None
@@ -64,6 +67,27 @@ pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolE
             &way.computer,
         )),
         Err(why) => Err(failed(&why, &way.computer)),
+    }
+}
+
+/// Run `name` on a 2.0 server: the verb goes to the other computer itself.
+///
+/// Of `box/@2` it is certain where it is. `box/work` may also be a session
+/// here, so no `resource_id` is made of the number in the answer: `@2` there
+/// is another pane than `@2` here.
+async fn by_verb(name: &str, args: &Value) -> Result<Value, ToolError> {
+    let answer = tools::dispatch(name, args).await?;
+    let mut names = target_keys(name)
+        .iter()
+        .filter_map(|key| args[*key].as_str());
+    let Some(far) = names.find(|target| target.contains('/')) else {
+        return Ok(crate::contracts::result_document(answer));
+    };
+    match selector::parse(far) {
+        Ok(Selector::SatelliteResourceId { host, .. }) => {
+            Ok(there(crate::contracts::result_document(answer), &host))
+        }
+        _ => Ok(answer),
     }
 }
 
@@ -126,9 +150,9 @@ fn by_number(named: &[(&str, String)], why: ToolError) -> ToolError {
     ToolError::with_document(document.to_string(), document)
 }
 
-/// The arguments of `name` that are targets on a computer you added.
-fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
-    let keys: &[&str] = match name {
+/// The arguments of `name` that are targets.
+fn target_keys(name: &str) -> &'static [&'static str] {
+    match name {
         "phux_rename" => &["session"],
         "phux_swap_pane" => &["first", "second"],
         "phux_move_pane" => &["source", "target"],
@@ -136,8 +160,12 @@ fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
         "phux_app_close" => &["pane"],
         "phux_ask" => &["target", "surface"],
         _ => &["target"],
-    };
-    let named: Vec<_> = keys
+    }
+}
+
+/// The arguments of `name` that are targets on a computer you added.
+fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
+    let named: Vec<_> = target_keys(name)
         .iter()
         .filter_map(|key| Some((*key, args.get(*key)?.as_str()?.to_owned())))
         .collect();

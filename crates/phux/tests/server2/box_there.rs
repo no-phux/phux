@@ -67,7 +67,7 @@ impl Any {
     }
 
     /// Add `there` as `box`.
-    fn adds(&self, there: &Self) {
+    pub fn adds(&self, there: &Self) {
         self.knows("remote", there);
     }
 

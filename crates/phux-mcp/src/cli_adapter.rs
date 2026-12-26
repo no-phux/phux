@@ -1,9 +1,9 @@
 //! Bounded, shell-free adapter to the canonical `phux` CLI JSON surface.
 //!
-//! Only the residue tools (rows marked [`Exec::Cli`] in [`crate::tool_table`])
-//! run here; [`CliAdapter::for_residue`] refuses every other tool. The child
-//! runs with argv (never a shell), under a deadline, is killed on cancel, and
-//! its output is drained under fixed memory caps.
+//! The residue tools (rows marked [`Exec::Cli`] in [`crate::tool_table`]) run
+//! here, and on a 2.0 server every other that asks it ([`crate::line_two`]). The
+//! child runs with argv (never a shell), under a deadline, is killed on cancel,
+//! and its output is drained under fixed memory caps.
 
 #![allow(
     clippy::similar_names,
@@ -24,7 +24,8 @@ use crate::tools::ToolError;
 #[cfg(test)]
 use crate::tools::strict_object;
 
-const STDOUT_LIMIT: usize = 1024 * 1024;
+/// A screen with the style of every cell, or a picture, may take some of it.
+const STDOUT_LIMIT: usize = 16 * 1024 * 1024;
 const STDERR_LIMIT: usize = 64 * 1024;
 pub(crate) const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -66,7 +67,7 @@ impl CliAdapter {
         }
     }
 
-    fn discover() -> Self {
+    pub(crate) fn discover() -> Self {
         Self {
             program: phux_program(),
         }
@@ -149,7 +150,8 @@ impl CliAdapter {
     }
 
     /// Spawn, drain both pipes under `timeout`, and decode them.
-    async fn execute<I, S>(
+    /// Whoever calls judges the exit.
+    pub(crate) async fn execute<I, S>(
         &self,
         args: I,
         timeout: Duration,
@@ -158,18 +160,33 @@ impl CliAdapter {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
+        let (status, stdout, stderr) = self.execute_raw(args, timeout).await?;
+        let stdout = String::from_utf8_lossy(&stdout).into_owned();
+        Ok((status, CliOutput { stdout, stderr }))
+    }
+
+    /// [`Self::execute`] for a verb that prints no text: the bytes of its
+    /// standard output, and what it said on standard error.
+    pub(crate) async fn execute_raw<I, S>(
+        &self,
+        args: I,
+        timeout: Duration,
+    ) -> Result<(ExitStatus, Vec<u8>, String), ToolError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
         let (mut child, stdout, stderr) = self.spawn_capturing(args)?;
         let (status, stdout, stderr) = drain_within(&mut child, stdout, stderr, timeout).await?;
-        let output = CliOutput {
-            stdout: decode_bounded(&stdout, "stdout", STDOUT_LIMIT)?,
-            stderr: decode_bounded(&stderr, "stderr", STDERR_LIMIT)?,
-        };
-        Ok((status, output))
+        let stdout = whole(stdout, "stdout", STDOUT_LIMIT)?;
+        let stderr = whole(stderr, "stderr", STDERR_LIMIT)?;
+        let stderr = String::from_utf8_lossy(&stderr).into_owned();
+        Ok((status, stdout, stderr))
     }
 
     /// Spawn the CLI with argv only — never through a shell — and take both
     /// pipes so the caller can drain them under its own deadline.
-    fn spawn_capturing<I, S>(&self, args: I) -> Result<CapturedChild, ToolError>
+    pub(crate) fn spawn_capturing<I, S>(&self, args: I) -> Result<CapturedChild, ToolError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -229,15 +246,22 @@ async fn drain_within(
     }
 }
 
-/// Decode one drained stream, rejecting it when the fixed memory cap clipped
-/// it — a truncated document is not a document.
-fn decode_bounded(drained: &BoundedBytes, stream: &str, limit: usize) -> Result<String, ToolError> {
+/// One drained stream, rejecting it when the fixed memory cap clipped it: a
+/// truncated document is not a document.
+fn whole(drained: BoundedBytes, stream: &str, limit: usize) -> Result<Vec<u8>, ToolError> {
     if drained.truncated {
         return Err(ToolError::new(format!(
             "phux CLI {stream} exceeded {limit} bytes"
         )));
     }
-    Ok(String::from_utf8_lossy(&drained.bytes).into_owned())
+    Ok(drained.bytes)
+}
+
+/// All that `stderr` says, under the cap.
+pub(crate) async fn read_stderr(stderr: ChildStderr) -> Result<String, ToolError> {
+    let read = read_bounded(stderr, STDERR_LIMIT).await;
+    let read = read.map_err(|err| ToolError::new(format!("phux CLI I/O failed: {err}")))?;
+    whole(read, "stderr", STDERR_LIMIT).map(|said| String::from_utf8_lossy(&said).into_owned())
 }
 
 /// A non-zero exit is a failure unless the caller allowed that exact code;
@@ -457,7 +481,11 @@ mod tests {
         let adapter = CliAdapter::new("dd");
         let err = adapter
             .run(
-                ["if=/dev/zero", "bs=1048577", "count=1"],
+                [
+                    "if=/dev/zero",
+                    &format!("bs={}", STDOUT_LIMIT + 1),
+                    "count=1",
+                ],
                 DEFAULT_CALL_TIMEOUT,
             )
             .await

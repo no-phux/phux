@@ -206,6 +206,12 @@ async fn only_its_own_newer_server_hands_the_session_over() -> Tested {
     };
     assert!(gone.take_over(NEWER, None).await.is_none());
     assert!(gone.take_over("no such pane", None).await.is_none());
+    // On a 2.0 server each tool runs the installed phux already.
+    let two = Installed {
+        socket: dir.path().join(phux_config::socket::LINE_TWO_SOCKET),
+        programs: vec![],
+    };
+    assert!(two.take_over(NEWER, None).await.is_none());
     Ok(())
 }
 

@@ -36,6 +36,7 @@ mod git_tool;
 #[cfg(test)]
 mod goldens;
 mod jsonrpc;
+mod line_two;
 #[cfg(test)]
 mod operation_tests;
 mod operations;

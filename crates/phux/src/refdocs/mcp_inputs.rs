@@ -1,36 +1,47 @@
-//! The CLI half of the MCP residue tools' input schemas, rendered from the
-//! usage spec into `crates/phux-mcp/src/cli_inputs.json`.
+//! The CLI half of the MCP tools that run a verb, rendered from the usage spec
+//! into `crates/phux-mcp/src/cli_inputs.json`.
 //!
 //! The adapter does not link this crate, so it reads the generated file:
 //! each residue verb's flags and positionals as JSON Schema properties,
 //! keyed by their CLI names, and the positionals' order. A verb that is
 //! only a group (`archive`) lists its subcommands, each rendered as a verb.
 //! The adapter renames them, bounds them, adds what only MCP has, and
-//! builds the argv from them (`crates/phux-mcp/src/cli_inputs.rs`). A test
-//! byte-compares the file with this rendering; remedy: `just docs-gen`.
+//! builds the argv from them (`crates/phux-mcp/src/cli_inputs.rs`). A tool
+//! that runs its verb only on a 2.0 server has a schema of its own, so of that
+//! verb only the names of the arguments are here. A test byte-compares the
+//! file with this rendering; remedy: `just docs-gen`.
 
 use serde_json::{Map, Value, json};
 use usage::spec::CommandMeta;
 
 use crate::Cli;
-use phux_mcp::tool_table::{Exec, Surface, TOOLS};
+use phux_mcp::tool_table::{Exec, Surface, TOOLS, Touches};
 
 /// Where `just docs-gen` writes the file, relative to the checkout root.
 pub(crate) const FILE: &str = "crates/phux-mcp/src/cli_inputs.json";
 
-/// Render the file: one entry per residue verb, keys sorted at every level
-/// so the bytes do not depend on `serde_json`'s `preserve_order`.
+/// Render the file: one entry per verb that a tool may run, keys sorted at
+/// every level so the bytes do not depend on `serde_json`'s `preserve_order`.
 pub(crate) fn render() -> String {
     let mut verbs = Map::new();
     for row in TOOLS {
-        if let (Surface::Cli(verb), Exec::Cli(_)) = (row.surface, row.exec)
+        let has_schema = matches!(row.exec, Exec::Cli(_));
+        let inputs_of = |meta| {
+            if has_schema {
+                verb_inputs(meta)
+            } else {
+                names_only(verb_inputs(meta))
+            }
+        };
+        if let Surface::Cli(verb) = row.surface
+            && (has_schema || matches!(row.touches, Touches::Wire(_)))
             && let Some(meta) = command(verb)
         {
-            let mut inputs = verb_inputs(meta);
+            let mut inputs = inputs_of(meta);
             if meta.flags.iter().all(|flag| flag.hide || flag.builtin) && meta.args.is_empty() {
                 let subcommands: Vec<_> = meta.subcommands.iter().filter(|sub| !sub.hide).collect();
                 for sub in &subcommands {
-                    verbs.insert(format!("{verb} {}", sub.cmd.name), verb_inputs(sub));
+                    verbs.insert(format!("{verb} {}", sub.cmd.name), inputs_of(sub));
                 }
                 inputs["subcommands"] = json!(
                     subcommands
@@ -46,6 +57,18 @@ pub(crate) fn render() -> String {
         .unwrap_or_else(|err| format!("{{\"error\": \"{err}\"}}"));
     out.push('\n');
     out
+}
+
+/// The inputs of a verb whose tool has a schema of its own: what its arguments
+/// are called, for the argv.
+fn names_only(mut inputs: Value) -> Value {
+    for (_, property) in inputs["properties"].as_object_mut().into_iter().flatten() {
+        *property = json!({});
+    }
+    if let Some(inputs) = inputs.as_object_mut() {
+        inputs.remove("required");
+    }
+    inputs
 }
 
 /// The command `verb` (`agent wait`) names in the usage spec. The parity
@@ -88,7 +111,7 @@ fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
         }
     }
     for arg in meta.args.iter().filter(|arg| !arg.hide) {
-        let name = arg.arg.name.to_lowercase();
+        let name = arg.arg.name.to_lowercase().replace('_', "-");
         let schema = value_schema(
             arg.arg.var,
             &canonical(arg.choices, arg.choice_aliases),
