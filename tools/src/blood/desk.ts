@@ -151,9 +151,10 @@ function cacheDirectory(): string {
 function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
   const text = [...patches, BINDINGS].map((name) => readFileSync(name, "utf8"));
-  const stamp = Bun.hash(
-    [commit, asMember.toString(), ...wanted(), ...LEFT_OUT, ...text].join("\0"),
-  ).toString();
+  // Without it there are no bindings. It may be installed after the first time, as CI does.
+  const scanner = Bun.which("wayland-scanner") ?? "";
+  const from = [commit, asMember.toString(), ...wanted(), ...LEFT_OUT, scanner, ...text];
+  const stamp = Bun.hash(from.join("\0")).toString();
   const mark = join(WORK, "packages");
   if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
   const { pkg, names } = source(cache, commit);
@@ -164,8 +165,8 @@ function packages(cache: string, commit: string): void {
   // Every folder there is a member, also one that nothing needs any longer.
   const old = readdirSync(join(WORK, "pkg")).filter((name) => !names.includes(name));
   for (const name of old) rmSync(join(WORK, "pkg", name), { recursive: true });
-  const from = names.map((name) => join(pkg, name));
-  done(["rsync", "-a", "--delete", ...exclude, ...from, "pkg/"], WORK);
+  const folders = names.map((name) => join(pkg, name));
+  done(["rsync", "-a", "--delete", ...exclude, ...folders, "pkg/"], WORK);
   applyPatches(WORK, patches, UNPATCHED);
   done(["sh", BINDINGS, "pkg/ui", "desktop/native"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
