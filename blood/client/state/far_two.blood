@@ -1,0 +1,211 @@
+/// Tiles of what runs on another computer. The session here says where each one stands. What it shows and what
+/// is typed into it goes over a way to that computer, which the server here gives.
+namespace bphux.state
+
+/// As many computers are shown at a time. The next one waits.
+pub const MOST_FAR: u64 = 8
+
+pub enum Stands {
+    /// Nothing was sent there yet.
+    Waits,
+    Greeted,
+    Here,
+    Lost { why: str },
+}
+
+/// `number` is what the block is called there; until that is known, one that nothing else has.
+/// `came`: something of it was shown.
+@derive(Copy)
+priv struct Tile { block: bphux.two.Key, number: u32, came: bool = false }
+
+/// One of those computers, and the way there. `bphux.net` carries it.
+pub struct Far {
+    pub host: bphux.two.Key,
+    /// What the server here calls it. Empty while it has no such computer.
+    pub name: str = "",
+    pub stands: Stands = .Waits,
+    priv link: bphux.two.Link,
+    /// What is to be sent there.
+    pub out: std.bytes.Bytes,
+    priv tiles: Vec<Tile> = [],
+}
+
+priv fn number_unknown(block: bphux.two.Key) -> u32 { 0x80000000u32 | (block.lo & 0x7FFFFFFF).to_u32() }
+
+pub fn Core.far_at(c: Core, host: bphux.two.Key) -> Option<u64> { c.far.find_index { f => f.host == host } }
+
+/// Which of them has the block.
+pub fn Core.far_of(c: Core, block: bphux.two.Key) -> Option<u64> { c.far.find_index { f => f.tiles.any({ t => t.block == block }) } }
+
+/// The connection that a block is shown over.
+pub fn Core.link_of(c: Core, block: bphux.two.Key) -> Option<view bphux.two.Link> {
+    if c.far_of(block) is .Some(i) { return .Some(c.far[i].link) }
+    if c.two is .Some(l) { return .Some(l) }
+    .None
+}
+
+/// Does something over that connection.
+pub fn Core.on_link(mut c: Core, block: bphux.two.Key, what: |mut bphux.two.Link, mut std.bytes.Bytes| -> ()) {
+    if c.far_of(block) is .Some(i) { c.on_far(i, what); return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    what(mut l, mut c.out)
+    c.two = .Some(move l)
+}
+
+pub fn Core.on_far(mut c: Core, i: u64, what: |mut bphux.two.Link, mut std.bytes.Bytes| -> ()) {
+    let l = std.mem.replace(mut c.far[i].link, bphux.two.Link.looking())
+    what(mut l, mut c.far[i].out)
+    c.far[i].link = move l
+}
+
+/// What a pane goes by here: the name of its computer too when that is another.
+pub fn Core.id_two(c: Core, v: bphux.two.View, block: bphux.two.Key) -> PaneId {
+    let i = c.far_of(block) ?? { return PaneId.local(number_of(v, block)) }
+    // Its number there would stand for a pane here.
+    if c.far[i].name.is_empty() { return PaneId.local(number_unknown(block)) }
+    for t in c.far[i].tiles { if t.block == block { return PaneId { host: c.far[i].name.clone(), id: t.number } } }
+    PaneId.local(number_of(v, block))
+}
+
+/// Keeps a computer for every tile of the session that is of one, and lets go of the others.
+pub fn Core.meet_far(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
+    let here: Vec<(bphux.two.Key, bphux.two.Key)> = []
+    for r in v.blocks { if r.block.home is .On { host } { here.push((host, r.block.key)) } }
+    for f in mut c.far { let host = f.host; f.tiles.retain { t => here.contains((host, t.block)) } }
+    c.far.retain { f => !f.tiles.is_empty() }
+    for h in here {
+        let i = c.far_at(h.0) ?? {
+            let link = bphux.two.Link.looking()
+            link.watches = c.role == bphux.VIEWER
+            c.far.push(Far { host: h.0, link: move link, out: std.bytes.Bytes.new() })
+            c.far.len() - 1
+        }
+        if !c.far[i].tiles.any({ t => t.block == h.1 }) { c.far[i].tiles.push(Tile { block: h.1, number: number_unknown(h.1) }) }
+    }
+    for f in mut c.far {
+        f.name = l.sessions.host_name(f.host)
+        for i in 0..f.tiles.len() {
+            let block = f.tiles[i].block
+            let number: Option<u32> = if f.link.records(block) is .Some(there) { .Some(number_of(there, block)) } else { .None }
+            if number is .Some(n) { f.tiles[i].number = n }
+        }
+    }
+}
+
+/// A connection to the server here is open, and is to become a way there.
+pub fn Core.call_far(mut c: Core, i: u64) {
+    c.far[i].out.clear()
+    c.far[i].stands = .Greeted
+    let (name, locked, colors) = (c.far[i].name.clone(), c.locked, c.colors.clone())
+    c.on_far(i) { mut l, mut out =>
+        l.call(mut out, name)
+        l.recolor(mut out, colors)
+        l.lock_size(mut out, locked)
+    }
+}
+
+/// The way is gone, or there never was one. What was typed and has no answer may be lost.
+pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
+    if c.far[i].stands is .Lost { .. } { return }
+    let name = c.far[i].name.clone()
+    let waits = c.far[i].link.drop_typed() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
+    c.far[i].stands = .Lost { why: one_line(why) }
+    c.touched = true
+    if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
+    c.show_two()
+}
+
+/// Applies one frame of that computer.
+pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malformed } {
+    c.heard_far(c.far[i].name.clone())
+    if kind == bphux.PING { bphux.pong(mut c.far[i].out, bphux.uint(body, 1)); return }
+    if kind == bphux.DETACHED { c.lose_far(i, text_of(body, 2)); return }
+    if kind == bphux.ERROR && c.far[i].stands is .Greeted {
+        c.lose_far(i, if bphux.uint(body, 2) == VERSION_REFUSED { "it runs phux 1.x; run `phux update` there" } else { text_of(body, 3) })
+        return
+    }
+    if kind == bphux.two.OUTPUT { c.printed = true } else { c.touched = true }
+    let seed = c.seed.clone()
+    let l = std.mem.replace(mut c.far[i].link, bphux.two.Link.looking())
+    let news = l.hear(mut c.far[i].out, seed, kind, body)?
+    let host = l.host
+    c.far[i].link = move l
+    if kind == bphux.HELLO_OK {
+        if host != c.far[i].host { c.lose_far(i, "another computer answers by that name"); return }
+        c.far[i].stands = .Here
+        c.show_two()
+    }
+    if kind == bphux.two.VIEW_OPENED && news is .Shows { block, .. } { for t in mut c.far[i].tiles { if t.block == block { t.came = true } } }
+    c.take_news(news, kind, body)
+}
+
+/// What stands in the tile of a computer that has shown nothing yet.
+priv fn Core.why_not(c: Core, i: u64) -> str {
+    let f: view Far = c.far[i]
+    match f.stands {
+        .Waits | .Lost { .. } if f.name.is_empty() => "This runs on a computer that is not linked here.",
+        .Lost { why } => "${f.name} is not reached: ${why}",
+        .Waits if i >= MOST_FAR => "This waits. ${MOST_FAR} other computers are shown here already.",
+        .Waits | .Greeted | .Here => "Reaching ${f.name}…",
+    }
+}
+
+/// Shows the pane `i` as its own computer has it.
+pub fn Core.show_there(mut c: Core, i: u64, far: u64, block: bphux.two.Key) {
+    let l = std.mem.replace(mut c.far[far].link, bphux.two.Link.looking())
+    let known = false
+    if l.records(block) is .Some(v) { if v.row(block) is .Some(r) { known = true; c.show_row(i, l, v, r) } }
+    let gone = l.lacks(block)
+    c.far[far].link = move l
+    c.client.panes[i].down = c.far[far].stands is .Lost { .. }
+    if gone { c.note_stop(i, "This is no longer on ${c.far[far].name}.", false); return }
+    if c.far[far].tiles.any({ t => t.block == block && t.came }) { if !known { c.client.panes[i].stopped = "" }; return }
+    if known && !c.client.panes[i].stopped.is_empty() { return }
+    let why = c.why_not(far)
+    if c.client.panes[i].stopped == why { return }
+    c.client.panes[i].replica.note(why)
+    c.client.panes[i].stopped = why
+    c.client.panes[i].noted = true
+}
+
+/// Opens, sizes and closes the views of what is drawn of other computers.
+pub fn Core.fit_far(mut c: Core, at: [(bphux.two.Key, u64, u64)]) {
+    let cell = c.cell
+    for i in 0..c.far.len() {
+        let mine: Vec<(bphux.two.Key, u64, u64)> = []
+        for s in at { if c.far[i].tiles.any({ t => t.block == s.0 }) { mine.push(s) } }
+        c.on_far(i) { mut l, mut out =>
+            l.cell = cell
+            l.stands = [s.0 for s in mine]
+            l.trim(mut out)
+            for s in mine { l.fit(mut out, s.0, s.1, s.2) }
+        }
+    }
+}
+
+/// Whether something can be typed into a block now. Nothing is kept for a computer that is gone.
+pub fn Core.takes_two(mut c: Core, pane: PaneId, block: bphux.two.Key, act: u8) -> bool {
+    let i = c.far_of(block) ?? { return true }
+    let typed = act == bphux.two.TYPED || act == bphux.two.PASTED
+    let lost = c.far[i].stands is .Lost { .. }
+    // The first call starts over, and would drop it.
+    if c.far[i].stands is .Waits || (lost && c.far[i].name.is_empty()) {
+        if typed { c.say(.Warning, "${c.why_not(i)} Nothing was typed.") }
+        return false
+    }
+    // Until its session is read, nobody knows whether that is still the program that it was typed for.
+    if typed && !lost && !c.far[i].link.knows(block) { c.say(.Warning, "${c.why_not(i)} Nothing was typed."); return false }
+    if typed { c.reaches(pane) } else { !lost }
+}
+
+/// Asks a computer that says nothing to what was typed whether it is there.
+pub fn Core.ask_reach(mut c: Core) {
+    let .Some(r) = c.reach else { return }
+    if r.asked is .Some(_) || c.now_ns < r.typed_ns + ASK_NS { return }
+    let to = r.pane.clone()
+    let since = r.typed_ns
+    let i = c.far.find_index { f => f.name == to.host } ?? { c.reach = .None; return }
+    if !(c.far[i].stands is .Here) { return }
+    bphux.ping(mut c.far[i].out, 0)
+    c.reach = .Some(Reach { pane: to, typed_ns: since, asked: .Some(0) })
+}

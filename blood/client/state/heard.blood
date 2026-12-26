@@ -133,11 +133,10 @@ pub fn Core.clipboard(mut c: Core, base64: [u8]) {
 
 /// A 2.0 server has no message for it, so the program gets what a terminal would answer.
 priv fn Core.give_clipboard(mut c: Core, pane: PaneId, text: str) {
-    let block = c.block_of(pane)
-    let .Some(l) = std.mem.take(mut c.two) else { bphux.send_clipboard(mut c.out, pane, text); return }
+    if c.two is .None { bphux.send_clipboard(mut c.out, pane, text); return }
+    let .Some(k) = c.block_of(pane) else { return }
     let coded = std.enc.base64_str(std.bytes.of_str(text), .Standard)
-    if block is .Some(k) { l.give(mut c.out, k, std.bytes.of_str("\x1b]52;c;${coded}\x1b\\")) }
-    c.two = .Some(move l)
+    c.on_link(k) { mut l, mut out => l.give(mut out, k, std.bytes.of_str("\x1b]52;c;${coded}\x1b\\")) }
 }
 
 pub fn Core.settle_reading(mut c: Core) {

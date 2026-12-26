@@ -9,6 +9,8 @@ pub enum Start {
     Begins { cwd: str = "" },
     /// A new session was asked for, with this in it.
     Makes { what: bphux.Launch },
+    /// Goes to no session: it draws blocks that stand in a session of another server.
+    Looks,
 }
 
 /// The first session of a 1.x server that does not choose a name for it.
@@ -25,10 +27,12 @@ pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     match l.start {
         .Makes { what } => l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, what)) },
         .Joins | .Begins { .. } => { l.stage = .Choosing; l.list(mut out) },
+        .Looks => l.begin_looking(mut out),
     }
 }
 
-/// The list is here. No name means the session that somebody shows, or the first with anything in it.
+/// The list is here. No name means the session that somebody shows, or the first with anything in it. The one for
+/// what is in no session yet is the last choice.
 pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     let found = if l.name.is_empty() { l.sessions.liveliest() } else { l.sessions.named(l.name) }
     if found is .Some(session) { l.watch(mut out, session); return .Nothing }
@@ -47,16 +51,16 @@ pub fn Link.fill(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     if !l.may_fill() { return .NoSession { why: "nothing is open in that session" } }
     let .Some(s) = l.session else { return .Changed }
     let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, ""))
-    l.own.asked_focus(n)
+    l.own.asked_focus(n, .None)
     .Changed
 }
 
-priv fn Sessions.liveliest(s: Sessions) -> Option<Key> {
+pub fn Sessions.liveliest(s: Sessions) -> Option<Key> {
     let first: Option<Key> = .None
     for l in s.lines {
-        if l.tabs == 0 { continue }
+        if l.tabs == 0 || l.key == s.intake { continue }
         if s.clients_of(l.key) > 0 { return .Some(l.key) }
         if first is .None { first = .Some(l.key) }
     }
-    first
+    if first is .None && s.lines.any({ l => l.key == s.intake && l.tabs > 0 }) { .Some(s.intake) } else { first }
 }

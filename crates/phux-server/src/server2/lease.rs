@@ -4,7 +4,8 @@
 //! what others put into the block is refused. It ends when the holder says
 //! so, when its time is up and with the block. Without a time it ends with its
 //! connection; with one it goes on after that and is the principal's that took
-//! it, as in 1.x: a command that takes it for a while is gone at once. A person
+//! it, as in 1.x: a command that takes it for a while is gone at once. One of
+//! somebody else than the owner ends then when the block goes elsewhere. A person
 //! can always take it, also from another person, as in 1.x. An agent can't
 //! take it from a person.
 
@@ -22,7 +23,6 @@ use phux_protocol::wire::frame::ErrorCode;
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
-use super::client::Client;
 use super::host::Server;
 use super::same;
 use crate::edge2::No;
@@ -45,6 +45,9 @@ pub(super) struct Lease {
     /// client of the same principal has it, so that who took it with one
     /// command can type with the next. Until then it is that client's alone.
     is_left: bool,
+    /// The owner has it, whom no block is hidden from.
+    #[serde(default)]
+    is_owners: bool,
     kind: PrincipalKind,
     principal: PrincipalId,
     by: Attribution,
@@ -66,6 +69,13 @@ impl Drop for Timer {
 }
 
 impl Leases {
+    /// What this client holds while it is here.
+    pub(super) fn of_client(&self, client: u32) -> Vec<BlockKey> {
+        let theirs = self.all.iter();
+        let theirs = theirs.filter(|(_, lease)| lease.client.id == client);
+        theirs.map(|(block, _)| *block).collect()
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.all.remove(&block);
     }
@@ -147,14 +157,14 @@ impl Server {
         let number = self.leases.taken;
         // Zero is no end, as in 1.x.
         let for_ms = for_ms.filter(|ms| *ms > 0).map(u64::from);
-        let holder = self.clients.get(&client).map(Client::reference);
-        let Some(holder) = holder else {
+        let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
         let by = self.caller_of(client);
         let lease = Lease {
-            client: holder,
+            client: one.reference(),
             is_left: false,
+            is_owners: one.rights.is_owners(),
             kind,
             by: by.attribution(),
             principal: by.actor.principal,
@@ -216,7 +226,7 @@ impl Server {
     }
 
     /// Everyone may type into it again.
-    fn end_lease(&mut self, block: BlockKey) {
+    pub(super) fn end_lease(&mut self, block: BlockKey) {
         if self.leases.all.remove(&block).is_some() {
             self.tell_lease(block);
         }
@@ -233,6 +243,15 @@ impl Server {
             }
         }
         for block in over {
+            self.end_lease(block);
+        }
+    }
+
+    /// A block went elsewhere. Nobody can say any more whether one who is gone
+    /// may type into it there, so only the owner goes on holding it.
+    pub(super) fn end_lease_of_who_left(&mut self, block: BlockKey) {
+        let lease = self.leases.all.get(&block);
+        if lease.is_some_and(|lease| lease.is_left && !lease.is_owners) {
             self.end_lease(block);
         }
     }

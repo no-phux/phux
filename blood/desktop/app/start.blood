@@ -17,20 +17,26 @@ pub enum Local {
 /// Who asks for the start. No area has this name.
 pub const START: str = "server"
 
+/// Answers where the server is, and what else runs beside it.
+pub const ENSURE: [str; 4] = ["phux", "server", "--ensure", "--json"]
+
 /// Starts it. phux makes no second one when another app does the same just now.
 pub fn App.start_server(mut a: App) {
     if a.local is .Starting { return }
     a.local = .Starting
-    a.effects.push(.Exec { to: Asker { win: 0, area: START, what: "start" }, args: ["phux", "server", "--ensure"], cwd: "~" })
+    a.effects.push(.Exec { to: Asker { win: 0, area: START, what: "start" }, args: ENSURE.to_vec(), cwd: "~" })
 }
 
-/// What became of the start.
+/// What became of the start. An app that nobody told where the server is learns it from this.
 pub fn App.heard_start(mut a: App, news: desk.base.News) {
-    let .Ran { status, err, .. } = news else { return }
+    let .Ran { status, out, err, .. } = news else { return }
     if status is .None { a.local = .NoProgram; return }
     if status != .Some(0) { a.local = .Failed { why: reason(err) }; return }
     a.local = .Met
+    a.beside = out.clone()
+    let path = socket_in(out)
     for l in mut a.lines {
+        if l.server.path.is_empty() { l.server.path = path.clone() }
         if !l.computer.is_empty() || !l.server.absent { continue }
         l.server.absent = false
         l.core.client.connection = .Connecting
@@ -38,9 +44,33 @@ pub fn App.heard_start(mut a: App, news: desk.base.News) {
     }
 }
 
-/// The first line of what phux said, without its own name.
-priv fn reason(said: str) -> str {
-    let line = said[..said.find("\n") ?? said.len].trim()
+/// What phux says under those names, one within the other. Empty when it does not.
+priv fn word_in(said: str, names: [str]) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    for n in names { v = (v.get_view(n) ?? { return "" }).to_owned() }
+    if v.as_i64() is .Some(n) { "${n}" } else { v.as_str() ?? "" }
+}
+
+/// Where the server is that `phux server --ensure --json` tells of.
+pub fn socket_in(said: str) -> str { word_in(said, ["socket"]) }
+
+/// A 1.x server goes on beside a 2.0 one, and its programs are not in this app. Without a word they would seem lost.
+/// It is said once of each.
+priv fn App.tell_old(mut a: App, said: str) {
+    let at = word_in(said, ["old_server", "socket"])
+    let key = "phux 1.x ${word_in(said, ["old_server", "pid"])}"
+    if at.is_empty() || a.told.contains(key) { return }
+    a.told.push(key)
+    let many = word_in(said, ["old_server", "panes"])
+    let with = if many.is_empty() { "" } else { " with ${many} ${if many == "1" { "pane" } else { "panes" }}" }
+    a.say("The phux from before 2.0 still runs${with}. They stay there until they end: phux --socket ${at} ls")
+}
+
+/// Why it did not start: the reason in the answer, else the first line of what phux said, without its name.
+priv fn reason(err: str) -> str {
+    let why = word_in(err, ["error", "message"])
+    if !why.is_empty() { return why }
+    let line = err[..err.find("\n") ?? err.len].trim()
     let named = "phux: error: "
     if line.starts_with(named) { line[named.len..].clone() } else { line }
 }
@@ -48,7 +78,10 @@ priv fn reason(said: str) -> str {
 /// Starts the server when the app finds none on opening. True when what is said about it changed.
 pub fn App.look_after_server(mut a: App) -> bool {
     let was = a.local.clone()
-    if a.lines.any({ l => l.computer.is_empty() && l.is_up() }) { a.local = .Met }
+    if a.lines.any({ l => l.computer.is_empty() && l.is_up() }) {
+        a.local = .Met
+        a.tell_old(std.mem.take(mut a.beside))
+    }
     else if a.local is .New && a.lines.any({ l => l.computer.is_empty() && l.server.absent }) { a.start_server() }
     was != a.local
 }

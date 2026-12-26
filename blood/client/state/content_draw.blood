@@ -146,10 +146,17 @@ pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, lost: bool) {
     }
     if !other { return }
     match c.content_at(id) {
-        .Some(k) => c.contents[k].format = format.clone(),
+        .Some(k) => { c.contents[k].format = format.clone(); c.contents[k].gone = false },
         .None => c.contents.push(Content { id, format: format.clone(), name: c.client.panes[i].title.clone(), sent: std.bytes.Bytes.new() }),
     }
     if lost { c.takes_nothing(i) }
+}
+
+/// Its program ended before this client saw anything of it. It is a tile all the same, and no terminal.
+pub fn Core.shows_nothing(mut c: Core, block: bphux.two.Key) {
+    c.shows(block, "", false)
+    let .Some(i) = c.pane_of(block) else { return }
+    if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].gone = true }
 }
 
 /// Part of the newest that a block shows. False for a terminal.

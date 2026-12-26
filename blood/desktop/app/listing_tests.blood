@@ -20,3 +20,12 @@ test "a bell nobody looked at marks the row, louder than work and quieter than a
     p.agent_state = "blocked"
     assert mark_of(p) == .Asks
 }
+
+test "a program that ended is no shell: its row says so, here and in another session" {
+    let id = bphux.state.PaneId.local(1)
+    let p = bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(20, 4), flavor: "command", stopped: "This ended." }
+    assert called(p) == "command" && mark_of(p) == .Ended
+    assert called_elsewhere(bphux.state.OtherPane { id, session: [], ended: .Some("command") }, "") == "command"
+    p.stopped = ""
+    assert called(p).is_empty() && mark_of(p) == .Quiet
+}

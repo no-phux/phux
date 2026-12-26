@@ -2,6 +2,10 @@ namespace desk.list
 
 /// How high the soft edge is that says that there is more below.
 priv const SOFT: f32 = 24.0
+/// Between the parts of a row.
+priv const GAP: f32 = 5.0
+/// The room for the line that joins the panes of a tab.
+priv const JOIN: f32 = 4.0
 
 /// Draws the list. The strips above and below stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
@@ -129,9 +133,10 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
 /// The folder gives way to what is told of the pane.
 priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
-    v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
+    v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
+        if r.join != .Alone { joined(f, r.join, mut v) }
         // What runs stands out from the folder it runs in.
         let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
         let need = (what.len() + place.len() + state.len()).to_f32() * desk.base.LETTER + 40.0 + 12.0 * r.depth.to_f32()
@@ -143,10 +148,11 @@ priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     }
 }
 
-/// `vim · src` is what runs and the folder. In `src · 2` the number belongs to the name.
+/// `vim · src` is what runs and the folder, and `shell @7` what runs and its number.
 priv fn parts_of(name: str) -> (str, str) {
-    let at: Option<u64> = try name.find(" · ")
-    if at is .Some(i) && (std.num.parse_u64(name[i + 4..]) ?? 0) == 0 { (name[..i].clone(), "· ${name[i + 4..]}") } else { (name.clone(), "") }
+    if (try name.find(" · ")) is .Ok(i) { return (name[..i].clone(), "· ${name[i + 4..]}") }
+    if (try name.find(" @")) is .Ok(i) && (std.num.parse_u64(name[i + 2..]) ?? 0) > 0 { return (name[..i].clone(), name[i + 1..].clone()) }
+    (name.clone(), "")
 }
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
@@ -156,10 +162,18 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
     }
 }
 
+/// The line down the side of the panes that share a tab.
+priv fn joined(f: desk.base.Facts, join: Join, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: 0.0, top: if join is .First { 5.0 } else { 0.0 }, right: 0.0, bottom: if join is .Last { 5.0 } else { 0.0 } }
+    v.col("join", ui.Box { w: .Fixed { pt: JOIN }, h: .Fill, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+    }
+}
+
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
-        pad: ui.Insets { left: 13.0 + 12.0 * std.num.max(r.depth, 1).to_f32() - 12.0, top: 0.0, right: 8.0, bottom: 0.0 },
+        pad: ui.Insets { left: 1.0 + 12.0 * std.num.max(r.depth, 1).to_f32() - if r.join is .Alone { 0.0 } else { JOIN + GAP }, top: 0.0, right: 8.0, bottom: 0.0 },
         radius: desk.base.ROUND, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
@@ -181,6 +195,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Lost | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Lost | .Ended | .Working => f.look.quiet,
     }
 }

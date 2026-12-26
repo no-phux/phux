@@ -1,5 +1,5 @@
 /// The one list: computers, their sessions, and the tabs and panes of each.
-/// A tab with one pane is one row. One with several has its panes below it. A session with a single pane is one
+/// A tab with one pane is one row. One with several has their rows joined, below its name if it was given one. A session with a single pane is one
 /// row as well.
 namespace desk.list
 
@@ -123,14 +123,19 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {}
 
+@derive(Copy, Eq, Show)
+pub enum Join { Alone, First, Between, Last }
+
 /// One row, as it is drawn. `here` is the pane that has the keyboard, and no other row.
 pub struct Row {
     pub text: str,
-    /// The only pane of a session, in the session's own row.
+    /// The only pane of a session, in the session's own row, or the folder that its panes are in.
     pub also: str = "",
     /// Stands apart from the row above.
     pub apart: bool = false,
     pub depth: u64,
+    /// Shares its tab with the rows beside it.
+    pub join: Join = .Alone,
     pub here: bool = false,
     pub mark: desk.base.Mark = .Quiet,
     /// For how long, once that is a minute or more.
@@ -164,9 +169,10 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
         for s in c.sessions {
             // Sessions of one row stand together, as the panes of one do.
             let was = short
-            short = is_short(s)
+            short = !s.intake && is_short(s)
             if short { out.push(short_row(f, c, s, !was)); continue }
-            out.push(Row { text: s.name.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
+            if s.intake { push_intake(f, s, mut out); continue }
+            out.push(Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) })
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
             for p in s.lost { out.push(Row { text: p.name.clone(), depth: 2, dim: true, mark: .Lost, computer: c.name.clone(), line: s.line, session: s.name.clone(), lost: .Some(p.key.clone()) }) }
@@ -175,6 +181,16 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
         }
     }
     out
+}
+
+/// What a program made and no session was named for. Going to it puts it into the session in view.
+priv fn push_intake(f: desk.base.Facts, s: desk.base.Session, mut out: Vec<Row>) {
+    out.push(Row { text: "New", also: "not in a session yet", depth: 1, apart: true, line: s.line, session: s.name.clone() })
+    let inside: Vec<Row> = []
+    for t in s.tabs { push_tab(f, s, t, mut inside) }
+    for h in s.hidden { push_hidden(s, h, s.hidden, mut inside) }
+    for r in mut inside { r.dim = false; if r.mark is .Hidden { r.mark = .Quiet } }
+    out.append_move(inside)
 }
 
 /// How long the name of a session can be with its pane beside it.
@@ -246,15 +262,17 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut
     let several = t.panes.len() >= 2
     let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
     let here = !several && pane_here(f, t.panes)
-    out.push(Row {
+    if !several || !t.unnamed { out.push(Row {
         text: t.name.clone(), depth: 2, here, idle: t.panes.len() == 1 && t.panes[0].idle, mark: if several { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if t.panes.len() == 1 { t.panes[0].lasts.clone() } else { "" },
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
         line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
-    })
+    }) }
     if !several { return }
-    for p in t.panes {
+    for i in 0..t.panes.len() {
+        let p: view desk.base.PaneRow = t.panes[i]
+        let join: Join = if !t.unnamed { .Alone } else if i == 0 { .First } else if i + 1 == t.panes.len() { .Last } else { .Between }
         out.push(Row {
-            text: p.name.clone(), depth: 3, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark, lasts: p.lasts.clone(),
+            text: p.name.clone(), depth: if t.unnamed { 2 } else { 3 }, join, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark, lasts: p.lasts.clone(),
             to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
             line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
         })
@@ -276,7 +294,7 @@ priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden | .Lost => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+    match mark { .Quiet | .Hidden | .Lost | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
 }
 
 /// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.

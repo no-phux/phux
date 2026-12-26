@@ -3,10 +3,18 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
+#[cfg(feature = "blood-tui")]
+use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use phux_tui::attach::driver::blocks::{Left, run as show};
+use phux_tui::attach::{attach_role, set_attach_role};
 
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
-use crate::commands::AttachArgs;
+#[cfg(feature = "blood-tui")]
+use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
+use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
+use crate::commands::rec::RecordSpec;
+use crate::commands::{AttachArgs, RecOpts};
 use crate::output::quoted;
 
 /// How long a server that goes away is waited for.
@@ -14,30 +22,36 @@ const AWAY: Duration = Duration::from_secs(30);
 /// The session of a server that has none.
 const FIRST: &str = "main";
 
-pub(super) async fn run(mut two: Two, args: AttachArgs) -> Done {
-    without(&[
-        ("--viewer", args.viewer),
-        ("--take", args.take),
-        ("--lock-size", args.lock_size),
-        ("--rec", args.rec.rec.is_some()),
-    ])?;
-    let name = match args.session {
-        Some(name) => two.known_session(&name).await?.session.name.clone(),
-        None => two.only_session().await?,
-    };
-    two.show_session(&name).await
+pub(super) async fn run(two: Two, args: AttachArgs) -> Done {
+    set_attach_role(declared_attach_role(args.viewer, args.take));
+    look(two, args.session, args.lock_size, &args.rec).await
 }
 
 /// For one who names nothing at all.
-pub(super) async fn alone(mut two: Two, rec: bool) -> Done {
-    without(&[("--rec", rec)])?;
-    let name = two.only_session().await?;
-    two.show_session(&name).await
+pub(super) async fn alone(two: Two, rec: &RecOpts) -> Done {
+    look(two, None, false, rec).await
+}
+
+async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecOpts) -> Done {
+    drop(declare_size_lock(lock_size));
+    let rec = match plan_rec(rec) {
+        Ok(rec) => rec,
+        // It has said why.
+        Err(code) => return Ok(code),
+    };
+    let target = match session {
+        Some(name) => {
+            let known = two.known_session(&name).await?;
+            AttachTarget::ByName(known.session.name.clone())
+        }
+        None => AttachTarget::Last,
+    };
+    two.present(target, rec.as_ref(), lock_size).await
 }
 
 impl Two {
     /// The session for one who names none.
-    async fn only_session(&mut self) -> Result<String, Refusal> {
+    pub(super) async fn only_session(&mut self) -> Result<String, Refusal> {
         let host = self.link.host().await?;
         let here = host.sessions.iter().filter(|line| line.host == host.host);
         // The intake is there before anyone made a session.
@@ -67,10 +81,41 @@ impl Two {
         Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE))
     }
 
-    /// Show a session, made with a shell if there is none, until the person
-    /// leaves.
-    pub(super) async fn show_session(mut self, name: &str) -> Done {
+    /// Show a session until the person leaves.
+    pub(super) async fn present(
+        mut self,
+        target: AttachTarget,
+        rec: Option<&RecordSpec>,
+        lock_size: bool,
+    ) -> Done {
         self.check_outside().await?;
+        #[cfg(feature = "blood-tui")]
+        {
+            // That UI has a connection of its own.
+            let Self { link, json, socket } = self;
+            drop(link);
+            if let Some(end) = attach_in_blood(&Dial::uds(&socket), &target, rec).await {
+                finalize_recording(rec);
+                return over(end);
+            }
+            let link = super::connect(&socket).await?;
+            self = Self { link, json, socket };
+        }
+        without(&[
+            ("--viewer", attach_role() == RolePolicy::VIEWER),
+            ("--take", attach_role() == RolePolicy::TAKEOVER),
+            ("--lock-size", lock_size),
+            ("--rec", rec.is_some()),
+        ])?;
+        let name = match target {
+            AttachTarget::ByName(name) => name,
+            _ => self.only_session().await?,
+        };
+        self.show_in_rust(&name).await
+    }
+
+    /// Show a session, made with a shell if there is none, in the Rust UI.
+    async fn show_in_rust(self, name: &str) -> Done {
         // The UI has a connection of its own, which it opens again when the
         // server comes back.
         let Self { socket, link, .. } = self;
@@ -91,5 +136,24 @@ impl Two {
             }
         }
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// How the Blood UI ended.
+#[cfg(feature = "blood-tui")]
+fn over(end: Result<AttachEnd, AttachError>) -> Done {
+    match end {
+        Ok(end) => {
+            report_attach_end(end);
+            Ok(ExitCode::SUCCESS)
+        }
+        // It has been said.
+        Err(AttachError::Disconnected) => Ok(ExitCode::FAILURE),
+        Err(why) => Err(Refusal::new(
+            codes::CLI_ERROR,
+            why.to_string(),
+            LIST,
+            EXIT_FAILURE,
+        )),
     }
 }

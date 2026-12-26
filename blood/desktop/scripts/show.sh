@@ -1,11 +1,11 @@
 #!/bin/sh
-# show.sh PICTURE NEXT: a creator with a picture and a document in the session `work`. Both change once ~/go is there.
+# show.sh PICTURE NEXT: a creator with a picture and a document in the session `work` and in one that is not there. Both change once ~/go is there.
 as_text() { base64 | tr -d '\n'; }
 flavor() {
   printf '{"name":"%s","title":"%s","opens":false,"options_format":"none/1","methods":[],"outputs":[{"name":"view","delivery":"snapshot","formats":["%s"],"watch":{"verbs":["observe"]}}],"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":false,"controllable":false,"ends_with":"itself","holds_server":false,"converses":false}}' "$1" "$2" "$3"
 }
-announce() { printf '{"type":"block_announce","generation":1,"announce":{"external":"%s","flavor":"%s","name":"%s","session":"work","acts_for":"shared"}}\n' "$1" "$1" "$2"; }
-show() { printf '{"type":"block_output","block":"%s","run":1,"generation":1,"output":"view","item":{"snapshot":{"format":"%s","body":"%s"}}}\n' "$1" "$2" "$(as_text)"; }
+announce() { printf '{"type":"block_announce","generation":%s,"announce":{"external":"%s","flavor":"%s","name":"%s","session":"%s","acts_for":"shared"}}\n' "$generation" "$1" "$1" "$2" "$3"; }
+show() { printf '{"type":"block_output","block":"%s","run":1,"generation":%s,"output":"view","item":{"snapshot":{"format":"%s","body":"%s"}}}\n' "$1" "$generation" "$2" "$(as_text)"; }
 
 printf '{"type":"creator_register","declaration":{"name":"acme.show","version":"1","contract":1,"flavors":[%s,%s]}}\n' \
   "$(flavor picture Picture image/png)" "$(flavor paper Document text/markdown)"
@@ -13,9 +13,10 @@ while read -r line; do
   block=$(printf '%s\n' "$line" | sed -n 's/.*"block":"\([a-z0-9]*\)"}.*/\1/p')
   case $line in
   *creator_ready*)
-    announce picture Drawing
-    announce paper Plan
-    printf '{"type":"list_done","generation":1}\n'
+    generation=$(printf '%s\n' "$line" | sed -n 's/.*"generation":\([0-9]*\).*/\1/p')
+    announce picture Drawing nowhere
+    announce paper Plan work
+    printf '{"type":"list_done","generation":%s}\n' "$generation"
     ;;
   *block_announced*'"picture"'*)
     picture=$block

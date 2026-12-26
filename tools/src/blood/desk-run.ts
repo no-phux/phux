@@ -17,6 +17,7 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Failure, required, UsageError } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
+import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
 import { Server } from "./rig.ts";
 
@@ -31,10 +32,13 @@ async function stopAt(server: Server, socket: string): Promise<void> {
   if (pid > 1) process.kill(pid, "SIGTERM");
 }
 
-/** Ends the servers that the script started as other computers, each at `NAME/s` in its home. */
-async function stopOthers(server: Server, home: string): Promise<void> {
+/** What a server's socket is called. That says which phux it is of, so another computer has the same name. */
+const SOCKETS = { "1.x": "s", "2.0": "phux2.sock" } as const;
+
+/** Ends the servers that the script started as other computers, each at `NAME/$SOCK` in its home. */
+async function stopOthers(server: Server, home: string, socket: string): Promise<void> {
   if (!existsSync(home)) return;
-  for (const name of readdirSync(home)) await stopAt(server, join(home, name, "s"));
+  for (const name of readdirSync(home)) await stopAt(server, join(home, name, socket));
 }
 
 /** The command that a script says it needs, `# needs COMMAND [SUBCOMMAND]`, when this phux is older than that. */
@@ -49,14 +53,14 @@ async function lacking(phux: string, script: string): Promise<string> {
 
 /**
  * Why a script is not for this system or server, as it says with `# only linux: WHY` or
- * `# only 2.0: WHY`; empty when it is.
+ * `# only 2.0: WHY`, empty when it is.
  */
 export function elsewhere(
   text: string,
   system: string = process.platform,
-  server: "1.x" | "2.0" = "1.x",
+  server: keyof typeof SOCKETS = "1.x",
 ): string {
-  const [, only = system, why = ""] = /^# only (linux|darwin|2\.0): (\S.*)$/m.exec(text) ?? [];
+  const [, only = system, why = ""] = /^# only (linux|darwin|1\.x|2\.0): (\S.*)$/m.exec(text) ?? [];
   return only === system || only === server ? "" : `only for ${only}: ${why}`;
 }
 
@@ -114,8 +118,8 @@ type Ending =
 
 type Options = {
   readonly phux: string;
-  /** A 2.0 server to run the scripts on, from `PHUX2_SERVER`. */
-  readonly two: string | undefined;
+  /** Which phux the servers are of, from `DESK_LINE`. */
+  readonly line: keyof typeof SOCKETS;
   readonly program: string;
   readonly config: string | undefined;
   /** Each script gets a folder of its name there, with its `log` and its pictures. */
@@ -144,17 +148,17 @@ async function drive(
 ): Promise<string> {
   const { phux, program, out } = options;
   const text = await Bun.file(path).text();
+  const { protocol } = await server.json("status", "--json");
+  if (table(protocol)["major"] !== Number(options.line[0])) {
+    return `${phux} started no ${options.line} server; --features line2 gives it 2.0`;
+  }
   // A script that says `# no server` begins as the app does for a person who never ran phux.
   const alone = /^# no server$/m.test(text);
   // One that says `# keeps windows` has a file of windows, and can start a second app on it.
   const state = join(folder, "home", "windows", "desktop.json");
   const keeps = /^# keeps windows$/m.test(text) ? ["--state", state] : [];
   if (alone) await server.stop();
-  else {
-    // A 1.x server begins with this one by itself.
-    if (options.two !== undefined) await server.create("main");
-    await server.create("work");
-  }
+  else await server.create("work");
   const bin = join(folder, "bin");
   mkdirSync(bin, { recursive: true });
   symlinkSync(phux, join(bin, "phux"));
@@ -164,6 +168,7 @@ async function drive(
     PATH: `${bin}:${server.env["PATH"] ?? ""}`,
     DESK: program,
     REPO: ROOT,
+    SOCK: SOCKETS[options.line],
     DESK_STATE: state,
   };
   const place = out === undefined ? process.cwd() : join(out, basename(path, ".desk"));
@@ -224,7 +229,7 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   if (idle !== undefined) {
     return { name, status: "failed", why: `${idle}: the line typed before it shows that already` };
   }
-  const only = elsewhere(text, process.platform, options.two === undefined ? "1.x" : "2.0");
+  const only = elsewhere(text, process.platform, options.line);
   if (only !== "") return { name, status: "elsewhere", why: only };
   const lacks = await lacking(options.phux, path);
   if (lacks !== "") return { name, status: "skipped", why: `${options.phux} has no \`${lacks}\`` };
@@ -234,13 +239,13 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   const extra = from === undefined ? "" : await Bun.file(from).text();
   // Several worktrees run this on one machine: the name says whose it is.
   const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT)}-`));
-  const server = await Server.start(options.phux, folder, extra, options.two);
+  const server = await Server.start(options.phux, folder, extra, SOCKETS[options.line]);
   try {
     const why = await drive(server, folder, path, options);
     if (why !== "") keep(name, folder, options.out);
     return why === "" ? { name, status: "passed" } : { name, status: "failed", why };
   } finally {
-    await stopOthers(server, join(folder, "home"));
+    await stopOthers(server, join(folder, "home"), SOCKETS[options.line]);
     await server.stop();
     // The app may have started another in its place.
     await stopAt(server, server.env["PHUX_SOCKET"] ?? "");
@@ -346,8 +351,8 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError(`--jobs cannot be ${values.jobs}`);
   const allowed = allowedSkips(values["may-skip"]);
   const phux = ownPhux();
-  const newer = process.env["PHUX2_SERVER"];
-  const two = newer === undefined ? undefined : resolve(newer);
+  const line = process.env["DESK_LINE"] ?? "1.x";
+  if (line !== "1.x" && line !== "2.0") throw new UsageError(`DESK_LINE cannot be ${line}`);
   const given = process.env["DESK"];
   const program = resolve(given ?? join(ROOT, "blood/.work/desk/desk"));
   const built = given === undefined ? desk(["build", "desk.main", "-o", program]) : 0;
@@ -361,7 +366,7 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   const mask = process.umask(0o022);
   try {
     const paths = positionals.map((path) => resolve(path));
-    const endings = await runAll(paths, jobs, { phux, two, program, config, out });
+    const endings = await runAll(paths, jobs, { phux, line, program, config, out });
     if (out !== undefined) printLogs(endings, out);
     process.stdout.write(`${summary(endings, allowed).join("\n")}\n`);
     if (olderThanTree(phux)) process.stdout.write(`${phux} is older than crates/ of this tree.\n`);

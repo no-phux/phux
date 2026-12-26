@@ -73,20 +73,18 @@ export class Server {
     readonly phux: string,
     readonly folder: string,
     readonly env: Record<string, string>,
-    /** The program of a 2.0 server that is started instead, if one is named. */
-    private readonly two: string | undefined,
     private process: Bun.Subprocess,
   ) {}
 
-  static async start(phux: string, folder: string, config = "", two?: string): Promise<Server> {
-    for (const name of ["home", "config/phux", "state", "run", "srv"]) {
+  static async start(phux: string, folder: string, config = "", socket = "s"): Promise<Server> {
+    for (const name of ["home", "config/phux", "state", "run"]) {
       mkdirSync(join(folder, name), { recursive: true });
     }
-    chmodSync(join(folder, "srv"), 0o700);
+    // A 2.0 server puts its socket into no folder that others may look into.
+    chmodSync(folder, 0o700);
     // Nothing of the caller's environment, which may belong to a live phux.
     const env = {
-      // The program of `phux server` puts its folder there itself; the bare 2.0 one has no `phux` beside it.
-      PATH: `${two === undefined ? "" : `${join(folder, "bin")}:`}/usr/local/bin:/usr/bin:/bin`,
+      PATH: "/usr/local/bin:/usr/bin:/bin",
       HOME: join(folder, "home"),
       XDG_CONFIG_HOME: join(folder, "config"),
       XDG_STATE_HOME: join(folder, "state"),
@@ -95,13 +93,13 @@ export class Server {
       PS1: "$ ",
       TERM: "xterm-256color",
       LANG: "C.UTF-8",
-      PHUX_SOCKET: join(folder, two === undefined ? "s" : "srv/phux2.sock"),
+      PHUX_SOCKET: join(folder, socket),
       PHUX_NO_UPDATE_CHECK: "1",
     };
     // The login shell of whoever runs this would start otherwise.
     const shell = '[defaults]\nshell = "/bin/sh"\n';
     writeFileSync(join(folder, "config/phux/config.toml"), shell + config);
-    const server = new Server(phux, folder, env, two, Server.spawn(phux, folder, env, [], two));
+    const server = new Server(phux, folder, env, Server.spawn(phux, folder, env, []));
     await server.answers();
     return server;
   }
@@ -111,11 +109,9 @@ export class Server {
     folder: string,
     env: Record<string, string>,
     flags: readonly string[],
-    two: string | undefined,
   ): Bun.Subprocess {
     const log = openSync(join(folder, "server.log"), "a");
-    const old = [phux, "server", "--exit-after-idle", "120s", ...flags];
-    return Bun.spawn(two === undefined ? old : [two, "--dir", join(folder, "srv")], {
+    return Bun.spawn([phux, "server", "--exit-after-idle", "120s", ...flags], {
       env,
       cwd: join(folder, "home"),
       stdin: "ignore",
@@ -133,7 +129,7 @@ export class Server {
     await this.stop();
     const config = join(this.folder, "config/phux/config.toml");
     writeFileSync(config, `${readFileSync(config, "utf8")}\n[restore]\non-start = false\n`);
-    this.process = Server.spawn(this.phux, this.folder, this.env, this.flags, this.two);
+    this.process = Server.spawn(this.phux, this.folder, this.env, this.flags);
     await this.answers();
   }
 

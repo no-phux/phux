@@ -6,7 +6,8 @@
 //! What is read here is the first message alone, which has to be `HELLO`: what
 //! only a server may write there is taken off. Nothing can be said before it or
 //! instead of it, and a 2.0 server ends a connection on which a second one
-//! comes. So a client that only looks does so there as well.
+//! comes. So a client that only looks does so there as well. Of what comes
+//! back the first message is looked at too: it says which host that is.
 //!
 //! One frame is held for each direction. Who does not read slows only what
 //! comes to it, and neither other clients nor what it says itself.
@@ -17,16 +18,18 @@ use std::ffi::OsString;
 use std::rc::Rc;
 use std::time::Duration;
 
-use bytes::BytesMut;
+use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::v2::client::To;
 use phux_protocol::v2::server::{Done, Failed, ToClient};
+use phux_protocol::v2::{FromServer, HostKey};
 use phux_protocol::wire::frame::{ErrorCode, TYPE_HELLO};
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
 use phux_protocol::wire::ssh_origin::restamp_hello;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::unix::OwnedWriteHalf;
 
+use super::host::Host;
 use super::socket::{HELLO_WITHIN, LAST_WITHIN, Reader};
 use crate::hub::adopt::SatelliteAdopter;
 use crate::hub::link::{NetLinkTransport, RawReader, RawWriter, dial_raw};
@@ -110,6 +113,7 @@ impl Ways {
 
 /// Give the client its way, and carry it until either end goes.
 pub(super) async fn carry(
+    host: &Host,
     ways: Rc<Ways>,
     pid: Option<i32>,
     ask: To,
@@ -136,11 +140,14 @@ pub(super) async fn carry(
     if hello.get(LENGTH_PREFIX_LEN) != Some(&TYPE_HELLO) {
         return say(&mut to, failed(None, "HELLO comes first".to_owned())).await;
     }
+    reader.let_in();
     let stamped = restamp_hello(&hello, None);
     if let Err(why) = to_there.send(stamped.as_deref().unwrap_or(&hello)).await {
         return say(&mut to, failed(None, why)).await;
     }
-    let mut back = std::pin::pin!(back(from_there, to));
+    let mut back = std::pin::pin!(back(from_there, to, |hello| {
+        host.with(|server, _| server.reached(&ask.computer, hello));
+    }));
     let said = tokio::select! {
         said = there(reader, to_there) => said,
         () = &mut back => return,
@@ -171,11 +178,14 @@ async fn there(mut reader: Reader, mut to_there: RawWriter) -> Result<(), String
 }
 
 /// Pass on what the computer says.
-async fn back(mut from_there: RawReader, mut to: OwnedWriteHalf) {
+async fn back(mut from_there: RawReader, mut to: OwnedWriteHalf, is_host: impl Fn(HostKey)) {
     let mut has_answered = false;
     loop {
         match from_there.next().await {
             Ok(Some(frame)) => {
+                if !has_answered && let Some(host) = host_in(&frame) {
+                    is_host(host);
+                }
                 has_answered = true;
                 if to.write_all(&frame).await.is_err() {
                     return;
@@ -192,6 +202,14 @@ async fn back(mut from_there: RawReader, mut to: OwnedWriteHalf) {
                 return;
             }
         }
+    }
+}
+
+/// Which host answers, when it does.
+fn host_in(frame: &[u8]) -> Option<HostKey> {
+    match FromServer::decode(&Bytes::copy_from_slice(frame)) {
+        Ok(FromServer::Client(ToClient::HelloOk(hello))) => Some(hello.host),
+        _ => None,
     }
 }
 

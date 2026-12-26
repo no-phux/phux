@@ -73,7 +73,10 @@ pub(crate) async fn handle_report_agent_state(
 
 /// Record a reported question (ADR-0036), or, with an empty question,
 /// withdraw the reported one `id` names.
-pub(crate) fn handle_report_asked(
+///
+/// A pane whose shell is at its prompt is refused: nothing there reads an
+/// answer, and one typed would run as a command.
+pub(crate) async fn handle_report_asked(
     state: &SharedState,
     terminal_id: &phux_protocol::ids::ResourceId,
     id: String,
@@ -129,6 +132,9 @@ pub(crate) fn handle_report_asked(
             format!("asked surface {surface} is not a document on this server"),
         );
     }
+    if is_at_prompt(&handle).await {
+        return nobody_reads(terminal_id);
+    }
     let payload = AskedPayload {
         id,
         question,
@@ -148,24 +154,30 @@ pub(crate) fn handle_report_asked(
             &payload.into_event(),
         );
     }
-    tokio::task::spawn_local(withdraw_at_prompt(
-        state.clone(),
-        terminal_id.clone(),
-        handle,
-    ));
+    // The program may have ended since, before there was a question to take back.
+    if is_at_prompt(&handle).await {
+        state.with_mut(|s| withdraw_asks(s, terminal_id));
+        return nobody_reads(terminal_id);
+    }
     CommandResult::Ok
 }
 
-/// Another program asked for a pane whose shell is at its prompt, where the
-/// answer would run as a command. The next prompt withdraws all other asks.
-async fn withdraw_at_prompt(state: SharedState, pane: ResourceId, handle: ResourceHandle) {
+fn nobody_reads(terminal_id: &ResourceId) -> CommandResult {
+    CommandResult::error(
+        ErrorCode::InvalidCommand,
+        format!(
+            "the shell in {terminal_id} is at its prompt, so nothing there would read \
+             the answer; ask while a program there waits for one"
+        ),
+    )
+}
+
+async fn is_at_prompt(handle: &ResourceHandle) -> bool {
     let Ok(terminal) = handle.terminal() else {
-        return;
+        return false;
     };
     let process = super::screen::query_process_facet(terminal).await;
-    if process.is_some_and(|process| process.at_prompt) {
-        state.with_mut(|s| withdraw_asks(s, &pane));
-    }
+    process.is_some_and(|process| process.at_prompt)
 }
 
 fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> Option<String> {

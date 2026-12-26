@@ -214,7 +214,8 @@ pub fn Core.content_shown(mut c: Core, id: PaneId, version: u64) {
     for u in c.contents[k].unshown { if u.0 <= version { done = .Some(u.1) } }
     let .Some(gen) = done else { return }
     c.contents[k].unshown.retain { u => u.0 > version }
-    bphux.two.shown_view(mut c.out, gen.stream, gen.bootstrap)
+    let .Some(block) = c.block_of(id) else { return }
+    c.on_link(block) { _, mut out => bphux.two.shown_view(mut out, gen.stream, gen.bootstrap) }
 }
 
 /// The screen of this terminal shows the newest of everything that stands in it.

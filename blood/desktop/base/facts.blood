@@ -149,6 +149,10 @@ pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
+    /// The folder that most of its panes are in, when it says more than the name. Their names leave it out.
+    pub folder: str = "",
+    /// Where the server puts what no session was named for. Nobody made it, and it holds nothing else.
+    pub intake: bool = false,
     /// A connection to its computer: its own, or one that shows another session there.
     pub line: LineId,
     pub tabs: Vec<Tab> = [],
@@ -177,7 +181,8 @@ pub struct Lost {
     pub fault: Option<str> = .None,
 }
 
-pub struct Tab { pub index: u64, pub name: str, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
+/// `unnamed`: nobody gave it its name, which says what runs in it.
+pub struct Tab { pub index: u64, pub name: str, pub unnamed: bool = false, pub in_view: bool = false, pub locked: bool = false, pub panes: Vec<PaneRow> = [] }
 
 pub struct PaneRow {
     pub pane: PaneRef,
@@ -269,6 +274,12 @@ pub struct Over {
 /// A panel that the person looks something up in. Its key and those of the others go from one to the next, and
 /// what is typed after one of them never goes to the panel that was left.
 pub fn Over.is_panel(o: Over) -> bool { o.area == "finder" || o.area == "waiting" || o.area == "settings" }
+
+/// The commands that take the person to a pane. They work while the card of questions is open, and close it.
+pub fn leaves_card(name: str) -> bool {
+    for x in ["new-", "split-", "next-", "previous-", "tab-", "focus-", "go-back"] { if name.starts_with(x) { return true } }
+    false
+}
 
 pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 

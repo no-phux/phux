@@ -23,6 +23,8 @@ pub struct Look {
     priv of: (u64, bool),
     /// What was typed before it was open.
     priv held: Vec<(u8, Vec<u8>)> = [],
+    /// The run that this was typed for, when it goes out on a connection where the block may have another one.
+    priv meant: Option<u64> = .None,
     /// Its picture was asked for with older lines. Once is enough when nothing new can come.
     priv has_older: bool = false,
     /// It was asked to run again, by that request, and this was its run before. What is typed waits.
@@ -47,11 +49,47 @@ pub fn Link.is_ending(l: Link, v: View, block: Key) -> bool {
     comes && (match v.row(block) { .Some(r) => match r.block.run { .Some(run) => run.state == "ended", .None => false }, .None => false })
 }
 
-/// How many keys and pastes still wait for a view, and go with this connection.
-pub fn Link.unopened(l: Link) -> u64 {
+/// Leaves out the keys and pastes that still wait for a view, and says how many there were.
+pub fn Link.drop_typed(mut l: Link) -> u64 {
     let n: u64 = 0
-    for x in l.looks { for h in x.held { if h.0 == TYPED || h.0 == PASTED { n += 1 } } }
+    for x in mut l.looks { for h in std.mem.take(mut x.held) { if h.0 == TYPED || h.0 == PASTED { n += 1 } } }
     n
+}
+
+/// The connection is over. The keys and pastes that did not go out wait for the same program on the next one.
+pub fn Link.close_looks(mut l: Link) {
+    let looks = std.mem.take(mut l.looks)
+    let .Some(v) = l.mirror.view else { return }
+    l.typed_at = if l.own.screen(v) is .Some(s) { if running(v, s.focus) is .Some(run) { .Some((s.focus, run)) } else { .None } } else { .None }
+    for x in looks {
+        let held: Vec<(u8, Vec<u8>)> = [h.clone() for h in x.held if h.0 == TYPED || h.0 == PASTED]
+        if !held.is_empty() { l.looks.push(Look { block: x.block, size: x.size, told: (0, 0, .None), of: (0, true), held, meant: .Some(x.meant ?? running(v, x.block) ?? NO_RUN) }) }
+    }
+}
+
+/// What nobody ran for is for no program that starts later either. Runs count from 1.
+priv const NO_RUN: u64 = 0
+
+/// The run that is typed into there, unless it has ended.
+priv fn running(v: View, block: Key) -> Option<u64> {
+    let run = v.row(block)?.block.run.clone()?
+    if run.state == "ended" { .None } else { .Some(run.id) }
+}
+
+/// The session was read again. Whether another program runs by now where the keyboard was, and whether
+/// something was typed here for one that does not run any more. Nobody gets that.
+pub fn Link.came_back(mut l: Link) -> (bool, bool) {
+    let .Some(v) = l.mirror.view else { return (false, false) }
+    if !l.mirror.current { return (false, false) }
+    let lost = false
+    for x in mut l.looks {
+        let .Some(run) = std.mem.take(mut x.meant) else { continue }
+        if running(v, x.block) == .Some(run) { continue }
+        x.held.clear()
+        lost = true
+    }
+    let other = match std.mem.take(mut l.typed_at) { .Some(at) => running(v, at.0) != .Some(at.1), .None => false }
+    (other, lost)
 }
 
 pub fn Link.end(mut l: Link, block: Key) {
@@ -63,6 +101,7 @@ pub fn Link.end(mut l: Link, block: Key) {
 
 /// What this client draws now, the popups last.
 pub fn Link.drawn(l: Link) -> Vec<Key> {
+    if l.start is .Looks { return l.stands.clone() }
     let .Some(v) = l.mirror.view else { return [] }
     match move l.own.screen(v) { .Some(s) => s.drawn(), .None => [] }
 }
@@ -74,7 +113,10 @@ pub fn Look.waits(l: Look) -> bool { l.held.any({ h => h.0 <= 2 }) }
 pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
     let drawn = l.drawn()
     let late: Vec<(Key, (u64, u64))> = []
-    if l.mirror.view is .Some(v) { for x in l.looks { if !drawn.contains(x.block) && x.waits() && v.row(x.block) is .Some(_) { late.push((x.block, x.size)) } } }
+    for x in l.looks {
+        if drawn.contains(x.block) || !x.waits() { continue }
+        if l.records(x.block) is .Some(v) { if v.row(x.block) is .Some(_) { late.push((x.block, x.size)) } }
+    }
     for x in l.looks {
         // One that is only asked for is closed when it opens.
         if !drawn.contains(x.block) { if x.view is .Open { stream, .. } { close_view(mut out, stream) } }
@@ -97,8 +139,8 @@ pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
 }
 
 priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
-    if !(l.stage is .Watching) || !l.mirror.current { return }
-    let .Some(v) = l.mirror.view else { return }
+    if !(l.stage is .Watching) || !(l.mirror.current || l.start is .Looks) { return }
+    let .Some(v) = l.records(block) else { return }
     let of = run_of(v, block)
     let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false) }); l.looks.len() - 1 }
     l.looks[i].size = (cols, rows)
@@ -175,6 +217,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
     let waits = l.looks[i].starts is .Some(_) || match l.looks[i].view { .None | .Asked { .. } => true, .Over => l.looks[i].of.1, .Open { .. } => false }
     if waits {
         if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) }
+        if l.mirror.view is .Some(v) { if !l.mirror.current && l.looks[i].meant is .None && l.looks[i].starts is .None { l.looks[i].meant = .Some(running(v, block) ?? NO_RUN) } }
         return
     }
     if l.looks[i].view is .Open { stream, events: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
@@ -203,7 +246,7 @@ pub fn Link.give(mut l: Link, mut out: std.bytes.Bytes, block: Key, bytes: [u8])
 /// Starts a block again. What is typed from now on is for the program that starts.
 pub fn Link.start(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, r: Request) {
     let request = l.ask(mut out, seed, r)
-    let run: u64 = if l.mirror.view is .Some(v) { run_of(v, block).0 } else { 0 }
+    let run: u64 = if l.records(block) is .Some(v) { run_of(v, block).0 } else { 0 }
     if l.look_at(block) is .None { l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, false) }) }
     if l.look_at(block) is .Some(i) { l.looks[i].starts = .Some((request, run)) }
 }

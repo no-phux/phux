@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 use super::bridge::{Bridge, Ending};
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{Command, remote, satellite};
+use crate::commands::{Command, InsertPaneArgs, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 mod ends;
@@ -37,6 +37,8 @@ use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
 use failed::{LOST, refused};
+#[cfg(feature = "blood-tui")]
+pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 
 /// A way that is open: its socket, the computer, and what goes over it.
@@ -340,6 +342,8 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         // Two that take something else than a target: `HOST:/path`, `@N:PORT`.
         Command::Download(args) => (by_path(&mut args.source, ends), args.json),
         Command::Forward(args) => (by_port(args.pane.as_mut(), ends), false),
+        // A tile here may show what runs on a linked computer.
+        Command::InsertPane(args) if is_shown_here(args) => return Ok(None),
         Command::Ls(args) => (by_list(&mut args.session, &here), args.json.json),
         _ => {
             if let Some((target, why, json)) = targets::only_here(command) {
@@ -377,6 +381,11 @@ fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
     Far::open(&computer, Takes::Targets, ends)
         .map(Some)
         .map_err(|refusal| refusal.emit(json))
+}
+
+fn is_shown_here(args: &InsertPaneArgs) -> bool {
+    let is_there = |text| halves(text).is_some_and(|(computer, _)| linked(&computer).is_some());
+    is_there(&args.new_pane) && !is_there(&args.target)
 }
 
 /// `phux ls BOX` and `phux ls BOX/SESSION`. A session here goes first.

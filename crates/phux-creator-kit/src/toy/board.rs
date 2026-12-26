@@ -128,6 +128,7 @@ impl Creator for Board {
                     output(EVENTS, Delivery::Log, STROKE),
                 ],
                 input: Vec::new(),
+                input_need: Need::of(&[Verb::Input]),
                 methods: vec![method("draw", Effect::Write), method("look", Effect::Read)],
                 events: vec![EventSpec {
                     name: named("drawn"),

@@ -99,7 +99,9 @@ fn attach_remote_target(
 
 /// Resolve `--rec` into a recording plan on the cooked terminal, before the
 /// alt screen is up.
-fn plan_rec(opts: &commands::RecOpts) -> Result<Option<commands::rec::RecordSpec>, ExitCode> {
+pub(crate) fn plan_rec(
+    opts: &commands::RecOpts,
+) -> Result<Option<commands::rec::RecordSpec>, ExitCode> {
     opts.rec
         .as_deref()
         .map(|path| commands::rec::spec::plan(path, opts.rec_format))
@@ -261,7 +263,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
 /// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
 /// claims the view size lock. Local and direct WS/QUIC attaches reuse this
 /// result, including failures. An explicit flag defers the read to dispatch.
-fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
+pub(crate) fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
     if flag {
         phux_tui::attach::set_size_lock(true);
         return None;

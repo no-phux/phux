@@ -60,6 +60,21 @@ test "highlighting a theme does not change the window" {
     assert out.asks.is_empty()
 }
 
+test "a letter goes to the next row that begins with it" {
+    let s = State { themes: house_for_test(), pick: 0 }
+    let f = facts()
+    f.over = [desk.base.Over { area: "settings", what: "themes" }]
+    let out = desk.base.Out {}
+    update(mut s, f, .Letter { text: "d" }, mut out)
+    assert s.pick == 1
+    update(mut s, f, .Letter { text: "z" }, mut out)
+    assert s.pick == 1 && out.asks.is_empty()
+    f.over = [desk.base.Over { area: "settings", what: "sheet" }]
+    s.at = 1
+    update(mut s, f, .Letter { text: "S" }, mut out)
+    assert label(sheet(f.mac)[s.at]) == "Space around text"
+}
+
 priv fn house_for_test() -> Vec<Theme> {
     let out: Vec<Theme> = []
     out.push(Theme { title: "System", from: .System })

@@ -40,6 +40,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 .Enter => .Send(.Take),
                 _ => .Pass,
             },
+            .Text { text } => .Send(.Letter { text }),
             .Wheel { dy, .. } => .Send(.Turn { dy }),
             _ => .Pass,
         } }

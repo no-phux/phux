@@ -277,7 +277,8 @@ pub fn origin_label(
 }
 
 /// The argv `phux attach` needs to land on `session` at `host`; [`LOCAL_HOST`]
-/// pins the local socket so a same-named registered host is not read.
+/// pins the local socket so a same-named registered host is not read. Without
+/// a session it is the last one there.
 #[must_use]
 pub fn switch_args(host: &str, session: &str) -> Vec<String> {
     let mut args = vec!["attach".to_owned()];
@@ -292,7 +293,9 @@ pub fn switch_args(host: &str, session: &str) -> Vec<String> {
         args.push("--remote".to_owned());
         args.push(host.to_owned());
     }
-    args.push(session.to_owned());
+    if !session.is_empty() {
+        args.push(session.to_owned());
+    }
     args
 }
 
@@ -396,6 +399,7 @@ mod tests {
             switch_args("mini", "phall"),
             ["attach", "--remote", "mini", "phall"]
         );
+        assert_eq!(switch_args("mini", ""), ["attach", "--remote", "mini"]);
     }
 
     #[test]

@@ -150,6 +150,10 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
     out.when(!creates, &join(at, "open_need"), || {
         "opening needs at least the permission to create".to_owned()
     });
+    let types = flavor.input_need.verbs.contains(Verb::Input);
+    out.when(!types, &join(at, "input_need"), || {
+        "typing needs at least the permission to type".to_owned()
+    });
     let told = flavor.method(TELL).is_some();
     out.when(
         told && !flavor.facts.converses,

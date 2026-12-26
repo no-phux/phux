@@ -47,7 +47,7 @@ pub fn Link.look_everywhere(mut l: Link, mut out: std.bytes.Bytes) {
     l.everywhere = true
     let .Some(s) = l.session else { return }
     if !(l.stage is .Watching) { return }
-    subscribe(mut out, l.number(), l.host, s, true)
+    subscribe(mut out, l.number(), l.host, .Some(s), true)
     l.read_others(mut out)
 }
 
@@ -58,11 +58,16 @@ pub fn Link.read_others(mut l: Link, mut out: std.bytes.Bytes) {
     for line in l.sessions.lines {
         let key = line.key
         if l.session == .Some(key) { continue }
-        if old.find_index({ o => o.key == key }) is .Some(i) { l.others.push(old.remove(i) ?? { continue }); continue }
-        let o = Other { key }
-        o.ask(mut out, l.number())
+        let o = if old.find_index({ o => o.key == key }) is .Some(i) { old.remove(i) ?? { continue } } else { Other { key } }
+        if o.arriving.reading == 0 { o.ask(mut out, l.number()) }
         l.others.push(move o)
     }
+}
+
+/// On a new connection it is read again, and shown as it was until then.
+pub fn Other.renew(mut o: Other) {
+    o.arriving = Arriving {}
+    let _ = o.mirror.missed()
 }
 
 priv fn Other.ask(mut o: Other, mut out: std.bytes.Bytes, n: u32) {

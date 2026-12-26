@@ -6,6 +6,7 @@
 
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{DataRead, DataWrite};
 use phux_protocol::v2::server::DataValue;
@@ -14,21 +15,19 @@ use phux_protocol::wire::frame::ErrorCode;
 use super::asks::{Answer, broken, not_allowed, not_found};
 use super::client::Client;
 use super::host::Server;
+use super::rights::{Allowed, On};
 use crate::edge2::No;
 use crate::org_store::v2::{DataKept, DataRefuse};
 
+const READS: Verbs = Verbs::of(&[Verb::Observe]);
+
 impl Server {
     pub(super) fn data_read(&self, client: u32, ask: &DataRead) -> Answer {
-        let (kind, at) = {
-            let Some(one) = self.clients.get(&client) else {
-                return Ok(());
-            };
-            let found = self.place(one, &ask.at)?;
-            if !one.may_do(phux_core::Verb::Observe) {
-                return Err(not_allowed("read it"));
-            }
-            found
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
         };
+        let (kind, at, may) = self.place(one, &ask.at)?;
+        may.check(READS, "read it")?;
         let rows = if ask.prefix == Some(true) {
             self.registry
                 .stored()
@@ -49,16 +48,11 @@ impl Server {
     }
 
     pub(super) fn data_write(&mut self, client: u32, ask: &DataWrite) -> Answer {
-        let (kind, at) = {
-            let Some(one) = self.clients.get(&client) else {
-                return Ok(());
-            };
-            let found = self.place(one, &ask.at)?;
-            if !one.may_do(phux_core::Verb::Organize) {
-                return Err(not_allowed("write it"));
-            }
-            found
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
         };
+        let (kind, at, may) = self.place(one, &ask.at)?;
+        may.check(Verbs::of(&[Verb::Organize]), "write it")?;
         let value = ask.value.as_ref().map(|data| data.0.as_ref());
         let wrote = self.registry.keep_mut().store_mut().data_put(
             &kind,
@@ -73,7 +67,7 @@ impl Server {
                 let revision = ask.value.is_some().then_some(revision);
                 let key = ask.key.clone();
                 let news = self.live.data(&self.known, *ask.at, key, revision);
-                self.announce(&news);
+                self.announce_to(&news, |client| self.may_read(client, &ask.at));
                 Ok(())
             }
             Err(DataRefuse::Reserved) => Err(refused(
@@ -86,19 +80,27 @@ impl Server {
         }
     }
 
-    fn place(&self, client: &Client, at: &wire::DataAt) -> Result<(String, Vec<u8>), No> {
+    /// Whether a value kept there is any of its business.
+    fn may_read(&self, client: &Client, at: &wire::DataAt) -> bool {
+        let place = self.place(client, at);
+        place.is_ok_and(|(_, _, may)| may.check(READS, "read it").is_ok())
+    }
+
+    /// Where that is kept, and what the client may do there.
+    fn place(&self, client: &Client, at: &wire::DataAt) -> Result<(String, Vec<u8>, Allowed), No> {
         let viewer = client.viewer();
+        let kept = |kind: &str, at: &[u8], on| (kind.to_owned(), at.to_vec(), client.rights.on(on));
         match at {
             // Values of the host may say something of any session.
             wire::DataAt::Host if !viewer.sees_all() => Err(not_allowed("use values of the host")),
-            wire::DataAt::Host => Ok(("host".to_owned(), Vec::new())),
+            wire::DataAt::Host => Ok(kept("host", &[], On::Host)),
             wire::DataAt::Session(key) => {
                 let key = SessionKey::from_bytes(*key.as_bytes());
                 let missing = self.known.session(key).is_none() || !viewer.sees_session(key);
                 if missing {
                     return Err(not_found("that session"));
                 }
-                Ok(("session".to_owned(), key.as_bytes().to_vec()))
+                Ok(kept("session", key.as_bytes(), On::Session(key)))
             }
             wire::DataAt::Tab(key) => {
                 let key = TabKey::from_bytes(*key.as_bytes());
@@ -108,7 +110,7 @@ impl Server {
                 if !viewer.sees_session(tab.session) {
                     return Err(not_found("that tab"));
                 }
-                Ok(("tab".to_owned(), key.as_bytes().to_vec()))
+                Ok(kept("tab", key.as_bytes(), On::Session(tab.session)))
             }
             wire::DataAt::Block(key) => {
                 let key = BlockKey::from_bytes(*key.as_bytes());
@@ -118,7 +120,7 @@ impl Server {
                 if !viewer.sees_row(block) {
                     return Err(not_found("that block"));
                 }
-                Ok(("block".to_owned(), key.as_bytes().to_vec()))
+                Ok(kept("block", key.as_bytes(), On::Block(block)))
             }
         }
     }
@@ -170,7 +172,6 @@ fn stale(current: u64) -> No {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::kinds::{Verb, Verbs};
     use phux_protocol::v2 as wire;
     use phux_protocol::v2::client::{DataRead, DataWrite};
     use phux_protocol::wire::frame::ErrorCode;
@@ -178,17 +179,11 @@ mod tests {
     use super::super::client::{Out, Written};
     use super::super::fixture::{a_client, a_host};
     use super::super::host::Host;
-    use crate::edge2::Viewer;
+    use super::super::rights::Rights;
+    use crate::policy::ConnectionGrant;
+    use crate::policy::testing::{parse_scopes, scoped_grant};
 
     type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
-
-    fn no_session(_: phux_core::SessionKey) -> bool {
-        false
-    }
-
-    fn no_block(_: &phux_core::block::Block) -> bool {
-        false
-    }
 
     struct Held {
         host: Host,
@@ -244,34 +239,39 @@ mod tests {
     fn values_are_for_who_sees_their_place() -> Tested {
         let held = host()?;
         held.host.with(|server, _| {
-            let intake = at_session(server.known.intake());
-            let mut may = |may, sees| {
+            let intake = server.known.intake();
+            let places = [at_session(intake), wire::DataAt::Host];
+            let mut may = |scope: Option<String>| {
+                let grant = scope.map_or_else(
+                    || Ok(ConnectionGrant::owner()),
+                    |scope| scoped_grant(&parse_scopes(&[&scope]), None),
+                )?;
+                let rights = Rights::new(&grant, false, &server.known);
                 if let Some(client) = server.clients.get_mut(&1) {
-                    (client.may, client.sees) = (may, sees);
+                    client.rights = rights;
                 }
-                [&intake, &wire::DataAt::Host].map(|at| {
-                    let wrote = refused(server.data_write(1, &write(*at)));
-                    (wrote, refused(server.data_read(1, &read(*at))))
-                })
+                Ok::<_, Box<dyn std::error::Error>>(places.map(|at| {
+                    let wrote = refused(server.data_write(1, &write(at)));
+                    (wrote, refused(server.data_read(1, &read(at))))
+                }))
             };
             let no = |code, reason: &str| Some((code, reason.to_owned()));
             let not_allowed = no(ErrorCode::PermissionDenied, "not_allowed");
             let not_found = no(ErrorCode::NotFound, "not_found");
+            // The host's values may say something of any session.
+            let host = (not_allowed.clone(), not_allowed.clone());
 
+            assert_eq!(may(None)?, [(None, None), (None, None)]);
             assert_eq!(
-                may(Verbs::ALL, Viewer::owner()),
-                [(None, None), (None, None)]
+                may(Some(format!("inventory,observe@session:{intake}")))?,
+                [(not_allowed, None), host.clone()]
             );
-            let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
-            let reads = (not_allowed.clone(), None);
-            assert_eq!(may(looks, Viewer::owner()), [reads.clone(), reads]);
-            // Sees nothing: a session is not there, and the host's values may
-            // say something of one.
-            let blind = Viewer::only(&no_session, &no_block);
-            let hidden = (not_found.clone(), not_found);
-            let host = (not_allowed.clone(), not_allowed);
-            assert_eq!(may(Verbs::ALL, blind), [hidden, host]);
-        });
-        Ok(())
+            let elsewhere = phux_core::SessionKey::from_bytes([9; 16]);
+            assert_eq!(
+                may(Some(format!("*@session:{elsewhere}")))?,
+                [(not_found.clone(), not_found), host]
+            );
+            Ok(())
+        })
     }
 }

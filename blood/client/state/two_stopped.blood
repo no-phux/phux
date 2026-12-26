@@ -1,0 +1,35 @@
+/// What a pane says once its program no longer runs, and what Enter does there.
+namespace bphux.state
+
+/// Keeps that a program no longer runs, and what Enter does. While it is `ending`, the end of its
+/// view has it written.
+pub fn Core.note_stop(mut c: Core, i: u64, text: str, ending: bool) {
+    if c.client.panes[i].stopped == text { return }
+    c.client.panes[i].stopped = text.clone()
+    c.client.panes[i].noted = false
+    if !ending { c.write_stop(i) }
+}
+
+/// Says it under what the program showed last, once.
+pub fn Core.write_stop(mut c: Core, i: u64) {
+    let text = c.client.panes[i].stopped.clone()
+    if text.is_empty() || c.client.panes[i].noted { return }
+    c.client.panes[i].noted = true
+    if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
+}
+
+/// Enter on a pane whose program does not run. False when it runs, or was asked to: then it is typed.
+pub fn Core.enter_two(mut c: Core, id: PaneId) -> bool {
+    let .Some(i) = c.pane_at(id) else { return false }
+    if c.client.panes[i].stopped.is_empty() { return false }
+    let .Some(k) = c.block_of(id) else { return false }
+    let seed = c.seed.clone()
+    let starting = false
+    c.on_link(k) { mut l, mut out =>
+        starting = l.is_starting(k)
+        if starting { return }
+        let what: Option<bphux.two.Stopped> = if l.records(k) is .Some(v) { v.stopped(k) } else { .None }
+        if what is .Some(s) { if s.then.clone() is .Some(r) { if s.starts { l.start(mut out, seed, k, r) } else { let _ = l.ask(mut out, seed, r) } } }
+    }
+    !starting
+}

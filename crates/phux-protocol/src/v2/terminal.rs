@@ -18,6 +18,14 @@ pub const CREATOR: &str = "phux.terminal";
 pub const SHELL: &str = "shell";
 /// The flavor that starts one command.
 pub const COMMAND: &str = "command";
+/// Whether one is started again after the server before ended: a shell is, but
+/// nobody runs a command a second time without being asked. `flavor` is the
+/// creator's own.
+#[must_use]
+pub fn starts_by_itself(creator: &str, flavor: &str) -> bool {
+    creator == CREATOR && flavor == SHELL
+}
+
 /// How its options are written: a 1.x launch as JSON, as conversion writes
 /// them. No bytes at all is the shell, where the server runs.
 pub const OPTIONS: &str = "v1.launch/1";
@@ -308,6 +316,19 @@ pub fn older_bytes(lines: u32) -> Bytes {
 pub fn read_older(bytes: &[u8]) -> Option<u32> {
     let lines = bytes.strip_prefix(&[OLDER])?;
     Some(u32::from_be_bytes(lines.try_into().ok()?))
+}
+
+/// What the screen starts with in a picture in [`VT`], after the lines above it:
+/// a reset, an empty screen, and the cursor at its first cell.
+const SCREEN_STARTS: &[u8] = b"\x1b[!p\x1b[2J\x1b[H";
+
+/// The part of a picture in [`VT`] that draws the screen, without the lines
+/// above it. All of it when it can't be told.
+#[must_use]
+pub fn screen_of(picture: &[u8]) -> &[u8] {
+    let mut places = picture.windows(SCREEN_STARTS.len());
+    let at = places.rposition(|place| place == SCREEN_STARTS);
+    &picture[at.unwrap_or(0)..]
 }
 
 /// What kind of input an event is to the server, which never reads it.

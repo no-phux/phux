@@ -456,6 +456,9 @@ impl TerminalActor {
     pub(crate) fn seed_before_run(&mut self, bytes: &[u8]) {
         self.terminal.borrow_mut().vt_write(bytes);
         self.unfinished.wrote(bytes);
+        if let Some(terminal) = self.terminal.borrow().try_terminal() {
+            self.typed.starts_below(terminal);
+        }
         self.restore_program_status();
         self.refresh_title();
         self.publish_input_snapshot();

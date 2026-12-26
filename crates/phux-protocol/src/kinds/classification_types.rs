@@ -138,6 +138,18 @@ impl Verbs {
         Self(self.0 | other.0)
     }
 
+    /// The verbs in both sets.
+    #[must_use]
+    pub const fn intersect(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// The verbs that are not in `other`.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
     /// Whether the set holds any verb beyond `INVENTORY` and `OBSERVE`: an
     /// operation needing it can change server state.
     #[must_use]

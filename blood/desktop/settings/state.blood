@@ -82,6 +82,8 @@ pub enum Msg {
     Pick { row: u64 },
     /// Left or right on a value.
     Nudge { by: i64 },
+    /// A letter goes to the next row that begins with it.
+    Letter { text: str },
     /// The first key of several.
     First { chord: desk.base.Chord },
     /// A key after it, as it would go to a pane.
@@ -161,6 +163,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
         .Nudge { by } => nudge(mut s, f, by, mut out),
+        .Letter { text } => to_letter(mut s, f, o.what, text),
         .Next { key } => next(mut s, f, key, mut out),
         .Chosen { chord } => step(mut s, f, chord, mut out),
         .First { .. } => {},

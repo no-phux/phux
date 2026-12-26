@@ -63,7 +63,7 @@ pub fn App.open_asked(mut a: App) {
 /// False when what it names may yet come up, unless it is `late`.
 priv fn App.open_address(mut a: App, w: u64, address: str, late: bool) -> bool {
     let all = a.computers()
-    a.name_panes(mut all)
+    name_panes(mut all)
     match desk.base.find_address(all, address) {
         .At { place } => a.go_to(place),
         .Not { why, early } => {

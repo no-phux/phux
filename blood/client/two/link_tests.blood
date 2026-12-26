@@ -81,7 +81,6 @@ test "a view is opened once, follows its size, and is closed when it is not draw
     assert kinds(asked) == [VIEW_OPEN]
     // Typed and resized before it opens.
     l.put(mut out, left, TYPED, b"a")
-    assert l.unopened() == 1
     l.fit(mut out, left, 30, 20)
     assert sent(mut out).is_empty()
     let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
@@ -186,6 +185,37 @@ test "a locked size is claimed for every view, those that open later too, until 
     assert kinds(last) == [SIZE_CLAIM, SIZE_CLAIM] && bphux.uint(last[1].1, 5) == 4
 }
 
+test "what is typed while the server starts again goes to the same program, and to no other" {
+    for now in [Run { id: 1, state: "running" }, Run { id: 1, state: "ended" }, Run { id: 2, state: "running" }] {
+        let again = now.id == 1 && now.state == "running"
+        let out = std.bytes.Bytes.new()
+        let (l, h, left, right) = linked(mut out)
+        for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        l.fit(mut out, left, 40, 23)
+        l.put(mut out, left, TYPED, b"a")
+        l.put(mut out, left, FOCUS, b"f")
+        l.renew()
+        l.put(mut out, left, TYPED, b"b")
+        // Each try begins anew.
+        l.renew()
+        let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+        l.put(mut out, left, PASTED, b"c")
+        for b in mut h.now.blocks { b.block.run = .Some(now.clone()) }
+        h.now.server = TWOS
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        assert l.came_back() == (!again, !again) && l.came_back() == (false, false)
+        let _ = sent(mut out)
+        l.fit(mut out, left, 40, 23)
+        let asked = sent(mut out)
+        assert kinds(asked) == [VIEW_OPEN]
+        let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 10))?
+        let typed = [(bphux.field(f.1, 7) ?? b"").to_vec() for f in sent(mut out) if f.0 == INPUT]
+        assert typed == (if again { [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()] } else { [] })
+        let _ = right
+    }
+}
+
 test "a divider whose answer was lost with the connection is let go" {
     let out = std.bytes.Bytes.new()
     let (l, h, left, right) = linked(mut out)
@@ -200,4 +230,15 @@ test "a divider whose answer was lost with the connection is let go" {
     let v = l.mirror.view ?? { assert false; return }
     let .Some(.Split { share, .. }) = l.own.screen(v).map({ move s => s.layout }) else { assert false; return }
     assert share == 5000
+}
+
+priv fn line_of(lo: u64, tabs: u64) -> Line { Line { key: Key { hi: 0, lo }, name: "s${lo}", tabs } }
+
+test "without a name it is a session that somebody made, shown ones first" {
+    let s = Sessions { intake: Key { hi: 0, lo: 1 }, lines: [line_of(1, 1), line_of(2, 0), line_of(3, 1), line_of(4, 1)], shown: [(9, Key { hi: 0, lo: 1 })] }
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 3 })
+    s.shown.push((8, Key { hi: 0, lo: 4 }))
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 4 })
+    s.lines = [line_of(1, 1), line_of(2, 0)]
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 1 })
 }

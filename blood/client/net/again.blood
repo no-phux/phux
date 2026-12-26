@@ -26,6 +26,7 @@ pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], 
 pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
     let core = fresh(old.client.cols, old.client.rows)
     core.client.sidebar = old.client.sidebar
+    core.client.linked = std.mem.take(mut old.client.linked)
     core.role = role
     core.locked = old.locked
     core.plain = old.plain
@@ -47,6 +48,7 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
             core.meet(move next)
             core.client.panes = std.mem.take(mut old.client.panes)
             core.contents = std.mem.take(mut old.contents)
+            core.keep_shown(mut old)
         },
         .None => {},
     }

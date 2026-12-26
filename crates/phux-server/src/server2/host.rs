@@ -17,6 +17,7 @@ use super::handover::{Door, Waits};
 use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
+use super::linked::Linked;
 use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
@@ -52,6 +53,7 @@ pub(super) struct Server {
     pub(super) settings: Current,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
+    pub(super) linked: Linked,
     pub(super) clients: BTreeMap<u32, Client>,
     /// How many of them there are, for who waits for that.
     pub(super) count: watch::Sender<usize>,
@@ -104,6 +106,7 @@ impl Host {
                 settings,
                 awake: Awake::default(),
                 keys: Broker::default(),
+                linked: Linked::default(),
                 clients: BTreeMap::new(),
                 count: watch::Sender::default(),
                 views: Views::default(),
@@ -175,12 +178,12 @@ impl Host {
         }
     }
 
-    /// Take what a creator built into the server says, until it is over.
+    /// Take what a creator built into the server says.
     pub(super) async fn pump(self, creator: ConnId, said: Said) {
-        while said.more().await {
+        loop {
+            said.more().await;
             self.with(|server, now| server.registry.listen(creator, now));
         }
-        self.with(|server, _| server.registry.disconnected(creator));
     }
 
     /// Let the registry go on when it says so, and forget old answers.

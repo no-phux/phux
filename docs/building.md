@@ -181,7 +181,8 @@ or `phux ask`. Every watcher of the pane gets:
 fields above (no `seq`/`ts_ms`). Omitted/empty `--id` becomes `ask-<pid>`.
 Limits: ID 128 UTF-8 bytes, question 4096, at most 16 suggestions of 512 bytes,
 each with non-whitespace text. SDK-owned panes require their native
-controller. While a title question is open, `title` is the `phux-ask` line; a
+controller. A pane whose shell is at its prompt refuses a question: nothing there
+would read the answer. While a title question is open, `title` is the `phux-ask` line; a
 `phux ask` question sets no title and is read with `phux agent questions @1`.
 `--surface @7` (MCP `surface`) names a screen to use to answer, a document
 resource such as a mirrored `pixel_surface`; the event and acknowledgement then

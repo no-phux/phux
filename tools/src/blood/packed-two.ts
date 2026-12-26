@@ -1,5 +1,5 @@
 // Installs a packed archive of the `blood` channel into a HOME of its own and lives on its 2.0 server:
-// `phux` starts it, it takes what is typed, and a second build takes over from it.
+// `phux` starts it, it takes what is typed, a second build takes over from it, and it comes back when it is killed.
 import {
   existsSync,
   mkdtempSync,
@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
+import { killedCheck } from "./killed.ts";
 import { Attach, Home, run, until } from "./packed.ts";
 
 /** The server is a 2.0 one because its socket is called so (crates/phux-config-core). */
@@ -117,6 +118,7 @@ export async function packedTwoCheck(archive: string, say: (line: string) => voi
       throw new Failure("the program did not go on");
     }
     say("ok  2.0: a second build takes over, and the program goes on");
+    await killedCheck(home.phux, 3, say);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });

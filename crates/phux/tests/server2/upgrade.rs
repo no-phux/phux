@@ -127,6 +127,8 @@ fn an_ended_program_is_still_to_be_seen() {
         let whole = client.open_view_with(block, Some((80, 24)), Some(older_bytes(0)));
         client.shows(whole, "newest");
         client.shows(whole, "oldest");
+        let screen = phux(&server, &["snapshot", "work"]);
+        assert!(screen.out.contains("newest"), "{screen:?}");
     }
 }
 

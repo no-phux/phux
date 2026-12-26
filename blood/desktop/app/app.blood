@@ -45,8 +45,8 @@ pub struct App {
     pub asked: Vec<Opening> = [],
     priv hosts: Vec<Host> = [],
     pub local: Local = .New,
-    /// Which panes are told apart by a number.
-    priv numbers: Vec<Number> = [],
+    /// What phux said when it found or started the server, until a window can tell of a 1.x one beside it.
+    pub beside: str = "",
     priv seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     priv seek: Vec<(u32, str)> = [],
@@ -223,9 +223,9 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Type { key } => a.typed(w, key),
             .Give { on, text } => if a.line(on.line) is .Some(n) { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text) }) },
             .Touch { on, touch } => a.touch(w, on, touch, mut out),
-            .Focus { on } => a.focus(w, on),
-            .Show { place, put } => a.show(w, place, put),
-            .Visit { computer, session, put } => a.visit(w, computer, session, .None, put),
+            .Focus { on } => { a.leave_card(w, mut out); a.focus(w, on) },
+            .Show { place, put } => { a.leave_card(w, mut out); a.show(w, place, put) },
+            .Visit { computer, session, put } => { a.leave_card(w, mut out); a.visit(w, computer, session, .None, put) },
             .Drop { at } => a.drop_frame(w, at),
             .Say { line, text } => if a.line(line) is .Some(n) { a.lines[n].say(text) },
             .Unsay { text } => for l in mut a.lines { l.unsay(text) },
@@ -314,6 +314,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
     a.windows[w].clear_dock(act.name)
+    if desk.base.leaves_card(act.name) { a.leave_card(w, mut out) }
     let known = desk.base.find_command(a.windows[w].facts.commands, act.name)
     let command: Option<desk.base.Command> = if known is .Some(c) { .Some(c.to_owned()) } else { .None }
     let shared = if command is .Some(c) { !c.does.is_empty() } else { true }

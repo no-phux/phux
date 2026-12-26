@@ -4,13 +4,15 @@
 focus
 size 1100 700
 wait $
-sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 &
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 & echo $! > "$HOME/creator"
 wait Plan hidden
 click Plan hidden
 gone Plan hidden
 wait first step
-click Drawing hidden
-gone Drawing hidden
+# No session has the name that this one was made for, so the person puts it into the one in view.
+wait not in a session yet
+click Drawing
+gone not in a session yet
 wait Drawing, a picture
 wait Plan hidden
 sh phux insert-pane @2 @3 --split vertical && phux insert-pane @3 @4 --split horizontal
@@ -37,3 +39,5 @@ run undo
 wait Drawing, a picture
 gone Not all that was typed
 shot tiles-back.png
+sh kill $(cat "$HOME/creator"); echo let go
+wait let go

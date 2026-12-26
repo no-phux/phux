@@ -21,6 +21,22 @@ pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
     }
 }
 
+/// What `old` showed of the server stays until it is read again.
+pub fn Core.keep_shown(mut c: Core, mut old: Core) {
+    c.client.sessions = std.mem.take(mut old.client.sessions)
+    // On the way to another session it has nothing of that one yet.
+    if c.two is .Some(l) && l.mirror.view is .Some(_) {
+        c.client.session = old.client.session.clone()
+        c.client.tabs = std.mem.take(mut old.client.tabs)
+        c.client.active = old.client.active
+        c.client.last_tab = old.client.last_tab
+        c.client.popup = std.mem.take(mut old.client.popup)
+        c.client.sync_panes = old.client.sync_panes
+    }
+    c.elsewhere = std.mem.take(mut old.elsewhere)
+    c.peers = std.mem.take(mut old.peers)
+}
+
 /// After the sessions are listed: which of them wait for the person, and which finished.
 pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on && c.two is .Some(_) { c.count_peers() } }
 
@@ -50,6 +66,7 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         command: status.detail.occupant.command.clone(),
         asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question_two(l, r.block.key, r.live.asks),
+        ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
     }
 }
 

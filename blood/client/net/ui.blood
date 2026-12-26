@@ -210,6 +210,9 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
         ui.dirty = true
     } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
+    if std.mem.take(mut core.other_program) is .Some(lost) {
+        if ui.input.leave_out(lost, now) { core.say(.Warning, bphux.state.LEFT_OUT); ui.dirty = true }
+    }
     while ((core.placed && ui.renew is .No && ui.lua.reads(now) is .None) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.

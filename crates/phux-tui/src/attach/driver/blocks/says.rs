@@ -129,6 +129,9 @@ impl Says {
 impl Face {
     /// Do what the program of a view wrote to the clipboard.
     pub(super) fn program_copied(&mut self, on: StreamId) -> Result<(), Fault> {
+        if self.only_looks {
+            return Ok(());
+        }
         let mut panes = self.panes.iter_mut();
         let of =
             panes.find(|(_, pane)| matches!(pane.view, View::Open { stream, .. } if stream == on));
@@ -186,6 +189,9 @@ impl Face {
 
     /// Something happened on the server. The records know of it already.
     pub(super) fn told(&mut self, sent: &EventSent) -> Result<(), Fault> {
+        if self.only_looks {
+            return Ok(());
+        }
         let Some(Change::Custom { block, name }) = sent.event.change.known() else {
             return Ok(());
         };
@@ -231,7 +237,7 @@ impl Face {
     /// happens in them is seen then.
     pub(super) async fn show(&mut self) -> Result<(), Fault> {
         let view = self.link.mirror().view();
-        let Some(view) = view.filter(|_| self.away.is_none()) else {
+        let Some(view) = view.filter(|_| self.away.is_none() && !self.only_looks) else {
             return Ok(());
         };
         let drawn: Vec<_> = self.panes.keys().copied().collect();

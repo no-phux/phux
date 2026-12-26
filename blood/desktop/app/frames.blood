@@ -224,13 +224,14 @@ pub fn App.used(a: App, n: u32) -> bool {
     a.windows.any({ w => !w.closed && w.frames.any({ h => h.line == n }) })
 }
 
-/// Shows a place on a computer that there is a connection to.
+/// Shows a place on a computer with a connection.
 pub fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) {
     a.windows[w].to_panes()
     let from = a.line(place.line) ?? { return }
     let computer = a.lines[from].computer.clone()
     let known: Option<str> = if place.session.is_empty() { if place.pane is .Some(p) { a.lines[from].core.session_of(p) } else { .None } } else { .Some(place.session.clone()) }
     let session = known ?? a.lines[from].core.client.session.name.clone()
+    if a.take_in(w, from, session, place, put) { return }
     a.visit(w, computer, session, .Some(place.clone()), put)
 }
 

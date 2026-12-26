@@ -87,6 +87,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     core.role = way.role
     core.locked = way.locked
     core.client.recorded = way.recorded
+    core.client.linked = way.linked.clone()
     ui.path = path.clone()
     let away = !far.name.is_empty()
     ui.typing.on = away
@@ -177,9 +178,11 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 core.client.connection = .Lost { why: if core.restarts { "it is starting again" } else { why.clone() }, tries }
                 ui.typing.lost()
-                if two is .Some(l) { ui.typing.unsent += l.unopened() }
             },
         }
+        // What is typed until then waits in the link.
+        core.two = move two
+        core.line_over()
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
             if at_once {
@@ -208,13 +211,17 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(link_to(target, two, .Begins {})) }
+                    let had = std.mem.take(mut core.two)
+                    if had is .Some(_) { core.two = .Some(link_to(target, had, .Begins {})) }
                 },
                 .Lost { .. } | .Other => {},
             }
         }
         ui.typing.unsent += core.left_behind()
         let plain = core.plain
+        // Over a line that broke, too much time may have gone by.
+        if !ui.far.name.is_empty() { ui.typing.unsent += core.drop_typed() }
+        let two = std.mem.take(mut core.two)
         core = renewed(mut core, move two, role)
         if plain && !told_plain { told_plain = true; ui.tell_plain = true }
         ui.settle(mut core)
@@ -226,13 +233,6 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     }
 }
 
-/// How far the output of the pane that has the keyboard has come.
-priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
-    let id = c.focus()?
-    let p = c.pane(id)?
-    .Some((p.id.clone(), p.replica.seq))
-}
-
 /// Serves the terminal, and `server` when there is one, until something ends it or `until` passes.
 priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let poll = std.sys.Poll.open()?
@@ -241,6 +241,8 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: T_KEYS }, read)?
     if server is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, read)? }
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
+    let far = FarWays.to(ui.path)
+    defer far.close()
     let rx = std.bytes.Bytes.with_capacity(READ)
     // What the server has not taken yet, and whether the poll says when it can take more.
     let tx = std.bytes.Bytes.new()
@@ -267,6 +269,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if ui.far.name.is_empty() && name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
         send(server, mut core, mut ui.typing, mut tx)
+        ui.reach(mut far, mut core, mut poll)?
         let now = std.sys.Clock.now()
         if ui.dirty && now >= ui.pace.at() {
             ui.dirty = false
@@ -293,7 +296,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
             full = !full
             std.sys.Poll.modify_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, if full { read.with(.Writable) } else { read })?
         }
-        let wait = ui.wait_until(core, now, active_ns, until)
+        let wait = ui.wait_until(core, far, now, active_ns, until)
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
         // Killed, it left the terminal to the shell, which must not share it with this client.
@@ -333,39 +336,3 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         }
     }
 }
-
-/// Takes the window's size. Says whether it has another number of cells.
-priv fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core) -> bool {
-    let resized = false
-    if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
-        core.resize_window(s.cols.to_u64(), s.rows.to_u64())
-        resized = true
-        ui.dirty = true
-    }
-    // Another size of letters may leave the window as many cells as it had.
-    let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
-    if cell != core.cell { core.cell = cell; ui.dirty = true }
-    core.shows_pictures = ui.asked.pictures
-    resized
-}
-
-/// Takes in the whole frames the server sent.
-priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
-    let before = heard(core.client)
-    let at: u64 = 0
-    while bphux.frame_len(rx, at)? is .Some(n) {
-        let kind = rx.view_of()[at + 4]
-        let body = rx.view_of()[at + 5..at + 4 + n]
-        if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
-        if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
-        at += 4 + n
-    }
-    rx.consume(at)
-    if heard(core.client) != before { ui.pace.answered(core.now_ns) }
-    // The frame round it was drawn just before, and would hold it back.
-    if std.mem.take(mut core.appeared) { ui.pace.changed() }
-    if core.touched || core.printed { ui.dirty = true }
-    core.touched = false
-    core.printed = false
-}
-

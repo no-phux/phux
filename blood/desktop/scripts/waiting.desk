@@ -1,5 +1,5 @@
 # A question the asker is still reading, then one whose asker has ended.
-# The first pane is work:0.0. An answer must not run as a shell command.
+# An answer must not run as a shell command.
 focus
 size 1100 700
 wait This computer
@@ -17,9 +17,9 @@ key enter
 wait heard:Yes
 gone not found
 gone send the answer
-sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
-wait ended 0
-# The shell is at its prompt, where an answer would run as a command, so the server withdraws the question.
+# The shell is at its prompt, where an answer would run as a command. The server withdraws the question or refuses it.
+sh phux ask --id dead-q --suggest Yes --suggest No work "Still there?"; echo dead-is-over
+wait dead-is-over
 gone Waiting 1
 gone asks
 # One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
@@ -39,6 +39,28 @@ wait ended 0
 type ls ~ | grep heard
 key enter
 wait heard-Blue
+# Who goes to a pane with the card open types there, and what they type is no answer.
+sh phux new -s else --json -- bash -c 'phux ask --id else-q . "Which one?"; read answer; exec cat' > /dev/null
+wait Waiting 1
+run waiting
+wait send the answer
+type part of an ans
+click cell 5 3
+gone send the answer
+type echo ty""ped
+key enter
+wait typed
+wait Waiting 1
+run waiting
+wait part of an ans
+linux key ctrl-shift-t
+mac key cmd-t
+gone send the answer
+type echo o""pened
+key enter
+wait opened
+sh phux kill --yes else
+gone Waiting 1
 # Two programs may call their questions the same. The answer to one is never for the other.
 key escape
 sh phux new -s one --json -- bash -c 'phux ask --id same --suggest Yes . "Delete it all?"; read answer; echo "$answer" > "$HOME/one"; exec cat' > /dev/null

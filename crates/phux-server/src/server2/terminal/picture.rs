@@ -13,13 +13,13 @@ use super::{VT, named};
 const HISTORY_STEP: u32 = 1000;
 
 /// Most lines of history in any picture.
-const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
+pub(super) const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
 
 /// How often the most that fits is looked for once something does.
 const CLOSER: u32 = 3;
 
 /// Most bytes in a picture.
-const PICTURE_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const PICTURE_BYTES: usize = 8 * 1024 * 1024;
 
 /// What a terminal looks like now with so many lines of history, 0
 /// for all, or with as many as fit. Images go only when no history is left to

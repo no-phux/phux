@@ -10,11 +10,6 @@ priv fn option(args: [str], name: str) -> Option<str> {
     .None
 }
 
-priv fn socket() -> str needs { std.sys.Env, std.sys.Fs } {
-    let given = std.sys.Env.var("PHUX_SOCKET") ?? ""
-    if given.is_empty() { bphux.net.default_socket() } else { given }
-}
-
 pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
     if desk.edge.asked_by_ssh(args) is .Some(status) { return status }
@@ -39,7 +34,9 @@ pub fn main() -> u8 needs { Io } {
     let state = option(args, "--state") ?? (if scripted { "" } else { "${bphux.net.state_dir()}/desktop.json" })
     let reports = reports_of(state)
     if !again.is_empty() { provide { native.AppSys, native.AppHost.Live } { if after_crash(again, reports) is .Some(status) { return status } } }
-    let served = option(args, "--socket") ?? socket()
+    let served = option(args, "--socket") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
+    let server: Option<desk.base.News> = if served.is_empty() { .Some(desk.edge.ensured()) } else { .None }
+    if server is .Some(.Ran { out, .. }) { served = desk.app.socket_in(out) }
     let items = desk.edge.items_of(args)
     let alone = desk.edge.Alone.free()
     let fell = !again.is_empty()
@@ -77,6 +74,7 @@ pub fn main() -> u8 needs { Io } {
         let problems: Vec<str> = []
         a.quick = desk.settings.has_quick(bphux.input.read_layers(bphux.net.config_path(), mut problems), own_settings(), std.sys.Fs.read_text(a.old_app) ?? "", mac)
         begin(mut a, args, kept.text, if fell { what_happened(again, reports) } else { "" })
+        if server is .Some(news) { a.heard_start(news) }
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
@@ -334,6 +332,9 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         sh.on_close(.In { win, msg: .Close })
     }
     // These end the wait: whether there is something new is known once the servers were read.
-    for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Woke) } }
+    for l in a.lines {
+        if l.server.watch() is .Some(fd) { sh.fd(fd, .Woke) }
+        for fd in l.server.watch_far() { sh.fd(fd, .Woke) }
+    }
     if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }
 }

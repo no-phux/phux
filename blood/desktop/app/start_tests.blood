@@ -42,6 +42,9 @@ test "a start that failed says why, and can be tried again" {
     let _ = a.settle()
     assert a.windows[0].facts.frames[0].notice == .Some("phux could not be started: no room")
     assert a.windows[0].facts.frames[0].help == .Some("Try Again")
+    a.heard_start(.Ran { what: "", status: .Some(1), out: "", err: "{\"error\":{\"code\":\"x\",\"message\":\"no folder\"}}" })
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].notice == .Some("phux could not be started: no folder")
 }
 
 test "a computer without the program phux is told so" {
@@ -105,4 +108,22 @@ test "a window waits for the layout of a server started anew" {
     a.lines[0].core.refresh()
     let _ = a.settle()
     assert a.windows[0].frames[0].had
+}
+
+test "a 1.x server that still runs is said once, with its panes and the way to them" {
+    let a = app_with("")
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.placed = true
+    a.heard_start(.Ran { what: "", status: .Some(0), out: "{\"old_server\":{\"socket\":\"/r/phux.sock\",\"panes\":3}}", err: "" })
+    let _ = a.settle()
+    assert a.lines[0].note().contains("with 3 panes") && a.lines[0].note().contains("phux --socket /r/phux.sock ls")
+    a.lines[0].notes = []
+    a.heard_start(.Ran { what: "", status: .Some(0), out: "{\"old_server\":{\"socket\":\"/r/phux.sock\",\"panes\":3}}", err: "" })
+    let _ = a.settle()
+    assert a.lines[0].note().is_empty()
+    let b = app_with("")
+    b.lines[0].core.client.connection = .Attached
+    b.heard_start(.Ran { what: "", status: .Some(0), out: "{\"old_server\":null}", err: "" })
+    let _ = b.settle()
+    assert b.lines[0].note().is_empty()
 }

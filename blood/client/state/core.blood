@@ -58,6 +58,8 @@ pub struct Core {
     pub machines_known: bool = false,
     /// The server said that it stops only to start again.
     pub restarts: bool = false,
+    /// The server is back and runs another program where the keyboard was, and whether anything typed was lost.
+    pub other_program: Option<bool> = .None,
     priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
@@ -199,6 +201,8 @@ pub struct Core {
     priv machine: str = "",
     /// The 2.0 server this is attached to. `.None` for one of 1.x.
     pub two: Option<bphux.two.Link> = .None,
+    /// The other computers whose blocks have a tile in the session.
+    pub far: Vec<Far> = [],
     /// Questions of a 2.0 session that the person put away here, and the answer being typed.
     priv put_away: Vec<bphux.two.Asked> = [],
     priv typing: Option<Typing> = .None,
@@ -213,6 +217,7 @@ pub struct Core {
     priv told: Option<PaneId> = .None,
 }
 
+pub const LEFT_OUT: str = "Left out: what you typed for a program that has ended"
 priv const NOTICE_NS: u64 = 4000000000
 priv const RELOAD_KEY: str = "phux.config.reload/v1"
 /// `phux server restart` says so before it stops the server.
@@ -251,6 +256,8 @@ pub fn Core.tell_colors(mut c: Core) {
         let l = move had
         l.recolor(mut c.out, c.colors)
         c.two = .Some(move l)
+        let colors = c.colors.clone()
+        for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.recolor(mut out, colors) } }
         return
     }
     if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) }
@@ -279,9 +286,13 @@ pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
     .None
 }
 
-/// Which run of its program a pane holds: the server's word for itself, and a number. Both stay the same
-/// over an upgrade in place, and one changes when the program is started again.
+/// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
+/// one changes when the program is started again. A 2.0 server never gives a block the same number twice.
 pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+    if c.two is .Some(l) {
+        let b = c.block_of(id)?
+        return .Some((b.bytes().view_of().to_vec(), l.mirror.view?.row(b)?.block.run.clone()?.id))
+    }
     let .Some(m) = c.member_of(id) else { return .None }
     if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
 }

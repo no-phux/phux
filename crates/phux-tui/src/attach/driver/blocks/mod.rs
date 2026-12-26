@@ -19,6 +19,7 @@ mod commands;
 mod copy;
 mod draw;
 mod face;
+mod film;
 mod keys;
 mod look;
 mod next;
@@ -41,7 +42,10 @@ use phux_client::blocks::{Link, LinkError, terminal};
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::{Attrs, SessionKey, SessionLifetime, TerminalLaunch};
 
+use crate::attach::driver::viewport::current_viewport;
 use crate::attach::outcome::AttachError;
+
+pub use film::Film;
 
 /// How an attach came to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +139,6 @@ pub async fn run(socket: &Path, session: &str, patience: Duration) -> Result<Lef
         session: key,
         patience,
     };
-    let face = face::Face::new(link, place, person)?;
+    let face = face::Face::new(link, place, person, current_viewport()?);
     Box::pin(face.attach()).await
 }

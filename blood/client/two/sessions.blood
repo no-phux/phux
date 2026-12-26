@@ -27,6 +27,8 @@ pub struct Sessions {
     /// The session that takes in what names no other. Every host has one.
     pub intake: Key = Key {},
     pub lines: Vec<Line> = [],
+    /// The computers that the server has linked, by what it calls them.
+    priv hosts: Vec<(Key, str)> = [],
     /// Clients by number, with the session that each shows.
     priv shown: Vec<(u64, Key)> = [],
     /// The request that reads the list, and what came of it so far.
@@ -38,6 +40,12 @@ pub fn Sessions.clients_of(s: Sessions, session: Key) -> u64 {
     let n: u64 = 0
     for c in s.shown { if c.1 == session { n += 1 } }
     n
+}
+
+/// What a linked computer is called there. Empty for one that is not linked.
+pub fn Sessions.host_name(s: Sessions, host: Key) -> str {
+    for h in s.hosts { if h.0 == host { return h.1.clone() } }
+    ""
 }
 
 pub fn Sessions.named(s: Sessions, name: str) -> Option<Key> {
@@ -79,6 +87,11 @@ pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, 
         let list = all
         while list.next_elem()? is .Some(x) { let one = read_client(x)?; if one.1 is .Some(k) { shown.push((one.0, k)) } }
     }
+    if c.opt_field("hosts")? is .Some(all) {
+        let list = all
+        s.hosts.clear()
+        while list.next_elem()? is .Some(x) { s.hosts.push((key_of(x, "host")?, x.field("name")?.as_str()?)) }
+    }
     if bphux.uint(body, 5) != 0 { s.part = .Some((live, lines, shown)); return false }
     s.live = live
     // The server has them by their keys, which are random.
@@ -108,6 +121,13 @@ pub fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, 
     } else if word == "line_gone" {
         let gone = key_of(x, "session")?
         s.lines.retain { l => l.key != gone }
+    } else if word == "host" {
+        let host = key_of(x, "host")?
+        s.hosts.retain { h => h.0 != host }
+        s.hosts.push((host, x.field("name")?.as_str()?))
+    } else if word == "host_gone" {
+        let host = key_of(x, "host")?
+        s.hosts.retain { h => h.0 != host }
     } else if word == "client" {
         let one = read_client(x)?
         s.shown.retain { o => o.0 != one.0 }

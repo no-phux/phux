@@ -15,6 +15,7 @@ mod core;
 mod declared;
 mod edge;
 mod guide;
+mod late;
 mod limits;
 mod linked;
 mod outputs;

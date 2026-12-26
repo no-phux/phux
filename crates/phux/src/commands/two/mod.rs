@@ -13,6 +13,7 @@
 mod about;
 mod agents;
 mod aim;
+mod archive;
 mod asks;
 mod attach;
 mod change;
@@ -26,11 +27,15 @@ mod old;
 mod open;
 mod paste;
 mod place;
+mod rec;
 mod resource;
+mod restore;
+mod search;
 mod send_keys;
 mod snapshot;
 mod tag;
 mod upload;
+mod view;
 mod wait;
 mod watch;
 mod wheel;
@@ -51,7 +56,7 @@ use tokio::runtime::Runtime;
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{AgentArgs, Command, socketless_verb, verb_remote};
+use crate::commands::{AgentArgs, Command, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -74,6 +79,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         || verb_remote(&command).is_some()
         || stays(&command)
         || is_far(&command, socket)
+        || recorded_already(&command)
     {
         return Err(Box::new(command));
     }
@@ -87,7 +93,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
 
 /// `phux` alone, which shows a session. `None` when `socket` is not one of a
 /// 2.0 server.
-pub(crate) fn alone(socket: Option<&Path>, rec: bool) -> Option<ExitCode> {
+pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let (runtime, two) = there(socket, true)?;
     Some(done(runtime, two, |two| attach::alone(two, rec)))
@@ -125,6 +131,15 @@ fn done<F: Future<Output = Done>>(
     // A read of the terminal may still wait for a key.
     runtime.shutdown_background();
     done.unwrap_or_else(|refusal| refusal.emit(crate::json_output_requested()))
+}
+
+/// A `phux rec` that asks no server: a mark, a cast to render again, or one that
+/// says no file.
+const fn recorded_already(command: &Command) -> bool {
+    let Command::Rec(args) = command else {
+        return false;
+    };
+    args.action.is_some() || args.from.is_some() || args.out.is_none()
 }
 
 /// An attach that names its server by more than the socket.
@@ -194,10 +209,9 @@ async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
     }
 }
 
-/// The server speaks 1.x.
-fn old() -> Refusal {
-    let whose = super::attach::far::asked()
-        .map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
+/// The server on that computer speaks 1.x.
+fn old(computer: Option<&str>) -> Refusal {
+    let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
     let message = format!("{whose} runs phux 1.x, and this computer 2.0");
     let remedy = "run `phux update` there";
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
@@ -206,7 +220,9 @@ fn old() -> Refusal {
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
     let why = match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
         Ok(Ok(link)) => return Ok(link),
-        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => old(),
+        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
+            old(super::attach::far::asked().as_deref())
+        }
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
@@ -260,6 +276,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Resource(args) => resource::run(two, args).await,
         Command::Resize(args) => wheel::resize(two, args).await,
         Command::Run(args) => wait::run(two, args).await,
+        Command::Search(args) => search::run(two, args).await,
         Command::SendKeys(args) => send_keys::run(two, args).await,
         Command::Signal(args) => wheel::signal(two, args).await,
         Command::Snapshot(args) => snapshot::run(two, args).await,
@@ -281,6 +298,16 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::On(args) => watch::on(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
+        other => to_keep(two, other).await,
+    }
+}
+
+/// The verbs that keep what is there, and bring it back.
+async fn to_keep(two: Two, command: Command) -> Done {
+    match command {
+        Command::Archive(args) => archive::run(two, args).await,
+        Command::Rec(args) => rec::run(two, args).await,
+        Command::Restore(args) => restore::run(two, args).await,
         _ => Err(not_yet("this command")),
     }
 }

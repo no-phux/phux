@@ -186,6 +186,14 @@ test "a session of a linked machine is opened as a tab by its active pane" {
     std.test.assert_eq("${listed}", "${listed[2]};${listed[3]}", "a on box;two on box")
 }
 
+test "a linked computer stands below the sessions, and is gone to as a whole" {
+    let r = Rig.new("")
+    r.core.client.linked = ["box"]
+    let gone: Vec<str> = []
+    if session_menu(r.core.client) is .Show { overlay } { if overlay is .Menu { rows, .. } { for row in rows { if row.action is .SwitchHost { host, name } { gone.push("${row.label} ${row.detail}: ${host} ${name}") } } } }
+    std.test.assert_eq("row", std.text.join(gone, ";"), "box another computer: box ")
+}
+
 test "fork-agent is phux's to do, on this machine" {
     let bad: Vec<str> = []
     for t in [

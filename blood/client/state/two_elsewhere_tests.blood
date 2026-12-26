@@ -53,6 +53,28 @@ test "a pane of another session is closed there" {
     assert ops.len() == 1 && ops[0].contains(FAR_BLOCK.text())
 }
 
+test "what is in the other sessions stays while the server is away, and is read again" {
+    provide { std.sys.Host } {
+        let c = looking()?
+        let id = id_of_two(OTHER)
+        let had = std.mem.take(mut c.two)
+        let next = bphux.net.renewed(mut c, move had, 0)
+        assert next.knows_elsewhere(id) && next.tabs_elsewhere(id)[0].name == "logs"
+        assert next.client.sessions.len() == 2 && next.client.tabs.len() == 1 && !next.placed
+        let _ = gone_out(mut next)
+        next.show_two()
+        assert next.tabs_elsewhere(id).len() == 1
+        let l = std.mem.take(mut next.two) ?? { return }
+        l.sessions.here = true
+        let out = std.bytes.Bytes.new()
+        l.read_others(mut out)
+        assert !out.is_empty()
+        let asked = out.len()
+        l.read_others(mut out)
+        assert out.len() == asked
+    }
+}
+
 test "a session that is not shown is read again after a gap, and forgotten when it is gone" {
     let c = looking()?
     said_there(mut c, 3, "{\"unseen\":{\"block\":\"${FAR_BLOCK.text()}\"}}")?

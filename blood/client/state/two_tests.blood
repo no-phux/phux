@@ -172,10 +172,26 @@ test "a view that never came says why where it would be" {
     assert c.client.panes[i].replica.text().contains("it has no screen")
 }
 
+test "a tile whose program was gone before anybody looked is no terminal, and says so until another comes" {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    let block = bphux.two.Key.of(c.client.panes[i].key)?
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, std.bytes.of_str("nothing is left")), (4, std.bytes.of_str("{\"reason\":\"nothing_to_show\"}"))]))?
+    c.settle()
+    let k = c.content_at(PaneId.local(1)) ?? { assert false; return }
+    assert c.client.panes[i].is_content && c.contents[k].gone && c.client.panes[i].replica.text().contains("Its program is gone.")
+    c.shows(block, "text/plain", false)
+    assert !c.contents[k].gone
+}
+
 test "a server that refuses the version is greeted with the other" {
     let refusal = frame([(2, num(1, 2)), (3, std.bytes.of_str("incompatible protocol: client offered 1.1.0"))])
     let old = Core.new(80, 24, [])
     old.apply(bphux.ERROR, refusal)?
+    old.apply(bphux.DETACHED, frame([(1, num(5, 1))]))?
     assert old.other_version && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
     new.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
@@ -305,4 +321,57 @@ test "the end of a view says nothing of a program that was started again before 
     // Its new run is looked at.
     first_runs(mut c, 7, 2, true)?
     assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
+}
+
+test "a pane holds the same run after an upgrade in place, and another once it was started again" {
+    let c = met()?
+    let before = c.run_of(PaneId.local(1))
+    assert before is .Some(_)
+    let l = std.mem.take(mut c.two) ?? { return }
+    let v = std.mem.take(mut l.mirror.view) ?? { return }
+    let run = v.blocks[0].block.run.clone() ?? { return }
+    v.blocks[0].block.run = .Some(bphux.two.Run { server: OTHER, ..run.clone() })
+    l.mirror.view = .Some(v.clone())
+    c.two = .Some(l.clone())
+    assert c.run_of(PaneId.local(1)) == before
+    v.blocks[0].block.run = .Some(bphux.two.Run { id: run.id + 1, ..run })
+    l.mirror.view = .Some(move v)
+    c.two = .Some(move l)
+    assert c.run_of(PaneId.local(1)) != before
+}
+
+/// What a person does between the greeting and the first read of a new connection.
+priv fn away_and_back(presses: bool, typed: bool) -> Core needs { std.sys.Random, std.sys.Clock } fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    let had = std.mem.take(mut c.two)
+    let next = bphux.net.renewed(mut c, move had, 0)
+    let _ = gone_out(mut next)
+    if presses { next.act(.FocusPane { pane: PaneId.local(2) }); next.act(.FocusPane { pane: PaneId.local(1) }) }
+    if typed { next.act(.Paste { text: std.bytes.of_str("rm -rf x") }) }
+    next
+}
+
+test "a click before the read does not say that the session is here" {
+    provide { std.sys.Host } {
+        let next = away_and_back(true, false)?
+        assert !next.placed && !(next.client.connection is .Attached)
+    }
+}
+
+test "what was typed before the read does not reach a run that was started since" {
+    provide { std.sys.Host } {
+        for presses in [false, true] {
+            let c = away_and_back(presses, true)?
+            c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+            let l = std.mem.take(mut c.two) ?? { return }
+            let n = l.arriving.reading.to_u64()
+            c.two = .Some(move l)
+            c.apply(bphux.two.SESSION_VIEW, frame([(1, num(n, 4)), (4, std.bytes.of_str(session_json().replace("\"id\":1", "\"id\":2")))]))?
+            assert c.placed
+            open_first(mut c)?
+            let all = gone_out(mut c)
+            assert !all.any({ f => f.0 == bphux.two.INPUT && bphux.two.is_typing(f.1) })
+        }
+    }
 }

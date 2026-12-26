@@ -234,16 +234,7 @@ async fn terminal_or_document(
         Ok(route) => route,
         Err(err) => return ControlFlow::Break(read_kind::wrong_kind(json, &err)),
     };
-    let terminal_flags = [
-        ("--scrollback", read.scrollback.is_some()),
-        ("--cells", read.cells),
-        ("--tail", read.tail.is_some()),
-        ("--unwrap", read.unwrap),
-        ("--to-cursor", read.to_cursor.to_cursor),
-        ("--format", rendered_format(read).is_some()),
-        ("--since-agent", read.since_agent),
-    ];
-    if let Err(err) = phux_client::read::terminal_only(&resolved, route, &terminal_flags) {
+    if let Err(err) = phux_client::read::terminal_only(&resolved, route, &screen_flags(read)) {
         return ControlFlow::Break(read_kind::terminal_only(json, &err));
     }
     let out = read.out.as_deref();
@@ -256,6 +247,19 @@ async fn terminal_or_document(
         }
         (Route::Terminal, None) => ControlFlow::Continue(resolved.id),
     }
+}
+
+/// The flags that read a screen, and whether each was given.
+pub(crate) fn screen_flags(read: &ReadOpts) -> [(&'static str, bool); 7] {
+    [
+        ("--scrollback", read.scrollback.is_some()),
+        ("--cells", read.cells),
+        ("--tail", read.tail.is_some()),
+        ("--unwrap", read.unwrap),
+        ("--to-cursor", read.to_cursor.to_cursor),
+        ("--format", rendered_format(read).is_some()),
+        ("--since-agent", read.since_agent),
+    ]
 }
 
 /// `--format html|vt`: write the rendered capture straight to stdout (no
@@ -283,6 +287,20 @@ const fn history_request(read: &ReadOpts) -> Option<u32> {
     phux_client::snapshot::history_request(read.scrollback, read.tail)
 }
 
+/// Print a view of a session.
+pub(crate) fn show_rendered(frame: &phux_core::screen::RenderedFrame, json: bool) -> ExitCode {
+    if json {
+        return crate::output::json(frame);
+    }
+    // Like the plain read: the box and footer are for a person.
+    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        print_rendered_box(frame);
+    } else {
+        print_rendered_rows(frame);
+    }
+    ExitCode::SUCCESS
+}
+
 /// `--rendered`: attach headless, compose the client's multi-pane frame, and
 /// emit it as JSON ([`phux_client::snapshot::RenderedFrame`]) or a boxed text view (`phux-l5xa`).
 fn run_rendered(
@@ -307,17 +325,7 @@ fn run_rendered(
                 return ExitCode::FAILURE;
             }
         };
-        if json {
-            crate::output::json(&frame)
-        } else {
-            // Like the plain read: the box and footer are for a person.
-            if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                print_rendered_box(&frame);
-            } else {
-                print_rendered_rows(&frame);
-            }
-            ExitCode::SUCCESS
-        }
+        show_rendered(&frame, json)
     })
 }
 

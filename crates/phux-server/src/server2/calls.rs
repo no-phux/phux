@@ -7,9 +7,9 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use phux_core::OperationId;
-use phux_core::block::{BlockKey, CreatorName, Opaque};
-use phux_protocol::kinds::Verbs;
+use phux_core::block::{BlockKey, CreatorName, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
@@ -17,9 +17,11 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
 use tokio::sync::oneshot::error::RecvError;
 
-use super::asks::not_allowed;
+use super::asks::not_found;
+use super::client::Client;
 use super::host::Server;
 use super::machine;
+use super::rights::{On, Rights};
 use crate::creators::Method;
 use crate::edge2::No;
 
@@ -101,24 +103,13 @@ fn fits(spec: &MethodSpec, ask: &Use) -> Result<(), No> {
     }
 }
 
-/// Whether `may` is all that a creator says something takes. What reaches past
-/// the block is not for who only looks.
-pub(super) fn has(may: Verbs, need: &Need) -> bool {
-    need.verbs.iter().all(|verb| may.contains(verb)) && (need.class.is_none() || may.mutates())
-}
-
-/// Refuse a method to who lacks what it was declared to take. One that only
-/// looks changes nothing, whatever a creator declares.
-fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
+/// Refuse a method to who lacks what it was declared to take.
+fn may_use(spec: &MethodSpec, rights: &Rights, on: On<'_>) -> Result<(), No> {
     let need = Need {
         verbs: spec.needs(),
         class: spec.need.class,
     };
-    let changes = spec.effect != Effect::Read;
-    if has(may, &need) && (may.mutates() || !changes) {
-        return Ok(());
-    }
-    Err(not_allowed(&format!("use {} here", spec.name)))
+    rights.check(&need, on, &format!("use {} here", spec.name))
 }
 
 fn creator(name: &wire::CreatorName) -> Result<CreatorName, No> {
@@ -138,7 +129,7 @@ impl Server {
             Target::Host => Whose::Host,
         };
         let spec = self.method_of(&whose, &ask.method)?;
-        may_use(spec, one.may)?;
+        may_use(spec, &one.rights, self.on(&whose))?;
         fits(spec, &ask)?;
         if one.calls >= MOST_CALLS {
             let why = "this client waits for too many answers";
@@ -164,6 +155,7 @@ impl Server {
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),
         };
+        let spec = spec.clone();
         let Some(host) = self.host() else {
             return Ok(());
         };
@@ -196,6 +188,14 @@ impl Server {
                 Err(_) => Err(lost(operation.is_none(), "it took too long")),
             };
             host.with(|server, _| {
+                let Some(one) = server.clients.get(&client) else {
+                    return;
+                };
+                let still = server.may_still(one, &whose, &spec);
+                let result = match still {
+                    Ok(()) => result,
+                    Err(no) => without_words(result, operation.is_some(), no),
+                };
                 let Some(one) = server.clients.get_mut(&client) else {
                     return;
                 };
@@ -217,12 +217,27 @@ impl Server {
         Ok(())
     }
 
+    fn may_still(&self, one: &Client, whose: &Whose, spec: &MethodSpec) -> Result<(), No> {
+        let on = self.on(whose);
+        if matches!(on, On::Block(block) if !one.viewer().sees_row(block)) {
+            return Err(not_found("that block"));
+        }
+        may_use(spec, &one.rights, on)
+    }
+
+    fn on(&self, whose: &Whose) -> On<'_> {
+        match whose {
+            Whose::Block(block) => self.known.block(*block).map_or(On::Host, On::Block),
+            Whose::Creator(_) | Whose::Host => On::Host,
+        }
+    }
+
     fn method_of(&self, whose: &Whose, name: &str) -> Result<&MethodSpec, No> {
         let method = match whose {
-            Whose::Block(block) => {
-                let flavor = self.registry.flavor_of(*block);
-                flavor.and_then(|flavor| flavor.method(name))
-            }
+            Whose::Block(block) => match self.registry.flavor_of(*block) {
+                Some(flavor) => flavor.method(name),
+                None => return Err(self.nothing_of(*block)),
+            },
             Whose::Creator(creator) => {
                 let declared = self.registry.declared_by(creator);
                 declared.and_then(|declared| declared.method(name))
@@ -235,6 +250,50 @@ impl Server {
             No::new(ErrorCode::NotFound, "not_found", why)
         })
     }
+
+    /// Why nothing can be seen or asked of a block that nobody has the run of,
+    /// for a person.
+    pub(super) fn nothing_of(&self, block: BlockKey) -> No {
+        let known = self.known.block(block);
+        let run = known.and_then(|block| block.run.as_ref());
+        let what = match run.map(|run| run.state) {
+            None => "it was not started yet",
+            Some(RunState::Starting) => "it is still starting",
+            Some(RunState::Ended) => "it has ended, and nothing it showed was kept",
+            Some(RunState::Failed) => "it could not be started",
+            Some(_) => "the program that shows it is away",
+        };
+        let starts = known.is_some_and(|block| {
+            let is_over = run.is_none_or(|run| !run.state.may_be_running());
+            let is_let = run.is_none() || block.facts.can_run_again;
+            is_over && is_let && self.registry.declared_by(&block.made_by.creator).is_some()
+        });
+        let how = if starts {
+            ". Press Enter in it to start it"
+        } else {
+            ""
+        };
+        let why = format!("{what}{how}");
+        No::new(ErrorCode::NotFound, "nothing_to_show", why)
+    }
+}
+
+/// What of an answer is for a client that may not ask for it any more: of
+/// what it read nothing, and of what it did whether it was done, or it would do
+/// it again.
+fn without_words(result: Result<Opaque, No>, is_call: bool, no: No) -> Result<Opaque, No> {
+    if !is_call {
+        return Err(no);
+    }
+    let empty = |said: Opaque| Opaque {
+        bytes: Bytes::new(),
+        ..said
+    };
+    let outcome = |said: No| No {
+        outcome: said.outcome,
+        ..no
+    };
+    result.map(empty).map_err(outcome)
 }
 
 /// Why a creator did not do it.
@@ -265,25 +324,67 @@ fn lost(only_reads: bool, why: &str) -> No {
 #[cfg(test)]
 mod tests {
     use phux_protocol::kinds::Verb;
+    use phux_protocol::v2::host;
     use phux_resource::creator::Repeat;
 
     use super::*;
+    use crate::policy::ConnectionGrant;
+    use crate::policy::testing::{parse_scopes, scoped_grant};
+    use crate::server2::rights::tests::a_model;
 
     /// A creator may ask for too little, and one that only looks still
     /// changes nothing.
     #[test]
     fn who_only_looks_calls_nothing_that_changes_something() {
-        let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
-        let types = looks.union(Verbs::of(&[Verb::Input]));
+        let model = a_model();
+        let [looks, types] =
+            [true, false].map(|looks| Rights::new(&ConnectionGrant::owner(), looks, &model));
         for (effect, is_let) in [(Effect::Read, true), (Effect::Write, false)] {
             let spec = MethodSpec {
                 need: Need::of(&[Verb::Observe]),
                 ..spec(effect)
             };
-            assert_eq!(may_use(&spec, looks).is_ok(), is_let, "{effect:?}");
-            assert!(may_use(&spec, types).is_ok(), "{effect:?}");
+            assert_eq!(
+                may_use(&spec, &looks, On::Host).is_ok(),
+                is_let,
+                "{effect:?}"
+            );
+            assert!(may_use(&spec, &types, On::Host).is_ok(), "{effect:?}");
         }
-        assert!(may_use(&spec(Effect::Read), looks).is_err());
+        assert!(may_use(&spec(Effect::Read), &looks, On::Host).is_err());
+    }
+
+    /// Files, keys and the config are the machine's, and a grant on a session
+    /// gives nothing there. The search asks for each block by itself.
+    #[test]
+    fn a_grant_on_a_session_does_not_reach_the_machine() -> Result<(), Box<dyn std::error::Error>> {
+        let model = a_model();
+        let mine = [
+            host::AWAKE,
+            host::FILE,
+            host::PUT,
+            host::SSH_NEXT,
+            host::RELOAD,
+            host::UPGRADE,
+        ];
+        let ours = format!("*@session:{}", model.intake());
+        for (scope, may) in [
+            (ours.as_str(), &[][..]),
+            ("observe@global", &mine[..1]),
+            ("observe,input@global", &mine[..4]),
+            ("*@global", &mine[..]),
+        ] {
+            let grant = scoped_grant(&parse_scopes(&[scope]), None)?;
+            let rights = Rights::new(&grant, false, &model);
+            let uses = |name: &&str| {
+                let spec = machine::method(name);
+                spec.is_some_and(|spec| may_use(spec, &rights, On::Host).is_ok())
+            };
+            assert!(uses(&host::SEARCH), "{scope}");
+            let let_in: Vec<_> = mine.into_iter().filter(uses).collect();
+            assert_eq!(let_in, may, "{scope}");
+        }
+        Ok(())
     }
 
     fn spec(effect: Effect) -> MethodSpec {
@@ -296,6 +397,26 @@ mod tests {
             result_schema: None,
             repeat: Repeat::Once,
             timeout_ms: 1,
+        }
+    }
+
+    #[test]
+    fn who_may_not_ask_any_more_hears_only_what_was_done() {
+        let said = || Opaque {
+            format: "a/1".into(),
+            bytes: Bytes::from_static(b"of the block"),
+        };
+        let late = |result, is_call| without_words(result, is_call, not_found("that block"));
+        assert_eq!(late(Ok(said()), true).unwrap_or_else(|_| said()).bytes, "");
+        assert!(late(Ok(said()), false).is_err());
+        let why = "of the block".to_owned();
+        for (why, outcome) in [
+            (CallFailed::Failed { why: why.clone() }, Failure::Failed),
+            (CallFailed::Unknown { why }, Failure::Unknown),
+        ] {
+            let no = late(Err(failed(why)), true).err();
+            let no = no.map(|no| (no.outcome, no.message));
+            assert_eq!(no, Some((outcome, not_found("that block").message)));
         }
     }
 
