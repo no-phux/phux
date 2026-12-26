@@ -131,6 +131,8 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
     loop {
+        // Both ends can have more to say than fits between them, and one that waited to be heard would never listen.
+        std.os.set_nonblocking(server) ?? {}
         ask_for(mut core, target, ui.typing.resumes(), bphux.Offer { opens: opens_here(), packs: !ui.far.name.is_empty() })
         // Taking the wheel is one deliberate act: a later attach does not seize it again.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
@@ -219,11 +221,20 @@ priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
     .Some((p.id.clone(), p.replica.seq))
 }
 
-/// Sends what is waiting for the server. One on its way out may take no more and still have said
-/// why: the next read tells.
-priv fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
+/// Sends what is waiting for the server, as much as it takes now; `tx` keeps the rest. One on its way out may
+/// take no more and still have said why: the next read tells.
+priv fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing, mut tx: std.bytes.Bytes) needs { std.os.Libc } {
     typing.leaves(mut core.out, server is .Some(_), core.now_ns)
-    if server is .Some(fd) { if core.out.len() > 0 { std.os.write_all(fd, core.out) ?? {} } }
+    if server is .Some(fd) {
+        tx.push_bytes(core.out)
+        let sent: u64 = 0
+        while sent < tx.len() {
+            let n = std.os.send(fd, tx.view_of()[sent..]) ?? 0
+            if n == 0 { break }
+            sent += n
+        }
+        tx.consume(sent)
+    }
     core.out.clear()
 }
 
@@ -236,6 +247,9 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     if server is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, read)? }
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
     let rx = std.bytes.Bytes.with_capacity(READ)
+    // What the server has not taken yet, and whether the poll says when it can take more.
+    let tx = std.bytes.Bytes.new()
+    let full = false
     let typed = std.bytes.Bytes.with_capacity(4096)
     let ready: Vec<std.sys.PollEvent> = []
     // When something last happened.
@@ -257,7 +271,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if std.mem.take(mut core.opening) is .Some(o) { ui.open_for(o, mut core) }
         if ui.far.name.is_empty() && name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
         // Keys leave before anything is drawn, so that their answer is not held up by it.
-        send(server, mut core, mut ui.typing)
+        send(server, mut core, mut ui.typing, mut tx)
         let now = std.sys.Clock.now()
         if ui.dirty && now >= ui.pace.at() {
             ui.dirty = false
@@ -267,7 +281,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         }
         // Nothing else is done meanwhile, so that it is under way stands on the screen first.
         if !ui.dirty { if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true } }
-        send(server, mut core, mut ui.typing)
+        send(server, mut core, mut ui.typing, mut tx)
         if core.other_version { return .Other }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.takes_leave() is .Some(to) {
@@ -279,6 +293,10 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if core.retry { return .Lost { why: "" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
+        if server is .Some(fd) && full != (tx.len() > 0) {
+            full = !full
+            std.sys.Poll.modify_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, if full { read.with(.Writable) } else { read })?
+        }
         let wait = ui.wait_until(core, now, active_ns, until)
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
@@ -299,7 +317,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
                 if typed.read_from_fd_upto(input, 4096)? == 0 { return .Over { why: "the terminal went away" } }
                 ui.pace.typed(core.now_ns)
                 ui.read(typed, mut core)
-                send(server, mut core, mut ui.typing)
+                send(server, mut core, mut ui.typing, mut tx)
             }
         }
         // One piece between two looks at the keys.
@@ -311,7 +329,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         for e in ready {
             if e.token.raw == T_SIGNAL {
                 if std.sys.Signals.try_recv(signals)? is .Some(s) { ui.status = status_of(s); return .Over { why: "" } }
-            } else if e.token.raw == T_SERVER { if server is .Some(fd) {
+            } else if e.token.raw == T_SERVER && (e.readable || e.hangup || e.error) { if server is .Some(fd) {
                 if rx.read_from_fd_upto(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
                 ui.typing.heard_ns = core.now_ns
                 ui.hear(mut rx, mut core)?

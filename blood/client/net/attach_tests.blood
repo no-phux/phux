@@ -8,3 +8,22 @@ test "a pane to begin at is named as on this computer" {
     assert start_of("mill/@2", "box") == at("mill", 2)
     for wrong in ["", "@", "2", "/@2", "box@2", "@x", "@4294967296"] { assert start_of(wrong, "") is .None }
 }
+
+test "a server that does not listen yet is not waited for, and gets everything in order" {
+    provide { std.os.Libc } {
+        let (here, there) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move here)
+        defer std.os.close_quiet(move there)
+        let core = bphux.state.Core.new(80, 24, [])
+        let (typing, tx, got, all) = (Typing {}, std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+        for n in 0..100000u32 { all.push_u32_be(n) }
+        core.out.push_bytes(all)
+        send(.Some(here), mut core, mut typing, mut tx)
+        assert core.out.len() == 0 && tx.len() > 0
+        while got.len() < all.len() {
+            let _ = got.read_from_fd_upto(there, 65536)?
+            send(.Some(here), mut core, mut typing, mut tx)
+        }
+        assert tx.len() == 0 && got.view_of() == all.view_of()
+    }
+}
