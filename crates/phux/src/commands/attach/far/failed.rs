@@ -42,9 +42,20 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     drop(lost);
     refused(
         computer,
-        &known.map_or_else(|| why.to_string(), |(_, why)| why),
+        &known.map_or_else(|| in_words(why), |(_, why)| why),
         exit,
     )
+}
+
+/// Why, for a person. When ssh said something, that is all there is to say.
+pub(super) fn in_words(why: &AttachError) -> String {
+    let AttachError::Io(why) = why else {
+        return why.to_string();
+    };
+    let why = why.to_string();
+    let of_ssh = why.strip_prefix("stdio bridge closed (");
+    let of_ssh = of_ssh.and_then(|rest| rest.split_once("): "));
+    of_ssh.map_or_else(|| why.clone(), |(_, said)| said.to_owned())
 }
 
 pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
@@ -56,4 +67,22 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
         ),
         exit,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use phux_client::attach::AttachError;
+
+    use super::in_words;
+
+    #[test]
+    fn a_person_reads_what_ssh_said_and_no_more() {
+        let words = |said: &str| in_words(&AttachError::Io(io::Error::other(said.to_owned())));
+        let said = "ssh: connect to host box port 22: Connection refused";
+        let closed = format!("stdio bridge closed (exit status: 255): {said}");
+        assert_eq!(words(&closed), said);
+        assert_eq!(words("No such file"), "No such file");
+    }
 }

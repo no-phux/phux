@@ -11,6 +11,7 @@ use phux_tui::attach::hosts::{AttachOrigin, set_attach_origin};
 use phux_tui::attach::{attach_role, set_attach_role};
 
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use crate::commands::attach::far::asked_at;
 #[cfg(feature = "blood-tui")]
 use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
@@ -61,7 +62,20 @@ impl Two {
         let Some(name) = session else {
             return Ok(AttachTarget::Last);
         };
-        let known = self.known_session(&name).await?;
+        let Some(known) = self.session(&name).await? else {
+            let (message, hint) = match asked_at(&self.socket) {
+                Some(computer) => (
+                    format!("there is no session called `{name}` on '{computer}'"),
+                    format!("`phux ls {computer}` lists them"),
+                ),
+                None => (
+                    format!("there is no session or computer called `{name}`"),
+                    "`phux ls` lists the sessions, `phux host ls` the computers".to_owned(),
+                ),
+            };
+            let no = codes::NO_SUCH_TARGET;
+            return Err(Refusal::new(no, message, hint, EXIT_FAILURE));
+        };
         Ok(AttachTarget::ByName(known.session.name.clone()))
     }
 

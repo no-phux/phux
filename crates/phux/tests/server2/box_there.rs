@@ -184,6 +184,17 @@ fn a_person_attaches_to_another_computer() {
 }
 
 #[test]
+fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    near.at_a_terminal(&["attach", "box/nothing"])
+        .shows("phux ls box");
+    near.at_a_terminal(&["attach", "nobox"])
+        .shows("no session or computer called `nobox`");
+}
+
+#[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
     let near = Any::start(2);
     let far = Any::start(1);
