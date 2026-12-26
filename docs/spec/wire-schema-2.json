@@ -492,7 +492,7 @@
           "type": "u16"
         },
         {
-          "doc": "Fixed bytes a 1.x server needs to read on. Ignored in 2.0.",
+          "doc": "Fixed bytes that a 1.x server needs. Ignored in 2.0.",
           "id": 5,
           "name": "legacy",
           "required": true,
@@ -541,7 +541,7 @@
           "type": "flag"
         },
         {
-          "doc": "Optional things it can do, and kinds of change it knows that are not in 2.0.0.",
+          "doc": "Optional things it can do, and changes it knows beyond 2.0.0.",
           "id": 18,
           "name": "features",
           "required": false,
@@ -1677,7 +1677,7 @@
     },
     {
       "answer": "APPLIED",
-      "doc": "Changes blocks, tabs or sessions. Asking again with the same operation id gives the first answer.",
+      "doc": "Changes blocks, tabs or sessions. The same operation id again gives the first answer.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -1826,7 +1826,7 @@
           "type": "key"
         },
         {
-          "doc": "The name of the one to read when there is no such session, for who has no list yet and sends a key of zeros. Empty: the one that this person was shown last, else one that somebody shows, or the first with anything in it. An older server refuses this as it does any session it lacks.",
+          "doc": "Its name, for who has no key yet and sends zeros. Empty: what this person was shown last, else what anybody shows.",
           "id": 6,
           "name": "name",
           "required": false,
@@ -2228,7 +2228,7 @@
           "type": "u32"
         },
         {
-          "doc": "Names the request. Sending it again types nothing twice.",
+          "doc": "Names the request. Sent again, it types nothing.",
           "id": 4,
           "name": "operation",
           "required": true,
@@ -2408,7 +2408,7 @@
           "type": "flag"
         },
         {
-          "doc": "Every block drawn on the screen now. What is unseen in them is seen, and stays so while they are here. Empty when nothing is: the screen is off, or shows something else. Absent, it is not known, and counts as nothing.",
+          "doc": "Every block drawn now. Nothing in them is unseen while they are here. Empty: the screen is off, or shows something else. Absent: it is not known, and counts as nothing.",
           "id": 8,
           "name": "visible",
           "required": false,
@@ -2887,7 +2887,7 @@
     },
     {
       "answer": "DONE",
-      "doc": "Says what a person has looked at elsewhere, such as in a notification.",
+      "doc": "Says what a person looked at elsewhere, as in a notification.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2924,7 +2924,7 @@
     },
     {
       "answer": "DONE",
-      "doc": "Makes other clients leave, and never the one that asks: those that show the session, or any at all.",
+      "doc": "Makes other clients leave: those that show the session, or all.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
