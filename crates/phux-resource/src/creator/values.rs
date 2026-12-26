@@ -31,6 +31,10 @@ pub struct Size {
     /// One cell in pixels, when the viewer knows it.
     #[serde(default)]
     pub cell: Option<(u16, u16)>,
+    /// How dense the viewer's display is, in percent of one pixel for each
+    /// point, for a size in pixels: 200 when two make one point. Absent: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u16>,
 }
 
 /// What a block is doing, in the few words every list can show.
@@ -92,6 +96,15 @@ pub struct Status {
     /// More about it, in words of the creator's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
+}
+
+/// `text` as the one plain line that a [`Status`] takes, or nothing if that is
+/// empty.
+#[must_use]
+pub fn status_line(text: &str) -> Option<String> {
+    let mut line: String = text.chars().filter(|c| !c.is_control()).collect();
+    line.truncate(line.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
+    (!line.is_empty()).then_some(line)
 }
 
 impl Status {

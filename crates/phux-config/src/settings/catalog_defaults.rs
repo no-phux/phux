@@ -126,6 +126,17 @@ pub(super) const ROWS: &[SettingSpec] = &[
         applies: Applies::NextSpawn,
     },
     SettingSpec {
+        key: "defaults.browser",
+        section: SettingSection::Defaults,
+        kind: SettingKind::Argv,
+        summary: "The browser for web pages in panes; unset finds one",
+        detail: "The first word is chrome, chromium or a path, and the rest are arguments for \
+                 it. Unset uses the Chrome or Chromium on this machine. phux keeps each page to \
+                 http and https addresses, and refuses a browser that does not. Whoever opens a \
+                 page can name no other browser. Read when a page starts.",
+        applies: Applies::NextSpawn,
+    },
+    SettingSpec {
         key: "defaults.retain-on-exit",
         section: SettingSection::Defaults,
         kind: SettingKind::Bool,

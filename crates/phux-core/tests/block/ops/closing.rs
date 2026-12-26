@@ -576,6 +576,7 @@ fn closing_where_it_ran_does_not_stop_it_resuming_elsewhere() {
         block: talk,
         run: last_run,
         outcome: Outcome::Finished { ok: true },
+        why: None,
     };
     host.try_as(&creator(OUTSIDE, 3), late.clone()).unwrap();
     assert_eq!(host.run(talk), last_run.next());

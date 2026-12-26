@@ -56,6 +56,7 @@ fn an_earlier_registration_is_not_heard() {
             block: talk,
             run,
             outcome,
+            why: None,
         },
         Op::RunLost { block: talk, run },
         Op::RunSaved {
@@ -108,6 +109,7 @@ fn two_live_registrations_each_have_their_own_runs() {
         block,
         run: host.run(block),
         outcome: Outcome::Finished { ok: true },
+        why: None,
     };
     let theirs = end(&host, four);
     assert_eq!(
@@ -384,6 +386,7 @@ fn a_start_nobody_confirmed_is_asked_of_the_next_registration() {
             stage: "exec".to_owned(),
             errno: None,
         },
+        why: Some("there is none".to_owned()),
     };
     // So the one that was asked now can say that it failed.
     host.try_as(&creator(LOCAL, 4), failed).unwrap();
@@ -452,6 +455,7 @@ fn a_proven_registration_takes_its_run_from_an_outsider() {
         block: talk,
         run,
         outcome: Outcome::Finished { ok: true },
+        why: None,
     };
     host.try_as(&creator(OUTSIDE, 6), ended).unwrap();
     assert_eq!(host.model.stops().count(), 0);

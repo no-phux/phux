@@ -28,6 +28,8 @@ use tokio::task::{JoinError, JoinHandle};
 
 use super::{CreatorAction, CreatorArgs};
 
+mod page;
+
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 /// After a connection was there, a hello this slow is the server being away.
 const HELLO_AGAIN: Duration = Duration::from_secs(1);
@@ -42,15 +44,18 @@ const DRAIN_WITHIN: Duration = Duration::from_secs(2);
 const KEPT: usize = 16 * 1024;
 
 pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
-    let CreatorAction::Run { program } = args.action;
-    let Some((program, args)) = program.split_first() else {
-        error!("creator run: PROGRAM is required");
-        return ExitCode::from(2);
-    };
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let runtime = match crate::commands::cli_runtime() {
         Ok(runtime) => runtime,
         Err(code) => return code,
+    };
+    let program = match args.action {
+        CreatorAction::Run { program } => program,
+        CreatorAction::Page => return page::run(&runtime, &socket),
+    };
+    let Some((program, args)) = program.split_first() else {
+        error!("creator run: PROGRAM is required");
+        return ExitCode::from(2);
     };
     runtime.block_on(supervise(&socket, program, args))
 }
@@ -76,7 +81,14 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
         let connected = match connect(socket, hello_within).await {
             Ok(door) => door,
             Err(why) => {
-                if let Some(code) = away(&mut ends, why, was_connected, retry).await {
+                if let Some(code) = away(
+                    &mut ends,
+                    why,
+                    was_connected && can_come_back(socket),
+                    retry,
+                )
+                .await
+                {
                     return code;
                 }
                 retry = next_pause(retry);
@@ -100,7 +112,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
                 }
                 Ok(again) => again,
                 Err(why) => {
-                    if let Some(code) = away(&mut ends, why, true, retry).await {
+                    if let Some(code) = away(&mut ends, why, can_come_back(socket), retry).await {
                         return code;
                     }
                     retry = next_pause(retry);
@@ -139,18 +151,26 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
     }
 }
 
+/// A server that is replaced or started again keeps its folder. Where that is
+/// gone, no other comes.
+fn can_come_back(socket: &Path) -> bool {
+    let folder = socket.parent();
+    // `phux.sock` alone is in the folder that this runs in.
+    folder.is_some_and(|folder| folder.as_os_str().is_empty() || folder.exists())
+}
+
 /// `None` after a pause, so the caller tries again. A code ends the command.
 async fn away(
     ends: &mut Ends,
     why: ConnectError,
-    was_connected: bool,
+    waits: bool,
     retry: Duration,
 ) -> Option<ExitCode> {
     if matches!(why, ConnectError::Legacy) {
         error!("creators need a phux 2.0 server, and this one is 1.x");
         return Some(ExitCode::FAILURE);
     }
-    if was_connected && why.is_away() {
+    if waits && why.is_away() {
         warn!("creator run: {why}; waiting for the server");
         return ends.again(retry).await.map(signal_code);
     }
@@ -540,35 +560,4 @@ fn failure(doing: &str, why: &impl std::fmt::Display) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_program_that_ends_with_its_input_outlives_the_server_until_that_is_judged()
-    -> io::Result<()> {
-        let (server, here) = UnixStream::pair()?;
-        let mut child = start(OsStr::new("cat"), &[])?;
-        let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        drop(server);
-        let (answer, stdin) = pass(here.into_split().0, stdin, LastSaid::default()).await;
-        assert_eq!(answer?, 0);
-        assert!(!wait_within(&mut child, Duration::from_millis(200)).await);
-        drop(stdin);
-        assert!(wait_within(&mut child, END_WITHIN).await);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_program_that_writes_outlives_the_server_until_that_is_judged() -> io::Result<()> {
-        let (server, here) = UnixStream::pair()?;
-        let mut child = start(OsStr::new("yes"), &[])?;
-        let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        drop(server);
-        let (answer, stdout) = pass_out(stdout, here.into_split().1).await;
-        assert!(answer.is_err());
-        assert!(!wait_within(&mut child, Duration::from_millis(200)).await);
-        drop(stdout);
-        assert!(wait_within(&mut child, END_WITHIN).await);
-        Ok(())
-    }
-}
+mod tests;

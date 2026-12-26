@@ -70,6 +70,7 @@ mod open;
 mod open_url;
 mod outlasts;
 mod own_pane;
+mod page;
 mod person;
 mod pictures;
 mod place;

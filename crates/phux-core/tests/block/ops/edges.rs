@@ -215,6 +215,7 @@ fn a_creator_speaks_only_for_blocks_of_its_own_host() {
         block: far,
         run,
         outcome: Outcome::Unobserved,
+        why: None,
     };
     assert_eq!(
         host.try_as(&creator(LOCAL, 0), ended).unwrap_err(),

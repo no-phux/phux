@@ -290,3 +290,8 @@ pub fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
 
 /// Where a plugin keeps what it wants to find again. Its id in hexadecimal is a name anywhere.
 pub fn plugin_state(dir: str, id: str) -> str { "${dir}/plugin-state/id-${std.enc.hex_str(std.bytes.of_str(id))}" }
+
+/// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
+pub struct SideSection { pub title: str, pub rows: u64, pub entries: Vec<SideEntry> = [] }
+
+pub struct SideEntry { pub text: str, pub pane: PaneId }

@@ -9,6 +9,9 @@ use crate::v2::open::Kept;
 use crate::v2::party::Attribution;
 use crate::v2::value::open_byte;
 
+/// The attached caller that speaks.
+pub(super) type Caller = Option<u32>;
+
 /// The field that every request has in common, for a hub to fill in.
 pub(super) type AskedBy = Option<Box<Kept<Attribution>>>;
 

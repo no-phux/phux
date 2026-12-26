@@ -47,23 +47,36 @@ pub(crate) struct ClickArgs {
     pub(crate) json: bool,
 }
 
-pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
-    let json = args.json;
-    let selector = match (&args.node, &args.name) {
-        (Some(id), None) => Selector::Id(id),
-        (None, Some(name)) => Selector::Name {
-            name,
-            role: args.role.as_deref(),
-        },
-        _ => {
-            return json_err::Refusal::new(
+impl ClickArgs {
+    /// Which element is meant.
+    pub(crate) fn selector(&self) -> Result<Selector<'_>, json_err::Refusal> {
+        match (&self.node, &self.name) {
+            (Some(id), None) => Ok(Selector::Id(id)),
+            (None, Some(name)) => Ok(Selector::Name {
+                name,
+                role: self.role.as_deref(),
+            }),
+            _ => Err(json_err::Refusal::new(
                 json_err::codes::USAGE_ERROR,
                 "name exactly one of `--node ID` or `--name TEXT`",
                 "`phux agent tree snapshot TREE` shows each node's id and title",
                 EXIT_USAGE,
-            )
-            .emit(json);
+            )),
         }
+    }
+
+    /// Whether nothing is asked for beside the press itself.
+    #[cfg(feature = "line2")]
+    pub(crate) const fn is_only_a_click(&self) -> bool {
+        !self.pixel && self.wait_until.is_none()
+    }
+}
+
+pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
+    let json = args.json;
+    let selector = match args.selector() {
+        Ok(selector) => selector,
+        Err(refusal) => return refusal.emit(json),
     };
     let rt = match cli_runtime() {
         Ok(rt) => rt,

@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::attach::shown_last;
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{
     check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
@@ -123,6 +123,22 @@ impl Two {
             Some(operation) => self.link.done_as(operation, request).await,
             None => self.link.done(request).await,
         }
+    }
+
+    /// [`Self::make`] for what phux has the program for: if nobody is there who
+    /// makes it, that is started. It stays beside its server, so on another
+    /// computer nothing is started from here.
+    async fn make_with_ours(
+        &mut self,
+        operation: Option<wire::OperationId>,
+        request: &Request,
+    ) -> Result<wire::Applied, LinkError> {
+        if far::is_way(&self.socket) {
+            return self.make(operation, request).await;
+        }
+        let phux = std::env::current_exe()?;
+        let link = &mut self.link;
+        phux_page::make(link, phux.as_os_str(), &self.socket, operation, request).await
     }
 
     /// What a request did, if it was carried out before.
@@ -258,7 +274,7 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         ),
         (
             "--app",
-            args.app.is_some(),
+            args.app.is_some() && args.browser.is_none(),
             "leave it out, and give the program after `--`: it opens its own window",
         ),
         (
@@ -281,21 +297,29 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         args.ratio,
     )
     .await;
-    let made = make_terminal(
-        &mut two,
-        ToMake {
+    let keep = args.retain.is_some();
+    let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
+        let mut page = page_at(browser, url, &args.command)?;
+        keeps(&mut page, keep);
+        put(&mut two, page, operation, at, Maker::Ours).await?
+    } else {
+        let want = ToMake {
             argv: args.command,
             cwd: args.cwd.map(PathBuf::from),
             env: Vec::new(),
             restore: None,
-            keep: args.retain.is_some(),
+            keep,
             operation,
             at,
-        },
-    )
-    .await?;
+        };
+        make_terminal(&mut two, want).await?
+    };
+    Ok(say_made(&two, made))
+}
+
+fn say_made(two: &Two, made: Made) -> ExitCode {
     if two.json {
-        return Ok(crate::output::json(&made));
+        return crate::output::json(&made);
     }
     let at = made
         .terminal_id
@@ -305,22 +329,82 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         Some(session) => created!(at, "made {at} in {session}"),
         None => created!(at, "made {at}, which has ended"),
     }
-    Ok(ExitCode::SUCCESS)
+    ExitCode::SUCCESS
+}
+
+/// A web page at `url`. Which browser shows it is for the settings of whoever
+/// runs the server to say, so a name only says that it is one.
+fn page_at(browser: &str, url: &str, args: &[String]) -> Result<Opening, Refusal> {
+    const REMEDY: &str = "name `chrome` and nothing after `--`; `[defaults] browser` in \
+                          config.toml says which browser shows web pages, and with what";
+    let refused = |why| Refusal::new(codes::USAGE_ERROR, why, REMEDY, EXIT_USAGE);
+    if !phux_page::is_browser(browser) {
+        let why = format!(
+            "a page cannot say to run {}",
+            crate::output::quoted(browser)
+        );
+        return Err(refused(why));
+    }
+    if !args.is_empty() {
+        let why = "a page cannot say what its browser is started with".to_owned();
+        return Err(refused(why));
+    }
+    Ok(phux_page::opening(url)?)
+}
+
+/// `phux agent app run chrome --browser URL`: the page is beside the block this
+/// was typed in, or beside `pane`, and stays when this ends.
+pub(super) async fn page(
+    mut two: Two,
+    pane: Option<&str>,
+    (browser, url): (&str, &str),
+    args: Vec<String>,
+) -> Done {
+    let opening = page_at(browser, url, &args)?;
+    let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;
+    let made = put(&mut two, opening, None, at, Maker::Ours).await?;
+    Ok(say_made(&two, made))
 }
 
 /// Make the terminal and say what was made. A place that is gone still
 /// answers a request that was carried out before.
 pub(super) async fn make_terminal(two: &mut Two, want: ToMake) -> Result<Made, Refusal> {
     let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
-    if want.keep {
+    keeps(&mut block, want.keep);
+    put(two, block, want.operation, want.at, Maker::There).await
+}
+
+const fn keeps(block: &mut Opening, keep: bool) {
+    if keep {
         block.block.on_end = OnEnd::Keep;
     }
-    let applied = match want.at {
+}
+
+/// Who makes a block.
+#[derive(Clone, Copy)]
+enum Maker {
+    /// Somebody the server knows.
+    There,
+    /// A program that phux has, and starts if it is away.
+    Ours,
+}
+
+async fn put(
+    two: &mut Two,
+    block: Opening,
+    operation: Option<wire::OperationId>,
+    at: Result<PlaceAt, Refusal>,
+    by: Maker,
+) -> Result<Made, Refusal> {
+    let applied = match at {
         Ok(at) => {
-            two.make(want.operation, &Request::open(&block, at, None))
-                .await?
+            let request = Request::open(&block, at, None);
+            match by {
+                Maker::There => two.make(operation, &request).await?,
+                Maker::Ours => two.make_with_ours(operation, &request).await?,
+            }
         }
-        Err(why) => match two.done_before(want.operation).await? {
+        Err(why) => match two.done_before(operation).await? {
             Some(done) if !done.blocks.is_empty() => done,
             _ => return Err(why),
         },

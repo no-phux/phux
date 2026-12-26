@@ -13,17 +13,16 @@ On phux 2.0, run your program with:
 phux creator run -- ./your-program
 ```
 
-That joins its standard input and output to the server; its standard error
-stays with you. If the server goes away, your program's input ends. It is
-started again when the server is back, and sends its proof, as
-[below](#come-back). When the server lets it go, or on Ctrl-C and TERM, both
-end.
+Its standard input and output go to the server, its errors to you. If the
+server goes away, its input ends. When the server is back, it is started again
+and sends its proof, as [below](#come-back). When the server lets it go, or on
+Ctrl-C and TERM, both end.
 
-Keep the proof. Without it you don't get your blocks back, and while you are
-away another program of yours can take the name.
+Keep the proof. Without it your blocks don't come back, and another program
+of yours can take the name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. phux's own tests play every example below.
+message. phux tests every example below.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
@@ -90,6 +89,10 @@ Say what you offer. Leave `proof` out the first time.
   has `"drives": true`.
 - `converses`: true if it can be told things or asks questions. What is
   `controllable` may ask without it, as a program in a terminal does.
+- `ends_with`: `itself` if it lives elsewhere and goes on without phux.
+  `creator` if you run it: **a server that stops sends `block_stop`**. An
+  upgrade or a crash comes without a word. Then keep the run, and end it if no
+  server is back within 30 seconds.
 
 **phux sends**
 
@@ -564,10 +567,11 @@ leaving it out of the list would keep its name in phux.
 
 A flavor with `"opens": true` gets `block_start`. Before you start anything,
 **write down `block` and `run`**: the same start may come twice, and must run
-once. Then answer `block_started` or `block_failed`.
+once. Answer `block_started` or `block_failed`. Its `why` stays on the tile
+until the next start.
 
-After a reconnect, send `run_resumed` for each such run you still have. Every
-one gets a `run_answered`:
+After a reconnect, send `run_resumed` for each such run you still have. Each
+gets a `run_answered`:
 
 | `answer` | Do |
 | --- | --- |
@@ -577,12 +581,11 @@ one gets a `run_answered`:
 | `"over"` | End whatever is left of it |
 
 If phux offers a run in `runs` that you know has ended, send `run_resumed` and
-then `block_ended` again. phux had not written the end down.
+then `block_ended` again.
 
-What ended with the server or a reboot is started again by the next server, if
-you agree to it: its flavor has `"can_run_again": true`, and you answer the
-`review_start` that comes first. It has the `saved` options, and in `kept` what
-the run before left with `block_keep`. Answer `start_review` with:
+What ended may be started again if its flavor has `"can_run_again": true`.
+`review_start` comes first, with the `saved` options, and in `kept` what the
+run before left with `block_keep`. Answer `start_review` with:
 
 - `options`: what to start. phux starts exactly these, so put in how to go on;
 - `summary`: `argv`, `directory` and `env_names`, for a person to read, and in
@@ -594,14 +597,12 @@ You may be asked at any time, and nobody may start it after all. While you are
 away it stays ended.
 
 `access` in `block_start` is that run's own way into phux. Hand it to the
-program you start, and put it nowhere else.
+program, and put it nowhere else.
 
-Does the program you start use ssh? Declare `"uses_ssh_keys": true` on its
-flavor. Then `ssh_keys` in `block_start` is a socket: give it to the program
-as `SSH_AUTH_SOCK`, and it can use the ssh keys of whoever
-[lends theirs](./ssh.md#ssh-agent). It is missing when the person's config
-(`[forward] agent`) turns that off. Any program of this user could
-find that socket: this is how to ask for it, not a wall around it.
+Does it use ssh? Declare `"uses_ssh_keys": true` on its flavor. Then
+`ssh_keys` in `block_start` is a socket. Give it to the program as
+`SSH_AUTH_SOCK`, for the keys of whoever [lends theirs](./ssh.md#ssh-agent).
+It is missing where the config (`[forward] agent`) turns that off.
 
 ## What to remember
 
@@ -672,7 +673,7 @@ export class Lines {
 | `block_start` | `block_started` or `block_failed` |
 | `review_start` | `start_review`, without starting anything |
 | `block_read`, `block_call` | `block_result` |
-| `block_input` | `input_taken`, if it has an `operation` |
+| `block_input` | `input_taken`, if it has an `operation` ([keys](./creator-tiles.md)) |
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |

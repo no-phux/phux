@@ -110,6 +110,11 @@ pub struct Size {
     pub cell: Option<(u16, u16)>,
 }
 
+/// How dense the display is, in percent of one pixel for each point, for a size
+/// in pixels: 200 when two make one point. Absent: nothing is known, so 100. A
+/// field of its own, since the bytes of a size were published without it.
+pub(super) type Scale = Option<u16>;
+
 impl SizeUnit {
     const NAMES: [(Self, &'static str); 3] = [
         (Self::None, "none"),

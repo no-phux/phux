@@ -409,6 +409,8 @@ pub struct Share {
     /// Why this person may only look, and what came of the last input. Empty mostly.
     pub refused: str = "",
     pub says: str = "",
+    /// What it says of itself beside its name, such as an address.
+    pub note: str = "",
     /// This person uses it now.
     pub drives: bool = false,
     pub version: u64 = 0,
