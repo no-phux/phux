@@ -22,7 +22,8 @@
     "src",
     "oxlint.config.ts",
     "../integrations/hex-ios/serve.ts",
-    "../install/test-windows-mcp.ts"
+    "../install/test-windows-mcp.ts",
+    "../examples/film/film.ts"
   ],
   "exclude": ["node_modules"]
 }
