@@ -126,6 +126,12 @@ impl Out {
         self.waits.get() > BEHIND_BYTES
     }
 
+    /// Whether some of a picture waits. The next one waits for that, so a key
+    /// is never behind more than one.
+    pub(super) fn has_picture(&self) -> bool {
+        self.pictures.get() > 0
+    }
+
     /// Whether its views stop following. A picture may be larger than what
     /// waits otherwise, and would put a view behind by itself: that would get
     /// a new one each time, for as long as the program says anything.

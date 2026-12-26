@@ -133,6 +133,7 @@ impl Waiting {
                 asked: 1,
                 ..held(Some(3), &[4])
             }),
+            turn: 0,
             up: None,
             ending: None,
         };
@@ -175,6 +176,18 @@ impl Waiting {
             heard.map(|_| server.renewed(AT, &spec.name))
         })?;
         Ok(())
+    }
+
+    /// The views that were sent the newest since the last time.
+    fn shown_to(&mut self) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
+        let mut streams = Vec::new();
+        while let Some(frame) = self.written.try_next() {
+            let message = wire::FromServer::decode(&frame)?;
+            if let wire::FromServer::Client(ToClient::Snapshot(newest)) = message {
+                streams.push(newest.stream.get());
+            }
+        }
+        Ok(streams)
     }
 
     /// What the client was sent since the last time.
@@ -225,6 +238,42 @@ async fn what_shows_its_newest_skips_those_between() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(shows).await
+}
+
+/// Two that change all the time are sent in turn, one at a time, so that
+/// neither keeps the other or what is typed from the client.
+#[tokio::test(start_paused = true)]
+async fn what_shows_its_newest_takes_turns() -> Tested {
+    let turns = async {
+        let mut waiting = Waiting::new()?;
+        waiting.host.with(|server, _| -> Tested {
+            let mut one = server.views.all.remove(&waiting.id).ok_or("no view")?;
+            one.state = State::Shows(0);
+            let two = View {
+                run: one.run,
+                output: one.output.clone(),
+                format: one.format.clone(),
+                input: Vec::new(),
+                state: State::Shows(0),
+                up: None,
+                ..one
+            };
+            server.views.all.insert(waiting.id, one);
+            let second = StreamId::new(2).ok_or("no stream")?;
+            server.views.all.insert((1, second), two);
+            Ok(())
+        })?;
+        let mut streams = Vec::new();
+        for _ in 0..4 {
+            waiting.shows(vec![0; 100])?;
+            streams.push(waiting.shown_to()?);
+            waiting.written.wrote(200);
+            waiting.host.with(|server, _| server.caught_up(1));
+        }
+        assert_eq!(streams, [[1], [2], [1], [2]]);
+        Ok(())
+    };
+    LocalSet::new().run_until(turns).await
 }
 
 /// One that reads nothing is held one large picture, however many come, and
