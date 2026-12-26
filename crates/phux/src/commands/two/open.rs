@@ -16,6 +16,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
+use super::attach::shown_last;
 use super::{Done, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
@@ -293,14 +294,16 @@ async fn beside(
 }
 
 /// The session for a block that is put beside nothing: the one that was named,
-/// else that of the block this was typed in, else the host's own for such.
+/// else that of the block this was typed in, else the one a person was shown
+/// last, who looks there next.
 async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
     let key = if let Some(name) = named {
         two.known_session(name).await?.session.key
     } else if let Some(own) = two.own_block().await? {
         own.session
     } else {
-        two.host().await?.intake
+        let host = two.host().await?;
+        shown_last(&host).map_or(host.intake, |session| session.key)
     };
     Ok(same(&key).map_err(LinkError::from)?)
 }

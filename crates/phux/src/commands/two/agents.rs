@@ -65,7 +65,7 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
     }
     let (at, key) = resolve(&mut two, target).await?;
     let request = Request::rename_block(key, Some(name.clone()));
-    two.link.done(&request).await?;
+    two.done(&request).await?;
     if two.json {
         let record = AgentRecord {
             name,
@@ -79,7 +79,7 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     let (at, key) = resolve(&mut two, target).await?;
-    two.link.done(&Request::rename_block(key, None)).await?;
+    two.done(&Request::rename_block(key, None)).await?;
     if two.json {
         return Ok(crate::output::json(&AgentClearDocument::new(at)));
     }

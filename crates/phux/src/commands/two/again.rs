@@ -17,7 +17,7 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
     let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
     let block = two.view()?.block(key).ok_or_else(gone)?;
     let (at, seen) = (format!("@{}", block.alias.0), block.revision);
-    two.link.done(&Request::run_again(key, seen, None)).await?;
+    two.done(&Request::run_again(key, seen, None)).await?;
     if two.json {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
