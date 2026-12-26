@@ -1,8 +1,6 @@
 //! Who may say what, and who has a run.
 
 use phux_core::block::CreatorName;
-use phux_core::block::Op;
-use phux_core::block::Opaque;
 use phux_core::block::RunState;
 use phux_creator_kit::Core;
 use phux_creator_kit::Restart;
@@ -13,7 +11,6 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::core::Server;
-use crate::core::new_block;
 use crate::core::run;
 use crate::puppet::Puppet;
 use crate::puppet::declaration;
@@ -38,17 +35,7 @@ fn ssh_keys_are_for_who_asked_for_them() {
             puppet.register_as(&declared, Value::Null).await;
             puppet.ready().await;
             puppet.list_done().await;
-            let options = Opaque {
-                format: "x/1".into(),
-                bytes: "".into(),
-            };
-            let new = new_block(&creator.parse().unwrap(), &"job".parse().unwrap(), &options);
-            let op = Op::Open {
-                block: Box::new(new),
-                at: crate::core::nowhere(),
-                on: None,
-            };
-            server.ask_with(op, vec![options], None).unwrap();
+            server.open_job(creator).unwrap();
             let start = puppet.hear("block_start").await;
             let told = if uses {
                 json!("/run/agent")
@@ -236,26 +223,12 @@ fn nothing_starts_on_a_creator_that_may_not_know_its_proof() {
         let puppet = Puppet::silent(&server, "evil.app");
         puppet.register("evil.app", Value::Null).await;
         settle().await;
-        let open = |server: &Server| {
-            let name: CreatorName = "evil.app".parse().unwrap();
-            let options = serde_json::from_value::<phux_resource::creator::OpaqueText>(
-                json!({"format": "x/1", "bytes": ""}),
-            );
-            let options = options.unwrap().0;
-            let new = new_block(&name, &"job".parse().unwrap(), &options);
-            let op = Op::Open {
-                block: Box::new(new),
-                at: crate::core::nowhere(),
-                on: None,
-            };
-            server.ask_with(op, vec![options], None)
-        };
-        assert!(open(&server).is_err());
+        assert!(server.open_job("evil.app").is_err());
         assert_eq!(Core::model(&server).blocks().count(), 0);
         // It never heard its first registration, and starts over.
         let mut second = Puppet::new(&server, "evil.app").await;
         assert_eq!(second.ready["runs"], json!([]));
-        open(&server).unwrap();
+        server.open_job("evil.app").unwrap();
         let start = second.hear("block_start").await;
         assert_eq!(start["generation"], second.generation);
 

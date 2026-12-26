@@ -227,6 +227,22 @@ impl Server {
         self.ask_with(op, Vec::new(), None)
     }
 
+    /// Ask for a new "job" of the creator with this name.
+    pub fn open_job(&self, creator: &str) -> Result<BlockKey, Failed> {
+        let options = Opaque {
+            format: "x/1".into(),
+            bytes: "".into(),
+        };
+        let new = new_block(&creator.parse().unwrap(), &"job".parse().unwrap(), &options);
+        let op = Op::Open {
+            block: Box::new(new),
+            at: nowhere(),
+            on: None,
+        };
+        let opened = self.ask_with(op, vec![options], None)?;
+        Ok(opened.reply.blocks[0].block)
+    }
+
     pub fn ask_with(
         &self,
         op: Op,
