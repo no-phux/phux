@@ -65,7 +65,8 @@ fn a_stop_gives_all_sidecars_one_grace_and_their_grandchildren_too() {
             started.elapsed()
         );
         // One grace ends it for all of them, and the server with it.
-        phux_server_testkit::skip(Duration::from_secs(5)).await;
+        // Only what is left of it: a busy machine has used up some already.
+        phux_server_testkit::skip(Duration::from_secs(5).saturating_sub(started.elapsed())).await;
         stop.await.unwrap();
         assert!(
             started.elapsed() < Duration::from_secs(9),
