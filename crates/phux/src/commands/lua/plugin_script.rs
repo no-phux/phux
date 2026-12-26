@@ -130,16 +130,16 @@ impl Host for PluginHost {
 /// A script without every grant neither reads nor changes the values of others.
 fn only_own(own: &str, method: &str, args: &Args) -> Result<(), ApiError> {
     // The one that the method reads: another beside it says nothing.
-    let names = if method == "phux.data.list" {
+    let field = if method == "phux.data.list" {
         "prefix"
     } else {
         "key"
     };
-    let named = args.get(names).and_then(Value::as_str);
+    let named = args.get(field).and_then(Value::as_str);
     if named.is_some_and(|key| key.starts_with(own)) {
         return Ok(());
     }
-    let why = format!("without every grant, its {names} has to begin with {own:?}");
+    let why = format!("without every grant, its {field} has to begin with {own:?}");
     Err(ApiError::new("permission_denied", why))
 }
 
