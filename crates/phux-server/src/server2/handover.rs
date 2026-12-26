@@ -34,7 +34,6 @@ use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::Instant;
 
 use super::host::{Host, Server};
 use crate::creators::{HandedOver, Linked};
@@ -58,25 +57,12 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// How long a client has to hang up once the server said its last. Until then
 /// what a person types still comes.
 const LEAVES_WITHIN: Duration = Duration::from_millis(500);
-const LOOK_AGAIN: Duration = Duration::from_millis(5);
 
 /// Most messages of clients that wait. An upgrade is over long before a
 /// person or a program gets there.
 const MOST_WAITING: usize = 16 * 1024;
 
 type Key = (BlockKey, RunId);
-
-/// `false` when it never was.
-pub(super) async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + within;
-    while !is_so() {
-        if Instant::now() >= end {
-            return false;
-        }
-        tokio::time::sleep(LOOK_AGAIN).await;
-    }
-    true
-}
 
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
@@ -271,22 +257,21 @@ impl Upgrade<'_> {
 
     /// Say goodbye and become the new program. Comes back with why not.
     async fn leave(&self, mut ready: Ready) -> io::Error {
-        let is_answered = |server: &mut Server, _| server.owes_nothing();
-        until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
+        self.host.until(ANSWERS_WITHIN, Server::owes_nothing).await;
         self.host.with(|server, _| {
             for client in server.clients.values() {
                 client.out.finish();
             }
         });
-        let is_alone = |server: &mut Server, _| server.clients.is_empty();
-        if !until(LEAVES_WITHIN, || self.host.with(is_alone)).await {
+        let is_alone = |server: &Server| server.clients.is_empty();
+        if !self.host.until(LEAVES_WITHIN, is_alone).await {
             // The others may go on sending until the very end.
             self.host.with(|server, _| {
                 for client in server.clients.values() {
                     client.out.close();
                 }
             });
-            until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
+            self.host.until(LEAVES_WITHIN, is_alone).await;
         }
         let memory = self.host.with(|server, _| {
             let typed = server.typed_meanwhile();
