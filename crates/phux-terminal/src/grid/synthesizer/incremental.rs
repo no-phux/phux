@@ -98,12 +98,8 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                 let i = usize::from(row_index);
                 let did_wrap = std::mem::replace(&mut wraps[i], viewport_row_is_wrapped(row)?);
                 let above_wraps = i > 0 && wraps[i - 1];
-                paint_viewport_row(
-                    terminal,
-                    row_index,
-                    (above_wraps, wraps[i]),
-                    &mut tick_rows[i],
-                )?;
+                let wrap = (above_wraps, wraps[i]);
+                paint_viewport_row(terminal, row_index, wrap, &mut tick_rows[i])?;
                 above_changed = dirty && (did_wrap || wraps[i]);
                 if dirty {
                     row.set_dirty(false)?;
@@ -184,14 +180,18 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                 ..
             } = &mut *reference;
             changed.clear();
+            // A row that wraps is marked so by the one below it.
+            let mut above_wraps = false;
             for (idx, (rendered, stored)) in
                 self.tick_rows.iter().zip(rows_body.iter_mut()).enumerate()
             {
-                if repaint_all || *stored != *rendered {
+                let emit = repaint_all || above_wraps || *stored != *rendered;
+                if emit {
                     stored.clear();
                     stored.extend_from_slice(rendered);
                     changed.push(u16::try_from(idx).unwrap_or(u16::MAX));
                 }
+                above_wraps = emit && self.tick_wraps[idx];
             }
         }
 
