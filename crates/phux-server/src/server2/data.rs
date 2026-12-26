@@ -171,6 +171,7 @@ mod tests {
     use super::super::fixture::{a_client, a_host};
     use super::super::host::Host;
     use super::super::rights::Rights;
+    use super::super::shown::Drawn;
     use crate::policy::ConnectionGrant;
     use crate::policy::testing::{parse_scopes, scoped_grant};
 
@@ -275,7 +276,11 @@ mod tests {
             }
             let intake = server.known.intake();
             let session = Some(wire::SessionKey::from_bytes(*intake.as_bytes()));
-            server.shows(1, (session, None), now);
+            let shown = Drawn {
+                session,
+                ..Drawn::default()
+            };
+            server.shows(1, shown, now);
             let one = server.clients.get(&1).ok_or("no client")?;
             let shown = server.registry.stored().store();
             let shown = shown.shown(&one.caller.actor.principal)?;

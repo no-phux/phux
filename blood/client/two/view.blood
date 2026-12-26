@@ -14,6 +14,8 @@ pub struct View {
     pub blocks: Vec<Row> = [],
     pub closes: Vec<Close> = [],
     pub left: Vec<Left> = [],
+    /// Where this person was when it was read.
+    pub last: Option<(Key, Option<Key>)> = .None,
 }
 
 /// What an update did.
@@ -35,7 +37,7 @@ pub const MOST_LEFT: u64 = 32
 priv fn before(a: Key, b: Key) -> bool { a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo) }
 
 pub fn View.of(move r: Read) -> View {
-    let v = View { host: r.host, server: r.server, view: r.view, live: r.live, session: r.session.clone(), left: r.left.clone() }
+    let v = View { host: r.host, server: r.server, view: r.view, live: r.live, session: r.session.clone(), left: r.left.clone(), last: r.last }
     for t in r.tabs { v.put_tab(t) }
     for b in r.blocks { v.put_row(b) }
     for c in r.closes { v.put_close(c) }
