@@ -153,7 +153,7 @@ pub(super) async fn read(
 
 /// Whether this is the owner, and not a program that runs in a block of theirs
 /// or may do so.
-fn is_the_owner(one: &Client) -> bool {
+pub(super) fn is_the_owner(one: &Client) -> bool {
     let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
     one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
 }

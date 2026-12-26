@@ -306,7 +306,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Answer a question. The creator decides, and the first answer it takes
-    /// closes the question.
+    /// closes the question. `is_the_owner`: it is from the person themselves.
     ///
     /// # Errors
     ///
@@ -315,6 +315,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         &mut self,
         block: BlockKey,
         answer: Answer,
+        is_the_owner: bool,
         now: Stamp,
     ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
         let refused = |why: String| AnswerVerdict::Refused { why };
@@ -323,12 +324,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let live = self.live.get(&block);
         let ask = live.and_then(|live| live.asks.get(&answer.ask));
         let ask = ask.ok_or(AnswerVerdict::TooLate)?;
-        if ask.answer_by == AnswerBy::Person && !is_a_person(&answer.by) {
+        if ask.answer_by == AnswerBy::Person && !is_the_owner {
             let unseen = answer.by.evidence.known() == Some(&Evidence::Unconfirmed);
             let why = if unseen {
-                "only a person may answer, and phux can't tell which program this is from"
+                "only the owner may answer it here, and phux can't tell which program this is from"
             } else {
-                "only a person may answer"
+                "only the owner may answer it here; whoever may type can answer in the block itself"
             };
             return Err(refused(why.to_owned()));
         }
