@@ -88,6 +88,8 @@ pub struct Core {
     /// The same for `client.agents_shown` and `client.agents_on`.
     pub filtered: bool = false,
     /// The server said something that can show, for the event loop to draw.
+    /// A pane that was drawn empty has its first picture.
+    pub appeared: bool = false,
     pub touched: bool = false,
     /// A program wrote something. Whether it can be seen, its pane knows.
     pub printed: bool = false,

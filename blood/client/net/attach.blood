@@ -364,6 +364,8 @@ priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core)
     }
     rx.consume(at)
     if heard(core.client) != before { ui.pace.answered(core.now_ns) }
+    // The frame round it was drawn just before, and would hold it back.
+    if std.mem.take(mut core.appeared) { ui.pace.changed() }
     if core.touched || core.printed { ui.dirty = true }
     core.touched = false
     core.printed = false

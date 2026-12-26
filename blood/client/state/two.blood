@@ -74,6 +74,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     if kind == bphux.two.CUT_READY {
         c.read_on(i, was)
         c.loose = true
+        if !c.client.panes[i].replica.again { c.appeared = true }
         c.client.panes[i].noted = false
         if !c.is_ending(block) { c.write_stop(i) }
     }
