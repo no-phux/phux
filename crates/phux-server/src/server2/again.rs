@@ -160,15 +160,12 @@ fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
         return Ok(());
     }
     let at = block.alias.0;
-    let not_you = if one.caller.evidence == Evidence::Unconfirmed {
-        "phux can't tell which program asks"
+    let how = if one.caller.evidence == Evidence::Unconfirmed {
+        "phux can't tell which program asks. Its server has to run where it sees your processes"
     } else {
-        "not from inside of another block"
+        "press Enter in it, and not from inside of another block"
     };
-    let why = format!(
-        "@{at} would run a command again, and only a person may say so: press Enter in it, and \
-         {not_you}"
-    );
+    let why = format!("@{at} would run a command again, and only a person may say so: {how}");
     Err(No::new(ErrorCode::PreconditionFailed, "needs_owner", why))
 }
 

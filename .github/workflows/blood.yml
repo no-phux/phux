@@ -246,6 +246,12 @@ jobs:
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
+      # Ubuntu lets no program make one. Tests that need it pass without.
+      - name: a sandbox, as agents use it
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc true
       - name: just test
         env:
           NEXTEST_PROFILE: ci
