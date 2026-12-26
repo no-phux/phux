@@ -10662,6 +10662,17 @@
           "$ref": "#/$defs/HostKey",
           "description": "The host it is on."
         },
+        "last_shown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shown"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where this person was last in it. Only in the answer to `SESSION_READ`:\nno change says it, and nobody is told of another person."
+        },
         "left": {
           "default": [],
           "description": "The last [`MAX_LEFT`] blocks that left it, the oldest first. Not\nstored: another server process starts with none.",
@@ -10716,6 +10727,31 @@
       "maximum": 65535,
       "minimum": 0,
       "type": "integer"
+    },
+    "Shown": {
+      "additionalProperties": true,
+      "description": "A tab that a person was shown, and the block in it that had the keyboard.",
+      "properties": {
+        "block": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when that one is no longer in the tab."
+        },
+        "tab": {
+          "$ref": "#/$defs/TabKey",
+          "description": "It is still in that session."
+        }
+      },
+      "required": [
+        "tab"
+      ],
+      "type": "object"
     },
     "Side": {
       "description": "A side of a block or a tab.",

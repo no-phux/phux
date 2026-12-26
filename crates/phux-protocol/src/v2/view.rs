@@ -144,6 +144,23 @@ pub struct SessionView {
     /// stored: another server process starts with none.
     #[serde(default)]
     pub left: Vec<Kept<Left>>,
+    /// Where this person was last in it. Only in the answer to `SESSION_READ`:
+    /// no change says it, and nobody is told of another person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_shown: Option<Shown>,
+    /// Fields this build does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A tab that a person was shown, and the block in it that had the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Shown {
+    /// It is still in that session.
+    pub tab: TabKey,
+    /// Absent when that one is no longer in the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockKey>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

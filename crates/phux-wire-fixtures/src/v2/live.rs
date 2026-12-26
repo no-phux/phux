@@ -110,7 +110,7 @@ fn session_view() -> Value {
     json!({
         "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
         "tabs": [a_tab()], "blocks": block_views(), "closes": closes(),
-        "left": left(),
+        "left": left(), "last_shown": {"tab": tab(1), "block": block(1)},
     })
 }
 
