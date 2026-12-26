@@ -59,9 +59,12 @@ priv fn read_all(q: bphux.two.Ask, answers: Vec<Choice>) -> Choice {
 }
 
 priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
-    // Some say all of it in the title, which no frame may cut unseen.
-    let out: Vec<str> = [one_line(q.title)]
-    if !q.body.is_empty() { out.push(""); for line in q.body.split("\n") { out.push(one_line(line)) } }
+    // Some say all of it in the title, which no frame may cut unseen, and some begin the body with it.
+    let title = one_line(q.title)
+    let body: Vec<str> = if q.body.is_empty() { [] } else { [one_line(line) for line in q.body.split("\n")] }
+    let begun = title.strip_suffix("…") ?? title
+    let out: Vec<str> = if body.len() > 0 && body[0].starts_with(begun) { [] } else if body.is_empty() { [title] } else { [title, ""] }
+    out.append_move(body)
     if q.takes_answer() { return out }
     out.push(if q.open_in.is_empty() { "It cannot be answered here. Answer it in the program that asks." } else { "It cannot be answered here. Answer it at ${one_line(q.open_in)}" })
     out

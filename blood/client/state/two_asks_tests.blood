@@ -131,3 +131,9 @@ test "an answer in words is one of the choices, and never for a question that ch
     let out = sent_reply(mut c)
     assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\"]}}"
 }
+
+test "a title that the body begins with is not said twice" {
+    for (title, body, want) in [("Do it?", "", 1u64), ("Do it?", "all", 3), ("Do it…", "Do it with care\nand now", 2)] {
+        assert in_full(bphux.two.Ask { id: "q", revision: 1, title: title.clone(), body: body.clone(), form: .Confirm, answerable: true }).len() == want
+    }
+}
