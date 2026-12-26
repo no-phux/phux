@@ -8,6 +8,7 @@ use phux_protocol::v2::VERSION;
 use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
+use super::aim::SessionLine;
 use super::{Done, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
@@ -47,7 +48,7 @@ pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
 }
 
 pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
     let here: Vec<_> = host
         .sessions
@@ -118,7 +119,12 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     }
     outln!("");
     let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS"]);
-    for line in here {
+    // The intake is there before anyone made a session.
+    let made = |line: &&_| -> bool {
+        let line: &SessionLine = line;
+        line.session.key != host.intake || line.blocks > 0
+    };
+    for line in here.into_iter().filter(made) {
         table.row([
             name_cell(&line.session.name),
             line.session.tabs.len().to_string(),
@@ -135,7 +141,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
 /// what the environment says.
 pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
     let own = two.own_block().await?;
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let signs = matches!(two.link.asker(), Asker::Block { signs: true, .. });
     let name = match two.link.asker() {
         Asker::NoBlock { name } => name.clone(),

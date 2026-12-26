@@ -93,6 +93,7 @@ fn a_row_from_an_unknown_creator_keeps_every_field() {
             "id": key(3), "at": "@3", "host": key(9),
             "creator": "acme.new-thing", "flavor": "odd-one",
             "name": null, "title": "Sprint 12",
+            "program": null, "directory": null,
             "state": "running", "activity": "working", "outcome": null, "note": "two left",
             "converses": true, "needs_you": false,
             "session": SESSION, "place": {"kind": "tab", "tab": TAB, "behind": true},

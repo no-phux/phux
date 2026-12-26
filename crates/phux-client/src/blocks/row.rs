@@ -1,13 +1,14 @@
 //! [`BlockRow`]: a block as JSON, the same wherever one appears.
 
-use phux_client_core::blocks::{Activity, SessionView, State, card};
+use phux_client_core::blocks::{Activity, SessionView, State, Status, card};
 use phux_core::PrincipalId;
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, BlockRef, Home, Open, Outcome, OutsideKind, Party, Why,
 };
+use phux_protocol::v2::terminal::Detail;
 use phux_protocol::v2::words::Place;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 
 /// One block. Every command and tool that shows one writes this, and leaves
 /// out no field: one that does not apply is `null`.
@@ -32,6 +33,10 @@ pub struct BlockRow {
     /// What to call it: the name, else what it says of itself, else its
     /// flavor. It may change at any time; never use it to find the block.
     pub title: String,
+    /// What runs in it at this moment, such as `vim`, where its creator says.
+    pub program: Option<String>,
+    /// The folder it is in.
+    pub directory: Option<String>,
     /// `not_started`, `starting`, `running`, `stopping`, `ended`, `lost`,
     /// `down`, `closing`, `unmatched`, or `no_access` for one this caller may
     /// not see. More words may be added.
@@ -163,6 +168,7 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
     let block = view.block(key);
     let live = view.live_of(key);
     let made_by = block.map(|block| &block.made_by);
+    let status = live.and_then(|live| live.status.as_ref());
     let (state, activity) = state(&card.state);
     BlockRow {
         id: key.to_string(),
@@ -176,6 +182,8 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
         flavor: made_by.map(|made_by| made_by.flavor.to_string()),
         name: block.and_then(|block| block.name.clone()),
         title: card.title,
+        program: status.and_then(program),
+        directory: status.and_then(|status| status.directory.clone()),
         state,
         activity,
         outcome: block.and_then(outcome),
@@ -195,6 +203,13 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
             _ => Who::UNKNOWN,
         },
     }
+}
+
+/// A creator that has a program in front says so in the words of the terminal.
+fn program(status: &Status) -> Option<String> {
+    let detail = Detail::deserialize(status.detail.as_ref()?).ok()?;
+    let occupant = detail.occupant?;
+    Some(occupant.script.unwrap_or(occupant.foreground))
 }
 
 const fn state(state: &State) -> (&'static str, Option<&'static str>) {
