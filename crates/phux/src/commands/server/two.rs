@@ -99,7 +99,7 @@ fn prepared(
     let again = again.on(&socket);
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args).map_err(|why| {
+    let listen = listens(&mut theirs, args, policy).map_err(|why| {
         error!("server failed: {why}");
         ExitCode::FAILURE
     })?;
@@ -133,12 +133,15 @@ fn prepared(
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.
-fn listens(theirs: &mut phux_config::Config, args: &ServerArgs) -> Result<Listen, String> {
-    let policy = MachinePolicy::read();
+fn listens(
+    theirs: &mut phux_config::Config,
+    args: &ServerArgs,
+    policy: &MachinePolicy,
+) -> Result<Listen, String> {
     let asked = [args.listen, args.quic];
-    let ([ws, quic], relay) = machine_policy::apply(&policy, theirs, asked, args.connect.clone());
+    let ([ws, quic], relay) = machine_policy::apply(policy, theirs, asked, args.connect.clone());
     let mut env = ServerEnv::from_process();
-    machine_policy::apply_env(&policy, &mut env);
+    machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
     let relays = match relay_urls(&theirs.iroh.relays) {
