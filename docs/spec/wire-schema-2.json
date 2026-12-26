@@ -6777,6 +6777,13 @@
           "$ref": "#/$defs/ClientRef",
           "description": "The client."
         },
+        "features": {
+          "description": "What the person at it can do there, of the words in its `HELLO`'s\n`features` that this server knows: [`OPEN_LINK`](super::OPEN_LINK).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "platform": {
           "description": "The device it says it runs on.",
           "type": [
