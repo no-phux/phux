@@ -1,6 +1,6 @@
 // The part of the live check about the person's init.lua: its keys, its questions, and what it has
 // the client do, with the same files that the other clients are checked with.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Server, until } from "./live.ts";
@@ -124,6 +124,7 @@ export async function luaTwoCheck(
 ): Promise<void> {
   const desk = new Server(phux);
   const home = mkdtempSync(join(tmpdir(), "bphux2-"));
+  const socket = join(home, "phux2.sock");
   const text = (): string => desk.screen(DESK).lines.join("\n");
   const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
   const divided = (): boolean =>
@@ -146,11 +147,9 @@ export async function luaTwoCheck(
   });
   try {
     await desk.start();
+    await until("the 2.0 server to be there", () => existsSync(socket));
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
-    keys(
-      `clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${join(home, "phux2.sock")} --name ${WORK}`,
-      "Enter",
-    );
+    keys(`clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket}`, "Enter");
     await step("attached to a 2.0 server with an init.lua", () => text().includes("+ session"));
     keys("Enter");
     keys("C-M-g");
