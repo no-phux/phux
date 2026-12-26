@@ -1722,7 +1722,7 @@
           "type": "opaques"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1759,7 +1759,7 @@
           "type": "key"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1789,7 +1789,7 @@
           "type": "u32"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1840,7 +1840,7 @@
           "type": "text"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1884,7 +1884,7 @@
           "type": "block"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1935,7 +1935,7 @@
           "type": "key"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -1965,7 +1965,7 @@
           "type": "u32"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2002,7 +2002,7 @@
           "type": "Subscription"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2081,7 +2081,7 @@
           "type": "u64"
         },
         {
-          "doc": "Whether it only looks. It then never owns the size and can't type.",
+          "doc": "Whether it only looks: it can't type or own the size.",
           "id": 10,
           "name": "only_looks",
           "required": false,
@@ -2102,7 +2102,14 @@
           "type": "flag"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Its size counts only while no other has one.",
+          "id": 14,
+          "name": "gives_way",
+          "required": false,
+          "type": "flag"
+        },
+        {
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2277,7 +2284,14 @@
           "type": "text"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Only into this run. Else `other_run`.",
+          "id": 10,
+          "name": "run",
+          "required": false,
+          "type": "u64"
+        },
+        {
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2321,7 +2335,7 @@
           "type": "Hold"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2372,7 +2386,7 @@
           "type": "u32"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2459,7 +2473,7 @@
           "type": "block"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2510,7 +2524,7 @@
           "type": "opaque"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2582,7 +2596,7 @@
           "type": "u32"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2647,7 +2661,7 @@
           "type": "Reply"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2677,7 +2691,7 @@
           "type": "secret"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2707,7 +2721,7 @@
           "type": "u32"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2772,7 +2786,7 @@
           "type": "key"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2823,7 +2837,7 @@
           "type": "flag"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2881,7 +2895,7 @@
           "type": "u64"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2918,7 +2932,7 @@
           "type": "Looked"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,
@@ -2955,7 +2969,7 @@
           "type": "key"
         },
         {
-          "doc": "Who asked another host for it.",
+          "doc": "Who asked another host.",
           "id": 15,
           "name": "asked_by",
           "required": false,

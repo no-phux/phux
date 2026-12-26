@@ -154,6 +154,7 @@ fn views() -> Vec<FromClient> {
             only_looks: Some(true),
             up: Some(data()),
             answers: Some(true),
+            gives_way: Some(true),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -190,6 +191,7 @@ fn views() -> Vec<FromClient> {
             input: opaque(),
             quiet_ms: Some(1000),
             for_reader: Some("claude".to_owned()),
+            run: Some(RunId(2)),
             asked_by: Some(asked_by().into()),
         }
         .into(),

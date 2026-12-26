@@ -107,6 +107,7 @@ pub(super) fn open(request_id: u32, block: BlockRef, size: Size, only_looks: boo
         only_looks: only_looks.then_some(true),
         up: None,
         answers: None,
+        gives_way: None,
         asked_by: None,
     }
 }

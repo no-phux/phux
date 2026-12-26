@@ -32,6 +32,7 @@ fn typed(block: wire::BlockRef, request_id: u32) -> SendInput {
         input: wire::Opaque::new("text/plain", &b"typed"[..]),
         quiet_ms: None,
         for_reader: None,
+        run: None,
         asked_by: None,
     }
 }

@@ -2,7 +2,9 @@
 //!
 //! The first client that shows a block sizes it, and the next in line does
 //! when that one leaves. Whoever types takes it over, unless it is
-//! pinned. `SIZE_CLAIM` does the same without typing, and pins it.
+//! pinned. `SIZE_CLAIM` does the same without typing, and pins it. A view that
+//! gives way, as a phone's does, sizes it only while no other is there, however
+//! much is typed in it, until its client claims the size.
 
 use std::collections::BTreeMap;
 
@@ -37,23 +39,51 @@ pub(super) fn wrong_size() -> No {
 /// A view, by its client and its number.
 pub(super) type ViewId = (u32, StreamId);
 
-/// Every view that has a size, by block. The first in a line decides.
+/// Every view that has a size, by block. The first in a line that doesn't give
+/// way decides.
 #[derive(Debug, Default)]
 pub(super) struct Sizes(BTreeMap<BlockKey, Line>);
 
 #[derive(Debug, Default)]
 struct Line {
-    views: Vec<(ViewId, Size)>,
-    /// Whether typing elsewhere leaves the first one in place.
+    /// Where someone typed last is the first.
+    views: Vec<Shown>,
+    /// Whether typing elsewhere leaves the size as it is.
     is_pinned: bool,
     /// The size it has.
     now: Option<Size>,
 }
 
+/// A view that has a size.
+#[derive(Debug)]
+struct Shown {
+    view: ViewId,
+    size: Size,
+    /// As it was opened.
+    gives_way: bool,
+    /// Its client claimed the size, so it doesn't.
+    is_claimed: bool,
+}
+
+impl Shown {
+    const fn client(&self) -> u32 {
+        self.view.0
+    }
+
+    const fn yields(&self) -> bool {
+        self.gives_way && !self.is_claimed
+    }
+}
+
 impl Line {
-    /// Whose size it is.
-    fn first(&self) -> Option<u32> {
-        self.views.first().map(|((client, _), _)| *client)
+    /// Whose size it has.
+    fn owner(&self) -> Option<&Shown> {
+        let stays = self.views.iter().find(|one| !one.yields());
+        stays.or_else(|| self.views.first())
+    }
+
+    fn owner_client(&self) -> Option<u32> {
+        self.owner().map(Shown::client)
     }
 }
 
@@ -62,7 +92,7 @@ impl Sizes {
     /// the first.
     pub(super) fn place_of(&self, block: BlockKey, client: u32) -> usize {
         let line = self.0.get(&block).map(|line| line.views.iter());
-        let at = line.and_then(|mut line| line.position(|((of, _), _)| *of == client));
+        let at = line.and_then(|mut line| line.position(|one| one.client() == client));
         at.unwrap_or(usize::MAX)
     }
 
@@ -72,12 +102,17 @@ impl Sizes {
 }
 
 impl Server {
-    /// A view is drawn this large now.
-    pub(super) fn sized(&mut self, block: BlockKey, view: ViewId, size: Size) {
+    /// A view is drawn this large now. `gives_way` is how it was opened.
+    pub(super) fn sized(&mut self, block: BlockKey, view: ViewId, size: Size, gives_way: bool) {
         let line = self.sizes.0.entry(block).or_default();
-        match line.views.iter_mut().find(|(of, _)| *of == view) {
-            Some((_, had)) => *had = size,
-            None => line.views.push((view, size)),
+        match line.views.iter_mut().find(|one| one.view == view) {
+            Some(had) => had.size = size,
+            None => line.views.push(Shown {
+                view,
+                size,
+                gives_way,
+                is_claimed: false,
+            }),
         }
         self.settle_size(block);
     }
@@ -88,8 +123,8 @@ impl Server {
             return;
         };
         // Another view of the same client may type: it is pinned for them.
-        let is_theirs = line.first().is_none_or(|first| first == view.0);
-        let at = line.views.iter().position(|(of, _)| *of == view);
+        let is_theirs = line.owner_client().is_none_or(|owner| owner == view.0);
+        let at = line.views.iter().position(|one| one.view == view);
         if let Some(at) = at.filter(|at| *at > 0 && (is_theirs || !line.is_pinned)) {
             line.views[..=at].rotate_right(1);
             self.settle_size(block);
@@ -102,22 +137,26 @@ impl Server {
         let Some(line) = self.sizes.0.get_mut(&block) else {
             return false;
         };
-        let is_first = line.first() == Some(client);
-        let theirs = |(view, _): &(ViewId, Size)| view.0 == client;
+        let is_owner = line.owner_client() == Some(client);
+        let theirs = |one: &Shown| one.client() == client;
         let Some(at) = line.views.iter().position(theirs) else {
             return false;
         };
         match claim {
             Hold::Take | Hold::Pin => {
+                line.views[at].is_claimed = true;
                 line.views[..=at].rotate_right(1);
-                line.is_pinned = claim == Hold::Pin || (is_first && line.is_pinned);
+                line.is_pinned = claim == Hold::Pin || (is_owner && line.is_pinned);
             }
             Hold::Release => {
                 // Behind everyone else, whom it leaves in their order.
-                line.views.sort_by_key(|view| theirs(view));
-                line.is_pinned &= !is_first;
+                line.views.sort_by_key(theirs);
+                for one in line.views.iter_mut().filter(|one| theirs(one)) {
+                    one.is_claimed = false;
+                }
+                line.is_pinned &= !is_owner;
             }
-            Hold::Unpin => line.is_pinned &= !is_first,
+            Hold::Unpin => line.is_pinned &= !is_owner,
             Hold::Other(_) => return false,
         }
         self.settle_size(block);
@@ -128,11 +167,11 @@ impl Server {
         let Some(line) = self.sizes.0.get_mut(&block) else {
             return;
         };
-        let had = (line.views.len(), line.first());
-        line.views.retain(|(of, _)| *of != view);
+        let had = (line.views.len(), line.owner_client());
+        line.views.retain(|one| one.view != view);
         if line.views.len() < had.0 {
             // A pin goes with whoever it is for.
-            line.is_pinned &= line.first() == had.1;
+            line.is_pinned &= line.owner_client() == had.1;
             self.settle_size(block);
         }
     }
@@ -142,7 +181,7 @@ impl Server {
         let Some(line) = self.sizes.0.get_mut(&block) else {
             return;
         };
-        let wanted = line.views.first().map(|(_, size)| *size);
+        let wanted = line.owner().map(|one| one.size);
         if let Some(size) = wanted.filter(|size| line.now != Some(*size)) {
             // One that nobody holds now gets its size when it is shown again.
             if self.registry.resize(block, size).is_ok() {
@@ -153,8 +192,9 @@ impl Server {
             return;
         };
         let mut shown: Vec<wire::Kept<wire::ClientRef>> = Vec::new();
-        for ((client, _), _) in &line.views {
-            let client = self.clients.get(client).map(Client::reference);
+        let others = line.views.iter().map(Shown::client);
+        for client in line.owner_client().into_iter().chain(others) {
+            let client = self.clients.get(&client).map(Client::reference);
             if let Some(client) = client.filter(|new| shown.iter().all(|had| had.id != new.id)) {
                 shown.push(client.into());
             }

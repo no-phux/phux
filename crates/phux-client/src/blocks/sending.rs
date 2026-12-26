@@ -57,6 +57,7 @@ impl Link {
             input: sending.input.clone(),
             quiet_ms: sending.quiet_ms,
             for_reader: sending.for_reader.clone(),
+            run: None,
             asked_by: None,
         };
         self.send(input).await?;
