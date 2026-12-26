@@ -150,7 +150,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "d");
     await step("detached with exit 0", () => left(0));
     start();
-    await step("attached to look back", () => divided() && text().includes("8000"));
+    await step("attached to look back", () => text().includes("8000"));
+    keys("C-a", "b");
+    await step("with its side panel", divided);
     keys("C-a", "l");
     keys("C-a", "[");
     keys("g");
@@ -346,6 +348,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       text().includes("+ session"),
     );
     keys("Enter");
+    // A terminal as narrow as this one shows the side panel when asked.
+    keys("C-a", "b");
     keys("stty size; echo fir''st", "Enter");
     await step("typing reaches its shell", () => /^\W*first/m.test(text()));
     rust(`clear; ${resolve(two.rust)} --dir ${home} --session ${WORK}`, "Enter");
@@ -417,7 +421,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
 
     start("--name", WORK);
-    await step("attached again, all of it is there", () => divided() && text().includes("left"));
+    await step("attached again, all of it is there", () => text().includes("left"));
+    keys("C-a", "b");
+    await step("side by side", divided);
     await stop("SIGKILL");
     await step("a server that dies is said to be gone", () => text().includes("trying again"));
     keys("Enter", "echo st''ray", "Enter");

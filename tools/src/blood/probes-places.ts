@@ -142,7 +142,7 @@ export const PLACES: Record<string, Probe> = {
     async run(c) {
       const first = await ready(c);
       await secondTab(c);
-      await rightClick(c, " 0 sh");
+      await rightClick(c, " 0 home");
       await c.sees("Move right", "Kill…");
       c.type("\x1b");
       await c.loses("Move right");
@@ -213,7 +213,8 @@ export const PLACES: Record<string, Probe> = {
       await isIn("beta");
       c.type(F1);
       await isIn("alpha");
-      await c.sees("alpha");
+      // What it did takes the keys until it is put aside.
+      await c.sees("Considered");
       c.type(aside);
       c.type(F2);
       await isIn("beta");

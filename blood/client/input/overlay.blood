@@ -133,6 +133,8 @@ pub fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Scre
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     if k.press is .Down {
         for own in keys { if own.0 == k.code { i.out.push(.Dismiss); i.start(c, own.1.clone()); return } }
+        // As in a pager.
+        if k.text == "q" { i.out.push(.Dismiss); return }
     }
     let (page, end) = s.sheet_reach(c, lines)
     let at = std.num.min(scroll, end)

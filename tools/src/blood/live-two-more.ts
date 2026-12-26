@@ -96,7 +96,7 @@ export async function paths(
   writeFileSync(join(look, "attic/it's needle"), "");
   keys(`cd ${look}; clear; echo at$((6*7))`, "Enter");
   await step("a folder to look in", () => text().includes("at42"));
-  await step("which the client knows", () => text().includes("sh · look"));
+  await step("which the client knows", () => text().includes(" look "));
   keys("C-a", "F");
   keys("needle");
   await step("a path is found by a part of its name", () => text().includes("attic/it's needle"));

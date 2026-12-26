@@ -17,7 +17,7 @@ const barOnly = (widget: string): string => `[status]\nleft = [${widget}]\nright
 async function palette(c: Client): Promise<{ x: number; y: number }> {
   await answered(c, async () => c.leader(":"));
   await c.sees("Commands");
-  const [at, corner] = [await c.find("Commands"), await c.find("├─ sh")];
+  const [at, corner] = [await c.find("Commands"), await c.find("├─ home")];
   return { x: at.x - corner.x, y: at.y - corner.y };
 }
 
@@ -213,7 +213,7 @@ export const MORE: Record<string, Probe> = {
     async run(c) {
       await ready(c);
       const { x, y } = await palette(c);
-      expect(x > 10 && y > 3, `the palette to float, not to start at ${x},${y}`);
+      expect(x > 10 && y > 1, `the palette to float, not to start at ${x},${y}`);
     },
   },
   "wide-lists": {

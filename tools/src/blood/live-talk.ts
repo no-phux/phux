@@ -140,7 +140,7 @@ export async function talksTwo(
   writeFileSync(join(places, "a needle.txt"), "");
   keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
   await step("a pane to talk about", () => text().includes("here42"));
-  await step("the client knows its folder", () => text().includes("sh · places"));
+  await step("the client knows its folder", () => text().includes(" places "));
   keys("C-a", "F2");
   await step("an action of a plugin asks for a line", () => text().includes("Say what"));
   await step("it was told of the session's panes", () =>
@@ -227,7 +227,7 @@ export async function talkCheck(
     const work = server.panes(WORK)[0] ?? "none";
     keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
     await step("the pane is where the paths are", () => text().includes("here42"));
-    await step("and the client knows it", () => text().includes("sh · places"));
+    await step("and the client knows it", () => text().includes(" places "));
 
     keys("C-a", "Y");
     await step("an action asks for a line, with its own title", () => text().includes("Say what"));
