@@ -1,7 +1,9 @@
-//! Carries out a close whose time to undo it is over.
+//! Carries out what has a time: a close that can't be undone any more, and the
+//! end of a question that is asked for so long only.
 //!
 //! Such a close hides a block and lets its program run on. Nobody else ends
-//! it: whoever asked may be gone, and so may the server that was asked.
+//! it: whoever asked may be gone, and so may the server that was asked. The
+//! same is true of the question: whoever asked it may have been killed.
 
 use std::time::Duration;
 
@@ -21,9 +23,8 @@ pub(super) struct Closing(Option<(Stamp, AbortHandle)>);
 
 impl Server {
     /// Wait for the one that is due first, if that is not waited for yet.
-    pub(super) fn wait_to_close(&mut self) {
-        let closes = self.registry.model().closes();
-        let next = closes.map(|close| close.until).min();
+    pub(super) fn wait_for_due(&mut self) {
+        let next = self.next_due();
         if next == self.closing.0.as_ref().map(|(at, _)| *at) {
             return;
         }
@@ -31,13 +32,19 @@ impl Server {
             waits.abort();
         }
         if let Some((host, at)) = self.host().zip(next) {
-            let waits = tokio::task::spawn_local(close_from(host, at)).abort_handle();
+            let waits = tokio::task::spawn_local(end_from(host, at)).abort_handle();
             self.closing.0 = Some((at, waits));
         }
     }
 
+    fn next_due(&self) -> Option<Stamp> {
+        let closes = self.registry.model().closes().map(|close| close.until);
+        closes.chain(self.registry.asks_end()).min()
+    }
+
     /// End everything that is due.
-    fn close_due(&mut self, now: Stamp) {
+    fn end_due(&mut self, now: Stamp) {
+        self.registry.end_asks(now);
         let closes = self.registry.model().closes();
         let due = closes.filter(|close| close.until <= now);
         let due: Vec<_> = due.map(|close| close.close).collect();
@@ -50,14 +57,13 @@ impl Server {
     }
 }
 
-async fn close_from(host: Host, at: Stamp) {
+async fn end_from(host: Host, at: Stamp) {
     let mut left = at.as_millis().saturating_sub(now_stamp().as_millis());
     loop {
         tokio::time::sleep(Duration::from_millis(left)).await;
         let waits = host.with(|server, now| {
-            server.close_due(now);
-            let mut closes = server.registry.model().closes();
-            closes.any(|close| close.until <= at)
+            server.end_due(now);
+            server.next_due().is_some_and(|next| next <= at)
         });
         if !waits {
             return;

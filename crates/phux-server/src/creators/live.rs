@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use phux_core::Stamp;
 use phux_core::block::{BlockKey, CreatorName};
 use phux_resource::creator::{
     Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status,
 };
 
 use super::registry::{Failed, Registry};
-use super::{Around, Keep};
+use super::{Around, Keep, News};
 
 /// Most ids of its own one creator may ever use. Each leaves a record for
 /// good, because it may be of something a person closed, and forgetting that
@@ -92,6 +93,28 @@ impl<K: Keep, A: Around> Registry<K, A> {
     pub fn asks(&self, block: BlockKey) -> Vec<Ask> {
         let live = self.live.get(&block);
         live.map_or_else(Vec::new, |live| live.asks.values().cloned().collect())
+    }
+
+    /// When each question ends that is asked for some time only.
+    pub fn asks_end(&self) -> impl Iterator<Item = Stamp> + '_ {
+        let asks = self.live.values().flat_map(|live| live.asks.values());
+        asks.filter_map(|ask| ask.until)
+    }
+
+    /// Withdraw the questions whose time is over. Their creators know that
+    /// time, so nothing is said to them.
+    pub fn end_asks(&mut self, now: Stamp) {
+        for (block, live) in &mut self.live {
+            let asks = live.asks.values();
+            let over = asks.filter(|ask| ask.until.is_some_and(|until| until <= now));
+            let over: Vec<_> = over.map(|ask| ask.id.clone()).collect();
+            for ask in &over {
+                live.settle(ask);
+            }
+            if !over.is_empty() {
+                self.around.news(News::Live(*block));
+            }
+        }
     }
 
     pub(super) fn check_room(&self, creator: &CreatorName, more: usize) -> Result<(), Failed> {

@@ -314,12 +314,13 @@ fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
     Ok(())
 }
 
-/// Whoever asked may be gone, and no page is to open for nobody.
+/// Whoever asked may be gone, and no page is to open for nobody. The server took
+/// it off the list by then, so the same words are a new question.
 #[test]
 fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     let mut question = Question::default();
     let link = WebLink::new("https://acme.example/").map_err(|why| why.why)?;
-    let turn = question.open_named("page", asked(&[]), Some(link), By::Command)?;
+    let turn = question.open_named("page", asked(&[]), Some(link.clone()), By::Command)?;
     let ask = turn.ask.ok_or("no question")?;
     assert_eq!(ask.form, Open::Known(AskForm::OpenLink));
     let left = ask.until.ok_or("it stays")?.0.saturating_sub(now_stamp().0);
@@ -331,14 +332,18 @@ fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     };
     let early = question.open_named("other", asked(&[]), None, dialog);
     assert!(early.is_err(), "somebody waits");
-    question.open = Some(Ask {
+    let over = Ask {
         until: Some(Stamp(1)),
         ..ask
-    });
-    assert!(
-        question
-            .open_named("other", asked(&[]), None, dialog)
-            .is_ok()
-    );
+    };
+    question.open = Some(over.clone());
+    let of = AskRef {
+        id: "page".to_owned(),
+        revision: None,
+    };
+    assert_eq!(question.state_of(&of), Some(AskState::Withdrawn));
+    question.open = Some(over);
+    let again = question.open_named("page", asked(&[]), Some(link), By::Command)?;
+    assert!(again.ask.is_some_and(|ask| ask.revision > turn.revision));
     Ok(())
 }
