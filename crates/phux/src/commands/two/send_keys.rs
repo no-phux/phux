@@ -42,7 +42,7 @@ pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
     let mut events = 0;
     for one in &found {
         let typed = two.keys_for(one, &args.keys).await?;
-        two.type_in(one, &typed, quiet).await?;
+        two.type_in(one, &typed, quiet, |_| Ok(())).await?;
         events = events.max(typed.len());
     }
     let panes: Vec<_> = found
@@ -87,11 +87,14 @@ impl Two {
 
     /// Put events into a block, with nothing of anyone else between them, and
     /// say what that is called.
+    ///
+    /// `is_meant` looks before every try whether it is still for what is there.
     pub(super) async fn type_in(
         &mut self,
         to: &wire::Match,
         events: &[InputEvent],
         quiet: Option<Quiet>,
+        is_meant: impl Fn(&Self) -> Result<(), Refusal>,
     ) -> Result<wire::OperationId, Refusal> {
         let mut sending = Sending {
             operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
@@ -104,6 +107,7 @@ impl Two {
         let until = quiet.map(|(_, patience)| Instant::now() + patience);
         let mut is_first = true;
         loop {
+            is_meant(self)?;
             let why = match self.link.send_input(&sending).await {
                 Ok(()) => return Ok(sending.operation),
                 Err(LinkError::Refused(why)) => why,
@@ -138,10 +142,24 @@ impl Two {
                     EXIT_WAIT_TIMEOUT,
                 ));
             }
-            tokio::time::sleep(LOOK).await;
+            self.listen(LOOK).await?;
             // Nothing went in, and that is remembered for the old one.
             sending.operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
         }
+    }
+
+    /// Take in for this long what the server says.
+    async fn listen(&mut self, long: Duration) -> Result<(), Refusal> {
+        let end = Instant::now() + long;
+        while let Ok(said) = tokio::time::timeout_at(end, self.link.next()).await {
+            match said {
+                Ok(_) => {}
+                // Whoever sends next finds out, and comes back.
+                Err(why) if why.is_lost() => return Ok(()),
+                Err(why) => return Err(why.into()),
+            }
+        }
+        Ok(())
     }
 
     /// What runs in a block whose session is watched.
