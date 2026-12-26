@@ -44,14 +44,15 @@ pub fn App.tend_shares(mut a: App) -> bool {
         a.windows[w].look_at_shares()
     }
     let shown: Vec<desk.base.PaneRef> = []
-    for w in a.windows { shown.append_move(w.shares_shown()) }
+    for w in a.windows { shown.append_move(w.areas.pages.in_view()) }
     for l in mut a.lines {
         let line = l.id
         l.core.show_beside([on.pane.clone() for on in shown if on.line == line])
         if std.mem.take(mut l.core.content_copy) is .Some(text) { a.effects.push(.Copy { text }) }
     }
     let any = false
-    for w in 0..a.windows.len() { for on in a.windows[w].shares_shown() { if a.tell_document(w, on) { any = true } } }
+    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { any = true } } }
+    if any { for w in mut a.windows { let frames = std.mem.take(mut w.facts.frames); for f in mut frames { w.tell_found(mut f) }; w.facts.frames = move frames } }
     any
 }
 
@@ -129,12 +130,16 @@ pub fn Window.tell_pictures(mut w: Window) { w.facts.pictures = [desk.base.Pictu
 
 pub fn Window.look_at_shares(mut w: Window) { desk.pages.look(mut w.areas.pages, w.facts) }
 
-/// Of what programs publish, what is in view.
-pub fn Window.shares_shown(w: Window) -> Vec<desk.base.PaneRef> { if w.areas.pages.open && w.areas.pages.on is .Some(on) { [on.clone()] } else { [] } }
+pub fn Window.touch_page(mut w: Window, on: desk.base.PaneRef, touch: desk.base.Touch, mut out: desk.base.Out) -> bool { desk.pages.touch(mut w.areas.pages, w.facts, on, touch, mut out) }
+
+/// Which match is in view, in each pane that is no terminal.
+pub fn Window.tell_found(w: Window, mut to: desk.base.Frame) {
+    for t in mut to.tiles { if w.facts.share(t.pane) is .Some(_) { t.found = if w.areas.pages.page_of(t.pane) is .Some(p) { p.reader.found() } else { .None } } }
+}
 
 /// All that may be a picture, and the file that is read when it is one.
 pub fn Window.shown(w: Window) -> Vec<Shown> {
-    let out: Vec<Shown> = [Shown { on: on.clone(), file: .None } for on in w.shares_shown()]
+    let out: Vec<Shown> = [Shown { on: on.clone(), file: .None } for on in w.areas.pages.in_view()]
     if w.areas.changes.open && !w.areas.changes.page.picture.is_empty() && w.areas.changes.doc is .Some(d) { out.push(Shown { on: d.on.clone(), file: .Some(d.path.clone()) }) }
     out
 }

@@ -1,17 +1,17 @@
 namespace desk.pane
 
 /// Draws the panes in view, each at its place, and their names above them.
-pub fn draw(s: State, f: desk.base.Facts, panes: Panes, mut v: ui.View<Msg>) {
+pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     for i in 0..f.frames.len() {
         names(f, f.frames[i], i, mut v)
         v.stack_at("frame", i, ui.Box.fill()) { mut v =>
             for k in 0..f.frames[i].tiles.len() {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
-                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, mut v) }
+                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, pages, mut v) }
             }
             for k in 0..f.frames[i].still.len() {
                 let t: view desk.base.Tile = f.frames[i].still[k]
-                at(mut v, "still", k, t.at) { mut v => still(f, t, panes, mut v) }
+                at(mut v, "still", k, t.at) { mut v => still(f, t, panes, pages, mut v) }
             }
         }
     }
@@ -23,9 +23,17 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
 }
 
-pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+/// What the pane shows, chosen by its format alone.
+priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    if f.share(t.pane) is .Some(x) && pages.page_of(t.pane) is .Some(p) {
+        let on = t.pane.clone()
+        v.scope("page", |move does: desk.pages.Msg| -> Msg { .Page { on: on.clone(), does: move does } }, |mut v: ui.View<desk.pages.Msg>| desk.pages.tile(p, f, x, ui.Size { w: t.at.w, h: t.at.h }, mut v))
+    } else if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
+}
+
+priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
-        if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
+        body(f, t, panes, pages, mut v)
         if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { pale(f, t, BESIDE, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
     }
@@ -58,9 +66,9 @@ priv fn pale(f: desk.base.Facts, t: desk.base.Tile, part: f32, mut v: ui.View<Ms
 }
 
 /// The last picture of a pane whose server is not reached now, paler than one that lives.
-priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.View<Msg>) {
+priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
-        if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
+        body(f, t, panes, pages, mut v)
         pale(f, t, 0.5, mut v)
     }
     v.describe(0, "${t.name}, not connected")

@@ -23,7 +23,7 @@ priv fn opened(f: desk.base.Facts) -> State {
 
 priv fn does(mut s: State, f: desk.base.Facts, move m: Msg) -> Vec<bphux.state.PageInput> {
     let out = desk.base.Out {}
-    update(mut s, f, move m, mut out)
+    update(mut s, f, .None, move m, mut out)
     let all: Vec<bphux.state.PageInput> = []
     for x in out.asks { if x is .Drive { input, .. } { all.push(input.clone()) } }
     all
@@ -98,4 +98,57 @@ test "each page keeps its own place, also while another one is shown" {
     f.shares.clear()
     look(mut s, f)
     assert s.pages.is_empty() && s.on is .None
+}
+
+/// The document of pane 1 stands among the panes, 400 points wide.
+priv fn tiled(focus: u32) -> (desk.base.Facts, State) {
+    let f = facts()
+    f.focus = .Some(at(focus))
+    let t = desk.base.Tile { pane: at(11), at: ui.Rect.new(0.0, 30.0, 400.0, 160.0) }
+    f.frames = [desk.base.Frame { line: at(1).line, tiles: [t] }]
+    let s = State {}
+    look(mut s, f)
+    let out = desk.base.Out {}
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some("# One\n\ntwo words\n\n${std.text.join(["more\n" for _ in 0..50], "\n")}") }, mut out)
+    (f, s)
+}
+
+test "a document among the panes does what a pane does, by the same commands" {
+    let (f, s) = tiled(11)
+    assert s.in_view() == [at(11)] && s.pages[0].room == ui.Size { w: 400.0, h: 160.0 }
+    let out = desk.base.Out {}
+    assert touch(mut s, f, at(11), .Input { input: .Scroll { delta_lines: -5, mods: vt.KeyMods {}, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 } }, mut out)
+    assert s.pages[0].reader.top == 5
+    assert touch(mut s, f, at(11), .Find { text: "words", exact: false }, mut out)
+    assert s.pages[0].reader.found() == .Some((1, 1))
+    assert touch(mut s, f, at(11), .Found, mut out) && s.pages[0].reader.found() is .None
+    assert !s.selected(f, at(11))
+    assert touch(mut s, f, at(11), .SelectAll, mut out) && s.selected(f, at(11))
+    assert touch(mut s, f, at(11), .Input { input: .Copy }, mut out)
+    assert out.asks[0] is .Copy { text } && text.contains("two words")
+    // A terminal is the pane's own matter.
+    assert !touch(mut s, f, at(1), .SelectAll, mut out)
+}
+
+test "keys reach a document only while it is the pane with the keyboard" {
+    let space = ui.InputEvent { kind: .Text { text: " " }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
+    let (f, s) = tiled(11)
+    assert key(s, f, space) is .Some(.Page { rows: 1 })
+    let (g, t) = tiled(1)
+    assert key(t, g, space) is .None
+}
+
+test "what stands among the panes is not in the panel too" {
+    let (f, s) = tiled(1)
+    s.open = true
+    look(mut s, f)
+    assert s.on == .Some(at(12))
+    // Back in the panel it is where the person was.
+    let out = desk.base.Out {}
+    let _ = touch(mut s, f, at(11), .Bottom, mut out)
+    let was = s.pages[0].reader.top
+    f.frames.clear()
+    f.shares.retain { x => x.on != at(12) }
+    look(mut s, f)
+    assert s.on == .Some(at(11)) && was > 0 && s.pages[0].reader.top > 0
 }

@@ -24,3 +24,31 @@ test "output is not read before the next picture, unless a key is on its way" {
     s.rest(5000)
     assert s.watch() == .Some(3)
 }
+
+test "what a server has no room for waits, in order, and what it says meanwhile is read" {
+    provide { std.os.Libc, std.sys.Clock } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let s = Server.at("/nowhere", "", .Last)
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        // Far more than a socket holds.
+        let all = std.bytes.Bytes.new()
+        for i in 0u32..1000000 { all.push_u32_be(i) }
+        core.out.push_bytes(all)
+        s.send(mut core)
+        assert s.tx.len() > 0 && s.wake(0) == .Some(FULL_NS)
+        // It says something without reading first.
+        let word = std.bytes.Bytes.new()
+        bphux.ping(mut word, 2)
+        assert std.os.send(theirs, word)? == word.len()
+        assert s.read(mut core)
+        core.out.clear()
+        let got = std.bytes.Bytes.new()
+        while got.len() < all.len() {
+            while (try got.read_from_fd_upto(theirs, READ)) is .Ok(n) { if n == 0 { break } }
+            s.send(mut core)
+        }
+        s.close()
+        assert got == all
+    }
+}
