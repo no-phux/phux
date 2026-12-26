@@ -341,6 +341,9 @@ pub struct Applied {
     pub views: Vec<Kept<ViewAt>>,
     /// The close it asked for, while that can still be undone.
     pub closing: Option<Kept<Closing>>,
+    /// Whether it was a close. Only `RECEIPT_READ` says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_close: Option<bool>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

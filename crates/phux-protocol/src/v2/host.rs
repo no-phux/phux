@@ -1,0 +1,88 @@
+//! What a client can ask of the machine a server runs on.
+//!
+//! These are methods of [`Target::Host`](super::Target::Host). They need no
+//! block: one only tells which folder it is in, whatever kind it is. Each only
+//! reads, and is asked in [`JSON`]. All of them take `Input`, for they show
+//! what no pane does: a client that only looks gets none.
+
+use bytes::{Bytes, BytesMut};
+use serde::{Deserialize, Serialize};
+
+use crate::checkout::CheckoutRequest;
+use crate::wire::encode::Encoder;
+use crate::wire::frame::{FileChunk, FrameKind, write_file_chunk};
+
+/// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
+/// [`CheckoutAnswer`](crate::checkout::CheckoutAnswer) in [`JSON`].
+pub const CHECKOUT: &str = "host.checkout";
+/// A piece of a file. Asked a [`FileAsked`], it answers in [`PIECE`].
+pub const FILE: &str = "host.file";
+/// The folders in one. Asked a [`FolderAsked`], it answers the 1.x message
+/// `DIRECTORY_LISTING` in [`REPLY`].
+pub const FOLDER: &str = "host.folder";
+/// Paths that some letters fit. Asked a [`PathsAsked`], it answers the 1.x
+/// message `PATH_RESULTS` in [`REPLY`].
+pub const PATHS: &str = "host.paths";
+
+/// How each is asked.
+pub const JSON: &str = "host.json/1";
+/// The fields of a 1.x message ([`reply_bytes`]).
+pub const REPLY: &str = "host.reply/1";
+/// A piece of a file, as 1.x has it ([`piece_bytes`]).
+pub const PIECE: &str = "host.piece/1";
+
+/// What [`CHECKOUT`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckoutAsked {
+    /// The whole path of a folder anywhere in the checkout.
+    pub folder: String,
+    /// What to say of it. One that changes the checkout is refused.
+    pub request: CheckoutRequest,
+}
+
+/// What [`FILE`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileAsked {
+    /// The whole path.
+    pub path: String,
+    /// The byte to begin at.
+    pub offset: u64,
+    /// The most bytes to answer with.
+    pub max_bytes: u32,
+}
+
+/// What [`FOLDER`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderAsked {
+    /// The folder. Empty is the home.
+    pub path: String,
+}
+
+/// What [`PATHS`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathsAsked {
+    /// The folder to look in.
+    pub root: String,
+    /// What to look for.
+    pub query: String,
+    /// Look beneath it too.
+    pub recursive: bool,
+}
+
+/// The fields of a 1.x message, as [`REPLY`] has them.
+#[must_use]
+pub fn reply_bytes(message: &FrameKind) -> Bytes {
+    // The length and the type go before them.
+    const HEADER: usize = 5;
+    let mut out = BytesMut::new();
+    message.encode(&mut out);
+    out.freeze().slice(HEADER..)
+}
+
+/// A piece of a file, as [`PIECE`] has it.
+#[must_use]
+pub fn piece_bytes(chunk: &FileChunk) -> Bytes {
+    let mut out = BytesMut::new();
+    write_file_chunk(chunk, &mut Encoder::new(&mut out));
+    out.freeze()
+}
