@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use phux_protocol::checkout::CheckoutAnswer;
+use phux_protocol::checkout::{CheckoutAnswer, CheckoutRefusalCode};
 
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
@@ -37,8 +37,8 @@ async fn until_new(seen: &str, look: impl AsyncFn() -> String) -> CheckoutAnswer
     loop {
         let begun = Instant::now();
         let Ok(stamp) = timeout_at(until + LATE, look()).await else {
-            let stamp = seen.to_owned();
-            return CheckoutAnswer::Stamp { stamp };
+            let why = "the folder does not answer";
+            return super::refused(CheckoutRefusalCode::Timeout, why);
         };
         let now = Instant::now();
         if stamp != seen || now >= until {
@@ -67,11 +67,10 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn a_look_that_never_ends_is_answered_with_what_was_seen() {
+    async fn a_look_that_never_ends_is_refused() {
         let begun = Instant::now();
         let answer = until_new("x", std::future::pending::<String>).await;
-        let stamp = "x".to_owned();
-        assert_eq!(answer, CheckoutAnswer::Stamp { stamp });
+        assert!(matches!(answer, CheckoutAnswer::Refused(_)), "{answer:?}");
         assert_eq!(begun.elapsed(), WAIT + LATE);
     }
 }
