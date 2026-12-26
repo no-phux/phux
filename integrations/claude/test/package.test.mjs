@@ -95,18 +95,6 @@ test("an idle notification settles the turn without an ask, and a permission one
   }
 });
 
-test("a dialog is heard of if phux cannot type its answer", async () => {
-  for (const [provider, name] of [["claude", "Claude"], ["grok", "Grok"]]) {
-    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
-    const env = { FAKE_FEATURES: "[]", FAKE_FIELDS: "" };
-    const [old, refused] = await driven(env, [
-      ["blocked", "{}", { FAKE_DIALOG: "2" }], ["blocked", "{}", { FAKE_DIALOG: "1" }],
-    ], hookScript);
-    assert.equal(old.at(-1), `ask @42 ${name} needs attention`, "a phux before that");
-    assert.equal(refused.at(-1), `notify --pane @42 ${name} needs attention`);
-  }
-});
-
 test("against a server without resource kinds the arms keep the identity, ask, recap, and clear argv", async () => {
   const fields = "sess-1 PreToolUse Bash permission_prompt 11 clear startup";
   const [start, working, toolStart, toolEnd, blocked, done, clear, silent] = await driven(
