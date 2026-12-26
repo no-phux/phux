@@ -180,7 +180,7 @@ fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>
     let json = crate::json_output_requested();
     // The verb says so itself when there is none.
     let runtime = super::build_cli_runtime().ok()?;
-    let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
+    let is_here = is_line_two(&socket) && !super::attach::far::is_way(&socket);
     let link = if starts && is_here {
         let link = alive::started(&runtime, &socket, json);
         if link.is_ok() && !json {

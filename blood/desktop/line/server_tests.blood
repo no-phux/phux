@@ -25,6 +25,27 @@ test "output is not read before the next picture, unless a key is on its way" {
     assert s.watch() == .Some(3)
 }
 
+test "a line that begins with 2.0 greets with it, and asks for its session at once" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        let s = Server.at("/nowhere", "box", .Name { name: "work" })
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        core.look_everywhere()
+        core.two = .Some(s.link())
+        let _ = s.greet(mut core)
+        s.close()
+        assert core.two is .Some(_)
+        let got = std.bytes.Bytes.new()
+        let _ = got.read_from_fd_upto(theirs, READ)?
+        let kinds: Vec<u8> = []
+        let at: u64 = 0
+        while bphux.frame_len(got, at)? is .Some(n) { kinds.push(got.view_of()[at + 4]); at += 4 + n }
+        assert kinds[0..3] == [bphux.HELLO, bphux.two.SUBSCRIBE, bphux.two.SESSION_READ]
+    } }
+}
+
 test "what a server has no room for waits, in order, and what it says meanwhile is read" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let (ours, theirs) = std.os.unix_pair_nonblocking()?

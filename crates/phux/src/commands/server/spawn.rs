@@ -9,6 +9,7 @@ use super::run::open_server_log;
 use super::{
     AUTO_SPAWN_SOCKET_TIMEOUT, EnsureDisposition, SPAWN_LOCK_TIMEOUT, ensure, socket_poll_interval,
 };
+use crate::commands::attach::far::is_way;
 
 /// Environment variable that gives an auto-spawned daemon an idle backstop,
 /// in seconds (`1..=86_400`, as `--exit-after-idle`). Public so the
@@ -294,6 +295,10 @@ pub(super) fn ensure_server_with(
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
+    // The server is on another computer, and nothing here starts or upgrades it.
+    if is_way(socket_path) {
+        return Ok(EnsureDisposition::Reused);
+    }
     if socket::probe_settled(socket_path) == SocketState::Live {
         // A live socket may be a supervised server login started; retire a
         // leftover `--adopt` marker.
