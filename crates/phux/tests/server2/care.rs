@@ -1,9 +1,15 @@
 //! What a person looks at and changes of the server itself.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
+use phux_core::OperationId;
+use phux_protocol::v2::host::{JSON, RELOAD};
+use phux_protocol::v2::{Opaque, Target};
+
 use crate::cli::{phux, shows};
+use crate::client::Client;
 use crate::person::configure;
 use crate::server::Server;
 
@@ -11,8 +17,7 @@ use crate::server::Server;
 fn shell(home: &Path, name: &str) {
     let path = home.join(name);
     fs::write(&path, format!("#!/bin/sh\necho I am {name}\nexec cat\n")).unwrap();
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    fs::set_permissions(&path, mode).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     let text = format!("[defaults]\nshell = \"{}\"\n", path.display());
     configure(home, &text).unwrap();
 }
@@ -25,19 +30,22 @@ fn opened(server: &Server, args: &[&str]) -> String {
 #[test]
 fn a_config_that_is_read_again_counts_for_what_starts_next() {
     let home = tempfile::tempdir().unwrap();
-    shell(home.path(), "one");
+    shell(home.path(), "sh-one");
     let server = Server::at(home);
     let first = opened(&server, &["new", "--json", "-s", "work"]);
-    shows(&server, &first, "I am one");
+    shows(&server, &first, "I am sh-one");
 
-    shell(server.home.path(), "two");
+    shell(server.home.path(), "sh-two");
     let said = phux(&server, &["config", "reload"]).out;
     assert!(said.contains("applied it (changed: defaults)"), "{said}");
     assert!(said.contains("clients take it up when they attach"));
     let next = opened(&server, &["spawn", "--json", "--session", "work"]);
-    shows(&server, &next, "I am two");
+    shows(&server, &next, "I am sh-two");
     let screen = phux(&server, &["snapshot", &first]).out;
-    assert!(!screen.contains("two"), "what runs is as it was: {screen}");
+    assert!(
+        !screen.contains("sh-two"),
+        "what runs is as it was: {screen}"
+    );
 
     let again = phux(&server, &["config", "reload", "--json"]).json();
     assert_eq!(again["changed"].as_array().unwrap().len(), 0);
@@ -59,34 +67,22 @@ fn what_only_counts_at_the_start_is_named() {
 #[test]
 fn a_broken_config_changes_nothing() {
     let home = tempfile::tempdir().unwrap();
-    shell(home.path(), "one");
+    shell(home.path(), "sh-one");
     let server = Server::at(home);
-    let ask = || {
-        let args = phux_protocol::v2::Opaque::new(phux_protocol::v2::host::JSON, "{}");
-        let mut client = crate::client::Client::new(&server.socket());
-        {
-            use phux_protocol::v2::Target;
-            let id = phux_core::OperationId::from_bytes([9; 16]);
-            client.call(
-                Target::Host,
-                phux_protocol::v2::host::RELOAD,
-                args,
-                id,
-                false,
-            )
-        }
-    };
     configure(server.home.path(), "[defaults\n").unwrap();
     assert_ne!(phux(&server, &["config", "reload"]).code, Some(0));
-    ask().expect_err("a server takes no broken config");
+    let id = OperationId::from_bytes([9; 16]);
+    Client::new(&server.socket())
+        .call(Target::Host, RELOAD, Opaque::new(JSON, "{}"), id, false)
+        .expect_err("a server takes no broken config");
     let first = opened(&server, &["new", "--json", "-s", "work"]);
-    shows(&server, &first, "I am one");
+    shows(&server, &first, "I am sh-one");
 }
 
 #[test]
 fn doctor_finds_a_server_that_answers() {
     let server = Server::new();
-    phux(&server, &["new", "--json", "-s", "work"]).out;
+    opened(&server, &["new", "--json", "-s", "work"]);
     let said = phux(&server, &["doctor", "--json"]).json();
     let checks = said["checks"].as_array().unwrap();
     let of = |name| checks.iter().find(|check| check["name"] == name);

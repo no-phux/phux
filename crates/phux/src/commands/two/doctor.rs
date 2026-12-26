@@ -24,6 +24,8 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
         }
     };
     let here = host.sessions.iter().filter(|line| line.host == host.host);
+    // The intake is there before anyone made a session.
+    let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
     let blocks: usize = here.clone().map(|line| line.blocks as usize).sum();
     Check::pass(
         "server",
