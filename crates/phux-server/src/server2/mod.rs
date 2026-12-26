@@ -239,7 +239,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
     // The store is locked, so nobody else writes in this directory.
-    let _audit = Recording::start_in(&config.dir);
+    let audit = Recording::start_in(&config.dir);
 
     let mut before = take_over(config.again.as_ref());
     let names = config.creators.iter().map(|one| one.declare().name);
@@ -320,6 +320,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host));
     keep_awake::release();
+    // Whoever finds the address free starts here at once.
+    drop(audit);
+    host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     ended
 }
