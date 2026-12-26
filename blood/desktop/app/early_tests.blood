@@ -124,6 +124,26 @@ test "keys for a pane that is away wait for that pane and its program" {
     assert left(mut a, 0) == "" && a.lines[0].note() == LEFT_OUT
 }
 
+test "keys for a session that is back before its panes are kept, or said to be left out" {
+    let a = typing_app()
+    a.lines[0].last = a.lines[0].keyed()
+    // The server was started anew. It has the session, and has not started the programs in it yet.
+    let (tabs, panes) = (std.mem.take(mut a.lines[0].core.client.tabs), std.mem.take(mut a.lines[0].core.client.panes))
+    tap(mut a, "a")
+    let _ = a.settle()
+    assert left(mut a, 0) == "" && a.early.len() == 1
+    a.lines[0].core.client.tabs = move tabs
+    a.lines[0].core.client.panes = move panes
+    let _ = a.settle()
+    std.test.assert_eq("back", left(mut a, 0), "1:a ")
+    a.lines[0].core.client.tabs = []
+    a.lines[0].core.client.panes = []
+    tap(mut a, "b")
+    a.now += BACK_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[0].note() == LEFT_OUT
+}
+
 test "what waits has a limit in number and in time" {
     let a = typing_app()
     a.show(0, place_of(a, "b"), .Right)

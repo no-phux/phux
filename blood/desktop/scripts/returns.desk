@@ -16,7 +16,7 @@ wait in-42
 sh phux server restart
 wait ended 0
 gone in-42
-wait mine
+wait started again
 type echo $(phux ls | grep -c mine)-$((6*7))
 key enter
 wait -42
