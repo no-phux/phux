@@ -1,0 +1,96 @@
+//! Views of an output that shows only its newest, and how a picture is sent.
+
+use bytes::Bytes;
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady};
+use phux_resource::creator::{Body, RunAt, Size, Tag};
+
+use super::State;
+use crate::server2::client::Client;
+use crate::server2::host::Server;
+use crate::server2::same;
+use crate::server2::sizes::ViewId;
+
+/// A picture for one view.
+pub(super) struct Whole<'a> {
+    pub(super) cut: u32,
+    pub(super) after: u64,
+    pub(super) size: Option<Size>,
+    pub(super) format: &'a Tag,
+    pub(super) leaves_out: bool,
+    pub(super) body: &'a Body,
+}
+
+impl Whole<'_> {
+    /// In pieces, so that what is typed does not wait for all of a large one.
+    pub(super) fn send(&self, client: &Client, stream: StreamId) {
+        let cut = self.cut;
+        client.out.say(CutBegin {
+            stream,
+            cut,
+            after: self.after,
+            size: self.size.map(same::size),
+            format: self.format.as_str().into(),
+            leaves_out: self.leaves_out.then_some(true),
+        });
+        let body = Bytes::clone(self.body);
+        for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {
+            let to = body.len().min(from + client.chunk);
+            client.out.say_picture(CutChunk {
+                stream,
+                cut,
+                index: u32::try_from(index).unwrap_or(u32::MAX),
+                bytes: wire::Data(body.slice(from..to)),
+            });
+        }
+        client.out.say(CutReady { stream, cut });
+    }
+}
+
+impl Server {
+    /// An output that shows only its newest has a new one.
+    pub(in crate::server2) fn renewed(&mut self, at: RunAt, output: &Tag) {
+        for id in self.views.of_block(at.block, Some(at.run)) {
+            let view = self.views.all.get(&id);
+            if view.is_some_and(|view| view.output == *output) {
+                self.renew(id);
+            }
+        }
+    }
+
+    /// Send the newest to a view that has an older one. A client that reads
+    /// slowly gets it once it has caught up, and never hears of those between.
+    pub(super) fn renew(&mut self, id: ViewId) {
+        let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
+        else {
+            return;
+        };
+        let State::Shows(has) = &mut view.state else {
+            return;
+        };
+        let rest = self.registry.around();
+        let newest = rest.newest(view.block, view.run, &view.output);
+        if let Some(newest) = newest.filter(|newest| newest.version > *has) {
+            if client.out.is_full() || client.out.has_picture() {
+                return;
+            }
+            *has = newest.version;
+            self.views.turns += 1;
+            view.turn = self.views.turns;
+            view.cuts += 1;
+            let whole = Whole {
+                cut: view.cuts,
+                after: newest.version,
+                size: newest.value.size,
+                format: &newest.value.format,
+                leaves_out: false,
+                body: &newest.value.body,
+            };
+            whole.send(client, id.1);
+        }
+        if let Some(why) = view.ending {
+            self.end_view(id, why, None);
+        }
+    }
+}

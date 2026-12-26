@@ -8,7 +8,7 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{Input, Resize, ViewUp};
 use phux_protocol::v2::creator::{BlockInput, BlockResize, SnapshotOutput, StreamOutput};
 use phux_protocol::v2::relay::{Numbers, Passing};
-use phux_protocol::v2::server::{CutChunk, LogRecord, Output, Snapshot, ViewDown};
+use phux_protocol::v2::server::{CutChunk, LogRecord, Output, ViewDown};
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Data, FromClient, FromCreator, FromServer, Open, RunId, Size,
     SizeUnit, Stamp, ToClient, ToCreator, ToServer,
@@ -149,7 +149,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
     all
 }
 
-fn down(stream: StreamId, bytes: &Data) -> [ToClient; 5] {
+fn down(stream: StreamId, bytes: &Data) -> [ToClient; 4] {
     let bytes = || bytes.clone();
     [
         Output {
@@ -175,14 +175,6 @@ fn down(stream: StreamId, bytes: &Data) -> [ToClient; 5] {
             withheld: None,
             source_seq: Some(1),
             by: None,
-            body: bytes(),
-        }
-        .into(),
-        Snapshot {
-            stream,
-            version: 1,
-            size: Some(SIZE),
-            format: "acme.a/1".into(),
             body: bytes(),
         }
         .into(),
@@ -261,7 +253,6 @@ impl Carries for FromServer {
             Self::Client(ToClient::Output(m)) => Some(&m.bytes),
             Self::Client(ToClient::CutChunk(m)) => Some(&m.bytes),
             Self::Client(ToClient::LogRecord(m)) => Some(&m.body),
-            Self::Client(ToClient::Snapshot(m)) => Some(&m.body),
             Self::Client(ToClient::ViewDown(m)) => Some(&m.bytes),
             Self::Creator(ToCreator::BlockInput(m)) => Some(&m.bytes),
             _ => None,
