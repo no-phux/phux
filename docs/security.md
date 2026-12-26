@@ -225,7 +225,7 @@ Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
 secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
 (0700, one 0600 file per pane; a server on another socket has its own beside
-its store in `org/sockets/`) holds the last lines of each pane's main screen,
+its store in `org/sockets/`, and one of 2.0 has `scrollback/` beside its store) holds the last lines of each pane's main screen,
 as text and colors.
 
 - The files are not encrypted; use full-disk encryption. Your own backups of

@@ -1,6 +1,8 @@
 use std::os::unix::fs::PermissionsExt as _;
+use std::time::Duration;
 
 use phux_core::{Actor, ExitPolicy, TerminalLaunch};
+use phux_terminal_api::KEPT_SCROLLBACK_MAX_BYTES;
 
 use super::*;
 

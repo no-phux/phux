@@ -23,7 +23,7 @@ use super::left::{self, Left};
 use super::question::Question;
 use super::run::{Before, Run, Told};
 use super::signals::{Sent, Signals};
-use super::start::Reports;
+use super::start::{Reports, launch};
 use super::{Terminals, lock, typing};
 use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
@@ -194,7 +194,11 @@ impl Terminals {
             state,
         };
         let session = Arc::default();
+        let start = &resume.start;
+        let launch = launch(start.flavor.as_str(), &start.options).ok();
+        let kept = self.kept.as_ref().zip(launch);
         let reports = Reports {
+            kept: kept.and_then(|(kept, launch)| kept.of(key.0, &launch)),
             token: head.secret,
             clock: head.last.program.as_ref().map(|it| (it.pid, it.time)),
         };

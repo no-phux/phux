@@ -32,6 +32,7 @@ pub mod hooks;
 pub mod hub;
 pub mod id_bridge;
 pub mod keep_awake;
+pub(crate) mod kept_lines;
 mod legacy1;
 #[cfg(feature = "line2")]
 pub mod migrate;

@@ -65,7 +65,7 @@ mod org_scale_tests;
 #[cfg(test)]
 mod scope_matrix;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod workload_auth;
 
 pub(crate) use commands::*;

@@ -303,8 +303,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     offer_agent(&host, address.path(), &config.stop);
     let own = address.path().to_owned();
-    let terminals = Terminals::new(config.engine, settings, start.login, own);
-    let terminals = Arc::new(terminals);
+    let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
@@ -319,6 +318,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
     let ended = (before.is_none() && start.again).then_some(ended);
+    // Whose lines are kept is known before anything runs.
+    terminals.keep_lines(&host);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
@@ -372,11 +373,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     // Nobody else comes in, and the ways in stay until those here have heard.
     open.send_replace(false);
-    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
-        if let Some(beside) = beside {
-            beside.end().await;
-        }
-    });
+    tokio::join!(
+        terminals.shut(&host, LAST_WORDS),
+        handover::part(&host),
+        end_plugins(beside)
+    );
     hangs_up.cancel();
     if let Some(outside) = outside {
         drop(tokio::time::timeout(HANGS_UP_WITHIN, outside).await);
@@ -387,6 +388,12 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+async fn end_plugins(beside: Option<Beside>) {
+    if let Some(beside) = beside {
+        beside.end().await;
+    }
 }
 
 /// Where it is reached. One that goes on for another has that address already.
