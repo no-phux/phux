@@ -19,6 +19,8 @@ pub struct Look {
     /// The size it is drawn at, and the one the server was told.
     priv size: (u64, u64),
     priv told: (u64, u64, Option<(u64, u64)>),
+    /// The display then. None before what is no terminal was told of it, as it is asked for in cells.
+    priv on: Option<Display> = .None,
     /// The run when it was asked for, and whether that was only starting.
     priv of: (u64, bool),
     /// What was typed before it was open.
@@ -34,6 +36,27 @@ pub struct Look {
     priv starts: Option<(u32, u64)> = .None,
     /// Its view is over because what runs it went away. That may come back and go on with the same run.
     priv left: bool = false,
+}
+
+/// What a client that is no terminal draws on. It can draw every picture, and not PNG alone.
+@derive(Copy, Eq)
+pub struct Display {
+    /// The pixels of a cell, which are seldom whole.
+    pub cell: (f32, f32),
+    /// How many pixels make a point, in percent.
+    pub dense: u64,
+    /// Pixels at the bottom of a tile that takes input, where the client writes something of its own.
+    pub foot: f32,
+}
+
+/// A line of text is about 20 points high, however dense the display is.
+priv fn display_of(cell: (u64, u64)) -> Display { Display { cell: (cell.0.to_f32(), cell.1.to_f32()), dense: std.num.clamp((cell.1 + 10) / 20, 1, 4) * 100, foot: 0.0 } }
+
+priv fn whole(n: f32) -> u64 { std.num.max((n + 0.01).to_u64(), 1) }
+
+/// How many pixels there are for so many cells, whole ones only.
+priv fn pixels(d: Display, cols: u64, rows: u64, foot: f32) -> (u64, u64) {
+    (whole(cols.to_f32() * d.cell.0), whole(rows.to_f32() * d.cell.1 - foot))
 }
 
 /// Typed ahead of a view that is slow to open, or of a server that is upgraded, which can take minutes. It is
@@ -60,6 +83,12 @@ priv fn Look.hold(mut l: Look, act: u8, event: [u8]) -> bool {
 }
 
 pub fn Link.look_at(l: Link, block: Key) -> Option<u64> { l.looks.find_index { x => x.block == block } }
+
+/// Whether keys and the pointer go to it.
+pub fn Link.takes_events(l: Link, block: Key) -> bool {
+    let i = l.look_at(block) ?? { return false }
+    if l.looks[i].view is .Open { events, .. } { events is .Some(_) } else { false }
+}
 
 pub fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
     for x in l.looks { if x.view is .Open { stream: s, .. } { if s == stream { return .Some(x.block) } } }
@@ -190,18 +219,27 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
 pub fn Link.open_view(mut l: Link, mut out: std.bytes.Bytes, i: u64, up: [u8]) {
     let request = l.number()
     let (cols, rows) = l.looks[i].size
-    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, up)
+    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, l.display is .Some(_), up)
     l.looks[i].view = .Asked { request }
     l.looks[i].has_older = !up.is_empty()
     l.looks[i].told = (cols, rows, l.cell)
+    l.looks[i].on = .None
 }
 
 /// Tells the server the size that a view has here now. That of a client which only looks counts for nothing there.
 priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) {
     let (cols, rows) = l.looks[i].size
     let cells = if l.looks[i].view is .Open { cells, .. } { cells } else { false }
-    if !cells || l.watches || l.looks[i].told == (cols, rows, l.cell) { return }
-    resize_view(mut out, stream, cols, rows, l.cell)
+    let same = l.looks[i].told == (cols, rows, l.cell)
+    if l.watches { return }
+    if cells { if same { return }; resize_view(mut out, stream, cols, rows, l.cell) }
+    else {
+        let d = l.display ?? display_of(l.cell ?? { return })
+        if same && l.looks[i].on == .Some(d) { return }
+        let (wide, high) = pixels(d, cols, rows, if l.takes_events(l.looks[i].block) { d.foot } else { 0.0 })
+        resize_pixels(mut out, stream, wide, high, d.dense)
+        l.looks[i].on = .Some(d)
+    }
     l.looks[i].told = (cols, rows, l.cell)
 }
 
