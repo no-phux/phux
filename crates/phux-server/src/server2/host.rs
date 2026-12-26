@@ -19,6 +19,7 @@ use super::approvals::Approvals;
 use super::awake::Awake;
 use super::came::Came;
 use super::client::Client;
+use super::clipboard::Clipboards;
 use super::closing::Closing;
 use super::forwards::Forwards;
 use super::handover::{Door, Waits};
@@ -67,6 +68,7 @@ pub(super) struct Server {
     pub(super) agents: Told,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
+    pub(super) clipboards: Clipboards,
     pub(super) linked: Linked,
     /// What came along from a 1.x server, if anything did.
     pub(super) came: Option<Came>,
@@ -142,6 +144,7 @@ impl Host {
                 agents: Told::default(),
                 awake: Awake::default(),
                 keys: Broker::default(),
+                clipboards: Clipboards::default(),
                 linked: Linked::default(),
                 came: None,
                 clients: BTreeMap::new(),
@@ -186,6 +189,7 @@ impl Host {
         let mut server = self.server.borrow_mut();
         let now = now_stamp();
         let done = step(&mut server, now);
+        server.settle_clipboards();
         server.tell(now);
         server.wait_for_due();
         // More than one door may be waiting. The wake loop has its own notify,

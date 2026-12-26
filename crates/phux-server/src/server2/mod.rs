@@ -68,6 +68,7 @@ mod calls;
 mod came;
 mod changes;
 mod client;
+mod clipboard;
 mod closing;
 mod computers;
 mod copies;

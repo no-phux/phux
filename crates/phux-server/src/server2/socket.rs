@@ -496,6 +496,7 @@ impl super::host::Server {
 
     /// A client is gone, and so is all it had open.
     pub(super) fn leave(&mut self, id: u32) {
+        self.withdraw_clipboard(id);
         self.withdraw_approvals_of(id);
         self.shows_no_more(id);
         self.forward_no_more(id);

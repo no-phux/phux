@@ -58,6 +58,14 @@ impl Line {
 }
 
 impl Sizes {
+    /// Where a client stands in the line of a block: whoever typed there last is
+    /// the first.
+    pub(super) fn place_of(&self, block: BlockKey, client: u32) -> usize {
+        let line = self.0.get(&block).map(|line| line.views.iter());
+        let at = line.and_then(|mut line| line.position(|((of, _), _)| *of == client));
+        at.unwrap_or(usize::MAX)
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.0.remove(&block);
     }

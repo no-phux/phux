@@ -290,7 +290,8 @@ it, even when the pane runs on another host. The attached client treats them
 as the pane's own OSC 52 write and read, so `defaults.clipboard-write` and
 `defaults.clipboard-read` apply, with the same prompt
 ([clipboard](./program-sequences.md#clipboard-osc-52)). A paste exits 1 when
-the read is denied or declined. Shims make `pbcopy` and `pbpaste` use them:
+the read is denied or declined. On a 2.0 server a copy does too, and so do both
+when no person's client has the pane in front. Shims make `pbcopy` and `pbpaste` use them:
 
 ```sh
 printf '#!/bin/sh\nexec phux clipboard copy\n' > ~/bin/pbcopy

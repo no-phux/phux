@@ -10,6 +10,7 @@ use phux_config::instance::running_executable;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
+use phux_protocol::v2::host::clipboard;
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS, CheckoutAsked,
     FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS,
@@ -25,6 +26,7 @@ use tokio::time::Instant;
 
 use super::again;
 use super::approvals;
+use super::clipboard as clipboards;
 use super::forwards;
 use super::host::Host;
 use super::keys;
@@ -41,11 +43,14 @@ use crate::ssh_agent::Brokers as _;
 const WITHIN_MS: u32 = 100_000;
 
 /// Those that do more than read.
-const WRITES: [&str; 10] = [
+const WRITES: [&str; 13] = [
     APPROVE,
     KEEP_AWAKE,
     PUT,
     SSH_REPLY,
+    clipboard::COPY,
+    clipboard::PASTE,
+    clipboard::REPLY,
     forward::ANNOUNCE,
     forward::CLOSE,
     forward::LISTEN,
@@ -57,11 +62,11 @@ const WRITES: [&str; 10] = [
 pub(super) type Answered = Result<Opaque, CallFailed>;
 
 /// Whoever has the right to type could run the same in a shell, and nobody else
-/// reads more of the machine than what its blocks show. The search takes nothing
-/// by itself: it asks for each block that it looks in. Only who may do
-/// everything replaces the server, makes it read the config again, or reads the
-/// command line of a block, which may hold a secret. What is about approvals
-/// takes no verb: it is for the owner alone ([`is_owners`]).
+/// reads more of the machine than what its blocks show. The search and the
+/// clipboard take nothing by themselves: they ask for each block that they are
+/// about. Only who may do everything replaces the server, makes it read the
+/// config again, or reads the command line of a block, which may hold a secret.
+/// What is about approvals takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
@@ -115,7 +120,16 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         timeout_ms: u32::MAX,
         ..method((name, &[Verb::Input][..]))
     });
-    let others = [APPROVALS, APPROVE, SEARCH].map(|name| (name, &[][..]));
+    let others = [
+        APPROVALS,
+        APPROVE,
+        SEARCH,
+        clipboard::COPY,
+        clipboard::NEXT,
+        clipboard::PASTE,
+        clipboard::REPLY,
+    ];
+    let others = others.map(|name| (name, &[][..]));
     let reads = types
         .into_iter()
         .chain(looks)
@@ -139,6 +153,18 @@ pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
 /// Whether only who approves things may ask it.
 pub(super) fn is_owners(name: &str) -> bool {
     [APPROVALS, APPROVE].contains(&name)
+}
+
+/// Whether it asks for the right to type into the block that it is about, and
+/// so takes none on the whole computer.
+pub(super) fn is_about_a_block(name: &str) -> bool {
+    [clipboard::COPY, clipboard::PASTE, clipboard::REPLY].contains(&name)
+}
+
+/// Whether it waits for something that may never come. A server that goes owes
+/// no answer to it.
+pub(super) fn waits_for_news(name: &str) -> bool {
+    [APPROVALS, SSH_NEXT, clipboard::NEXT].contains(&name)
 }
 
 /// `client` asks it.
@@ -221,6 +247,16 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
         }
+        clipboard::COPY => {
+            let ask: clipboard::Copied = asked(&call)?;
+            json(&clipboards::ask(&host, client, ask.block, Some(ask.text)).await?)
+        }
+        clipboard::PASTE => {
+            let ask: clipboard::Paste = asked(&call)?;
+            json(&clipboards::ask(&host, client, ask.block, None).await?)
+        }
+        clipboard::NEXT => json(&clipboards::next(&host, client).await),
+        clipboard::REPLY => json(&clipboards::reply(&host, client, asked(&call)?)?),
         PUT => super::put::answer(&host, client, &call).await,
         name if name.starts_with(forward::FORWARDS) => forwards::answer(&host, client, &call).await,
         other => Err(refused(format!("no method {other}"))),

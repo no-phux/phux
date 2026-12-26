@@ -22,6 +22,7 @@ mod ask;
 mod asks;
 mod attach;
 mod change;
+mod clipboard;
 mod cp;
 mod declared;
 mod doctor;
@@ -416,6 +417,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Approvals(_) => approvals::list(two).await,
         Command::Approve(args) => approvals::approve(two, args).await,
         Command::Ask(args) => ask::run(two, args).await,
+        Command::Clipboard(args) => clipboard::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::On(args) => watch::on(two, args).await,

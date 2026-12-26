@@ -55,10 +55,7 @@ pub(crate) fn run(args: &ClipboardArgs, socket: Option<PathBuf>) -> ExitCode {
             let reply = conn.request(1, command).await.map_err(unreachable)?;
             match reply.into_parts().0 {
                 CommandResult::OkWith(CommandValue::Bytes(text)) => {
-                    let mut out = std::io::stdout().lock();
-                    out.write_all(&text)
-                        .and_then(|()| out.flush())
-                        .map_err(|err| refused(codes::TRANSPORT, &err.to_string()))?;
+                    prints(&text)?;
                     Ok(ExitCode::SUCCESS)
                 }
                 CommandResult::Error { code, message } => {
@@ -75,8 +72,16 @@ pub(crate) fn run(args: &ClipboardArgs, socket: Option<PathBuf>) -> ExitCode {
     })
 }
 
+/// Print what was on the clipboard, and nothing else.
+pub(crate) fn prints(text: &[u8]) -> Result<(), Refusal> {
+    let mut out = std::io::stdout().lock();
+    out.write_all(text)
+        .and_then(|()| out.flush())
+        .map_err(|err| refused(codes::TRANSPORT, &err.to_string()))
+}
+
 /// Standard input as the text to copy: UTF-8, at most `MAX_CLIPBOARD_TEXT`.
-fn stdin_text() -> Result<String, Refusal> {
+pub(crate) fn stdin_text() -> Result<String, Refusal> {
     let mut bytes = Vec::new();
     let limit = u64::try_from(MAX_CLIPBOARD_TEXT).unwrap_or(u64::MAX) + 1;
     std::io::stdin()

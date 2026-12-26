@@ -90,6 +90,12 @@ pane only, from a client allowed to type there, and audits `clipboard.read`
 without the text ([Security](./security.md)). Peers without `CLIPBOARD_READ`
 never answer.
 
+`phux clipboard` prints no sequence. On a 2.0 server it asks the client that has
+the pane in front, by its own request (`host.clipboard_copy` and
+`host.clipboard_paste`), which works for a block of any kind and tells the
+program what became of it. The same two settings decide. A question whose
+program has ended stays until it is answered, and the answer goes nowhere.
+
 ## Working folder (OSC 7)
 
 Not read. phux asks the OS for the pane process's folder when a command

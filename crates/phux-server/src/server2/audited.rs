@@ -1,7 +1,7 @@
 //! What clients do that the audit log keeps.
 
 use phux_core::actor::PrincipalId;
-use phux_core::block::{CloseTarget, Delta, Op, Transition};
+use phux_core::block::{BlockKey, CloseTarget, Delta, Op, Transition};
 use phux_protocol::v2::DataAt;
 use phux_protocol::v2::client::{FromClient, Hold, LeaseClaim, Target};
 use phux_protocol::wire::frame::ErrorCode;
@@ -116,6 +116,14 @@ impl Deed {
     /// not what.
     pub(super) fn call(on: String, method: &str, bytes: usize) -> Self {
         Self::change(method, Some(on)).with(json!({"bytes": bytes}))
+    }
+
+    /// A program in a block read the clipboard of the person at a client. `by`
+    /// asked for it.
+    pub(super) fn clipboard_read(on: BlockKey, bytes: usize, by: Option<&Client>) -> Self {
+        let by = by.map(|by| json!({"client": by.id, "name": by.name}));
+        Self::new(Kind::ClipboardRead, "read", Some(block(on)))
+            .with(json!({"bytes": bytes, "asked_by": by}))
     }
 
     /// Keep it, as done by `one`.

@@ -126,6 +126,12 @@ fn may_use(spec: &MethodSpec, rights: &Rights, on: On<'_>) -> Result<(), No> {
     rights.check(&need, on, &format!("use {} here", spec.name))
 }
 
+/// Whether it asks for the rights by itself, once it knows which block it is
+/// about.
+fn judges_itself(whose: &Whose, spec: &MethodSpec) -> bool {
+    matches!(whose, Whose::Host) && machine::is_about_a_block(spec.name.as_str())
+}
+
 fn creator(name: &wire::CreatorName) -> Result<CreatorName, No> {
     let name: Result<CreatorName, _> = name.as_str().parse();
     name.map_err(|why| No::new(ErrorCode::InvalidCommand, "wrong_name", why.to_string()))
@@ -243,7 +249,9 @@ impl Server {
         spec: &MethodSpec,
         ask: &Use,
     ) -> Result<(), No> {
-        may_use(spec, &one.rights, self.on(whose))?;
+        if !judges_itself(whose, spec) {
+            may_use(spec, &one.rights, self.on(whose))?;
+        }
         if matches!(whose, Whose::Host) && machine::is_owners(&ask.method) && !one.rights.approves()
         {
             return Err(not_allowed("decide what waits for the owner"));
@@ -267,6 +275,9 @@ impl Server {
         let on = self.on(whose);
         if matches!(on, On::Block(block) if !one.viewer().sees_row(block)) {
             return Err(not_found("that block"));
+        }
+        if judges_itself(whose, spec) {
+            return Ok(());
         }
         // It began, so what the owner had to approve was approved.
         may_use(spec, &one.rights.approved(&self.known), on)

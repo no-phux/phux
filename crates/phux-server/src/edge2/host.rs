@@ -145,6 +145,12 @@ impl Live {
         self.own(Change::Client(line))
     }
 
+    /// The block that has the keyboard at a client, as it said last.
+    #[must_use]
+    pub fn in_front_of(&self, client: u32) -> Option<wire::BlockRef> {
+        self.host.clients.get(&client)?.block
+    }
+
     /// A client left for good, and draws nothing any more.
     pub fn client_gone(&mut self, client: u32) -> News {
         self.showing.remove(&client);

@@ -44,7 +44,6 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 pub(super) fn no_command(command: &Command) -> Refusal {
     let (name, instead) = match command {
         Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
-        Command::Clipboard(_) => ("clipboard", "copy and paste with the keys of your client"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
         Command::Native(_) => ("native", "`phux attach` shows a session in this terminal"),
