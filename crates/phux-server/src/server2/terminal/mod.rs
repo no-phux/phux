@@ -100,11 +100,10 @@ fn no_such_method(call: &Call) -> CallFailed {
     CallFailed::Refused { why }
 }
 
-/// Whether one is started again after the server before ended: a shell is, but
-/// nobody runs a command a second time without being asked.
+/// Whether one is started again after the server before ended.
 pub(super) fn starts_by_itself(made_by: &FlavorRef) -> bool {
     let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-    made_by.creator.as_str() == CREATOR && base.as_str() == SHELL
+    phux_protocol::v2::terminal::starts_by_itself(made_by.creator.as_str(), base.as_str())
 }
 
 impl Terminals {

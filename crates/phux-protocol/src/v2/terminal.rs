@@ -18,6 +18,14 @@ pub const CREATOR: &str = "phux.terminal";
 pub const SHELL: &str = "shell";
 /// The flavor that starts one command.
 pub const COMMAND: &str = "command";
+/// Whether one is started again after the server before ended: a shell is, but
+/// nobody runs a command a second time without being asked. `flavor` is the
+/// creator's own.
+#[must_use]
+pub fn starts_by_itself(creator: &str, flavor: &str) -> bool {
+    creator == CREATOR && flavor == SHELL
+}
+
 /// How its options are written: a 1.x launch as JSON, as conversion writes
 /// them. No bytes at all is the shell, where the server runs.
 pub const OPTIONS: &str = "v1.launch/1";
