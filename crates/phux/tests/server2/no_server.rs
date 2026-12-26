@@ -48,6 +48,19 @@ fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
 }
 
 #[test]
+fn a_script_reads_whether_it_was_started() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    near.knows("remote", &far.command(&[]));
+    for (name, started) in [("one", true), ("two", false)] {
+        let made = near.does(&["new", "--json", "--remote", "box", "-s", name]);
+        let made: serde_json::Value = serde_json::from_str(&made)?;
+        assert_eq!(made["session"], name, "{made}");
+        assert_eq!(made["started_server"] == true, started, "{made}");
+    }
+    Ok(())
+}
+
+#[test]
 fn nothing_is_started_on_a_linked_computer() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);
     near.knows("satellites", &far.command(&[]));

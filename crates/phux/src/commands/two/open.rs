@@ -34,6 +34,9 @@ pub(super) struct Made {
     session: Option<String>,
     /// Whether it was made before, by the same request.
     replayed: bool,
+    /// That phux's server was started for it on that computer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    started_server: bool,
     block: Option<BlockRow>,
 }
 
@@ -146,6 +149,7 @@ impl Two {
             terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
             session: line.map(|line| line.session.name.clone()),
             replayed: applied.again,
+            started_server: far::has_started(),
             block: block.and_then(|(_, row)| row),
         })
     }

@@ -165,9 +165,7 @@ fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), R
     }
     let far = Far::start(computer, Takes::Targets, ends)?;
     let entered = greet(far, STARTS_WITHIN)?;
-    if !crate::json_output_requested() {
-        info!("started phux on {computer}");
-    }
+    info!("started phux on {computer}");
     Ok(entered)
 }
 
