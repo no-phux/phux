@@ -47,6 +47,8 @@ pub(super) struct Client {
     pub(super) proof: Option<WatchedConnection>,
     /// How many methods it waits for.
     pub(super) calls: usize,
+    /// How many of them only wait for news.
+    pub(super) listens: usize,
     /// Who it is, for what it does.
     pub(super) caller: Caller,
     /// The same for the audit log.

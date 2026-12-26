@@ -30,8 +30,9 @@ pub(super) struct Memory {
 
 impl Server {
     /// Whether everyone was told what became of what they sent.
-    pub(super) fn owes_nothing(&self) -> bool {
-        let calls = self.clients.values().any(|client| client.calls > 0);
+    pub(in crate::server2) fn owes_nothing(&self) -> bool {
+        let mut clients = self.clients.values();
+        let calls = clients.any(|client| client.calls > client.listens);
         !calls && !self.sent.is_waited_for() && !self.answers.is_waited_for()
     }
 

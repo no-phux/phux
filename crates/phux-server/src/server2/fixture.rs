@@ -25,6 +25,7 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         platform: None,
         rights: Rights::new(&ConnectionGrant::owner(), false, &a_model()),
         calls: 0,
+        listens: 0,
         kind: PrincipalKind::Human,
         caller: owner(),
         actor: AuditActor::server(),

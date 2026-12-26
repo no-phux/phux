@@ -126,8 +126,12 @@ async fn a_guest_who_may_type_is_asked_and_answers() -> Tested {
         let mut guest = place.join(&grant.with_kind(PrincipalKind::Human));
         let at = guest.here(block);
         offers(&guest, place.ours, at)?;
+        // An upgrade does not wait for what may never come, but for an answer.
+        let owes_nothing = || place.host.with(|server, _| server.owes_nothing());
+        assert!(owes_nothing());
         let mut owner = place.join(&ConnectionGrant::owner());
         owner.tell(copies(at, 1)?);
+        assert!(!owes_nothing());
         let given = guest.until(is_answer).await?;
         let Some(ToClient::BlockResult(given)) = given.last() else {
             return Err("no request".into());

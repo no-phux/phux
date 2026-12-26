@@ -461,6 +461,7 @@ impl super::host::Server {
             actor,
             rights,
             calls: 0,
+            listens: 0,
             kind,
             proof: (!grant.is_owner() || bearer.is_some()).then(|| WatchedConnection {
                 client: ClientId(id.into()),

@@ -193,7 +193,9 @@ impl Server {
             return Ok(());
         };
         let is_counted = !(is_host && forwards::is_bounded(&ask.method));
+        let is_news = is_host && machine::waits_for_news(&ask.method);
         one.calls += usize::from(is_counted);
+        one.listens += usize::from(is_news);
         let is_carried = is_host && ask.method == READ;
         let (request_id, operation) = (ask.request_id, ask.operation);
         tokio::task::spawn_local(async move {
@@ -217,6 +219,7 @@ impl Server {
                     return;
                 };
                 one.calls -= usize::from(is_counted);
+                one.listens -= usize::from(is_news);
                 match result {
                     Ok(result) => {
                         let result = BlockResult {
