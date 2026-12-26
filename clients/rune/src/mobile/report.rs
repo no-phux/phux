@@ -37,7 +37,7 @@ fn on_screen(state: &State) -> OnScreen {
         protocol: 1,
         grid: shown.and_then(|(client, shown)| client.acquire_view(shown.view?)),
         input_ready: shown.is_some_and(|(client, shown)| client.input_ready(&shown.resource)),
-        session: state.selected_session_name().map(Into::into),
+        session: state.selected_session_name(),
         terminal: state.shown_resource().map(ToString::to_string),
         error: connection.error.clone(),
     }
