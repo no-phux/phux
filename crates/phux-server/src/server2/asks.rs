@@ -342,13 +342,7 @@ impl Server {
         let block = self.seen_block(one, ask.block)?;
         let key = block.key;
         let run = block.run.as_ref().map(|run| (run.id, run.state));
-        let away = || {
-            No::new(
-                ErrorCode::NotFound,
-                "nothing_to_show",
-                "nothing of it is left",
-            )
-        };
+        let away = || self.nothing_of(key);
         let (run, run_state) = run.ok_or_else(away)?;
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
         let (output, format) = to_show(flavor, ask)?;
