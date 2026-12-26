@@ -36,7 +36,9 @@ use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 mod error_projection;
-pub(super) use error_projection::{FailureVerb, refusal_code, report_failure};
+#[cfg(feature = "line2")]
+pub(crate) use error_projection::failure_details;
+pub(crate) use error_projection::{FailureVerb, refusal_code, report_failure};
 
 /// Mint the operation id for this invocation from the OS CSPRNG;
 /// every retry inside [`phux_client::agent_prompt`] reuses it.
@@ -56,14 +58,7 @@ pub(super) fn run_agent_prompt(
     // `--until`/`--timeout` without `--wait` would be misread as a completion
     // gate; `--when-quiet` gives `--timeout` a meaning of its own.
     if !wait && (!until.is_empty() || (timeout.is_some() && flags.when_quiet.is_none())) {
-        return json_err::Refusal::new(
-            json_err::codes::INVALID_SELECTOR,
-            "--until and --timeout describe a completion gate, which only --wait opens",
-            "add --wait, or drop them: without --wait this verb reports delivery, \
-                 which is a different answer from completion",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
+        return no_gate().emit(json);
     }
     let targets = match super::wait::resolve_until(until) {
         Ok(targets) => targets,
@@ -143,8 +138,24 @@ pub(super) fn run_agent_prompt(
     })
 }
 
+/// `--until` or `--timeout` without `--wait`.
+pub(crate) fn no_gate() -> json_err::Refusal {
+    json_err::Refusal::new(
+        json_err::codes::INVALID_SELECTOR,
+        "--until and --timeout describe a completion gate, which only --wait opens",
+        "add --wait, or drop them: without --wait this verb reports delivery, \
+             which is a different answer from completion",
+        crate::exit_codes::EXIT_USAGE,
+    )
+}
+
 /// Render a delivered prompt and pick its exit code.
-fn report(label: &str, outcome: &PromptOutcome, elapsed_ms: u64, json: bool) -> ExitCode {
+pub(crate) fn report(
+    label: &str,
+    outcome: &PromptOutcome,
+    elapsed_ms: u64,
+    json: bool,
+) -> ExitCode {
     let waited_ms = elapsed_ms.saturating_sub(outcome.submit_ms);
     let satisfied = outcome.transition_observed();
     let timed_out = outcome.wait.is_some() && !satisfied;

@@ -58,13 +58,14 @@ pub(super) fn quiet(quiet: Option<DurationArg>, timeout: Option<DurationArg>) ->
 }
 
 impl Two {
-    /// Put events into a block, with nothing of anyone else between them.
+    /// Put events into a block, with nothing of anyone else between them, and
+    /// say what that is called.
     pub(super) async fn type_in(
         &mut self,
         to: &wire::Match,
         events: &[InputEvent],
         quiet: Option<Quiet>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<wire::OperationId, Refusal> {
         let mut sending = Sending {
             operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
             block: to.block,
@@ -73,10 +74,18 @@ impl Two {
             quiet_ms: quiet.map(|(quiet, _)| u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX)),
         };
         let until = quiet.map(|(_, patience)| Instant::now() + patience);
+        let mut is_first = true;
         loop {
             let why = match self.link.send_input(&sending).await {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(sending.operation),
                 Err(LinkError::Refused(why)) => why,
+                // The server that takes its place knows this operation, so
+                // nothing goes in twice.
+                Err(why) if why.is_lost() && is_first => {
+                    is_first = false;
+                    self.again().await?;
+                    continue;
+                }
                 Err(why) => return Err(why.into()),
             };
             let reason = why.refusal.as_ref().map(|refusal| refusal.reason.as_str());

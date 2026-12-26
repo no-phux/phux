@@ -191,7 +191,7 @@ struct ConfirmOwned {
 }
 
 async fn confirms(two: &mut Two) -> Result<Vec<ConfirmOwned>, Refusal> {
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let lines: Vec<_> = host
         .sessions
         .iter()

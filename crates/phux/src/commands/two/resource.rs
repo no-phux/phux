@@ -17,7 +17,7 @@ use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, not_yet, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
@@ -26,7 +26,7 @@ const SCHEMA: u32 = 1;
 pub(super) async fn run(mut two: Two, args: ResourceArgs) -> Done {
     match args.action {
         ResourceAction::List { session } => list(&mut two, &session).await,
-        ResourceAction::Execution { .. } => Err(not_yet("`resource execution`")),
+        ResourceAction::Execution { .. } => Err(super::replaced()),
         ResourceAction::Show { target, .. } => show(&mut two, target.as_deref()).await,
         ResourceAction::Methods { target, .. } => methods(&mut two, &target).await,
         ResourceAction::Wait {
@@ -50,7 +50,7 @@ async fn list(two: &mut Two, session: &str) -> Done {
             EXIT_USAGE,
         )
     })?;
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let line = host.sessions.iter().find(|line| line.session.key == key);
     let line = line.ok_or_else(|| {
         let message = format!("there is no session `{session}`");
@@ -110,7 +110,7 @@ async fn show(two: &mut Two, target: Option<&str>) -> Done {
 }
 
 async fn session_name(two: &mut Two, key: wire::SessionKey) -> Result<Option<String>, Refusal> {
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let line = host.sessions.iter().find(|line| line.session.key == key);
     Ok(line.map(|line| line.session.name.clone()))
 }

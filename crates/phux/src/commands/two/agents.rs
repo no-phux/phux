@@ -15,25 +15,26 @@ use phux_client::contract::codes::{INVALID_AGENT_NAME, SELECTOR_NOT_SINGLE};
 use phux_client::selector::is_addressable_agent_name;
 use phux_client_core::agent_record::AgentState;
 use phux_client_core::blocks::{Activity, Request, SessionView, Status};
-use phux_core::block::{Block, BlockKey, Open};
+use phux_core::block::{Alias, Block, BlockKey, Open};
 use phux_protocol::v2::Match;
+use phux_protocol::v2::terminal::Detail;
 
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
 
 pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
     let mut agents = all(&mut two).await?;
-    agents.retain(|(_, is_agent, agent)| {
-        let state = agent.state.as_str();
+    agents.retain(|one| {
+        let state = one.report.state.as_str();
         let fits = flags.state.is_empty() || flags.state.iter().any(|wanted| wanted == state);
-        *is_agent
+        one.is_agent
             && fits
             && flags
                 .query
                 .as_ref()
-                .is_none_or(|query| agent.matches_query(query))
+                .is_none_or(|query| one.report.matches_query(query))
     });
-    let agents: Vec<_> = agents.into_iter().map(|(_, _, agent)| agent).collect();
+    let agents: Vec<_> = agents.into_iter().map(|one| one.report).collect();
     if agents.is_empty() && !two.json {
         outln!("No block says that it is an agent.");
         return Ok(ExitCode::SUCCESS);
@@ -44,9 +45,7 @@ pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
 pub(super) async fn show(mut two: Two, target: Option<&str>) -> Done {
     let (_, key) = resolve(&mut two, target).await?;
     let agents = all(&mut two).await?.into_iter();
-    let agent = agents
-        .filter(|(of, ..)| *of == key)
-        .map(|(.., agent)| agent);
+    let agent = agents.filter(|one| one.key == key).map(|one| one.report);
     Ok(print(two.json, &agent.collect::<Vec<_>>()))
 }
 
@@ -88,8 +87,12 @@ pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The block these words mean, or the one that this runs in.
-async fn resolve(two: &mut Two, target: Option<&str>) -> Result<(String, BlockKey), Refusal> {
+/// The block these words mean, or the one that this runs in. The records of
+/// its session are read.
+pub(super) async fn resolve(
+    two: &mut Two,
+    target: Option<&str>,
+) -> Result<(String, BlockKey), Refusal> {
     let own = match target {
         Some(_) => None,
         None => two.own_block().await?,
@@ -98,38 +101,76 @@ async fn resolve(two: &mut Two, target: Option<&str>) -> Result<(String, BlockKe
         Some(own) => own,
         None => two.block_or_shown(target).await?,
     };
-    let key = same(&found.block.block).map_err(LinkError::from)?;
+    let key = watched(two, &found).await?;
     Ok((format!("@{}", found.alias.0), key))
 }
 
-/// Every block of this host: its key, whether it says that it is an agent,
-/// and what is known of it. In the order of their numbers.
-async fn all(two: &mut Two) -> Result<Vec<(BlockKey, bool, AgentStateReport)>, Refusal> {
-    let host = two.link.host().await?;
+/// The block that was found, once its session is watched.
+pub(super) async fn watched(two: &mut Two, found: &Match) -> Result<BlockKey, Refusal> {
+    let key = same(&found.block.block).map_err(LinkError::from)?;
+    let session = same(&found.session).map_err(LinkError::from)?;
+    two.link.watch(session).await?;
+    Ok(key)
+}
+
+/// A block, and what is known of the agent in it.
+pub(super) struct One {
+    alias: Alias,
+    pub(super) key: BlockKey,
+    /// Whether it says that it is one.
+    pub(super) is_agent: bool,
+    pub(super) record: AgentRecord,
+    pub(super) report: AgentStateReport,
+}
+
+/// Every block of this host, in the order of their numbers.
+pub(super) async fn all(two: &mut Two) -> Result<Vec<One>, Refusal> {
+    let host = two.host().await?;
     let mut found = Vec::new();
     for line in host.sessions.iter().filter(|line| line.host == host.host) {
         two.watch(line).await?;
-        let view = two.view()?;
-        let one = |block| {
-            let status = status_of(view, block);
-            let is_agent = block.facts.converses || activity_of(status).is_some();
-            (block.alias, block.key, is_agent, read(view, block, status))
-        };
-        found.extend(view.blocks().map(one));
+        found.extend(read_all(two.view()?));
     }
-    found.sort_by_key(|(alias, ..)| *alias);
+    found.sort_by_key(|one| one.alias);
     let names: Vec<_> = found
         .iter()
-        .filter_map(|(.., agent)| agent.address.clone())
+        .filter_map(|one| one.report.address.clone())
         .collect();
-    let one = |(_, key, is_agent, mut agent): (_, _, _, AgentStateReport)| {
+    for one in &mut found {
         let several = |name: &String| names.iter().filter(|other| *other == name).count() > 1;
-        if agent.address.as_ref().is_some_and(several) {
-            agent.set_address(Some(Err(SELECTOR_NOT_SINGLE)));
+        if one.report.address.as_ref().is_some_and(several) {
+            one.report.set_address(Some(Err(SELECTOR_NOT_SINGLE)));
         }
-        (key, is_agent, agent)
+    }
+    Ok(found)
+}
+
+/// Every block of one session.
+pub(super) fn read_all(view: &SessionView) -> Vec<One> {
+    let one = |block: &Block| {
+        let status = status_of(view, block);
+        let said = activity_of(status);
+        // The program that was found in a terminal, `claude` say.
+        let program = status
+            .and_then(|status| status.detail.clone())
+            .and_then(|detail| serde_json::from_value::<Detail>(detail).ok())
+            .and_then(|detail| detail.agent);
+        let name = block.name.clone().or_else(|| program.clone());
+        let name = name.unwrap_or_else(|| "unknown".to_owned());
+        One {
+            alias: block.alias,
+            key: block.key,
+            is_agent: block.facts.converses || said.is_some() || program.is_some(),
+            record: AgentRecord {
+                name: name.clone(),
+                kind: program,
+                state: said.and_then(AgentState::from_word).unwrap_or_default(),
+                ..AgentRecord::default()
+            },
+            report: read(view, block, status, name),
+        }
     };
-    Ok(found.into_iter().map(one).collect())
+    view.blocks().map(one).collect()
 }
 
 fn status_of<'a>(view: &'a SessionView, block: &Block) -> Option<&'a Status> {
@@ -148,11 +189,15 @@ fn activity_of(status: Option<&Status>) -> Option<&'static str> {
     }
 }
 
-fn read(view: &SessionView, block: &Block, status: Option<&Status>) -> AgentStateReport {
+fn read(
+    view: &SessionView,
+    block: &Block,
+    status: Option<&Status>,
+    id: String,
+) -> AgentStateReport {
     let said = activity_of(status);
     let state = said.and_then(AgentState::from_word).unwrap_or_default();
     let title = status.and_then(|status| status.title.clone());
-    let id = block.name.clone().unwrap_or_else(|| "unknown".to_owned());
     let label = title.clone().unwrap_or_else(|| id.clone());
     let is_agent = said.is_some() || block.facts.converses;
     let source = |word: &str| AgentSource::new("status", "what its creator says", 1.0, word);
