@@ -18,7 +18,7 @@ use crate::runtime::connections::socket::{
 pub const SOCKET: &str = phux_config::socket::LINE_TWO_SOCKET;
 
 /// The store's name there.
-const STORE: &str = "v2.sqlite3";
+pub(super) const STORE: &str = "v2.sqlite3";
 
 /// The directory of the server that listens on `socket`. As in 1.x, each socket
 /// has its own, and it is the same one however its path is written.
