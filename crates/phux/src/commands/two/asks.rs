@@ -30,10 +30,15 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     without(&[("--id", args.id.is_some())])?;
     // It is about the block that it was typed in, else about the one in front:
     // a plugin's sidecar is in none.
-    let own = two.own_block().await?.filter(|_| args.pane.is_none());
-    let found = match own {
-        Some(own) => own,
-        None => two.block_or_shown(args.pane.as_deref()).await?,
+    let is_outside = args.pane.is_none() && two.own_block().await?.is_none();
+    let front = if is_outside {
+        two.block_in_front().await?
+    } else {
+        None
+    };
+    let found = match front {
+        Some(front) => front,
+        None => two.block_to_change(args.pane.as_deref()).await?,
     };
     let note = Notify {
         title: args.title.clone(),

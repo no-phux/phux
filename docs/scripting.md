@@ -384,6 +384,7 @@ refused by name with `unsupported_server`, exit 2.
 | `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
 | `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by` and `ports` are the same; the rest is under `block` |
 | `resource methods`: `facet` | `effect` |
+| A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
 | `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |

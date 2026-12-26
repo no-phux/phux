@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::cli::{Said, claude, phux, shows, with};
+use crate::desk::Desk;
 use crate::server::{Server, built, until};
 
 fn refusal(server: &Server, args: &[&str]) -> String {
@@ -171,8 +172,12 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(noted["note"]["title"], "built");
     assert_eq!(noted["note"]["body"], "done");
     assert_eq!(noted["note"]["level"], "error");
+    let nowhere = refusal(&server, &["notify", "--json", "built"]);
+    assert_eq!(nowhere, "ambiguous_target");
+    let mut desk = Desk::new(&server, "work");
+    desk.runs("in front", "in front");
     let from_outside = phux(&server, &["notify", "--json", "built"]).json();
-    assert_eq!(from_outside["terminal"], at, "the only one there is");
+    assert_eq!(from_outside["terminal"], at, "the one in front");
 }
 
 #[test]

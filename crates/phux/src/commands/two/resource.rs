@@ -112,7 +112,7 @@ fn alias_number(at: Option<&str>) -> Option<u32> {
 async fn show(two: &mut Two, target: Option<&str>) -> Done {
     let found = match (target, two.own_block().await?) {
         (None, Some(own)) => own,
-        (target, _) => two.block_or_shown(target).await?,
+        (target, _) => two.block_to_read(target).await?,
     };
     let block = two.row(&found).await?;
     let session = session_name(two, found.session).await?;

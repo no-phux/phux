@@ -31,7 +31,7 @@ pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
             .map(|time| Duration::from_secs(time.secs_ceil())),
     );
     let target = args.session.clone();
-    let found = two.block_or_shown(target.as_deref()).await?;
+    let found = two.block_to_read(target.as_deref()).await?;
     let target = target.unwrap_or_else(|| format!("@{}", found.alias.0));
     let scope = MatchScope {
         tail: args.tail,

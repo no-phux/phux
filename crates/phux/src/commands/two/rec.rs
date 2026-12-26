@@ -187,7 +187,7 @@ fn hear(tape: &mut Tape, heard: Heard, at: Duration) -> bool {
 impl Two {
     /// A view of a block that writes for a terminal, whatever made it.
     async fn source(mut self, target: Option<&str>) -> Result<Source, Refusal> {
-        let found = self.block_or_shown(target).await?;
+        let found = self.block_to_read(target).await?;
         let output = match self.declared(&found).await? {
             None => SCREEN.to_owned(),
             Some(flavor) => {

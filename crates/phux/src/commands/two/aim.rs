@@ -44,22 +44,46 @@ impl Two {
         Ok(one.clone())
     }
 
-    /// The one block a target means. Without one it is the block that has the
-    /// keyboard of the client that came last, else the only block there is, else
-    /// where this person was last, which is said. In a block, all are of its own
-    /// session. It is a guess, so nothing that types or ends a program uses it.
-    pub(crate) async fn block_or_shown(
+    /// The one block a target means, for whatever writes, types or ends. Without
+    /// one it is the block that this was typed in, and never a guess.
+    pub(crate) async fn block_to_change(
         &mut self,
         target: Option<&str>,
     ) -> Result<wire::Match, Refusal> {
         if let Some(target) = target {
             return self.block(target).await;
         }
+        self.own_block().await?.ok_or_else(|| {
+            let message = "this changes a block and was typed in none, so say which you mean";
+            Refusal::new(codes::AMBIGUOUS_TARGET, message, LIST, EXIT_USAGE)
+        })
+    }
+
+    /// The block that has the keyboard of the client that came last.
+    pub(crate) async fn block_in_front(&mut self) -> Result<Option<wire::Match>, Refusal> {
+        let own = self.own_block().await?.map(|own| own.session);
+        match last_shown(&self.host().await?, own) {
+            Some(shown) => self.block(&format!("^{}", shown.block)).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The one block a target means, for what only looks. Without one it is the
+    /// [one in front](Self::block_in_front), else the only block there is, else
+    /// where this person was last: said here, and in JSON by the block that the
+    /// answer names. In a block, all are of its own session.
+    pub(crate) async fn block_to_read(
+        &mut self,
+        target: Option<&str>,
+    ) -> Result<wire::Match, Refusal> {
+        if let Some(target) = target {
+            return self.block(target).await;
+        }
+        if let Some(front) = self.block_in_front().await? {
+            return Ok(front);
+        }
         let own = self.own_block().await?.map(|own| own.session);
         let host = self.host().await?;
-        if let Some(shown) = last_shown(&host, own) {
-            return self.block(&format!("^{}", shown.block)).await;
-        }
         let filled = host
             .sessions
             .iter()

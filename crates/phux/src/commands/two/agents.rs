@@ -58,7 +58,8 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
         let hint = "see `phux agent set --help`";
         return Err(Refusal::new(codes::USAGE_ERROR, message, hint, EXIT_USAGE));
     }
-    let (at, key) = resolve(&mut two, target).await?;
+    let found = two.block_to_change(target).await?;
+    let (at, key) = at_of(&mut two, &found).await?;
     let had = two.said_of(key).await?.unwrap_or_default();
     let mut declared = Declared {
         name: Some(name.clone()),
@@ -129,7 +130,8 @@ async fn name_apart(
 }
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
-    let (at, key) = resolve(&mut two, target).await?;
+    let found = two.block_to_change(target).await?;
+    let (at, key) = at_of(&mut two, &found).await?;
     // A name that somebody else gave it is not this one's to take away.
     if let Some(name) = two.said_of(key).await?.and_then(|had| had.name)
         && all(&mut two)
@@ -147,8 +149,8 @@ pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The block these words mean, or the one that this runs in. The records of
-/// its session are read.
+/// The block these words mean, or the one that this runs in, for what only
+/// looks. The records of its session are read.
 pub(super) async fn resolve(
     two: &mut Two,
     target: Option<&str>,
@@ -159,9 +161,13 @@ pub(super) async fn resolve(
     };
     let found: Match = match own {
         Some(own) => own,
-        None => two.block_or_shown(target).await?,
+        None => two.block_to_read(target).await?,
     };
-    let key = watched(two, &found).await?;
+    at_of(two, &found).await
+}
+
+async fn at_of(two: &mut Two, found: &Match) -> Result<(String, BlockKey), Refusal> {
+    let key = watched(two, found).await?;
     Ok((format!("@{}", found.alias.0), key))
 }
 

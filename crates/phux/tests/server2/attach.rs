@@ -195,7 +195,7 @@ fn the_session_shown_last_is_known() {
 }
 
 /// A command that only looks takes the pane that the person was in last, and
-/// says so. One that types or ends something does not guess.
+/// says so. One that writes, types or ends something does not guess.
 #[test]
 fn who_is_gone_is_answered_where_they_were_last() {
     let server = Server::new();
@@ -219,6 +219,15 @@ fn who_is_gone_is_answered_where_they_were_last() {
     let kill = phux(&server, &["kill", "--yes"]);
     assert_ne!(kill.code, Some(0), "{kill:?}");
     shows(&server, &first, "first");
+    for args in [
+        &["agent", "set", "--json", "--name", "tests"][..],
+        &["agent", "clear", "--json"],
+        &["notify", "--json", "built"],
+    ] {
+        let refused = phux(&server, args);
+        assert_eq!(refused.refusal().0, "ambiguous_target", "{args:?}");
+        assert!(refused.err.contains("say which you mean"), "{refused:?}");
+    }
 }
 
 /// Whoever comes back to a session comes back to the tab they were in, and to

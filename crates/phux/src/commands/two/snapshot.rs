@@ -18,7 +18,7 @@ pub(super) async fn run(mut two: Two, args: SnapshotArgs) -> Done {
     if args.rendered {
         return rendered(two, &args).await;
     }
-    let found = two.block_or_shown(args.session.as_deref()).await?;
+    let found = two.block_to_read(args.session.as_deref()).await?;
     let read = ReadOpts::from(args);
     if let Some(flavor) = two.without_screen(&found).await? {
         return two.document(&found, &flavor, &read).await;
