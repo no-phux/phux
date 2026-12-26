@@ -248,7 +248,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_REV",
             "PHUX_RUNE_FEATURES",
             "PHUX_RUNE_QUALIFICATION",
-            "PHUX_RUNE_QUALIFY",
             "PHUX_SCRUB_CANARY",
             "PHUX_SOAK_ROUNDS",
             "PHUX_TOOLCHAIN_DIR",

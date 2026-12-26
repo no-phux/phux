@@ -8,10 +8,6 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
-  "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group",
-  "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group",
-  "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group",
-  "ci.yml queue-apple → rune-build.yml ios-qualify on macos-26 | merge_group",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
@@ -303,9 +299,6 @@ function calledIos(lane: Table): boolean {
 /** A caller that refuses pull_request does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
-  if (gate === "github.event_name == 'merge_group'") {
-    return triggers.filter((label) => label === "merge_group");
-  }
   if (gate.includes("github.event_name != 'pull_request'")) {
     return triggers.filter((label) => label !== "pull_request");
   }

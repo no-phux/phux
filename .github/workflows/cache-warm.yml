@@ -12,7 +12,7 @@ name: Cache warm
 #   mr-boxington-action supports opting into workflow_dispatch saves, not
 #   schedule saves. Off main the opt-in is false, so branches restore only.
 #   Browser warms qualify the same recipes as CI and seed caches even when
-#   the merge queue's exact-tree receipt skips the main-push web jobs.
+#   a pull request's exact-tree receipt skips the main-push web jobs.
 #
 # Rune has no warm of its own: pushes to main save its caches.
 on:

@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { Classifier } from "./classify.ts";
 import { LANES, plan, planOutputs } from "./plan.ts";
-import { evaluate, job, needs, run, steps, workflow } from "../policy/workflows.ts";
+import { job, needs, run, steps, workflow } from "../policy/workflows.ts";
 import { table } from "../lib/value.ts";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -88,13 +88,6 @@ function planRunePullRequest(ref: string, headRepo?: string): Record<string, str
   }
 }
 
-function appleAdmitted(output: Record<string, string>): boolean {
-  return evaluate(job(workflow("ci.yml"), "queue-apple")["if"], {
-    github: { event_name: "pull_request" },
-    needs: { plan: { outputs: output } },
-  }) as boolean;
-}
-
 test.each([
   ["topic", "no-phux/phux"],
   ["release-please--branches--main", "fork/phux"],
@@ -102,7 +95,6 @@ test.each([
   "a Rune pull request from %s (%s) plans Linux only and its aggregate never waits on Apple",
   (ref, headRepo) => {
     const output = planRunePullRequest(ref, headRepo);
-    expect(output["queue_verified"]).toBeUndefined();
     expect(output).toMatchObject({
       release_qualify: "false",
       rune: "true",
@@ -112,15 +104,13 @@ test.each([
     });
     const receipt = JSON.parse(output["receipt"] ?? "{}") as { coverage: string };
     expect(receipt.coverage.includes("packaging")).toBe(false);
-    expect(appleAdmitted(output)).toBe(false);
     const baseline = {
       plan: { result: "success", outputs: output },
       native: { result: "skipped" },
       icount: { result: "skipped" },
-      "queue-apple": { result: "skipped" },
       rune: { result: "success" },
     };
-    for (const lane of ["native", "icount", "queue-apple", "rune"]) {
+    for (const lane of ["native", "icount", "rune"]) {
       for (const state of ["success", "skipped", "failure", "cancelled"]) {
         const result = aggregate("pull_request", { ...baseline, [lane]: { result: state } });
         const allowed = state === "success" || (state === "skipped" && lane !== "rune");
@@ -144,12 +134,10 @@ test.each(["release-please--branches--main", "rune-release/next"])(
     });
     const receipt = JSON.parse(output["receipt"] ?? "{}") as { coverage: string };
     expect(receipt.coverage.includes("packaging")).toBe(true);
-    expect(appleAdmitted(output)).toBe(false);
     const baseline = {
       plan: { result: "success", outputs: output },
       native: { result: "success" },
       icount: { result: "success" },
-      "queue-apple": { result: "skipped" },
       rune: { result: "success" },
     };
     expect(aggregate("pull_request", baseline)).toBe(0);
@@ -163,27 +151,11 @@ test.each(["release-please--branches--main", "rune-release/next"])(
   15_000,
 );
 
-test.each(["native", "icount", "queue-apple"])(
-  "the merge-group aggregate rejects a skipped %s",
-  (lane) => {
-    const results = {
-      plan: { result: "success", outputs: { rune: "true" } },
-      native: { result: "success" },
-      icount: { result: "success" },
-      "queue-apple": { result: "success" },
-      rune: { result: "success" },
-    };
-    expect(aggregate("merge_group", results)).toBe(0);
-    expect(aggregate("merge_group", { ...results, [lane]: { result: "skipped" } })).toBe(1);
-  },
-);
-
 test.each(["native", "icount"])("the main push aggregate rejects a skipped %s", (lane) => {
   const results = {
     plan: { result: "success", outputs: {} },
     native: { result: "success" },
     icount: { result: "success" },
-    "queue-apple": { result: "skipped" },
   };
   expect(aggregate("push", results)).toBe(0);
   expect(aggregate("push", { ...results, [lane]: { result: "skipped" } })).toBe(1);
@@ -223,7 +195,6 @@ test("an omitted or false fast path cannot waive PR qualification", () => {
     scope: { kind: "diff", paths },
     pullRequestFast: false,
     runeQualify: false,
-    mergeQueue: true,
   });
   expect(planOutputs(explicitCheap, c)).toMatchObject({
     native: true,
@@ -232,33 +203,29 @@ test("an omitted or false fast path cannot waive PR qualification", () => {
   });
 });
 
-test.each(["true", "false"])(
-  "the public Apple child plan qualifies a PR only with caller input %s",
-  (qualify) => {
-    const { dir, eventPath } = fixture();
-    try {
-      const text = capture([process.execPath, repoPath("tools/main.ts"), "rune-macos-plan"], {
-        env: {
-          ...process.env,
-          GITHUB_EVENT_NAME: "pull_request",
-          GITHUB_EVENT_PATH: eventPath,
-          GITHUB_OUTPUT: "",
-          PHUX_RUNE_QUALIFY: qualify,
-        },
-      });
-      expect(text).toContain(`macos=${qualify}`);
-      expect(text).toContain(`ios=${qualify}`);
-      const receiptLine = text.split("\n").find((line) => line.startsWith("receipt=")) ?? "";
-      expect(JSON.parse(receiptLine.slice("receipt=".length)) as unknown).toMatchObject({
-        coverage: qualify === "true" ? "macos,rune_ios" : "",
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
+test("rune-macos never selects an Apple leg on a pull request", () => {
+  const { dir, eventPath } = fixture();
+  try {
+    const text = capture([process.execPath, repoPath("tools/main.ts"), "rune-macos-plan"], {
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_OUTPUT: "",
+      },
+    });
+    expect(text).toContain("macos=false");
+    expect(text).toContain("ios=false");
+    const receiptLine = text.split("\n").find((line) => line.startsWith("receipt=")) ?? "";
+    expect(JSON.parse(receiptLine.slice("receipt=".length)) as unknown).toMatchObject({
+      coverage: "",
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-test.each([false, true])("ci.yml selects a push Apple plan only when qualified: %s", (qualify) => {
+test("a push that changes only ci.yml selects no Apple leg", () => {
   const dir = mkdtempSync(join(tmpdir(), "apple-ci-plan-"));
   try {
     const head = capture(["git", "rev-parse", "HEAD"]).trim();
@@ -279,11 +246,10 @@ test.each([false, true])("ci.yml selects a push Apple plan only when qualified: 
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_REPOSITORY: "",
         GITHUB_OUTPUT: "",
-        PHUX_RUNE_QUALIFY: String(qualify),
       },
     });
-    expect(text).toContain(`macos=${qualify}`);
-    expect(text).toContain(`ios=${qualify}`);
+    expect(text).toContain("macos=false");
+    expect(text).toContain("ios=false");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

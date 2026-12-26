@@ -5,7 +5,7 @@ import { classifyRuneMacos, releasePush, reusedMacos, runeMacosPlan } from "./ru
 
 const classifier = new Classifier();
 
-test("release pushes have their own queue without reclassifying native coverage", () => {
+test("release pushes have their own group without reclassifying native coverage", () => {
   const paths = [
     "clients/rune/Cargo.toml",
     "clients/rune/Cargo.lock",
@@ -23,7 +23,7 @@ test("release pushes have their own queue without reclassifying native coverage"
 });
 
 const standalone = (paths: string[]) =>
-  runeMacosPlan(classifyRuneMacos({ kind: "paths", paths }, false), "push");
+  runeMacosPlan(classifyRuneMacos({ kind: "paths", paths }), "push");
 
 test.each([
   // The release builder and icount baseline are not Rune inputs.
@@ -39,10 +39,9 @@ test.each([
   expect(standalone(diffPaths(`${rev}^`, rev)).macos).toBe(wanted);
 });
 
-test("standalone ci.yml is not an Apple input, but its qualified queue child keeps coverage", () => {
+test("ci.yml is not an Apple input", () => {
   const detection = { kind: "paths", paths: [".github/workflows/ci.yml"] } satisfies Detection;
-  expect(runeMacosPlan(classifyRuneMacos(detection, false), "push").coverage).toBe("");
-  expect(runeMacosPlan(classifyRuneMacos(detection, true), "push").coverage).toBe("macos,rune_ios");
+  expect(runeMacosPlan(classifyRuneMacos(detection), "push").coverage).toBe("");
   // The general classifier still selects every Linux lane for ci.yml.
   expect(classifier.classify(detection.paths).needed.has("rune")).toBe(true);
 });
