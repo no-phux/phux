@@ -36,7 +36,7 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core.kind = old.kind
     core.state_dir = old.state_dir.clone()
     core.client.plugins = std.mem.take(mut old.client.plugins)
-    if old.looks_everywhere() { core.look_everywhere() }
+    if two is .Some(_) { core.look_everywhere() }
     core.visited = old.seen_here()
     core.marks = std.mem.take(mut old.marks)
     // Said of the start, or of the server that was left, and not read yet.

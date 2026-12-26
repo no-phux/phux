@@ -94,7 +94,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     if far.agent { ui.agent = Serving.to(far.name, if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, AGENT) }
     ui.far = move far
     // Only what is tried first: a server that refuses this is greeted the other way.
-    if path.ends_with("/phux2.sock") { core.meet(link_to(target, .None, .Begins { cwd: here("") })) }
+    if path.ends_with("/phux2.sock") { core.look_everywhere(); core.meet(link_to(target, .None, .Begins { cwd: here("") })) }
     ui.settle(mut core)
     ui.since_ns = core.now_ns
     ui.notifier = Notifier.new(core.now_ns)
