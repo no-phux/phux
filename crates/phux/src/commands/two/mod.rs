@@ -33,6 +33,7 @@ mod ls;
 mod named;
 mod old;
 mod open;
+mod open_url;
 mod paste;
 mod place;
 mod rec;
@@ -428,6 +429,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::On(args) => watch::on(two, args).await,
+        Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
         Command::Api(_) | Command::Terminal(_) => Err(replaced()),

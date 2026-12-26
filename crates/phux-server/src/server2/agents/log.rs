@@ -158,6 +158,7 @@ impl Log {
             suggestions,
         } = record.ask()?;
         Some(Asked {
+            link: None,
             id: if id.is_empty() {
                 format!("record-{seq}")
             } else {
