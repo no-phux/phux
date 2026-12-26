@@ -103,15 +103,35 @@ func resize(_ width: Double, _ height: Double) {
   let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
   if said != .success { fail("the window took no size: \(said.rawValue)") }
 }
+func place(_ x: Double, _ y: Double) {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) else { fail("no window in front") }
+  var at = CGPoint(x: x, y: y)
+  let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &at)!)
+  if said != .success { fail("the window did not move: \(said.rawValue)") }
+}
+/// Holds the button from one place of the window to another, as when text is marked.
+func mark(_ from: CGPoint, _ to: CGPoint) {
+  post(.mouseMoved, from)
+  post(.leftMouseDown, from)
+  for step in 1...12 {
+    let part = CGFloat(step) / 12
+    post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+  }
+  post(.leftMouseUp, to)
+}
 func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
-/// A click on the middle of what a screen reader calls so.
-func click(_ name: String) {
+/// Where the thing is that a screen reader calls so.
+func frame(of name: String) -> CGRect {
   let named: (AXUIElement) -> Bool = { element in
     [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains { attribute(element, $0) as? String == name }
   }
   guard let found = find(AXUIElementCreateApplication(pid), 40, named), let place = attribute(found, "AXFrame") else { fail("nothing called \(name)") }
   var frame = CGRect.zero
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
+  return frame
+}
+func click(_ name: String) {
+  let frame = frame(of: name)
   tap(CGPoint(x: frame.midX, y: frame.midY))
 }
 
@@ -257,6 +277,12 @@ case "click": click(args[3])
 case "tap": tap(spot())
 case "press": press(part(args[3], args[4]), args.count > 5 ? Int(args[5])! : 1)
 case "size": resize(Double(args[3])!, Double(args[4])!)
+case "place": place(Double(args[3])!, Double(args[4])!)
+// From before the first letter of one text to after the last of another.
+case "mark":
+  let from = frame(of: args[3]), to = frame(of: args[4])
+  print("marks from \(from) to \(to)")
+  mark(CGPoint(x: from.minX + 1, y: from.midY), CGPoint(x: to.maxX - 1, y: to.midY))
 case "frame": print("\(Int(window().width)) x \(Int(window().height))")
 case "red": red()
 case "shade": shade(args[3])
