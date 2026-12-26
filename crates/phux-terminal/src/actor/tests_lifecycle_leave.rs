@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use phux_config_core::limits::ScrollbackLimits;
 use phux_terminal_api::actor::{ScreenReply, ScreenRequest};
-use phux_terminal_api::handoff::{ProcessHandoff, TakeBack};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, TakeBack};
 
 use super::*;
 use crate::TerminalActorBundle;
@@ -41,9 +41,11 @@ fn start(bundle: TerminalActorBundle) -> (ResourceHandle, CancellationToken) {
 
 /// The next engine, as the next server process makes it.
 fn take_over(handoff: ProcessHandoff) -> Tested<(ResourceHandle, CancellationToken)> {
-    let mut seed = handoff.scrollback_bytes;
-    seed.extend(handoff.vt_replay_bytes);
-    seed.extend(handoff.unfinished);
+    let state = EngineState {
+        whole: handoff.engine,
+        picture: [handoff.scrollback_bytes, handoff.vt_replay_bytes].concat(),
+        rest: [handoff.program_status, handoff.unfinished].concat(),
+    };
     let bundle = TerminalActor::new_with_adopted_pty(
         handoff.master_fd.ok_or("no master")?.into_raw_fd(),
         handoff.child_pid.ok_or("no child")?,
@@ -51,7 +53,7 @@ fn take_over(handoff: ProcessHandoff) -> Tested<(ResourceHandle, CancellationTok
         handoff.rows,
         WHOLE,
         CancellationToken::new(),
-        &seed,
+        &state,
     );
     Ok(start(bundle?))
 }

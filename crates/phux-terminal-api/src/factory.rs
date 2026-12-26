@@ -85,7 +85,7 @@ pub enum EngineSource {
     Adopt {
         master_fd: std::os::fd::RawFd,
         child_pid: i32,
-        seed: Vec<u8>,
+        state: crate::handoff::EngineState,
     },
     Replay(Vec<u8>),
 }
