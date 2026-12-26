@@ -53,6 +53,7 @@ pub mod tool_table;
 mod tools;
 #[cfg(test)]
 mod vocabulary_tests;
+pub mod words;
 
 use std::future::Future;
 use std::io::Write;

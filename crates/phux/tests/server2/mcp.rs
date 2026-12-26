@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::box_there::Any;
 use crate::cli;
-use crate::server::{SOON, Server, built};
+use crate::server::{SOON, Server, built, until};
 
 struct Mcp {
     child: Child,
@@ -189,6 +189,23 @@ fn keys_go_in_and_the_screen_comes_back() {
     assert_eq!(mcp.does("phux_wait", &pasted)["outcome"], "met");
 }
 
+/// It is more than one argument of a command line may hold.
+#[test]
+fn a_long_text_is_pasted_whole() {
+    let server = Server::new();
+    let mut mcp = Mcp::on(&server);
+    let reads = "stty raw -echo; echo up; head -c 200000 | wc -c; exec sleep 60";
+    let long = json!({ "name": "long", "command": ["/bin/sh", "-c", reads] });
+    let long = mcp.does("phux_new", &long);
+    let long = &long["resource_id"];
+    let up = json!({ "target": long, "until": "up", "timeout_secs": 20 });
+    assert_eq!(mcp.does("phux_wait", &up)["outcome"], "met");
+    let text = "x".repeat(200_000);
+    mcp.does("phux_paste", &json!({ "target": long, "text": text }));
+    let all = json!({ "target": long, "until": "200000", "timeout_secs": 20 });
+    assert_eq!(mcp.does("phux_wait", &all)["outcome"], "met");
+}
+
 #[test]
 fn what_is_changed_is_changed() {
     let server = Server::new();
@@ -213,8 +230,8 @@ fn what_is_changed_is_changed() {
     let kill = json!({ "target": "home", "confirm": true, "idempotency_key": key });
     mcp.does("phux_kill", &kill);
     let left = cli::phux(&server, &["ls", "--json"]).json();
-    let mut names = left["sessions"].as_array().unwrap().iter();
-    assert!(names.all(|session| session["name"] != "home"), "{left}");
+    let mut sessions = left["sessions"].as_array().unwrap().iter();
+    assert!(sessions.all(|session| session["name"] != "home"), "{left}");
 }
 
 #[test]
@@ -242,8 +259,8 @@ fn a_refusal_says_what_and_why() {
     for (tool, arguments) in [
         ("phux_documents", json!({})),
         (
-            "phux_share_write",
-            json!({ "name": "notes", "path": "a", "text": "b" }),
+            "phux_share_read",
+            json!({ "name": "notes", "path": "a", "line": 1 }),
         ),
         ("phux_watch", json!({ "timeout_secs": 1 })),
     ] {
@@ -251,6 +268,42 @@ fn a_refusal_says_what_and_why() {
         assert_eq!(code, "unsupported_server", "{tool}: {words}");
         assert!(words.contains("2.0 server yet"), "{tool}: {words}");
     }
+}
+
+/// An agent may type a password, and everybody can read `ps`.
+#[cfg(target_os = "linux")]
+#[test]
+fn nobody_sees_the_words_of_a_tool_in_the_list_of_programs() {
+    let server = Server::new();
+    let at = shell(&mut Mcp::on(&server));
+    for (tool, arguments) in [
+        ("phux_wait", json!({ "target": at, "until": "a_secret" })),
+        (
+            "phux_run",
+            json!({ "target": at, "command": "read a_secret" }),
+        ),
+    ] {
+        let mut mcp = Mcp::on(&server);
+        let call = json!({ "name": tool, "arguments": arguments });
+        let message = json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": call });
+        writeln!(mcp.input, "{message}").unwrap();
+        let verb = until("the verb", || started_by(mcp.child.id()));
+        assert!(!verb.contains("a_secret"), "{verb}");
+    }
+}
+
+/// The command line of the verb that `parent` started.
+#[cfg(target_os = "linux")]
+fn started_by(parent: u32) -> Option<String> {
+    let parent = format!("PPid:\t{parent}\n");
+    let mut programs = std::fs::read_dir("/proc").unwrap().flatten();
+    let line = programs.find_map(|entry| {
+        let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+        let line = std::fs::read_to_string(entry.path().join("cmdline")).ok()?;
+        status.contains(&parent).then_some(line)
+    })?;
+    // Until it is `phux` it is a copy of its parent, and then has no line yet.
+    (!line.is_empty() && !line.ends_with("mcp\0")).then_some(line)
 }
 
 /// The number in the answer is one of the other computer, and says so.

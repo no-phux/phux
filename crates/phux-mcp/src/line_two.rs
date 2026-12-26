@@ -83,13 +83,24 @@ pub(crate) async fn call(
         "phux_tree_wait" => return tree_wait(args, adapter).await,
         _ => {}
     }
-    let words = words(spec.name, args)?;
-    let (status, output) = adapter.execute(words, UNTIL_CANCELLED).await?;
-    match serde_json::from_str::<Value>(&output.stdout) {
+    let mut args = args.clone();
+    let input = input(spec.name, &mut args);
+    let words = words(spec.name, &args)?;
+    let (status, stdout, stderr) = adapter.execute_raw(words, input, UNTIL_CANCELLED).await?;
+    match serde_json::from_slice::<Value>(&stdout) {
         Ok(document) if is_result(status) => Ok(document),
         Ok(document) => Err(ToolError::with_document(document.to_string(), document)),
-        Err(_) => Err(said(status, &output.stderr)),
+        Err(_) => Err(said(status, &stderr)),
     }
+}
+
+/// The text that a verb reads from its standard input, having no argument for
+/// it.
+fn input(name: &str, args: &mut Value) -> Option<String> {
+    if name != "phux_share_write" {
+        return None;
+    }
+    take(args, "text").as_str().map(str::to_owned)
 }
 
 /// The command line of the tool `name`.
@@ -160,7 +171,7 @@ async fn watch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     if args.get("target").is_none() {
         args["all"] = json!(true);
     }
-    let (mut child, stdout, stderr) = adapter.spawn_capturing(words("phux_watch", &args)?)?;
+    let (mut child, stdout, stderr) = adapter.spawn_capturing(words("phux_watch", &args)?, None)?;
     let mut events: Vec<Value> = Vec::new();
     let collect = async {
         let mut lines = BufReader::new(stdout).lines();
@@ -176,7 +187,10 @@ async fn watch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     let (ended, why) = tokio::join!(collect, read_stderr(stderr));
     let ended = ended
         .map_err(|err: std::io::Error| ToolError::new(format!("phux CLI I/O failed: {err}")))?;
-    if let Some(status) = ended.filter(|status| !is_result(*status)) {
+    // When the server goes away, what came before it did is still the result.
+    if events.is_empty()
+        && let Some(status) = ended.filter(|status| !is_result(*status))
+    {
         return Err(said(status, &why?));
     }
     Ok(json!(WatchDocument {
@@ -189,7 +203,7 @@ async fn watch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
 /// `phux agent surface snapshot` prints the picture itself.
 async fn surface(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     let words = words("phux_surface_snapshot", args)?;
-    let (status, bytes, stderr) = adapter.execute_raw(words, UNTIL_CANCELLED).await?;
+    let (status, bytes, stderr) = adapter.execute_raw(words, None, UNTIL_CANCELLED).await?;
     if !status.success() {
         return Err(said(status, &stderr));
     }
@@ -215,7 +229,7 @@ async fn tree_wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolErro
         return Ok(document);
     }
     let why = said(status, &output.stderr);
-    if why.document()["error"]["code"] == codes::WORKLOAD {
+    if why.document()["error"]["code"] == codes::TIMED_OUT {
         return Ok(json!(TreeWaitDocument::unmatched("timed_out")));
     }
     Err(why)

@@ -77,10 +77,7 @@ pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolE
 /// is another pane than `@2` here.
 async fn by_verb(name: &str, args: &Value) -> Result<Value, ToolError> {
     let answer = tools::dispatch(name, args).await?;
-    let mut names = target_keys(name)
-        .iter()
-        .filter_map(|key| args[*key].as_str());
-    let Some(far) = names.find(|target| target.contains('/')) else {
+    let Some(far) = answers_for(name, args) else {
         return Ok(crate::contracts::result_document(answer));
     };
     match selector::parse(far) {
@@ -89,6 +86,17 @@ async fn by_verb(name: &str, args: &Value) -> Result<Value, ToolError> {
         }
         _ => Ok(answer),
     }
+}
+
+/// The target that says which computer the answer is from. Of a pane put in
+/// from there, both numbers in the answer are of here.
+fn answers_for<'a>(name: &str, args: &'a Value) -> Option<&'a str> {
+    let keys = match name {
+        "phux_insert_pane" => &["target"],
+        _ => target_keys(name),
+    };
+    let mut targets = keys.iter().filter_map(|key| args[*key].as_str());
+    targets.find(|target| target.contains('/'))
 }
 
 /// Whether `name` only shows what is there. Those named here attach to do it,
@@ -260,6 +268,15 @@ mod tests {
             json!({ "terminal_id": 9, "resource_id": "box/@9", "computer": "box" })
         );
         assert_eq!(there(json!({}), "box"), json!({ "computer": "box" }));
+    }
+
+    #[test]
+    fn a_pane_put_in_from_there_is_answered_from_here() {
+        let from = |name, args| answers_for(name, &args).map(str::to_owned);
+        let put = json!({ "target": "@1", "new_pane": "box/@3" });
+        assert_eq!(from("phux_insert_pane", put), None);
+        let there = Some("box/@3".to_owned());
+        assert_eq!(from("phux_kill", json!({ "target": "box/@3" })), there);
     }
 
     #[test]

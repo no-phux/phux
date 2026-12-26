@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{call, cli_inputs, serves, takes, words};
+use super::{call, cli_inputs, input, serves, takes, words};
 use crate::cli_adapter::{CliAdapter, fake};
 use crate::tools::{ToolError, ToolSpec, registry};
 
@@ -54,6 +54,9 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() {
             .keys()
         {
             // Its place is not a flag: [`CASES`] has it, or `watch` does.
+            if input(spec.name, &mut json!({ key: "x" })).is_some() {
+                continue;
+            }
             if matches!(
                 key.as_str(),
                 "op" | "area" | "decision" | "apply" | "url" | "max_events"
@@ -81,7 +84,6 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() {
             "phux_share_read max_bytes",
             "phux_share_read max_lines",
             "phux_share_read offset",
-            "phux_share_write text",
         ]
     );
 }
@@ -165,9 +167,9 @@ async fn what_is_refused_here_starts_nothing() {
             "phux_documents does not work on a phux 2.0",
         ),
         (
-            "phux_share_write",
-            json!({ "name": "n", "path": "p", "text": "x" }),
-            "`text` of phux_share_write does not work on a phux 2.0",
+            "phux_share_read",
+            json!({ "name": "n", "path": "p", "line": 1 }),
+            "`line` of phux_share_read does not work on a phux 2.0",
         ),
     ] {
         let no = said(name, args, &phux).await.unwrap_err();
@@ -188,6 +190,9 @@ async fn a_watch_ends_after_so_many_events_or_with_its_time() {
     let (_dir, phux, _) = fake::scripted("{\"event\":\"a\"}\n", "{\"error\":{}}", 124);
     let over = said("phux_watch", args.clone(), &phux).await.unwrap();
     assert_eq!(over["count"], 1);
+    let (_dir, phux, _) = fake::scripted("{\"event\":\"a\"}\n", "phux: gone\n", 1);
+    let before = said("phux_watch", args.clone(), &phux).await.unwrap();
+    assert_eq!(before["count"], 1);
     let (_dir, phux, _) = fake::scripted("", "phux: gone\n", 1);
     let gone = said("phux_watch", args, &phux).await.unwrap_err();
     assert_eq!(gone.0, "phux: gone");
@@ -215,7 +220,7 @@ async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() {
         fake::logged(&log).join(" "),
         "agent tree follow --timeout 60 --until Save --json -- @1"
     );
-    for (code, is_late) in [("workload", true), ("no_such_target", false)] {
+    for (code, is_late) in [("timed_out", true), ("workload", false)] {
         let why = format!("{{\"error\":{{\"code\":\"{code}\",\"message\":\"x\"}}}}");
         let (_dir, phux, _) = fake::scripted("", &why, 1);
         let over = said("phux_tree_wait", until.clone(), &phux).await;
@@ -224,4 +229,49 @@ async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() {
             is_late
         );
     }
+}
+
+/// What an agent types, sends or answers may be a secret. The fake fails when
+/// it is started with it.
+#[tokio::test]
+async fn no_text_is_on_the_command_line() {
+    let text = "-a secret";
+    let at = |key: &str| json!({ "target": "@1", key: text });
+    for (name, args) in [
+        ("phux_paste", at("text")),
+        ("phux_send_keys", json!({ "target": "@1", "keys": [text] })),
+        (
+            "phux_ask",
+            json!({ "target": "@1", "id": "q", "question": text }),
+        ),
+        (
+            "phux_agent_send_keys",
+            json!({ "target": "@1", "keys": [text] }),
+        ),
+        ("phux_agent_prompt", at("text")),
+        (
+            "phux_agent_answer",
+            json!({ "target": "@1", "id": "q", "text": text }),
+        ),
+    ] {
+        let (_dir, phux, log) = fake::cli("echo '{}'\n");
+        let done = if takes(spec(name), &json!({ "socket": TWO })) {
+            said(name, args, &phux).await
+        } else {
+            crate::tools::call_with_adapter(name, &args, &phux).await
+        };
+        assert!(done.is_ok(), "{name}: {done:?}");
+        let mut words = fake::logged(&log).into_iter();
+        assert!(words.any(|word| word.ends_with(text)), "{name}");
+    }
+}
+
+/// `phux share write` has no argument for it.
+#[tokio::test]
+async fn the_text_of_a_file_follows_the_words() {
+    let (dir, phux, _) = fake::cli("cat > \"$(dirname \"$0\")/read\"\necho '{}'\n");
+    let args = json!({ "name": "n", "path": "p", "if_absent": true, "text": "a\nb" });
+    said("phux_share_write", args, &phux).await.unwrap();
+    let read = std::fs::read_to_string(dir.path().join("read")).unwrap();
+    assert_eq!(read, "a\nb");
 }
