@@ -58,3 +58,25 @@ fn it_talks_only_protocol_2() {
     assert!(ask(&bytes).is_empty());
     Client::new(&server.socket());
 }
+
+/// Nobody is known before the greeting, so nobody gets much room for one.
+#[test]
+fn a_long_greeting_is_not_read() -> std::io::Result<()> {
+    let server = Server::new();
+    let mut bytes = bytes::BytesMut::new();
+    let hello = phux_protocol::v2::client::Hello::new("a".repeat(17_000));
+    hello.encode(&mut bytes).map_err(std::io::Error::other)?;
+    let mut stream = UnixStream::connect(server.socket())?;
+    stream.set_read_timeout(Some(crate::server::SOON))?;
+    // It hangs up in the middle, which is an error here or there.
+    let sent = stream.write_all(&bytes);
+    let mut answer = Vec::new();
+    let read = sent.and_then(|()| stream.read_to_end(&mut answer));
+    let gone = |why: &std::io::Error| {
+        use std::io::ErrorKind::{BrokenPipe, ConnectionReset};
+        matches!(why.kind(), BrokenPipe | ConnectionReset)
+    };
+    assert!(read.as_ref().map_or_else(gone, |_| true), "{read:?}");
+    assert!(answer.is_empty());
+    Ok(())
+}

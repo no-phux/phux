@@ -34,10 +34,10 @@ const WITHIN_MS: u32 = 100_000;
 
 pub(super) type Answered = Result<Opaque, CallFailed>;
 
-/// Each that reads takes the right to type, but for two: whoever has it could
-/// run the same in a shell, and nobody else reads more of the machine than what
-/// its blocks show. Only who may do everything replaces the server, or
-/// makes it read the config again.
+/// Whoever has the right to type could run the same in a shell, and nobody else
+/// reads more of the machine than what its blocks show. The search takes nothing
+/// by itself: it asks for each block that it looks in. Only who may do
+/// everything replaces the server, or makes it read the config again.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
@@ -46,7 +46,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         } else {
             Effect::Read
         },
-        need: Need::of(&[need]),
+        need: Need::of(need),
         drives: false,
         args_schema: None,
         result_schema: None,
@@ -60,13 +60,13 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
             class: None,
         },
         repeat,
-        ..method((name, Verb::Input))
+        ..method((name, &[][..]))
     };
     let types = [
         AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, PUT, SSH_NEXT, SSH_REPLY,
     ];
-    let types = types.map(|name| (name, Verb::Input));
-    let looks = [AWAKE, SEARCH].map(|name| (name, Verb::Observe));
+    let types = types.map(|name| (name, &[Verb::Input][..]));
+    let looks = [(AWAKE, &[Verb::Observe][..]), (SEARCH, &[][..])];
     let reads = types.into_iter().chain(looks).map(method);
     let wholes = [whole(RELOAD, Repeat::Safe), whole(UPGRADE, Repeat::Once)];
     reads.chain(wholes).collect()

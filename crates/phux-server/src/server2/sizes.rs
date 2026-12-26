@@ -23,14 +23,15 @@ pub(super) fn fits(size: Size, unit: SizeUnit) -> Result<Size, No> {
     let fits = size.unit == unit
         && (1..=10_000).contains(&size.width)
         && (1..=10_000).contains(&size.height);
-    let no = || {
-        No::new(
-            ErrorCode::InvalidCommand,
-            "wrong_size",
-            "that is no size for it",
-        )
-    };
-    fits.then_some(size).ok_or_else(no)
+    fits.then_some(size).ok_or_else(wrong_size)
+}
+
+pub(super) fn wrong_size() -> No {
+    No::new(
+        ErrorCode::InvalidCommand,
+        "wrong_size",
+        "that is no size for it",
+    )
 }
 
 /// A view, by its client and its number.

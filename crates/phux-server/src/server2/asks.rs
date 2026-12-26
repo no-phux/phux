@@ -1,5 +1,6 @@
 //! What a client asks, and its answer.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use phux_core::block::{Block, BlockKey, Command, Op};
@@ -14,12 +15,12 @@ use phux_protocol::v2::server::{
     AppliedOk, DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
 };
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{Delivery, Flavor, OutputSpec, Tag};
+use phux_resource::creator::{Delivery, Flavor, Need, OutputSpec, Tag};
 
-use super::calls::has;
 use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
+use super::rights::{On, may_go, not_approved, verb};
 use super::same;
 use super::sizes::fits;
 use super::views::{Pace, State, UP_BYTES, View};
@@ -44,44 +45,6 @@ pub(super) fn not_yet(what: &str) -> No {
 pub(super) fn not_allowed(what: &str) -> No {
     let why = format!("you may not {what}");
     No::new(ErrorCode::PermissionDenied, "not_allowed", why)
-}
-
-/// What sending this takes, and in words. What takes something else for each
-/// record, method or view is judged where that is known. Anything new is not
-/// for who only looks until it is put here.
-const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
-    match message {
-        FromClient::Hello(_)
-        | FromClient::To(_)
-        | FromClient::Ping(_)
-        | FromClient::Detach(_)
-        | FromClient::Apply(_)
-        | FromClient::ReceiptRead(_)
-        | FromClient::HostRead(_)
-        | FromClient::SessionRead(_)
-        | FromClient::Resolve(_)
-        | FromClient::FlavorsRead(_)
-        | FromClient::CreatorsRead(_)
-        | FromClient::Subscribe(_)
-        | FromClient::ViewOpen(_)
-        | FromClient::ViewClose(_)
-        | FromClient::ViewUp(_)
-        | FromClient::ViewShown(_)
-        | FromClient::Input(_)
-        | FromClient::Resize(_)
-        | FromClient::Showing(_)
-        | FromClient::BlockRead(_)
-        | FromClient::BlockCall(_)
-        | FromClient::DataRead(_)
-        | FromClient::DataWrite(_) => None,
-        FromClient::LeaseClaim(_) => Some((Verb::Input, "take the keyboard")),
-        FromClient::AskAnswer(_) => Some((Verb::Input, "answer it")),
-        FromClient::SendInput(_) => Some((Verb::Input, "type into it")),
-        FromClient::SizeClaim(_) => Some((Verb::Bind, "say how large it is")),
-        FromClient::DetachClients(_) => Some((Verb::Signal, "make other clients leave")),
-        FromClient::Seen(_) => Some((Verb::Bind, "say what was seen")),
-        _ => Some((Verb::Bind, "do that")),
-    }
 }
 
 impl Server {
@@ -119,16 +82,6 @@ impl Server {
             }
         }
         true
-    }
-
-    fn may_send(&self, client: u32, message: &FromClient) -> Answer {
-        let Some(one) = self.clients.get(&client) else {
-            return Ok(());
-        };
-        match takes(message) {
-            Some((verb, what)) if !one.may.contains(verb) => Err(not_allowed(what)),
-            _ => Ok(()),
-        }
     }
 
     fn carry_out(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
@@ -238,16 +191,30 @@ impl Server {
             return Ok(());
         };
         let viewer = one.viewer();
+        let held = Cell::new(false);
         let asked = Apply {
             operation: ask.operation,
             op: &ask.op,
             options: ask.options.unwrap_or_default(),
             caller: &caller,
             viewer: &viewer,
-            may: &|verb, _| one.may_do(verb),
+            may: &|asks, record| {
+                let may = one.rights.on_record(&self.known, record);
+                held.set(held.get() || may.is_held(verb(asks)));
+                may.has(verb(asks))
+            },
+            may_go: &|was, now| may_go(&one.rights, self.clients.values(), was, now),
+            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
             opening: Opening::default(),
         };
-        let asked = self.registry.apply_for(asked, now)?;
+        let asked = self.registry.apply_for(asked, now).map_err(|no| {
+            let lacks = no.refusal.reason == "not_allowed";
+            if lacks && held.get() {
+                not_approved("do that")
+            } else {
+                no
+            }
+        })?;
         let answer = applied(&asked.applied, self.registry.model(), &viewer)?;
         one.out.say(AppliedOk {
             request_id: ask.request_id,
@@ -352,16 +319,16 @@ impl Server {
         let (run, run_state) = run.ok_or_else(away)?;
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
         let (output, format) = to_show(flavor, ask)?;
-        if !has(one.may, &output.watch) {
-            return Err(not_allowed(&format!("look at {} here", output.name)));
-        }
+        let what = format!("look at {} here", output.name);
+        one.rights.check(&output.watch, On::Block(block), &what)?;
         let (state, delivery) = match output.delivery {
             Delivery::Stream => (State::Behind, DeliveryKind::Stream),
             Delivery::Snapshot => (State::Shows(0), DeliveryKind::Snapshot),
             Delivery::Log => return Err(not_yet("logs")),
         };
         let paced = delivery == DeliveryKind::Snapshot && ask.answers == Some(true);
-        let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
+        let may = |need: &Need| one.rights.check(need, On::Block(block), "").is_ok();
+        let looks = ask.only_looks == Some(true) || !may(&flavor.input_need);
         let up = ask.up.as_ref().filter(|up| up.0.len() <= UP_BYTES);
         let view = View {
             block: key,
@@ -383,7 +350,8 @@ impl Server {
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
         };
         // A client learns only now what the block counts its size in.
-        let size = ask.size.as_ref().filter(|_| !looks);
+        let sizes = !looks && may(&Need::of(&[Verb::Bind]));
+        let size = ask.size.as_ref().filter(|_| sizes);
         let size = size.and_then(same::size_of);
         let size = size.filter(|size| size.unit == flavor.size);
         let size = size.map(|size| fits(size, flavor.size)).transpose()?;
@@ -437,7 +405,7 @@ impl Server {
         self.announce(&news);
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
-        let marks = marks.filter(|one| one.may.contains(Verb::Bind));
+        let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));
         let seen = marks.map(|one| {
             let viewer = one.viewer();
             self.live.showing(&self.known, client, &viewer, visible)

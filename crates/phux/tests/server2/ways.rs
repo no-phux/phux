@@ -56,6 +56,14 @@ fn a_block_on_a_linked_computer_is_reached() {
 }
 
 #[test]
+fn a_large_message_crosses() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    // More than a client may say before HELLO.
+    near.does(&["send-keys", "box/@1", &"a".repeat(20_000)]);
+}
+
+#[test]
 fn who_only_looks_does_so_there_too_and_cannot_take_it_back() {
     let (near, far) = pair();
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
