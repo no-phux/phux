@@ -190,10 +190,9 @@ async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
     }
 }
 
-/// The server speaks 1.x.
-fn old() -> Refusal {
-    let whose = super::attach::far::asked()
-        .map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
+/// The server on that computer speaks 1.x.
+fn old(computer: Option<&str>) -> Refusal {
+    let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
     let message = format!("{whose} runs phux 1.x, and this computer 2.0");
     let remedy = "run `phux update` there";
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
@@ -202,7 +201,9 @@ fn old() -> Refusal {
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
     let why = match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
         Ok(Ok(link)) => return Ok(link),
-        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => old(),
+        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
+            old(super::attach::far::asked().as_deref())
+        }
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,

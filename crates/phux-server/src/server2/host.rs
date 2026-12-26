@@ -17,6 +17,7 @@ use super::handover::{Door, Waits};
 use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
+use super::linked::Linked;
 use super::rest::Rest;
 use super::send::Sent;
 use super::settings::Current;
@@ -51,6 +52,7 @@ pub(super) struct Server {
     pub(super) settings: Current,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
+    pub(super) linked: Linked,
     pub(super) clients: BTreeMap<u32, Client>,
     /// How many of them there are, for who waits for that.
     pub(super) count: watch::Sender<usize>,
@@ -101,6 +103,7 @@ impl Host {
                 settings,
                 awake: Awake::default(),
                 keys: Broker::default(),
+                linked: Linked::default(),
                 clients: BTreeMap::new(),
                 count: watch::Sender::default(),
                 views: Views::default(),
