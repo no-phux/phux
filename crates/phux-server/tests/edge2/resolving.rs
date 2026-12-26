@@ -167,8 +167,8 @@ fn a_name_apart_counts_no_hidden_block() {
     let mut desk = desk();
     let (above, below) = (desk.above, desk.below);
     let guest = Viewer::only(&|_| true, &is_shared);
-    let apart = |had: Option<&str>| {
-        let had = had.map(str::to_owned);
+    let apart = |had: &str| {
+        let had = Some(had.to_owned());
         Some(Apart { had })
     };
     let mut called = |block, viewer: &Viewer<'_>, apart| {
@@ -181,12 +181,9 @@ fn a_name_apart_counts_no_hidden_block() {
         desk.host.model.block(block).unwrap().name.clone().unwrap()
     };
     assert_eq!(called(below, &Viewer::owner(), None), "claude");
-    assert_eq!(called(above, &guest, apart(Some("tests"))), "claude");
+    assert_eq!(called(above, &guest, apart("tests")), "claude");
     // The owner sees both.
-    assert_eq!(
-        called(above, &Viewer::owner(), apart(Some("claude"))),
-        "claude-2"
-    );
+    assert_eq!(called(above, &Viewer::owner(), apart("claude")), "claude-2");
 }
 
 /// A session is never turned into one of its blocks.

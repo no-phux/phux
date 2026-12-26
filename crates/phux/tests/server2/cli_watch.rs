@@ -410,12 +410,12 @@ fn on_goes_on_after_an_upgrade() {
         let write = format!("cat >> '{}'", heard.display());
         let args = ["on", "asked", "--target", at, "--", "sh", "-c", &write];
         let child = starts(&server, &args);
-        let mut tries = 0;
+        let mut asked = 0;
         until("the handler ran", || {
-            // The same words again are the same question, which is told once.
-            tries += 1;
-            let ask = format!("Are you there? ({tries})");
-            phux(&server, &["ask", "--id", "on", at, &ask]);
+            // What was asked before it listened is no news to it.
+            asked += 1;
+            let question = format!("Are you there? {asked}");
+            phux(&server, &["ask", "--id", "on", at, &question]).ok();
             heard.exists().then_some(())
         });
         (child, heard)
@@ -432,9 +432,9 @@ fn on_goes_on_after_an_upgrade() {
     for (child, _) in &all {
         tell(child, libc::SIGCONT);
     }
-    let [(over, _), (moved, of_moved), (stayed, of_stayed)] = &mut all;
-    assert!(over.wait().unwrap().success());
-    for (child, heard, at) in [(moved, of_moved, &moves), (stayed, of_stayed, &stays)] {
+    let [(ends, _), others @ ..] = &mut all;
+    assert!(ends.wait().unwrap().success());
+    for ((child, heard), at) in others.iter_mut().zip([&moves, &stays]) {
         phux(&server, &["ask", "--id", "last", at, "Is that all?"]).ok();
         until("the handler ran again", || {
             let heard = std::fs::read_to_string(&*heard).unwrap();
