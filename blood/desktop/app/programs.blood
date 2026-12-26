@@ -62,6 +62,14 @@ pub fn App.answer(mut a: App, line: str, text: str) {
     a.lines[k].core.clipboard(std.bytes.of_str(std.enc.base64_str(std.bytes.of_str(text), .Standard)))
 }
 
+/// The page that a pane in this window asks for is asked about beside it. One that no window shows waits in the list.
+/// True when one came up.
+pub fn App.show_pages(mut a: App, w: u64) -> bool {
+    let came = false
+    for f in a.windows[w].facts.frames { for t in f.tiles { if a.line(t.pane.line) is .Some(n) && a.lines[n].core.show_page_of(t.pane.pane) { came = true } } }
+    came
+}
+
 /// What the program in a pane waits to be allowed. The connection has one such question at a time.
 priv fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
     if c.client.overlay is .Some(.Link { link }) {

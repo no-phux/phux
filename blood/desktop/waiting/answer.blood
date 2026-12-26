@@ -20,6 +20,14 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         return
     }
     let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
+    // The link is asked about beside its pane, and still waits for its answer until then.
+    if text == bphux.state.OPEN && row.choices.contains(text) {
+        clear_draft(mut s, id)
+        s.fault = ""
+        out.asks.push(.Close)
+        for w in f.waiting { if w.is(id) { out.asks.push(.Show { place: w.place.clone(), put: .Here }) } }
+        return
+    }
     // The draft of this id goes only to this id. A card that moved into its place is not it.
     out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: row.asked.clone(), text: .Some(text.clone()) } })
     // Told stays, so the next redraw does not tell it again while the server still lists it.
@@ -84,7 +92,7 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     let i = f.waiting.find_index({ w => w.is(id) }) ?? { return }
     let text = match reply {
         .Typed { text } => text.clone(),
-        .Chose { at } => if at < f.waiting[i].answers.len() { f.waiting[i].answers[at].clone() } else { return },
+        .Chose { at } => { let all = on_buttons(f.waiting[i]); if at < all.len() { all[at].clone() } else { return } },
         .Opened => return,
     }
     // What was being typed for another question stays as it is.

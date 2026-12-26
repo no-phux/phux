@@ -285,6 +285,22 @@ test "a notice answers its own question, and approves only what it showed whole"
     assert none.asks.is_empty()
 }
 
+test "a link is opened from neither the list nor a notice: its pane comes into view, where all of it is shown" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = open_facts()
+    f.waiting = [desk.base.Waiting { answers: [bphux.state.OPEN, "No"], ..wait(line, 1, "build", "Open a link to a.test?") }]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, f.waiting, [], mut out)
+    assert out.asks[0] is .Notice { note } && note.answers == ["No"]
+    update(mut s, f, .Choice { id: "q1", text: bphux.state.OPEN }, mut out)
+    assert out.asks.len() == 3 && out.asks[1] is .Close && out.asks[2] is .Show { place, .. } && place.pane == f.waiting[0].place.pane
+    assert s.answered.is_empty()
+    // The first button of the notice is the no.
+    replied(mut s, f, "q1", .Chose { at: 0 }, mut out)
+    assert out.asks[3] is .Input { act: .Answer { text: .Some(text), .. }, .. } && text == "No"
+}
+
 priv fn wait(line: desk.base.LineId, id: u32, name: str, text: str) -> desk.base.Waiting {
     desk.base.Waiting { place: desk.base.Place { line, pane: .Some(bphux.state.PaneId { id }) }, computer: "", name: name.clone(), id: .Some("q${id}"), asked: "q${id}", text: desk.base.if_any(text) }
 }

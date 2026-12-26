@@ -67,6 +67,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.fill_as_kept(w)
         if a.arrange(w) { changed = true }
         if a.goes_on(w) { changed = true }
+        if a.show_pages(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
     for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept) }
