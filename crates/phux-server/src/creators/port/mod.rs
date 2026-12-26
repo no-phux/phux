@@ -6,8 +6,7 @@
 //! into the other, so a creator may use a port from inside any call.
 //!
 //! A stream that says more than fits there loses what waits and starts over
-//! from a new picture, which `draw` asks for. No other block hears of
-//! it.
+//! from a new picture, which `draw` asks for.
 
 mod draw;
 mod due;
@@ -31,7 +30,7 @@ use tokio::sync::oneshot;
 use super::said::{Queue, Said};
 use super::{NotReading, Peer};
 
-/// The registry's end of a creator built into the server. It runs what the
+/// The registry's end of such a creator. It runs what the
 /// creator awaits on the current [`LocalSet`](tokio::task::LocalSet). Clones
 /// hold the same creator.
 #[derive(Debug, Clone)]

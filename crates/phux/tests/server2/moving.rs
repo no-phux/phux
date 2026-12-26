@@ -468,15 +468,15 @@ fn nothing_is_drawn_for_nobody() {
     let here = Here::new();
     let mut client = here.joined(HERE);
     let second = Duration::from_secs(1);
-    std::thread::sleep(second / 4);
+    client.rests(second / 4);
     assert_eq!(here.film.drew.load(SeqCst), 0);
     let stream = here.look(&mut client);
     assert!(here.plays(&mut client, second).len() > 10);
     client.send(ViewClose { stream });
     client.until("the end", |client| client.views[&stream].end.is_some());
-    std::thread::sleep(second / 4);
+    client.rests(second / 4);
     let (drew, read) = (here.film.drew.load(SeqCst), client.read);
-    std::thread::sleep(second);
+    client.rests(second);
     assert_eq!(here.film.drew.load(SeqCst), drew);
 
     let block = here.at(&client);

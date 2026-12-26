@@ -1,6 +1,9 @@
 //! What a person or a program does to a block: input, its size, who has the
 //! keyboard, and signals.
 
+use std::io::Read as _;
+use std::time::{Duration, Instant};
+
 use bytes::Bytes;
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
@@ -15,8 +18,29 @@ use phux_protocol::v2::terminal::{
 };
 
 use super::{Client, cells, same};
+use crate::server::SOON;
 
 impl Client {
+    /// Ask for nothing so long. What comes is kept for the next `hear`.
+    pub fn rests(&mut self, lasts: Duration) {
+        let end = Instant::now() + lasts;
+        let mut some = [0; 16 * 1024];
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            self.stream.set_read_timeout(Some(left)).unwrap();
+            let Ok(n) = self.stream.read(&mut some) else {
+                break;
+            };
+            assert_ne!(n, 0, "the server hung up");
+            self.read += n;
+            self.bytes.extend_from_slice(&some[..n]);
+        }
+        self.stream.set_read_timeout(Some(SOON)).unwrap();
+    }
+
     pub fn type_in(&mut self, stream: StreamId, text: &str) {
         assert!(self.still_types(stream, text), "the server is there");
     }

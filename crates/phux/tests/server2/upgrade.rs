@@ -4,7 +4,6 @@
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::time::Duration;
 
 use phux_client_core::blocks::{Ask, OpenTab, Request};
 use phux_core::block::{BlockKey, OnEnd, RunState};
@@ -82,26 +81,28 @@ fn what_is_typed_until_the_very_end_arrives() -> Tested {
     let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
     let view = client.open_view(block, Some((80, 24)));
     client.shows(view, "ready");
+    let path = server.home.path().join("got");
+    let got = || std::fs::read_to_string(&path).unwrap_or_default();
     let took = std::thread::scope(|scope| {
-        let types = scope.spawn(move || {
-            let took = (1_u32..).take_while(|line| {
-                std::thread::sleep(Duration::from_millis(1));
+        let types = scope.spawn(|| {
+            let took = (1..).take_while(|line| {
+                // So many are on their way, and no more than a terminal holds.
+                until("the program reads", || {
+                    (got().lines().count() + 100 > *line).then_some(())
+                });
                 client.still_types(view, &format!("{line}\n"))
             });
             took.count()
         });
-        std::thread::sleep(Duration::from_millis(100));
+        until("it is typed", || (!got().is_empty()).then_some(()));
         upgrade(&server);
         types.join()
     });
     let took = took.map_err(|_| "it did not type")?;
     let lines: Vec<_> = (1..=took).map(|line| line.to_string()).collect();
     let lines = lines.join("\n") + "\n";
-    let got = || std::fs::read_to_string(server.home.path().join("got"));
-    until("all of it", || {
-        (got().ok()?.len() >= lines.len()).then_some(())
-    });
-    assert_eq!(got()?, lines);
+    until("all of it", || (got().len() >= lines.len()).then_some(()));
+    assert_eq!(got(), lines);
     Ok(())
 }
 
