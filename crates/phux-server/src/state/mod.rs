@@ -279,12 +279,13 @@ impl ServerState {
     }
 
     /// The uplinks this server keeps to hubs as a satellite (ADR-0182).
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn uplinks(&self) -> &crate::uplink::Uplinks {
         &self.uplinks
     }
 
-    /// Mutable [`Self::uplinks`], to arm, start, and stop them.
+    /// The uplinks this server keeps, to arm, start, and stop them.
     pub(crate) const fn uplinks_mut(&mut self) -> &mut crate::uplink::Uplinks {
         &mut self.uplinks
     }

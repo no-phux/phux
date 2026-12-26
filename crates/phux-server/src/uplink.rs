@@ -34,9 +34,9 @@ use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff};
 /// How long joining may wait for the hub's enrollment answer.
 const JOIN_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Streams the hub may hold open on one uplink at once: it opens one per
-/// link session, so this only bounds a misbehaving hub.
-const MAX_HUB_STREAMS: usize = 16;
+/// Streams the hub may hold open on one uplink at once. A 2.0 hub opens one
+/// for each client that is here through it.
+const MAX_HUB_STREAMS: usize = 100;
 
 use crate::transport::quic::AUTH_FAILED_CODE;
 
@@ -183,6 +183,24 @@ impl Uplinks {
         self.cancel = Some(cancel);
     }
 
+    /// Re-read `[[uplink]]` and apply it. A source that fails to read or
+    /// validate keeps the running uplinks, and is the `Err`.
+    pub(crate) fn reload(&mut self) -> Result<(), String> {
+        let Some(source) = &self.source else {
+            return Ok(());
+        };
+        let planned =
+            (source.0)().and_then(|entries| plan_uplinks(&entries).map_err(|err| err.to_string()));
+        let specs = planned.inspect_err(|error| {
+            warn!(%error, "uplink reload failed; keeping the running uplinks");
+        })?;
+        let (started, stopped) = self.apply(specs);
+        if started + stopped > 0 {
+            info!(started, stopped, "uplinks reloaded");
+        }
+        Ok(())
+    }
+
     /// Run exactly `specs`: start new ones, stop missing ones, and restart
     /// changed ones; an unchanged uplink keeps its connection. Returns how
     /// many were started and stopped.
@@ -212,30 +230,6 @@ impl Uplinks {
             started += 1;
         }
         (started, stopped)
-    }
-}
-
-/// Re-read `[[uplink]]` and apply it (the config-reload doorbell). A source
-/// that fails to read or validate keeps the running uplinks, and is the
-/// `Err`.
-pub(crate) fn reload_uplinks(state: &crate::state::SharedState) -> Result<(), String> {
-    let Some(source) = state.with(|s| s.uplinks().source.clone()) else {
-        return Ok(());
-    };
-    let planned =
-        (source.0)().and_then(|entries| plan_uplinks(&entries).map_err(|err| err.to_string()));
-    match planned {
-        Ok(specs) => {
-            let (started, stopped) = state.with_mut(|s| s.uplinks_mut().apply(specs));
-            if started + stopped > 0 {
-                info!(started, stopped, "uplinks reloaded");
-            }
-            Ok(())
-        }
-        Err(error) => {
-            warn!(%error, "uplink reload failed; keeping the running uplinks");
-            Err(error)
-        }
     }
 }
 

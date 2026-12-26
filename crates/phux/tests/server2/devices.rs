@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::net::{TcpListener, UdpSocket};
 use std::path::Path;
+use std::process::Child;
 
 use crate::line::{Computer, named};
 use crate::paired;
@@ -80,5 +81,57 @@ fn a_paired_device_does_what_the_owner_does_here() -> Result<(), Box<dyn Error>>
     }
     here.stops()?;
     server.wait()?;
+    Ok(())
+}
+
+/// Start a server and wait until it answers.
+fn serves(here: &Computer, args: &[&str]) -> std::io::Result<Child> {
+    let child = here.command(&[&["server"], args].concat()).spawn()?;
+    until("a server", || {
+        let said = here.phux(&["ls"]).ok()?;
+        (said.code == Some(0)).then_some(())
+    });
+    Ok(child)
+}
+
+/// Nobody can dial it, so it opens the link and keeps it open.
+#[test]
+fn a_computer_that_connects_by_itself_is_reached() -> Result<(), Box<dyn Error>> {
+    let (here, there) = (Computer::new()?, Computer::new()?);
+    paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
+    here.does(&["workload", "authority", "--init"])?;
+    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let mut servers = [
+        serves(&here, &["--session", "ours", "--quic", &quic])?,
+        serves(&there, &["--session", "work"])?,
+    ];
+    let ticket = here.phux(&["host", "ticket", "box", "--hub", &quic, "--json"])?;
+    let ticket = ticket.json();
+    let code = ticket["join_code"].as_str().ok_or("no code")?;
+    there.does(&["host", "join", code, "--json"])?;
+
+    let lists = || {
+        let said = here.phux(&["ls", "--json", "box"]).ok()?;
+        named(&said.json(), "work").then_some(())
+    };
+    let reached = || (here.phux(&["ls", "box"]).ok()?.code == Some(0)).then(lists)?;
+    until("the link", reached);
+    let said = here.phux(&["run", "box/@1", "echo", "from-behind"])?;
+    assert!(said.out.contains("from-behind"), "{said:?}");
+    // Both open it again, whichever of them goes on in a new process.
+    for one in [&here, &there] {
+        one.does(&["upgrade", "--json"])?;
+        until("the link again", reached);
+    }
+    here.does(&["host", "disable", "box", "--json"])?;
+    assert_ne!(here.phux(&["ls", "box"])?.code, Some(0));
+    here.does(&["host", "enable", "box", "--json"])?;
+    until("the link after a pause", reached);
+
+    here.stops()?;
+    there.stops()?;
+    for server in &mut servers {
+        server.wait()?;
+    }
     Ok(())
 }

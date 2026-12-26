@@ -120,7 +120,7 @@ pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedC
     let reread = state.with_mut(|s| s.config_sections_mut().clone()).reread();
     let reread = reread.and_then(Result::ok);
     let satellites = crate::hub::reload_satellites(state);
-    let uplinks = crate::uplink::reload_uplinks(state);
+    let uplinks = state.with_mut(|s| s.uplinks_mut().reload());
     state.reload_sidecars();
     let mut not_applied = state.reload_standing();
     satellites.and(uplinks)?;

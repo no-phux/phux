@@ -30,7 +30,7 @@ pub(crate) const REVOCATION_POLL: Duration = Duration::from_secs(1);
 use crate::transport::quic::AUTH_FAILED_CODE;
 
 /// One admitted satellite connection, waiting for its link supervisor.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Adopted {
     /// The listener's endpoint, kept alive while the link uses it.
     pub(crate) endpoint: quinn::Endpoint,
@@ -94,6 +94,32 @@ impl SatelliteAdopter {
         if let Some(previous) = previous {
             close_slot(previous, b"satellite link restarted");
         }
+    }
+
+    /// Accept exactly `hosts` from now on. One that was accepted already keeps
+    /// its connection.
+    #[cfg(feature = "line2")]
+    pub(crate) fn accept_only(&self, hosts: &[SatelliteHost]) {
+        let mut slots = self.lock();
+        let all = std::mem::take(&mut *slots);
+        let (mut stay, gone): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            all.into_iter().partition(|(host, _)| hosts.contains(host));
+        for host in hosts {
+            stay.entry(host.clone()).or_default();
+        }
+        *slots = stay;
+        drop(slots);
+        for slot in gone.into_values() {
+            close_slot(slot, b"satellite link stopped");
+        }
+    }
+
+    /// The connection that `host` has here now. It stays for the next one who
+    /// asks: on a 2.0 server each client has a stream of its own on it.
+    #[cfg(feature = "line2")]
+    pub(crate) fn current(&self, host: &SatelliteHost) -> Option<Adopted> {
+        self.with_slot(host, |slot| slot.waiting.clone())?
+            .filter(|adopted| adopted.connection.close_reason().is_none())
     }
 
     /// Stop accepting `host` and close whatever it had (its supervisor
