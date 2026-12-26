@@ -44,7 +44,6 @@ oldest, and `packaging/check-engine-baseline.sh` looks at every engine that CI b
 
 For a fault of Blood's `vt` the number is its issue.
 
-- Tab clears a pending wrap ([4392](https://github.com/anomalyco/blood/issues/4392)).
 - The blank before a wide character that wrapped loses its colours and protection when that character
   is erased, overwritten or scrolled away ([4341](https://github.com/anomalyco/blood/issues/4341)).
 - Images do not move with a scroll region that is not the whole screen

@@ -41,8 +41,8 @@ pub fn Edge.led_to(e: Edge, command: str) -> Option<desk.base.Place> {
     if n < e.outside.places.len() { .Some(e.outside.places[n].clone()) } else { .None }
 }
 
-/// Whether a command of the system's menus is to be seen in a window. These two are not.
-pub fn needs_window(command: str) -> bool { command != "quick-terminal" && command != "quit" }
+/// Whether a command of the system's menus is to be seen in a window.
+pub fn needs_window(command: str) -> bool { command != "quick-terminal" }
 
 /// True for the entry that only brings the app to the front, as a click on its picture in the Dock does.
 pub fn only_front(command: str) -> bool { command == FRONT }
