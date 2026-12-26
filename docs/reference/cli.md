@@ -2094,13 +2094,19 @@ Emits the same `asked` event as the `phux-ask` title sentinel without writing
 escape sequences into the pane. The command neither attaches nor resizes the
 pane.
 
-Usage: phux ask [FLAGS] <TARGET> <QUESTION>
+On a 2.0 server the answer is never typed into the pane: `--wait` waits for it
+and prints it on stdout, and without it the answer is kept for `phux ask
+--result ID TARGET`. A question that was taken back exits 1, and `--timeout`
+running out 124; the question stays open then. Only `--for-program` has the
+answer typed, for a dialog of the agent in the pane.
+
+Usage: phux ask [FLAGS] <TARGET> [QUESTION]
 
 Arguments:
   <TARGET>    Target selector: session, session:tab, session:tab.pane, @id, or
               `.`: the pane this runs in, else the focused pane. `=` is
               unsupported by headless commands.
-  <QUESTION>  Human-facing question text.
+  [QUESTION]  Human-facing question text. Required unless `--result` is given.
 
 Flags:
       --id <ID>                   Stable question id for answer correlation.
@@ -2113,6 +2119,17 @@ Flags:
       --surface <ID>              A screen the person opens to answer: a
                                   document resource such as a `pixel_surface`,
                                   by id (`@7`). Clients offer to open it.
+      --wait                      Wait for the answer and print it. Ctrl-C takes
+                                  the question back.
+      --timeout <DURATION>        How long to wait at most. A bare number is
+                                  seconds.
+      --result <ID>               Print the answer to the last question of this
+                                  id, and ask nothing. With `--wait`, wait for
+                                  it.
+      --for-program               The agent in the pane shows a dialog of its
+                                  own and reads the keyboard for the answer,
+                                  which is typed for it and nobody else. For
+                                  hooks.
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -2121,6 +2138,8 @@ Global flags:
       --color <WHEN>              Colour: auto (default), always, never
 
 Examples:
+    $ answer=$(phux ask --wait --suggest yes --suggest no . "Deploy?")
+
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
