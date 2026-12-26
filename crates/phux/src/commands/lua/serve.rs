@@ -1,6 +1,6 @@
 //! `phux lua serve`: the person's Lua for a client that cannot run it itself,
-//! as the Blood desktop app. It runs this between two pipes, one for each
-//! computer it shows.
+//! as the Blood ones. It runs this between two pipes, one for each computer
+//! it shows.
 //!
 //! One JSON object with one key each line. In: `load`, `run`, `press`, and
 //! `did` and `answer` for what was asked of the client. Out: `loaded` for each
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 #[cfg(unix)]
 mod far;
+mod keymap;
 
 /// What the loop waits for.
 enum Turn {
@@ -226,7 +227,7 @@ impl Serving {
         }
     }
 
-    /// What the newest binding of a key runs.
+    /// What the newest binding of a key runs. A key in a mode is `mode/key`.
     fn press(&self, key: &str, scope: Scope) -> Option<Job> {
         let bound = self
             .loaded
@@ -234,7 +235,7 @@ impl Serving {
             .bindings
             .iter()
             .rev()
-            .find(|b| single(&b.key) && b.key.key() == key)?;
+            .find(|b| b.key.to_string() == key)?;
         Some(match &bound.action {
             Some(name) => Job::Action {
                 name: name.clone(),
@@ -342,7 +343,7 @@ const fn code(op: &ClientOp) -> &'static str {
 /// The id of a floating layer is that of its pane.
 const LAYER: &str = "layer:float/";
 
-/// One chord and no mode. The rest stays with the terminal client.
+/// One chord and no mode, which is all that the desktop app has.
 const fn single(key: &phux_lua::keys::KeySpec) -> bool {
     key.mode.is_none() && key.chords.len() == 1
 }
@@ -372,7 +373,7 @@ fn told(loaded: &Loaded) -> Value {
         .map(phux_lua::keys::KeySpec::key)
         .collect();
     let notes: Vec<String> = loaded.diagnostics.iter().map(ToString::to_string).collect();
-    json!({ "path": loaded.path, "actions": actions, "keys": keys, "unbound": unbound, "notes": notes, "error": loaded.error })
+    json!({ "path": loaded.path, "actions": actions, "keys": keys, "unbound": unbound, "keymap": keymap::layer(loaded), "notes": notes, "error": loaded.error })
 }
 
 const fn side(to: Direction) -> &'static str {
@@ -432,7 +433,9 @@ fn wish(op: &ClientOp) -> Result<Value, ApiError> {
         ClientOp::NewSession => plain("new-session"),
         ClientOp::NextSession => plain("next-session"),
         ClientOp::PreviousSession => plain("previous-session"),
-        ClientOp::SwitchSession | ClientOp::Palette => plain("find"),
+        ClientOp::Palette => plain("find"),
+        // One finder has both in the desktop app.
+        ClientOp::SwitchSession => json!({ "op": "find", "to": "sessions" }),
         ClientOp::SelectSession { session_id, .. } => {
             json!({ "op": "show-session", "session": session_id.strip_prefix("session:").unwrap_or(session_id) })
         }

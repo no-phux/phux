@@ -1,0 +1,133 @@
+/// The person's Lua in a session: what it asks on screen, and the box it opens. Its actions run as those
+/// of one more plugin.
+namespace bphux.state
+
+/// The plugin that it is.
+pub const LUA: str = "lua"
+/// Before a key in the place of an action's name: all that Lua does on this key.
+pub const LUA_KEY: str = "key:"
+
+/// The file's actions, for the palette. Their keys are in the keymap.
+pub fn lua_plugin(f: bphux.lua.File) -> Plugin {
+    Plugin { id: LUA.clone(), name: "Lua", root: "", actions: [PluginAction { id: a.0.clone(), title: clean(a.1, 256) } for a in f.actions] }
+}
+
+/// What an answer may be, beside one of a menu's rows or a line of text.
+@derive(Eq)
+pub struct Terms {
+    /// Shown while nothing is typed.
+    pub hint: str = "",
+    /// What Enter does, in a word.
+    pub confirm: str = "",
+    /// Rows are ticked, these for now, and all that are ticked are the answer.
+    pub several: bool = false,
+    pub ticked: Vec<u64> = [],
+    /// What is typed is an answer when no row has it.
+    pub other: bool = false,
+}
+
+/// With that row ticked, or no more.
+pub fn Terms.tick(t: Terms, row: u64) -> Terms {
+    let out = t.clone()
+    if t.ticked.contains(row) { out.ticked.retain { n => n != row } } else { out.ticked.push(row) }
+    out
+}
+
+/// What the person answered. Neither: the question was closed.
+pub struct Answered { pub picked: Vec<str> = [], pub text: Option<str> = .None }
+
+/// Shows a question.
+pub fn Core.ask_lua(mut c: Core, q: bphux.lua.Ask) {
+    let terms = Terms { hint: clean(q.hint, 256), confirm: clean(q.confirm, 32), several: q.several, other: q.other }
+    let title = clean(q.title, 256)
+    let text = clean(q.text, 32768)
+    let .Some(all) = q.rows else {
+        let cursor = text.len()
+        c.client.overlay = .Some(.Prompt { ask: .Lua, text, cursor, title, terms })
+        return
+    }
+    let rows: Vec<Choice> = []
+    for r in all {
+        if r.ticked { terms.ticked.push(rows.len()) }
+        rows.push(Choice { label: clean(r.label, 1024), detail: clean(r.detail, 1024), action: .TellLua { picked: [r.id.clone()], text: .None } })
+    }
+    c.client.overlay = .Some(.Menu { title, filter: text, chosen: 0, rows, terms: .Some(terms) })
+}
+
+/// Whether its question is what covers the panes.
+pub fn Core.asks_lua(c: Core) -> bool {
+    match c.client.overlay {
+        .Some(.Menu { terms: .Some(_), .. }) => true,
+        .Some(.Prompt { ask, .. }) => ask == .Lua,
+        _ => false,
+    }
+}
+
+/// Runs a program in the box, where the focused pane is when it names no place. `boxed` has what came of it.
+pub fn Core.float(mut c: Core, f: bphux.lua.Float) {
+    c.boxed = .None
+    let argv = f.argv.clone()
+    if argv.is_empty() { argv = ["/bin/sh", "-c", "exec \"$$SHELL\""] }
+    let title = clean(if f.label.is_empty() { std.text.join(argv, " ") } else { f.label }, 256)
+    let what = bphux.Launch { argv, cwd: f.cwd.clone(), env: f.env.clone() }
+    if c.two is .Some(_) { c.launch_box_two(what, title, true); return }
+    let host = ""
+    if c.client.focus() is .Some(id) {
+        host = id.host.clone()
+        if what.cwd.is_empty() { if c.client.pane(id) is .Some(p) { what.cwd = p.cwd.clone() } }
+    }
+    c.open_box(what, title, true, host)
+}
+
+/// A box that was asked for is there, or `why` it is not.
+pub fn Core.box_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
+    c.boxed = .Some((pane.clone(), why.clone()))
+    c.talk_opened(request, pane, why)
+}
+
+/// What a wish of Lua's comes to in this session.
+pub enum Wanted {
+    Never { why: str },
+    /// It is so already.
+    Already,
+    Act { action: Action },
+    /// As a key does it that is bound to this action.
+    Bound { name: str, args: str },
+}
+
+pub fn Core.wish(c: Core, w: bphux.lua.Wish) -> Wanted {
+    match w.op {
+        "split" => .Bound { name: "split-pane", args: if w.to == "left" || w.to == "right" { "direction=vertical" } else { "direction=horizontal" } },
+        "focus" => .Bound { name: "focus-direction", args: "direction=${w.to}" },
+        "resize" => .Bound { name: "resize-pane", args: "direction=${w.to} amount=${w.cells}" },
+        "move" => c.wish_move(w),
+        "zoom" => {
+            let zoomed = match c.client.tab() { .Some(t) => t.zoomed, .None => false }
+            if w.want == .Some(zoomed) { .Already } else { .Act { action: .ToggleZoom } }
+        },
+        "close-pane" => .Bound { name: "kill-pane", args: "" },
+        "tab" => if w.n < 1 || w.n.to_u64() > c.client.tabs.len() { .Never { why: "there is no such tab" } } else { .Act { action: .SelectTab { index: w.n.to_u64() - 1 } } },
+        "show-tab" => match c.client.tabs.find_index({ t => std.enc.hex_str(t.id) == w.tab }) { .Some(index) => .Act { action: .SelectTab { index } }, .None => .Never { why: "that tab is not in this session" } },
+        "focus-pane" => {
+            for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane.address() == w.pane { return .Act { action: .FocusPane { pane: e.pane.clone() } } } } } }
+            .Never { why: "${w.pane} is not in this session" }
+        },
+        "show-session" => {
+            for s in c.client.sessions { if s.name == w.session || c.order_key(s.id) == w.session { return .Act { action: .SwitchSession { name: s.name.clone() } } } }
+            .Never { why: "there is no session ${w.session}" }
+        },
+        "find" => .Bound { name: if w.to == "sessions" { "session-picker" } else { "command-palette" }, args: "" },
+        "next-pane" | "previous-pane" | "new-tab" | "close-tab" | "next-tab" | "previous-tab" | "rename-tab" | "new-session" | "next-session" | "previous-session" => .Bound { name: w.op.clone(), args: "" },
+        _ => .Never { why: "${w.op} is not something this client does" },
+    }
+}
+
+/// Past its neighbour on that side.
+priv fn Core.wish_move(c: Core, w: bphux.lua.Wish) -> Wanted {
+    let .Some(side) = bphux.lua.way_of(w.to) else { return .Never { why: "no such direction" } }
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries {
+        if e.pane.address() != w.on { continue }
+        return if neighbour(t.root, s.pane().to_owned(), side) is .Some(beside) { .Act { action: .MovePane { pane: e.pane.clone(), beside, side } } } else { .Already }
+    } } }
+    .Never { why: "the pane is not in a tab" }
+}

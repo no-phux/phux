@@ -12,6 +12,8 @@ pub struct Input {
     /// What of the config is not in use, in words for the person.
     pub problems: Vec<str>,
     priv map: Keymap,
+    /// The keys of the person's Lua, as a layer of the config.
+    priv lua: str = "",
     priv copy_keys: CopyKeys,
     priv decoder: Decoder,
     /// Read and not yet handled, from `done` on.
@@ -55,7 +57,24 @@ pub fn Input.reload(mut i: Input, layers: [str]) {
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
     i.sent = new.sent
+    if !i.lua.is_empty() { let lua = i.lua.clone(); i.lua_keys(layers, lua) }
 }
+
+/// Takes the keys of the person's Lua in place of those it had. Call `plugin_keys` after it.
+pub fn Input.lua_keys(mut i: Input, layers: [str], lua: str) {
+    let map = Keymap.over(lua, layers)
+    for p in map.problems { if !i.problems.contains(p) { i.problems.push(p.clone()) } }
+    map.problems.clear()
+    map.two = i.map.two
+    // A mode that is on stays on.
+    let mode = i.map.mode.clone()
+    if !mode.is_empty() { let _ = map.enter_mode(mode, i.map.once) }
+    i.map = move map
+    i.lua = lua.clone()
+}
+
+/// What the named action comes to when it is not a key that asks for it.
+pub fn Input.named(mut i: Input, c: bphux.state.Client, a: Named) -> Vec<bphux.state.Action> { i.run(c, focus_of(c), a); i.done_with(c) }
 
 /// What turns on the reports this reads, once and again after `reload`: whole pastes, focus, a
 /// change between light and dark, kitty keys and, unless the config leaves the mouse to the terminal, the mouse. For the alternate screen only: kitty keeps its

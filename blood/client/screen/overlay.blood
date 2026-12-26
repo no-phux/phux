@@ -14,8 +14,8 @@ priv fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state
         .Link { link } => draw_link(mut f, look, area, link),
         .Sign { ask } => draw_sign(mut f, look, area, ask),
         .Help { scroll } => draw_help(mut f, look, keys, area, scroll),
-        .Menu { title, filter, chosen, rows, foot } => draw_menu(mut f, look, area, title, filter, chosen, rows, foot),
-        .Prompt { ask, text, cursor, selected, note, title } => draw_prompt(mut f, look, area, ask, text, cursor, selected, note, title),
+        .Menu { title, filter, chosen, rows, foot, terms } => draw_menu(mut f, look, area, title, filter, chosen, rows, foot, terms),
+        .Prompt { ask, text, cursor, selected, note, title, terms } => draw_prompt(mut f, look, area, wording(ask, terms), text, cursor, selected, note, title),
         .Confirm { text, yes } => draw_confirm(mut f, look, area, text, yes),
         .PaneNumbers => draw_numbers(mut f, look.theme, c, tiling),
         .SidebarCursor { .. } => {},
@@ -102,8 +102,8 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
             let i = scrolled(0, std.num.min(chosen, found - std.num.min(found, 1)), found, high) + row - r.y - 3
             if i < found { .Row { index: i } } else { .Overlay }
         },
-        .Prompt { ask, .. } => {
-            let yes = wording(ask).1
+        .Prompt { ask, terms, .. } => {
+            let yes = wording(ask, terms).1
             button_hit(prompt_box(look, area, yes), "Cancel", yes, col, row)
         },
         .Confirm { text, yes } => {
@@ -121,13 +121,16 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
     }
 }
 
-priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str) {
+priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, filter: str, chosen: u64, rows: Vec<bphux.state.Choice>, foot: str, terms: Option<bphux.state.Terms>) {
     let t: view Theme = look.theme
     let r = list_panel(area, look, rows.len(), 4)
     if r.w < 4 || r.h < 3 { return }
     let found = bphux.input.matching(rows, filter)
     let at = std.num.min(chosen, found.len() - std.num.min(found.len(), 1))
-    let keys = if found.is_empty() { "Esc close" } else { "↑↓ move · ⏎ select · Esc" }
+    let how = terms ?? bphux.state.Terms {}
+    let typed = how.other && !filter.is_empty()
+    let does = if how.confirm.is_empty() { "select" } else { how.confirm }
+    let keys = if found.is_empty() && !typed && how.ticked.is_empty() { "Esc close" } else { "↑↓ move · ${if how.several { "Tab tick · " } else { "" }}⏎ ${does} · Esc" }
     // A place to tell instead of the count keeps clear of the shortest hint and the corners.
     let room = r.w - std.num.min(r.w, width("⏎ select · Esc") + 7)
     let status = if !foot.is_empty() { clip_left(foot, room) } else if found.is_empty() { "" } else { "${at + 1} of ${found.len()}" }
@@ -136,30 +139,31 @@ priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, 
     let end = r.x + r.w - 2
     let _ = f.write(x, r.y + 1, end, "›", sheet_bold(t, ACCENT))
     let on = vt.Style { fg: t.slots[SURFACE], bg: t.slots[ACCENT], ..vt.Style.default() }
-    draw_field(mut f, t, x + 2, r.y + 1, end, filter, filter.len(), "Type to filter", sheet(t, TEXT), on)
+    draw_field(mut f, t, x + 2, r.y + 1, end, filter, filter.len(), if how.hint.is_empty() { "Type to filter" } else { how.hint }, sheet(t, TEXT), on)
     if r.h < 4 { return }
     let right = r.x + r.w - 1
     for x in r.x..=right { f.put(x, r.y + 2, if x == r.x { 0x251C } else if x == right { 0x2524 } else { 0x2500 }, sheet(t, BORDER)) }
     let high = r.h - 4
     if high == 0 { return }
     if found.is_empty() {
-        let none = if filter.trim().is_empty() { "Nothing to choose yet" } else if width("No matches. Edit query.") <= end - x { "No matches. Edit query." } else { "No matches" }
+        let none = if typed { "Enter to use typed text" } else if filter.trim().is_empty() { "Nothing to choose yet" } else if width("No matches. Edit query.") <= end - x { "No matches. Edit query." } else { "No matches" }
         let _ = f.write(x, r.y + 3, end, clip(none, end - x), sheet(t, TEXT))
         return
     }
     let from = scrolled(0, at, found.len(), high)
     for i in 0..std.num.min(high, found.len() - from) {
-        draw_choice(mut f, t, r, r.y + 3 + i, rows[found[from + i]], filter, from + i == at)
+        let n = found[from + i]
+        draw_choice(mut f, t, r, r.y + 3 + i, rows[n], if !how.several { "" } else if how.ticked.contains(n) { "[x] " } else { "[ ] " }, filter, from + i == at)
     }
     draw_scrollbar(mut f, t, right, r.y + 3, high, found.len(), from)
 }
 
-priv fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, filter: str, chosen: bool) {
+priv fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphux.state.Choice, tick: str, filter: str, chosen: bool) {
     let x = r.x + 2
     let end = r.x + r.w - 2
     let room = end - x
     let detail = c.detail.clone()
-    if width(detail) + 1 > room / 3 { detail = clip(detail, room - std.num.min(room, width(c.label) + 1)) }
+    if width(detail) + 1 > room / 3 { detail = clip(detail, room - std.num.min(room, tick.len() + width(c.label) + 1)) }
     let w = width(detail)
     let plain = if chosen { t.selected(t.fg(SELECTION_FG)) } else { sheet(t, TEXT) }
     let hit = if chosen { vt.Style { attrs: plain.attrs | vt.ATTR_BOLD, ..plain } } else { sheet_bold(t, ACCENT) }
@@ -167,7 +171,8 @@ priv fn draw_choice(mut f: Frame, t: Theme, r: bphux.state.Rect, y: u64, c: bphu
         f.fill(bphux.state.Rect { x: r.x + 1, y, w: r.w - 2, h: 1 }, plain)
         f.put(r.x + 1, y, 0x258C, t.selected(t.fg(ACCENT)))
     }
-    let label = clip(c.label, room - std.num.min(room, if w > 0 { w + 1 } else { 0 }))
+    x = f.write(x, y, end, tick, plain)
+    let label = clip(c.label, end - x - std.num.min(end - x, if w > 0 { w + 1 } else { 0 }))
     let lit = letters_hit(label, filter)
     let i: u64 = 0
     for ch in label.chars() {
