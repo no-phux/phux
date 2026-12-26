@@ -16,6 +16,7 @@ judges = [
   "terminal_e2e::clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers",
   "terminal_e2e::cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it",
   "terminal_e2e::ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back",
+  "terminal_e2e::engine_failure_e2e::an_attached_client_shows_the_failure_and_what_comes_after",
   "terminal_e2e::far_host_e2e::a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind",
   "terminal_e2e::far_host_e2e::a_recording_goes_on_over_a_broken_link",
   "terminal_e2e::far_host_e2e::keys_lost_with_the_link_are_reported_and_not_sent_again",
