@@ -6,7 +6,7 @@ run new-pane
 wait 5 of 5
 wait $
 run split-right
-wait 7 of 7
+wait 6 of 6
 type echo one-$((1+1))
 run type-in-all
 wait typing in all
