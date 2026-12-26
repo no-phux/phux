@@ -51,6 +51,7 @@ Change the keys, the colours and what happens when.
 - [Plugin dialogue](./plugin-dialogue.md): plugins that ask questions
 - [Distributions](./distros.md): ready-made setups, Omarchy too
 - [Lua](./lua.md): for people with a Rex setup
+- [Lua API](./lua-api.md): functions, methods and events
 
 ## Scripts and automation
 

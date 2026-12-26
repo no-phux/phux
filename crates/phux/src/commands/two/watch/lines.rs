@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_protocol::v2::server::EventSent;
 use phux_protocol::v2::terminal::{Commands, Detail};
 use phux_protocol::v2::{
-    self as wire, Activity, AskId, BlockKey, BlockView, Change, Outcome, SessionKey, SessionView,
-    terminal,
+    self as wire, Activity, AskId, BlockKey, BlockView, Change, Outcome, RunId, SessionKey,
+    SessionView, terminal,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -81,12 +81,24 @@ pub(super) struct Known {
     only: Option<BlockKey>,
     blocks: BTreeMap<BlockKey, Had>,
     sessions: BTreeMap<SessionKey, String>,
+    /// Counts the readings.
+    reading: u32,
 }
+
+/// How the program of a block ended, in the words of [`Line`].
+type End = (&'static str, Option<i32>);
 
 #[derive(Default)]
 struct Had {
     at: String,
     session: Option<SessionKey>,
+    /// The last reading that had it.
+    reading: u32,
+    /// How it ended, when a reading says that it left.
+    end: Option<End>,
+    /// What follows from here on is of this run, but the activity, the title
+    /// and the directory.
+    run: Option<RunId>,
     activity: Option<&'static str>,
     title: Option<String>,
     directory: Option<String>,
@@ -98,13 +110,36 @@ struct Had {
 }
 
 impl Had {
-    /// What an event may not have told: a command that ended while nobody
-    /// listened.
-    fn finished(&mut self, status: &wire::Status) -> Option<Line> {
-        let commands = commands_of(status)?;
-        let had = std::mem::replace(&mut self.commands, commands.over);
+    /// Another run counts its questions and commands from the start.
+    fn runs(&mut self, run: Option<RunId>) {
+        if self.run != run {
+            self.run = run;
+            self.outcome = None;
+            self.asks.clear();
+            self.commands = 0;
+        }
+    }
+
+    /// What its creator says of its own. A command may be known already from
+    /// a reading that was ahead of the event.
+    fn custom(&mut self, name: &str, body: Option<&wire::Opaque>) -> Option<Line> {
+        let read = |body: &wire::Opaque| serde_json::from_slice(&body.bytes).ok();
+        if name == terminal::COMMAND_FINISHED
+            && let Some(commands) = body.and_then(read)
+        {
+            return self.finished(commands);
+        }
+        Some(own(&self.at, name, body))
+    }
+
+    /// The last command, when it was not told yet.
+    fn finished(&mut self, commands: Commands) -> Option<Line> {
+        if commands.over <= self.commands {
+            return None;
+        }
+        self.commands = commands.over;
         let code = commands.last.exit_code;
-        (commands.over > had).then(|| Line::exit(&self.at, terminal::COMMAND_FINISHED, code))
+        Some(Line::exit(&self.at, terminal::COMMAND_FINISHED, code))
     }
 
     /// Those that are new among all that are open.
@@ -124,47 +159,70 @@ fn commands_of(status: &wire::Status) -> Option<Commands> {
 }
 
 impl Known {
-    pub(super) fn new(only: Option<BlockKey>) -> Self {
+    pub(super) fn new(only: Option<&wire::Match>) -> Self {
+        let had = only.map(|found| {
+            let had = Had {
+                at: format!("@{}", found.alias.0),
+                ..Had::default()
+            };
+            (found.block.block, had)
+        });
         Self {
-            only,
+            only: only.map(|found| found.block.block),
+            blocks: had.into_iter().collect(),
             ..Self::default()
         }
+    }
+
+    /// Everything is read again.
+    pub(super) const fn begin(&mut self) {
+        self.reading += 1;
+    }
+
+    /// The one block, when this reading lacks it.
+    pub(super) fn lost(&self) -> Option<BlockKey> {
+        let only = self.only?;
+        let had = self.blocks.get(&only)?;
+        (had.reading != self.reading).then_some(only)
+    }
+
+    /// The blocks that this reading lacks. Only once all of it is there: one
+    /// that moved is in another session.
+    pub(super) fn gone(&mut self) -> Vec<Line> {
+        let now = self.reading;
+        let gone = self.blocks.extract_if(.., |_, had| had.reading != now);
+        gone.flat_map(|(_, had)| ended(&had, had.end)).collect()
     }
 
     /// Let go of the sessions that are not there any more.
     pub(super) fn keep(&mut self, there: &BTreeSet<SessionKey>) -> Vec<Line> {
         let had: BTreeSet<_> = self.sessions.keys().copied().collect();
         let gone = had.difference(there);
-        gone.flat_map(|key| self.session_gone(*key)).collect()
+        gone.filter_map(|key| self.unlisted(*key)).collect()
     }
 
-    pub(super) fn session_gone(&mut self, key: SessionKey) -> Vec<Line> {
-        let mut lines = self.closed(key, None);
-        let name = self.sessions.remove(&key);
-        lines.extend(name.map(|name| of_session(key, "session_deleted", &name)));
+    pub(super) fn unlisted(&mut self, key: SessionKey) -> Option<Line> {
+        let name = self.sessions.remove(&key)?;
+        Some(of_session(key, "session_deleted", &name))
+    }
+
+    fn session_gone(&mut self, key: SessionKey) -> Vec<Line> {
+        let theirs = |_: &BlockKey, had: &mut Had| had.session == Some(key);
+        let closed = self.blocks.extract_if(.., theirs);
+        let mut lines: Vec<_> = closed.flat_map(|(_, had)| ended(&had, None)).collect();
+        lines.extend(self.unlisted(key));
         lines
-    }
-
-    /// The blocks of a session that a reading does not have any more.
-    fn closed(&mut self, session: SessionKey, now: Option<&SessionView>) -> Vec<Line> {
-        let has = |key: &BlockKey| {
-            let mut there = now.iter().flat_map(|now| &now.blocks);
-            there.any(|one| one.block.key == *key)
-        };
-        let is_gone = |key: &BlockKey, had: &mut Had| had.session == Some(session) && !has(key);
-        let gone = self.blocks.extract_if(.., is_gone);
-        let end = |key| {
-            let mut left = now.iter().flat_map(|now| now.left.iter().rev());
-            left_with(left.find(|left| left.block == key)?.why.known())
-        };
-        gone.flat_map(|(key, had)| ended(&had, end(key))).collect()
     }
 
     /// What a reading of a session has that was not known, and the other way
     /// round. Nobody is told of the first one.
     pub(super) fn read(&mut self, now: &SessionView) -> Vec<Line> {
-        let mut lines = self.closed(now.session.key, Some(now));
-        lines.extend(self.session(&now.session));
+        for left in &now.left {
+            if let Some(had) = self.blocks.get_mut(&left.block) {
+                had.end = left_with(left.why.known());
+            }
+        }
+        let mut lines: Vec<_> = self.session(&now.session).into_iter().collect();
         for one in &now.blocks {
             lines.extend(self.viewed(one));
         }
@@ -178,11 +236,10 @@ impl Known {
         let Some(had) = self.blocks.get_mut(&key) else {
             return lines;
         };
-        if is_new {
-            // They ended before anybody here knew of it.
-            let commands = one.status.as_deref().and_then(commands_of);
-            had.commands = commands.map_or(0, |commands| commands.over);
-        }
+        let commands = one.status.as_deref().and_then(commands_of);
+        let finished = commands.and_then(|commands| had.finished(commands));
+        // Those of a new one ended before anybody here knew of it.
+        lines.extend(finished.filter(|_| !is_new));
         lines.extend(had.asked(&one.asks));
         if let Some(status) = &one.status {
             lines.extend(self.status(key, status));
@@ -198,12 +255,17 @@ impl Known {
             Change::Session(session) => self.session(session).into_iter().collect(),
             Change::SessionGone => event.session.map_or_default(|key| self.session_gone(key)),
             Change::Block(block) => self.block(block),
-            // It comes to another session as it was.
-            Change::BlockGone { left, .. } if is_moved(left.as_deref()) => Vec::new(),
             Change::BlockGone { block, left } => {
+                let why = left.as_deref().and_then(|left| left.why.known());
+                if let Some(to) = moves_to(why) {
+                    // It comes there as it was.
+                    if let Some(had) = self.blocks.get_mut(block) {
+                        had.session = Some(to);
+                    }
+                    return Vec::new();
+                }
                 let had = self.blocks.remove(block);
-                let end = left.as_deref().and_then(|left| left_with(left.why.known()));
-                had.map_or_default(|had| ended(&had, end))
+                had.map_or_default(|had| ended(&had, left_with(why)))
             }
             Change::Status { block, status } => self.status(*block, status),
             Change::Ask { block, ask } => {
@@ -217,12 +279,9 @@ impl Known {
             }
             Change::Custom { block, name } => {
                 let had = self.blocks.get_mut(block);
-                had.map(|had| {
-                    had.commands += u64::from(name == terminal::COMMAND_FINISHED);
-                    own(&had.at, name, event.body.as_ref())
-                })
-                .into_iter()
-                .collect()
+                had.and_then(|had| had.custom(name, event.body.as_ref()))
+                    .into_iter()
+                    .collect()
             }
             _ => Vec::new(),
         }
@@ -233,9 +292,7 @@ impl Known {
         let Some(Change::BlockGone { block, left }) = event.event.change.known() else {
             return None;
         };
-        let Some(wire::LeftWhy::Moved { to }) = left.as_deref()?.why.known() else {
-            return None;
-        };
+        let to = moves_to(left.as_deref()?.why.known());
         to.filter(|_| self.only == Some(*block))
     }
 
@@ -266,6 +323,9 @@ impl Known {
             }
         });
         had.session = Some(block.session);
+        had.reading = self.reading;
+        had.end = None;
+        had.runs(block.run.as_ref().map(|run| run.id));
         let outcome = block.run.as_ref().and_then(|run| run.outcome.as_ref());
         let over = outcome.and_then(wire::Open::known).and_then(over);
         let word = over.map(|(word, _)| word);
@@ -281,7 +341,6 @@ impl Known {
         let Some(had) = self.blocks.get_mut(&block) else {
             return lines;
         };
-        lines.extend(had.finished(status));
         let activity = status.activity.known().copied().and_then(activity);
         if activity.is_some() && activity != had.activity {
             had.activity = activity;
@@ -353,7 +412,7 @@ fn own(at: &str, name: &str, body: Option<&wire::Opaque>) -> Line {
     Line::new(("terminal", at), name, &human, fields)
 }
 
-const fn over(outcome: &Outcome) -> Option<(&'static str, Option<i32>)> {
+const fn over(outcome: &Outcome) -> Option<End> {
     match outcome {
         Outcome::Exited { code } => Some(("exited", Some(*code))),
         Outcome::Signaled { .. } => Some(("killed", None)),
@@ -361,14 +420,17 @@ const fn over(outcome: &Outcome) -> Option<(&'static str, Option<i32>)> {
     }
 }
 
-fn is_moved(left: Option<&wire::Kept<wire::Left>>) -> bool {
-    let why = left.and_then(|left| left.why.known());
-    matches!(why, Some(wire::LeftWhy::Moved { .. }))
+/// The session it is in now. None that this viewer can see is as if it closed.
+fn moves_to(why: Option<&wire::LeftWhy>) -> Option<SessionKey> {
+    match why? {
+        wire::LeftWhy::Moved { to } => *to,
+        _ => None,
+    }
 }
 
 /// A block that goes with its program is told of once by the server, and here
 /// twice as on 1.x: the program is over, and the pane is closed.
-fn ended(had: &Had, end: Option<(&'static str, Option<i32>)>) -> Vec<Line> {
+fn ended(had: &Had, end: Option<End>) -> Vec<Line> {
     let untold = end.filter(|_| had.outcome.is_none());
     let over = untold.map(|(word, code)| Line::exit(&had.at, word, code));
     let code = end.and_then(|(_, code)| code);
@@ -377,7 +439,7 @@ fn ended(had: &Had, end: Option<(&'static str, Option<i32>)>) -> Vec<Line> {
         .collect()
 }
 
-fn left_with(why: Option<&wire::LeftWhy>) -> Option<(&'static str, Option<i32>)> {
+fn left_with(why: Option<&wire::LeftWhy>) -> Option<End> {
     let wire::LeftWhy::Ended { outcome } = why? else {
         return None;
     };
