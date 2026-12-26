@@ -214,7 +214,7 @@ impl Sent<'_> {
 
 impl Two {
     /// The agent in a block whose session is watched.
-    fn agent(&self, key: BlockKey) -> Result<Option<AgentRecord>, Refusal> {
+    pub(super) fn agent(&self, key: BlockKey) -> Result<Option<AgentRecord>, Refusal> {
         let agents = super::agents::read_all(self.view()?);
         let mut agents = agents.into_iter();
         let one = agents.find(|one| one.key == key && one.is_agent);
