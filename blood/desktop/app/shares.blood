@@ -131,13 +131,25 @@ pub fn App.tell_seen(mut a: App) -> bool {
         if !a.windows[w].seen { continue }
         for on in a.windows[w].areas.pages.in_view() {
             let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { continue }
-            let has = a.windows[w].hung.find_index({ h => h.of.on == on && h.of.file is .None })
-            let version = if has is .Some(i) { a.windows[w].hung[i].version } else { a.windows[w].areas.pages.pages[k].version }
+            let version = a.in_window(w, on, a.windows[w].areas.pages.pages[k].version)
             if version != std.mem.replace(mut a.windows[w].areas.pages.pages[k].drawn, version) { soon = true; continue }
             if a.line(on.line) is .Some(n) { a.lines[n].core.content_shown(on.pane, version) }
         }
     }
     soon
+}
+
+/// Which version of what a pane shows the window has now. `read` is the one of the page, for what is no picture.
+priv fn App.in_window(a: App, w: u64, on: desk.base.PaneRef, read: u64) -> u64 {
+    let n = a.line(on.line) ?? { return 0 }
+    let i = a.lines[n].core.content_at(on.pane) ?? { return 0 }
+    let m: view bphux.state.Content = a.lines[n].core.contents[i]
+    if !is_picture(m) { return read }
+    // There is nothing to draw of an empty one.
+    if m.bytes.is_empty() { return m.version }
+    // One that could not be read hangs too, without an image.
+    let h = a.windows[w].hung.find_index({ h => h.of.on == on && h.of.file is .None }) ?? { return 0 }
+    a.windows[w].hung[h].version
 }
 
 /// Takes the pictures back that a window does not show any more.
