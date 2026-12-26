@@ -167,6 +167,13 @@ pub fn Core.pane_elsewhere(c: Core, id: PaneId) -> Option<view OtherPane> {
     .None
 }
 
+/// The pane of a 2.0 block, in this session or another.
+pub fn Core.shown_as(c: Core, block: bphux.two.Key) -> Option<PaneId> {
+    if c.pane_of(block) is .Some(i) { return .Some(c.client.panes[i].id.clone()) }
+    for p in c.elsewhere.panes { if p.key == .Some(block) { return .Some(p.id.clone()) } }
+    .None
+}
+
 /// The agent in a pane of another session, and its state. Both are empty when there is none.
 pub fn Core.agent_elsewhere(c: Core, id: PaneId) -> (str, str) {
     for p in c.peers { if p.pane == id { return (p.name.clone(), p.state.clone()) } }

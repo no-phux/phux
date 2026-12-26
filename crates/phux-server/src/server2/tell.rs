@@ -105,7 +105,7 @@ impl Server {
     ///
     /// That a terminal rang is something every list shows, so it is not told
     /// as an event of its own.
-    fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
+    pub(super) fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
         let news = if is_terminal && name == BELL {

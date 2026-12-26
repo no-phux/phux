@@ -93,3 +93,39 @@ test "a server that does not forward agents is not offered one, and it is said w
     c.can.agent = true
     assert c.no_agent().is_empty()
 }
+
+test "a 2.0 server is asked for one request after the other, and gets the answer to each" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    assert c.no_agent().is_empty()
+    c.offer_agent()
+    let first = gone_out(mut c)
+    assert first.len() == 1 && first[0].0 == bphux.two.BLOCK_READ && text_of(first[0].1, 5) == "host.ssh_next"
+    let asked = std.bytes.Bytes.new()
+    asked.push_bytes(b"\x00\x10host.ssh-agent/1")
+    asked.push_u64_be(7)
+    asked.push_bytes(A.bytes().view_of())
+    asked.push_bytes([13, 0])
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, num(bphux.uint(first[0].1, 1), 4)), (4, asked.view_of().to_vec())]))?
+    assert c.signs_for(7) == .Some(PaneId.local(1)) && c.signing.lines[0] is .Request { id, message } && id == 7 && message == [13, 0]
+    let next = gone_out(mut c)
+    assert next.len() == 1 && text_of(next[0].1, 5) == "host.ssh_next"
+    c.asks_signature(7, "SHA256:Xr0 (me@here)")
+    c.settle()
+    assert c.client.overlay is .Some(.Sign { ask }) && ask.id == 7
+    c.signing.lines.clear()
+    c.act(.SignPress { yes: false })
+    assert signed(mut c) == .Some(false)
+    let _ = gone_out(mut c)
+    c.agent_replied(7, [14])
+    let out = gone_out(mut c)
+    assert c.client.overlay is .None && out.len() == 1 && out[0].0 == bphux.two.BLOCK_CALL && text_of(out[0].1, 5) == "host.ssh_reply"
+    assert (bphux.field(out[0].1, 6) ?? b"").ends_with([0, 0, 0, 0, 0, 0, 0, 7, 14])
+    // Nothing was asked for a while.
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, num(bphux.uint(next[0].1, 1), 4)), (4, b"\x00\x10host.ssh-agent/1".to_vec())]))?
+    let again = gone_out(mut c)
+    assert again.len() == 1 && text_of(again[0].1, 5) == "host.ssh_next" && !c.agent_busy()
+    // With forwarding off there, it is said and not asked again.
+    c.apply(bphux.ERROR, frame([(1, num(bphux.uint(again[0].1, 1), 4)), (3, b"it is turned off".to_vec())]))?
+    assert gone_out(mut c).is_empty() && c.client.notices.any({ n => n.text.contains("it is turned off") })
+}

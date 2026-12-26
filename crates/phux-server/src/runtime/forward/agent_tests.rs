@@ -9,8 +9,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-use super::{MAX_PENDING, admit, ask, serve, withdraw};
+use super::{admit, withdraw};
 use crate::runtime::commands::CommandContext;
+use crate::ssh_agent::{MAX_PENDING, ask, fingerprint, serve};
 use crate::state::{ClientId, Outbound, SharedState};
 
 const FAILURE: &[u8] = &[5];
@@ -68,7 +69,7 @@ async fn request(mailbox: &mut mpsc::Receiver<Outbound>) -> (u64, Vec<u8>) {
 }
 
 fn pending(state: &SharedState) -> usize {
-    state.with(|s| s.forward_agent().pending.len())
+    state.with(|s| s.forward_agent().waiting())
 }
 
 #[tokio::test]
@@ -422,7 +423,7 @@ async fn offers_and_signatures_are_audited_without_their_bytes() {
         ]
     );
     // `ssh-keygen -lf` prints the same for this blob's SHA-256.
-    let fingerprint = super::fingerprint(KEY);
+    let fingerprint = fingerprint(KEY);
     assert!(fingerprint.starts_with("SHA256:") && fingerprint.len() == 50);
     assert_eq!(records[0]["target"], fingerprint.as_str());
     assert_eq!(records[0]["detail"]["reason"], "no client offers an agent");
@@ -455,7 +456,7 @@ async fn the_socket_is_owner_only_beside_the_servers_and_only_when_on() {
             // A previous run's leftover is replaced, not an error.
             std::fs::write(&expected, b"stale").unwrap();
             super::start(&state, &root);
-            let bound = state.with(|s| s.forward_agent().socket().map(ToOwned::to_owned));
+            let bound = state.with(|s| s.forward_agent().socket.clone());
             if on {
                 assert_eq!(bound.as_deref(), Some(expected.as_path()));
                 let meta = std::fs::symlink_metadata(&expected).unwrap();

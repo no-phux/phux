@@ -18,6 +18,8 @@ priv enum Why {
     Gone,
     /// Something a plugin's action asked for.
     Talk,
+    /// The next request for this machine's ssh-agent, of a 2.0 server.
+    Lent,
     /// Which machine the server is on.
     Machine,
     /// The label stored for one session.

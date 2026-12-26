@@ -1,0 +1,114 @@
+//! The ssh keys of a client's person, for what runs here ([`crate::ssh_agent`]).
+//! Whoever asks for the next request offers its agent, until it leaves.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use phux_core::block::{BlockKey, Opaque};
+use phux_protocol::v2::host::{SshAsked, ssh_asked_bytes};
+use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
+use tokio::sync::{Mutex, mpsc};
+
+use super::host::Host;
+use crate::ssh_agent::{Asked, Broker, Brokers, MAX_PENDING, Offers};
+
+/// How long a client waits for a request before it has to ask again.
+const WAITS: Duration = Duration::from_secs(60);
+
+type Inbox = Arc<Mutex<mpsc::Receiver<Bytes>>>;
+
+/// A client that serves its agent, and the requests it has not fetched.
+#[derive(Debug)]
+pub(super) struct Offer {
+    client: u32,
+    to: mpsc::Sender<Bytes>,
+    inbox: Inbox,
+}
+
+impl Offers for Offer {
+    type Client = u32;
+    type Pane = BlockKey;
+
+    fn client(&self) -> u32 {
+        self.client
+    }
+
+    fn is_gone(&self) -> bool {
+        // It is withdrawn when it leaves.
+        false
+    }
+
+    fn ask(&self, id: u64, pane: Option<BlockKey>, message: Vec<u8>) -> Result<(), &'static str> {
+        let asked = SshAsked {
+            id,
+            block: pane.map(|block| *block.as_bytes()),
+            message: message.into(),
+        };
+        let sent = self.to.try_send(ssh_asked_bytes(&asked));
+        sent.map_err(|_| "the offering client is not keeping up")
+    }
+}
+
+impl Brokers for Host {
+    type Offer = Offer;
+
+    fn broker<R>(&self, step: impl FnOnce(&mut Broker<Offer>) -> R) -> R {
+        self.with(|server, _| step(&mut server.keys))
+    }
+
+    fn pane_of(&self, pid: i32) -> Option<BlockKey> {
+        let caller = self.with(|server, _| server.caller(Some(pid)));
+        caller.block.map(|of| of.block)
+    }
+
+    fn note(&self, pane: &BlockKey, title: &str, body: String) {
+        let notify = Notify {
+            title: title.to_owned(),
+            body: Some(body),
+        };
+        let Ok(bytes) = serde_json::to_vec(&notify) else {
+            return;
+        };
+        let body = Opaque {
+            format: NOTIFY_BODY.into(),
+            bytes: bytes.into(),
+        };
+        self.with(|server, now| {
+            // A connection can outlive its block.
+            if server.known.block(*pane).is_some() && server.keys.note_due(pane) {
+                server.reported(*pane, NOTIFY, &body, now);
+            }
+        });
+    }
+
+    fn record(&self, asked: Asked<u32>) {
+        let Asked {
+            client,
+            key,
+            result,
+            request,
+        } = asked;
+        tracing::info!(?client, key, ?result, ?request, "a signature was asked for");
+    }
+}
+
+/// The next request for `client`, or nothing when none comes for a while.
+pub(super) async fn next(host: &Host, client: u32) -> Bytes {
+    let inbox = host.broker(|broker| {
+        if let Some(offer) = broker.offer_of(client) {
+            return offer.inbox.clone();
+        }
+        let (to, inbox) = mpsc::channel(MAX_PENDING);
+        let inbox = Arc::new(Mutex::new(inbox));
+        broker.offer(Offer {
+            client,
+            to,
+            inbox: inbox.clone(),
+        });
+        inbox
+    });
+    let asked = async { inbox.lock().await.recv().await };
+    let asked = tokio::time::timeout(WAITS, asked).await;
+    asked.ok().flatten().unwrap_or_default()
+}

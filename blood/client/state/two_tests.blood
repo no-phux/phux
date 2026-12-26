@@ -211,6 +211,16 @@ test "a program is stopped where it is, and only an end that a person asked for 
     assert c.client.panes[0].frozen
 }
 
+test "a server is told when to keep its computer awake" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.KeepAwake { mode: "always" })
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_CALL && bphux.field(out[0].1, 8) is .Some(_)
+    assert text_of(out[0].1, 4) == "\"host\"" && text_of(out[0].1, 5) == "host.keep_awake"
+    assert text_of(out[0].1, 6).ends_with("{\"mode\":\"always\"}") && c.client.notices.is_empty()
+}
+
 test "who only watches says so to the server and types nothing, and who takes the panes has the keyboard of each" {
     let watches = met_as(bphux.VIEWER)?
     let hello = gone_out(mut watches)

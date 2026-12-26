@@ -63,6 +63,7 @@ fn command(
     last: Option<PathBuf>,
     near: Option<PathBuf>,
     socket: &Path,
+    agent: Option<&Path>,
 ) -> LaunchCommand {
     let mut argv = launch.argv.into_iter();
     let shell = || default_shell_command(shell, false);
@@ -82,6 +83,9 @@ fn command(
         }
     }
     apply_server_socket(&mut command, Some(socket));
+    if let Some(agent) = agent {
+        command.env("SSH_AUTH_SOCK", agent);
+    }
     for (name, value) in launch.env {
         command.env(name, value);
     }
@@ -129,6 +133,7 @@ impl Terminals {
             last::directory(saved),
             near,
             &self.socket,
+            self.agent.as_deref(),
         );
         let engine = self.engine.build(EngineBuild {
             cols,
@@ -221,6 +226,7 @@ mod tests {
             None,
             Some("/tmp".into()),
             "/run/this.sock".as_ref(),
+            None,
         );
         assert_eq!(made.get_env("PHUX_SOCKET"), Some("/run/this.sock".as_ref()));
         assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
@@ -242,6 +248,7 @@ mod tests {
                 last.map(Into::into),
                 None,
                 "/run/this.sock".as_ref(),
+                None,
             )
         };
         assert_eq!(*made(None).get_argv(), ["/opt/fish"]);

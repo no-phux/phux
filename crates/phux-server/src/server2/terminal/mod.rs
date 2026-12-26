@@ -55,6 +55,7 @@ pub(super) struct Terminals {
     notes: bool,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
+    agent: Option<PathBuf>,
     runs: Runs,
     colors: LastColors,
 }
@@ -100,12 +101,14 @@ impl Terminals {
         shell: String,
         notes: bool,
         socket: PathBuf,
+        agent: Option<PathBuf>,
     ) -> Self {
         Self {
             engine,
             shell,
             notes,
             socket,
+            agent,
             runs: Runs::default(),
             colors: LastColors::default(),
         }

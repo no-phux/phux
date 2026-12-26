@@ -293,7 +293,7 @@ impl ServerRuntime {
                         cold_start,
                     );
                 }
-                crate::keep_awake::spawn(&state, &root_token);
+                crate::keep_awake::spawn(state.clone(), &root_token);
                 crate::share::spawn_scan(&state, &root_token);
                 crate::push::live::spawn(&state, &root_token);
                 // Overlay detection shells out, so it runs inside the accept

@@ -2,6 +2,7 @@
 
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
+use phux_protocol::v2::host::JSON;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::words::Phrase;
 use phux_protocol::wire::frame::ErrorCode;
@@ -223,11 +224,36 @@ impl Link {
         method: &str,
         args: wire::Opaque,
     ) -> Result<wire::Opaque, LinkError> {
+        self.read_from(wire::Target::Block(block), method, args)
+            .await
+    }
+
+    /// Ask the machine that the server runs on, with JSON for JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn read_host(
+        &mut self,
+        method: &str,
+        args: &serde_json::Value,
+    ) -> Result<serde_json::Value, LinkError> {
+        let args = wire::Opaque::new(JSON, args.to_string());
+        let answer = self.read_from(wire::Target::Host, method, args).await?;
+        serde_json::from_slice(&answer.bytes).map_err(|why| LinkError::Nonsense(why.to_string()))
+    }
+
+    async fn read_from(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+    ) -> Result<wire::Opaque, LinkError> {
         let request_id = self.number();
         let read = ask::BlockRead {
             request_id,
             caller: None,
-            to: Box::new(wire::Target::Block(block)),
+            to: Box::new(to),
             method: method.to_owned(),
             args,
             asked_by: None,

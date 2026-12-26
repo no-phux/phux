@@ -83,7 +83,7 @@ pub(crate) fn register_pty_command(
     phux_terminal_api::launch::apply_server_socket(cmd, s.config().server_socket_path());
     // Only with `[forward] agent = true`: otherwise the pane keeps whatever
     // agent the server's environment names.
-    if let Some(agent) = s.forward_agent().socket() {
+    if let Some(agent) = &s.forward_agent().socket {
         cmd.env("SSH_AUTH_SOCK", agent);
     }
     wire

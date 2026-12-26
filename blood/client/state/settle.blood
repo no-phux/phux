@@ -20,10 +20,10 @@ pub fn Core.settle(mut c: Core) {
     c.packs_ns = .None
     if !(c.client.connection is .Attached) { return }
     c.pass_on()
+    c.settle_signing()
     if c.two is .Some(_) { c.settle_two(); return }
     c.settle_reading()
     c.settle_link()
-    c.settle_signing()
     c.settle_looking()
     c.settle_far()
     c.settle_reach()

@@ -9,8 +9,9 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::host::{
-    AGENTS, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE,
-    PathsAsked, REPLY, SEARCH, SearchAsked, piece_bytes, reply_bytes,
+    AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
+    KeepAwakeAsked, PATHS, PIECE, PathsAsked, REPLY, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY,
+    SearchAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -18,23 +19,30 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::host::Host;
+use super::keys;
 use super::search;
 use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
+use crate::keep_awake;
 use crate::runtime::{directory, path_search};
+use crate::ssh_agent::Brokers as _;
 
 /// A little more than the work behind each of them allows itself.
 const WITHIN_MS: u32 = 100_000;
 
 type Answered = Result<Opaque, CallFailed>;
 
-/// Each but the search takes the right to type: whoever has it could run the same
+/// All but two take the right to type: whoever has it could run the same
 /// in a shell, and nobody else reads more of the machine than what its blocks show.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
-        effect: Effect::Read,
+        effect: if [KEEP_AWAKE, SSH_REPLY].contains(&name) {
+            Effect::Write
+        } else {
+            Effect::Read
+        },
         need: Need::of(&[need]),
         drives: false,
         args_schema: None,
@@ -42,8 +50,11 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Safe,
         timeout_ms: WITHIN_MS,
     };
-    let types = [AGENTS, CHECKOUT, FILE, FOLDER, PATHS].map(|name| (name, Verb::Input));
-    let looks = [(SEARCH, Verb::Observe)];
+    let types = [
+        AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, SSH_NEXT, SSH_REPLY,
+    ];
+    let types = types.map(|name| (name, Verb::Input));
+    let looks = [AWAKE, SEARCH].map(|name| (name, Verb::Observe));
     types.into_iter().chain(looks).map(method).collect()
 });
 
@@ -55,6 +66,27 @@ pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
 pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
     match call.name.as_str() {
         AGENTS => agents(&host).await,
+        AWAKE => json(&host.with(|server, _| server.awake.held.clone())),
+        SSH_NEXT => {
+            forwards(&host)?;
+            Ok(opaque(SSH_AGENT, keys::next(&host, client).await))
+        }
+        SSH_REPLY => {
+            forwards(&host)?;
+            let (id, message) = ssh_replied(&call)?;
+            if !host.broker(|broker| broker.reply(client, id, message)) {
+                return Err(refused(format!("no ssh-agent request {id} waits for you")));
+            }
+            json(&())
+        }
+        KEEP_AWAKE => {
+            let ask: KeepAwakeAsked = asked(&call)?;
+            let mode = serde_json::from_value(ask.mode.into());
+            let mode = mode.map_err(|_| refused("off, while-agents-work or always"))?;
+            host.with(|server, _| server.awake.mode = mode);
+            keep_awake::nudge();
+            json(&())
+        }
         SEARCH => {
             let ask: SearchAsked = asked(&call)?;
             if !ask.is_valid() {
@@ -93,6 +125,26 @@ fn asked<T: DeserializeOwned>(call: &Method) -> Result<T, CallFailed> {
         return Err(refused(format!("{} is asked in {JSON}", call.name)));
     }
     serde_json::from_slice(&call.args.bytes).map_err(|why| refused(why.to_string()))
+}
+
+/// Whether the person's config lets programs here use a client's ssh keys.
+fn forwards(host: &Host) -> Result<(), CallFailed> {
+    if host.broker(|broker| broker.socket.is_some()) {
+        return Ok(());
+    }
+    Err(refused(
+        "this server does not forward ssh-agents: set `[forward] agent = true` there",
+    ))
+}
+
+fn ssh_replied(call: &Method) -> Result<(u64, Vec<u8>), CallFailed> {
+    let replied = Some(&call.args).filter(|args| &*args.format == SSH_AGENT);
+    let replied = replied.and_then(|args| read_ssh_replied(&args.bytes));
+    replied.ok_or_else(|| {
+        refused(format!(
+            "{SSH_REPLY} takes a request's number and an answer"
+        ))
+    })
 }
 
 fn opaque(format: &str, bytes: Bytes) -> Opaque {

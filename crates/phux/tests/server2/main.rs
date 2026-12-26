@@ -22,6 +22,7 @@ mod copy;
 mod desk;
 mod history;
 mod input;
+mod keys;
 mod lease;
 mod life;
 mod looks;

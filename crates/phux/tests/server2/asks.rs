@@ -7,6 +7,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_config::KeepAwake;
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
@@ -334,6 +335,8 @@ fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: 
         notes: false,
         creators: vec![Arc::new(Asker { echo, heard })],
         judges_within,
+        awake: KeepAwake::Off,
+        agent: false,
         stop,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));

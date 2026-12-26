@@ -58,12 +58,14 @@
 mod answers;
 mod asker;
 mod asks;
+mod awake;
 mod before;
 mod calls;
 mod client;
 mod closing;
 mod host;
 mod keep;
+mod keys;
 mod lease;
 mod machine;
 mod others;
@@ -85,7 +87,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use phux_config::shell::resolve_shell;
-use phux_config::{FromPrograms, loader};
+use phux_config::{FromPrograms, KeepAwake, loader};
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -95,7 +97,9 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
+use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
+use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use host::Host;
 use keep::Stored;
@@ -120,6 +124,10 @@ pub struct Config {
     pub engine: Arc<dyn TerminalEngineFactory>,
     /// What runs in a terminal that was opened with nothing to run.
     pub shell: String,
+    /// When the computer is kept awake, until a client says otherwise.
+    pub awake: KeepAwake,
+    /// Whether programs here may use the ssh keys of a client that offers them.
+    pub agent: bool,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
     /// More creators that are built into it, beside the one of terminals.
@@ -199,7 +207,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
     let socket = std::path::absolute(config.dir.join(SOCKET))?;
-    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket);
+    if config.agent {
+        ssh_agent::start(&host, &socket, &config.stop);
+    }
+    let agent = host.broker(|broker| broker.socket.clone());
+    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket, agent);
     let terminals = Arc::new(terminals);
     let mut pump = hold(&host, terminals.clone());
     let others = config.creators.into_iter();
@@ -207,6 +219,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
+    host.with(|server, _| server.awake.mode = config.awake);
+    keep_awake::spawn(host.clone(), &config.stop);
     let accepts = tokio::task::spawn_local(socket::accept(host.clone(), listener));
     let ended = tokio::select! {
         () = config.stop.cancelled() => Ok(()),
@@ -219,6 +233,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         task.abort();
     }
     terminals.shut(LAST_WORDS).await;
+    keep_awake::release();
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
 }
@@ -284,6 +299,8 @@ pub fn run(
         name,
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
+        awake: theirs.defaults.keep_awake,
+        agent: theirs.forward.agent,
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,

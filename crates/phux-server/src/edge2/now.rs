@@ -35,6 +35,11 @@ impl Now {
         says || !self.asks.is_empty()
     }
 
+    pub(super) fn works(&self) -> bool {
+        let status = self.status.as_ref();
+        status.is_some_and(|now| now.activity == Open::Known(Activity::Working))
+    }
+
     /// Whether what is unseen counts in a list. Plain output does not.
     pub(super) fn calls(&self) -> bool {
         let unseen = self.unseen.as_ref();
