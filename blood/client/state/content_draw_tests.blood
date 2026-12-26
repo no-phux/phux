@@ -245,3 +245,23 @@ test "a picture stays while its server is away" {
         assert seen(again).starts_with("first")
     }
 }
+
+test "a tile says that its creator left, keeps what was seen, and is asked for again once that is back" {
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"kept")?
+    let block = bphux.two.Key.of(c.client.panes[c.pane_at(PaneId.local(1)) ?? 9].key)?
+    for down in [true, false] {
+        let l = std.mem.take(mut c.two) ?? { return }
+        let v = std.mem.take(mut l.mirror.view) ?? { return }
+        for r in mut v.blocks { if r.block.key == block { r.live.down = if down { .Some(bphux.two.Down { why: "creator_away" }) } else { .None } } }
+        l.mirror.view = .Some(move v)
+        if down { l.end(block) }
+        c.two = .Some(move l)
+        c.show_two()
+        let _ = gone_out(mut c)
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN }) != down
+        c.settle()
+        assert c.contents[0].gone && seen(c).starts_with("kept")
+    }
+}

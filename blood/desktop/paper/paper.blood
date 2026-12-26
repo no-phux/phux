@@ -326,6 +326,8 @@ priv fn Paper.place(mut p: Paper, x: Item, cols: u64) {
     let left = std.num.min(bars + x.indent, cols - std.num.min(cols, LEAST))
     if x.mark is .Some(m) {
         let wide = bphux.screen.width(p.text[m.from..m.to])
+        // However narrow it is, the text begins after its mark.
+        left = std.num.max(left, std.num.min(wide, cols / 2))
         if x.kind is .Text | .Head { .. } { p.parts.push(Part { at: left - std.num.min(left, wide), from: m.from, to: m.to, wide, ink: .Quiet }) }
     }
     match x.kind {
