@@ -85,7 +85,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ScrollToBottom => c.scroll_to(.Bottom),
         .Show | .Dismiss | .SetCopy | .LeaveCopy | .SetMode | .SetPending | .ToggleSidebar | .ShowAgents | .ShowAgentsOn | .FoldProject | .ToggleSync => c.act_on_view(a),
         .SwitchSession | .SwitchHost | .NewSession | .RenameSession | .KillSession | .Detach => c.act_on_session(a),
-        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } | .NewPaneIn { .. } | .NewPaneBeside { .. } | .Browse { .. } | .StartStopped { .. } | .DismissStopped { .. } => c.act_on_place(a),
+        .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } | .NewPaneIn { .. } | .NewPaneBeside { .. } | .Browse { .. } | .FindAgents | .StartStopped { .. } | .DismissStopped { .. } => c.act_on_place(a),
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
         .NewTab | .CloseTab { .. } | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab | .MoveTab { .. } | .RenameTab { .. }

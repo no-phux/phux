@@ -419,6 +419,8 @@ pub enum Action {
     NewPaneBeside { pane: PaneId, side: Direction, cwd: str, argv: Vec<str> },
     /// Asks what directories are in `path`, empty for home. The answer is in `Core.browsed`.
     Browse { path: str },
+    /// Asks which agents are installed there. They come in `Core.installed`, now or once the server has looked.
+    FindAgents,
     /// Asks what directories are in `path`, empty for home, while `Wait` is up.
     ListFolder { path: str, host: str },
     /// Asks for what is in `root`, or for `query` anywhere under it, while `Paths` is up.

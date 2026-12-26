@@ -40,6 +40,19 @@ pub fn Core.browse(mut c: Core, path: str) {
     bphux.list_directory(mut c.out, c.request, path, "")
 }
 
+/// The server looks anew when this is asked, and tells what it finds. An older one, or 2.0, has no answer.
+pub fn Core.find_agents(mut c: Core) {
+    if c.two is .Some(_) { return }
+    bphux.watch_global(mut c.out, INSTALLED_KEY)
+    let n = c.ask(.Installed)
+    bphux.get_global(mut c.out, n, INSTALLED_KEY)
+}
+
+pub fn Core.agents_there(mut c: Core, json: [u8]) {
+    let names = std.json.decode_bytes<Vec<str>>(json) ?? { return }
+    c.installed = [one_line(name) for name in names]
+}
+
 /// Whether this answers `browse`. The home directory is known from then on.
 priv fn Core.browse_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let .Some(b) = c.browsing.clone() else { return false }

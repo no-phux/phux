@@ -23,6 +23,7 @@ priv enum Why {
     /// The label stored for one session.
     ProjectTag,
     SessionOrder,
+    Installed,
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.

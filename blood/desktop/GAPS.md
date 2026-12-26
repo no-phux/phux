@@ -6,11 +6,10 @@ Wanted from it, each with code of ours that goes when it comes:
 
 - **Sizes of hidden panes.** A window that closes gives its sizes back, a view that hides a pane does not
   (`phux.view.size-release/v1`). Two views on one tab have the size of the one that had the keyboard last.
-- **Which agents are installed** on another computer: the form proposes those that run there now.
 - **That a question's program is gone.** Known only for shells that turn line mode off at their prompt, so not for dash.
 - **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
 
-Not on a 2.0 server: a program for a new pane, search in all panes, what runs in a pane and its branch (so closing
+Not on a 2.0 server: a program for a new pane, search in all panes, which agents are installed, what runs in a pane and its branch (so closing
 always asks, and undo has the newest close only), changes, files, pages and documents, and what is in the tabs of other
 sessions. A session that is not back yet is made anew by its name.
 

@@ -9,9 +9,6 @@ priv const COMPUTER: u64 = 3
 priv const HERE: str = "This computer"
 priv const MOST_ROWS: u64 = 6
 
-/// The names under which agents are installed.
-priv const AGENTS: [str; 12] = ["claude", "codex", "opencode", "gemini", "cursor-agent", "amp", "aider", "goose", "grok", "pi", "omp", "fx"]
-
 pub struct Form {
     priv fields: Vec<ui.TextField> = [],
     /// The field that is typed in, and the proposal for it that Return takes.
@@ -20,8 +17,6 @@ pub struct Form {
     /// Where the pane goes, and beside which one.
     priv put: desk.base.Put = .Here,
     priv by: Option<desk.base.PaneRef> = .None,
-    /// The agents found on this computer.
-    priv agents: Vec<str> = [],
 }
 
 priv fn field_names() -> [str; 4] { ["folder", "run", "session", "computer"] }
@@ -32,37 +27,18 @@ pub fn Form.set(mut m: Form, at: u64, text: str) { m.fields[at].set(text); m.pic
 
 /// It starts out as here: the folder, session and computer of the pane, and the shell.
 priv fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, put: desk.base.Put, mut out: desk.base.Out) {
-    let agents = std.mem.take(mut s.form.agents)
-    s.form = Form { fields: [ui.TextField {}, ui.TextField {}, ui.TextField {}, ui.TextField {}], agents, put, by: on.clone() }
+    s.form = Form { fields: [ui.TextField {}, ui.TextField {}, ui.TextField {}, ui.TextField {}], put, by: on.clone() }
     if on is .Some(p) && f.tile(p) is .Some(t) { s.form.set(FOLDER, t.folder) }
     if f.at < f.frames.len() {
         s.form.set(SESSION, f.frames[f.at].session)
         s.form.set(COMPUTER, shown_computer(f.frames[f.at].computer))
     }
-    out.asks.push(.Exec { area: "make", what: "agents", args: find_agents(), cwd: "" })
     // Who splits to go elsewhere says where first.
     s.form.at = if put is .Here { FOLDER } else { COMPUTER }
     s.form.fields[s.form.at].select_all()
     show_field(s.form.at, mut out)
     ask_folder(s, f, mut out)
-}
-
-/// The person's shell knows where they installed things, which this app does not.
-priv fn find_agents() -> Vec<str> {
-    let all = ""
-    // One at a time: some shells answer for the first name only.
-    for a in AGENTS { all.push("command -v ${a}; ") }
-    ["/bin/sh", "-c", "exec \"$${SHELL:-/bin/sh}\" -ic '${all}'"]
-}
-
-/// `command -v` gives a path for each, or how an alias is made.
-priv fn found_agents(said: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for a in AGENTS { for line in said.split("\n") {
-        let line = line.trim()
-        if line == a || line.ends_with("/${a}") || line.starts_with("alias ${a}=") || line.starts_with("${a}=") { out.push(a.clone()); break }
-    } }
-    out
+    ask_agents(s, f, mut out)
 }
 
 priv fn show_field(at: u64, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "make", what: "new-pane-in", keys: "place/keys/box/${field_names()[at]}/text" } }) }
@@ -98,6 +74,10 @@ priv fn ask_folder(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     out.input(c.line, .Browse { path })
 }
 
+priv fn ask_agents(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if computer_of(f, s.form.computer()) is .Some(c) { out.input(c.line, .FindAgents) }
+}
+
 /// As many proposals as leave the button in view in a low window.
 priv fn rows_in(f: desk.base.Facts) -> u64 {
     let room = (f.window.h - 270.0) / desk.base.BUTTON
@@ -112,26 +92,12 @@ priv fn proposals(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
     if m.at == FOLDER { folders(m, f, mut out) }
     else if m.at == RUN {
         out.push(("Your shell", ""))
-        for a in agents_on(m, f) { if a.starts_with(typed) { out.push((a.clone(), a.clone())) } }
+        if computer_of(f, m.computer()) is .Some(c) { for a in c.agents { if a.starts_with(typed) { out.push((a.clone(), a.clone())) } } }
     }
     else if m.at == COMPUTER { for c in f.computers { out.push((shown_computer(c.name), shown_computer(c.name))) } }
     else if computer_of(f, m.computer()) is .Some(c) { for x in c.sessions { out.push((x.name.clone(), x.name.clone())) } }
     let room = rows_in(f)
     if out.len() > room { out.truncate(room) }
-    out
-}
-
-priv fn is_agent(name: str) -> bool {
-    for a in AGENTS { if a == name { return true } }
-    false
-}
-
-/// Those installed here, or elsewhere those that run there now: nothing tells what is installed there.
-priv fn agents_on(m: Form, f: desk.base.Facts) -> Vec<str> {
-    if m.computer().is_empty() { return m.agents.clone() }
-    let out: Vec<str> = []
-    let .Some(c) = computer_of(f, m.computer()) else { return out }
-    for x in c.sessions { for t in x.tabs { for p in t.panes { if p.agent is .Some(x) { if is_agent(x) && !out.contains(x) { out.push(x.clone()) } } } } }
     out
 }
 
@@ -171,6 +137,7 @@ priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base
             if at != s.form.at { show_field(at, mut out) }
             s.form.at = at
             if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
+            if at == COMPUTER { ask_agents(s, f, mut out) }
         },
         .Step { way } => {
             s.form.at = stepped(s.form.at, 4, way)
