@@ -321,3 +321,7 @@ pub use mission::*;
 // What `phux preview-upgrade` refuses with.
 mod preview;
 pub use preview::*;
+
+/// The connection or the server went away during a request, so nobody can
+/// tell whether it was done. Look before asking again. Exit 2.
+pub const OUTCOME_UNKNOWN: &str = "outcome_unknown";

@@ -14,17 +14,21 @@
 //! 3. [`only_one`] takes the server's one match, or lists them all.
 //! 4. [`row`] is the JSON of a block, wherever one appears.
 //!
-//! [`Link`] is a connection that keeps one session's records, for a client
-//! that draws.
+//! [`Link`] is a connection that asks all of this, and keeps one session's
+//! records for a client that draws.
 
 mod asker;
+mod launch;
 mod link;
 mod only;
+mod requests;
 mod row;
 mod same;
 
 pub use asker::{Asker, AskerError};
+pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
+pub use requests::Sending;
 pub use row::{BlockRow, Placed, RowOutcome, RowPlace, RowRef, Who, WhoKind, row};
 pub use same::{NotTheSame, changes, read, same};
