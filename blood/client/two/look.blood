@@ -88,6 +88,8 @@ pub fn Link.end(mut l: Link, block: Key) {
     l.looks[i].view = .Over
     // One that was only starting is asked for again, and what was typed waits for that.
     if !l.looks[i].of.1 && l.looks[i].starts is .None { l.looks[i].held.clear() }
+    // The creator may be back before this is fitted again.
+    if l.mirror.view is .Some(v) { if is_away(v, block) { l.looks[i].of.1 = true } }
 }
 
 /// What this client draws now, the popups last.
@@ -113,10 +115,12 @@ pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
     for w in late { let (cols, rows) = if w.1.0 == 0 { (80u64, 24u64) } else { w.1 }; l.open_at(mut out, w.0, cols, rows) }
 }
 
+priv fn is_away(v: View, block: Key) -> bool { match v.row(block) { .Some(r) => r.live.down is .Some(_), .None => false } }
+
 priv fn run_of(v: View, block: Key) -> (u64, bool) {
     let .Some(r) = v.row(block) else { return (0, true) }
-    // One that only starts has nothing to look at yet.
-    match r.block.run { .Some(run) => (run.id, run.state == "starting"), .None => (0, true) }
+    // One that only starts, or whose creator is not there, has nothing to look at yet.
+    match r.block.run { .Some(run) => (run.id, run.state == "starting" || r.live.down is .Some(_)), .None => (0, true) }
 }
 
 /// Sees that a block that is drawn has a view of this size.
@@ -142,6 +146,8 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
     }
     if !ask { return }
     l.looks[i].of = of
+    // It is asked for when its creator is back.
+    if is_away(v, block) { return }
     l.open_view(mut out, i, b"")
     if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }

@@ -226,7 +226,7 @@ pub fn ended_text(e: bphux.state.Ended) -> str {
 pub fn standing(p: bphux.state.Pane) -> str {
     if p.ended is .Some(e) { return "[ ${ended_text(e)} ]" }
     let host: view str = p.id.host
-    if p.down && host.is_empty() { return " satellite down " }
+    if p.down && host.is_empty() { return " its program is away " }
     if p.down { return " ${host} down " }
     let out = ""
     if !host.is_empty() { out.push(" ${host}") }

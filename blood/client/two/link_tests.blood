@@ -123,6 +123,39 @@ test "a view that is over is asked for again only with another run" {
     assert kinds(sent(mut out)) == [VIEW_OPEN]
 }
 
+/// The creator of a block goes, or is back.
+priv fn is_down(mut l: Link, mut h: Host, mut out: std.bytes.Bytes, block: Key, down: Option<Down>) {
+    h.now.live += 1
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live }, changes: [Change.Down { block, down: down.clone() }] }))
+}
+
+test "a block whose creator is away is looked at when that is back" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    let was = h.now.clone()
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) }
+    h.tell(was)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    let away: Option<Down> = .Some(Down { why: "creator_away", note: "" })
+    is_down(mut l, mut h, mut out, left, away)
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    is_down(mut l, mut h, mut out, left, .None)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    assert kinds(asked) == [VIEW_OPEN]
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
+    // It goes and comes, with the same run, before anything is drawn.
+    is_down(mut l, mut h, mut out, left, away)
+    let end = on_stream(9)
+    bphux.put_field(mut end, 4, [4])
+    let _ = l.hear(mut out, SEED, VIEW_END, end)?
+    is_down(mut l, mut h, mut out, left, .None)
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+}
+
 test "on a new connection the client is where it was" {
     let out = std.bytes.Bytes.new()
     let (l, h, left, right) = linked(mut out)
