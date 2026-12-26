@@ -7,13 +7,14 @@ use phux_client::blocks::{Asker, LinkError};
 use phux_client::own_pane;
 use phux_protocol::Version;
 use phux_protocol::v2::VERSION;
-use phux_protocol::v2::host::AWAKE;
+use phux_protocol::v2::host::{AWAKE, LISTENERS};
+use phux_protocol::wire::RemoteListenersReport;
 use serde_json::{Value, json};
 
 use super::aim::SessionLine;
 use super::ls::in_order;
 use super::{Done, Refusal, Two, old};
-use crate::commands::status::keep_awake_value;
+use crate::commands::status::{keep_awake_value, remote_value};
 use crate::commands::update::handoff::command_at;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
@@ -65,6 +66,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     let problem = pane_problem(&mut two).await?;
     let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
+    let remote = two.listeners().await?;
     let here = in_order(&host)?;
     // This one is only asking.
     let clients: Vec<_> = host
@@ -103,6 +105,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "clients": clients.len(),
             "sessions": sessions,
             "keep_awake": awake,
+            "remote_listeners": remote.map_or_default(|report| report.listeners),
             "old_server": old::document(&two.socket),
             "came_along": old::came(&two.socket),
             "pane_problem": problem,
@@ -124,6 +127,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Socket", two.socket.display().to_string()),
         ("Protocol", dotted(two.link.protocol())),
         ("Version", beside_ours(two.link.version(), &two.socket)),
+        ("Remote", remote_value(remote.as_ref())),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
     ];
@@ -149,6 +153,18 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     table.print();
     old::say(&two.socket);
     Ok(ExitCode::SUCCESS)
+}
+
+impl Two {
+    /// Where it is reached from elsewhere. `None` when it does not say: it may be
+    /// from before it could.
+    async fn listeners(&mut self) -> Result<Option<RemoteListenersReport>, LinkError> {
+        let report = match self.link.read_host(LISTENERS, &json!({})).await {
+            Err(LinkError::Refused(_)) => return Ok(None),
+            report => report?,
+        };
+        serde_json::from_value(report).map_err(|why| LinkError::Nonsense(why.to_string()))
+    }
 }
 
 /// Why this is not in the pane that its environment names, so that a hook does

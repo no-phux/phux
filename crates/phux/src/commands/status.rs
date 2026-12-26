@@ -227,7 +227,7 @@ fn build_report(
 /// `quic 0.0.0.0:8788, relay relay.example:4433 redialing (…)`, or
 /// `local socket only` when nothing reaches the server from off this
 /// machine.
-fn remote_value(report: Option<&RemoteListenersReport>) -> String {
+pub(super) fn remote_value(report: Option<&RemoteListenersReport>) -> String {
     let rows: Vec<String> =
         report.map_or_default(|report| report.listeners.iter().map(remote_row).collect());
     if rows.is_empty() {
