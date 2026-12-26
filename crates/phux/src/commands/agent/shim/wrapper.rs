@@ -230,7 +230,7 @@ set_state() {{
       "$phux" ask --for-program "$target" "Claude needs attention" >/dev/null 2>&1 ||
         run_phux notify --pane "$target" "Claude needs attention"
       ;;
-    clear) run_phux agent clear "$target" ;;
+    clear) (export PHUX_AGENT_KIND=claude; run_phux agent clear "$target") ;;
   esac
 }}
 

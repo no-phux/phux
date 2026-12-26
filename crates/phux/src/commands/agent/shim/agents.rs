@@ -131,7 +131,7 @@ if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ] || [ -n "${{PHUX_CHAT
     target="@$PHUX_TERMINAL_ID"
     # Identity only, never a state: the screen rules derive that.
     "$phux" agent set "$target" --name {name} --kind {name} >/dev/null 2>&1 || :
-    trap '"$phux" agent clear "$target" >/dev/null 2>&1 || :' EXIT
+    trap 'PHUX_AGENT_KIND={name} "$phux" agent clear "$target" >/dev/null 2>&1 || :' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
