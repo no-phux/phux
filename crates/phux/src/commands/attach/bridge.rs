@@ -66,6 +66,10 @@ impl Bridge {
         &self.place.socket
     }
 
+    pub(super) const fn through(&self) -> &'static str {
+        self.dial.transport_name()
+    }
+
     /// Carry connections until the server is of no more use. Cancel-safe.
     pub(super) async fn ended(&mut self) -> Ending {
         loop {

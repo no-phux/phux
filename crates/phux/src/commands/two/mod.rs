@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::v2::server::Failure;
@@ -64,13 +65,17 @@ use tokio::runtime::Runtime;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
+use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::rec::RecordSpec;
 use crate::commands::server::ensure_server_unseeded;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
+/// The same for one that is started first, on another computer.
+const STARTS_WITHIN: Duration = Duration::from_secs(20);
 
 /// A verb's connection to a 2.0 server, and how it answers.
 pub(crate) struct Two {
@@ -107,6 +112,61 @@ pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let (runtime, two) = there(socket, true)?;
     Some(done(runtime, two, |two| attach::alone(two, rec)))
+}
+
+/// `phux attach` on another computer, which has to run 2.0 too.
+pub(crate) fn attach_there(
+    computer: &str,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+) -> ExitCode {
+    let runtime = match super::cli_runtime() {
+        Ok(runtime) => runtime,
+        Err(code) => return code,
+    };
+    let (far, link) = match enter(&runtime, computer, Ends::Never) {
+        Ok(entered) => entered,
+        Err(refusal) => return refusal.emit(false),
+    };
+    let two = Two {
+        link,
+        json: false,
+        socket: far.socket().to_owned(),
+    };
+    done(runtime, Ok(two), |two| {
+        attach::there(two, computer, session, rec)
+    })
+}
+
+/// The way to `computer` for a new session there.
+pub(crate) fn begin_there(computer: &str, ends: Ends) -> Result<Far, Refusal> {
+    let runtime = super::build_cli_runtime().map_err(|why| {
+        let message = format!("no connection can be made: {why}");
+        Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE)
+    })?;
+    enter(&runtime, computer, ends).map(|(far, _)| far)
+}
+
+/// Go to `computer` for a person who wants to be there. If no server runs
+/// there it is started, as it is here, and that is said.
+fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), Refusal> {
+    let greet = |far: Far, within| {
+        let link = runtime.block_on(connect_within(far.socket(), within));
+        let link = link.map_err(|why| match why.err.code {
+            codes::UNSUPPORTED_SERVER => why,
+            _ => failed(computer, &AttachError::Disconnected),
+        });
+        link.map(|link| (far, link))
+    };
+    let far = Far::open(computer, Takes::Targets, ends)?;
+    match greet(far, WELCOME) {
+        Err(why) if why.err.code == codes::NO_SERVER && linked(computer).is_none() => {}
+        greeted => return greeted,
+    }
+    let far = Far::start(computer, Takes::Targets, ends)?;
+    let entered = greet(far, STARTS_WITHIN)?;
+    info!("started phux on {computer}");
+    Ok(entered)
 }
 
 /// The 2.0 server on `socket`, or why it can't be asked. `None` when it is
@@ -273,7 +333,11 @@ impl Two {
 }
 
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    let why = match tokio::time::timeout(WELCOME, greeted(socket)).await {
+    connect_within(socket, WELCOME).await
+}
+
+async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
+    let why = match tokio::time::timeout(within, greeted(socket)).await {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
             old(super::attach::far::asked().as_deref())

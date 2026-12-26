@@ -98,7 +98,7 @@ fn an_ssh_entry_that_is_not_reached_is_named_for_session_verbs() {
     let (code, _stdout, stderr) = run_with_config(Some(config), &["ls", "--remote", "mini"]);
     assert_eq!(code, 1, "stderr={stderr}");
     assert!(
-        stderr.contains("'mini' is not reached") && stderr.contains("phux attach mini"),
+        stderr.contains("'mini' is not reached") && stderr.contains("`ssh mini`"),
         "got: {stderr}"
     );
 }

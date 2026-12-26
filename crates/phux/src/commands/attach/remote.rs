@@ -1,6 +1,5 @@
 //! Remote attach execution and repair classification.
 use std::process::ExitCode;
-use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachEnd, AttachError, Dial};
@@ -264,36 +263,27 @@ impl RemoteAttachOutcome {
     }
 }
 
-/// Attach to a computer that the server here has linked.
-pub(crate) fn run_attach_linked(
-    target: &phux_client_runtime::Target,
+/// Attach to `computer` when the one here is 2.0: by the way that every verb
+/// takes, with nothing set up there over ssh first. `None`: it is 1.x.
+#[cfg(feature = "line2")]
+pub(crate) fn run_attach_two(
+    computer: &str,
     session: Option<String>,
     rec: Option<&RecordSpec>,
-) -> ExitCode {
-    let rt = match crate::commands::cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    phux_tui::attach::hosts::set_attach_origin(phux_tui::attach::hosts::AttachOrigin::Remote(
-        target.name.clone(),
-    ));
-    let result = match rt.block_on(target.plan()) {
-        Ok(dial) => attach_remote(&rt, &dial, None, session, rec, None),
-        Err(why) => Err(AttachError::Connect(why)),
-    };
-    rt.shutdown_timeout(Duration::ZERO);
-    match result {
-        Ok(end) => {
-            report_attach_end(end);
-            ExitCode::SUCCESS
-        }
-        // The reconnect window already reported this.
-        Err(AttachError::Disconnected) => ExitCode::FAILURE,
-        Err(why) => {
-            error!("{}: {why}", target.name);
-            ExitCode::FAILURE
-        }
-    }
+) -> Option<ExitCode> {
+    use phux_config::socket::{default_socket_path, is_line_two};
+
+    is_line_two(&default_socket_path())
+        .then(|| crate::commands::two::attach_there(computer, session, rec))
+}
+
+#[cfg(not(feature = "line2"))]
+pub(crate) fn run_attach_two(
+    _computer: &str,
+    _session: Option<String>,
+    _rec: Option<&RecordSpec>,
+) -> Option<ExitCode> {
+    None
 }
 
 /// Attach through a registered `[[remote]]` entry. `ssh://`

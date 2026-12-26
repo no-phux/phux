@@ -54,6 +54,7 @@ mod looks;
 mod lua;
 mod mcp;
 mod moving;
+mod no_server;
 mod open;
 mod person;
 mod pictures;

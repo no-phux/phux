@@ -286,9 +286,10 @@ mod tests {
             }
         });
         let destination = format!("ssh://127.0.0.1:{port}");
-        let mut lane = super::super::establish(&destination, "phux", None)
-            .await
-            .expect("ssh starts");
+        let mut lane =
+            super::super::establish(&destination, "phux", crate::dial::NoServer::Say, None)
+                .await
+                .expect("ssh starts");
         let said = lane
             .read_frames()
             .await

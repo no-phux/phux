@@ -25,11 +25,14 @@ pub(crate) use code::pair_from_code;
 use std::process::ExitCode;
 
 use super::attach;
+use super::confirm::{NOT_CONFIRMED, confirmed};
 use super::enroll;
 use super::host;
 use super::json_err::CliError;
 use super::rec::RecordSpec;
 use super::remote::{self, Endpoint, RemoteEntry};
+
+use phux_config::socket::{default_socket_path, is_line_two};
 
 pub(crate) use phux_client_runtime::target::{
     DEFAULT_QUIC_PORT, RemoteTarget, endpoint_host, endpoint_port,
@@ -186,9 +189,20 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
+    if let Some(code) = attach_two(&args, &entry) {
+        return code;
+    }
     // Just paired: the dial is the proof, and a failure now is reported
     // as itself rather than repaired against credentials seconds old.
     attach::run_attach_remote(&entry, args.session, args.rec)
+}
+
+/// See [`attach::remote::run_attach_two`]. A typed `:PORT` goes along.
+fn attach_two(args: &RemoteAttach<'_>, entry: &RemoteEntry) -> Option<ExitCode> {
+    let name = &entry.name;
+    let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
+    let session = args.session.clone().or_else(|| entry.session.clone());
+    attach::remote::run_attach_two(&computer, session, args.rec)
 }
 
 /// Attach through a registered entry, repairing it over ssh on an early
@@ -196,6 +210,9 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
 /// start the server over ssh and redial; if still refused, re-pair and redial;
 /// if ssh itself failed, report both. `--no-enroll` stops after the first dial.
 fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
+    if let Some(code) = attach_two(args, &entry) {
+        return code;
+    }
     // A typed `:PORT` overrides this dial only; it is not the place to
     // rewrite the entry's route.
     let entry = if args.target.port.is_some() {
@@ -320,6 +337,7 @@ pub(crate) fn resolve(
     if bootstrap == Bootstrap::Never {
         return Err(unregistered_message(target, None).into());
     }
+    agreed(target)?;
     // `ssh` takes the typed `user@host` spelling as its destination.
     register_over_ssh(target, &target.registry_name(), None).map_err(|err| Unresolved {
         exit: if err.message.starts_with("cannot reach ") {
@@ -328,6 +346,28 @@ pub(crate) fn resolve(
             crate::exit_codes::EXIT_FAILURE
         },
         report: unregistered_message(target, Some(&format!("{}\n{}", err.message, err.remedy))),
+    })
+}
+
+/// Nobody expects a service on a computer whose name they only typed. So it is
+/// asked first where there is a 2.0 server, and in a script it takes the
+/// command that is there for it.
+fn agreed(target: &RemoteTarget) -> Result<(), Unresolved> {
+    use std::io::IsTerminal as _;
+
+    if !is_line_two(&default_socket_path()) {
+        return Ok(());
+    }
+    let action = format!(
+        "start phux and its service on {} over ssh, and pair with it",
+        target.registry_name()
+    );
+    if std::io::stdin().is_terminal() && confirmed(false, &action).is_ok() {
+        return Ok(());
+    }
+    Err(Unresolved {
+        report: unregistered_message(target, None),
+        exit: NOT_CONFIRMED,
     })
 }
 

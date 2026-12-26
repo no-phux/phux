@@ -15,7 +15,9 @@ use phux_dial::TlsClientIdentity;
 use tokio::sync::{Notify, watch};
 
 use crate::control::ControlPlane;
-use crate::dial::{DIAL_TIMEOUT, Dial, PlanError, load_token, plan_quic_with_token, plan_ws};
+use crate::dial::{
+    DIAL_TIMEOUT, Dial, NoServer, PlanError, load_token, plan_quic_with_token, plan_ws,
+};
 use crate::reconnect::Ladder;
 use crate::target::{AuthorityPin, Resolved, Transport as Lane};
 
@@ -217,7 +219,8 @@ impl Target {
 
     /// Plan this target's dial under the CLI's trust rules (see
     /// [`crate::dial`]): a routable host needs its pin, and its token is
-    /// read now, from [`Self::token`] or else the token file.
+    /// read now, from [`Self::token`] or else the token file. It starts no
+    /// server there; see [`Dial::without_a_server`].
     ///
     /// # Errors
     ///
@@ -239,6 +242,7 @@ impl Target {
             } => Ok(Dial::Ssh {
                 destination: destination.clone(),
                 remote_phux: remote_phux.clone(),
+                no_server: NoServer::Say,
                 askpass: self.ssh_askpass.clone(),
             }),
             #[cfg(all(unix, feature = "line2"))]
@@ -403,7 +407,7 @@ mod driver;
 mod establish;
 pub(crate) mod io;
 #[cfg(all(unix, feature = "line2"))]
-mod linked;
+pub(crate) mod linked;
 mod ssh;
 pub(crate) mod trace;
 
@@ -418,7 +422,7 @@ mod wsl;
 
 pub(crate) use establish::{DialFailure, establish, sign_in};
 pub use ssh::{
-    AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, agent as ssh_agent,
+    AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, NO_SERVER, agent as ssh_agent,
     batch_control_options as ssh_batch_control_options, control_options as ssh_control_options,
     failure_hint as ssh_failure_hint, host_key_remedy, master_options as ssh_master_options,
     needs_person as ssh_needs_person, pre_auth_drop as ssh_pre_auth_drop,

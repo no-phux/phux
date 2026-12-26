@@ -46,6 +46,7 @@ async fn a_one_shot_dial_signs_in_before_its_deadline() {
     let dial = crate::session::Dial::Ssh {
         destination: format!("me@slow-touch-once-{}", std::process::id()),
         remote_phux: "phux".to_owned(),
+        no_server: crate::session::NoServer::Start,
         askpass: None,
     };
     let bound = std::time::Duration::from_millis(300);

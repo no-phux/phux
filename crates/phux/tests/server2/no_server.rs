@@ -1,0 +1,101 @@
+//! Another computer, on which no phux server runs. Only a person who goes
+//! there starts one.
+
+use std::error::Error;
+use std::os::unix::net::UnixStream;
+
+use crate::box_there::Any;
+use crate::line::Computer;
+use crate::server::until;
+
+type Tested = Result<(), Box<dyn Error>>;
+
+const NONE: &str = "no phux server runs on 'box'";
+/// What starts a server there.
+const STARTS: &str = "--ensure";
+
+#[test]
+fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
+    for goes in [
+        &["attach", "box"][..],
+        &["new", "--remote", "box", "-s", "work"],
+    ] {
+        let (near, far) = (Any::start(2), Computer::new()?);
+        near.knows("remote", &far.command(&[]));
+        for looks in [
+            &["ls", "box"][..],
+            &["ls", "--remote", "box"],
+            &["snapshot", "box/@1"],
+        ] {
+            let said = near.says(looks);
+            assert!(said.err.contains(NONE), "{looks:?}: {said:?}");
+        }
+        assert!(!near.ran_there().contains(STARTS));
+
+        let mut desk = near.at_a_terminal(goes);
+        desk.runs("clear; echo $((40+2))", "42");
+        desk.detaches();
+        assert!(desk.was_written("started phux on box"), "{goes:?}");
+        far.does(&["ls"])?;
+        // It runs now, so nothing is started and nothing said.
+        let mut desk = near.at_a_terminal(&["attach", "box"]);
+        desk.runs("clear; echo $((50+2))", "52");
+        desk.detaches();
+        assert!(!desk.was_written("started phux"));
+        assert_eq!(near.ran_there().matches(STARTS).count(), 2, "{goes:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_script_reads_whether_it_was_started() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    near.knows("remote", &far.command(&[]));
+    for (name, started) in [("one", true), ("two", false)] {
+        let made = near.does(&["new", "--json", "--remote", "box", "-s", name]);
+        let made: serde_json::Value = serde_json::from_str(&made)?;
+        assert_eq!(made["session"], name, "{made}");
+        assert_eq!(made["started_server"] == true, started, "{made}");
+    }
+    Ok(())
+}
+
+#[test]
+fn nothing_is_started_on_a_linked_computer() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    near.knows("satellites", &far.command(&[]));
+    near.at_a_terminal(&["attach", "box"]).shows(NONE);
+    assert!(!near.ran_there().contains(STARTS));
+    Ok(())
+}
+
+/// Somebody may have ended it on purpose.
+#[test]
+fn a_client_that_loses_the_server_does_not_start_it_again() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    let mut server = far.starts(&["--session", "work"])?;
+    near.knows("remote", &far.command(&[]));
+    let mut desk = near.at_a_terminal(&["attach", "box"]);
+    desk.runs("clear; echo $((40+2))", "42");
+    let before = near.ran_there().lines().count();
+    server.kill()?;
+    server.wait()?;
+    until("it looks for the server again", || {
+        (near.ran_there().lines().count() >= before + 2).then_some(())
+    });
+    assert!(!near.ran_there().contains(STARTS));
+    assert!(UnixStream::connect(far.socket()).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_computer_nobody_added_is_not_set_up_without_a_word() {
+    let near = Any::start(2);
+    let said = near.says(&["ls", "--remote", "nobox"]);
+    assert!(said.err.contains("phux host add nobox"), "{said:?}");
+    let mut desk = near.at_a_terminal(&["attach", "--remote", "nobox"]);
+    desk.shows("over ssh, and pair with it? [y/N]");
+    desk.types(b"n\r");
+    desk.shows("phux host add nobox");
+    assert_eq!(near.ran_there(), "");
+}

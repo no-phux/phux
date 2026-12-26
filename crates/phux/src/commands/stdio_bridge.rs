@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client_runtime::connection::NO_SERVER;
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::LENGTH_PREFIX_LEN;
 use phux_protocol::wire::frame::{MAX_PRE_HELLO_FRAME_LEN, TYPE_PING};
@@ -59,10 +60,7 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
         let stream = match tokio::net::UnixStream::connect(&socket_path).await {
             Ok(stream) => stream,
             Err(err) => {
-                error!(
-                    "stdio-bridge: cannot connect to server socket {}: {err}",
-                    socket_path.display()
-                );
+                error!("stdio-bridge: {NO_SERVER} {}: {err}", socket_path.display());
                 return ExitCode::FAILURE;
             }
         };

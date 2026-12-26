@@ -20,12 +20,12 @@ use crate::server::{built, in_this_thread, plain, until};
 type Tested = Result<(), Box<dyn Error>>;
 
 /// A computer on which nothing of phux was there yet.
-struct Computer {
-    home: tempfile::TempDir,
+pub struct Computer {
+    pub home: tempfile::TempDir,
 }
 
 impl Computer {
-    fn new() -> Result<Self, Box<dyn Error>> {
+    pub fn new() -> Result<Self, Box<dyn Error>> {
         let home = tempfile::tempdir()?;
         std::fs::create_dir(home.path().join("run"))?;
         // Not the shell of whoever runs this, which may ask something first.
@@ -33,7 +33,7 @@ impl Computer {
         Ok(Self { home })
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    pub fn command(&self, args: &[&str]) -> Command {
         let home = self.home.path();
         let mut command = Command::new(built("phux"));
         command
@@ -50,7 +50,7 @@ impl Computer {
         command
     }
 
-    fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
+    pub fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
         let output = self.command(args).output()?;
         Ok(Said {
             code: output.status.code(),
@@ -60,7 +60,7 @@ impl Computer {
     }
 
     /// Start one, which is there when this returns.
-    fn starts(&self, args: &[&str]) -> Result<Child, Box<dyn Error>> {
+    pub fn starts(&self, args: &[&str]) -> Result<Child, Box<dyn Error>> {
         let mut command = self.command(&[&["server"], args].concat());
         let child = command
             .stdout(Stdio::null())
@@ -70,20 +70,20 @@ impl Computer {
         Ok(child)
     }
 
-    fn stops(&self) -> Tested {
+    pub fn stops(&self) -> Tested {
         let said = self.phux(&["server", "stop", "--yes"])?;
         assert_eq!(said.code, Some(0), "{said:?}");
         Ok(())
     }
 
-    fn does(&self, args: &[&str]) -> Tested {
+    pub fn does(&self, args: &[&str]) -> Tested {
         let said = self.phux(args)?;
         assert_eq!(said.code, Some(0), "{said:?}");
         Ok(())
     }
 
     /// Of this phux, which is a dev build.
-    fn socket(&self) -> PathBuf {
+    pub fn socket(&self) -> PathBuf {
         self.home.path().join("run/phux-dev/phux2.sock")
     }
 
@@ -110,7 +110,7 @@ impl Drop for Computer {
     }
 }
 
-fn named(listed: &Value, name: &str) -> bool {
+pub fn named(listed: &Value, name: &str) -> bool {
     let sessions = listed["sessions"].as_array();
     sessions.is_some_and(|all| all.iter().any(|one| one["name"] == name))
 }
@@ -374,10 +374,10 @@ fn it_ends_when_nobody_was_there_for_so_long() -> Tested {
 #[test]
 fn what_it_can_not_do_yet_is_said() -> Tested {
     let here = Computer::new()?;
-    let args = ["server", "--listen", "127.0.0.1:0"];
+    let args = ["server", "--autosave", "/nowhere"];
     let refused = here.phux(&args)?;
     assert_eq!(refused.code, Some(2), "{refused:?}");
-    assert!(refused.err.contains("--listen"), "{refused:?}");
+    assert!(refused.err.contains("--autosave"), "{refused:?}");
     assert!(here.socket().symlink_metadata().is_err());
 
     let mut service = here.command(&args);

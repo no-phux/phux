@@ -1,14 +1,18 @@
-//! A computer you added, from one 2.0 server to another. The way there is `phux stdio-bridge`, started by a stand-in for ssh.
+//! A computer you added, from one 2.0 server to another. The way there is a
+//! stand-in for ssh, which runs what it is given as that computer would.
 
+use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use portable_pty::CommandBuilder;
 use tempfile::TempDir;
 
 use crate::cli::Said;
+use crate::desk::{Desk, cells};
 use crate::server::{Server, built, until};
 
 /// A server of either protocol.
@@ -50,15 +54,24 @@ impl Any {
     }
 
     pub fn says(&self, args: &[&str]) -> Said {
-        let output = command(self.home(), &self.socket())
-            .args(args)
-            .output()
-            .unwrap();
+        let output = self.command(args).output().unwrap();
         Said {
             code: output.status.code(),
             out: String::from_utf8(output.stdout).unwrap(),
             err: String::from_utf8(output.stderr).unwrap(),
         }
+    }
+
+    pub fn at_a_terminal(&self, args: &[&str]) -> Desk {
+        let mut command = CommandBuilder::new(built("phux"));
+        command.env_clear();
+        for (key, value) in command_env(self.home(), &self.socket()) {
+            command.env(key, value);
+        }
+        command.env("TERM", "xterm-256color");
+        command.cwd(self.home());
+        command.args(args);
+        Desk::of(command, cells(100, 24))
     }
 
     pub fn does(&self, args: &[&str]) -> String {
@@ -69,19 +82,47 @@ impl Any {
 
     /// Add `there` as `box`.
     pub fn adds(&self, there: &Self) {
-        self.knows("remote", there);
+        self.knows("remote", &there.command(&[]));
     }
 
     /// Have the server here reach `there` as `box`.
     pub fn links(&self, there: &Self) {
-        self.knows("satellites", there);
+        self.knows("satellites", &there.command(&[]));
     }
 
-    fn knows(&self, as_one_of: &str, there: &Self) {
+    /// The commands that the stand-in for ssh was given.
+    pub fn ran_there(&self) -> String {
+        std::fs::read_to_string(self.home().join("ssh.log")).unwrap_or_default()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = command(self.home(), &self.socket());
+        command.args(args);
+        command
+    }
+
+    /// Have `box` in the config, where phux runs as in `there`.
+    pub fn knows(&self, as_one_of: &str, there: &Command) {
+        let phux = PathBuf::from(built("phux"));
+        let mut env = OsString::new();
+        for (key, value) in there.get_envs() {
+            for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
+                env.push(part);
+            }
+            // Where that computer finds phux.
+            if key == "PATH" {
+                env.push(":");
+                env.push(phux.parent().unwrap());
+            }
+            env.push("'");
+        }
+        // Without a command it is asked to sign in, or whether it has.
         let ssh = format!(
-            "#!/bin/sh\nexec '{}' stdio-bridge --socket '{}'\n",
-            Path::new(&built("phux")).display(),
-            there.socket().display()
+            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
+             [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
+             exec env -i{} /bin/sh -c \"$*\"\n",
+            self.home().join("ssh.log").display(),
+            env.display(),
         );
         let path = self.home().join("ssh");
         std::fs::write(&path, ssh).unwrap();
@@ -106,13 +147,19 @@ fn command(home: &Path, socket: &Path) -> Command {
     let mut command = Command::new(built("phux"));
     command
         .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("SHELL", "/bin/sh")
-        .env("PHUX_SOCKET", socket)
-        .env("PHUX_SSH", home.join("ssh"))
+        .envs(command_env(home, socket))
         .current_dir(home);
     command
+}
+
+fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 5] {
+    [
+        ("HOME", home.to_owned()),
+        ("PATH", "/usr/bin:/bin:/run/current-system/sw/bin".into()),
+        ("SHELL", "/bin/sh".into()),
+        ("PHUX_SOCKET", socket.to_owned()),
+        ("PHUX_SSH", home.join("ssh")),
+    ]
 }
 
 #[test]
@@ -147,6 +194,34 @@ fn a_block_on_an_added_computer_is_reached() {
     near.does(&["snapshot", "box"]);
 }
 
+/// Whether it was added or is linked, and nothing is set up there first.
+#[test]
+fn a_person_attaches_to_another_computer() {
+    for know in [Any::adds, Any::links] {
+        let near = Any::start(2);
+        let far = Any::start(2);
+        know(&near, &far);
+        far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+        for args in [&["attach", "box"][..], &["attach", "box/work"]] {
+            let mut desk = near.at_a_terminal(args);
+            desk.runs("clear; echo $((40+2))", "42");
+            assert!(far.does(&["snapshot", "@1"]).contains("42"));
+            desk.detaches();
+        }
+    }
+}
+
+#[test]
+fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    near.at_a_terminal(&["attach", "box/nothing"])
+        .shows("phux ls box");
+    near.at_a_terminal(&["attach", "nobox"])
+        .shows("no session or computer called `nobox`");
+}
+
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
     let near = Any::start(2);
@@ -156,6 +231,8 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
         let said = near.says(args);
         assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
     }
+    near.at_a_terminal(&["attach", "box"])
+        .shows("'box' runs phux 1.x");
 }
 
 #[test]

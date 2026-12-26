@@ -5,9 +5,11 @@
 use std::path::Path;
 
 use super::io::{Explain, Io};
+use crate::dial::NoServer;
 
 mod agent;
 mod diagnose;
+mod far_command;
 mod host_key;
 mod master;
 #[cfg(test)]
@@ -16,6 +18,8 @@ mod sign_in_tests;
 use agent::use_agent;
 pub use agent::{agent, set_agent};
 pub use diagnose::failure_hint;
+pub use far_command::NO_SERVER;
+use far_command::remote_command;
 pub(super) use host_key::HOST_KEY_REFUSED;
 pub use host_key::host_key_remedy;
 pub(super) use master::sign_in_once;
@@ -38,20 +42,6 @@ fn validate(destination: &str, remote_phux: &str) -> std::io::Result<()> {
 /// Single-quote `word` for the far shell, which ssh hands one joined string.
 fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
-}
-
-/// Start the server if it is not running, with no session of its own, then
-/// bridge to its socket. A phux from before `--no-seed` is asked without it.
-///
-/// The shell ssh starts reads no interactive profile, where the installer
-/// puts phux on `PATH`, so the places it installs to are searched last
-/// (`scripts/install.sh`: its default directory, then those `has_cli` knows).
-/// `sh` runs it whatever the login shell is; the program is its `$0`. An older
-/// phux refuses `--no-seed` with status 2, and only then starts its server
-/// with a session.
-fn remote_command(remote_phux: &str) -> String {
-    const BRIDGE: &str = r#"sh -c 'PATH="$PATH:${PHUX_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH; "$0" server --ensure --no-seed >/dev/null 2>&1 || [ $? != 2 ] || "$0" server --ensure >/dev/null 2>&1; exec "$0" stdio-bridge'"#;
-    format!("{BRIDGE} {}", shell_quote(remote_phux))
 }
 
 /// `-o` options that make an ssh run a client of phux's own master
@@ -206,6 +196,7 @@ fn askpass_env(command: &mut tokio::process::Command, askpass: &Path) {
 fn command(
     destination: &str,
     remote_phux: &str,
+    no_server: NoServer,
     askpass: Option<&Path>,
 ) -> std::io::Result<tokio::process::Command> {
     validate(destination, remote_phux)?;
@@ -218,7 +209,7 @@ fn command(
         .args(lane_options(askpass.is_some()))
         .arg("--")
         .arg(destination)
-        .arg(remote_command(remote_phux));
+        .arg(remote_command(remote_phux, no_server));
     Ok(command)
 }
 
@@ -232,9 +223,10 @@ fn command(
 pub(super) async fn establish(
     destination: &str,
     remote_phux: &str,
+    no_server: NoServer,
     askpass: Option<&Path>,
 ) -> std::io::Result<Io> {
-    let mut command = command(destination, remote_phux, askpass)?;
+    let mut command = command(destination, remote_phux, no_server, askpass)?;
     // A refused sign-in would only be refused again by the lane, after
     // another prompt or touch; anything else the lane reports.
     master::sign_in_once(destination, None).await?;
@@ -255,7 +247,7 @@ mod tests {
 
     #[test]
     fn the_destination_is_an_argument_and_the_program_is_quoted_for_the_far_shell() {
-        let command = command("me@box", "/opt/my phux/phux", None).expect("valid");
+        let command = command("me@box", "/opt/my phux/phux", NoServer::Say, None).expect("valid");
         let args: Vec<_> = command.as_std().get_args().map(OsString::from).collect();
         let tail: Vec<_> = args.iter().rev().take(3).rev().cloned().collect();
         assert_eq!(tail[..2], ["--", "me@box"].map(OsString::from));
@@ -285,7 +277,7 @@ mod tests {
         let own = install("bin");
         let run = |remote_phux: &str, path: &str| {
             let out = std::process::Command::new("/bin/sh")
-                .args(["-c", &remote_command(remote_phux)])
+                .args(["-c", &remote_command(remote_phux, NoServer::Start)])
                 .env_clear()
                 .env("HOME", root.path().join("home"))
                 .env("PATH", path)
@@ -362,7 +354,7 @@ mod tests {
             client_options(None, true).is_empty(),
             "no master, plain ssh"
         );
-        let lane = command("me@box", "phux", None).expect("valid");
+        let lane = command("me@box", "phux", NoServer::Say, None).expect("valid");
         let args: Vec<_> = lane.as_std().get_args().map(OsString::from).collect();
         assert!(args.contains(&OsString::from("BatchMode=yes")), "{args:?}");
     }
@@ -373,7 +365,13 @@ mod tests {
     /// its own, a password or 2FA host still opens it.
     #[test]
     fn a_lane_with_askpass_prompts_through_it_and_never_the_terminal() {
-        let lane = command("me@box", "phux", Some(Path::new("/app/askpass"))).expect("valid");
+        let lane = command(
+            "me@box",
+            "phux",
+            NoServer::Say,
+            Some(Path::new("/app/askpass")),
+        )
+        .expect("valid");
         let lane = lane.as_std();
         let args: Vec<_> = lane.get_args().map(OsString::from).collect();
         assert!(!args.contains(&OsString::from("BatchMode=yes")), "{args:?}");
@@ -482,7 +480,7 @@ mod tests {
     #[test]
     fn option_shaped_or_empty_inputs_are_refused() {
         for (destination, phux) in [("-oProxyCommand=x", "phux"), ("", "phux"), ("box", "-x")] {
-            let error = command(destination, phux, None).expect_err("refused");
+            let error = command(destination, phux, NoServer::Say, None).expect_err("refused");
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         }
     }

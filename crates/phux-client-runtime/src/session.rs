@@ -19,7 +19,7 @@ use tokio::net::UnixStream;
 use crate::connection::io::Io;
 use crate::connection::{establish, sign_in};
 use crate::dial::DIAL_TIMEOUT;
-pub use crate::dial::Dial;
+pub use crate::dial::{Dial, NoServer};
 pub use crate::handshake::NegotiatedBootstrap;
 use crate::handshake::{self, HelloOk, ServerInfo};
 use multistream::Multistream;
@@ -153,6 +153,8 @@ impl Session {
                 crate::dial::PlanError::Refused(message) => SessionError::Connect(message),
                 crate::dial::PlanError::Unresolved(message) => SessionError::Unreachable(message),
             })?;
+        // As 1.x clients expect.
+        let dial = dial.without_a_server(NoServer::Start);
         Self::connect(&dial, client_name, client_caps).await
     }
 

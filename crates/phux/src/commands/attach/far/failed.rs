@@ -4,9 +4,11 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
+use phux_client_runtime::connection::NO_SERVER;
 
-use super::any_open;
+use super::{computer_of, linked};
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::remote;
 
 /// The computer that was lost before anything came from it, and why. The verb
 /// sees only its own connection close, and that a moment earlier.
@@ -31,7 +33,7 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     let other =
         |lost: &mut Option<(String, String)>| !matches!(lost, Some((name, _)) if name == computer);
     let mut lost = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
-    if any_open() {
+    if computer_of(|_| true).is_some() {
         lost = LOST
             .1
             .wait_timeout_while(lost, WHY_TAKES, other)
@@ -42,16 +44,71 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     drop(lost);
     refused(
         computer,
-        &known.map_or_else(|| why.to_string(), |(_, why)| why),
+        &known.map_or_else(|| in_words(why), |(_, why)| why),
         exit,
     )
 }
 
+/// Why, for a person. When ssh said something, that is all there is to say.
+pub(super) fn in_words(why: &AttachError) -> String {
+    let AttachError::Io(why) = why else {
+        return why.to_string();
+    };
+    let why = why.to_string();
+    let of_ssh = why.strip_prefix("stdio bridge closed (");
+    let of_ssh = of_ssh.and_then(|rest| rest.split_once("): "));
+    of_ssh.map_or_else(|| why.clone(), |(_, said)| said.to_owned())
+}
+
 pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
+    if why.contains(NO_SERVER) {
+        // The server here starts nothing on the computers it has linked.
+        let hint = if linked(computer).is_some() {
+            format!("`phux server` on '{computer}' starts it")
+        } else {
+            format!("`phux attach {computer}` starts it")
+        };
+        let message = format!("no phux server runs on '{computer}'");
+        return Refusal::new(codes::NO_SERVER, message, hint, exit);
+    }
     Refusal::new(
         codes::TRANSPORT,
         format!("the computer '{computer}' is not reached: {why}"),
-        format!("`phux attach {computer}` sets the connection up again; `phux host ls` lists it"),
+        repairs(computer),
         exit,
     )
+}
+
+/// What a person does about it. The name of a computer here may be nothing to
+/// ssh.
+fn repairs(computer: &str) -> String {
+    let Some(entry) = remote::find(computer) else {
+        return "`phux host ls` lists the computers".to_owned();
+    };
+    let is_ssh = entry.endpoint.starts_with("ssh://");
+    let there = entry.ssh_destination();
+    let there = entry.ssh.unwrap_or(there);
+    if is_ssh {
+        format!("`ssh {there}` shows whether it answers; `phux host ls` lists it")
+    } else {
+        format!("`phux host add {there} --name {computer}` checks the connection and repairs it")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use phux_client::attach::AttachError;
+
+    use super::in_words;
+
+    #[test]
+    fn a_person_reads_what_ssh_said_and_no_more() {
+        let words = |said: &str| in_words(&AttachError::Io(io::Error::other(said.to_owned())));
+        let said = "ssh: connect to host box port 22: Connection refused";
+        let closed = format!("stdio bridge closed (exit status: 255): {said}");
+        assert_eq!(words(&closed), said);
+        assert_eq!(words("No such file"), "No such file");
+    }
 }

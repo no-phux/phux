@@ -53,6 +53,10 @@ impl Desk {
         command.cwd(home);
         command.args(["--dir".as_ref(), dir.as_os_str()]);
         command.args(["--session", session, "--wait", &wait.to_string()]);
+        Self::of(command, size)
+    }
+
+    pub fn of(command: CommandBuilder, size: PtySize) -> Self {
         let pair = portable_pty::native_pty_system().openpty(size).unwrap();
         let child = pair.slave.spawn_command(command).unwrap();
         drop(pair.slave);

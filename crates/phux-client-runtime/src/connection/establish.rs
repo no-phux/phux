@@ -13,7 +13,7 @@ use phux_dial::ws::WsDial;
 
 use super::io::Io;
 use super::{ConnectOptions, ConnectionEnd, Target};
-use crate::dial::{Dial, PlanError, dial_message, timed_out};
+use crate::dial::{Dial, NoServer, PlanError, dial_message, timed_out};
 use crate::reconnect::is_fatal_refusal;
 
 /// Why a dial did not produce a link.
@@ -103,8 +103,9 @@ pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {
         Dial::Ssh {
             destination,
             remote_phux,
+            no_server,
             askpass,
-        } => super::ssh::establish(destination, remote_phux, askpass.as_deref())
+        } => super::ssh::establish(destination, remote_phux, *no_server, askpass.as_deref())
             .await
             .map_err(DialFailure::Ssh),
         #[cfg(all(unix, feature = "line2"))]
@@ -189,6 +190,8 @@ pub(super) async fn dial(target: &Target, options: ConnectOptions) -> Result<Io,
             PlanError::Unresolved(message) => ConnectionEnd::Dropped(Some(message)),
         })?;
         super::trace::phase("dial_plan_ready");
+        // As 1.x clients expect.
+        let plan = plan.without_a_server(NoServer::Start);
         establish(&plan).await.map_err(|failure| failure.end(name))
     })
     .await
