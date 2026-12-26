@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod absent;
 mod again;
 mod agents;
 mod answers;
@@ -319,6 +320,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
     let sums = tokio::task::spawn_local(run_summary_flush_task());
     keep_awake::spawn(host.clone(), &config.stop);
+    tokio::task::spawn_local(absent::posts(host.clone(), config.stop.clone()));
     // What went on in this process did not end with the one before.
     let is_wanted = before.is_none() && start.again;
     // Whose lines are kept is known before anything runs.

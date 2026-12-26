@@ -12,6 +12,7 @@ use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::absent::Absent;
 use super::again::Read;
 use super::agents::Told;
 use super::answers::Answers;
@@ -67,6 +68,7 @@ pub(super) struct Server {
     /// What the blocks that agents run in were told of them.
     pub(super) agents: Told,
     pub(super) awake: Awake,
+    pub(super) absent: Absent,
     pub(super) keys: Broker<Offer>,
     pub(super) clipboards: Clipboards,
     pub(super) linked: Linked,
@@ -143,6 +145,7 @@ impl Host {
                 settings,
                 agents: Told::default(),
                 awake: Awake::default(),
+                absent: Absent::default(),
                 keys: Broker::default(),
                 clipboards: Clipboards::default(),
                 linked: Linked::default(),
