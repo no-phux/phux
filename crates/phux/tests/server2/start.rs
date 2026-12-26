@@ -88,36 +88,35 @@ fn a_block_runs_again_when_it_has_ended() {
     let busy = phux(&server, &["relaunch", "--json", &cat]).refusal();
     assert_eq!(busy.1.as_deref(), Some("still_running"));
 
-    let plain = phux(
-        &server,
-        &["spawn", "--retain", "--session", "work", "--", "true"],
-    );
+    let spawn = ["spawn", "--retain", "--session", "work", "--"];
+    let plain = phux(&server, &[&spawn[..], &["/bin/sh"]].concat());
     assert_eq!(plain.code, Some(0), "{plain:?}");
     let at = plain.out.trim();
-    ended(&server, "work", at);
+    let left = || {
+        let typed = phux(&server, &["send-keys", at, "exit", "Enter"]);
+        assert_eq!(typed.code, Some(0), "{typed:?}");
+        ended(&server, "work", at);
+    };
+    left();
     let again = phux(&server, &["relaunch", at]);
     assert_eq!(again.code, Some(0), "{again:?}");
     assert!(again.out.contains(at), "{again:?}");
 
-    let made = phux(
-        &server,
-        &[
-            "spawn",
-            "--json",
-            "--retain",
-            "--session",
-            "work",
-            "--",
-            "true",
-        ],
-    )
-    .json();
-    let at = format!("@{}", made["terminal_id"]);
-    ended(&server, "work", &at);
-    let told = phux(&server, &["relaunch", "--json", &at]).json();
+    left();
+    let told = phux(&server, &["relaunch", "--json", at]).json();
     assert_eq!(told["verb"], "relaunch");
     assert_eq!(told["terminal_id"], at);
     assert!(told["key"].as_str().unwrap().starts_with('^'));
+
+    // A command is not a shell: a person says yes to it, at a terminal.
+    let command = phux(&server, &[&spawn[..], &["true"]].concat());
+    let at = command.out.trim();
+    ended(&server, "work", at);
+    for how in [vec![at], vec![at, "--approve-raw"]] {
+        let asks = phux(&server, &[&["relaunch", "--json"], &how[..]].concat());
+        assert_eq!(asks.code, Some(2), "{asks:?}");
+        assert_eq!(asks.refusal().0, "confirmation_required");
+    }
 }
 
 #[test]
