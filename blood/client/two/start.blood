@@ -31,8 +31,8 @@ pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     }
 }
 
-/// The list is here. No name means the session that somebody shows, or the first with anything in it. The one for
-/// what is in no session yet is the last choice.
+/// The list is here. No name means the session this person was shown last, else one that somebody shows, else the
+/// first with anything in it. The one for what is in no session yet is the last choice.
 pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     let found = if l.name.is_empty() { l.sessions.liveliest() } else { l.sessions.named(l.name) }
     if found is .Some(session) { l.watch(mut out, session); return .Nothing }
@@ -56,11 +56,13 @@ pub fn Link.fill(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
 }
 
 pub fn Sessions.liveliest(s: Sessions) -> Option<Key> {
-    let first: Option<Key> = .None
+    let best: Option<((u64, bool), Key)> = .None
     for l in s.lines {
         if l.tabs == 0 || l.key == s.intake { continue }
-        if s.clients_of(l.key) > 0 { return .Some(l.key) }
-        if first is .None { first = .Some(l.key) }
+        let how = (l.shown, s.clients_of(l.key) > 0)
+        let better = if best is .Some((had, _)) { how.0 > had.0 || (how.0 == had.0 && how.1 && !had.1) } else { true }
+        if better { best = .Some((how, l.key)) }
     }
-    if first is .None && s.lines.any({ l => l.key == s.intake && l.tabs > 0 }) { .Some(s.intake) } else { first }
+    if best is .None && s.lines.any({ l => l.key == s.intake && l.tabs > 0 }) { return .Some(s.intake) }
+    best.map { move b => b.1 }
 }

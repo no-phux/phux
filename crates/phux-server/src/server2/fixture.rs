@@ -47,6 +47,7 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         caller: owner(),
         chunk: 1024,
         wants: wire::Subscription::default(),
+        shown: None,
         streams: 1,
         out,
         gone: CancellationToken::new(),
