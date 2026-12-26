@@ -44,9 +44,12 @@ struct SessionRow {
 
 pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
     if args.all {
-        return Err(not_yet("`--all`"));
+        let instead = "`phux host ls` lists the computers, and `phux ls` with the name of one \
+                       what is there";
+        return Err(not_yet("`--all`", instead));
     }
-    without(&[("--process", args.process)])?;
+    let instead = "`phux ls --json` has the program of each block without it";
+    without(&[("--process", args.process, instead)])?;
     let host = two.host().await?;
     let lines = match &args.session {
         Some(name) => vec![two.known_session(name).await?],

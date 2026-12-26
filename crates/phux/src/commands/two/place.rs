@@ -62,7 +62,7 @@ impl Two {
         let stack = stacks.find(|stack| stack.holds(one.key));
         stack.cloned().ok_or_else(|| {
             let message = format!("@{} is on no screen", one.number);
-            let remedy = "`phux mv` puts it somewhere";
+            let remedy = "`phux mv --help` says how to put it somewhere";
             Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE)
         })
     }
@@ -237,6 +237,6 @@ async fn step(mut two: Two, target: &str, back: bool, operation: &str) -> Done {
 
 fn alone(one: &One) -> Refusal {
     let message = format!("@{} is in no stack with others", one.number);
-    let remedy = "`phux slot add PANE --to PANE` stacks one behind another";
+    let remedy = "`phux slot add --help` says how to stack one behind another";
     Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE)
 }
