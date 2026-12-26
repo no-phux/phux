@@ -12,21 +12,21 @@ use super::swipe::Across;
 use crate::num;
 
 /// The slowest lift, in points a second, that coasts on.
-const FLING_MIN: f32 = 80.0;
+pub(super) const FLING_MIN: f32 = 80.0;
 /// A coast slower than this has stopped.
 pub(super) const FLING_STOP: f32 = 24.0;
 /// How fast a coast decays, per second: a system scroll view's rate over
 /// history, and a quicker stop where each row is a key or a wheel event
 /// sent to a program.
-const FRICTION: f32 = 2.0;
-const FRICTION_PROGRAM: f32 = 5.0;
+pub(super) const FRICTION: f32 = 2.0;
+pub(super) const FRICTION_PROGRAM: f32 = 5.0;
 /// The longest step one tick coasts, in seconds, after a stalled frame.
-const MAX_STEP: f64 = 0.05;
+pub(super) const MAX_STEP: f64 = 0.05;
 /// The desktop `--phone` window's next step. A native host instead keeps
 /// its display link running while a coast is live ([`Desk::phone_driving_frames`]),
 /// so each step lands on a vsync; this wake only covers a frame that drew
 /// nothing, which pauses the link.
-const FRAME: Duration = Duration::from_millis(8);
+pub(super) const FRAME: Duration = Duration::from_millis(8);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Fling {

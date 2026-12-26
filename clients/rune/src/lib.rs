@@ -49,6 +49,8 @@ mod standing;
 mod system_settings;
 #[allow(clippy::disallowed_methods)] // owner path: theme adapters and catalog
 mod theme;
+#[cfg(feature = "line2")]
+mod two;
 mod ui;
 mod updates;
 #[cfg(test)]

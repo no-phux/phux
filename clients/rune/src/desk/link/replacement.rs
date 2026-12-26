@@ -34,6 +34,10 @@ impl Desk {
                 .map(|document| document.record.key)
         });
         let pane = self.shown_pane_key();
+        #[cfg(feature = "line2")]
+        if policy == Replacement::Machine {
+            self.two = None;
+        }
         // The picture stays on screen until the new connection's own lands.
         let held = self.hold_picture(policy == Replacement::Machine);
         // Releases must target the old views/client, never their replacements.

@@ -1,0 +1,314 @@
+//! A computer over protocol 2 in the phone's own chrome: what stands in the
+//! stage, the bars around it and the Inbox. The list of sessions is a page of
+//! `navigation/two.rs`.
+//!
+//! A block whose picture is here is drawn as the 1.x view draws a terminal.
+//! Any other has its card, whatever it is.
+
+use phux_client::blocks::State as Link;
+use phux_client_core::blocks::{Action, Activity, Card, Request, State, card};
+use phux_client_runtime::publication::GridFrame;
+use phux_core::block::{CloseTarget, Open, Outcome};
+use rune::{Color, El, col, el, row, text};
+use rune_kit::ButtonVariant;
+
+use super::{Look, icons};
+use crate::activity::Mark;
+use crate::desk::Desk;
+use crate::desk::phone::two::OnPhone;
+use crate::grid;
+use crate::two::Two;
+use crate::two::pane::{Lie, Pane};
+use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::{Button, Size};
+
+mod bars;
+pub(in crate::ui) mod inbox;
+pub(super) use bars::{tabs, top_bar};
+
+/// How long a close can be taken back, in milliseconds.
+const UNDO_FOR: u32 = 10_000;
+
+/// How a block is, as the marks of every list show it.
+pub(super) const fn mark_of(state: &State, needs_you: bool, unseen: bool) -> Mark {
+    match state {
+        _ if needs_you => Mark::Blocked,
+        State::Running(Open::Known(Activity::Working)) => Mark::Working,
+        State::Ended(Some(Outcome::Exited { code: 0 } | Outcome::Finished { ok: true }))
+            if unseen =>
+        {
+            Mark::Succeeded
+        }
+        State::Ended(Some(
+            Outcome::Exited { code: 1.. }
+            | Outcome::Signaled { .. }
+            | Outcome::Finished { ok: false }
+            | Outcome::NotStarted { .. },
+        )) => Mark::Failed,
+        _ if unseen => Mark::Done,
+        State::Running(Open::Known(Activity::Idle | Activity::Done)) => Mark::Idle,
+        _ => Mark::None,
+    }
+}
+
+/// The ground its picture stands on, once there is one.
+pub(super) fn ground(desk: &Desk) -> Option<Color> {
+    let frame = desk.two()?.pane.as_ref()?.frame.as_ref()?;
+    Some(grid::background(frame))
+}
+
+/// What stands between the bars.
+pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
+    let on = desk.on_two()?;
+    let pad = crate::ui::PHONE_PAD;
+    let room = el()
+        .key("phone-two-room")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .on_layout(move |d: &mut Desk, [_, _, w, h]| {
+            if let Some(on) = &mut d.two {
+                on.room = [w - 2.0 * pad, h - 2.0 * pad];
+            }
+            d.phone_stage_laid_out([w, h]);
+        });
+    Some(match (&on.two.pane, on.two.session()) {
+        (Some(pane), _) => shown(desk, on, pane, room, p),
+        (None, Some(_)) => room.child(waits("Opening…".to_owned(), None, p)),
+        (None, None) => room.child(no_session(&on.two, p)),
+    })
+}
+
+/// Before there is a session: how far the computer is, in its own words
+/// where it has any.
+fn no_session(two: &Two, p: &Look) -> El {
+    let name = &two.name;
+    match two.computer.state() {
+        Link::Looking { why } => waits(format!("Looking for {name}…"), why, p),
+        Link::Refused(why) => {
+            let title = format!("{name} does not let this phone in");
+            let words = crate::ui::empty_state(None, title, Some(why), &p.phone, p);
+            let again = button("phone-two-look", "Try again", ButtonVariant::Submit, p)
+                .on_press(|d: &mut Desk| look_again(d));
+            let both = col().items_center().gap(p.space.s4);
+            middle(both.child(words.role("status")).child(again))
+        }
+        Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
+    }
+}
+
+fn look_again(desk: &Desk) {
+    if let Some(two) = desk.two() {
+        two.computer.look();
+    }
+}
+
+fn waits(title: String, detail: Option<String>, p: &Look) -> El {
+    let words = crate::ui::empty_state(None, title, detail, &p.phone, p).role("status");
+    middle(words)
+}
+
+fn middle(what: El) -> El {
+    el().w_full().h_full().center().child(what)
+}
+
+fn button(key: &str, label: &str, variant: ButtonVariant, t: &Tokens) -> El {
+    Button::new(key, label, variant, Size::LARGE.touch(true)).build(t)
+}
+
+/// One block: its picture, and its card where that says more.
+fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
+    let card = on.two.look(|view, _| card(view, pane.block));
+    let wants = card.filter(|card| pane.wants_card(card));
+    let picture = picture(desk, on, pane, p);
+    let has_picture = picture.is_some();
+    let room = room.children(picture);
+    match wants {
+        // What it showed last stays readable under what became of it.
+        Some(card) if has_picture => col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(room)
+            .child(facts(&card, pane, false, p)),
+        Some(card) => room.center().child(facts(&card, pane, true, p)),
+        None if has_picture => room.children(fit_button(desk, on, pane, p)),
+        None => room.child(waits("Opening…".to_owned(), None, p)),
+    }
+}
+
+/// The picture, where the person moved it to. A finger on it is
+/// [`Desk::touch_two`]'s.
+fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
+    let frame = pane.frame.as_ref()?;
+    let metrics = desk.metrics();
+    let lie = pane.lie([metrics.cell_w, metrics.cell_h], on.room)?;
+    let typing = desk.focused && desk.modal().is_none();
+    let ink = desk.grid_ink(p);
+    let pad = crate::ui::PHONE_PAD;
+    let rise = pane.rise() / lie.scale;
+    let cells = el().child(grid::paint(
+        frame,
+        (typing, desk.blink_on),
+        &metrics,
+        ink,
+        rise > 0.0,
+        desk.grid_reader(),
+    ));
+    let glide = grid::glide(desk.settings.terminal.cursor_smooth, p);
+    let caret = grid::caret(frame, typing, &metrics, ink, desk.blink.glow(p), glide);
+    let size = [
+        f32::from(frame.cols) * metrics.cell_w,
+        f32::from(frame.rows) * metrics.cell_h,
+    ];
+    let layer = el()
+        .key(format!("phone-two-picture-{}", frame.terminal_id))
+        .absolute(0.0, 0.0)
+        .size(size[0], size[1])
+        .origin(0.0, 0.0)
+        .scale(lie.scale)
+        .offset(-lie.at[0], -lie.at[1] - pane.rise())
+        .offset_motion(rune::Anim::INSTANT)
+        .child(cells.children(caret))
+        .children(ime(desk, frame, typing, p));
+    let stretched = el().w_full().h_full().child(layer);
+    let stretched = match &desk.phone {
+        Some(phone) => stretched.live_offset(phone.follow.overscroll.smooth(p.motion.page.enter)),
+        None => stretched,
+    };
+    Some(
+        el().key("phone-two-stage")
+            .w_full()
+            .h_full()
+            .padding(pad)
+            .clip_rounded(0.0)
+            .touch_drags_at_once()
+            .on_drag(move |d: &mut Desk, drag, tx| {
+                d.touch_two([drag.x - pad, drag.y - pad], drag, tx);
+            })
+            .child(stretched),
+    )
+}
+
+/// Where the system's keyboard composes, which also is what brings it up
+/// under Rune's own host.
+fn ime(desk: &Desk, frame: &GridFrame, typing: bool, p: &Look) -> Option<El> {
+    (typing && desk.terminal_holds_ime()).then(|| {
+        grid::ime_layer(
+            frame,
+            desk.connection.preedit.as_deref(),
+            &desk.metrics(),
+            (p.roles.text.text.paint(), p.roles.layer.raised.paint()),
+            desk.settings.option_as_meta,
+        )
+    })
+}
+
+/// Another screen has the size, and this phone draws the block smaller or in
+/// part: one tap has it drawn for the phone, for everybody, until the person
+/// goes elsewhere here.
+fn fit_button(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
+    let metrics = desk.metrics();
+    let lie = pane.lie([metrics.cell_w, metrics.cell_h], on.room);
+    let is_small = lie.is_some_and(|lie| lie.scale < 1.0 || Lie::is_wide(&lie));
+    if !is_small && !pane.claimed {
+        return None;
+    }
+    let (label, take) = if pane.claimed {
+        ("Give the size back", false)
+    } else {
+        ("Fit to this phone", true)
+    };
+    let press = button("phone-two-fit", label, ButtonVariant::Outline, p)
+        .fill(p.roles.layer.raised.paint())
+        .on_press(move |d: &mut Desk| {
+            if let Some(on) = &mut d.two {
+                on.two.claim_size(take);
+            }
+        });
+    let s = &p.space;
+    let place = row().pin(None, None, Some(s.s3), Some(s.s2));
+    Some(place.child(press))
+}
+
+/// A block in words: whose it is, how it is, and what can be done.
+fn facts(card: &Card, pane: &Pane, alone: bool, p: &Look) -> El {
+    let s = &p.space;
+    let say = |words: String, dim: bool| {
+        let ink = if dim {
+            p.roles.text.dim
+        } else {
+            p.roles.text.text
+        };
+        text(words).font(p.phone.label).color(ink.paint()).wrap()
+    };
+    let number = card.number.as_deref().unwrap_or_default();
+    let made = format!("{number}  {}", card.made_by);
+    let body = col()
+        .key("phone-two-card")
+        .w_full()
+        .px(s.s4)
+        .py(s.s4)
+        .gap(s.s2)
+        .role("group")
+        .label(format!("{}, {}", card.title, card.state.words()))
+        .child(
+            text(card.title.clone())
+                .font(p.phone.lead.semibold())
+                .color(p.roles.text.text.paint())
+                .role("heading")
+                .wrap(),
+        )
+        .child(say(card.state.words(), false))
+        .children(pane.shown.why().map(|why| say(why.to_owned(), false)))
+        .children(card.note.clone().map(|note| say(note, false)))
+        .children(alone.then(|| say(made.trim().to_owned(), true)))
+        .children(alone.then(|| say(format!("Started by {}", card.started_by), true)))
+        .child(actions(card, p));
+    let face = super::surface(body, p).radius(p.radius.lg);
+    el().w_full().px(s.s3).py(s.s2).child(face)
+}
+
+/// What this phone can ask of a block, of all that can be asked.
+fn actions(card: &Card, p: &Look) -> El {
+    let block = card.block;
+    let buttons = card.actions.iter().filter_map(|action| {
+        let (label, variant) = match action {
+            Action::UndoClose => ("Keep it", ButtonVariant::Submit),
+            Action::Answer => ("Answer", ButtonVariant::Submit),
+            Action::RunAgain => ("Run again", ButtonVariant::Submit),
+            Action::Close => ("Close", ButtonVariant::Outline),
+            Action::Type | Action::Reconnect | Action::Rename | Action::Move => return None,
+        };
+        let action = *action;
+        let key = format!("phone-two-{action:?}");
+        let press = button(&key, label, variant, p);
+        Some(press.on_press(move |d: &mut Desk| d.act_on_two(action, block)))
+    });
+    row().w_full().flex_wrap().gap(p.space.s2).children(buttons)
+}
+
+impl Desk {
+    /// Do what a card offers.
+    fn act_on_two(&mut self, action: Action, block: phux_core::block::BlockKey) {
+        let request = self.two().and_then(|two| {
+            two.look(|view, _| match action {
+                Action::RunAgain => {
+                    let seen = view.block(block)?.revision;
+                    Some(Request::run_again(block, seen, None))
+                }
+                Action::UndoClose => {
+                    let close = view.closing(block)?.close;
+                    Some(Request::undo_close(Some(close)))
+                }
+                Action::Close => Some(Request::close(CloseTarget::Block(block), UNDO_FOR)),
+                _ => None,
+            })
+        });
+        match (request.flatten(), self.two()) {
+            (Some(request), Some(two)) => two.change(request),
+            _ if action == Action::Answer => self.toggle_inbox(),
+            _ => {}
+        }
+    }
+}

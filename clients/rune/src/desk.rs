@@ -261,6 +261,10 @@ pub struct Desk {
     pub focused: bool,
     /// The phone form's state, when this window is one.
     pub phone: Option<phone::Phone>,
+    /// The computer over protocol 2 that is on the phone instead of a 1.x
+    /// one (`src/two`).
+    #[cfg(feature = "line2")]
+    pub(crate) two: Option<Box<phone::two::OnPhone>>,
     /// The bare window: one pane, the terminal UI in it, no chrome.
     pub bare: Option<bare::Bare>,
     /// The quick terminal's own part, when this window is it.
@@ -384,6 +388,8 @@ impl Desk {
             window_title: String::new(),
             focused: true,
             phone: None,
+            #[cfg(feature = "line2")]
+            two: None,
             bare: None,
             quick: None,
             quick_chord: quick::Chord::default(),

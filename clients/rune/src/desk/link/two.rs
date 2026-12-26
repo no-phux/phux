@@ -1,0 +1,80 @@
+//! Which version of the protocol a phone speaks with its computer: 2 where
+//! that answers, else 1.x, whose view then does as it always did. Nobody has
+//! to choose. Where both servers run, the person can look at the older one.
+
+use std::sync::Arc;
+
+use phux_client::blocks::{Computer, State, Tries};
+use phux_client_runtime::Target;
+
+use super::replacement::Replacement;
+use crate::desk::Desk;
+use crate::desk::phone::two::{Aside, OnPhone};
+use crate::two::Two;
+
+/// What this app calls itself, on either version.
+const NAME: &str = "phux-rune";
+
+impl Desk {
+    /// Look for protocol 2 at `target`. `false`: the view of 1.x connects.
+    pub(super) fn meet_two(&mut self, target: &Target) -> bool {
+        if self.phone.is_none() {
+            return false;
+        }
+        if let Some(on) = &self.two
+            && on.target.as_ref() == Some(target)
+        {
+            on.two.computer.look();
+            return on.aside.is_none();
+        }
+        let Some(waker) = self.waker.clone() else {
+            return false;
+        };
+        let wake = Arc::new(move || waker());
+        let computer = Computer::open(target.clone(), NAME, Tries::default(), wake);
+        let Ok(computer) = computer else {
+            return false;
+        };
+        let two = Two::new(computer, self.machines.label().to_owned());
+        let mut on = OnPhone::new(two);
+        on.target = Some(target.clone());
+        self.two = Some(Box::new(on));
+        true
+    }
+
+    /// Step aside for the view of 1.x when only that server is there, and
+    /// come back when it was updated.
+    pub(in crate::desk) fn choose_version(&mut self) {
+        let Some(on) = &self.two else { return };
+        match (on.two.computer.state(), on.aside) {
+            (State::Old, None) => self.show_old(Aside::OnlyOld),
+            (State::Here(_), Some(Aside::OnlyOld)) => self.show_new(),
+            _ => {}
+        }
+    }
+
+    /// Show the 1.x server of this computer.
+    pub(crate) fn show_old(&mut self, why: Aside) {
+        let Some(on) = &mut self.two else { return };
+        on.aside = Some(why);
+        if let Some(target) = on.target.clone() {
+            self.connect_old(target);
+        }
+    }
+
+    /// Show protocol 2 again.
+    pub(crate) fn show_new(&mut self) {
+        if let Some(on) = &mut self.two {
+            on.aside = None;
+        }
+        self.replace_connection(Replacement::Retry);
+    }
+
+    /// The app is in front again, or on another network. `false`: there is
+    /// nothing on protocol 2 to look after.
+    pub(super) fn resume_two(&self) -> bool {
+        let Some(on) = &self.two else { return false };
+        on.two.computer.moved();
+        on.aside.is_none()
+    }
+}

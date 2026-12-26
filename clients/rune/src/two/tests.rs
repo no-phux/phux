@@ -1,0 +1,278 @@
+//! What a phone does with a computer over protocol 2, driven through the
+//! app's own window.
+
+use phux_client::blocks::{Became, Once, State};
+use phux_client_core::blocks::{Activity, AskForm};
+use phux_protocol::v2::client::FromClient;
+use rune::{Runtime, TouchPhase};
+
+use super::scene::{Asked, Scene, choice};
+use crate::desk::Desk;
+use crate::test_support::drive::{settle, tap};
+use crate::test_support::{PHONE, app, gpu, snap, window};
+
+const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
+    Compiling phux v2.0.0\r\n    \x1b[1;32mFinished\x1b[0m release in 41.2s\r\n\
+    \x1b[32m$\x1b[0m ";
+
+struct Phone {
+    rt: Runtime<Desk>,
+    scene: Scene,
+    clock: f64,
+    /// One for all pictures: the letters it has drawn stay in it.
+    renderer: rune::render::Renderer,
+}
+
+impl Phone {
+    /// A phone on a computer that did not answer yet.
+    fn new() -> Self {
+        let (two, scene) = Scene::new();
+        let mut desk = window().with_phone(true);
+        desk.show_two(two);
+        let mut rt = app(desk, PHONE, 2.0);
+        rt.on_key = Some(Desk::key);
+        rt.set_system_reduced_motion(true);
+        let mut phone = Self {
+            rt,
+            scene,
+            clock: 1.0,
+            renderer: rune::render::Renderer::new(&gpu().device, rune::render::OFFSCREEN_FORMAT),
+        };
+        phone.turn();
+        phone
+    }
+
+    /// On its shell, with `screen` in it.
+    fn showing(screen: &str) -> Self {
+        let mut phone = Self::new();
+        phone.scene.comes();
+        phone.turn();
+        phone.turn();
+        phone.scene.shows(screen, None);
+        phone.turn();
+        phone
+    }
+
+    /// One turn of the app, and the frames after it.
+    fn turn(&mut self) {
+        self.clock += 1.0;
+        let clock = self.clock;
+        self.rt.update(|desk, tx| {
+            desk.poll(clock, tx);
+        });
+        settle(&mut self.rt);
+    }
+
+    fn tap(&mut self, key: &str) {
+        self.clock += 1.0;
+        tap(&mut self.rt, key, self.clock);
+        self.turn();
+    }
+
+    /// A finger from the middle of `key`, by `by`, and off.
+    fn drag(&mut self, key: &str, by: [f32; 2]) {
+        let (x, y) = self.rt.find(key).unwrap();
+        self.clock += 1.0;
+        let at = self.clock;
+        self.rt.touch(1, TouchPhase::Started, x, y, at);
+        for step in 1..=10u8 {
+            let part = f32::from(step) / 10.0;
+            let (x, y) = (x + by[0] * part, y + by[1] * part);
+            let at = at + f64::from(step) / 10.0;
+            self.rt.touch(1, TouchPhase::Moved, x, y, at);
+            self.rt.frame(0.0);
+        }
+        let (x, y) = (x + by[0], y + by[1]);
+        self.rt.touch(1, TouchPhase::Ended, x, y, at + 2.0);
+        self.turn();
+    }
+
+    fn text(&self) -> String {
+        let two = self.rt.state.two().unwrap();
+        let frame = two.pane.as_ref().unwrap().frame.as_ref().unwrap();
+        frame.text()
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.rt.presented(key).is_some()
+    }
+
+    fn picture(&mut self, name: &str) {
+        let pixels = (786, 1704);
+        let rgba = crate::ui::offscreen(gpu(), &mut self.renderer, &mut self.rt, pixels);
+        snap::frame("two", name, &self.rt, pixels, &rgba, name);
+    }
+}
+
+fn typed(asked: &Asked) -> Vec<Vec<u8>> {
+    let input = asked.0.iter().filter_map(|(_, once)| match once {
+        Once::Input { input, .. } => Some(input.bytes.to_vec()),
+        _ => None,
+    });
+    input.collect()
+}
+
+fn type_words(phone: &mut Phone, words: &str) {
+    phone.rt.state.ime(&rune::Ime::Commit(words.to_owned()));
+    phone.turn();
+}
+
+#[test]
+fn a_phone_opens_what_was_looked_at_last_at_its_own_size() {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    let (_, said) = phone.scene.asked();
+    let open = said.iter().find_map(|message| match message {
+        FromClient::ViewOpen(open) => Some(open),
+        _ => None,
+    });
+    let size = open.unwrap().size.clone().unwrap();
+    assert!(size.width > 30 && size.height > 20, "{size:?}");
+}
+
+#[test]
+fn what_a_block_shows_is_drawn() {
+    let phone = Phone::showing(BUILD);
+    assert!(
+        phone.text().contains("Finished release"),
+        "{}",
+        phone.text()
+    );
+}
+
+#[test]
+fn typing_goes_out_once_and_to_the_block_on_screen() {
+    let mut phone = Phone::showing(BUILD);
+    let _ = phone.scene.asked();
+    type_words(&mut phone, "ls");
+    let asked = phone.scene.asked();
+    assert_eq!(typed(&asked).len(), 1);
+    phone.turn();
+    assert_eq!(typed(&phone.scene.asked()).len(), 0);
+}
+
+#[test]
+fn a_refusal_is_said_in_the_servers_words() {
+    let mut phone = Phone::showing(BUILD);
+    let _ = phone.scene.asked();
+    type_words(&mut phone, "ls");
+    let (once, _) = phone.scene.asked();
+    let why = "Someone else types here now.".to_owned();
+    phone.scene.became(once[0].0, Became::NotSent(why.clone()));
+    phone.turn();
+    assert_eq!(crate::test_support::notice(&phone.rt.state), why);
+}
+
+#[test]
+fn a_finger_scrolls_back() {
+    let lines: Vec<_> = (0..200).map(|n| format!("line {n}")).collect();
+    let mut phone = Phone::showing(&lines.join("\r\n"));
+    assert!(phone.text().contains("line 199"));
+    phone.drag("phone-two-stage", [0.0, 300.0]);
+    assert!(!phone.text().contains("line 199"), "{}", phone.text());
+    type_words(&mut phone, "x");
+    assert!(phone.text().contains("line 199"), "typing goes back down");
+}
+
+#[test]
+fn another_computers_size_is_kept_until_it_is_asked_for() {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, Some((160, 50)));
+    phone.turn();
+    assert!(phone.has("phone-two-fit"));
+    phone.tap("phone-two-fit");
+    let (_, said) = phone.scene.asked();
+    let claims = said
+        .iter()
+        .filter(|m| matches!(m, FromClient::SizeClaim(_)));
+    assert_eq!(claims.count(), 1);
+}
+
+#[test]
+fn one_tap_answers_a_question_once() {
+    let mut phone = Phone::showing(BUILD);
+    phone.scene.asks(choice(false));
+    phone.turn();
+    let _ = phone.scene.asked();
+    phone.tap("phone-inbox");
+    let key = format!("inbox-two-{}-publish--run", phone.scene.agent);
+    phone.tap(&key);
+    phone.tap(&key);
+    let (once, _) = phone.scene.asked();
+    let answers = once
+        .iter()
+        .filter(|(_, once)| matches!(once, Once::Answer { .. }));
+    assert_eq!(answers.count(), 1);
+}
+
+#[test]
+fn a_block_nobody_can_draw_has_its_card() {
+    let mut phone = Phone::showing(BUILD);
+    let (session, board) = (phone.scene.work, phone.scene.board);
+    phone.scene.says(board, Activity::Working, "3 cards moved");
+    phone
+        .rt
+        .update(|desk, _| desk.open_block_of_two(session, board));
+    phone.turn();
+    assert!(phone.has("phone-two-card"));
+    assert!(!phone.has("phone-two-picture-1"));
+}
+
+#[test]
+fn two_visual_review_frames() {
+    let mut phone = Phone::new();
+    phone.picture("looking");
+    phone.scene.goes(State::Refused(
+        "This phone was removed. Pair it again.".to_owned(),
+    ));
+    phone.turn();
+    phone.picture("refused");
+
+    let mut phone = Phone::showing(BUILD);
+    let (session, shell, agent, board) = (
+        phone.scene.work,
+        phone.scene.shell,
+        phone.scene.agent,
+        phone.scene.board,
+    );
+    phone.scene.says(shell, Activity::Idle, "");
+    phone.scene.says(board, Activity::Working, "3 cards moved");
+    phone.scene.asks(choice(false));
+    phone.turn();
+    phone.picture("terminal");
+    phone.rt.state.phone.as_mut().unwrap().keyboard = true;
+    phone.turn();
+    phone.picture("typing");
+    phone.rt.state.phone.as_mut().unwrap().keyboard = false;
+    phone.rt.update(|desk, _| desk.open_phone_sessions());
+    phone.turn();
+    phone.picture("sessions");
+    phone.rt.update(|desk, _| desk.close_phone_navigation());
+    phone.tap("phone-inbox");
+    phone.picture("question");
+    phone.scene.asks(AskForm::Text { multiline: false });
+    phone.turn();
+    phone.picture("question-text");
+    phone.scene.now(agent, |live| live.asks.clear());
+    phone.turn();
+    phone.picture("inbox-empty");
+    phone.rt.update(|desk, _| desk.close_inbox());
+    phone
+        .rt
+        .update(|desk, _| desk.open_block_of_two(session, board));
+    phone.turn();
+    phone.picture("card");
+
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, Some((110, 40)));
+    phone.turn();
+    phone.picture("desk-size");
+}

@@ -502,6 +502,10 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 /// fading up, and back out the same way. A phone's is a sheet that rises
 /// whole and lowers again, its header `top` points down ([`phone::sheet`]).
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
+    #[cfg(feature = "line2")]
+    if let Some(drawer) = super::phone::two::inbox::drawer(desk, p) {
+        return phone::sheet(desk, drawer, top, p);
+    }
     let t = p;
     let s = &t.space;
     let items = desk.inbox_items();

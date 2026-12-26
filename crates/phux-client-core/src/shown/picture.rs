@@ -164,6 +164,13 @@ impl Picture {
             .is_ok_and(|screen| screen == Screen::Alternate)
     }
 
+    /// Whether the program tells a paste from typing.
+    #[must_use]
+    pub fn brackets_pastes(&self) -> bool {
+        let mode = self.terminal.mode(Mode::BRACKETED_PASTE);
+        mode.unwrap_or(false)
+    }
+
     /// Whether the program takes the pointer.
     #[must_use]
     pub fn takes_pointer(&self) -> bool {

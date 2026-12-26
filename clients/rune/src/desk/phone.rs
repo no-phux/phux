@@ -30,6 +30,8 @@ pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod talk;
 pub(crate) mod touch;
+#[cfg(feature = "line2")]
+pub(crate) mod two;
 
 /// The phone's line pitch at its default: 13 pt text on 15 pt lines.
 pub(crate) const LINE_HEIGHT: f32 = 1.15;
@@ -285,6 +287,15 @@ impl Phone {
 }
 
 impl Desk {
+    /// Whether a computer over protocol 2 is on the phone.
+    pub(crate) fn shows_two(&self) -> bool {
+        #[cfg(feature = "line2")]
+        let shows = self.on_two().is_some();
+        #[cfg(not(feature = "line2"))]
+        let shows = false;
+        shows
+    }
+
     #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
         self.phone = phone.then(|| Phone {
@@ -389,7 +400,9 @@ impl Desk {
     /// tab strip steps aside for the terminal.
     pub fn phone_typing(&self) -> bool {
         let terminal_keyboard = self.terminal_keyboard_requested()
-            && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
+            && (self.native.is_none()
+                || self.shows_two()
+                || self.keyboard().is_some_and(|(_, view)| view.is_some()));
         terminal_keyboard
             || self.active_composer().is_some()
             || super::native_input::feature_field_focused(self)

@@ -11,7 +11,7 @@ pub(super) const PASTE_OFFLINE: &str = "Not connected; nothing was pasted.";
 /// A paste that would arrive as typed keys with line breaks, each one an
 /// Enter, or that carries the bracket terminator: the user confirms first,
 /// as Ghostty's `clipboard-paste-protection` does.
-pub(super) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
+pub(in crate::desk) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
     text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
 }
 
@@ -46,6 +46,10 @@ impl Desk {
 
     /// To the terminal it was meant for, wherever the keyboard went since.
     pub(in crate::desk) fn send_paste(&mut self, terminal: &ResourceId, text: &str) {
+        #[cfg(feature = "line2")]
+        if self.paste_into_two(text) {
+            return;
+        }
         if self.refuse_paste_while_switching() {
             return;
         }
