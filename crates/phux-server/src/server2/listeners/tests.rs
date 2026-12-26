@@ -6,9 +6,11 @@ use bytes::BytesMut;
 use phux_client_core::blocks::Request;
 use phux_core::block::{CloseTarget, PlaceAt, Why};
 use phux_dial::TlsClientIdentity;
+use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{self as ask, FromClient, Hello};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
+use phux_protocol::wire::framing::split_frame;
 use tokio::io::AsyncReadExt as _;
 
 use site::{Far, SOON, Site, enroll, local};
@@ -18,9 +20,13 @@ use crate::audit::{
     AuditRecord, Kind, LOG_FILE, Transport, capture_for_test, release_test_capture,
 };
 use crate::auth::TOKEN_LEN;
+use crate::policy::Revocation;
+use crate::runtime::Watcher;
+use crate::server2::client::Out;
 use crate::server2::host::Server;
 use crate::server2::rights::tests::guest::{NAMES_A_BLOCK, Tested, lease, lease_an_hour, view};
 use crate::server2::socket::serve;
+use crate::server2::watch::judge;
 use crate::transport::peer_identity_from_uds;
 use crate::workload::{WorkloadPaths, WorkloadRegistry, init_authority};
 
@@ -225,6 +231,77 @@ async fn an_app_of_1x_is_told_to_update() -> Tested {
         let mut far = Far::dial(&way).await?;
         far.send(Hello::new("a".repeat(17_000))).await?;
         assert_eq!(far.last().await?, (Vec::new(), None));
+        Ok(())
+    })
+    .await
+}
+
+/// Records that stay broken give nothing, also to who left with the keyboard.
+#[tokio::test(start_paused = true)]
+async fn broken_records_give_the_keyboard_back() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (mut far, _) = site.device("left", "*").await?;
+        let at = site.owner().here(site.block);
+        assert_eq!(far.says(|n| lease_an_hour(at, n)).await?, "done");
+        far.send(ask::Detach {}).await?;
+        far.last().await?;
+        let left = |server: &mut Server| server.leases.of_who_left().count();
+        let held = || site.place.host.with(|server, _| left(server));
+        std::fs::write(&site.paths.registry, "{")?;
+        let guests = &site.entry.guests;
+        judge(&site.place.host, &mut Watcher::new(), guests);
+        assert_eq!(held(), 1, "it may be written just now");
+        let mut at_once = Watcher::with_grace(Duration::ZERO);
+        judge(&site.place.host, &mut at_once, guests);
+        assert_eq!(held(), 0);
+        Ok(())
+    })
+    .await
+}
+
+/// Whose record goes hears nothing of what waited for it, a picture or not.
+#[test]
+fn who_is_cut_off_hears_that_alone() -> Tested {
+    let (out, mut written) = Out::new();
+    let done = wire::server::Done {
+        request_id: 1,
+        operation: None,
+    };
+    out.say(done.clone());
+    out.say_picture(done.clone());
+    out.cut(Revocation::Revoked);
+    out.say(done);
+    let mut bytes = BytesMut::new();
+    assert!(written.pull(&mut bytes));
+    let last = split_frame(&mut bytes)?.ok_or("nothing")?;
+    let last = wire::FromServer::decode(&last.freeze())?;
+    assert!(
+        matches!(last, wire::FromServer::Client(ToClient::Detached(_))),
+        "{last:?}"
+    );
+    assert!(bytes.is_empty() && !written.pull(&mut bytes), "{bytes:?}");
+    Ok(())
+}
+
+/// A token that goes while its device is at the door lets nobody in, and one
+/// that goes later ends the connection.
+#[tokio::test(start_paused = true)]
+async fn a_token_that_goes_ends_it_too() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, _) = site.pair("late", &["*@global"])?;
+        let mut late = Far::dial(&way).await?;
+        site.has_let_through().await?;
+        let (mut here, _) = site.device("here", "*").await?;
+        site.revoke_token()?;
+        late.send(Hello::new("far")).await?;
+        let (heard, reason) = late.last().await?;
+        assert!(heard.is_empty(), "{heard:?}");
+        assert_eq!(reason, Some(DetachReason::AuthenticationFailed));
+        let (_, reason) = here.last().await?;
+        assert_eq!(reason, Some(DetachReason::AuthorizationRevoked));
+        assert_eq!(site.devices(), 0);
         Ok(())
     })
     .await

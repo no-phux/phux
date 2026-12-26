@@ -123,8 +123,12 @@ impl Guests {
         })
     }
 
-    /// `None` when that device has all it may have.
-    pub(super) fn seat(self: &Rc<Self>, identity: &ConnectionIdentity) -> Option<Seat> {
+    /// `None` when that device has `most` already.
+    pub(super) fn seat(
+        self: &Rc<Self>,
+        identity: &ConnectionIdentity,
+        most: usize,
+    ) -> Option<Seat> {
         let of = is_outside(identity).then(|| {
             let credential = identity.credential.as_ref();
             credential.map_or_else(String::new, |credential| credential.id.clone())
@@ -132,7 +136,7 @@ impl Guests {
         if let Some(of) = &of {
             let mut seats = self.seats.borrow_mut();
             let taken = seats.entry(of.clone()).or_default();
-            if *taken >= SEATS {
+            if *taken >= most {
                 return None;
             }
             *taken += 1;

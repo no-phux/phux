@@ -141,6 +141,15 @@ impl Watcher {
         (verdicts, pause)
     }
 
+    /// Whether the registry has been broken for so long that nobody has
+    /// anything on its word any more.
+    #[cfg(feature = "line2")]
+    pub(crate) fn has_given_up(&self) -> bool {
+        self.broken_since
+            .as_ref()
+            .is_some_and(|(_, since)| since.elapsed() >= self.grace)
+    }
+
     /// Observe the registry the grants were minted from.
     fn observe(&mut self, registry: Option<&Arc<ReloadingWorkloadRegistry>>) -> RegistryView {
         let Some(registry) = registry else {
