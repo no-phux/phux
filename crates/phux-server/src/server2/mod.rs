@@ -271,10 +271,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let start = config.start;
     let own = config.dir.join(SOCKET);
     let socket = start.socket.as_deref().unwrap_or(&own);
-    let address = match before {
-        Some(_) => Address::keep(socket)?,
-        None => Address::claim(socket)?,
-    };
+    let address = Address::of(socket, before.is_some())?;
     if settings.now().agent {
         ssh_agent::start(&host, address.path(), &config.stop);
     }
