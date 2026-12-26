@@ -112,6 +112,14 @@ test "a 2.0 tab is asked for right after the one in view when the config says so
     assert next.len() == 1 && next[0].contains("\"index\":1")
 }
 
+test "a pane is taken into a session that has no tab left" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.client.tabs.clear()
+    c.act(.TakePane { pane: PaneId.local(9), key: T.bytes().view_of().to_vec(), beside: .None, side: .Right })
+    assert asked(mut c).len() == 1 && c.client.notices.is_empty()
+}
+
 /// How many keys left.
 priv fn keys_out(mut c: Core) -> u64 {
     let n: u64 = 0

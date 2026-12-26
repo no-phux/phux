@@ -165,8 +165,9 @@ priv fn App.tend_waiting(mut a: App) -> bool {
 priv fn selection_in(panes: desk.pane.Panes, w: Window) -> Option<desk.base.PaneRef> {
     let first: Option<desk.base.PaneRef> = .None
     for f in w.facts.frames { for t in f.tiles {
-        if !panes.selected(t.pane) && !w.areas.pages.selected(w.facts, t.pane) { continue }
-        if first is .None || w.facts.focus == .Some(t.pane.clone()) { first = .Some(t.pane.clone()) }
+        let here = w.facts.focus == .Some(t.pane.clone())
+        if !panes.selected(t.pane) && !w.areas.pages.selected(w.facts, t.pane, here) { continue }
+        if first is .None || here { first = .Some(t.pane.clone()) }
     } }
     first
 }
@@ -353,7 +354,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = called(p)
             tile.state = desk.base.if_any(p.agent_state)
-            tile.runs = runs_of(p)
+            tile.runs = runs_of(a.lines[n].core, p)
             tile.folder = folder_of(a.lines[n].core.client, p)
             let cursor = p.replica.screen.cursor()
             tile.left = beyond(cursor.col, t.rect.w, p.replica.screen.cols())

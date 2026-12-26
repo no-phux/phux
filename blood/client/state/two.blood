@@ -48,6 +48,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .Nothing => {},
         .Changed => c.show_two(),
         .Gone => c.finish(detach_reason(2)),
+        .NoSession => { c.no_session = true; c.client.connection = .Ended { why: "there is no such session" } },
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => if kind == bphux.two.SNAPSHOT { c.newest(block, body) } else { c.picture(block, kind, body) },

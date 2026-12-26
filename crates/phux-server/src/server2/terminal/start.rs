@@ -130,6 +130,7 @@ impl Terminals {
             near,
             &self.socket,
         );
+        let directory = command.get_cwd().map(PathBuf::from);
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
@@ -155,6 +156,7 @@ impl Terminals {
             engine,
             port,
             Last::of(saved),
+            directory,
             self.notes,
             self.runs.clone(),
         )

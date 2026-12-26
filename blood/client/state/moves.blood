@@ -18,10 +18,15 @@ priv fn side_of(dir: SplitDir) -> Direction { if dir is .Horizontal { .Right } e
 /// Whether a pane closed with `ClosePanes` can come back.
 pub fn Core.can_reopen(c: Core) -> bool { c.two is .Some(_) || c.can.reopen }
 
-/// Whether the server knows what runs in that pane, and what it is: empty at an idle prompt, and for what is no
-/// terminal: closed, that comes back with undo as it was.
-pub fn Pane.runs(p: Pane) -> str {
-    if p.is_content { return "" }
+/// What closing that pane would end for good: empty at an idle prompt, and for what is no terminal where the
+/// server can bring it back as it was.
+pub fn Core.ends(c: Core, p: Pane) -> str {
+    if !p.is_content { return p.runs() }
+    if c.can_reopen() { "" } else if p.program_title.is_empty() { "a program" } else { p.program_title.clone() }
+}
+
+/// Whether the server knows what runs in that terminal, and what it is: empty at an idle prompt.
+priv fn Pane.runs(p: Pane) -> str {
     if !p.agent.is_empty() { return p.agent.clone() }
     // These shells have no line editor, so their prompt looks like a program that reads a line.
     if p.own_shell && (p.foreground == "sh" || p.foreground == "dash" || p.foreground == "ash") { return "" }

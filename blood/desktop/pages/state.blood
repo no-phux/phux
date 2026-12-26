@@ -255,11 +255,12 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
     true
 }
 
-/// What copying there takes something from: what is marked, or a page in use, which knows itself what is.
-pub fn State.selected(s: State, f: desk.base.Facts, on: desk.base.PaneRef) -> bool {
+/// What copying there takes something from: what is marked, or a page in use that has the keyboard, which knows
+/// itself what is.
+pub fn State.selected(s: State, f: desk.base.Facts, on: desk.base.PaneRef, here: bool) -> bool {
     let .Some(x) = f.share(on) else { return false }
     let .Some(p) = s.page_of(on) else { return false }
-    if x.picture { x.drives } else { p.reader.marked is .Some(_) }
+    if x.picture { here && x.drives } else { p.reader.marked is .Some(_) }
 }
 
 /// A key while a document among the panes has the keyboard. Those of the app stay the app's, and what the document has

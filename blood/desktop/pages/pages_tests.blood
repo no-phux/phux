@@ -122,8 +122,8 @@ test "a document among the panes does what a pane does, by the same commands" {
     assert touch(mut s, f, at(11), .Find { text: "words", exact: false }, mut out)
     assert s.pages[0].reader.found() == .Some((1, 1))
     assert touch(mut s, f, at(11), .Found, mut out) && s.pages[0].reader.found() is .None
-    assert !s.selected(f, at(11))
-    assert touch(mut s, f, at(11), .SelectAll, mut out) && s.selected(f, at(11))
+    assert !s.selected(f, at(11), false)
+    assert touch(mut s, f, at(11), .SelectAll, mut out) && s.selected(f, at(11), false)
     assert touch(mut s, f, at(11), .Input { input: .Copy }, mut out)
     assert out.asks[0] is .Copy { text } && text.contains("two words")
     // A terminal is the pane's own matter.

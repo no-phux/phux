@@ -1,5 +1,6 @@
 //! One program in a terminal.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -73,6 +74,7 @@ impl Run {
         engine: EngineBundle,
         port: BlockPort,
         last: Last,
+        directory: Option<PathBuf>,
         notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
@@ -97,7 +99,11 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             found: engine.agent_state,
-            status: Status::default(),
+            // A short program is over before anyone looks where it is.
+            status: Status {
+                directory,
+                ..Status::default()
+            },
             detail: Detail::default(),
             last,
             says: Says::new(notes.then_some(engine.program_note)),

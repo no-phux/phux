@@ -6,6 +6,8 @@ namespace bphux.two
 @derive(Copy, Eq, Show)
 priv enum Stage {
     Greeting,
+    /// The list is read, to find the session by its name: it is not made.
+    Finding,
     /// The session is asked for by name, in that request.
     Naming { request: u32 },
     /// It is followed. Its first read may not have come.
@@ -16,6 +18,8 @@ pub struct Link {
     /// The session's name, as asked for, and what its first pane runs when it is made for that.
     pub name: str,
     priv first: bphux.Launch = bphux.Launch {},
+    /// Only one that is there already is meant.
+    pub finds: bool = false,
     pub host: Key = Key {},
     /// The server process. Every event of this connection is from it.
     priv server: Key = Key {},
@@ -60,6 +64,8 @@ pub enum News {
     Gone,
     /// Before the session is there, nothing can go on without what was refused.
     Refused { why: str },
+    /// No session has the name that was meant.
+    NoSession,
     /// Part of what a block shows.
     Picture { block: Key },
     /// A view is open. `lost`: something was typed for it that it does not take.
@@ -152,6 +158,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
+    if l.finds { l.stage = .Finding; l.list(mut out); return }
     l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, l.first)) }
 }
 
@@ -177,7 +184,7 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: 
             return .Over { block, why: why.clone() }
         }
     }
-    if l.mirror.view is .None || l.stage is .Greeting { return .Refused { why: why.clone() } }
+    if l.mirror.view is .None || l.stage is .Greeting | .Finding { return .Refused { why: why.clone() } }
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
