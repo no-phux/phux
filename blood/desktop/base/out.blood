@@ -87,6 +87,8 @@ pub enum Ask {
     Divide { of: Edge, ratio: f32 },
     /// Puts a session where another of its computer stands, which makes room. Both are keys.
     MoveSession { line: LineId, key: str, onto: str },
+    /// Folds the session of that key in the list, or unfolds it.
+    Fold { computer: str, key: str, on: bool },
     /// Puts something over the window, or takes away what is on top.
     Open { over: Over },
     Close,

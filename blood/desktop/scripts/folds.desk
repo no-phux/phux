@@ -1,0 +1,14 @@
+# Folds a session in the list, by its arrow and by a key, and drags another to its place.
+size 1000 640
+focus
+wait $
+run split-right
+sh for s in other third; do phux new -s $s --json; done
+wait third
+sleep 500
+shot folds-all.png
+tree -
+hold 60 100 60 300
+shot folds-dragged.png
+drop 60 300
+shot folds-dropped.png

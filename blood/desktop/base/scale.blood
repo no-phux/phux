@@ -41,12 +41,12 @@ pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
     ui.Style { radius: ROUND, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) }
 }
 
-/// The ground of the picked row, so far down in a stack below the rows. It slides to another row, but goes along at
+/// The ground of the picked row, so far down in a stack below the rows. It `slides` to another row, but goes along at
 /// once when the rows are scrolled, which gives them another `first`.
-pub fn picked_ground<Msg>(f: Facts, first: u64, top: f32, high: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+pub fn picked_ground<Msg>(f: Facts, first: u64, slides: bool, top: f32, high: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     v.col_at("picked", first, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: top + 1.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         // A little lower than its row, so that it does not run into the ground under the pointer.
-        let look = ui.Style { bg: .Some(f.look.picked), radius: ROUND, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: .Curve(MOVES) }
+        let look = ui.Style { bg: .Some(f.look.picked), radius: ROUND, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: if slides { .Curve(MOVES) } else { .Snap } }
         v.row("ground", ui.Box { w: .Fill, h: .Fixed { pt: high - 2.0 }, align: .Center, style: v.style(look) }) { mut v => body(mut v) }
     }
 }
