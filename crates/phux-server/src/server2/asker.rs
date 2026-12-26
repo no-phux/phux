@@ -11,9 +11,9 @@ use phux_core::ProcIdentity;
 use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
+use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::proc_query::{proc_identity, process_parent};
 
-use super::asks::not_yet;
 use super::client::Client;
 use super::host::{Server, owner};
 use crate::edge2::{Asker, Meant, No, resolve};
@@ -86,7 +86,10 @@ impl Server {
                 });
                 Ok(())
             }
-            Meant::Elsewhere { .. } => Err(not_yet("words for another host")),
+            Meant::Elsewhere { host, .. } => {
+                let why = format!("no computer '{host}' is reached from here");
+                Err(No::new(ErrorCode::NotFound, "not_found", why))
+            }
         }
     }
 }
