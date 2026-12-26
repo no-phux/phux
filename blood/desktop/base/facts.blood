@@ -150,6 +150,8 @@ pub struct Older {
     pub socket: str,
     /// "3 panes".
     pub holds: str,
+    /// What the notice says of it.
+    pub says: str = "",
     /// Another one has another.
     pub id: str,
 }

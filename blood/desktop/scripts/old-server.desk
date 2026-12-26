@@ -13,6 +13,12 @@ wait The phux from before 2.0
 key escape
 sh phux --socket "$(dirname "$PHUX_SOCKET")/phux.sock" server stop --yes; echo stop $?
 wait stop 0
+# What the app still knows of it starts no new one.
+wait no panes
+run open-old
+wait has ended
+sh phux --socket "$(dirname "$PHUX_SOCKET")/phux.sock" ls; echo ls $?
+wait ls 1
 # The panel looks again each time.
 run computers
 wait This computer

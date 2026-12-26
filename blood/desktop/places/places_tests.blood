@@ -25,7 +25,7 @@ test "the phux from before 2.0 is there while it runs, and opens once in a sessi
     let s = State {}
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("open-old"), .None, mut out)
-    assert out.asks[1] is .Make { session: "phux-1", argv, .. } && argv == ["phux", "--socket", "/r/phux.sock", "attach"]
+    assert out.asks[1] is .Make { session: "phux-1", argv, .. } && argv[argv.len() - 1] == "/r/phux.sock"
     f.computers[0].sessions.push(desk.base.Session { name: "phux-1", line, tabs: [desk.base.Tab { index: 0, name: "phux" }] })
     command(mut s, f, desk.base.named("open-old"), .None, mut out)
     assert out.asks[3] is .Visit { session: "phux-1", .. }

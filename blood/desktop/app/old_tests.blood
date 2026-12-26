@@ -32,3 +32,16 @@ test "a 1.x server beside this one is asked for whenever this one is new, said o
     hear_old(mut a, "{\"old_server\":null}")
     assert !desk.base.why_not(a.windows[0].facts, .Old).is_empty()
 }
+
+test "one button is told of at a time, and the old server waits for its turn" {
+    let a = app_with("")
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.placed = true
+    a.lines[0].say("zsh did not come back.")
+    a.lines[0].offer = .Some("not-back")
+    hear_old(mut a, "{\"old_server\":{\"socket\":\"/r/phux.sock\",\"pid\":7,\"panes\":1}}")
+    assert !a.lines[0].note().contains("before 2.0") && a.lines[0].offer == .Some("not-back")
+    a.command("put-away")
+    let _ = a.settle()
+    assert a.lines[0].note().contains("with 1 pane.") && a.lines[0].offer == .Some("open-old")
+}
