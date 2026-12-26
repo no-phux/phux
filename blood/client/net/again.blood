@@ -47,6 +47,7 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
             core.meet(move next)
             core.client.panes = std.mem.take(mut old.client.panes)
             core.contents = std.mem.take(mut old.contents)
+            core.keep_shown(mut old)
         },
         .None => {},
     }

@@ -81,7 +81,8 @@ pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
     }
     h.after = page.next
     if page.next is .None { h.todo.drop_front(1) }
-    for x in page.skipped { h.refused = if x.why == "silent" { "A pane gave no answer. Look again in a moment." } else { "Not every pane has text to look in." } }
+    // A picture has no text, and nobody looks for words there.
+    if page.skipped.any({ x => x.why == "silent" }) { h.refused = "A pane gave no answer. Look again in a moment." }
     if !refused.is_empty() { h.refused = refused.clone() }
     c.hunt = .Some(move h)
     c.hunt_on()

@@ -7,7 +7,7 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
         v.stack_at("frame", i, ui.Box.fill()) { mut v =>
             for k in 0..f.frames[i].tiles.len() {
                 let t: view desk.base.Tile = f.frames[i].tiles[k]
-                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, panes, pages, mut v) }
+                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, if f.frames[i].notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }, panes, pages, mut v) }
             }
             for k in 0..f.frames[i].still.len() {
                 let t: view desk.base.Tile = f.frames[i].still[k]
@@ -31,10 +31,10 @@ priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pa
     } else if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
 }
 
-priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
         body(f, t, panes, pages, mut v)
-        if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { pale(f, t, BESIDE, mut v) }
+        if back > 0.0 { pale(f, t, back, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
     }
     v.describe(0, t.name)
@@ -60,6 +60,8 @@ priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
 
 /// How far a pane without the keyboard steps back. All of it stays easy to read.
 priv const BESIDE: f32 = 0.28
+/// The same for one whose server is not reached now.
+priv const AWAY: f32 = 0.5
 /// Colours are mixed as light is, so white over dark text shows far more than black over light text.
 priv const ON_LIGHT: f32 = 0.35
 
@@ -72,7 +74,7 @@ priv fn pale(f: desk.base.Facts, t: desk.base.Tile, much: f32, mut v: ui.View<Ms
 priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         body(f, t, panes, pages, mut v)
-        pale(f, t, 0.5, mut v)
+        pale(f, t, AWAY, mut v)
     }
     v.describe(0, "${t.name}, not connected")
 }
