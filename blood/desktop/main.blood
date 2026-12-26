@@ -226,25 +226,6 @@ priv fn take_drops(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, m
     }
 }
 
-priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wake ?? t, t)) }
-
-/// When the next turn is due although nothing happens, but for the connections, which see to that themselves.
-priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
-    let wake = e.wake(now)
-    if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
-    if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.minute is .Some(t) { wake = sooner(wake, t) }
-    if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.quick_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
-    wake
-}
-
 /// True when the system will say what it opens the app with. Without that the app works all the same.
 priv fn started() -> bool needs { native.AppHost } {
     (try native.AppHost.start()) is .Ok(_)
