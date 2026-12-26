@@ -78,10 +78,10 @@ impl Server {
             return;
         };
         let block = view.block;
-        // One that only looks never has a word in it.
         let unit = self.registry.flavor_of(block).map(|flavor| flavor.size);
-        let size = unit.filter(|_| !view.input.is_empty());
-        let size = size.and_then(|unit| fits(&resize.size, unit).ok());
+        let size = unit.filter(|_| !view.looks);
+        let size = size.zip(same::size_of(&resize.size));
+        let size = size.and_then(|(unit, size)| fits(size, unit).ok());
         if let Some(size) = size {
             self.sized(block, id, size);
         } else {

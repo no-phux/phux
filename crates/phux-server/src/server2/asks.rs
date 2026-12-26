@@ -15,7 +15,7 @@ use phux_protocol::v2::server::{
 };
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
-use phux_resource::creator::{Delivery, Tag};
+use phux_resource::creator::{Delivery, Flavor, OutputSpec, Tag};
 
 use super::calls::has;
 use super::client::Client;
@@ -319,24 +319,17 @@ impl Server {
                 "nothing of it is left",
             )
         };
-        let (run, state) = run.ok_or_else(away)?;
+        let (run, run_state) = run.ok_or_else(away)?;
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
-        let output = flavor.output(&ask.output);
-        let output = output.ok_or_else(|| not_found("that output"))?;
+        let (output, format) = to_show(flavor, ask)?;
         if !has(one.may, &output.watch) {
             return Err(not_allowed(&format!("look at {} here", output.name)));
         }
-        if output.delivery != Delivery::Stream {
-            return Err(not_yet("logs and snapshots"));
-        }
-        let format = ask.formats.iter().find_map(|wanted| {
-            let mut formats = output.formats.iter();
-            formats.find(|format| format.as_str() == wanted)
-        });
-        let format = format.ok_or_else(|| No {
-            outcome: Failure::NoFormat,
-            ..No::new(ErrorCode::Unsupported, "no_format", "no format in common")
-        })?;
+        let (state, delivery) = match output.delivery {
+            Delivery::Stream => (State::Behind, DeliveryKind::Stream),
+            Delivery::Snapshot => (State::Shows(0), DeliveryKind::Snapshot),
+            Delivery::Log => return Err(not_yet("logs")),
+        };
         let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
         let view = View {
             block: key,
@@ -348,12 +341,16 @@ impl Server {
             } else {
                 flavor.input.clone()
             },
+            looks,
             cuts: 0,
-            state: State::Behind,
+            state,
             up: None,
-            ending: (!state.may_be_running()).then_some(EndWhy::RunEnded),
+            ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
         };
+        // A client learns only now what the block counts its size in.
         let size = ask.size.as_ref().filter(|_| !looks);
+        let size = size.and_then(same::size_of);
+        let size = size.filter(|size| size.unit == flavor.size);
         let size = size.map(|size| fits(size, flavor.size)).transpose()?;
         let stream = StreamId::new(one.streams + 1).ok_or_else(missing)?;
         let id = (client, stream);
@@ -362,7 +359,7 @@ impl Server {
             ViewOpened {
                 request_id: ask.request_id,
                 stream,
-                delivery: DeliveryKind::Stream,
+                delivery,
                 format: view.format.to_string(),
                 run: wire::RunId(run.0),
                 input: view.input.iter().map(Tag::to_string).collect(),
@@ -376,7 +373,7 @@ impl Server {
         if let Some(size) = size {
             self.sized(key, id, size);
         }
-        self.draw(id);
+        self.begin(id);
         Ok(())
     }
 
@@ -416,12 +413,10 @@ impl Server {
 }
 
 /// A size a block of this unit can have.
-pub(super) fn fits(size: &wire::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
-    let size = same::size_of(size).filter(|size| {
-        size.unit == unit
-            && (1..=10_000).contains(&size.width)
-            && (1..=10_000).contains(&size.height)
-    });
+pub(super) fn fits(size: creator::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
+    let fits = size.unit == unit
+        && (1..=10_000).contains(&size.width)
+        && (1..=10_000).contains(&size.height);
     let no = || {
         No::new(
             ErrorCode::InvalidCommand,
@@ -429,7 +424,40 @@ pub(super) fn fits(size: &wire::Size, unit: creator::SizeUnit) -> Result<creator
             "that is no size for it",
         )
     };
-    size.ok_or_else(no)
+    fits.then_some(size).ok_or_else(no)
+}
+
+/// The output a client asks for, and the format it gets it in. One that names
+/// none wants whatever there is to look at: the first that is in a format it
+/// knows.
+fn to_show<'a>(flavor: &'a Flavor, ask: &ViewOpen) -> Result<(&'a OutputSpec, &'a Tag), No> {
+    let outputs = flavor.outputs.iter();
+    let wanted: Vec<_> = if ask.output.is_empty() {
+        outputs
+            .filter(|one| one.delivery != Delivery::Log)
+            .collect()
+    } else {
+        outputs.filter(|one| one.name == *ask.output).collect()
+    };
+    if wanted.is_empty() {
+        return Err(not_found("that output"));
+    }
+    let known = |output: &'a OutputSpec| {
+        ask.formats.iter().find_map(|wanted| {
+            let mut formats = output.formats.iter();
+            formats.find(|format| format.as_str() == wanted)
+        })
+    };
+    let found = wanted.iter().find_map(|one| Some((*one, known(one)?)));
+    found.ok_or_else(|| {
+        let formats = wanted.iter().flat_map(|one| &one.formats);
+        let formats: Vec<_> = formats.map(Tag::as_str).collect();
+        let why = format!("it comes as {}", formats.join(" or "));
+        No {
+            outcome: Failure::NoFormat,
+            ..No::new(ErrorCode::Unsupported, "no_format", why)
+        }
+    })
 }
 
 /// The number to answer with, and whether it is asked for someone other than
