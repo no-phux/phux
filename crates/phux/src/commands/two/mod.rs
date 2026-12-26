@@ -50,7 +50,7 @@ use tokio::runtime::Runtime;
 
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{Command, LuaAction, LuaArgs, socketless_verb, verb_remote};
+use crate::commands::{Command, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -147,6 +147,7 @@ const fn stays(command: &Command) -> bool {
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
+            // A script asks what server there is once it runs.
             | Command::Lua(_)
             | Command::Plugin(_)
             | Command::Pick(_)
@@ -163,10 +164,6 @@ const fn stays(command: &Command) -> bool {
             | Command::HostPipe(_)
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
-            // Its keys, questions and moves are the client's, whatever server this is.
-            | Command::Lua(LuaArgs {
-                action: LuaAction::Serve { .. },
-            })
     )
 }
 
