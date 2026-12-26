@@ -12,29 +12,33 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET: aarch64-apple-darwin
-      FROM: "51937224341"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - name: Get the packages of the run
+      - name: Get the packages of both rounds
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/a" "$RUNNER_TEMP/cli" "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/a"
-          gh run download "$FROM" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir cli
-          gh run download "$FROM" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir desk
-          tar -xzf cli/phux-blood.*.tar.gz -C "$RUNNER_TEMP/cli" --strip-components 1
-          tar -xzf desk/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
-      - name: Four ways, three times each
+          for r in 51937224341 51929125667; do
+            d="$RUNNER_TEMP/$r"; mkdir -p "$d/cli" "$d/app"
+            gh run download "$r" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$d/a"
+            gh run download "$r" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$d/b"
+            tar -xzf "$d"/a/phux-blood.*.tar.gz -C "$d/cli" --strip-components 1
+            tar -xzf "$d"/b/*.tar.gz -C "$d/app" --strip-components 1
+          done
+      - name: Each app with each phux, three times
         run: |
           set +e -uo pipefail
-          export PHUX="$RUNNER_TEMP/cli/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
-          s=blood/desktop/scripts
-          awk '/^# A mistake in the file/ { print; getline; print "blur"; print; next } { print }' $s/lua.desk > $s/lua-blurred.desk
-          awk '/^wait Load Again/ { print "focus" } { print }' $s/lua.desk > $s/lua-mended.desk
-          run() { local name="$1"; shift; for i in 1 2 3; do bun tools/main.ts desk run --out "$RUNNER_TEMP/out/$name-$i" "$@" > "$RUNNER_TEMP/said" 2>&1; echo "== $name $i: $?"; grep -E "^failed|passed," "$RUNNER_TEMP/said"; head -qn 1 "$RUNNER_TEMP/out/$name-$i"/failed/*/log 2>/dev/null; done; return 0; }
-          run alone --jobs 1 $s/lua.desk
-          run blurred-alone --jobs 1 $s/lua-blurred.desk
-          run beside --jobs 2 $s/lua-far.desk $s/lua.desk $s/markdown.desk $s/middle.desk $s/mouse.desk $s/move.desk
-          run mended-beside --jobs 2 $s/lua-far.desk $s/lua-mended.desk $s/markdown.desk $s/middle.desk $s/mouse.desk $s/move.desk
+          for app in 51929125667 51937224341; do for cli in 51929125667 51937224341; do for i in 1 2 3; do
+            export PHUX="$RUNNER_TEMP/$cli/cli/phux" DESK="$RUNNER_TEMP/$app/app/Phux Blood.app/Contents/MacOS/phux-blood"
+            o="$RUNNER_TEMP/out/app-$app-phux-$cli-$i"
+            bun tools/main.ts desk run --jobs 1 --out "$o" blood/desktop/scripts/lua.desk > "$RUNNER_TEMP/said" 2>&1
+            echo "== app $app phux $cli $i: $?"
+            grep -h "not there" "$o"/failed/*/log | head -1
+          done; done; done
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: trial
+          path: ${{ runner.temp }}/out
