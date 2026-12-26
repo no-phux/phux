@@ -1,6 +1,14 @@
 //! Commands that are asked again, that name nothing, or that nobody takes.
 
+use std::io::{Read as _, Write as _};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+use bytes::BytesMut;
+use phux_protocol::v2::FromServer;
+use phux_protocol::v2::client::{FromClient, Hello};
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::framing::split_frame;
 
 use crate::cli::{phux, shows, with};
 use crate::server::{Server, built, until};
@@ -105,4 +113,39 @@ fn a_new_session_refused_inside_a_block_is_not_made() {
     let sessions = phux(&server, &["ls", "--json"]).json()["sessions"].clone();
     let mut sessions = sessions.as_array().unwrap().iter();
     assert!(sessions.all(|one| one["name"] != "inner"));
+}
+
+/// The far end of every ssh connection carries bytes and asks nothing, so a
+/// client of 2.0 gets its own welcome through it.
+#[test]
+fn a_bridge_carries_a_connection_to_this_server() {
+    let server = Server::new();
+    let mut bridge = Command::new(built("phux"))
+        .env_clear()
+        .env("HOME", server.home.path())
+        .env("PHUX_SOCKET", server.socket())
+        .arg("stdio-bridge")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut hello = BytesMut::new();
+    let from_client = FromClient::from(Hello::new("a test"));
+    from_client.encode(&mut hello).unwrap();
+    let mut stdin = bridge.stdin.take().unwrap();
+    stdin.write_all(&hello).unwrap();
+    let mut heard = BytesMut::new();
+    let frame = loop {
+        if let Some(frame) = split_frame(&mut heard).unwrap() {
+            break frame.freeze();
+        }
+        let mut some = [0; 1024];
+        let n = bridge.stdout.as_mut().unwrap().read(&mut some).unwrap();
+        assert_ne!(n, 0, "it hung up");
+        heard.extend_from_slice(&some[..n]);
+    };
+    let welcome = FromServer::decode(&frame).unwrap();
+    assert!(matches!(welcome, FromServer::Client(ToClient::HelloOk(_))));
+    drop(stdin);
+    bridge.wait().unwrap();
 }

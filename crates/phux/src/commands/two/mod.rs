@@ -84,7 +84,8 @@ const fn is_far(command: &Command) -> bool {
         if args.quic.is_some() || args.ws.is_some() || args.code.is_some())
 }
 
-/// Those that say themselves what kind of server there is, or need none.
+/// Those that say themselves what kind of server there is, need none, or only
+/// carry bytes between two that know.
 const fn stays(command: &Command) -> bool {
     matches!(
         command,
@@ -98,6 +99,11 @@ const fn stays(command: &Command) -> bool {
             | Command::Service(_)
             | Command::Config(_)
             | Command::Theme(_)
+            | Command::Omarchy(_)
+            | Command::StdioBridge(_)
+            | Command::HostPipe(_)
+            | Command::AgentPipe(_)
+            | Command::Bootstrap(_)
     )
 }
 
