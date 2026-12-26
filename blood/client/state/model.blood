@@ -84,6 +84,8 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
     pub is_content: bool = false,
+    /// It takes keys and the pointer all the same.
+    pub takes: bool = false,
     /// How large it is drawn here.
     pub cols: u64 = 80,
     pub rows: u64 = 24,
@@ -165,11 +167,6 @@ pub struct SessionRow {
     /// It takes in what names no other session, and has no place of its own.
     pub intake: bool = false,
 }
-
-/// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
-pub struct SideSection { pub title: str, pub rows: u64, pub entries: Vec<SideEntry> = [] }
-
-pub struct SideEntry { pub text: str, pub pane: PaneId }
 
 @derive(Eq, Show)
 pub enum Connection {
