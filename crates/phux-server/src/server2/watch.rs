@@ -38,7 +38,7 @@ pub(super) async fn watch(host: Host, guests: Rc<Guests>) {
 }
 
 /// Judge everyone once. How long that holds, if there is anyone.
-fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Option<Duration> {
+pub(super) fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Option<Duration> {
     let (clients, left) = host.with(|server, _| (server.on_records(), server.left_on_records()));
     if clients.is_empty() && left.is_empty() {
         return None;
@@ -49,6 +49,8 @@ fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Option<Duration
     let (verdicts, pause) = watcher.judge(registry.as_ref(), &proofs);
     let grants = if left.is_empty() {
         None
+    } else if watcher.has_given_up() {
+        Some(Vec::new())
     } else {
         registry.as_deref().and_then(paired)
     };
@@ -61,7 +63,7 @@ fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Option<Duration
                 let grant = grants.iter().find(|grant| *grant.principal() == principal);
                 grant.is_some_and(|grant| server.types_in(grant, block))
             };
-            // No record that can be read now is no verdict.
+            // Records that can't be read for a moment are no verdict.
             if grants.as_ref().is_some_and(|grants| !theirs(grants)) {
                 server.end_lease(block);
             }
