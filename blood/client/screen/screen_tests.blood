@@ -147,6 +147,15 @@ test "a notice and a pending key lie over the bar's right end" {
     assert s.frame(c, NOON).row_text(0).contains("closed · trying again (2)")
 }
 
+test "the bar names the computer when it is another one" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(80, 12)
+    c.session.name = "work"
+    assert s.frame(c, NOON).row_text(0).contains(" work ")
+    c.away = "studio"
+    assert s.frame(c, NOON).row_text(0).contains(" studio/work ")
+}
+
 test "every size can be drawn" (seed: u64) {
     let t = std.tape.fresh(seed)
     let s = Screen.new(["[sidebar]\nrail = true\nposition = \"${if t.pick(2) == 0 { "left" } else { "right" }}\""], Outer {})

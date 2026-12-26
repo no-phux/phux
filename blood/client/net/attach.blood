@@ -120,7 +120,8 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
         left(state)
         let name = core.client.session.name.clone()
         let back = if core.two is .Some(_) { "" } else if away { "; rerun the same phux command to come back" } else { "; come back with `phux attach ${name}`" }
-        why = "detached from ${name}, still running${back}"
+        let on = if away { " on ${core.client.away}" } else { "" }
+        why = "detached from ${name}${on}, still running${back}"
     }
     t.leave(input, output, mut asked)
     std.sys.Signals.close(move signals) ?? {}
