@@ -297,16 +297,16 @@ priv struct CImage { w: u32, h: u32, data: Slot, len: u64 }
 pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
     loop {
         let .Some(term) = take(t) else { return }
-        let found = take_png(mut term)
+        let found = take_png(mut term[0])
         give(t, move term)
         let .Some((id, png)) = move found else { return }
         let pixels = decode_png(png.view_of())
         let .Some(term) = take(t) else { return }
-        let good = put_pixels(mut term, id, move pixels)
+        let good = put_pixels(mut term[0], id, move pixels)
         if !good {
-            delete_image(mut term.vt.sink.kitty, id)
-            undo_cursor(mut term)
-            reject_reply(mut events, id, term.command)
+            delete_image(mut term[0].vt.sink.kitty, id)
+            undo_cursor(mut term[0])
+            reject_reply(mut events, id, term[0].command)
         }
         give(t, move term)
     }

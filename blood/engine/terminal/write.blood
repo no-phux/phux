@@ -45,14 +45,14 @@ pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, M
     let .Some(term) = take(t) else { return }
     // libghostty answers a settings query that is cancelled as one it does not know.
     let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
-        && std.bytes.starts_with(term.tail.view_of(), std.bytes.of_str("\x1bP$$q"))
-    if term.held.len() == 0 {
+        && std.bytes.starts_with(term[0].tail.view_of(), std.bytes.of_str("\x1bP$$q"))
+    if term[0].held.len() == 0 {
         give(t, move term)
         if cancelled { reply(t, std.bytes.of_str("\x1bP0$$r\x1b\\")) }
         run(t, data)
         return
     }
-    let joined = std.mem.take(mut term.held)
+    let joined = std.mem.take(mut term[0].held)
     give(t, move term)
     joined.push_bytes(data)
     run(t, joined.view_of())
@@ -62,9 +62,9 @@ priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Me
     let at: u64 = 0
     while at < data.len() {
         let .Some(term) = take(t) else { return }
-        let (next, step) = advance(mut term, data, at)
+        let (next, step) = advance(mut term[0], data, at)
         let events: Vec<vt.Event> = []
-        term.vt.drain_events(mut events)
+        term[0].vt.drain_events(mut events)
         give(t, move term)
         if step is .Decode { decode_images(t, mut events) }
         deliver(t, move events)
@@ -436,8 +436,8 @@ priv fn report_size(t: Addr, kind: u64) needs { std.Unsafe, Heap, Call } {
 
 priv fn report_title(t: Addr) needs { std.Unsafe, Call } {
     let .Some(term) = take(t) else { return }
-    let on = term.title_report
-    let text = "\x1b]l${term.vt.title()}\x1b\\"
+    let on = term[0].title_report
+    let text = "\x1b]l${term[0].vt.title()}\x1b\\"
     give(t, move term)
     if on { reply(t, std.bytes.of_str(text)) }
 }

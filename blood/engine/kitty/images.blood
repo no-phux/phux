@@ -114,9 +114,9 @@ pub fn kitty_image(graphics: Option<Addr>, id: u32) -> Option<Addr> {
         let .Some(graphics) = graphics else { return .None }
         let .Some(term) = take(graphics) else { return .None }
         defer { give(graphics, move term) }
-        prune_image_handles(mut term)
-        let .Some(index) = term.vt.sink.kitty.get_image(id) else { return .None }
-        image_handle(mut term, index)
+        prune_image_handles(mut term[0])
+        let .Some(index) = term[0].vt.sink.kitty.get_image(id) else { return .None }
+        image_handle(mut term[0], index)
     }
 }
 
