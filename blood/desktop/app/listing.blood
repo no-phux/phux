@@ -77,9 +77,9 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
     out
 }
 
-/// The folder that a pane is in. Until the server tells it, a new one is where the pane beside it was when it began.
+/// The folder that a pane is in. Until the server tells it, a new terminal is where the pane beside it was when it began.
 pub fn folder_of(c: bphux.state.Client, p: view bphux.state.Pane) -> str {
-    if !p.cwd.is_empty() { return p.cwd.clone() }
+    if !p.cwd.is_empty() || p.is_content { return p.cwd.clone() }
     for t in c.tabs {
         let beside: Vec<bphux.state.PaneId> = []
         for slot in t.root.slots() { for e in slot.entries { beside.push(e.pane.clone()) } }

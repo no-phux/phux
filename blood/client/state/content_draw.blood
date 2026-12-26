@@ -152,10 +152,10 @@ pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, lost: bool) {
     if lost { c.takes_nothing(i) }
 }
 
-/// Its program ended before this client saw anything of it. It is a tile all the same, and no terminal.
+/// Its program is not there. It is a tile all the same, and no terminal, and what was seen of it stays.
 pub fn Core.shows_nothing(mut c: Core, block: bphux.two.Key) {
-    c.shows(block, "", false)
     let .Some(i) = c.pane_of(block) else { return }
+    if c.content_at(c.client.panes[i].id) is .None { c.shows(block, "", false) }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].gone = true }
 }
 

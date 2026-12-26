@@ -1,0 +1,23 @@
+/// Which programs the keyboard was for when the connection to a 1.x server went away. What is typed until the next
+/// one has the session is for them, and not for what was started in their place. `Link.came_back` is this for 2.0.
+namespace bphux.state
+
+pub struct Meant { priv pane: str, priv run: Option<(Vec<u8>, u64)> }
+
+pub fn Core.meant(c: Core) -> Vec<Meant> { [Meant { pane: c.lasting(p), run: c.run_of(p) } for p in c.typed_into()] }
+
+/// Whether the keyboard is for the same programs still. None while it is not known what runs there.
+pub fn Core.still_meant(c: Core, had: [Meant]) -> Option<bool> {
+    let now = c.typed_into()
+    if now.is_empty() { return .Some(false) }
+    for p in now {
+        let pane = c.lasting(p)
+        let .Some(i) = had.find_index({ m => !m.pane.is_empty() && m.pane == pane && m.run is .Some(_) }) else { return .Some(false) }
+        // Enter would start the next one, which would get the rest.
+        if c.pane_at(p) is .Some(n) { if c.client.panes[n].ended is .Some(_) || !c.client.panes[n].stopped.is_empty() { return .Some(false) } }
+        let run = c.run_of(p)
+        if run is .None { return .None }
+        if run != had[i].run { return .Some(false) }
+    }
+    .Some(true)
+}

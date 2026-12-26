@@ -6,44 +6,44 @@ permissions:
   actions: read
   contents: read
 jobs:
+  desk:
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
   lua:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
       TARGET: aarch64-apple-darwin
+      OLD: "51937224341"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - name: Get the packages of the run
+      - name: Get phux and both apps
         run: |
           set -euo pipefail
-          d="$RUNNER_TEMP/r"; mkdir -p "$d/cli" "$d/app"; r=51937224341
-          gh run download "$r" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$d/a"
-          gh run download "$r" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$d/b"
-          tar -xzf "$d"/a/phux-blood.*.tar.gz -C "$d/cli" --strip-components 1
-          tar -xzf "$d"/b/*.tar.gz -C "$d/app" --strip-components 1
-      - name: The script in several forms, three times each
+          t="$RUNNER_TEMP"; mkdir -p "$t"/{cli,old,new}
+          gh run download "$OLD" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$t/a"
+          gh run download "$OLD" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$t/b"
+          for _ in $(seq 100); do gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$t/c" 2>/dev/null && break; sleep 15; done
+          tar -xzf "$t"/a/phux-blood.*.tar.gz -C "$t/cli" --strip-components 1
+          tar -xzf "$t"/b/*.tar.gz -C "$t/old" --strip-components 1
+          tar -xzf "$t"/c/*.tar.gz -C "$t/new" --strip-components 1
+      - name: The old app and the new one
         run: |
           set +e -uo pipefail
-          export PHUX="$RUNNER_TEMP/r/cli/phux" DESK="$RUNNER_TEMP/r/app/Phux Blood.app/Contents/MacOS/phux-blood"
-          s=blood/desktop/scripts
-          form() { perl -0pe "$2" $s/lua.desk > "$s/t-$1.desk"; }
-          form rested 's/(# A mistake)/sleep 1500\n$1/'
-          form second 's/(wait Load Again)/sleep 3000\nsh printf "\\n" >> "\$XDG_CONFIG_HOME\/phux\/init.lua"\n$1/'
-          form action 's/wait Load Again.*/sleep 3000\nkey ctrl-alt-g\nwait Pick a greeting\n/s'
-          form nowindow 's/# window\.lua.*?(?=# phux_chat)//s'
-          form nochat 's/# phux_chat.*?(?=# A mistake)//s'
-          form nolayer 's/# layer\.lua.*?(?=# window)//s'
-          form nosession 's/key ctrl-alt-s\nwait Switch session\nwait other.*?(?=# greet)/key escape\n/s'
-          form nocard 's/run close-plugin-card\n//'
-          for f in rested second action nowindow nochat nolayer nosession nocard; do for i in 1 2 3; do
-            o="$RUNNER_TEMP/out/$f-$i"
-            bun tools/main.ts desk run --jobs 1 --out "$o" "$s/t-$f.desk" > "$RUNNER_TEMP/said" 2>&1
-            echo "== $f $i: $? $(cat "$o"/failed/*/log 2>/dev/null | head -1)"
+          export PHUX="$RUNNER_TEMP/cli/phux"; s=blood/desktop/scripts
+          for i in 1 2 3; do for app in old new; do
+            export DESK="$RUNNER_TEMP/$app/Phux Blood.app/Contents/MacOS/phux-blood"; o="$RUNNER_TEMP/out/$app-$i"
+            bun tools/main.ts desk run --jobs 1 --out "$o" "$s/lua.desk" > "$RUNNER_TEMP/said" 2>&1
+            echo "== $app $i: $? $(cat "$o"/failed/*/log 2>/dev/null | head -1)"
           done; done
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/out/all" $s/*.desk > "$RUNNER_TEMP/said" 2>&1
+          echo "== all with the new app: $? $(grep -E '^failed|passed,' "$RUNNER_TEMP/said" | tr '\n' ' ')"
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         with:

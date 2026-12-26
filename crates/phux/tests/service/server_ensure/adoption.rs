@@ -187,6 +187,34 @@ fn successful_service_helper_is_reaped_and_coordinator_survives() {
     fixture.assert_cleaned_up();
 }
 
+/// The init system waits a while before it starts a server again that fell, and
+/// one that others started meanwhile would not be its own.
+#[test]
+fn the_service_of_a_server_that_fell_starts_the_next_one() {
+    let mut fixture = Fixture::new();
+    let bin = arm_fake_service(
+        &fixture,
+        "#!/bin/sh\ncase \"$*\" in\n*show*) echo activating ;;\n*status*) exit 3 ;;\n\
+         *restart*|*kickstart*) \"$PHUX_BIN\" server --daemonize --session served \
+         --exit-after-idle 30 </dev/null >/dev/null 2>&1 &\n\
+         while ! \"$PHUX_BIN\" status --json >/dev/null 2>&1; do /bin/sleep 0.025; done ;;\nesac\n",
+    );
+    let state = fixture.dir.path().join("phux-ensure");
+    std::fs::remove_file(state.join("service-adopt-pending")).expect("no adoption");
+    drop(UnixListener::bind(&fixture.socket).expect("a socket nobody listens at"));
+    let output = bounded_output(
+        fixture
+            .command()
+            .env("PATH", bin)
+            .env("PHUX_BIN", crate::runner::phux_bin())
+            .args(["server", "--ensure", "--no-seed"]),
+    );
+    assert_success(&output);
+    fixture.server.capture_pid();
+    assert_eq!(fixture.status()["sessions"][0]["name"], "served");
+    fixture.assert_cleaned_up();
+}
+
 #[test]
 fn live_ensure_sweeps_a_stale_adoption_marker() {
     let mut fixture = Fixture::new();

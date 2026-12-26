@@ -1,4 +1,5 @@
-//! Signals for the program of a terminal: the methods [`SIGNAL`] and [`END`].
+//! What is sent to the program of a terminal once: signals, by the methods
+//! [`SIGNAL`] and [`END`], and the clipboard.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -7,8 +8,9 @@ use phux_core::OperationId;
 use phux_core::Stamp;
 use phux_core::block::Opaque;
 use phux_protocol::ClientId;
+use phux_protocol::input::paste::ClipboardData;
 use phux_protocol::kinds::Verb;
-use phux_protocol::v2::terminal::{END, SENT, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs};
+use phux_protocol::v2::terminal::{CLIPBOARD, END, SENT, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs};
 use phux_protocol::wire::frame::TerminalSignal;
 use phux_resource::creator::{
     Call, CallFailed, Effect, MethodSpec, Need, REMEMBER_MS, Refused, Repeat,
@@ -17,7 +19,8 @@ use phux_terminal_api::actor::{ControlRequest, TerminalHandle};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, oneshot};
 
-use super::{named, no_such_method};
+use super::typing::Queue;
+use super::{clipboard, named, no_such_method};
 use crate::state::now_stamp;
 
 /// Most calls of one terminal that are remembered.
@@ -38,7 +41,13 @@ pub(super) struct Sent {
     result: Result<()>,
 }
 
-/// Both methods, as they are declared.
+#[derive(Debug)]
+enum What {
+    Signal(TerminalSignal),
+    Clipboard(ClipboardData),
+}
+
+/// Both methods for signals, as they are declared.
 pub(super) fn methods() -> Vec<MethodSpec> {
     let method = |name, effect| MethodSpec {
         name: named(name),
@@ -58,21 +67,27 @@ pub(super) fn methods() -> Vec<MethodSpec> {
 
 /// What a call asks for. Only [`END`] ends a program, since only that is
 /// declared to.
-fn read(call: &Call) -> Result<TerminalSignal> {
+fn read(call: &Call) -> Result<What> {
+    if call.method.as_str() == CLIPBOARD {
+        return clipboard::read(call).map(What::Clipboard);
+    }
     if call.args.format.as_ref() != SIGNAL_ARGS {
         return Err(Refused::new(format!("its arguments are {SIGNAL_ARGS}")).into());
     }
     let args = serde_json::from_slice(&call.args.bytes);
     let args: SignalArgs = args.map_err(|why| Refused::new(why.to_string()))?;
-    match (call.method.as_str(), args.signal) {
-        (SIGNAL, Signal::Interrupt) => Ok(TerminalSignal::Interrupt),
-        (SIGNAL, Signal::Freeze) => Ok(TerminalSignal::Freeze),
-        (SIGNAL, Signal::Resume) => Ok(TerminalSignal::Resume),
-        (END, Signal::Terminate) => Ok(TerminalSignal::Terminate),
-        (END, Signal::Kill) => Ok(TerminalSignal::Kill),
-        (SIGNAL | END, _) => Err(Refused::new("that signal is for the other method").into()),
-        _ => Err(no_such_method(call)),
-    }
+    let signal = match (call.method.as_str(), args.signal) {
+        (SIGNAL, Signal::Interrupt) => TerminalSignal::Interrupt,
+        (SIGNAL, Signal::Freeze) => TerminalSignal::Freeze,
+        (SIGNAL, Signal::Resume) => TerminalSignal::Resume,
+        (END, Signal::Terminate) => TerminalSignal::Terminate,
+        (END, Signal::Kill) => TerminalSignal::Kill,
+        (SIGNAL | END, _) => {
+            return Err(Refused::new("that signal is for the other method").into());
+        }
+        _ => return Err(no_such_method(call)),
+    };
+    Ok(What::Signal(signal))
 }
 
 impl Signals {
@@ -86,8 +101,8 @@ impl Signals {
         self.0.lock().await.iter().cloned().collect()
     }
 
-    pub(super) async fn call(self, terminal: TerminalHandle, call: Call) -> Result {
-        let signal = read(&call)?;
+    pub(super) async fn call(self, terminal: TerminalHandle, typed: Queue, call: Call) -> Result {
+        let what = read(&call)?;
         let Some(operation) = call.operation else {
             return Err(Refused::new("it does more than read").into());
         };
@@ -101,7 +116,16 @@ impl Signals {
         if let Some(sent) = sent.iter().find(|sent| sent.operation == operation) {
             return sent.result.clone().map(|()| delivered());
         }
-        let result = send(&terminal, signal).await;
+        let result = match what {
+            What::Signal(signal) => send(&terminal, signal).await,
+            What::Clipboard(text) => {
+                if typed.answer(text) {
+                    Ok(())
+                } else {
+                    Err(Refused::new("there is no room for it").into())
+                }
+            }
+        };
         if sent.len() == MOST {
             sent.pop_front();
         }

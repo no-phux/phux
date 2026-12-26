@@ -73,17 +73,7 @@ fn run_decision(
 ) -> ExitCode {
     let verb = decision.as_str();
     ctx::run(ServerSpec::local(socket), verb, json, |ctx| {
-        let approval = ApprovalId::parse(id).ok_or_else(|| {
-            Refusal::new(
-                codes::USAGE_ERROR,
-                format!(
-                    "{verb}: {id} is not an approval id (32 lowercase hex digits)",
-                    id = crate::output::quoted(id)
-                ),
-                "`phux approvals` lists the pending ids",
-                EXIT_USAGE,
-            )
-        })?;
+        let approval = read_id(verb, id)?;
         ctx.rt.block_on(async {
             let mut conn = match prepare_decision(&ctx.target, approval, decision, yes, json).await
             {
@@ -94,17 +84,36 @@ fn run_decision(
             phux_client::approvals::decide(&mut conn, approval, decision)
                 .await
                 .map_err(|err| approval_refusal(ctx, verb, err))?;
-            if json {
-                let document = ApprovalDecidedDocument::new(approval, decision);
-                return Ok(crate::output::json(&CliDecision {
-                    document: &document,
-                    approval: &document.id,
-                }));
-            }
-            outln!("phux: {}d {approval}", verb.trim_end_matches('e'));
-            Ok(ExitCode::SUCCESS)
+            Ok(print_decided(json, approval, decision))
         })
     })
+}
+
+pub(super) fn read_id(verb: &str, id: &str) -> Result<ApprovalId, Refusal> {
+    ApprovalId::parse(id).ok_or_else(|| {
+        Refusal::new(
+            codes::USAGE_ERROR,
+            format!(
+                "{verb}: {id} is not an approval id (32 lowercase hex digits)",
+                id = crate::output::quoted(id)
+            ),
+            "`phux approvals` lists the pending ids",
+            EXIT_USAGE,
+        )
+    })
+}
+
+pub(super) fn print_decided(json: bool, approval: ApprovalId, decision: Decision) -> ExitCode {
+    if json {
+        let document = ApprovalDecidedDocument::new(approval, decision);
+        return crate::output::json(&CliDecision {
+            document: &document,
+            approval: &document.id,
+        });
+    }
+    let verb = decision.as_str();
+    outln!("phux: {}d {approval}", verb.trim_end_matches('e'));
+    ExitCode::SUCCESS
 }
 
 /// A failed approvals exchange: unreachable, exit 1, else exit 2.
@@ -144,6 +153,15 @@ async fn prepare_decision(
     Ok(conn)
 }
 
+pub(super) fn not_pending() -> Refusal {
+    Refusal::new(
+        codes::USAGE_ERROR,
+        "approval is no longer pending",
+        "`phux approvals` lists the pending ids",
+        EXIT_USAGE,
+    )
+}
+
 async fn confirm_approval(
     conn: &mut phux_client::attach::connection::Connection,
     id: ApprovalId,
@@ -169,15 +187,7 @@ async fn confirm_approval(
         }
         Err(error) => return Err(json_err::emit(json, &approval_error("approve", &error), 2)),
     };
-    let Some(record) = record else {
-        return Err(json_err::Refusal::new(
-            codes::USAGE_ERROR,
-            "approval is no longer pending",
-            "`phux approvals` lists the pending ids",
-            2,
-        )
-        .emit(json));
-    };
+    let record = record.ok_or_else(|| not_pending().emit(json))?;
     if record.credential.is_some() && !std::io::stdin().is_terminal() {
         return Err(json_err::Refusal::new(
             codes::CONFIRMATION_REQUIRED,
@@ -194,7 +204,7 @@ async fn confirm_approval(
 /// The `phux approve ID` prompt: the table row in words, then the exact
 /// method, signal and every subject, quoted. The row may count panes
 /// ("Close 4 panes"); consent names each one.
-fn confirmation_prompt(record: &Approval, now_ms: u64) -> String {
+pub(super) fn confirmation_prompt(record: &Approval, now_ms: u64) -> String {
     let mut lines = vec!["approve held action:".to_owned()];
     lines.extend(approvals_table(std::slice::from_ref(record), now_ms).lines());
     lines.extend(
@@ -218,17 +228,21 @@ fn exact_lines(approval: &Approval) -> Vec<String> {
         let quoted: Vec<String> = approval.subjects.iter().map(quoted).collect();
         quoted.join(", ")
     };
-    vec![
+    let signal = approval.signal.as_deref();
+    let mut lines = vec![
         format!("Method: {}", quoted(&approval.method)),
         format!(
             "Signal: {}",
-            approval
-                .signal
-                .as_deref()
-                .map_or_else(|| "none".to_owned(), quoted)
+            signal.map_or_else(|| "none".to_owned(), quoted)
         ),
         format!("Subjects: {subjects}"),
-    ]
+    ];
+    if let Some(sent) = &approval.sent {
+        lines.push("Sent with it (whoever asks wrote this):".to_owned());
+        let sent = phux_protocol::text::plain_message(sent);
+        lines.extend(sent.lines().map(|line| format!("  {line}")));
+    }
+    lines
 }
 
 fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
@@ -239,7 +253,7 @@ fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
     )
 }
 
-fn print_approvals(json: bool, approvals: &[Approval]) {
+pub(super) fn print_approvals(json: bool, approvals: &[Approval]) {
     if json {
         let doc = phux_client::approvals::ApprovalsDocument {
             schema_version: phux_client::agent::document::V1,
@@ -354,6 +368,8 @@ mod tests {
             signal: Some("kill".to_owned()),
             subjects: vec!["terminal:3".to_owned()],
             credential: None,
+            says: None,
+            sent: None,
             requested_at_ms: 1_000,
             expires_at_ms: 121_000,
         };
@@ -381,6 +397,8 @@ mod tests {
                 .map(str::to_owned)
                 .to_vec(),
             credential: None,
+            says: None,
+            sent: None,
             requested_at_ms: 1_000,
             expires_at_ms: 121_000,
         };
@@ -408,6 +426,8 @@ mod tests {
             signal: Some("kill".to_owned()),
             subjects: vec!["terminal:3".to_owned()],
             credential: None,
+            says: None,
+            sent: None,
             requested_at_ms: 1_000,
             expires_at_ms: 121_000,
         };

@@ -235,8 +235,8 @@ pub fn App.show(mut a: App, w: u64, place: desk.base.Place, put: desk.base.Put) 
     a.visit(w, computer, session, .Some(place.clone()), put)
 }
 
-/// Goes there when this window has it in view. A pane of a session in view that is asked for beside is
-/// moved there on the server; anything else gets a frame of its own, or takes the place of the one that
+/// Goes there when this window has it in view. One of its panes, asked beside, is
+/// moved on the server; anything else gets a frame, or takes the place of the one that
 /// has the keyboard.
 pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<desk.base.Place>, put: desk.base.Put) {
     let n = a.lines.find_index({ l => l.is_to(computer, session) && a.windows[w].frames.any({ h => h.line == l.id.n }) })
@@ -250,7 +250,7 @@ pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<
     a.put_frame(w, line, put)
 }
 
-/// Shows a connection there: beside or below the frame that has the keyboard, or in its place.
+/// Shows a connection beside or below the frame that has the keyboard, or in its place.
 pub fn App.put_frame(mut a: App, w: u64, line: u32, put: desk.base.Put) {
     let at = a.windows[w].facts.at
     if !(put is .Here) || a.windows[w].frames.is_empty() {
@@ -268,8 +268,9 @@ priv fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place
     a.windows[w].facts.at = i
     let .Some(to) = place else { return }
     if put is .Here && a.keep_behind(w, n, .Go { place: to.clone() }) { return }
-    if !(put is .Here) && to.pane is .Some(p) {
-        if a.lines[n].core.client.focus() is .Some(by) && by != p { a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.to_owned(), side: if put is .Below { .Down } else { .Right } }) }
+    if !(put is .Here) && to.pane is .Some(p) && a.lines[n].core.focused() is .Some(by) && by != p {
+        a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.clone(), side: if put is .Below { .Down } else { .Right } })
+        if a.lines[n].core.two is .Some(_) { return }
     }
     a.lines[n].go(to)
 }

@@ -148,6 +148,25 @@ pub(crate) fn restart_command(supervision: Supervision) -> Option<(&'static str,
     })
 }
 
+/// The unit that starts the server on `socket_path` again by itself, now that
+/// this has fallen. A unit that somebody stopped does not.
+pub(crate) fn tends(socket_path: &Path) -> Option<Supervision> {
+    let supervision = supervision(socket_path);
+    let does = match supervision {
+        Supervision::Running { .. } => true,
+        // systemd waits a while before it does.
+        Supervision::Stopped if Manager::host() == Some(Manager::Systemd) => {
+            std::process::Command::new("systemctl")
+                .args(["--user", "show", "--property=ActiveState", "--value"])
+                .arg(systemd_unit())
+                .output()
+                .is_ok_and(|out| out.stdout.trim_ascii() == b"activating")
+        }
+        _ => false,
+    };
+    does.then_some(supervision)
+}
+
 /// Run a [`restart_command`], failing with what the tool said.
 pub(crate) fn run_restart_command((program, args): (&str, Vec<String>)) -> Result<(), String> {
     run_tool(program, &args)

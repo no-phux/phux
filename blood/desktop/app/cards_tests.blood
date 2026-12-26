@@ -74,6 +74,18 @@ test "what has no room waits until the one before it is answered" {
     assert clear_of_panes(a) == 2
 }
 
+test "a note that was not read does not hide what failed" {
+    let a = split()?
+    a.lines[0].say("picked cancelled, and then a few words more than a name leaves room for")
+    a.rests()
+    assert a.windows[0].cards.len() == 1 && a.windows[0].cards[0].of is .Frame { .. }
+    let long = std.text.join(["word" for _ in 0..80u64], " ")
+    a.plugins.tells(.Lua { name: "Lua", how: long, said: [long.clone()], run: .None })
+    a.rests()
+    assert a.windows[0].cards.len() == 2
+    assert clear_of_panes(a) == 1 && a.windows[0].facts.spots[0].of is .Plugin
+}
+
 priv fn words(text: str) -> desk.base.Words { desk.base.Words { key: "t", text: text.clone(), ink: ui.Color.clear() } }
 
 test "a card is high enough for its words" {
