@@ -77,7 +77,7 @@ rm -f -- "$receipt"
 # So it strips nothing, and binutils takes the debug information out.
 [[ $target != *-linux-gnu ]] || export CARGO_PROFILE_RELEASE_STRIP=none
 # An empty array counts as unset in the bash of macOS.
-cargo build --locked --release --bin phux ${features[@]+"${features[@]}"}
+cargo build --locked --release --timings --bin phux ${features[@]+"${features[@]}"}
 [[ $target != *-linux-gnu ]] || strip --strip-debug target/release/phux
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"
