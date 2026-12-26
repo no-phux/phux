@@ -1,6 +1,6 @@
 //! The server of this computer, for a verb that starts one when there is none.
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
 use super::{WELCOME, greeted, judged};
+use crate::commands::build_cli_runtime;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server::{EnsureDisposition, ensure_server_unseeded};
 use crate::exit_codes::EXIT_FAILURE;
@@ -17,6 +18,8 @@ use crate::exit_codes::EXIT_FAILURE;
 /// How long a server that is dying may hang up on whoever wants the next one.
 const DIES_WITHIN: Duration = Duration::from_secs(2);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
+/// How long `phux server --ensure` waits for a greeting.
+const ENSURED_WITHIN: Duration = Duration::from_millis(500);
 
 type Met<T> = Result<Result<T, LinkError>, Elapsed>;
 
@@ -27,20 +30,46 @@ pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Li
             Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
         })
     };
-    let greet = || runtime.block_on(async { tokio::time::timeout(WELCOME, greeted(socket)).await });
-    let is_there = || probe_settled(socket) == SocketState::Live;
-    judged(socket, outlive(ensure, greet, is_there)?)
+    let (_, met) = outlive(
+        ensure,
+        || greet(runtime, socket, WELCOME),
+        || is_there(socket),
+    )?;
+    judged(socket, met)
+}
+
+/// What `ensure` made sure of, for whoever connects next. One that is busy is
+/// still there, so silence is no failure.
+pub(crate) fn ensured(
+    socket: &Path,
+    ensure: impl FnMut() -> io::Result<EnsureDisposition>,
+) -> io::Result<EnsureDisposition> {
+    let runtime = build_cli_runtime()?;
+    let greet = || greet(&runtime, socket, ENSURED_WITHIN);
+    let (how, met) = outlive(ensure, greet, || is_there(socket))?;
+    match met {
+        Ok(Err(why)) if why.is_lost() => Err(io::Error::other(why)),
+        _ => Ok(how),
+    }
+}
+
+fn greet(runtime: &Runtime, socket: &Path, within: Duration) -> Met<Link> {
+    runtime.block_on(async { tokio::time::timeout(within, greeted(socket)).await })
+}
+
+fn is_there(socket: &Path) -> bool {
+    probe_settled(socket) == SocketState::Live
 }
 
 /// Greet the server that `ensure` made sure of. One that is dying may still
 /// accept, so it looks alive and then hangs up: wait until it is gone, and make
 /// sure of the next. A refusal is an answer, and a server that was started just
 /// now and falls is not started again.
-fn outlive<T>(
-    mut ensure: impl FnMut() -> Result<EnsureDisposition, Refusal>,
+fn outlive<T, E>(
+    mut ensure: impl FnMut() -> Result<EnsureDisposition, E>,
     mut greet: impl FnMut() -> Met<T>,
     mut is_there: impl FnMut() -> bool,
-) -> Result<Met<T>, Refusal> {
+) -> Result<(EnsureDisposition, Met<T>), E> {
     let mut how = ensure()?;
     let begun = Instant::now();
     loop {
@@ -48,7 +77,7 @@ fn outlive<T>(
         let is_lost = matches!(&met, Ok(Err(why)) if is_hung_up(why));
         let was_there = matches!(how, EnsureDisposition::Reused | EnsureDisposition::Joined);
         if !is_lost || !was_there || begun.elapsed() >= DIES_WITHIN {
-            return Ok(met);
+            return Ok((how, met));
         }
         std::thread::sleep(LOOK_AGAIN);
         if !is_there() {
@@ -77,7 +106,7 @@ mod tests {
         let ensure = || {
             ensured.set(ensured.get() + 1);
             let is_first = ensured.get() == 1;
-            Ok(if is_first {
+            Ok::<_, ()>(if is_first {
                 how
             } else {
                 EnsureDisposition::DaemonStarted
@@ -94,7 +123,7 @@ mod tests {
         // It is there for one more look.
         let is_there = || greeted.get() < 2;
         let met = outlive(ensure, greet, is_there);
-        let is_met = matches!(met, Ok(Ok(Ok(()))));
+        let is_met = matches!(met, Ok((_, Ok(Ok(())))));
         (ensured.get(), greeted.get(), is_met)
     }
 
