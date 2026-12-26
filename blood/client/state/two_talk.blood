@@ -1,0 +1,121 @@
+/// The dialogue with a plugin's action on a 2.0 server: what is done otherwise there than `dialogue.blood` does it.
+namespace bphux.state
+
+/// The server's word when nobody can tell whether input arrived.
+priv const NOT_KNOWN: str = "unknown"
+
+/// Takes an answer that only the dialogue waits for. False when it answers something else.
+pub fn Core.talked_two(mut c: Core, kind: u8, body: [u8]) -> bool {
+    let n = bphux.uint(body, 1).to_u32()
+    let why = if kind == bphux.ERROR { one_line(text_of(body, 3)) } else { "" }
+    match c.talking.waits.clone() {
+        .Paste { request } if n == request => {
+            if kind == bphux.ERROR && bphux.two.reason_of(body) == NOT_KNOWN { c.no(.UnknownDelivery, why) } else { c.talk_answered(n, why) }
+            true
+        },
+        .Screen { request } if n == request => {
+            if why.is_empty() { c.tell_screen_two(body) } else { c.no(.Refused, why) }
+            true
+        },
+        _ => false,
+    }
+}
+
+/// After the session took in an answer to a change: what of it the dialogue waited for.
+pub fn Core.talk_changed(mut c: Core, kind: u8, body: [u8]) {
+    if c.talking.number == 0 || !(kind == bphux.two.APPLIED || kind == bphux.ERROR) { return }
+    let n = bphux.uint(body, 1).to_u32()
+    if kind == bphux.ERROR {
+        let why = one_line(text_of(body, 3))
+        c.talk_opened(n, .None, why)
+        c.talk_answered(n, why)
+        return
+    }
+    if c.talking.waits == (Waits.Open { request: n }) {
+        let made = try { bphux.two.applied(body)? } catch { std.json.Bad => { return }, std.Malformed { .. } => { return } }
+        let .Some(block) = made.block else { c.no(.Refused, "creation lacks an exact execution receipt"); return }
+        let .Some(s) = c.session_two() else { return }
+        let by: u64 = 0
+        for v in made.views { if v.0 == s { by = v.1 } }
+        c.talking.waits = .Comes { block, by }
+    }
+    c.talk_answered(n, "")
+}
+
+/// The pane that was opened is here, or the session has all of the change and it is not.
+pub fn Core.talk_comes(mut c: Core) {
+    let .Comes { block, by } = c.talking.waits else { return }
+    if c.pane_of(block) is .Some(i) { c.owns(c.client.panes[i].id.clone()); return }
+    let late = if c.two is .Some(l) { if l.mirror.view is .Some(v) { v.view >= by } else { false } } else { true }
+    if late { c.no(.Refused, "it ended as soon as it began") }
+}
+
+/// Which run of its program a pane holds: the server it began under, and a number.
+pub fn Core.held_run(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+    let .Some(l) = c.two else { return c.run_of(id) }
+    let .Some(v) = l.mirror.view else { return .None }
+    let r = v.row(c.block_of(id)?)?
+    let .Some(run) = r.block.run else { return .None }
+    .Some((run.server.bytes().view_of().to_vec(), run.id))
+}
+
+/// Opens what a plugin brings, beside `from` where it goes beside a pane. The number is the request's.
+pub fn Core.launch_two(mut c: Core, launch: bphux.Launch, title: str, place: PluginPlace, from: Option<PaneId>) -> Option<u32> {
+    let s = c.session_two()?
+    match place {
+        .Overlay => {
+            let us = match c.two { .Some(l) => l.own.us ?? 0, .None => return .None }
+            c.opens_two(bphux.two.run_in_box(s, us, launch, title, false))
+        },
+        .Tab => {
+            c.expect_tabs(1)
+            c.opens_two(bphux.two.open_tab(s, .None, launch, title))
+        },
+        .Split | .Zoomed => {
+            let spot = c.room_two(from?, .Horizontal)?
+            let n = c.opens_two(bphux.two.open_beside(spot, bphux.two.RIGHT, launch, title))
+            // As if it were pressed as soon as the pane is there.
+            if place is .Zoomed { let _ = c.type_ahead(.ToggleZoom) }
+            n
+        },
+    }
+}
+
+/// Closes a pane that the action opened. The number is the request's.
+pub fn Core.shut_two(mut c: Core, pane: PaneId) -> u32 {
+    let .Some(key) = c.block_of(pane) else { return 0 }
+    let boxed = c.is_popup(pane)
+    let .Some(l) = std.mem.take(mut c.two) else { return 0 }
+    let n = if boxed { l.shut_popup(mut c.out, c.seed, key) } else { l.ask(mut c.out, c.seed, bphux.two.close(.Block { key })) }
+    c.two = .Some(move l)
+    if boxed { c.show_two() } else { c.sends_away([pane.clone()], n) }
+    n
+}
+
+/// Whether what a pane shows is what its program shows now. One that no tab in view has gets no news.
+pub fn Core.is_seen_two(c: Core, pane: PaneId) -> bool { c.two is .None || c.in_view.contains(pane) }
+
+pub fn Core.paste_two(mut c: Core, pane: PaneId, text: [u8]) {
+    let .Some(k) = c.block_of(pane) else { c.no(.Refused, "captured pane no longer exists"); return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let event: bphux.Typed = .Paste { text: text.to_vec(), trusted: false }
+    let request = l.send_into(mut c.out, c.seed, k, event.act(), event.bytes(c.cell))
+    c.two = .Some(move l)
+    c.talking.waits = .Paste { request }
+}
+
+/// The server has the screen of every pane, also of one that is not drawn here.
+pub fn Core.ask_screen_two(mut c: Core, pane: PaneId) {
+    let .Some(k) = c.block_of(pane) else { c.no(.Refused, "captured pane no longer exists"); return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let request = l.read_screen(mut c.out, k)
+    c.two = .Some(move l)
+    c.talking.waits = .Screen { request }
+}
+
+priv fn Core.tell_screen_two(mut c: Core, body: [u8]) {
+    let json: Vec<u8> = try { bphux.two.block_result(body)?.1 } catch { std.Malformed { .. } => [] }
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? { c.no(.Refused, "the server's answer cannot be read"); return }
+    if v.get_view("lines") is .None { c.no(.Refused, "captured pane has no committed terminal publication"); return }
+    c.screen_is(words(v, "lines"))
+}

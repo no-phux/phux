@@ -5,9 +5,11 @@ priv const AWAKE_KEY: str = "phux.keep-awake.mode/v1"
 
 pub fn Core.act(mut c: Core, a: Action) {
     if c.type_ahead(a) || c.type_after(a) { return }
+    let leaves = a is .SwitchSession { .. } | .SwitchHost { .. } | .NewSession { .. } | .Detach
+    if leaves { c.end_talk() }
     if c.two is .Some(_) { if c.act_two(a) { return } }
     // Nobody would see the box again, and its program would go on.
-    if a is .SwitchSession { .. } | .SwitchHost { .. } | .NewSession { .. } | .Detach { c.end_talk(); c.close_popup() }
+    if leaves { c.close_popup() }
     match a {
         .SendKey { key } => c.send_key(key),
         // `Input.paste` has asked about it where it could run something. A server drops a line break
