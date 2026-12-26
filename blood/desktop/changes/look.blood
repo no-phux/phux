@@ -9,7 +9,7 @@ pub fn State.changed(s: State) -> Option<view bphux.state.ChangedFile> {
 
 /// Lists what has the words that were typed, and picks `kept` again when that is still there.
 priv fn State.narrow(mut s: State, f: desk.base.Facts, kept: Option<File>) {
-    let words = desk.finder.words_of(s.query)
+    let words = [w.lower() for w in s.query.split_whitespace()]
     let hits: Vec<u64> = []
     if s.all is .Some(all) {
         for i in 0..all.files.len() {
