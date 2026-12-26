@@ -135,11 +135,11 @@ pub(super) async fn prepare_upgrade(state: &SharedState) -> Result<UpgradePlan, 
     // Sidecars stop before anything irreversible. A failure below starts
     // them again; a successful exec replaces the process, and the resumed
     // image starts them after accept. They are not in the state blob.
-    crate::plugin_startup::pause(state).await;
+    state.pause_sidecars().await;
     match prepare_upgrade_inner(state).await {
         Ok(plan) => Ok(plan),
         Err(err) => {
-            crate::plugin_startup::resume(state);
+            state.resume_sidecars();
             Err(err)
         }
     }
