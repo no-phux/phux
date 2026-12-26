@@ -107,6 +107,9 @@ impl Reading {
         message: ToClient,
     ) -> Result<Vec<Line>, LinkError> {
         let mut lines = match message {
+            ToClient::Failed(failed) if self.is_nowhere(&failed) => {
+                return self.sought(link, None).await;
+            }
             ToClient::Failed(failed) => match self.is_gone(&failed) {
                 Some(session) => {
                     self.waits.remove(&session);
@@ -200,6 +203,12 @@ impl Reading {
             only.session = to;
         }
         self.listen(link).await
+    }
+
+    /// Whether the server knows nothing of the block that is looked for.
+    fn is_nowhere(&self, failed: &Failed) -> bool {
+        let is_it = self.seeks.is_some() && failed.request_id == self.seeks;
+        is_it && failed.code == ErrorCode::NotFound
     }
 
     /// The session that was to be read, and is not there any more.

@@ -7,7 +7,7 @@ use std::process::Stdio;
 use serde_json::{Value, json};
 
 use crate::cli::{Said, phux, phux_command, with};
-use crate::server::{Server, tell};
+use crate::server::{Server, tell, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -307,14 +307,18 @@ fn a_script_calls_what_a_creator_declares_but_nothing_that_cannot_be_undone() {
 
 /// The script sleeps meanwhile, and the next server knows only where it is.
 #[test]
-fn a_move_during_an_upgrade_closes_nothing_for_a_script() {
+fn a_script_hears_only_of_what_closed_during_an_upgrade() {
     let server = Server::new();
     with(&server, "other", &["cat"]);
+    let ends = with(&server, "ends", &["sh", "-c", "read go; exit 4"]);
     let at = with(&server, "work", &["cat"]);
     let script = r#"
-        rex.on("block_closed", function() print("closed") end)
+        rex.on("block_closed", function(_, event) print("closed", event.block_id) end)
         rex.on("block_created", function() print("created") end)
-        rex.on("session_created", function() print("session") rex.stop(0) end)
+        rex.on("session_created", function(_, event)
+          print("session", event.session.label)
+          if event.session.label == "last" then rex.stop(0) end
+        end)
         print("hears")
     "#;
     let mut child = phux_command(server.home.path(), &server.socket())
@@ -328,9 +332,20 @@ fn a_move_during_an_upgrade_closes_nothing_for_a_script() {
     tell(&child, libc::SIGSTOP);
     phux(&server, &["mv", &at, "other"]).ok();
     phux(&server, &["upgrade"]).ok();
+    until("it has closed", || {
+        let typed = phux(&server, &["send-keys", &ends, "Enter"]).code;
+        (typed != Some(0)).then_some(())
+    });
     phux(&server, &["new", "--json", "--empty", "-s", "more"]).ok();
     tell(&child, libc::SIGCONT);
-    assert_eq!(next(), "session");
+    let mut told = [next(), next()];
+    told.sort();
+    assert_eq!(
+        told,
+        [format!("closed\t{}", id(&ends)), "session\tmore".to_owned()]
+    );
+    phux(&server, &["new", "--json", "--empty", "-s", "last"]).ok();
+    assert_eq!(next(), "session\tlast");
     assert!(child.wait().unwrap().success());
 }
 
