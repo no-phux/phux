@@ -17,26 +17,33 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - name: Get the packages of both rounds
+      - name: Get the packages of the run
         run: |
           set -euo pipefail
-          for r in 51937224341 51929125667; do
-            d="$RUNNER_TEMP/$r"; mkdir -p "$d/cli" "$d/app"
-            gh run download "$r" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$d/a"
-            gh run download "$r" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$d/b"
-            tar -xzf "$d"/a/phux-blood.*.tar.gz -C "$d/cli" --strip-components 1
-            tar -xzf "$d"/b/*.tar.gz -C "$d/app" --strip-components 1
-          done
-      - name: Each app with each phux, three times
+          d="$RUNNER_TEMP/r"; mkdir -p "$d/cli" "$d/app"; r=51937224341
+          gh run download "$r" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$d/a"
+          gh run download "$r" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$d/b"
+          tar -xzf "$d"/a/phux-blood.*.tar.gz -C "$d/cli" --strip-components 1
+          tar -xzf "$d"/b/*.tar.gz -C "$d/app" --strip-components 1
+      - name: The script in several forms, three times each
         run: |
           set +e -uo pipefail
-          for app in 51929125667 51937224341; do for cli in 51929125667 51937224341; do for i in 1 2 3; do
-            export PHUX="$RUNNER_TEMP/$cli/cli/phux" DESK="$RUNNER_TEMP/$app/app/Phux Blood.app/Contents/MacOS/phux-blood"
-            o="$RUNNER_TEMP/out/app-$app-phux-$cli-$i"
-            bun tools/main.ts desk run --jobs 1 --out "$o" blood/desktop/scripts/lua.desk > "$RUNNER_TEMP/said" 2>&1
-            echo "== app $app phux $cli $i: $?"
-            grep -h "not there" "$o"/failed/*/log | head -1
-          done; done; done
+          export PHUX="$RUNNER_TEMP/r/cli/phux" DESK="$RUNNER_TEMP/r/app/Phux Blood.app/Contents/MacOS/phux-blood"
+          s=blood/desktop/scripts
+          form() { perl -0pe "$2" $s/lua.desk > "$s/t-$1.desk"; }
+          form rested 's/(# A mistake)/sleep 1500\n$1/'
+          form second 's/(wait Load Again)/sleep 3000\nsh printf "\\n" >> "\$XDG_CONFIG_HOME\/phux\/init.lua"\n$1/'
+          form action 's/wait Load Again.*/sleep 3000\nkey ctrl-alt-g\nwait Pick a greeting\n/s'
+          form nowindow 's/# window\.lua.*?(?=# phux_chat)//s'
+          form nochat 's/# phux_chat.*?(?=# A mistake)//s'
+          form nolayer 's/# layer\.lua.*?(?=# window)//s'
+          form nosession 's/key ctrl-alt-s\nwait Switch session\nwait other.*?(?=# greet)/key escape\n/s'
+          form nocard 's/run close-plugin-card\n//'
+          for f in rested second action nowindow nochat nolayer nosession nocard; do for i in 1 2 3; do
+            o="$RUNNER_TEMP/out/$f-$i"
+            bun tools/main.ts desk run --jobs 1 --out "$o" "$s/t-$f.desk" > "$RUNNER_TEMP/said" 2>&1
+            echo "== $f $i: $? $(cat "$o"/failed/*/log 2>/dev/null | head -1)"
+          done; done
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         with:
