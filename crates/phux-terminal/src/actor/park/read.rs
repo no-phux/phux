@@ -233,7 +233,7 @@ pub(in crate::actor) fn deliver_terminal(tx: &mpsc::Sender<PtyEvent>, event: Pty
 }
 
 /// A read on the nonblocking master that waits for data, as a blocking read
-/// would. A hangup with nothing left to read is EOF.
+/// would.
 pub(in crate::actor) struct ReadyRead<'a>(&'a mut File);
 
 impl Read for ReadyRead<'_> {
@@ -241,7 +241,7 @@ impl Read for ReadyRead<'_> {
         loop {
             match self.0.read(buf) {
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    if matches!(poll_readable(self.0, CANCEL_SLICE), PollRead::Hungup) {
+                    if matches!(poll_readable(self.0, CANCEL_SLICE), PollRead::Failed) {
                         return Ok(0);
                     }
                 }
