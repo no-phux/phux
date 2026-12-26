@@ -20,12 +20,12 @@ use crate::server::{built, in_this_thread, plain, until};
 type Tested = Result<(), Box<dyn Error>>;
 
 /// A computer on which nothing of phux was there yet.
-struct Computer {
-    home: tempfile::TempDir,
+pub struct Computer {
+    pub home: tempfile::TempDir,
 }
 
 impl Computer {
-    fn new() -> Result<Self, Box<dyn Error>> {
+    pub fn new() -> Result<Self, Box<dyn Error>> {
         let home = tempfile::tempdir()?;
         std::fs::create_dir(home.path().join("run"))?;
         // Not the shell of whoever runs this, which may ask something first.
@@ -50,7 +50,7 @@ impl Computer {
         command
     }
 
-    fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
+    pub fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
         let output = self.command(args).output()?;
         Ok(Said {
             code: output.status.code(),
@@ -76,23 +76,23 @@ impl Computer {
         Ok(())
     }
 
-    fn does(&self, args: &[&str]) -> Tested {
+    pub fn does(&self, args: &[&str]) -> Tested {
         let said = self.phux(args)?;
         assert_eq!(said.code, Some(0), "{said:?}");
         Ok(())
     }
 
     /// Of this phux, which is a dev build.
-    fn socket(&self) -> PathBuf {
+    pub fn socket(&self) -> PathBuf {
         self.home.path().join("run/phux-dev/phux2.sock")
     }
 
     /// The one that a 1.x server has.
-    fn old(&self) -> PathBuf {
+    pub fn old(&self) -> PathBuf {
         self.socket().with_file_name("phux.sock")
     }
 
-    fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let listed = self.phux(&["ls", "--json"])?.json();
         let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
         Ok(blocks.iter().map(|block| block["id"].to_string()).collect())
