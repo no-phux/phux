@@ -44,11 +44,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
     let (name, instead) = match command {
         Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Clipboard(_) => ("clipboard", "copy and paste with the keys of your client"),
-        Command::Cp(_) => (
-            "cp",
-            "`phux download --help` and `phux upload --help` say how to bring a file here, and \
-             from here to there",
-        ),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
         Command::Forward(_) => ("forward", "`ssh -L` and `ssh -R` do it"),

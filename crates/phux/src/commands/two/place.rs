@@ -132,14 +132,8 @@ pub(super) async fn insert(mut two: Two, args: InsertPaneArgs) -> Done {
 /// The server here takes up to 12 s to log in there.
 const THERE: Duration = Duration::from_secs(20);
 
-/// Show a block of a linked computer beside `target`. It goes on there.
-async fn show(
-    mut two: Two,
-    args: &InsertPaneArgs,
-    target: &One,
-    computer: &str,
-    there: &str,
-) -> Done {
+/// The server on a computer that the one of `two` has linked.
+pub(super) async fn linked_there(two: &Two, computer: &str) -> Result<Two, Refusal> {
     let link = Link::through(&two.socket, computer, "phux");
     let link = match tokio::time::timeout(THERE, link).await {
         Err(_) => {
@@ -152,11 +146,22 @@ async fn show(
         }
         Ok(link) => link?,
     };
-    let mut far = Two {
+    Ok(Two {
         link,
         json: two.json,
         socket: two.socket.clone(),
-    };
+    })
+}
+
+/// Show a block of a linked computer beside `target`. It goes on there.
+async fn show(
+    mut two: Two,
+    args: &InsertPaneArgs,
+    target: &One,
+    computer: &str,
+    there: &str,
+) -> Done {
+    let mut far = linked_there(&two, computer).await?;
     let key = far.block_in_view(there).await?;
     let host = far.link.host().await?.host;
     let host = same(&host).map_err(LinkError::from)?;
