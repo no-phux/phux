@@ -124,6 +124,33 @@ jobs:
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
+  # What compiles nothing, for a candidate. When it is red the rest cannot land, so the run ends.
+  guards:
+    if: github.repository == 'no-phux/phux' && github.ref != 'refs/heads/BLOOD' && inputs.only == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - *fetch
+      - *refetch
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-jdix
+      - name: just guards
+        env:
+          PHUX_TEST_REAL_MINISIGN: "1"
+        run: |
+          jdix x --no-build .#actionlint .#shellcheck .#just \
+            .#nodejs_26 .#python3 .#jq .#minisign -- just guards
+      - name: End the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::the guards are red, so this cannot land; the run ends here"
+          gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
+
   engine:
     name: engine ${{ matrix.target }}
     needs: plan
@@ -502,7 +529,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, guards, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
