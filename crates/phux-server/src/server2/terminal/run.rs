@@ -39,6 +39,16 @@ pub(super) struct Told {
     pub(super) status: Status,
     pub(super) detail: Detail,
     pub(super) last: Last,
+    /// What the program says itself that it does, which counts more than what
+    /// was found out.
+    pub(super) says: Option<Activity>,
+}
+
+impl Told {
+    /// Whether it waits for a person.
+    pub(super) fn waits(&self) -> bool {
+        self.says.unwrap_or(self.status.activity) == Activity::NeedsYou
+    }
 }
 
 /// What is known of a program before it is followed. All of it is empty for
@@ -248,11 +258,17 @@ impl Follow {
     async fn says_itself(&self) {
         let name = self.own.name();
         self.speaker.says(&self.run.terminal, name).await;
-        self.tell(lock(&self.run.told));
+        let mut told = lock(&self.run.told);
+        told.says = self.own.activity();
+        if let Some(activity) = told.says {
+            let over = lock(&self.run.question).agent_says(activity);
+            self.withdraw(over);
+        }
+        self.tell(told);
     }
 
     async fn all(mut self) {
-        if self.own.name().is_some() {
+        if self.own.activity().is_some() {
             self.says_itself().await;
         }
         self.say_first();
@@ -346,9 +362,11 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
-            let over = lock(&self.run.question).agent_is(activity);
             told.status.activity = activity;
-            self.withdraw(over);
+            if told.says.is_none() {
+                let over = lock(&self.run.question).agent_is(activity);
+                self.withdraw(over);
+            }
         }
         self.tell_detail(told);
     }
