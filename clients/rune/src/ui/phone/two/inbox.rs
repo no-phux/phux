@@ -8,7 +8,7 @@ use phux_client_core::blocks::{Ask, AskForm, AskOption};
 use rune::{El, col, el, row, text, text_input};
 use rune_kit::ButtonVariant;
 
-use super::{button, icons};
+use super::icons;
 use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Away;
@@ -16,6 +16,7 @@ use crate::two::inbox::{AskKey, Draft, NO, Waiting, YES, can_answer, is_one_tap,
 use crate::ui::controls::Field;
 use crate::ui::state_marks::face;
 use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::{Button, Size};
 
 /// The sheet's own title row, and everything that waits under it.
 pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
@@ -126,13 +127,13 @@ fn who(item: &Waiting, t: &Tokens) -> El {
             text(item.who.clone())
                 .font(t.phone.label.semibold())
                 .color(t.roles.text.text.paint())
-                .truncate(),
+                .wrap(),
         )
         .child(
             text(item.place.clone())
                 .font(t.phone.caption)
                 .color(t.roles.text.dim.paint())
-                .truncate(),
+                .wrap(),
         );
     let row = row()
         .key(format!("inbox-two-open-{block}-{}", ask_id(item)))
@@ -149,7 +150,7 @@ fn who(item: &Waiting, t: &Tokens) -> El {
         })
         .child(rune::icon(mark.icon, t.icon.size.md).color(mark.ink))
         .child(words)
-        .child(crate::ui::rows::disclosure(false, t.icon.size.sm, t));
+        .child(crate::ui::rows::disclosure(true, t.icon.size.sm, t));
     crate::ui::phone::touchable(row, t)
 }
 
@@ -308,18 +309,16 @@ fn send(at: &At<'_>, t: &Tokens) -> El {
     let label = if sending { "Sending…" } else { "Send" };
     let key = format!("{}-send", element(at.key));
     let (ask, block) = (at.ask.clone(), at.item.block);
-    let send = button(&key, label, ButtonVariant::Submit, t);
     let is_whole = at.draft.is_some_and(|draft| draft.answers(at.ask));
-    let send = if sending || !is_whole {
-        send.disabled(true)
-    } else {
-        send.on_press(move |d: &mut Desk| {
+    let send = Button::new(key, label, ButtonVariant::Submit, Size::LARGE.touch(true))
+        .disabled(sending || !is_whole)
+        .build(t)
+        .on_press(move |d: &mut Desk| {
             if let Some(on) = &mut d.two {
                 let two = &mut on.two;
                 two.answers.send(&two.computer, block, &ask);
             }
-        })
-    };
+        });
     el().w_full().items_end().child(send)
 }
 
