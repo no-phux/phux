@@ -185,3 +185,19 @@ test "a locked size is claimed for every view, those that open later too, until 
     let last = sent(mut out)
     assert kinds(last) == [SIZE_CLAIM, SIZE_CLAIM] && bphux.uint(last[1].1, 5) == 4
 }
+
+test "a divider whose answer was lost with the connection is let go" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, right) = linked(mut out)
+    l.drag(mut out, SEED, left, right, 7000)
+    h.divider(left, right, 7000)
+    l.renew()
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7)) ?? .Gone
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    // Somebody else moves it. What was dragged here is long done.
+    h.divider(left, right, 5000)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    let v = l.mirror.view ?? { assert false; return }
+    let .Some(.Split { share, .. }) = l.own.screen(v).map({ move s => s.layout }) else { assert false; return }
+    assert share == 5000
+}

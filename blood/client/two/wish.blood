@@ -61,6 +61,9 @@ pub fn Own.set_divider(mut o: Own, v: View, a: Key, b: Key, share: u64) {
 /// Draws it where the layout says.
 pub fn Own.forget_divider(mut o: Own, a: Key, b: Key) { o.dividers.retain { m => !m.is_between(a, b) } }
 
+/// No divider's request is answered any more: the connection it went out on is gone.
+pub fn Own.forget_asked(mut o: Own) { for d in mut o.dividers { d.asked = .None } }
+
 pub fn Own.settle_dividers(mut o: Own, v: View) {
     let kept: Vec<Moved> = []
     for old in o.dividers {
