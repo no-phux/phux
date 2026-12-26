@@ -121,6 +121,17 @@ impl Home {
             (ran == all).then_some(())
         });
     }
+
+    /// The agent has no conversation to go on with, and says so.
+    fn waits(&self) {
+        until("it says so", || {
+            let shown = self.phux(&["snapshot", "--rendered", "work"]).out;
+            let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+            shown
+                .contains("so it would begin a new one. Press Enter")
+                .then_some(())
+        });
+    }
 }
 
 impl Drop for Home {
@@ -191,13 +202,47 @@ fn an_agent_goes_on_with_its_conversation() -> Tested {
     // It has none any more. It says so, and does not quietly begin another.
     talks(&home, block, "three", true)?;
     home.again(libc::SIGKILL)?;
-    until("it says so", || {
-        let shown = home.phux(&["snapshot", "--rendered", "work"]).out;
-        let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
-        shown
-            .contains("so it would begin a new one. Press Enter")
-            .then_some(())
-    });
+    home.waits();
+    home.ran(&all);
+    Ok(())
+}
+
+/// The hook of an integration says it by opening a session, and knows no more
+/// of the server.
+#[test]
+fn an_agents_session_says_which_conversation_goes_on() -> Tested {
+    let mut home = Home::new("")?;
+    let agent = home.home.path().join("plugin/agent.sh");
+    let agent = agent.to_str().ok_or("no text")?;
+    let made = home.phux(&["new", "--json", "-s", "work", "--", "/bin/sh", agent]);
+    let at = format!("@{}", made.json()["terminal_id"]);
+    home.ran(&["agent"]);
+    let opens = |home: &Home, id: &[&str]| {
+        let open = ["agent", "session", "open", "--provider", "acme"];
+        let opened = home.phux(&[&open[..], id, &[&at]].concat());
+        assert_eq!(opened.code, Some(0), "{opened:?}");
+        assert_eq!(opened.err, "");
+        opened.out.trim().to_owned()
+    };
+    let one = opens(&home, &["--native-id", "one"]);
+    // It began another: the first one is over only after that.
+    opens(&home, &["--native-id", "two"]);
+    let closed = home.phux(&["agent", "session", "close", &one]);
+    assert_eq!(closed.code, Some(0), "{closed:?}");
+    home.again(libc::SIGKILL)?;
+    let all = ["agent", "agent --resume two"];
+    home.ran(&all);
+
+    // One without a name of its own says nothing of that.
+    let nameless = opens(&home, &[]);
+    let two = opens(&home, &["--native-id", "two"]);
+    for session in [nameless, two] {
+        let closed = home.phux(&["agent", "session", "close", &session]);
+        assert_eq!(closed.code, Some(0), "{closed:?}");
+        assert_eq!(closed.err, "");
+    }
+    home.again(libc::SIGKILL)?;
+    home.waits();
     home.ran(&all);
     Ok(())
 }

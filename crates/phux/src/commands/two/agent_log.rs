@@ -20,9 +20,8 @@ use phux_core::block::{
 };
 use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::Open;
 use phux_protocol::v2::agent::{ADD, About, Added, CREATOR, Detail, OPTIONS, RECORDS, SESSION};
-use phux_protocol::v2::terminal::{ASK, ASK_ARGS};
+use phux_protocol::v2::terminal::{ASK, ASK_ARGS, CONVERSATION, CONVERSATION_ARGS, Conversation};
 use phux_protocol::wire::frame::ErrorCode;
 use uuid::Uuid;
 
@@ -138,6 +137,7 @@ async fn open(mut two: Two, target: &str, about: About) -> Done {
         let why = AgentSessionError::Refused(format!("the session did not start: {stage}"));
         return Ok(no(&two, "agent session open", &why));
     }
+    two.talks(key, &about, false).await?;
     if !two.json {
         outln!("{resource}");
         return Ok(ExitCode::SUCCESS);
@@ -156,8 +156,13 @@ async fn close(mut two: Two, target: &str) -> Done {
         Ok(session) => session,
         Err(why) => return Ok(no(&two, "agent session close", &why)),
     };
+    let view = two.view()?;
+    let about = detail_of(view, session.key).map(|detail| detail.about);
     let close = Request::close(CloseTarget::Block(session.key), 0);
     two.link.done(&close).await?;
+    if let Some(((host, _), about)) = session.host.as_ref().zip(about) {
+        two.talks(*host, &about, true).await?;
+    }
     let resource = address(&session.at);
     if !two.json {
         outln!("{resource}\tclosed");
@@ -307,6 +312,12 @@ fn sessions_of(view: &SessionView, host: BlockKey) -> Vec<&Block> {
     found
 }
 
+/// What a session says of itself.
+fn detail_of(view: &SessionView, session: BlockKey) -> Option<Detail> {
+    let status = view.live_of(session)?.status.as_ref()?;
+    serde_json::from_value(status.detail.clone()?).ok()
+}
+
 /// The session of the agent in a block, when it has one, and what that says it
 /// does.
 pub(super) fn session_in(
@@ -317,10 +328,9 @@ pub(super) fn session_in(
     let [only] = sessions.as_slice() else {
         return None;
     };
-    let status = view.live_of(only.key)?.status.as_ref()?;
     let Detail {
         about, activity, ..
-    } = serde_json::from_value(status.detail.clone()?).ok()?;
+    } = detail_of(view, only.key)?;
     let session = AgentSessionJson {
         resource: only.alias.to_string(),
         provider: about.provider,
@@ -435,6 +445,30 @@ impl Two {
                 _ => Err(LinkError::Refused(no).into()),
             };
         }
+    }
+
+    /// Tell the block that the agent runs in which conversation it has, or has
+    /// no more, so that it goes on with that one after the server was stopped.
+    /// Not every kind of block keeps this.
+    async fn talks(&mut self, host: BlockKey, about: &About, closed: bool) -> Result<(), Refusal> {
+        let Some(native_id) = about.native_id.clone() else {
+            return Ok(());
+        };
+        let said = Conversation {
+            provider: about.provider.clone(),
+            native_id,
+            closed,
+        };
+        let args = json(CONVERSATION_ARGS, &said)?;
+        let host = self.link.block(host)?;
+        // At the end of a session its agent is often gone already.
+        if let Err(why) = self.link.call_block(host, CONVERSATION, args, false).await
+            && !closed
+            && !is_missing(&why)
+        {
+            warn!("the session is open, but its pane does not keep its conversation: {why}");
+        }
+        Ok(())
     }
 
     /// Let the block that the agent runs in ask what the record asks, if it is
