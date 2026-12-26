@@ -6,9 +6,9 @@ priv enum Way {
     /// Not asked for on this connection.
     None,
     Asked { request: u32 },
-    /// Only one of `cells` has a size here. `events`, `plain` and `colors` are the numbers of the event form, of plain
-    /// bytes and of the form of its viewer's colours, if it takes any.
-    Open { stream: u64, cells: bool, events: Option<u64>, plain: Option<u64>, colors: Option<u64> },
+    /// Only one of `cells` has a size here. `events` and `colors` are the numbers of the event form and
+    /// of the form of its viewer's colours, if it takes any.
+    Open { stream: u64, cells: bool, events: Option<u64>, colors: Option<u64> },
     /// Refused, or over. It is asked for again once the block has another run.
     Over,
 }
@@ -166,7 +166,7 @@ priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) 
 /// The block it is of, and whether what was typed for it is thrown away.
 pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
     let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
-    l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, plain: o.plain, colors: o.colors }
+    l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, colors: o.colors }
     l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
     l.color(mut out, block)
@@ -219,13 +219,6 @@ pub fn Link.color(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
     if l.watches || l.colors.is_empty() { return }
     let .Some(i) = l.look_at(block) else { return }
     if l.looks[i].view is .Open { stream, colors: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, FOCUS, format, l.colors) }
-}
-
-/// Answers a program of a block that asked the terminal something, in the bytes a terminal answers with.
-pub fn Link.give(mut l: Link, mut out: std.bytes.Bytes, block: Key, bytes: [u8]) {
-    if l.watches { return }
-    let .Some(i) = l.look_at(block) else { return }
-    if l.looks[i].view is .Open { stream, plain: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, PROGRAM, format, bytes) }
 }
 
 /// Starts a block again. What is typed from now on is for the program that starts.

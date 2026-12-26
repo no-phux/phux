@@ -37,7 +37,6 @@ pub const COMMAND: str = "command"
 priv const LAUNCH: str = "v1.launch/1"
 pub const VT: str = "terminal.vt/1"
 priv const TERMINAL_EVENT: str = "terminal.event/1"
-priv const TERMINAL_BYTES: str = "terminal.bytes/1"
 priv const TERMINAL_COLORS: str = "terminal.colors/1"
 /// How a method of the server's own machine is asked. Its answers are JSON too, or the fields of a 1.x message.
 pub const HOST_JSON: str = "host.json/1"
@@ -162,7 +161,6 @@ pub const TYPED: u8 = 1
 pub const PASTED: u8 = 2
 pub const POINTER: u8 = 3
 pub const FOCUS: u8 = 4
-priv const PROGRAM: u8 = 5
 
 /// `seq` counts every input of this connection, from 1. `format` is where VIEW_OPENED names the form
 /// of `event`.
@@ -207,13 +205,13 @@ pub fn call_host(mut out: std.bytes.Bytes, request: u32, operation: Key, method:
     bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
-/// Sends the program of a block a signal, once however often it arrives. One that `ends` it has been
-/// asked for by a person, which is what the server wants confirmed.
-pub fn send_signal(mut out: std.bytes.Bytes, request: u32, operation: Key, host: Key, block: Key, signal: str, ends: bool) {
-    let whom = "{\"block\":{\"host\":\"${host.text()}\",\"block\":\"${block.text()}\"}}"
-    let body = method_body(request, std.bytes.of_str(whom), if ends { "end" } else { "signal" }, SIGNAL_ARGS, std.bytes.of_str("{\"signal\":\"${signal}\"}"))
+/// Has a block do something, once however often it arrives. `args` is JSON, called `form`. What can't be
+/// undone has been asked for by a person, which is what the server wants `confirmed`.
+pub fn call_block(mut out: std.bytes.Bytes, request: u32, operation: Key, to: (Key, Key), method: str, form: str, args: str, confirmed: bool) {
+    let whom = "{\"block\":{\"host\":\"${to.0.text()}\",\"block\":\"${to.1.text()}\"}}"
+    let body = method_body(request, std.bytes.of_str(whom), method, form, std.bytes.of_str(args))
     put_key(mut body, 8, operation)
-    if ends { bphux.put_field(mut body, 9, [1]) }
+    if confirmed { bphux.put_field(mut body, 9, [1]) }
     bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
@@ -267,10 +265,10 @@ pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
     Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, server: Key.of(bphux.field(body, 5) ?? b"")?, client: bphux.uint(body, 13) }
 }
 
-/// The key, stream and numbers of the event form and of plain bytes in VIEW_OPENED. A view that takes none is only
+/// The key, the stream and the number of the event form in VIEW_OPENED. A view that takes none is only
 /// looked at. `cells` is whether it is a terminal, whose size is in character cells.
 @derive(Copy, Eq, Show)
-pub struct Opened { pub request: u32, pub stream: u64, pub cells: bool = false, pub events: Option<u64> = .None, pub plain: Option<u64> = .None, pub colors: Option<u64> = .None }
+pub struct Opened { pub request: u32, pub stream: u64, pub cells: bool = false, pub events: Option<u64> = .None, pub colors: Option<u64> = .None }
 
 pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
     let got = Opened { request: bphux.uint(body, 1).to_u32(), stream: bphux.uint(body, 2), cells: bphux.field(body, 5) == .Some(std.bytes.of_str(VT)) }
@@ -281,7 +279,6 @@ pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
         let n = bphux.read_uint(list, mut at, 2)?
         let form = bphux.read_raw(list, mut at, n)?
         if form == std.bytes.of_str(TERMINAL_EVENT) { got.events = .Some(i) }
-        else if form == std.bytes.of_str(TERMINAL_BYTES) { got.plain = .Some(i) }
         else if form == std.bytes.of_str(TERMINAL_COLORS) { got.colors = .Some(i) }
         i += 1
     }
