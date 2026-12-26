@@ -2,6 +2,7 @@
 
 use phux_core::block::CreatorName;
 use phux_core::block::Op;
+use phux_core::block::Opaque;
 use phux_core::block::RunState;
 use phux_creator_kit::Core;
 use phux_creator_kit::Restart;
@@ -15,11 +16,49 @@ use crate::core::Server;
 use crate::core::new_block;
 use crate::core::run;
 use crate::puppet::Puppet;
+use crate::puppet::declaration;
 use crate::puppet::generation;
 use crate::puppet::key;
 use crate::puppet::settle;
 use crate::puppet::state;
 use crate::puppet::types;
+
+/// Only what says that it uses the ssh keys people lend is told where they are.
+#[test]
+fn ssh_keys_are_for_who_asked_for_them() {
+    run(async {
+        let server = Server::new();
+        server.with(|registry, _| registry.set_ssh_agent(Some("/run/agent".into())));
+        for (creator, uses) in [("acme.app", true), ("other.app", false)] {
+            let mut puppet = Puppet::silent(&server, creator);
+            let mut declared = declaration(creator);
+            if uses {
+                declared["flavors"][1]["uses_ssh_keys"] = json!(true);
+            }
+            puppet.register_as(&declared, Value::Null).await;
+            puppet.ready().await;
+            puppet.list_done().await;
+            let options = Opaque {
+                format: "x/1".into(),
+                bytes: "".into(),
+            };
+            let new = new_block(&creator.parse().unwrap(), &"job".parse().unwrap(), &options);
+            let op = Op::Open {
+                block: Box::new(new),
+                at: crate::core::nowhere(),
+                on: None,
+            };
+            server.ask_with(op, vec![options], None).unwrap();
+            let start = puppet.hear("block_start").await;
+            let told = if uses {
+                json!("/run/agent")
+            } else {
+                json!(null)
+            };
+            assert_eq!(start["start"]["ssh_keys"], told);
+        }
+    });
+}
 
 #[test]
 fn one_creator_cannot_answer_for_another() {

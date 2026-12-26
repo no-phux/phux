@@ -82,6 +82,9 @@ pub struct Flavor {
     /// What its size counts.
     #[serde(default)]
     pub size: Open<SizeUnit>,
+    /// Whether what is started may use the ssh keys that people lend.
+    #[serde(default)]
+    pub uses_ssh_keys: bool,
     /// What phux must know about its blocks.
     pub facts: Kept<Facts>,
 }

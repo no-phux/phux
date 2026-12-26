@@ -54,7 +54,8 @@ pub(super) fn declaration() -> Value {
             ],
             "methods": [method("read", "safe"), method("write", "once"), method("dangerous", "once")],
             "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
-            "input": ["acme.stroke/1"], "size": unit, "facts": facts("creator"),
+            "input": ["acme.stroke/1"], "size": unit, "uses_ssh_keys": true,
+            "facts": facts("creator"),
         })
     };
     json!({

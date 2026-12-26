@@ -494,6 +494,7 @@ impl State {
             size: None,
             hints: StartHints::default(),
             access: Some(self.access_for(block)),
+            ssh_keys: None,
         };
         self.starts.insert((block, run), start.clone());
         Ok(start)

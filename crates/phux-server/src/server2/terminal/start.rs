@@ -136,7 +136,7 @@ impl Terminals {
             last::directory(saved),
             near,
             &self.socket,
-            self.agent.as_deref(),
+            start.ssh_keys.as_deref(),
         );
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);

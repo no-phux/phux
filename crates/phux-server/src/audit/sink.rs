@@ -19,10 +19,25 @@ thread_local! {
     static TEST_LOG: std::cell::RefCell<Option<AuditLog>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The directory's name.
+const DIR: &str = "audit";
+
 /// Where this profile's audit log lives.
 #[must_use]
 pub fn default_dir() -> PathBuf {
-    crate::telemetry::state_dir().join("audit")
+    crate::telemetry::state_dir().join(DIR)
+}
+
+/// Where the server at `socket` keeps its log: one of 2.0 beside its store and
+/// that socket, one of 1.x in this profile's state.
+#[must_use]
+pub fn dir_of(socket: &Path) -> PathBuf {
+    let beside = socket.with_file_name(DIR);
+    if beside.join(super::LOG_FILE).exists() {
+        beside
+    } else {
+        default_dir()
+    }
 }
 
 /// Start recording for this process (the server, once at startup) using the
@@ -63,6 +78,14 @@ impl Recording {
     #[must_use]
     pub fn start_with_reads(reads: AuditReads) -> Self {
         init_with_reads(&default_dir(), reads);
+        Self(())
+    }
+
+    /// Start recording in `store`, a server's own directory.
+    #[cfg(feature = "line2")]
+    #[must_use]
+    pub(crate) fn start_in(store: &Path) -> Self {
+        init(&store.join(DIR));
         Self(())
     }
 }

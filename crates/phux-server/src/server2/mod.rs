@@ -103,6 +103,7 @@ use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::audit::Recording;
 use crate::creators::{Linked, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
@@ -198,6 +199,8 @@ const LAST_WORDS: Duration = Duration::from_millis(1_500);
 pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
+    // The store is locked, so nobody else writes in this directory.
+    let _audit = Recording::start_in(&config.dir);
 
     let mut before = take_over(config.again.as_ref());
     let names = config.creators.iter().map(|one| one.declare().name);
@@ -210,13 +213,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ssh_agent::start(&host, &socket, &config.stop);
     }
     let agent = host.broker(|broker| broker.socket.clone());
+    host.with(|server, _| server.registry.set_ssh_agent(agent));
     let terminals = Terminals::new(
         config.engine,
         config.shell,
         config.notes,
         config.history,
         socket,
-        agent,
     );
     let terminals = Arc::new(terminals);
     let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
