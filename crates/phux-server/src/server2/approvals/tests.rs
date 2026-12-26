@@ -401,9 +401,9 @@ async fn only_the_owner_decides() -> Tested {
 async fn little_waits_and_goes_with_its_client() -> Tested {
     let test = async {
         let place = Place::new().await?;
-        let block = place.block(LINE, place.ours).await?;
+        let block = place.block(DISPLAY, place.ours).await?;
         let mut owner = place.join(&ConnectionGrant::owner());
-        let mut guest = place.guest(&[WATCHES, "observe,?input@line"])?;
+        let mut guest = place.guest(&[WATCHES, "observe,?input@display"])?;
         let same = call(
             Target::Block(guest.here(block)),
             CLEAR,

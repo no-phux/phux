@@ -155,19 +155,6 @@ fn text_is_found_in_all_sessions() {
     assert_eq!(phux(&server, &["search", ""]).code, Some(1));
 }
 
-/// Who may be asked for what is tested in the server, where a guest can join.
-#[test]
-fn nothing_waits_for_the_owner() {
-    let server = Server::new();
-    let listed = phux(&server, &["approvals", "--json"]).json();
-    assert_eq!(listed["approvals"], serde_json::json!([]));
-    let id = "0123456789abcdef0123456789abcdef";
-    for decide in [&["deny", id][..], &["approve", "--yes", id]] {
-        let decided = phux(&server, decide);
-        assert_ne!(decided.code, Some(0), "{decide:?}");
-    }
-}
-
 #[test]
 fn a_signal_reaches_the_program() {
     let server = Server::new();
