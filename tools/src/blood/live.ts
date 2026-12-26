@@ -23,7 +23,9 @@ export class Server {
   readonly dir = mkdtempSync(join(tmpdir(), "bphux-"));
   readonly env: Record<string, string>;
   #process: Bun.Subprocess | undefined;
-  readonly socket = join(this.dir, "s");
+  /** What the socket is called says which protocol `phux server` speaks at it. */
+  static socketName = "s";
+  readonly socket = join(this.dir, Server.socketName);
 
   constructor(readonly phux: string) {
     const kept = Object.entries(process.env).filter(
@@ -81,9 +83,12 @@ export class Server {
 
   /** The panes of `session`, oldest first. */
   panes(session: string): string[] {
-    return list(table(JSON.parse(this.run("ls", "--json", session)))["terminals"]).map(
-      (id) => str(id) ?? "",
-    );
+    const all = table(JSON.parse(this.run("ls", "--json", session)));
+    // A 2.0 server lists blocks, by session and place.
+    if (all["blocks"] === undefined) return list(all["terminals"]).map((id) => str(id) ?? "");
+    return list(all["blocks"])
+      .map((block) => str(table(block)["at"]) ?? "")
+      .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
   }
 }
 
@@ -155,6 +160,18 @@ export async function liveCheck(
       `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(client)} attach ${server.socket} --name ${session}'; echo rc=$?`,
       "Enter",
     );
+  /** The session is made anew, or is there with programs that ended, which Enter starts. */
+  const revive = async (): Promise<void> => {
+    await server.start();
+    if (!server.run("ls").includes(WORK)) server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
+  };
+  const restarted = async (): Promise<void> => {
+    if (Server.socketName === "s") return;
+    await step("its program ended with the server, and it says so", () =>
+      text().includes("Press Enter"),
+    );
+    keys("Enter");
+  };
   const left = (status: number): boolean =>
     text().includes(`rc=${status}`) && !text().includes("+ session");
   try {
@@ -357,10 +374,14 @@ export async function liveCheck(
       shows(server.panes("short")[0] ?? "none"),
     );
     keys("exit 3", "Enter");
-    await step("ends the client", () => left(0) && text().includes("the last pane exited 3"));
+    // A 2.0 server does not say how.
+    const over = /the last pane exited 3|the session has ended/;
+    await step("ends the client", () => left(0) && over.test(text()));
 
-    if (!server.run("ls").includes(WORK)) server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
+    await server.stop();
+    await revive();
     start();
+    await restarted();
     await step(
       "attached to the server that came back",
       () => text().includes("+ session") && shows(pane(0)),
@@ -368,11 +389,11 @@ export async function liveCheck(
     await server.stop("SIGKILL");
     await step("a server that dies is said to be gone", () => text().includes("trying again"));
     keys("echo st''ray", "Enter");
-    await server.start();
-    if (!server.run("ls").includes(WORK)) server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
+    await revive();
     await step("what was typed for a program that has ended is left out", () =>
       text().includes("Left out: what you typed"),
     );
+    await restarted();
     await step(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && shows(pane(0)),
