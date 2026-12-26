@@ -235,6 +235,7 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
         listen: Listen::default(),
+        uplinks: None,
         stop,
         again: None,
         start: Start::default(),

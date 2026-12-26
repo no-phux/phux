@@ -89,7 +89,8 @@ impl Current {
     }
 }
 
-/// Read the person's files again. While they are wrong nothing changes.
+/// Read the person's files again. While they are wrong nothing changes, but of
+/// the linked computers a list that is right is followed.
 pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let settings = host.with(|server, _| server.settings.clone());
     let mut sections = settings.now().sections;
@@ -98,6 +99,8 @@ pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let read = read.map_err(|why| why.to_string())?;
     let read = read.unwrap_or_else(|| Err("this server follows no file".to_owned()))?;
 
+    let links = host.with(|server, _| server.links.clone());
+    links.map_or(Ok(()), |links| links.follow())?;
     let answer = Reloaded {
         changed: read.changed.clone(),
         waiting: read.waiting.clone(),
