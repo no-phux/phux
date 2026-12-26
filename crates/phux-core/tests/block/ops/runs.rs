@@ -54,6 +54,7 @@ fn a_standalone_agent_is_not_lost_after_a_restart() {
         block: agent,
         run,
         outcome: Outcome::Finished { ok: true },
+        why: None,
     };
     let old = host
         .try_as(&creator(OUTSIDE, 3), ended.clone())

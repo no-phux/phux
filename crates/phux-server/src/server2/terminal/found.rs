@@ -1,15 +1,11 @@
 //! What the engine finds out about the program in a terminal, as its status.
 
 use phux_protocol::v2::terminal::{Commands, Detail, Ended, Occupant};
-use phux_resource::creator::{Activity, MAX_STATUS_TEXT_BYTES};
+use phux_resource::creator::Activity;
 use phux_terminal_api::agent_detect::{AgentDetectEvent, AgentReport, DetectedState, PaneOccupant};
 
 /// A program chose these words, and a status takes only one plain line.
-pub(super) fn line(text: &str) -> Option<String> {
-    let mut line: String = text.chars().filter(|c| !c.is_control()).collect();
-    line.truncate(line.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
-    (!line.is_empty()).then_some(line)
-}
+pub(super) use phux_resource::creator::status_line as line;
 
 /// One more command is over.
 pub(super) fn ended(detail: &mut Detail, last: Ended) -> Commands {

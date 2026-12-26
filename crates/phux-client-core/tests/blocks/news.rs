@@ -31,7 +31,8 @@ pub fn ends(host: &mut Host, block: BlockKey, code: i32) {
     assert!(host.report(Op::RunEnded {
         block,
         run,
-        outcome
+        outcome,
+        why: None,
     }));
 }
 

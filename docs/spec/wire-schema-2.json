@@ -10504,6 +10504,13 @@
           ],
           "default": null,
           "description": "How it was asked to stop, if it was. It stays once the run has ended.\nAbsent from older servers. A way this build does not know means\n[`StopBy::Asking`]."
+        },
+        "why": {
+          "description": "Why it never started, for a person: one plain line of its creator's.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

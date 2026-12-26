@@ -129,6 +129,7 @@ fn a_block_that_ended_says_how() {
         block: blocks[0],
         run,
         outcome: Outcome::Exited { code: 3 },
+        why: None,
     })
     .unwrap();
     let left = &read(&host, key, &Viewer::owner()).left[0];

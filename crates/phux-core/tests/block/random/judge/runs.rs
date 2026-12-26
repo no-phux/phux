@@ -314,6 +314,7 @@ fn told_ended(case: &Case<'_>, out: &mut Faults) {
             block,
             run,
             outcome,
+            ..
         } => (*block, Some(*run), Some(outcome)),
         Op::Withdraw {
             block,

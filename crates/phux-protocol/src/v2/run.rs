@@ -36,6 +36,9 @@ pub struct Run {
     /// [`StopBy::Asking`].
     #[serde(default)]
     pub stop: Option<Open<StopBy>>,
+    /// Why it never started, for a person: one plain line of its creator's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// How a run is asked to stop.

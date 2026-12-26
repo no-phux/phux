@@ -564,7 +564,8 @@ leaving it out of the list would keep its name in phux.
 
 A flavor with `"opens": true` gets `block_start`. Before you start anything,
 **write down `block` and `run`**: the same start may come twice, and must run
-once. Then answer `block_started` or `block_failed`.
+once. Then answer `block_started` or `block_failed`. Its `why` is what everyone
+reads on the tile until the next start.
 
 After a reconnect, send `run_resumed` for each such run you still have. Every
 one gets a `run_answered`:
