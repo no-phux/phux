@@ -27,6 +27,7 @@ import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { packedCheck } from "./packed.ts";
+import { upgradesCheck } from "./upgrades.ts";
 import { realCheck } from "./outer-real.ts";
 import { check } from "./run.ts";
 
@@ -181,6 +182,20 @@ export const commands: Record<string, Command> = {
       };
       await packedCheck(required(archive, "ARCHIVE"), say);
       await packedTwoCheck(required(archive, "ARCHIVE"), say);
+      return 0;
+    },
+  },
+  "blood-upgrades": {
+    summary:
+      "Upgrade a 2.0 server from one packed build of the blood channel to another, ten times",
+    usage: "OLDER NEWER",
+    help: "Both are what packaging/pack-release.sh makes for this machine.",
+    async run(args) {
+      const [older, newer, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await upgradesCheck([required(older, "OLDER"), required(newer, "NEWER")], (line) => {
+        console.log(line);
+      });
       return 0;
     },
   },
