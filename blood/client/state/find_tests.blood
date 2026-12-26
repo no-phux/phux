@@ -12,6 +12,8 @@ test "a search goes on where the server stopped, machine by machine, and a newer
     // A place that was not asked about, and the end of this machine.
     c.hunted(old, answer_with(7, "null"), "")
     assert c.hunt is .Some(h) && !h.done() && h.lines.len() == 1 && h.after is .None
+    c.hunted(old, "{\"skipped\":[{\"pane\":0,\"why\":\"silent\"}],\"next\":{\"pane\":1,\"up\":0,\"rows\":0,\"hits\":0}}", "")
+    assert c.hunt is .Some(h) && !h.done() && !h.refused.is_empty()
     c.hunted(old, "", "no")
     assert c.hunt is .Some(h) && h.done() && h.refused == "no"
     c.find("y")
@@ -19,7 +21,7 @@ test "a search goes on where the server stopped, machine by machine, and a newer
     assert c.hunt is .None
 }
 
-test "find-in-panes looks in terminals, each with the name of its session" {
+test "find-in-panes looks in panes of every kind, each with the name of its session" {
     let c = a_core()
     c.can.search = true
     let s = bphux.Snapshot {}
@@ -28,7 +30,7 @@ test "find-in-panes looks in terminals, each with the name of its session" {
     s.panes.push(bphux.SnapPane { id: at(9), kind: 1 })
     s.panes.push(bphux.SnapPane { id: at(2) })
     c.find_panes("x", s)
-    assert c.find_in == [(at(1), "work"), (at(2), "")] && c.hunt is .Some(_)
+    assert c.find_in == [(at(1), "work"), (at(9), ""), (at(2), "")] && c.hunt is .Some(_)
     c.can.search = false
     c.find_panes("x", s)
     assert c.hunt is .Some(h) && h.done() && !h.refused.is_empty()

@@ -1,4 +1,4 @@
-//! Looking for text in what Terminals hold (`docs/protocol.md#searching-what-panes-hold`).
+//! Looking for text in what resources hold (`docs/protocol.md#searching-what-panes-hold`).
 //!
 //! Terminals share one thread with their keys and output, so rows are read a
 //! block at a time, one block at a time for all searches on this server, and
@@ -9,23 +9,29 @@ use std::ops::Range;
 use std::time::Duration;
 
 use phux_protocol::search::{
-    MAX_SEARCH_HITS, MAX_SEARCH_LINE, SearchAt, SearchHit, SearchPage, SearchQuery,
+    MAX_SEARCH_HITS, MAX_SEARCH_LINE, SearchAt, SearchHit, SearchPage, SearchQuery, SearchSkip,
+    SearchSkipReason,
 };
 use phux_terminal_api::actor::{TerminalHandle, TextBlock, TextRequest};
 use tokio::sync::{Semaphore, oneshot};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout};
 
 /// How long one answer looks.
 const PAGE: Duration = Duration::from_millis(100);
 
-/// Held to read a block. Fair, so searches take turns.
+/// How long a Terminal has to give a block. One that is busy with a new client
+/// may not answer for much longer, and holds up every search meanwhile.
+const ANSWER: Duration = Duration::from_millis(50);
+
+/// Held to read a block, so at most for [`ANSWER`]. Fair, so searches take turns.
 static TURN: Semaphore = Semaphore::const_new(1);
 
-/// One answer to `query`. `terminal` finds the Terminal at a place in
-/// [`SearchQuery::panes`], or `None` for one to leave out.
+/// One answer to `query`. `resource` finds what is at a place in
+/// [`SearchQuery::panes`]: a Terminal, why there is nothing to read, or `None`
+/// for one not to speak of.
 pub(crate) async fn page(
     query: &SearchQuery,
-    terminal: impl Fn(usize) -> Option<TerminalHandle>,
+    resource: impl Fn(usize) -> Option<Result<TerminalHandle, SearchSkipReason>>,
 ) -> SearchPage {
     let deadline = Instant::now() + PAGE;
     let needle = fold(&query.text, query.exact);
@@ -37,15 +43,17 @@ pub(crate) async fn page(
             page.next = Some(at);
             break;
         }
-        let block = match terminal(usize::from(at.pane)) {
-            Some(terminal) => match timeout_at(deadline, read(&terminal, at)).await {
-                Ok(block) => block,
-                Err(_) => continue,
-            },
-            None => None,
-        };
         let left = query.each.max(1).saturating_sub(at.hits);
-        let Some(block) = block.filter(|block| left > 0 && !block.starts.is_empty()) else {
+        let found = match resource(usize::from(at.pane)).filter(|_| left > 0) {
+            Some(Ok(terminal)) => read(&terminal, at).await,
+            Some(Err(why)) => Err(why),
+            None => Ok(None),
+        };
+        if let Err(why) = found {
+            page.skipped.push(SearchSkip { pane: at.pane, why });
+        }
+        let block = found.ok().flatten();
+        let Some(block) = block.filter(|block| !block.starts.is_empty()) else {
             at = SearchAt {
                 pane: at.pane + 1,
                 ..SearchAt::default()
@@ -66,20 +74,31 @@ pub(crate) async fn page(
         at = SearchAt {
             pane: at.pane,
             up: block.up.saturating_add(rows),
-            rows: block.rows,
+            rows: block.last,
             hits: at.hits.saturating_add(found),
         };
     }
     page
 }
 
-/// The block at `at`; `None` when the Terminal is gone or cannot be read.
-async fn read(terminal: &TerminalHandle, at: SearchAt) -> Option<TextBlock> {
-    let _turn = TURN.acquire().await.ok()?;
+/// The block at `at`; `None` when the Terminal is gone or cannot be read, and
+/// an error when it does not answer. The wait for a turn has no end of its own,
+/// so that each answer to a search gets on by a block.
+async fn read(
+    terminal: &TerminalHandle,
+    at: SearchAt,
+) -> Result<Option<TextBlock>, SearchSkipReason> {
+    let _turn = TURN.acquire().await;
+    timeout(ANSWER, ask(terminal, at))
+        .await
+        .map_err(|_| SearchSkipReason::Silent)
+}
+
+async fn ask(terminal: &TerminalHandle, at: SearchAt) -> Option<TextBlock> {
     let (reply, block) = oneshot::channel();
     let request = TextRequest {
         up: at.up,
-        rows: at.rows,
+        then: at.rows,
         reply,
     };
     terminal.text.send(request).await.ok()?;
