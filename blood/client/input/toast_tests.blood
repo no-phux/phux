@@ -11,3 +11,18 @@ test "a notification goes at any key, which does nothing else" {
     r.send("y")
     std.test.assert_eq("typed ${r.typed()}", r.typed(), "y")
 }
+
+test "a note of 2.0 takes nothing from the program that is typed into" {
+    let r = Rig.new("")
+    r.core.two = .Some(bphux.two.Link.new("one", .Makes { what: bphux.Launch {} }))
+    r.core.tell_note(bphux.state.PaneNote { pane: pid(3), from: "@3", title: "Build", body: "done", loud: true })
+    assert r.core.client.notices.len() == 1 && r.core.notes.len() == 1
+    for key in ["\r", "\x1b", "x"] {
+        r.send(key)
+        if r.did.is_empty() { r.wait(200) }
+        assert r.did.any({ a => a is .SendKey { .. } })
+    }
+    r.core.client.panes[0].replica.screen.feed_str("\x1b[?1000h\x1b[?1006h")
+    r.press(0, 5, 5)
+    std.test.assert_eq("the press and its end", r.mice().len(), 2)
+}
