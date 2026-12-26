@@ -558,7 +558,7 @@ fn packaging_and_inside_out_signing_include_the_helper() {
             .unwrap();
     assert!(
         signing.find("for helper in phux tmd").unwrap()
-            < signing.find("--timestamp \"$app\"").unwrap()
+            < signing.find("--options runtime \"$app\"").unwrap()
     );
 }
 
