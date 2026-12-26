@@ -114,7 +114,7 @@ quinn.workspace = true
 phux-dial = { workspace = true, features = ["provision", "iroh"] }
 iroh.workspace = true
 # Upgrade handoff `FD_CLOEXEC` flags, credential store locks, and cwd checks.
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process"] }
 # The upgrade blob travels in an anonymous temp file.
 tempfile.workspace = true
 # The organization store (ADR-0162): sessions, resources, arrangements, and

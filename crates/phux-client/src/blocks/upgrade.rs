@@ -19,6 +19,8 @@ pub enum Upgraded {
     Done,
     /// Nothing happened: these would end, and not all of them may.
     Ends(Vec<Ends>),
+    /// The new program could not start after all, and the old server goes on.
+    Failed,
 }
 
 /// Ask the server on `socket` for it, and wait for the new one. Only what is
@@ -48,10 +50,7 @@ pub async fn upgrade(socket: &Path, may_end: &[wire::BlockKey]) -> Result<Upgrad
         let left = until.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, Link::connect(socket, "phux")).await {
             Ok(Ok(link)) if link.server() != before => return Ok(Upgraded::Done),
-            Ok(Ok(_)) => {
-                let why = "the upgrade failed at its end, and the server goes on as it was";
-                return Err(LinkError::Nonsense(why.to_owned()));
-            }
+            Ok(Ok(_)) => return Ok(Upgraded::Failed),
             // The one that was replaced may have taken it.
             Ok(Err(why)) if !why.is_lost() || Instant::now() >= until => return Err(why),
             Ok(Err(_)) => tokio::time::sleep(LOOK_AGAIN).await,

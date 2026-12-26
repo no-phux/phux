@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::time::Duration;
 
 use phux_client_core::blocks::{Ask, OpenTab, Request};
 use phux_core::block::BlockKey;
@@ -66,6 +67,41 @@ fn a_line_half_written_is_finished_after_it() {
     upgrade(&server);
     phux(&server, &["send-keys", &at, " a line", "Enter"]);
     shows(&server, &at, "half a line\nhalf a line");
+}
+
+/// Someone who does not hang up at the goodbye, and types until the server
+/// takes no more. What it took is there, all of it and once.
+#[test]
+fn what_is_typed_until_the_very_end_arrives() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let script = "stty -echo; echo ready; exec cat > got";
+    let opening = command(&["/bin/sh", "-c", script]);
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "ready");
+    let took = std::thread::scope(|scope| {
+        let types = scope.spawn(move || {
+            let took = (1_u32..).take_while(|line| {
+                std::thread::sleep(Duration::from_millis(1));
+                client.still_types(view, &format!("{line}\n"))
+            });
+            took.count()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        upgrade(&server);
+        types.join()
+    });
+    let took = took.map_err(|_| "it did not type")?;
+    let lines: Vec<_> = (1..=took).map(|line| line.to_string()).collect();
+    let lines = lines.join("\n") + "\n";
+    let got = || std::fs::read_to_string(server.home.path().join("got"));
+    until("all of it", || {
+        (got().ok()?.len() >= lines.len()).then_some(())
+    });
+    assert_eq!(got()?, lines);
+    Ok(())
 }
 
 /// Ten times over, with programs that write, listen and ask without a pause:

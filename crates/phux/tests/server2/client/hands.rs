@@ -18,8 +18,14 @@ use super::{Client, cells, same};
 
 impl Client {
     pub fn type_in(&mut self, stream: StreamId, text: &str) {
+        assert!(self.still_types(stream, text), "the server is there");
+    }
+
+    /// Whether the server still takes it.
+    pub fn still_types(&mut self, stream: StreamId, text: &str) -> bool {
         let bytes = Bytes::copy_from_slice(text.as_bytes());
-        self.put_in(stream, wire::Act::Typed, 0, bytes);
+        let input = self.input(stream, wire::Act::Typed, 0, bytes);
+        self.still_sends(input)
     }
 
     /// A key, a paste or the pointer, for the terminal to write as its
@@ -39,15 +45,25 @@ impl Client {
     }
 
     fn put_in(&mut self, stream: StreamId, act: wire::Act, format: u16, bytes: Bytes) {
+        let input = self.input(stream, act, format, bytes);
+        self.send(input);
+    }
+
+    const fn input(
+        &mut self,
+        stream: StreamId,
+        act: wire::Act,
+        format: u16,
+        bytes: Bytes,
+    ) -> ask::Input {
         self.typed += 1;
-        let input = ask::Input {
+        ask::Input {
             stream,
             seq: self.typed,
             act,
             format,
             bytes: wire::Data(bytes),
-        };
-        self.send(input);
+        }
     }
 
     /// Say what it wants with a block's size.
