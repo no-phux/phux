@@ -143,7 +143,7 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             branch: Branch::default(),
-            own: Own::new(engine.program_status),
+            own: Own::new(engine.program_status, run.session.clone()),
             speaker,
             says: Says::new(settings.notes.then_some(engine.program_note)),
             wants: Wants::new(engine.resume, engine.program_resume, &settings.restore),
