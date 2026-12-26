@@ -277,7 +277,7 @@ mod tests {
             };
             server.shows(1, shown, now);
             let one = server.clients.get(&1).ok_or("no client")?;
-            let shown = server.registry.stored().store();
+            let shown = server.registry.stored().store()?;
             let shown = shown.shown(&one.caller.actor.principal)?;
             for at in [wire::DataAt::Host, at_session(intake)] {
                 assert_eq!(refused(server.data_write(1, &write(at))), None);
