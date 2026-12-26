@@ -8,10 +8,10 @@ blood_ui_set_option_is_alt says which of them type no letter while an input meth
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index b5d855bfba0ae5f8eea7d0736c450a05f4c057f0..385dc6f88ffaf75b89c13bb2b29e9017b94c23e1 100644
+index 9343cea9de3286084dde63be2850aff3aefcfc96..7916994d4333bc258a8d5961230ef0a319666d24 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1383,6 +1383,19 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+@@ -1435,6 +1435,19 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
  
  static uint32_t translate_mods(NSEventModifierFlags flags);
  
@@ -31,12 +31,12 @@ index b5d855bfba0ae5f8eea7d0736c450a05f4c057f0..385dc6f88ffaf75b89c13bb2b29e9017
  // Maps standard Edit menu responder actions to the EV_KEY chords Blood handles for keyboard
  // shortcuts (shared by action dispatch and NSUserInterfaceValidations).
  static bool ui_edit_action_key(SEL action, uint32_t *mods_out, int32_t *ch_out, int32_t *kc_out) {
-@@ -3393,7 +3406,7 @@ static uint64_t blood_ui_poll_impl(
-                         bool by_ime = false;
+@@ -3514,7 +3527,7 @@ static uint64_t blood_ui_poll_impl(
                          if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
                              pthread_mutex_lock(&dst->mu);
--                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u);
-+                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u) && option_types(e.modifierFlags);
+                             bool ime_on = dst->ime_cursor.active != 0u &&
+-                                (named == 0 || dst->ime_preedit.len > 0u);
++                                (named == 0 || dst->ime_preedit.len > 0u) && option_types(e.modifierFlags);
                              // Default to true so candidate-panel navigation keys consumed silently by
                              // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                              // never leak through to the app; doCommandBySelector: clears it to false.

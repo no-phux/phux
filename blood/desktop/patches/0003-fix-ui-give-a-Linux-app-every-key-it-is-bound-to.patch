@@ -3,36 +3,13 @@ From: phall <phall@noreply.github.com>
 Date: Thu, 24 Dec 2026 17:56:42 +0000
 Subject: [PATCH] fix(ui): give a Linux app every key it is bound to
 
-Ctrl+Q and the full screen keys where the app taps the window, a chord by its key without Shift, Insert, and the arrows of the keypad.
+Ctrl+Q and the full screen keys where the app taps the window, and a chord by its key without Shift.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index b79e452b526a0e6be53df1168b6957c3bd34daf6..eb84eb067d2717b266acde54ca62d01c907cddfc 100644
+index 17ce7c3063f66f091ee9d30ef4bf979e22e08bb9..cdb7eb51c85875f9537f370b09b589e9013e52be 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -549,10 +549,10 @@ static int32_t named_key_code(xkb_keysym_t sym) {
-         case XKB_KEY_Escape: return 27;
-         case XKB_KEY_BackSpace: return 127;
-         case XKB_KEY_space: return 32;
--        case XKB_KEY_Up: return 0xF700;
--        case XKB_KEY_Down: return 0xF701;
--        case XKB_KEY_Left: return 0xF702;
--        case XKB_KEY_Right: return 0xF703;
-+        case XKB_KEY_Up: case XKB_KEY_KP_Up: return 0xF700;
-+        case XKB_KEY_Down: case XKB_KEY_KP_Down: return 0xF701;
-+        case XKB_KEY_Left: case XKB_KEY_KP_Left: return 0xF702;
-+        case XKB_KEY_Right: case XKB_KEY_KP_Right: return 0xF703;
-         case XKB_KEY_F1:  return UI_KEY_F1;
-         case XKB_KEY_F2:  return UI_KEY_F2;
-         case XKB_KEY_F3:  return UI_KEY_F3;
-@@ -565,6 +565,7 @@ static int32_t named_key_code(xkb_keysym_t sym) {
-         case XKB_KEY_F10: return UI_KEY_F10;
-         case XKB_KEY_F11: return UI_KEY_F11;
-         case XKB_KEY_F12: return UI_KEY_F12;
-+        case XKB_KEY_Insert: case XKB_KEY_KP_Insert: return UI_KEY_INSERT; // 0xF727
-         case XKB_KEY_Delete: case XKB_KEY_KP_Delete: return 0xF728;
-         case XKB_KEY_Home: case XKB_KEY_KP_Home: return 0xF729;
-         case XKB_KEY_End: case XKB_KEY_KP_End: return 0xF72B;
-@@ -586,6 +587,18 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
+@@ -599,6 +599,18 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
  
  static uint64_t toggle_fullscreen(LinuxShell *s);
  static UiLinuxTap g_tap;
@@ -51,7 +28,7 @@ index b79e452b526a0e6be53df1168b6957c3bd34daf6..eb84eb067d2717b266acde54ca62d01c
  static void push_text(LinuxShell *s, uint32_t ch, uint32_t mods, uint64_t ts);
  
  // Dead keys and Compose sequences, from the locale's Compose table. EV_TEXT is Unicode in every
-@@ -664,11 +677,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+@@ -677,11 +689,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
      if (compose_key(s, sym, mods, is_repeat, ts)) return;
      int32_t named = named_key_code(sym);
      // The chords the shell owns, as the Mac's menu bar owns Quit and Enter Full Screen, run here
@@ -67,7 +44,7 @@ index b79e452b526a0e6be53df1168b6957c3bd34daf6..eb84eb067d2717b266acde54ca62d01c
          (void)toggle_fullscreen(s);
      } else if (named != 0) {
          push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = named, .t_ns = ts });
-@@ -686,7 +700,7 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+@@ -699,7 +712,7 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
  // One pressed key (an xkb keycode) as the HostEvent the Mac host would send for it.
  UI_LINUX_INTERNAL void key_down_repeat(LinuxShell *s, uint32_t key, bool is_repeat) {
      if (!s->xkb_st) return;

@@ -1,5 +1,6 @@
 //! `phux attach` and `phux new` with the terminal UI, on a 2.0 server.
 
+use std::cmp::Reverse;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use phux_tui::attach::driver::blocks::{Left, run as show};
 use phux_tui::attach::{attach_role, set_attach_role};
 
-use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Two, codes, without};
 #[cfg(feature = "blood-tui")]
 use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
@@ -50,25 +51,15 @@ async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecO
 }
 
 impl Two {
-    /// The session for one who names none.
-    pub(super) async fn only_session(&mut self) -> Result<String, Refusal> {
+    /// The session for one who names none: the one they were shown last.
+    pub(super) async fn last_session(&mut self) -> Result<String, Refusal> {
         let host = self.host().await?;
         let here = host.sessions.iter().filter(|line| line.host == host.host);
         // The intake is there before anyone made a session.
-        let mut here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
-        match (here.next(), here.next()) {
-            (None, _) => Ok(FIRST.to_owned()),
-            (Some(one), None) => Ok(one.session.name.clone()),
-            (Some(_), Some(_)) => {
-                let message = "there are several sessions; name one";
-                Err(Refusal::new(
-                    codes::AMBIGUOUS_TARGET,
-                    message,
-                    LIST,
-                    EXIT_USAGE,
-                ))
-            }
-        }
+        let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
+        // Of those never shown, the oldest.
+        let last = here.max_by_key(|line| (line.shown_at, Reverse(line.session.created)));
+        Ok(last.map_or_else(|| FIRST.to_owned(), |line| line.session.name.clone()))
     }
 
     /// Refuse to show a session inside a block of the same server.
@@ -109,7 +100,7 @@ impl Two {
         ])?;
         let name = match target {
             AttachTarget::ByName(name) => name,
-            _ => self.only_session().await?,
+            _ => self.last_session().await?,
         };
         self.show_in_rust(&name).await
     }
@@ -152,7 +143,7 @@ fn over(end: Result<AttachEnd, AttachError>) -> Done {
         Err(why) => Err(Refusal::new(
             codes::CLI_ERROR,
             why.to_string(),
-            LIST,
+            super::LIST,
             EXIT_FAILURE,
         )),
     }

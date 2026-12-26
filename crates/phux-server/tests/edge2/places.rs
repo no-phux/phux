@@ -461,7 +461,7 @@ fn a_block_that_asks_knows_of_itself() {
     });
     other.unwrap();
     let count = |viewer: &Viewer<'_>| {
-        let view = host.moment().session(on, viewer).unwrap().unwrap();
+        let view = host.reads(on, viewer).unwrap();
         view.blocks.len()
     };
     let itself = guest.asking_as(Some(own), &host.model);

@@ -11,6 +11,8 @@ use std::time::Duration;
 
 const SESSION: &str = "work";
 pub(crate) const DEADLINE: Duration = Duration::from_secs(20);
+/// Longer than the client waits for a person who types on (`PAUSE_NS`).
+const PAUSE: Duration = Duration::from_secs(1);
 pub(crate) const SIZE: (u16, u16) = (120, 30);
 const MISMATCH: &str = "fingerprint mismatch";
 const REFUSED: &str = "refused the reconnect";
@@ -108,17 +110,21 @@ impl Far {
         client
     }
 
-    /// As [`Self::types`], for a client that is still on its way back: what is
-    /// typed before it is there is lost.
+    /// As [`Self::types`], for a client that is still on its way back. If keys
+    /// were lost with the line, what follows them without a [`PAUSE`] is left
+    /// out: the end of a command must not run without its start.
     fn types_again(&self, client: &mut common::PtyAttach, word: &str) {
         let line = format!("echo {}''{}\r", &word[..1], &word[1..]);
         let back = common::eventually(DEADLINE, || {
             assert!(client.is_running(), "{}", client.painted());
+            std::thread::sleep(PAUSE);
+            if self.screen().contains(word) {
+                return true;
+            }
             if !client.terminal_is_cooked() {
                 client.send(line.as_bytes());
             }
-            std::thread::sleep(Duration::from_millis(500));
-            self.screen().contains(word)
+            false
         });
         assert!(back, "never came back:\n{}", client.painted());
         client.await_painted(&[word], DEADLINE);
@@ -355,11 +361,17 @@ fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
     // The built-in client does not say that they are lost.
     if with_blood() {
         let lost = "Keys typed as the link dropped didn't reach the pane.";
-        client.await_painted(&[lost], DEADLINE);
+        // Whoever types on without a pause is told, and nothing of it arrives.
+        let said = common::eventually(DEADLINE, || {
+            client.send(b"echo un''paused\r");
+            client.painted().contains(lost)
+        });
+        assert!(said, "nothing is said:\n{}", client.painted());
     }
     far.types_again(&mut client, "after");
     let screen = far.screen();
     assert!(!screen.contains("l''ost"), "sent again: {screen}");
+    assert!(!screen.contains("un''paused"), "ran on: {screen}");
 }
 
 #[test]

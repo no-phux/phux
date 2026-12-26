@@ -333,6 +333,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }
+    sh.on_quit(.Quit)
     // These end the wait: whether there is something new is known once the servers were read.
     for fd in watched { sh.fd(fd, .Woke) }
     if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }

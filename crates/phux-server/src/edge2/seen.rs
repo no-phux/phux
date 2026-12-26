@@ -269,16 +269,17 @@ impl<'a> Seen<'a> {
     }
 
     /// Who may type into a block, by name only if the viewer may know it.
-    pub(super) fn lease(
+    pub(super) fn lease<'l>(
         &self,
-        lease: &wire::Kept<wire::InputLease>,
-    ) -> Result<wire::Kept<wire::InputLease>, Mismatch> {
-        let mut lease = lease.clone();
-        if !self.viewer.everything {
-            let by: Kept<Attribution> = same(&lease.by)?;
-            lease.by = same(&Kept::from(self.who(&by, None)))?;
+        lease: &'l wire::Kept<wire::InputLease>,
+    ) -> Result<Cow<'l, wire::Kept<wire::InputLease>>, Mismatch> {
+        if self.viewer.everything {
+            return Ok(Cow::Borrowed(lease));
         }
-        Ok(lease)
+        let mut lease = lease.clone();
+        let by: Kept<Attribution> = same(&lease.by)?;
+        lease.by = same(&Kept::from(self.who(&by, None)))?;
+        Ok(Cow::Owned(lease))
     }
 
     /// Who someone is, as far as the viewer may know. A creator is named only

@@ -110,7 +110,7 @@ fn session_view() -> Value {
     json!({
         "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
         "tabs": [a_tab()], "blocks": block_views(), "closes": closes(),
-        "left": left(),
+        "left": left(), "last_shown": {"tab": tab(1), "block": block(1)},
     })
 }
 
@@ -133,7 +133,7 @@ fn creator_line() -> Value {
 }
 
 fn session_line() -> Value {
-    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2})
+    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2, "shown_at": 8})
 }
 
 fn changes() -> Vec<Value> {

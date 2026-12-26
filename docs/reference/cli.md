@@ -8076,6 +8076,7 @@ Usage: phux server [FLAGS] [SUBCOMMAND]
 Commands:
   permissions  Show the macOS privacy grants the running server holds
   restart      Stop the server and start it again, then relaunch its panes
+  restore      Put a backup in the place of a damaged store (phux 2.0)
   stop         Stop the server, which ends every program in it
   help         Print this message or the help of the given subcommand(s)
 
@@ -8182,6 +8183,32 @@ ran.
 Usage: phux server restart [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux server restore`
+
+```text
+Put a backup in the place of a damaged store (phux 2.0)
+
+A 2.0 server copies its sessions each day and keeps the last three copies. When
+its store is damaged it does not start, and this puts the newest copy back; what
+was done since is lost. The server must not run. The files it replaces stay
+beside the new ones, under a name with `replaced` in it.
+
+Usage: phux server restore [FLAGS]
+
+Flags:
+      --from <FILE>    Take this backup, not the newest, whichever server it is
+                       of.
+      --empty          Begin with no sessions, not with a backup. Computers that
+                       are linked to this one see it as a new computer.
+  -y, --yes            Replace the store without asking.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -9921,9 +9948,13 @@ running panes back. Clients briefly disconnect and reconnect. Use `phux update`
 to download and install a new release. A refusal the server marks as a passing
 race is retried for about five seconds.
 
-Usage: phux upgrade [--close-agent-sessions] [--json]
+Usage: phux upgrade [FLAGS]
 
 Flags:
+      --all                   Upgrade every server of yours that runs from this
+                              installation: those of phux 1.x and 2.0, and of
+                              each profile. One on a socket elsewhere is found
+                              only when `--socket` names it.
       --close-agent-sessions  When an older server refuses because agent
                               sessions exist, close them and retry without
                               asking. Panes and agent processes keep running.

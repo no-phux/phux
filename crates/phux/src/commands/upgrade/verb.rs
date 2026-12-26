@@ -22,7 +22,7 @@ impl LiveUpgrade<'_> {
     /// The server's version, asking until `patience` runs out (the re-execed
     /// image answers once it has resumed). `None` when it never answers or
     /// predates `whoami`.
-    fn server_version(&self, patience: Duration) -> Option<String> {
+    pub(super) fn server_version(&self, patience: Duration) -> Option<String> {
         #[cfg(feature = "line2")]
         if phux_config::socket::is_line_two(self.socket) {
             return self.version_of_two();
@@ -60,16 +60,20 @@ impl LiveUpgrade<'_> {
 /// this one.
 pub(crate) fn run_upgrade(
     socket: Option<PathBuf>,
+    all: bool,
     close_agent_sessions: bool,
     json: bool,
 ) -> ExitCode {
-    let (socket_path, explicit) = resolve_socket(socket);
     // Machine output never prompts; the flag still grants the recovery.
     let consent = if json && !close_agent_sessions {
         Consent::Advise
     } else {
         Consent::detect(close_agent_sessions)
     };
+    if all {
+        return super::all::run(socket.as_deref(), consent, json);
+    }
+    let (socket_path, explicit) = resolve_socket(socket);
     let mut previous_version = None;
     let mut version = None;
     let outcome = LiveUpgrade::new(&socket_path, json).and_then(|mut env| {

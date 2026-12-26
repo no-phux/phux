@@ -67,6 +67,9 @@ export interface Lanes {
   readonly unit_targets: string;
 }
 
+/** The browser job itself. ENGINE has the workflow that calls it. */
+const BROWSER = ".github/workflows/blood-browser.yml";
+
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
 export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
@@ -79,7 +82,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
-  const browser = all || needed.has("web");
+  const browser = all || needed.has("web") || paths.includes(BROWSER);
   const rune = all || needed.has("rune");
   const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
     ? {

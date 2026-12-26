@@ -7,11 +7,11 @@ Subject: [PATCH] feat(ui): let an app draw a terminal's find bar and paste
 `PaneState.own_overlays` leaves both out of `view_pane`.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index ac2030690220009d5191e8633fc334dcfe72f350..f1f5bb4aa82e0523089f36266522237080018e70 100644
+index 7de8cfd2d5479303131d1472d16b0a118fbf5107..766826c3ed40c65b36646da0f00cb35cadf93e78 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -3034,6 +3034,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-         let pane_height = rn_safe_pos(state.view_h_pt, grid_h + pad_y * 2.0)
+@@ -3377,6 +3377,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         let (pane_width, pane_height) = rn_pane_dims(state)
          match state.overlay {
              .None => {}
 +            _ if state.own_overlays => {}
@@ -19,16 +19,32 @@ index ac2030690220009d5191e8633fc334dcfe72f350..f1f5bb4aa82e0523089f362665222370
                  emit_find_pill(mut v, state, find_bar, pane_width)
              }
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
-index 62080bfd795b01ec97654fd89d075e021e70a9da..4d91be9fcf5c6b67e1e3aebbe57b61a9ef0a4f77 100644
+index 3b9a242ee5cca11de4d9f19ca0c4ab9ec41567f5..5eb937be0c607780e79090c0e7b61afac214b48a 100644
 --- a/pkg/ui/terminal/session.blood
 +++ b/pkg/ui/terminal/session.blood
-@@ -173,6 +173,9 @@ pub struct PaneState {
+@@ -178,6 +178,9 @@ pub struct PaneState {
      priv published_selection_text: Option<str>,
      priv published_selection_html: Option<str>,
      focused: bool,
-+    /// The app draws the find bar and the paste question itself: `view_pane` leaves out its own, and still
-+    /// marks the matches.
++    /// The app draws the find bar and the paste question itself: `view_pane` leaves out its own, takes no
++    /// press for it, and still marks the matches.
 +    own_overlays: bool = false,
      overlay: Overlay,
-     priv safepaste_entry_focused: bool = false,
-     priv safepaste_focus_pending: bool = false,
+     priv overlay_press: Option<OverlayHit> = .None,
+     priv overlay_hover: Option<OverlayHit> = .None,
+@@ -3136,6 +3139,7 @@ priv fn se_clear_overlay_pointer(mut state: PaneState) {
+ }
+ 
+ priv fn se_find_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
++    if state.own_overlays { return .None }
+     let .Find(fb) = state.overlay else { return .None }
+     let (width, _) = rn_pane_dims(state)
+     let layout = find_pill_layout(width, fb.query.len())
+@@ -3150,6 +3154,7 @@ priv fn se_find_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
+ }
+ 
+ priv fn se_paste_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
++    if state.own_overlays { return .None }
+     let .SafePaste(prompt) = state.overlay else { return .None }
+     if !prompt.presented { return .None }
+     let (width, height) = rn_pane_dims(state)

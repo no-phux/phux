@@ -66,6 +66,7 @@ mod calls;
 mod changes;
 mod client;
 mod closing;
+mod copies;
 mod data;
 mod declared;
 mod door;
@@ -91,6 +92,7 @@ mod same;
 mod search;
 mod send;
 mod settings;
+mod shown;
 mod sizes;
 mod socket;
 mod start;
@@ -110,8 +112,8 @@ use std::time::Duration;
 
 use phux_config::loader;
 use phux_core::InstanceId;
-use phux_core::block::{CreatorName, HostKey, Model};
-use phux_core::{FreshKeys as _, SessionKey, Stamp};
+use phux_core::block::CreatorName;
+use phux_core::{FreshKeys as _, Stamp};
 use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
@@ -122,7 +124,7 @@ use crate::audit::Recording;
 use crate::creators::{Linked as Connected, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
-use crate::org_store::v2::{self, Seed, Store};
+use crate::org_store::v2::{self, Store};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
@@ -135,6 +137,7 @@ use settings::Current;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
+pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use old::Old;
 pub use place::{SOCKET, dir_of};
@@ -239,7 +242,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
     // The store is locked, so nobody else writes in this directory.
-    let _audit = Recording::start_in(&config.dir);
+    let audit = Recording::start_in(&config.dir);
 
     let mut before = take_over(config.again.as_ref());
     let names = config.creators.iter().map(|one| one.declare().name);
@@ -320,6 +323,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host));
     keep_awake::release();
+    // Whoever finds the address free starts here at once.
+    drop(audit);
+    host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     ended
 }
@@ -339,6 +345,11 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
             "the answers to some earlier requests can't be read; they stay carried out, and asking again is refused"
         );
     }
+    if opened.mended {
+        // What was lost may still be in there.
+        v2::set_aside(&path);
+    }
+    copies::keep(path, opened.journal_seq == 0, config.stop.clone());
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
     let stored = Stored::new(opened.store, opened.journal_seq);
@@ -388,11 +399,7 @@ fn take_over(again: Option<&Again>) -> Option<Before> {
 fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
     match Store::open(path, now) {
         Err(v2::Error::Missing(_) | v2::Error::Unfinished(_)) => {
-            let mut keys = OsKeys;
-            let host = HostKey::from_bytes(keys.fresh());
-            let intake = SessionKey::from_bytes(keys.fresh());
-            let model = Model::new(host, intake, now);
-            drop(Store::create(path, &Seed::new(model.into_rows()), now)?);
+            drop(Store::create(path, &copies::first(now), now)?);
             Store::open(path, now)
         }
         opened => opened,

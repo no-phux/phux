@@ -39,6 +39,9 @@ pub enum Error {
     /// Another server holds the store.
     #[error("the 2.0 store at {} is held by another phux server", .0.display())]
     InUse(PathBuf),
+    /// The server is at its end, and the store may be another's by now.
+    #[error("the server has ended and stores nothing any more")]
+    LetGo,
     /// Another connection wrote to it, so what this server knows is old.
     #[error(
         "the 2.0 store at {} changed through another connection; refusing stale writes",
@@ -188,8 +191,7 @@ fn offer(backups: &[PathBuf]) -> String {
         || "; there is no backup of it".to_owned(),
         |newest| {
             format!(
-                "; the newest backup is {}. Put it back with Store::restore, which moves the \
-                 store's files aside first: copied over the store it would not open",
+                "; its newest backup is {}, which must not be copied over it by hand",
                 newest.display()
             )
         },

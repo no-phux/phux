@@ -22,6 +22,7 @@ use super::door;
 use super::host::Host;
 use super::rights::Rights;
 use super::same;
+use super::shown::Drawn;
 use super::way::{self, Ways};
 use crate::policy::ConnectionGrant;
 
@@ -327,6 +328,7 @@ impl super::host::Server {
             kind: grant.kind(),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
+            shown: Drawn::default(),
             streams: 0,
             out,
             gone: CancellationToken::new(),
@@ -351,6 +353,7 @@ impl super::host::Server {
         self.end_leases_of(id);
         self.keys.withdraw(id);
         self.withdraw_approvals_of(id);
+        self.shows_no_more(id);
         if let Some(one) = self.clients.remove(&id) {
             one.gone.cancel();
         }
