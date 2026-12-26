@@ -64,6 +64,7 @@ const fn ended(block: BlockKey, run: RunId) -> Op {
         block,
         run,
         outcome: Outcome::Unobserved,
+        why: None,
     }
 }
 

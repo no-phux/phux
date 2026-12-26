@@ -15,7 +15,7 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
     if run.state == "lost" {
         return .Some(Stopped { text: "The server lost hold of this. It may still be running. Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
     }
-    let what = if run.how == "not_started" { "This could not be started." }
+    let what = if run.how == "not_started" { "This could not be started${said(r, ": ")}." }
         else if run.how == "unobserved" && run.server != v.server { ended_with_server(r) }
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
@@ -25,9 +25,11 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
 
 /// With what its creator says of starting it again: nothing else says anything of it now.
 priv fn ended_with_server(r: view Row) -> str {
-    let what = "This ended when the server was restarted."
-    match r.live.status { .Some(s) if s.note != "" => "${what} ${s.note}", _ => what }
+    "This ended when the server was restarted.${said(r, " ")}"
 }
+
+/// The note there is now, after `before`.
+priv fn said(r: view Row, before: str) -> str { match r.live.status { .Some(s) if s.note != "" => "${before}${s.note}", _ => "" } }
 
 /// Starts a block again as it was. `seen` is its revision as the person saw it.
 priv fn run_again(block: Key, seen: u64) -> Request { Request { op: "{\"run_again\":{\"block\":\"${block.text()}\",\"expected\":${seen}}}" } }

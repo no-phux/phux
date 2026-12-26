@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use phux_core::block::{BlockKey, CreatorName};
+use phux_core::block::{Block, BlockKey, CreatorName};
 use phux_resource::creator::{
     Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status,
 };
@@ -76,12 +76,22 @@ impl Live {
     }
 }
 
+/// Why a block could not be started, if that is so.
+pub(super) fn why(block: &Block) -> Option<&str> {
+    block.run.as_ref()?.why.as_deref()
+}
+
 impl<K: Keep, A: Around> Registry<K, A> {
-    /// What a block says it is doing.
+    /// What a block says it is doing. One that could not be started has no run to
+    /// say anything in: its record says why.
     #[must_use]
     pub fn status(&self, block: BlockKey) -> Status {
         let live = self.live.get(&block);
-        live.map_or_else(Status::default, |live| live.status.clone())
+        let mut status = live.map_or_else(Status::default, |live| live.status.clone());
+        if let Some(why) = self.model.block(block).and_then(why) {
+            status.note = Some(why.to_owned());
+        }
+        status
     }
 
     /// The questions a block is asking.

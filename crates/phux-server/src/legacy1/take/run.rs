@@ -28,6 +28,7 @@ pub(super) fn run(old: &Activation) -> Run {
         outcome: outcome.map(Into::into),
         proc: old.host_proc.map(Into::into),
         stop: None,
+        why: None,
     }
 }
 
