@@ -5,15 +5,21 @@ namespace bphux.two
 pub fn leaves_out(cut: [u8]) -> bool { bphux.uint(cut, 8) != 0 }
 
 /// Asks for a picture with so many lines above the screen, or as many as there are.
-pub fn Link.older(l: Link, mut out: std.bytes.Bytes, block: Key, lines: u64) -> bool {
+pub fn Link.older(mut l: Link, mut out: std.bytes.Bytes, block: Key, lines: u64) -> bool {
     let .Some(i) = l.look_at(block) else { return false }
-    let .Open { stream, .. } = l.looks[i].view else { return false }
-    let body = std.bytes.Bytes.new()
-    put_uint(mut body, 2, stream, 8)
     let up = std.bytes.Bytes.new()
     up.push_byte(1)
     up.push_u32_be(lines.to_u32())
-    bphux.put_field(mut body, 4, up)
-    bphux.put_frame(mut out, VIEW_UP, body)
+    match l.looks[i].view {
+        .Open { stream, .. } => {
+            let body = std.bytes.Bytes.new()
+            put_uint(mut body, 2, stream, 8)
+            bphux.put_field(mut body, 4, up)
+            bphux.put_frame(mut out, VIEW_UP, body)
+        },
+        // The view went with the program. What it showed is still there.
+        .Over => l.open_view(mut out, i, up),
+        .None | .Asked { .. } => return false,
+    }
     true
 }

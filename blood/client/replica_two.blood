@@ -48,6 +48,26 @@ pub fn Replica.note(mut r: Replica, text: str) {
     r.phase = .Live
 }
 
+/// Shows `sent`, which this client made for so many cells, from its first row. One that comes again stays where the
+/// person reads.
+pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64) {
+    let above = r.screen.scrollback_len()
+    let top = if r.shown { above - std.num.min(r.screen.viewport_offset(), above) } else { 0 }
+    let next = blank(rows, cols)
+    next.pixel_size = pixels(rows, cols, r.cell)
+    next.feed(sent)
+    next.feed(b"\x1b[?25l")
+    let now = next.scrollback_len()
+    next.scroll(.Delta((now - std.num.min(top, now)).to_i64()))
+    r.screen = move next
+    r.gen = Generation { stream: 0, bootstrap: 1 }
+    r.shown = true
+    r.phase = .Live
+    r.drop_replies()
+}
+
+pub fn Replica.cell_size(r: Replica) -> (u64, u64) { r.cell }
+
 /// Writes some words under everything on the screen, which moves up for them.
 pub fn Replica.add_note(mut r: Replica, text: str) {
     // Out of any region a program left, and to the last row, or a new one when that is taken.
@@ -60,7 +80,7 @@ pub fn Replica.add_note(mut r: Replica, text: str) {
 }
 
 /// `text` with a line break where the next word would not fit.
-priv fn in_rows(text: str, cols: u64) -> str {
+pub fn in_rows(text: str, cols: u64) -> str {
     let out = ""
     let at: u64 = 0
     for word in text.split(" ") {

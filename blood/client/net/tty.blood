@@ -8,9 +8,12 @@ priv const ANSWERS: u64 = 2
 /// Alternate screen, no cursor until one is drawn, and the window title put by.
 priv const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J"
 
-/// Whether there are margins at the sides, what shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
+/// Whether it can show a picture of one point, which it does not do. Only one that knows Kitty's graphics answers.
+priv const ASK_PICTURES: str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+
+/// Pictures, margins at the sides, what shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
 /// the others are known once the colours are.
-priv const ASK: str = "\x1b[?69$$p\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
+priv const ASK: str = "${ASK_PICTURES}\x1b[?69$$p\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
 
 /// Undoes `ENTER`, whatever reports are on, and the colour a program gave the cursor. The reports go
 /// first: some belong to the alternate screen. The cursor's shape is not here but in `shaped`.
@@ -71,9 +74,10 @@ priv const SIG_IGN: u64 = 1
 priv const ANSWER_NS: u64 = 1000000000
 
 /// The answers about colours that the terminal still owes, and the cursor's shape before this came.
+/// `pictures`: it can show them.
 /// `kept`: that shape is known as well as it will be, and a crash gives it back.
 @derive(Copy)
-pub struct Asked { priv owed: u64 = 0, priv until_ns: u64 = 0, priv shape: u8 = 0, priv kept: bool = false }
+pub struct Asked { priv owed: u64 = 0, priv until_ns: u64 = 0, priv shape: u8 = 0, priv kept: bool = false, priv pictures: bool = false }
 
 pub fn Asked.ask(mut a: Asked, now: u64) {
     a.owed = ANSWERS

@@ -1,0 +1,42 @@
+# needs agent doc
+# A document is a pane like any other: beside a terminal, with the same find, copy, zoom, close and undo.
+focus
+size 1100 700
+wait $
+type clear; mkfifo "$HOME/feed"; phux agent doc serve --type text/markdown --name plan < "$HOME/feed" | tee "$HOME/said"
+key enter
+sh until [ -p "$HOME/feed" ]; do sleep 0.1; done; (printf '%s\n' '{"text":"# The plan\n\n- [ ] first step\n\nSee [the site](https://far.example/x)."}'; while [ ! -e "$HOME/go" ]; do sleep 0.1; done; printf '%s\n' '{"text":"# The plan\n\n- [x] all done"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
+wait Document
+sh id() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$HOME/said" | head -1; }; phux insert-pane "$(id parent)" "$(id resource)" --split vertical
+wait first step
+shot tile.png
+click first step
+run find-in-pane
+wait Match capitals
+type step
+wait 1 of 1
+key escape
+gone Match capitals
+run select-all
+run copy
+run paste
+wait only shows something
+run fill-window
+gone schema_version
+shot tile-zoomed.png
+run fill-window
+wait schema_version
+sh touch "$HOME/go"
+wait all done
+key m
+wait [x] all done
+key m
+gone [x] all done
+# Nothing runs in it, so it closes without a question, and stands where it was when brought back.
+run close-pane
+wait Closed plan
+gone all done
+run undo
+wait all done
+shot tile-back.png
+sh touch "$HOME/stop"

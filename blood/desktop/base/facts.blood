@@ -402,7 +402,7 @@ pub fn Facts.picture_of(f: Facts, on: PaneRef, file: Option<str>) -> Option<view
     .Some(f.pictures[i])
 }
 
-pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone())] }
+pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone()) && f.tile(x.on) is .None] }
 
 /// Whether the computer of a pane in view is out of reach now.
 pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (x.notice is .Some(_) || x.tiles.is_empty() && !x.still.is_empty()) }) }

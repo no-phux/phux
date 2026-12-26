@@ -1,0 +1,246 @@
+/// What is shown that is no terminal: a browser's page as pictures, a document, or something that this client knows
+/// only by name. This client has it sent only while somebody looks at it, and always the newest one alone.
+namespace bphux.state
+
+/// How it is shown.
+@derive(Copy, Eq, Show)
+pub enum Body {
+    /// Nothing came yet that says so.
+    Coming,
+    Picture,
+    Paper,
+    /// By its name and its format.
+    Other,
+}
+
+/// The only place that knows formats.
+pub fn body_for(format: str) -> Body {
+    if format.is_empty() { return .Coming }
+    let f = format.lower()
+    let end = f.find(";") ?? f.len()
+    let f = f[..end].trim()
+    if f.ends_with("+xml") || f.ends_with("+json") || f.starts_with("text/") || f == "application/json" { return .Paper }
+    if f.starts_with("image/") { .Picture } else { .Other }
+}
+
+pub struct Content {
+    pub id: PaneId,
+    /// The pane of the program that publishes it.
+    pub parent: Option<PaneId> = .None,
+    /// What it is, such as `text/markdown`. Empty until something came that says so.
+    pub format: str = "",
+    /// 1.x's number for what it is.
+    priv kind: u8 = 0,
+    pub name: str = "",
+    /// It can be clicked and typed into.
+    pub takes: bool = false,
+    /// Its program is gone, and nothing new comes.
+    pub gone: bool = false,
+    /// Why this client may only look, or empty.
+    pub refused: str = "",
+    /// What became of the last input, when that is for the person to know.
+    pub says: str = "",
+    /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
+    pub bytes: Vec<u8> = [],
+    /// Counts what came. 0 before the first.
+    pub version: u64 = 0,
+    priv watched: bool = false,
+    priv live: bool = false,
+    priv gen: bphux.Generation = bphux.Generation {},
+    priv seq: u64 = 0,
+    priv sent: std.bytes.Bytes,
+    /// When this client last took the right to type there.
+    priv held_ns: Option<u64> = .None,
+}
+
+pub fn Content.body(m: Content) -> Body { body_for(m.format) }
+
+@derive(Copy, Eq, Show)
+pub enum PageKey { Enter, Tab, Backspace, Escape, Up, Down, Left, Right }
+
+/// What a person does to a page. Places and ways are in the pixels of its picture.
+@derive(Eq)
+pub enum PageInput {
+    Click { x: u32, y: u32 },
+    Drag { x: u32, y: u32, to_x: u32, to_y: u32 },
+    /// Down shows what is below, right what is to the right.
+    Scroll { right: i64, down: i64 },
+    Type { text: str },
+    Key { key: PageKey },
+    Paste { text: str },
+    /// What is selected there. It comes to `content_copy`.
+    Copy,
+    SelectAll,
+    /// Goes to an address.
+    Visit { url: str },
+}
+
+/// What 1.x calls them, of which the last two are published for people. A run of a program has nothing to look at.
+priv const AGENT: u8 = 1
+priv const TREE: u8 = 2
+priv const RUN: u8 = 5
+priv const SURFACE: u8 = 3
+priv const DOCUMENT: u8 = 4
+
+priv fn format_of(kind: u8) -> str {
+    if kind == TREE { "application/json" } else if kind == SURFACE { "image/png" } else if kind == DOCUMENT { "" } else { "kind/$kind" }
+}
+
+priv fn Core.has_stream(c: Core, i: u64) -> bool { let k = c.contents[i].kind; k != AGENT && k != RUN }
+
+/// More than a server sends. What is longer is not kept.
+priv const MOST_BYTES: u64 = 8 * 1024 * 1024
+/// The right to type there ends so long after the last input, and is asked for again after half of it.
+priv const HOLD_MS: u32 = 60000
+priv const HOLD_NS: u64 = 60000000000
+
+pub fn Core.content_at(c: Core, id: PaneId) -> Option<u64> { c.contents.find_index({ m => m.id == id }) }
+
+/// Takes over what the server has now. What is shown stays as it is.
+pub fn Core.learn_contents(mut c: Core, s: bphux.Snapshot) {
+    c.contents.retain { m => s.panes.any({ p => p.id == m.id }) }
+    for p in s.panes {
+        let pane: Option<u64> = match c.pane_at(p.id) { .Some(i) if c.client.panes[i].is_content => .Some(i), _ => .None }
+        // Anything else that no tab shows is a part of its program that nobody asked to see.
+        if p.kind != SURFACE && p.kind != DOCUMENT && pane is .None { continue }
+        if c.content_at(p.id) is .None { c.contents.push(Content { id: p.id.clone(), kind: p.kind, format: format_of(p.kind), sent: std.bytes.Bytes.new() }) }
+        let i = c.content_at(p.id) ?? { continue }
+        if pane is .Some(k) { c.client.panes[k].program_title = one_line(p.title) }
+        c.contents[i].parent = p.parent.clone()
+        c.contents[i].name = one_line(p.title)
+        c.contents[i].takes = p.controlled
+        if c.contents[i].gone && !p.absent { c.contents[i].refused = "" }
+        c.contents[i].gone = p.absent
+    }
+}
+
+/// Has these sent too, beside those that the tab on screen shows.
+pub fn Core.show_beside(mut c: Core, ids: [PaneId]) {
+    c.beside = [p.clone() for p in ids]
+    c.watch_contents()
+}
+
+/// Has what somebody looks at sent, and nothing else.
+pub fn Core.watch_contents(mut c: Core) {
+    if !(c.client.connection is .Attached) || c.two is .Some(_) || c.contents.is_empty() { return }
+    let shown = c.on_screen()
+    for i in 0..c.contents.len() {
+        let wanted = c.has_stream(i) && (c.beside.contains(c.contents[i].id) || shown.contains(c.contents[i].id))
+        if wanted == c.contents[i].watched { continue }
+        c.contents[i].watched = wanted
+        let id = c.contents[i].id.clone()
+        if wanted {
+            let n = c.ask(.Plain { what: "Could not show what the program publishes" })
+            bphux.attach_pane(mut c.out, n, id, bphux.VIEWER)
+            // Nothing tells when its program comes or goes, so that is read now.
+            c.missed_events()
+        } else {
+            c.hand_back(id)
+            let n = c.ask(.Gone)
+            bphux.detach_pane(mut c.out, n, id)
+            c.contents[i].live = false
+            c.contents[i].bytes = []
+            c.contents[i].version = 0
+            c.contents[i].says = ""
+        }
+    }
+}
+
+pub fn Core.content_frame(mut c: Core, i: u64, kind: u8, body: [u8]) {
+    if !c.contents[i].watched { return }
+    c.contents[i].take(kind, body)
+}
+
+/// Every one is a whole picture or document, so one that was left out is no loss.
+priv fn Content.take(mut m: Content, kind: u8, body: [u8]) {
+    if kind == bphux.BOOTSTRAP_BEGIN {
+        m.gen = bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 3) }
+        m.seq = bphux.uint(body, 8)
+        m.sent.clear()
+        m.live = false
+        return
+    }
+    let gen = if kind == bphux.RESOURCE_OUTPUT { bphux.Generation { stream: bphux.uint(body, 4), bootstrap: bphux.uint(body, 5) } } else { bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 3) } }
+    if gen != m.gen { return }
+    if kind == bphux.BOOTSTRAP_CHUNK {
+        let part = bphux.field(body, 5) ?? b""
+        if m.sent.len() + part.len <= MOST_BYTES { m.sent.push_bytes(part) }
+    } else if kind == bphux.BOOTSTRAP_READY {
+        let sent = std.mem.take(mut m.sent)
+        m.live = true
+        m.began(sent)
+    } else if kind == bphux.RESOURCE_OUTPUT {
+        let seq = bphux.uint(body, 2)
+        let data = bphux.field(body, 3) ?? b""
+        if !m.live || seq <= m.seq || data.len > MOST_BYTES { return }
+        m.seq = seq
+        m.show(data)
+    } else if kind == bphux.BOOTSTRAP_TOMBSTONE { m.live = false }
+}
+
+/// The first of a document has before it what it is.
+priv fn Content.began(mut m: Content, sent: [u8]) {
+    if m.kind != DOCUMENT { m.show(sent); return }
+    if sent.is_empty() || sent.len <= sent[0].to_u64() { m.show(b""); return }
+    let end = 1 + sent[0].to_u64()
+    m.format = std.text.from_utf8_lossy(sent[1..end])
+    m.show(sent[end..])
+}
+
+pub fn Content.show(mut m: Content, data: [u8]) {
+    // Its number says only that it is a picture.
+    if m.kind == SURFACE { m.format = if data.starts_with(b"\xff\xd8") { "image/jpeg" } else { "image/png" } }
+    m.bytes = data.to_vec()
+    m.version += 1
+}
+
+/// Whether this client has the right to type there.
+pub fn Core.drives(c: Core, id: PaneId) -> bool {
+    let i = c.content_at(id) ?? { return false }
+    if c.contents[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS } else { false }
+}
+
+pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
+    let i = c.content_at(id) ?? { return }
+    if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
+    if c.role == bphux.VIEWER { c.only_watches(); return }
+    let fresh = if c.contents[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS / 2 } else { false }
+    if !fresh {
+        c.contents[i].held_ns = .Some(c.now_ns)
+        let n = c.ask(.Drive { id: id.clone(), copies: false })
+        bphux.share_input(mut c.out, n, id, HOLD_MS)
+    }
+    c.contents[i].says = ""
+    let n = c.ask(.Drive { id: id.clone(), copies: input is .Copy })
+    bphux.document_input(mut c.out, n, id, input)
+}
+
+/// The agent, or whoever else, may go on.
+pub fn Core.hand_back(mut c: Core, id: PaneId) {
+    let i = c.content_at(id) ?? { return }
+    if std.mem.take(mut c.contents[i].held_ns) is .None { return }
+    let n = c.ask(.Gone)
+    bphux.give_input(mut c.out, n, id)
+}
+
+/// `text` is what was copied, when that was asked for.
+pub fn Core.drove(mut c: Core, id: PaneId, copies: bool, text: Option<str>) {
+    if !copies { return }
+    let i = c.content_at(id) ?? { return }
+    match text {
+        .None => c.contents[i].says = TOO_OLD,
+        .Some(t) => if t.is_empty() { c.contents[i].says = "Nothing is selected there." } else { c.content_copy = .Some(t.clone()) },
+    }
+}
+
+priv const TOO_OLD: str = "The program there is too old to copy. Update phux on that computer."
+
+pub fn Core.not_driven(mut c: Core, id: PaneId, copies: bool, code: u64, text: str) {
+    let i = c.content_at(id) ?? { return }
+    match code {
+        201 => { c.contents[i].refused = "You may look at this, but not use it."; c.contents[i].held_ns = .None },
+        204 => { c.contents[i].says = "Someone else is using this. It is yours once they hand it back."; c.contents[i].held_ns = .None },
+        209 => { c.contents[i].gone = true; c.contents[i].held_ns = .None },
+        _ => c.contents[i].says = if copies { TOO_OLD } else { "That did not work: ${one_line(text)}" },
+    }
+}

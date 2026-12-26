@@ -12,7 +12,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .SendKey { key } => c.send_key(key),
         // `Input.paste` has asked about it where it could run something. A server drops a line break
         // it is not told to trust.
-        .Paste { text } => { for p in c.typed_into() { if c.reaches(p) { bphux.send_paste(mut c.out, p, text, true) } } },
+        .Paste { text } => { for p in c.typed_into() { if !c.use_content(p, a) && c.reaches(p) { bphux.send_paste(mut c.out, p, text, true) } } },
         .SendMouse { pane, mouse } => bphux.send_mouse(mut c.out, pane, mouse, c.cell),
         .WindowFocus { focused } => { c.client.focused = focused },
         .Signal { signal } => {
@@ -32,7 +32,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ListFolder { path, host } => c.list_folder(path, host),
         .FindPaths { root, query, host } => c.find_paths(root, query, host),
         // The name of a file is not the person's own words.
-        .PasteTo { pane, text } => bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false),
+        .PasteTo { pane, text } => if !c.use_content(pane, .Paste { text: std.bytes.of_str(text) }) { bphux.send_paste(mut c.out, pane, std.bytes.of_str(text), false) },
         .NewTabIn { cwd, host } => {
             if host.is_empty() { c.create(bphux.Launch { cwd: cwd.clone() }, c.area.w, c.area.h, .Tab, "", false) }
             else { c.spawn_far(host, cwd, Berth {}, c.area.w, c.area.h) }
@@ -156,30 +156,19 @@ pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
 }
 
 pub fn Core.send_key(mut c: Core, k: Key) {
-    if !(k.press is .Release) { c.scroll_to(.Bottom) }
-    for p in c.typed_into() { if c.reaches(p) { bphux.send_key(mut c.out, p, k) } }
+    let into = c.typed_into()
+    if !(k.press is .Release) { c.scroll_down() }
+    for p in into { if !c.use_content(p, .SendKey { key: k.clone() }) && c.reaches(p) { bphux.send_key(mut c.out, p, k) } }
 }
 
 /// A key or a paste for that pane, whether or not it has the keyboard.
 pub fn Core.type_into(mut c: Core, pane: PaneId, a: Action) {
-    if c.pane_at(pane) is .None { return }
+    if c.pane_at(pane) is .None || c.use_content(pane, a) { return }
     match a {
         .SendKey { key } => if c.two is .Some(_) { c.key_two(pane, key) } else { bphux.send_key(mut c.out, pane, key) },
         .Paste { text } => if c.two is .Some(_) { c.put_two(pane, .Paste { text: text.clone(), trusted: true }) } else { bphux.send_paste(mut c.out, pane, text, true) },
         _ => {},
     }
-}
-
-pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
-    let .Some(p) = c.focused() else { return }
-    if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }
-}
-
-pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
-    // Also while another terminal is on its way: what is on screen until then moves, and it says where they were.
-    c.client.panes[i].goal = if to is .Bottom { .Newest } else if to is .Top { .Oldest } else { .Nowhere }
-    c.client.panes[i].replica.screen.scroll(to)
-    c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
 }
 
 /// Makes a layout change now and sends it when the server's layout is known to be current. A
@@ -367,7 +356,7 @@ priv fn Core.show_hidden(mut c: Core) {
     let tabs: Vec<NewTab> = []
     let first: Option<PaneId> = .None
     for m in c.members {
-        if m.kind != 0 || m.session != c.session { continue }
+        if m.is_beside() || m.session != c.session { continue }
         let id = if m.live is .Some(p) { p.clone() } else { continue }
         if c.entry_of(id) is .Some(_) || c.is_popup(id) { continue }
         if first is .None { first = .Some(id) }
@@ -384,19 +373,3 @@ pub fn Core.fresh_id(mut c: Core) -> Vec<u8> {
     c.request += 1
     c.operation(c.request)
 }
-
-/// Another terminal is about to take the place of this one. Of several in a row, the person saw only the first.
-pub fn Pane.replaced(mut p: Pane) {
-    if p.scroll_before is .Some(_) { return }
-    let back = p.replica.screen.viewport_offset()
-    if p.goal is .Oldest && !p.at_oldest() { p.goal = .Nowhere }
-    p.scroll_before = .Some(back)
-    p.read_before = if back > 0 { .Some(LookingBack { place: p.replica.place(), had: p.replica.screen.scrollback_len() }) } else { .None }
-}
-
-/// Where the person went last by a key or a command: the live screen, or the oldest line, also of those that are
-/// still to come.
-@derive(Copy)
-pub enum Goal { Nowhere, Newest, Oldest }
-
-pub fn Pane.at_oldest(p: Pane) -> bool { p.goal is .Oldest && p.replica.screen.viewport_offset() >= p.replica.screen.scrollback_len() }

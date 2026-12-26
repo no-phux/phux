@@ -1,0 +1,153 @@
+namespace bphux.state
+
+/// The first pane of a 2.0 session shows `format`, and nothing of it came yet.
+priv fn shows_content(format: str) -> Core fails { std.Malformed } {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 21, w: 40, h: 5 } }])
+    // Before anybody knows what it is.
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; 0 }
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, std.bytes.of_str(format))]))?
+    c.settle()
+    c
+}
+
+priv fn newest(mut c: Core, format: str, version: u64, body: [u8]) fails { std.Malformed } {
+    c.apply(bphux.two.SNAPSHOT, frame([(2, num(9, 8)), (4, num(version, 8)), (6, body.to_vec()), (7, std.bytes.of_str(format))]))?
+    c.settle()
+}
+
+priv fn seen(c: Core) -> str { c.client.panes[c.pane_at(PaneId.local(1)) ?? 9].replica.text() }
+
+/// The head of a PNG that says it is so large.
+priv fn png(w: u8, h: u8) -> Vec<u8> {
+    let b = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00".to_vec()
+    for n in [w, 0u8, 0u8, 0u8, h, 0u8, 8u8, 6u8, 0u8, 0u8, 0u8, 1u8, 2u8, 3u8, 4u8] { b.push(n) }
+    b
+}
+
+test "how something is shown goes by its format alone" {
+    assert body_for("") == .Coming && body_for("image/PNG") == .Picture && body_for("image/svg+xml") == .Paper
+    assert body_for("text/plain; charset=utf-8") == .Paper && body_for("application/json") == .Paper
+    assert body_for("toy.bitmap/1") == .Other && body_for("kind/9") == .Other
+}
+
+test "only a terminal is told how many cells it has here" {
+    for (format, told) in [("image/png", false), (bphux.two.VT, true)] {
+        let c = shows_content(format)?
+        let _ = gone_out(mut c)
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 30, h: 9 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 31, w: 30, h: 9 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.two.RESIZE }) == told
+    }
+}
+
+test "a text is read in its pane, and nothing is typed there" {
+    let c = shows_content("text/plain")?
+    // What was typed for it is thrown away, and said.
+    assert c.client.notices.len() == 1 && !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+    newest(mut c, "text/plain", 1, b"one\n\x1b]52;c;aGk=\x07two\n3\n4\n5\n6\n7\n")?
+    assert seen(c).starts_with("one\n]52;c;aGk=two\n") && c.tty.is_empty()
+    c.act(.SendKey { key: Key { code: bphux.input.K_END } })
+    assert seen(c).trim_end().ends_with("7")
+    // A newer one of it leaves the person where they read.
+    newest(mut c, "text/plain", 2, b"one\ntwo\n3\n4\n5\n6\n8\n9\n")?
+    assert seen(c).starts_with("3\n") && !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "a picture is laid into the cells of its pane, and one that is no picture says so" {
+    let c = shows_content("image/png")?
+    assert seen(c).contains("Waiting")
+    newest(mut c, "image/png", 1, png(3, 1))?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    let store: view vt.KittyGraphicsStore = c.client.panes[i].replica.screen.sink.kitty
+    assert store.images.len() == 1 && store.images[0].width == 768
+    assert store.placements.len() == 1 && store.placements[0].req_rows == 0 && store.placements[0].req_cols == 20
+    // One line in words where no picture can be shown.
+    c.shows_pictures = false
+    c.settle()
+    assert seen(c).contains("image/png")
+    c.shows_pictures = true
+    newest(mut c, "image/png", 2, b"\x89PNG and no more")?
+    assert seen(c).contains("image/png") && c.client.panes[i].replica.screen.sink.kitty.images.is_empty()
+}
+
+test "a kind that nobody heard of is a pane with a name" {
+    let c = shows_content("toy.sheet/7")?
+    let text = seen(c)
+    assert text.contains("n1") && text.contains("toy.sheet/7")
+    // It is a pane like any other.
+    c.act(.FocusDirection { to: .Right })
+    c.act(.FocusDirection { to: .Left })
+    assert c.client.focus() == .Some(PaneId.local(1))
+    c.act(.ToggleZoom)
+    assert c.client.tabs[0].zoomed && c.on_screen() == [PaneId.local(1)]
+    let _ = gone_out(mut c)
+    c.act(.ClosePanes { panes: [PaneId.local(1)], undo: true })
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.APPLY })
+}
+
+/// A frame of the first stream of pane 4.
+priv fn tells(mut c: Core, kind: u8, part: [u8]) fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.pane_bytes(at(4)))
+    for n in [2u64, 3] { bphux.put_field(mut b, n, [1]) }
+    if !part.is_empty() { bphux.put_field(mut b, 5, part) }
+    c.apply(kind, b)?
+}
+
+test "a document in a tab of 1.x is attached to look, and is no terminal" {
+    let c = Core.new(80, 24, [])
+    c.client.connection = .Attached
+    let m = member(4)
+    m.kind = 4
+    c.members.push(m)
+    c.doc = Doc { groups: [DocGroup { id: id16(100), root: one(4) }] }
+    c.place()
+    assert c.client.panes.len() == 1 && c.client.panes[0].is_content
+    let s = bphux.Snapshot {}
+    s.panes.push(bphux.SnapPane { id: at(4), kind: 4, title: "the plan", parent: .Some(at(1)) })
+    c.learn_contents(s)
+    c.fit([Spot { pane: at(4), rect: Rect { w: 30, h: 4 } }])
+    c.settle()
+    assert c.contents[0].watched && c.client.panes[0].program_title == "the plan"
+    tells(mut c, bphux.BOOTSTRAP_BEGIN, b"")?
+    tells(mut c, bphux.BOOTSTRAP_CHUNK, b"\x0atext/plainhello")?
+    tells(mut c, bphux.BOOTSTRAP_READY, b"")?
+    c.settle()
+    assert c.client.panes[0].replica.text().starts_with("hello") && c.hidden().is_empty()
+    c.out.clear()
+    // It has the keyboard. The server is not told, as only a terminal takes that. This one cannot bring back what is closed.
+    c.told = .None
+    c.settle()
+    assert c.told == .Some(at(4)) && c.out.is_empty() && c.ends(c.client.panes[0]) == "the plan"
+    c.can.reopen = true
+    assert c.ends(c.client.panes[0]).is_empty()
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    assert c.out.is_empty() && c.client.notices.len() == 1
+}
+
+test "who only watches uses no page, and still turns those of a text" {
+    let c = Core.new(80, 24, [])
+    c.client.connection = .Attached
+    c.role = bphux.VIEWER
+    let m = member(4)
+    m.kind = 4
+    c.members.push(m)
+    c.doc = Doc { groups: [DocGroup { id: id16(100), root: one(4) }] }
+    c.place()
+    let s = bphux.Snapshot {}
+    s.panes.push(bphux.SnapPane { id: at(4), kind: 4, parent: .Some(at(1)) })
+    c.learn_contents(s)
+    c.contents[0].takes = true
+    c.out.clear()
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    c.act(.Paste { text: b"abc".to_vec() })
+    assert c.out.is_empty() && c.client.notices.any({ n => n.text.starts_with("You only watch") })
+
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n")?
+    c.role = bphux.VIEWER
+    c.act(.SendKey { key: Key { code: bphux.input.K_END } })
+    assert seen(c).trim_end().ends_with("8")
+}

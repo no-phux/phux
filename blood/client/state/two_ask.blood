@@ -124,14 +124,6 @@ pub fn Core.change_two(mut c: Core, a: Action) -> bool {
             if c.spot_two(pane) is .Some(k) { c.send_away_two([pane.clone()], bphux.two.hide(k, s)) }
         },
         .EvenOut => c.even_two(),
-        // The session that takes it asks for all of the move.
-        .SendPane { .. } => {},
-        .TakePane { key, beside, side, .. } => {
-            let .Some(block) = key_two(key) else { return true }
-            let .Some(s) = c.session_two() else { return true }
-            let to: Option<bphux.two.Key> = if beside is .Some(b) { c.spot_two(b) } else { .None }
-            c.ask_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) })
-        },
         _ => return c.change_tabs(a),
     }
     true
@@ -160,6 +152,13 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
     let i = c.client.active
     let tab: Option<bphux.two.Key> = if i < c.client.tabs.len() { key_two(c.client.tabs[i].id) } else { .None }
     match a {
+        // Also into a session that has no tab left. The session that takes it asks for all of the move.
+        .SendPane { .. } => {},
+        .TakePane { key, beside, side, .. } => {
+            let .Some(block) = key_two(key) else { return true }
+            let to: Option<bphux.two.Key> = if beside is .Some(b) { c.spot_two(b) } else { .None }
+            c.ask_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) })
+        },
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
         .Reopen { panes } => c.reopen_two(panes),
         .KeepAwake { .. } => c.say(.Warning, "A 2.0 server does not keep the computer awake yet"),
@@ -234,11 +233,9 @@ priv fn Core.closing_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> {
 /// Where the config wants a new tab: right after the one in view, or at the end.
 priv fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
 
-/// Panes that someone took off the screen.
+/// Panes that no tab shows.
 pub fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
-    let out: Vec<bphux.two.Key> = []
-    let .Some(l) = c.two else { return out }
-    let .Some(v) = l.mirror.view else { return out }
-    for r in v.blocks { if r.block.detached == .Some(bphux.two.Why.Other { word: "hidden" }) { out.push(r.block.key) } }
-    out
+    let .Some(l) = c.two else { return [] }
+    let .Some(v) = l.mirror.view else { return [] }
+    v.off_screen()
 }

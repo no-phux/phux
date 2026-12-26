@@ -1,8 +1,14 @@
 /// The server's layout as tabs: which panes are there, and which has the focus.
 namespace bphux.state
 
-/// Starts showing a terminal the attach did not bring.
+/// Starts showing what the attach did not bring.
 pub fn Core.adopt(mut c: Core, id: PaneId) {
+    if match c.member_of(id) { .Some(m) => m.is_beside(), .None => c.content_at(id) is .Some(_) } {
+        c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), is_content: true })
+        // What it is stands in the snapshot alone.
+        c.missed_events()
+        return
+    }
     c.client.panes.push(Pane { id: id.clone(), replica: bphux.Replica.new(80, 24), started_ns: .Some(c.now_ns) })
     let n = c.ask(.Plain { what: "Could not show a pane" })
     bphux.attach_pane(mut c.out, n, id, c.role)
