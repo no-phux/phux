@@ -38,7 +38,8 @@ pub(crate) fn report_session_error(
             json_err::codes::NO_AGENT_SESSION,
             EXIT_USAGE,
             format!(
-                "open one with `phux agent session open {} --provider <P>`; `phux ls --json` \
+                "open one with `phux agent session open {} --provider claude`, or the name of \
+                 another agent; `phux ls --json` \
                  lists every resource with its kind and parent",
                 phux_client::selector::format_terminal_id(terminal)
             ),

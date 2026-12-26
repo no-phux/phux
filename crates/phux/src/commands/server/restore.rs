@@ -148,8 +148,12 @@ fn command(socket: &Path) -> String {
 /// What to do about a store that keeps the server from starting: words to go
 /// behind why it did.
 pub(super) fn ways_out(why: &Error, socket: &Path) -> Option<String> {
-    let Error::Store(Store::Damaged { backups, .. }) = why else {
-        return None;
+    let backups = match why {
+        Error::Store(Store::Damaged { backups, .. }) => backups,
+        Error::Store(Store::InUse(_)) => {
+            return Some("`phux status` shows the one that runs".to_owned());
+        }
+        _ => return None,
     };
     let command = command(socket);
     let back = backups.first().map_or_else(String::new, |copy| {

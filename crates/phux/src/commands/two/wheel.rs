@@ -164,8 +164,9 @@ impl Two {
 }
 
 pub(super) async fn signal(mut two: Two, args: SignalArgs) -> Done {
-    without(&[("--idempotency-key", args.idempotency_key.is_some())])?;
     let (target, name) = (args.target.as_str(), args.signal.name());
+    let instead = "leave it out, and see with `phux ls` what is still there";
+    without(&[("--idempotency-key", args.idempotency_key.is_some(), instead)])?;
     let found = two.block(target).await?;
     let is_dangerous = is_dangerous(TerminalSignal::from(args.signal));
     if is_dangerous

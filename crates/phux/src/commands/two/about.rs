@@ -10,7 +10,6 @@ use phux_protocol::v2::VERSION;
 use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
-use super::aim::SessionLine;
 use super::{Done, Refusal, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::update::handoff::command_at;
@@ -68,6 +67,8 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         .sessions
         .iter()
         .filter(|line| line.host == host.host)
+        // The intake is there before anyone made a session.
+        .filter(|line| line.session.key != host.intake || line.blocks > 0)
         .collect();
     // This one is only asking.
     let clients: Vec<_> = host
@@ -138,12 +139,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     }
     outln!("");
     let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS"]);
-    // The intake is there before anyone made a session.
-    let made = |line: &&_| -> bool {
-        let line: &SessionLine = line;
-        line.session.key != host.intake || line.blocks > 0
-    };
-    for line in here.into_iter().filter(made) {
+    for line in here {
         table.row([
             name_cell(&line.session.name),
             line.session.tabs.len().to_string(),

@@ -37,6 +37,7 @@ mod open_url;
 mod paste;
 mod place;
 mod rec;
+mod refusals;
 mod reopen;
 mod resource;
 mod restore;
@@ -54,6 +55,8 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
+use refusals::{LIST, no_command, not_yet, replaced, without};
+
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
 
@@ -64,7 +67,6 @@ use std::time::Duration;
 use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_two};
-use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
@@ -72,11 +74,12 @@ use tokio::time::error::Elapsed;
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
-use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
+const DOCTOR: &str = "`phux doctor` looks for what is wrong";
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
 /// The same for one that is started first, on another computer.
@@ -354,13 +357,13 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
             format!("no phux 2.0 server answers at {}: {why}", socket.display()),
-            "",
+            "`phux server --ensure` starts one, with the sessions that were there",
             EXIT_FAILURE,
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
             format!("the server at {} does not answer", socket.display()),
-            "",
+            DOCTOR,
             EXIT_UNREACHABLE,
         ),
     };
@@ -447,77 +450,6 @@ async fn to_keep(two: Two, command: Command) -> Done {
         Command::Archive(args) => archive::run(two, args).await,
         Command::Rec(args) => rec::run(two, args).await,
         Command::Restore(args) => restore::run(two, args).await,
-        _ => Err(not_yet("this command")),
+        other => Err(no_command(&other)),
     }
 }
-
-/// The JSON requests of 1.x name arrangements and activations, which 2.0 does
-/// not have. These two do the same.
-fn replaced() -> Refusal {
-    let message = "a phux 2.0 server does not take these requests";
-    let remedy = "`phux spawn --json --idempotency-key KEY` opens a terminal, and the same key \
-                  again gives the same answer; `phux resource wait` says how its program ended";
-    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
-}
-
-/// `what` is not done on a 2.0 server yet.
-fn not_yet(what: &str) -> Refusal {
-    let message = format!("{what} does not work on a phux 2.0 server yet");
-    Refusal::new(codes::UNSUPPORTED_SERVER, message, "", EXIT_USAGE)
-}
-
-/// Refuse the flags that were given and are not done on a 2.0 server yet.
-fn without(flags: &[(&str, bool)]) -> Result<(), Refusal> {
-    let given = flags.iter().find(|(_, given)| *given);
-    given.map_or(Ok(()), |(flag, _)| Err(not_yet(&format!("`{flag}`"))))
-}
-
-impl From<LinkError> for Refusal {
-    fn from(why: LinkError) -> Self {
-        let message = why.to_string();
-        match why {
-            LinkError::Refused(failed) => {
-                let unknown = failed.outcome == Some(Failure::Unknown);
-                let code = match failed.code {
-                    _ if unknown => codes::OUTCOME_UNKNOWN,
-                    ErrorCode::NotFound => codes::NO_SUCH_TARGET,
-                    ErrorCode::PermissionDenied => codes::PERMISSION_DENIED,
-                    _ => codes::CLI_ERROR,
-                };
-                let exit = if failed.code == ErrorCode::NotFound {
-                    EXIT_FAILURE
-                } else {
-                    EXIT_USAGE
-                };
-                let reason = failed.refusal.map(|refusal| refusal.reason);
-                let remedy = if reason.as_deref() == Some("nothing_to_show") {
-                    Some("if it has ended, `phux relaunch @N` starts it again")
-                } else {
-                    // Said when a change named something on another computer.
-                    (failed.code == ErrorCode::NotFound)
-                        .then(super::attach::far::by_number)
-                        .flatten()
-                };
-                let error = CliError::new(code, message, remedy.unwrap_or_default());
-                Self::from_error(
-                    match reason {
-                        Some(reason) => error.with_cause_code(reason),
-                        None => error,
-                    },
-                    exit,
-                )
-            }
-            LinkError::NotOne(not_one) if not_one.candidates.is_empty() => {
-                Self::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_FAILURE)
-            }
-            LinkError::NotOne(_) => Self::new(codes::AMBIGUOUS_TARGET, message, "", EXIT_USAGE),
-            LinkError::Io(_) | LinkError::Over(_) | LinkError::Dismissed => {
-                Self::new(codes::SERVER_DISCONNECTED, message, "", EXIT_FAILURE)
-            }
-            LinkError::Nonsense(_) => Self::new(codes::TRANSPORT, message, "", EXIT_FAILURE),
-        }
-    }
-}
-
-/// Where to find what there is.
-const LIST: &str = "`phux ls` lists the sessions, and `phux ls SESSION` what is in one";
