@@ -10,8 +10,8 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
-    KeepAwakeAsked, PATHS, PIECE, PathsAsked, REPLY, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY,
-    SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
+    KeepAwakeAsked, PATHS, PIECE, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
+    SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -60,13 +60,18 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Once,
         ..method((UPGRADE, Verb::Input))
     };
+    let reload = MethodSpec {
+        name: named(RELOAD),
+        repeat: Repeat::Safe,
+        ..upgrade.clone()
+    };
     let types = [
         AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, SSH_NEXT, SSH_REPLY,
     ];
     let types = types.map(|name| (name, Verb::Input));
     let looks = [AWAKE, SEARCH].map(|name| (name, Verb::Observe));
     let reads = types.into_iter().chain(looks).map(method);
-    reads.chain([upgrade]).collect()
+    reads.chain([upgrade, reload]).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
@@ -127,6 +132,14 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let ask: UpgradeAsked = asked(&call)?;
             let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
+        }
+        RELOAD => {
+            host.with(|server, _| {
+                if let Some(plugins) = &server.plugins {
+                    plugins.scripts.request_reload();
+                }
+            });
+            json(&())
         }
         other => Err(refused(format!("no method {other}"))),
     }

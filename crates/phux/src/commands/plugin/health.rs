@@ -61,11 +61,11 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
     })
 }
 fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Observation {
-    let state = phux_config::instance::state_dir();
     if socket.is_none() && remote_transport_selected() {
-        return activation::read_observation(&state, None);
+        return activation::read_observation(&phux_config::instance::state_dir(), None);
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    let state = super::state_beside(&socket);
     if phux_config::socket::refuse_dev_on_production(&socket).is_err() {
         return activation::read_observation(&state, None);
     }
@@ -90,6 +90,10 @@ pub(in crate::commands) async fn observe(
     socket: &Path,
     source: &CatalogSnapshot,
 ) -> Observation {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        return observe_two(state, socket, source).await;
+    }
     let connection = tokio::time::timeout(
         Duration::from_secs(2),
         phux_client::attach::connection::Connection::connect(socket),
@@ -111,6 +115,23 @@ pub(in crate::commands) async fn observe(
             source,
         }),
     )
+}
+/// The same of a 2.0 server.
+#[cfg(feature = "line2")]
+async fn observe_two(state: &Path, socket: &Path, source: &CatalogSnapshot) -> Observation {
+    let link = phux_client::blocks::Link::connect(socket, "phux");
+    let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(2), link).await else {
+        return activation::read_observation(state, None);
+    };
+    let server = link.server();
+    // It stays connected while the file is read.
+    let observer = LiveObserver {
+        socket,
+        server_incarnation: server.as_bytes(),
+        peer_pid: link.server_pid(),
+        source,
+    };
+    activation::read_observation(state, Some(&observer))
 }
 fn select(inspection: &mut Inspection, name: Option<&str>) -> Result<(), String> {
     let Some(name) = name else {

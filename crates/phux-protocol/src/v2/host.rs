@@ -64,6 +64,9 @@ pub const SSH_REPLY: &str = "host.ssh_reply";
 /// [`TextBlock`](crate::search::TextBlock) in [`JSON`], one without rows once
 /// there are no older ones.
 pub const TEXT: &str = "text";
+/// The person's config changed: read it again, and start and stop what the
+/// plugins in it run beside the server. It answers nothing.
+pub const RELOAD: &str = "host.reload";
 
 /// How each is asked.
 pub const JSON: &str = "host.json/1";

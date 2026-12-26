@@ -1,6 +1,7 @@
 //! `phux plugin log`: the recent plugin action and hook runs recorded in
 //! the per-profile run log ([`phux_plugin::run_log`]).
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use phux_plugin::PluginActionOutcome;
@@ -17,11 +18,12 @@ pub(super) fn run_log(
     failed: bool,
     json: bool,
     startup: Option<&str>,
+    state: &Path,
 ) -> ExitCode {
     if let Some(id) = startup {
-        return run_startup_log(id, limit, json);
+        return run_startup_log(id, limit, json, state);
     }
-    let path = run_log::default_path();
+    let path = state.join(run_log::RUN_LOG_FILE);
     let records = match run_log::read(&path) {
         Ok(records) => records,
         Err(err) => {
@@ -154,9 +156,8 @@ fn failure_detail(run: &RunRecord) -> Vec<&str> {
     tail
 }
 
-fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
-    let state = phux_config::instance::state_dir();
-    let logs = match phux_plugin::startup_log::list_logs(&state) {
+fn run_startup_log(id: &str, limit: Option<u32>, json: bool, state: &Path) -> ExitCode {
+    let logs = match phux_plugin::startup_log::list_logs(state) {
         Ok(logs) => logs,
         Err(err) => {
             return super::fail(

@@ -23,6 +23,7 @@ use crate::plugin_startup::{PluginStartupConfig, StartupHandle, install};
 pub(super) struct Plugins {
     hooks: HookDispatcher,
     heard: Heard,
+    pub(super) scripts: StartupHandle,
 }
 
 impl Plugins {
@@ -70,15 +71,17 @@ impl Beside {
         let log = config.state_dir.join(phux_plugin::run_log::RUN_LOG_FILE);
         let hooks = config.initial_hooks(HookCatalog::default());
         let hooks = spawn_hook_dispatcher(hooks, Some(socket.clone()), Some(log));
-        let id = host.with(|server, _| {
-            let heard = Heard::new(&server.known);
-            let hooks = hooks.clone();
-            server.plugins = Some(Plugins { hooks, heard });
-            server.id
-        });
         let stop = CancellationToken::new();
-        let id = id.as_bytes().to_vec();
-        let (scripts, over) = install(config, socket, id, Some(hooks), stop.clone());
+        let id = host.with(|server, _| server.id.as_bytes().to_vec());
+        let given = Some(hooks.clone());
+        let (scripts, over) = install(config, socket, id, given, stop.clone());
+        host.with(|server, _| {
+            server.plugins = Some(Plugins {
+                hooks,
+                heard: Heard::new(&server.known),
+                scripts: scripts.clone(),
+            });
+        });
         Self {
             scripts,
             over,

@@ -100,6 +100,7 @@ const fn stays(command: &Command) -> bool {
             | Command::Creator(_)
             | Command::Audit(_)
             | Command::PreviewUpgrade(_)
+            | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)
             | Command::Doctor(_)
