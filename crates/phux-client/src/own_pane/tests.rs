@@ -1,5 +1,3 @@
-use phux_core::process::{ExitOutcome, ProcessExit, ProcessIdentity, TerminalProcessState};
-
 use phux_resource::proc_query::Ancestry;
 use serde_json::{Value, json};
 
@@ -15,18 +13,10 @@ fn own(pids: &[i32]) -> Ancestry {
     }
 }
 
-fn seen(server: i32, child: Option<i32>, exit: Option<ProcessExit>) -> Seen {
-    let child = child.map(|pid| ProcessIdentity {
-        pid,
-        start_ms: None,
-    });
+fn seen(server: i32, pane: Pane) -> Seen {
     Seen {
         server: Some(server),
-        pane: Pane::Known(Some(Box::new(TerminalProcessState {
-            child,
-            exit,
-            ..Default::default()
-        }))),
+        pane,
         hidden: false,
         says: None,
     }
@@ -74,7 +64,7 @@ fn a_tmux_client_counts_only_for_a_process_still_in_its_tmux_pane() {
 /// platform: the pids are all the rule sees.
 #[test]
 fn a_daemon_and_its_children_are_not_the_pane_that_started_it() {
-    let root = pane_process(Ok(seen(9, Some(40), None)), 5, false);
+    let root = pane_process(Ok(seen(9, Pane::Runs(Some(40)))), 5, false);
     assert_eq!(root, Ok(40));
     // A shell under a tool runner under the daemon 52.
     for pids in [&[68, 72, 52, 68][..], &[52, 52]] {
@@ -99,14 +89,7 @@ fn what_could_not_be_checked_is_not_disproved() {
             "{says}: {found:?}"
         );
     };
-    unknown(Ok(seen(9, None, None)), "does not say");
-    let unsaid = Seen {
-        server: Some(9),
-        pane: Pane::Known(None),
-        hidden: false,
-        says: None,
-    };
-    unknown(Ok(unsaid), "does not say");
+    unknown(Ok(seen(9, Pane::Runs(None))), "does not say");
     unknown(Err(AttachError::Disconnected), "did not say");
     let cut_short = Ancestry {
         pids: vec![68, 72, 68],
@@ -114,16 +97,9 @@ fn what_could_not_be_checked_is_not_disproved() {
     };
     assert!(matches!(elsewhere(&cut_short, false), Found::Unknown(_)));
 
-    let ended = ProcessExit::observed(ExitOutcome::exited(0), None);
-    let gone = Seen {
-        server: Some(9),
-        pane: Pane::Gone,
-        hidden: false,
-        says: None,
-    };
-    for seen in [gone, seen(9, Some(40), Some(ended))] {
+    for pane in [Pane::Gone, Pane::Ended] {
         assert!(matches!(
-            pane_process(Ok(seen), 5, false),
+            pane_process(Ok(seen(9, pane)), 5, false),
             Err(Found::Not(_))
         ));
     }
@@ -138,7 +114,7 @@ fn a_hidden_pane_is_what_its_server_says_else_taken_at_its_word() {
         let seen = Seen {
             hidden: true,
             says,
-            ..seen(0, Some(40), None)
+            ..seen(0, Pane::Runs(Some(40)))
         };
         pane_process(Ok(seen), 5, in_tmux)
     };
