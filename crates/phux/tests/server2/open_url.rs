@@ -37,12 +37,11 @@ fn a_person_says_whether_a_link_is_opened() {
         (client, seen)
     };
     // One that cannot open it, or whose person cannot say yes, is not waited for.
-    let mut others = Vec::new();
     for (n, (features, only_looks)) in [(&[][..], false), (&["open_link"], true)]
         .into_iter()
         .enumerate()
     {
-        others.push(comes(features, only_looks));
+        let _other = comes(features, only_looks);
         opens("https://acme.example/a", &format!("alone{n}-"));
         shows(&server, &at, &format!("alone{n}-1"));
     }
