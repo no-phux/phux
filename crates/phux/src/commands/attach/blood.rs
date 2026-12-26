@@ -21,7 +21,7 @@ use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
 use super::bridge::{Bridge, Ending};
-use super::far::WAY_ENV;
+use super::far::{self, WAY_ENV};
 use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
@@ -33,10 +33,12 @@ use super::reconnect::{ReconnectOutcome, reconnect_failure_lines, reconnect_poli
 use crate::commands::rec::RecordSpec;
 
 mod client;
+mod computers;
 mod record;
 mod words;
 
 pub(super) use client::{Client, chosen};
+use computers::{host_arguments, others};
 
 /// The executable of a Blood client to use in place of the one phux chooses.
 pub(crate) const CLIENT_ENV: &str = "PHUX_BLOOD_TUI";
@@ -65,8 +67,8 @@ const STEADY: Duration = Duration::from_secs(30);
 /// refused first, so the caller says so as it does for the built-in TUI. A
 /// client that crashes is started again in the session it showed, as everything
 /// else is on the server; but not one that crashed within [`STEADY`] of that,
-/// nor in the middle of a recording. A client that fails is reported on the restored terminal and exits the
-/// process. None: phux's own client could not attach, which has been said, and
+/// nor in the middle of a recording. A client that fails is reported on the
+/// restored terminal and exits the process. None: phux's own client could not attach, which has been said, and
 /// the caller goes on with the built-in TUI.
 pub(super) async fn attach(
     client: &Client,
@@ -169,7 +171,7 @@ async fn attached(
     again: bool,
 ) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
-        && !super::far::is_way(socket)
+        && !far::is_way(socket)
         && let Ok(view) = phux_client::state::get_state(socket).await
         && super::local::session_is_missing(view.snapshot(), name)
     {
@@ -192,7 +194,7 @@ async fn attached(
     let (socket, host) = match (&bridge, dial) {
         (None, Dial::Uds(socket)) => (
             socket.as_path(),
-            super::far::behind(socket).map_or_else(Vec::new, host_arguments),
+            far::behind(socket).map_or_else(Vec::new, host_arguments),
         ),
         (Some(bridge), _) => {
             let there = (dial.peer_label(), bridge.through());
@@ -284,43 +286,6 @@ fn go_to(elsewhere: &str) -> ! {
         .exec();
     error!("could not go to {session} on {host}: {error}");
     std::process::exit(1)
-}
-
-/// The computers that the person can go to from this one, by a way through the
-/// server here, and back.
-fn others(host: &[OsString]) -> Vec<OsString> {
-    let mut names = super::far::all_linked();
-    if let Some(at) = host.get(1).filter(|_| !names.is_empty()) {
-        names.retain(|name| at != name.as_str());
-        names.push(hosts::LOCAL_HOST.to_owned());
-    }
-    let each = names.into_iter();
-    each.flat_map(|name| ["--linked".into(), name.into()])
-        .collect()
-}
-
-/// What the client is told of a server on another machine: its name, how it
-/// is reached, and whether this machine's ssh-agent is served to it.
-fn host_arguments((label, through): (String, &str)) -> Vec<OsString> {
-    let name = match hosts::recorded_origin() {
-        Some(hosts::AttachOrigin::Remote(name)) => Some(name),
-        _ => None,
-    };
-    let forwards_agent = name.as_ref().is_some_and(|name| {
-        phux_config::loader::load().is_ok_and(|config| {
-            (config.remote.iter()).any(|entry| entry.name == *name && entry.forward_agent)
-        })
-    });
-    let mut args: Vec<OsString> = vec![
-        "--host".into(),
-        name.unwrap_or(label).into(),
-        "--transport".into(),
-        through.into(),
-    ];
-    if forwards_agent {
-        args.push("--agent".into());
-    }
-    args
 }
 
 /// What this attach asks for, or the part the client has no way to be told.
