@@ -130,10 +130,11 @@ async fn open(mut two: Two, target: &str, about: About) -> Done {
     let applied = two.link.done(&open).await?;
     let made = applied.blocks.first().ok_or_else(gone)?;
     let resource = address(&ResourceId::local(made.alias.0));
-    if let Some(stage) = two
-        .not_started(same(&made.block.block).map_err(LinkError::from)?)
-        .await?
-    {
+    let session = same(&made.block.block).map_err(LinkError::from)?;
+    if let Some(stage) = two.not_started(session).await? {
+        // What never was is not to stand there. It may be gone already.
+        let close = Request::close(CloseTarget::Block(session), 0);
+        drop(two.link.done(&close).await);
         let why = AgentSessionError::Refused(format!("the session did not start: {stage}"));
         return Ok(no(&two, "agent session open", &why));
     }
@@ -348,26 +349,32 @@ fn the_session<'a>(
     }
 }
 
+fn why_over(outcome: Option<&Known<Outcome>>) -> String {
+    match outcome.and_then(Known::known) {
+        Some(Outcome::NotStarted { stage, .. }) => stage.clone(),
+        _ => "it has just ended".to_owned(),
+    }
+}
+
 impl Two {
     /// Wait until a session was started, and say how far it got when it was not.
     async fn not_started(&mut self, session: BlockKey) -> Result<Option<String>, Refusal> {
         loop {
             let view = self.view()?;
-            if let Some(block) = view.block(session) {
-                let run = block.run.as_deref();
-                if run.is_some_and(|run| run.state == RunState::Running) {
-                    return Ok(None);
+            let run = view.block(session).and_then(|block| block.run.as_deref());
+            match run.map(|run| run.state) {
+                Some(RunState::Starting) | None => {}
+                Some(RunState::Failed | RunState::Ended) => {
+                    return Ok(Some(why_over(run.and_then(|run| run.outcome.as_ref()))));
                 }
-            } else {
-                let left = view.left().iter().find(|left| left.block == session);
-                let outcome = left.and_then(|left| match &left.why {
-                    Known::Known(LeftWhy::Ended { outcome }) => outcome.known(),
-                    _ => None,
-                });
-                return Ok(Some(match outcome {
-                    Some(Outcome::NotStarted { stage, .. }) => stage.clone(),
-                    _ => "it has just gone".to_owned(),
-                }));
+                Some(RunState::Running | RunState::Stopping | RunState::Lost) => return Ok(None),
+            }
+            // Before it is heard of, it is in neither.
+            if let Some(left) = view.left().iter().find(|left| left.block == session) {
+                let Known::Known(LeftWhy::Ended { outcome }) = &left.why else {
+                    return Ok(Some("somebody closed it".to_owned()));
+                };
+                return Ok(Some(why_over(Some(outcome))));
             }
             self.link.next().await?;
         }
