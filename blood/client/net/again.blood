@@ -11,6 +11,15 @@ pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, s
 
 pub fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
 
+/// Whether nobody listens at a socket that is still there. A server that is stopped takes its socket away,
+/// so this one fell.
+pub fn fell(code: i32) -> bool { code == std.os.ECONNREFUSED }
+
+/// Starts a server that fell, for whoever is attached. It opens again what it had.
+pub fn raise() -> bphux.state.Errand {
+    bphux.state.Errand { args: ["server", "--ensure"], then: .SayAfter { before: "the server ended by itself and was started again" }, failed: "the server could not be started again" }
+}
+
 /// Asks a 1.x server for `target`. A 2.0 link greets for itself. `resumes` names the connection before
 /// this one to a server that counts what was typed. What the client can show for itself is left out of `offer`.
 pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], offer: bphux.Offer) {
@@ -47,6 +56,10 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
             next.renew()
             core.meet(move next)
             core.client.panes = std.mem.take(mut old.client.panes)
+            core.client.tabs = std.mem.take(mut old.client.tabs)
+            core.client.active = old.client.active
+            core.client.session = old.client.session.clone()
+            core.client.sessions = std.mem.take(mut old.client.sessions)
             core.contents = std.mem.take(mut old.contents)
         },
         .None => {},
