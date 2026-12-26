@@ -18,11 +18,13 @@ use tokio_util::sync::CancellationToken;
 use super::host::{Host, Server};
 use super::listeners::paired;
 use super::machine::refused;
+use super::rights::Rights;
+use crate::auth::is_tailnet_owner_id;
 use crate::edge2::Viewer;
 use crate::org_store::v2::Store;
+use crate::policy::ConnectionGrant;
 use crate::push::live::{Counts, post};
 use crate::push::{GrantValue, parse_grant};
-use crate::workload::is_canonical_credential_id;
 
 /// How often it is compared with what a card shows.
 const TICK: Duration = Duration::from_secs(5);
@@ -35,8 +37,7 @@ const MOST_NAME: usize = 64;
 struct Left {
     /// The record that the device is here on. When that goes, so does this.
     by: PrincipalId,
-    /// As the device said it.
-    to: String,
+    to: GrantValue,
 }
 
 /// See the [module](self).
@@ -61,8 +62,7 @@ impl Server {
             return Err(refused(why));
         }
         let left = ask.to.map(|to| {
-            let to = to.to_string();
-            parse_grant(to.as_bytes()).map_err(refused)?;
+            let to = parse_grant(to.to_string().as_bytes()).map_err(refused)?;
             serde_json::to_vec(&Left { by, to }).map_err(|why| refused(why.to_string()))
         });
         let left = left.transpose()?;
@@ -71,65 +71,70 @@ impl Server {
         let kept = store.put_absent(&device, left.as_deref());
         kept.map_err(|why| failed(&why))?;
         self.absent.shows.remove(&device);
-        self.absent.said_on.insert(device, client);
+        if left.is_some() {
+            self.absent.said_on.insert(device, client);
+        } else {
+            self.absent.said_on.remove(&device);
+        }
         Ok(())
     }
 
     /// Whom to post what now. It counts as shown from here on.
     pub(super) fn posts(&mut self) -> Vec<(GrantValue, Counts)> {
-        let store = self.registry.stored().store();
-        let left = store.and_then(Store::absent);
-        let left = left.unwrap_or_else(|why| {
-            tracing::warn!(%why, "what devices left for their absence can't be read");
-            Vec::new()
-        });
-        let is_here = |device: &String| {
-            let on = self.absent.said_on.get(device);
-            on.is_some_and(|client| self.clients.contains_key(client))
-        };
-        let (here, away): (Vec<_>, Vec<_>) = left.into_iter().partition(|(one, _)| is_here(one));
-        for (device, _) in here {
-            self.absent.shows.remove(&device);
-        }
-        if away.is_empty() {
+        let left = self.left_by_devices();
+        if left.is_empty() {
             return Vec::new();
         }
         let counts = self.counts();
-        away.into_iter()
-            .filter_map(|(device, left)| self.post_to(device, &left, counts))
-            .collect()
+        let mut posts = Vec::new();
+        for (device, to) in left {
+            let on = self.absent.said_on.get(&device);
+            if on.is_some_and(|client| self.clients.contains_key(client)) {
+                self.absent.shows.remove(&device);
+            } else if self.absent.shows.insert(device, counts) != Some(counts) {
+                posts.push((to, counts));
+            }
+        }
+        posts
     }
 
-    fn post_to(
-        &mut self,
-        device: String,
-        left: &[u8],
-        counts: Counts,
-    ) -> Option<(GrantValue, Counts)> {
-        if self.absent.shows.get(&device) == Some(&counts) {
-            return None;
+    /// What devices left that may still hear it. That of any other is not kept.
+    fn left_by_devices(&mut self) -> Vec<(String, GrantValue)> {
+        let store = self.registry.stored().store();
+        let left = store.and_then(Store::absent).unwrap_or_else(|why| {
+            tracing::warn!(%why, "what devices left for their absence can't be read");
+            Vec::new()
+        });
+        if left.is_empty() {
+            return Vec::new();
         }
-        let left: Left = serde_json::from_slice(left).ok()?;
-        if !self.is_let_in(&left.by)? {
-            self.forget_absent(&device);
-            return None;
+        let paired = self.records.as_deref().and_then(paired);
+        let mut may = Vec::new();
+        for (device, left) in left {
+            let left = serde_json::from_slice::<Left>(&left).ok();
+            let hears = left.as_ref().map_or(Some(false), |left| {
+                self.may_hear(&left.by, paired.as_deref())
+            });
+            match (hears, left) {
+                (Some(true), Some(left)) => may.push((device, left.to)),
+                (Some(false), _) => self.forget_absent(&device),
+                _ => {}
+            }
         }
-        let to = parse_grant(left.to.as_bytes()).ok()?;
-        self.absent.shows.insert(device, counts);
-        Some((to, counts))
+        may
     }
 
-    /// Whether whoever left it could still come in. `None`: that can't be read
-    /// now.
-    fn is_let_in(&self, by: &PrincipalId) -> Option<bool> {
+    /// Whether whoever left it could still ask for it. `None`: that can't be
+    /// read now.
+    fn may_hear(&self, by: &PrincipalId, paired: Option<&[ConnectionGrant]>) -> Option<bool> {
         let PrincipalId::Credential(id) = by else {
             return Some(true);
         };
-        if !is_canonical_credential_id(id) {
-            return Some(false);
+        if is_tailnet_owner_id(id) {
+            return Some(self.tailnet_owner);
         }
-        let grants = paired(self.records.as_ref()?)?;
-        Some(grants.iter().any(|grant| grant.principal() == by))
+        let mut theirs = paired?.iter().filter(|grant| grant.principal() == by);
+        Some(theirs.any(|grant| Rights::new(grant, false, &self.known).approves()))
     }
 
     fn forget_absent(&mut self, device: &str) {

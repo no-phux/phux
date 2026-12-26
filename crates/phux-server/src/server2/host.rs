@@ -104,6 +104,8 @@ pub(super) struct Server {
     pub(super) at: PathBuf,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
+    /// Whether the owner's own tailnet devices come in without a record.
+    pub(super) tailnet_owner: bool,
     /// Where others come in, and what became of each listener.
     pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
@@ -170,6 +172,7 @@ impl Host {
                 forwards: Forwards::default(),
                 at: PathBuf::new(),
                 records: None,
+                tailnet_owner: false,
                 reached_at: ListenerReport::default(),
                 door,
                 returns: None,
