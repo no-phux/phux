@@ -218,6 +218,42 @@ async fn pictures_do_not_pile_up() -> Tested {
     LocalSet::new().run_until(pile).await
 }
 
+/// A small picture that comes after a large one of another view goes out after
+/// one part of that, and the key behind it after the next.
+#[test]
+fn pictures_take_turns() -> Tested {
+    let (out, mut written) = Out::new();
+    let [large, small] = [1, 2].map(StreamId::new);
+    let (large, small) = (large.ok_or("no stream")?, small.ok_or("no stream")?);
+    let part = |stream, index| wire::server::CutChunk {
+        stream,
+        cut: 1,
+        index,
+        bytes: wire::Data(Bytes::from_static(b"part")),
+    };
+    for index in 0..4 {
+        out.say_picture(part(large, index));
+    }
+    out.say_picture(part(small, 0));
+    out.say(wire::server::CutReady {
+        stream: small,
+        cut: 1,
+    });
+    let mut bytes = BytesMut::new();
+    let mut streams = Vec::new();
+    while written.pull(&mut bytes) {
+        while let Some(frame) = split_frame(&mut bytes)? {
+            streams.push(match wire::FromServer::decode(&frame.freeze())? {
+                wire::FromServer::Client(ToClient::CutChunk(chunk)) => chunk.stream.get(),
+                wire::FromServer::Client(ToClient::CutReady(ready)) => ready.stream.get(),
+                other => return Err(format!("{other:?}").into()),
+            });
+        }
+    }
+    assert_eq!(streams, [1, 2, 1, 2, 1, 1]);
+    Ok(())
+}
+
 async fn soon() {
     tokio::time::sleep(COMES_WITHIN + Duration::from_millis(1)).await;
 }
