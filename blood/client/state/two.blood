@@ -75,7 +75,8 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
     match news {
         .Nothing => {},
         .Changed => c.show_two(),
-        .Gone => c.finish(detach_reason(2)),
+        // The server says no more: somebody ended it, or its last program did.
+        .Gone => c.finish("the session has ended"),
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .NoSession { why } => { c.no_session = true; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
