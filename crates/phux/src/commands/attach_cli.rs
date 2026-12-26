@@ -74,6 +74,9 @@ fn attach_remote_target(
 ) -> ExitCode {
     use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
 
+    if let Some(linked) = commands::attach::far::linked(target) {
+        return commands::attach::remote::run_attach_linked(&linked, session, rec);
+    }
     let target = match parse_target(target) {
         Ok(target) => target,
         Err(err) => {

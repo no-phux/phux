@@ -52,6 +52,7 @@ pub(super) fn not_allowed(what: &str) -> No {
 const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
     match message {
         FromClient::Hello(_)
+        | FromClient::To(_)
         | FromClient::Ping(_)
         | FromClient::Detach(_)
         | FromClient::Apply(_)

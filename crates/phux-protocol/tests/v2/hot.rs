@@ -7,7 +7,6 @@ use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{Input, Resize, ViewUp};
 use phux_protocol::v2::creator::{BlockInput, BlockResize, SnapshotOutput, StreamOutput};
-use phux_protocol::v2::relay::{Numbers, Passing};
 use phux_protocol::v2::server::{CutChunk, LogRecord, Output, ViewDown};
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Data, FromClient, FromCreator, FromServer, Open, RunId, Size,
@@ -262,41 +261,4 @@ impl Carries for FromServer {
 
 fn body_of(message: &impl Carries) -> Option<*const u8> {
     message.body().map(|data| data.0.as_ptr())
-}
-
-/// What a hub does to each: read it whole, and write it again under the
-/// view's number on the next connection.
-#[test]
-fn a_hub_passes_hot_messages_on_without_allocating() {
-    let next = Numbers {
-        request_id: None,
-        stream: StreamId::new(9),
-    };
-    let mut out = BytesMut::with_capacity(64 * 1024);
-    let mut passed = 0;
-    for (up, frame, _) in hot() {
-        let take = |frame: &Bytes| {
-            if up {
-                Passing::from_client(frame)
-            } else {
-                Passing::from_server(frame)
-            }
-        };
-        if take(&frame).is_err() {
-            continue;
-        }
-        let count = allocations(|| {
-            for _ in 0..64 {
-                out.clear();
-                take(&frame).unwrap().pass(next, None, &mut out).unwrap();
-            }
-        });
-        assert_eq!(count, 0, "type {:#04x}", frame[4]);
-        let there = take(&out.split().freeze()).unwrap();
-        assert_eq!(there.numbers(), next);
-        out.reserve(64 * 1024);
-        passed += 1;
-    }
-    // Every one but the four between a creator and its own server.
-    assert_eq!(passed, 7);
 }

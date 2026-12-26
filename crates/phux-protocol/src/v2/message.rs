@@ -24,12 +24,6 @@ use crate::wire::framing::{LENGTH_PREFIX_LEN, check_frame};
 
 /// Id of the request field.
 pub(super) const FIELD_REQUEST: u32 = 1;
-/// Id of the stream field.
-pub(super) const FIELD_STREAM: u32 = 2;
-/// Id of the caller field.
-pub(super) const FIELD_CALLER: u32 = 3;
-/// Id of the field that says who asked another host.
-pub(super) const FIELD_ASKED_BY: u32 = 15;
 
 /// One message's schema row.
 #[derive(Debug, Clone, Copy)]

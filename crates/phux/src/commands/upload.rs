@@ -186,6 +186,8 @@ pub(super) fn managed_target(dial: Dial) -> Target {
             target.ssh_askpass = askpass;
             return target;
         }
+        #[cfg(all(unix, feature = "line2"))]
+        Dial::Linked { socket, computer } => return Target::linked(socket, computer),
         Dial::Ws(ws) => {
             let mut target = Target::ws(ws.url);
             target.token = ws.token;

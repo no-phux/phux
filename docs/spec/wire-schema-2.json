@@ -487,7 +487,7 @@
           "type": "u16"
         },
         {
-          "doc": "Fixed bytes a 1.x server needs in order to read this far. A 2.0 server ignores them.",
+          "doc": "Fixed bytes a 1.x server needs to read on. Ignored in 2.0.",
           "id": 5,
           "name": "legacy",
           "required": true,
@@ -536,7 +536,7 @@
           "type": "flag"
         },
         {
-          "doc": "Names of optional things it can do, and of kinds of change it knows that are not in 2.0.0.",
+          "doc": "Optional things it can do, and kinds of change it knows that are not in 2.0.0.",
           "id": 18,
           "name": "features",
           "required": false,
@@ -550,7 +550,7 @@
           "type": "u32"
         },
         {
-          "doc": "Whether it only looks. Whatever it asks for that changes anything is then refused.",
+          "doc": "Whether it only looks: what changes anything is then refused.",
           "id": 20,
           "name": "only_looks",
           "required": false,
@@ -2961,6 +2961,29 @@
       "from": "client",
       "name": "VIEW_SHOWN",
       "type_byte": "0x73"
+    },
+    {
+      "answer": "DONE",
+      "doc": "Asks for a computer that this server has linked. Only before `HELLO`: what follows `DONE` is for that computer, `HELLO` first.",
+      "fields": [
+        {
+          "doc": "Echoed in the answer.",
+          "id": 1,
+          "name": "request_id",
+          "required": true,
+          "type": "u32"
+        },
+        {
+          "doc": "Its name here, never an address.",
+          "id": 4,
+          "name": "computer",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "from": "client",
+      "name": "TO",
+      "type_byte": "0x74"
     },
     {
       "answer": "PONG",
