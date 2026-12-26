@@ -59,11 +59,11 @@ complete coverage.
 On a phux 2.0 server it is `schema_version: 5`: `sessions[]`, `blocks[]` with
 whatever kind they are, and `computers[]` for the linked ones (`name`,
 `reachable`, `error` if it is away, `sessions[]`). With `SESSION`, `computers`
-is empty.
+is empty. `--all` adds those you added.
 
-`phux ls --all --json` (`schema_version: 1`) lists `hosts[]` in registry order
+On 1.x `phux ls --all --json` (`schema_version: 1`) lists `hosts[]` in registry order
 after `kind: "local"` (`name: "local"`, hostname as `label`). Remote hosts add
-`endpoint` and use the registry name for `name` and `label`. Probes run
+`endpoint` and are named as registered. Probes run
 concurrently with 3 s each; `reachable: false` gives `[]` and `error` (exit
 0). Registry read failure exits 1 (`remote_unresolved`).
 

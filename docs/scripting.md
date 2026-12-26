@@ -381,7 +381,7 @@ refused by name with `unsupported_server`, exit 2.
 | On 1.x | On 2.0 |
 | --- | --- |
 | `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
-| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
+| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. `--all` adds to `computers[]` |
 | `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by` and `ports` are the same; the rest is under `block` |
 | `resource methods`: `facet` | `effect` |
 | A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
