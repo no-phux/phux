@@ -90,7 +90,7 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     if focus_of(c) != .Some(t.pane.clone()) { i.out.push(.FocusPane { pane: t.pane.clone() }) }
     if t.text.is_empty() { i.trip = .None; return }
     let .Some(p) = c.pane(t.pane) else { i.look_again(); return }
-    let hits: Vec<vt.SearchMatch> = if p.replica.drawable() { vt.search_find_all(screen_of(p.replica.screen), t.text) } else { [] }
+    let hits: Vec<vt.SearchMatch> = if p.replica.drawable() { matches_of(p.replica.screen, t.text) } else { [] }
     // Older lines may still be on their way.
     if hits.len() <= t.nth && !late { i.look_again(); return }
     i.trip = .None

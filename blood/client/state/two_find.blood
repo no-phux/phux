@@ -16,7 +16,7 @@ pub fn Core.find_due(mut c: Core) {
     }
     let text = std.mem.take(mut c.to_find) ?? { return }
     c.find_in = names
-    c.hunt_in(Hunt { text, exact: true, each: 20, most: 500 }, panes)
+    c.hunt_in(Hunt { exact: is_exact(text), text, each: 20, most: 500 }, panes)
 }
 
 priv fn list_blocks(v: bphux.two.View, mut panes: Vec<PaneId>, mut names: Vec<(PaneId, str)>) {

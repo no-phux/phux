@@ -25,7 +25,7 @@ pub fn App.search(mut a: App, w: u64, text: str) {
     a.end_search()
     if wanted.is_empty() { return }
     let s = Search { text: wanted.clone(), all: a.sought(w), old: true }
-    let exact = wanted.lower() != wanted
+    let exact = bphux.state.is_exact(wanted)
     if move old is .Some(o) { for h in o.hits { if from_of(h.text, wanted, exact) is .Some(from) { s.hits.push(desk.base.Hit { from, ..h }) } } }
     for l in mut a.lines {
         let panes: Vec<bphux.state.PaneId> = []
