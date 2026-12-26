@@ -25,8 +25,7 @@ mod config_sections;
 pub mod connections;
 mod credentials;
 pub mod delegation;
-mod directory;
-mod download;
+pub(crate) mod directory;
 mod ephemeral_listener;
 pub(crate) mod forward;
 pub mod idempotent_create;
@@ -35,7 +34,7 @@ pub mod keyed_ops;
 pub(crate) mod open_url;
 pub mod operation_dedupe;
 pub(crate) mod organization;
-mod path_search;
+pub(crate) mod path_search;
 mod peer_pane;
 pub mod perf_control;
 /// Shared per-generation state both pane output pumps enforce.

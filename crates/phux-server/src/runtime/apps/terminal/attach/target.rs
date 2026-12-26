@@ -1,7 +1,7 @@
 //! `ATTACH` target resolution and inherited working directories.
 
 use super::*;
-use phux_terminal_api::actor::TerminalResource as _;
+use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 
 /// A new pane's working directory from `defaults.cwd-inheritance` when the
 /// spawn left `cwd` unset; `None` starts in the home directory. The spawn's
@@ -101,10 +101,14 @@ fn path_to_string(path: &std::path::Path) -> Option<String> {
     path.to_str().map(ToOwned::to_owned)
 }
 
-/// Ask `handle`'s Terminal engine for its PTY child's live CWD. `None` for a
-/// non-Terminal, a gone actor, or an unsupported query.
+/// [`directory`] of `handle`, and `None` for a non-Terminal.
 pub(crate) async fn query_pane_cwd(handle: ResourceHandle) -> Option<String> {
-    let terminal = handle.terminal().ok()?;
+    directory(handle.terminal().ok()?).await
+}
+
+/// Ask a Terminal's engine for its PTY child's live CWD. `None` for a gone
+/// actor or an unsupported query.
+pub(crate) async fn directory(terminal: &TerminalHandle) -> Option<String> {
     let (reply, rx) = tokio::sync::oneshot::channel();
     terminal.pwd.send(PwdRequest { reply }).await.ok()?;
     rx.await.ok().flatten()

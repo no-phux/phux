@@ -7,28 +7,30 @@ use std::time::Duration;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::caps::ImageProtocolSet;
-use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
-    SizeUnit, Started, Status, Stop, StreamWriter, ViewFailed, ViewStart,
+    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
+    Stop, StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{
-    ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
+    ProcessFacetRequest, ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
 };
-use tokio::sync::{broadcast, oneshot};
+use phux_terminal_api::agent_detect::AgentDetectEvent;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::last::Last;
+use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{FROZEN, Runs, SCREEN, VT, lock, named, ready};
+use super::{FROZEN, Runs, SCREEN, VT, found, lock, named, ready, screen};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -51,6 +53,7 @@ pub(super) struct Run {
     port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
+    question: Arc<Mutex<Question>>,
     signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
@@ -82,6 +85,7 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
+            question: Arc::default(),
             signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
@@ -92,7 +96,9 @@ impl Run {
             output: engine.handle.output.subscribe(),
             exit: engine.exit_notify,
             events: engine.events,
+            found: engine.agent_state,
             status: Status::default(),
+            detail: Detail::default(),
             last,
             says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
@@ -101,8 +107,6 @@ impl Run {
         };
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);
-        // The engine stops saying what it finds out of agents when nobody
-        // listens. Agents are creators of their own, later.
         tokio::task::spawn_local(follow.all());
         Ok(run)
     }
@@ -226,13 +230,28 @@ async fn draw_with(
     })
 }
 
+/// Whether the program the terminal was started with is the one that reads what
+/// is typed, as the system has it now. When nobody can say, it may be.
+async fn is_child_in_front(terminal: &TerminalHandle) -> bool {
+    let (reply, process) = oneshot::channel();
+    let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
+    let Some(process) = asked.ok().and(process.await.ok()) else {
+        return true;
+    };
+    let child = process.child.map(|child| child.pid);
+    child.is_some() && process.foreground.map(|front| front.pgid) == child
+}
+
 /// Passes on what one engine says.
 struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
     exit: Option<oneshot::Receiver<ExitOutcome>>,
     events: EventSource,
+    /// What the engine finds out about the program, while it does.
+    found: Option<mpsc::Receiver<AgentDetectEvent>>,
     /// What was last said of it.
     status: Status,
+    detail: Detail,
     last: Last,
     says: Says,
     /// Always there, but while it is moved past a picture.
@@ -264,6 +283,14 @@ fn missed(
         }
     }
     missed
+}
+
+/// The next one, and `None` once when no more come.
+async fn next<T>(from: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
+    match from {
+        Some(from) => from.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 impl Follow {
@@ -298,6 +325,7 @@ impl Follow {
                 },
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
+                found = next(&mut self.found) => self.found(found),
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }
@@ -333,13 +361,34 @@ impl Follow {
         }
     }
 
+    fn found(&mut self, found: Option<AgentDetectEvent>) {
+        let Some(found) = found else {
+            self.found = None;
+            return;
+        };
+        if let AgentDetectEvent::AskSentinel(asked) = found {
+            let (over, ask) = lock(&self.run.question).asks(asked);
+            if let Some(over) = over {
+                self.run.port.withdraw_ask(&over);
+            }
+            if let Some(ask) = ask {
+                self.run.port.ask(ask);
+            }
+            return;
+        }
+        if let Some(activity) = found::tell(&mut self.detail, found) {
+            self.status.activity = activity;
+        }
+        self.status.detail = serde_json::to_value(&self.detail).ok();
+        if let Some(occupant) = &self.detail.occupant {
+            lock(&self.run.question).occupied(occupant);
+        }
+        self.run.port.status(self.status.clone());
+    }
+
     fn event(&mut self, event: AgentEvent) {
         match event {
-            AgentEvent::TitleChanged { title } => {
-                let mut title: String = title.chars().filter(|c| !c.is_control()).collect();
-                title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
-                self.status.title = (!title.is_empty()).then_some(title);
-            }
+            AgentEvent::TitleChanged { title } => self.status.title = found::line(&title),
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
                 if fits {
@@ -372,6 +421,10 @@ impl Follow {
         }
         if self.status.note.take().is_some() {
             self.run.port.status(self.status.clone());
+        }
+        let asked = lock(&self.run.question).close();
+        if let Some(ask) = asked {
+            self.run.port.withdraw_ask(&ask);
         }
         self.says.rest(&self.run.port);
         self.keep();
@@ -417,14 +470,25 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        if call.method.as_str() == GET_SCREEN {
+            return Box::pin(screen::answer(self.terminal.clone(), call));
+        }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
         }
         Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }
 
-    fn answer(&self, _: Answer) -> Local<AnswerVerdict> {
-        ready(AnswerVerdict::TooLate)
+    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
+        if self.is_over() {
+            return ready(AnswerVerdict::TooLate);
+        }
+        let (question, typed) = (self.question.clone(), self.typed.clone());
+        let terminal = self.terminal.clone();
+        Box::pin(async move {
+            let is_back = is_child_in_front(&terminal).await;
+            lock(&question).answer(&answer, &typed, is_back)
+        })
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

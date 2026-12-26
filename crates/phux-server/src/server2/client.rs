@@ -6,9 +6,12 @@ use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
+use phux_core::block::Caller;
 use phux_protocol::ids::StreamId;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::server::{EventSent, ToClient};
+use phux_protocol::v2::server::{Detached, EventSent, ToClient};
+use phux_protocol::wire::frame::DetachReason;
 use tokio::sync::{Notify, mpsc};
 
 use crate::edge2::Viewer;
@@ -33,6 +36,12 @@ pub(super) struct Client {
     pub(super) name: String,
     pub(super) platform: Option<String>,
     pub(super) sees: Viewer<'static>,
+    /// What it may do to what it sees.
+    pub(super) may: Verbs,
+    /// How many methods it waits for.
+    pub(super) calls: usize,
+    /// Who it is, for what it does.
+    pub(super) caller: Caller,
     /// Whether a person is at it, which decides who takes a lease from whom.
     pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.
@@ -134,6 +143,15 @@ impl Out {
             stream: stream_of(message),
             is_picture,
         }));
+    }
+
+    /// Someone wants the client to leave. It is told so, and then given up.
+    pub(super) fn dismiss(&self) {
+        self.say(Detached {
+            reason: Some(DetachReason::Requested as u8),
+            message: Some("another client asked this one to leave".to_owned()),
+        });
+        self.over.notify_one();
     }
 
     /// Whether so much waits that another picture has to wait too. So at most
@@ -238,6 +256,17 @@ impl Written {
 }
 
 impl Client {
+    /// Whether it may change records in this way, as core asks.
+    pub(super) const fn may_do(&self, verb: phux_core::Verb) -> bool {
+        self.may.contains(match verb {
+            phux_core::Verb::Observe => Verb::Observe,
+            phux_core::Verb::Interact => Verb::Input,
+            phux_core::Verb::Organize => Verb::Organize,
+            phux_core::Verb::Create => Verb::Create,
+            phux_core::Verb::Terminate => Verb::Terminate,
+        })
+    }
+
     /// What it can see.
     pub(super) const fn viewer(&self) -> Viewer<'_> {
         self.sees

@@ -58,6 +58,9 @@ messages! {
             features: Option<Vec<String>> = 18,
             /// Most bytes it takes in one `CUT_CHUNK`.
             max_chunk_bytes: Option<u32> = 19,
+            /// Whether it only looks. Whatever it asks for that changes
+            /// anything is then refused.
+            only_looks: Option<bool> = 20,
         }
         /// Asks for a `PONG`. Allowed before `HELLO`. Same bytes as 1.x.
         Ping = 0x7F "PING" => "PONG" {
@@ -310,6 +313,18 @@ messages! {
             /// What, and how far. A time later than the server's own counts as
             /// now, or the block would never be unseen again.
             looked: Box<Looked> = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
+        }
+        /// Makes other clients leave, and never the one that asks: those that
+        /// show the session, or any at all.
+        DetachClients = 0x72 "DETACH_CLIENTS" => "DONE" {
+            /// Echoed in the answer.
+            request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
+            /// The session. Absent: every one of the host.
+            session: Option<SessionKey> = 4,
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,
         }

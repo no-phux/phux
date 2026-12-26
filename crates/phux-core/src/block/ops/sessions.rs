@@ -37,12 +37,13 @@ impl Work<'_> {
                 attrs,
                 tabs,
             } => {
-                self.may(Verb::Create, Record::Host)?;
+                // Finding one changes nothing.
                 if let Some(there) = self.named(name) {
                     self.not_closing(CloseTarget::Session(there))?;
                     self.reply.session = Some(there);
                     return Ok(());
                 }
+                self.may(Verb::Create, Record::Host)?;
                 self.make_session(name, *lifetime, attrs, tabs)
             }
             Op::SessionRename { session, name } => {

@@ -2,7 +2,9 @@
 //!
 //! `LEASE_CLAIM` takes that right and gives it up. While a client holds it,
 //! what others put into the block is refused. It ends when the holder says
-//! so, when its time is up, with its connection and with the block. A person
+//! so, when its time is up and with the block. Without a time it ends with its
+//! connection; with one it goes on after that and is the principal's that took
+//! it, as in 1.x: a command that takes it for a while is gone at once. A person
 //! can always take it, also from another person, as in 1.x. An agent can't
 //! take it from a person.
 
@@ -18,7 +20,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use tokio::task::AbortHandle;
 
 use super::client::Client;
-use super::host::{Server, owner};
+use super::host::Server;
 use super::same;
 use crate::edge2::No;
 
@@ -32,7 +34,11 @@ pub(super) struct Leases {
 
 #[derive(Debug)]
 struct Lease {
-    client: u32,
+    client: wire::ClientRef,
+    /// Its connection is gone, and it holds for its time. From then on every
+    /// client of the same principal has it, so that who took it with one
+    /// command can type with the next. Until then it is that client's alone.
+    is_left: bool,
     kind: PrincipalKind,
     by: Caller,
     until: Option<Stamp>,
@@ -57,9 +63,16 @@ impl Leases {
     }
 
     /// Who has it, if that is not this client.
-    fn other(&self, block: BlockKey, client: u32) -> Option<&Lease> {
+    fn other(&self, block: BlockKey, client: u32, caller: &Caller) -> Option<&Lease> {
         let lease = self.all.get(&block)?;
-        (lease.client != client).then_some(lease)
+        (!lease.is_of(client, caller)).then_some(lease)
+    }
+}
+
+impl Lease {
+    fn is_of(&self, client: u32, caller: &Caller) -> bool {
+        let same = self.by.actor.principal == caller.actor.principal;
+        self.client.id == client || (self.is_left && same)
     }
 }
 
@@ -110,7 +123,7 @@ impl Server {
             let why = "nobody can type into that block";
             return Err(No::new(ErrorCode::InvalidCommand, "no_input", why));
         }
-        let other = self.leases.other(block, client);
+        let other = self.leases.other(block, client, &self.caller_of(client));
         if other.is_some_and(|other| !may_take(other.kind, kind))
             && let Some(no) = self.held_from(block, client)
         {
@@ -120,10 +133,15 @@ impl Server {
         let number = self.leases.taken;
         // Zero is no end, as in 1.x.
         let for_ms = for_ms.filter(|ms| *ms > 0).map(u64::from);
+        let holder = self.clients.get(&client).map(Client::reference);
+        let Some(holder) = holder else {
+            return Ok(());
+        };
         let lease = Lease {
-            client,
+            client: holder,
+            is_left: false,
             kind,
-            by: owner(),
+            by: self.caller_of(client),
             until: for_ms.map(|ms| Stamp(now.as_millis().saturating_add(ms))),
             number,
             _timer: for_ms.and_then(|ms| self.lease_timer(block, number, ms)),
@@ -149,12 +167,10 @@ impl Server {
 
     /// Why this client may not type into a block now, if it may not.
     pub(super) fn held_from(&self, block: BlockKey, client: u32) -> Option<No> {
-        let lease = self.leases.other(block, client)?;
-        let holder = self.clients.get(&lease.client).map(Client::reference);
-        let who = holder.as_ref().map_or("another client", |one| &one.name);
-        let why = format!("only {who} may type into it now");
+        let lease = self.leases.other(block, client, &self.caller_of(client))?;
+        let why = format!("only {} may type into it now", lease.client.name);
         let mut no = No::new(ErrorCode::InputLeaseHeld, "held", why);
-        no.refusal.held_by = holder.map(Into::into);
+        no.refusal.held_by = Some(lease.client.clone().into());
         Some(no)
     }
 
@@ -165,12 +181,17 @@ impl Server {
         }
     }
 
-    /// A client is gone, and with it what it held.
+    /// A client is gone, and with it what it held for no certain time.
     pub(super) fn end_leases_of(&mut self, client: u32) {
-        let all = self.leases.all.iter();
-        let theirs = all.filter(|(_, lease)| lease.client == client);
-        let theirs: Vec<_> = theirs.map(|(block, _)| *block).collect();
-        for block in theirs {
+        let all = self.leases.all.iter_mut();
+        let mut over = Vec::new();
+        for (block, lease) in all.filter(|(_, lease)| lease.client.id == client) {
+            lease.is_left = lease.until.is_some();
+            if !lease.is_left {
+                over.push(*block);
+            }
+        }
+        for block in over {
             self.end_lease(block);
         }
     }
@@ -178,7 +199,7 @@ impl Server {
     fn tell_lease(&mut self, block: BlockKey) {
         let lease = self.leases.all.get(&block).and_then(|lease| {
             let lease = wire::InputLease {
-                holder: self.clients.get(&lease.client)?.reference().into(),
+                holder: lease.client.clone().into(),
                 by: same::attribution(&lease.by)?,
                 until: lease.until.map(|at| wire::Stamp(at.as_millis())),
             };

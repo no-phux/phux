@@ -234,18 +234,33 @@ fn replay(
 ) -> Result<Applied, Refusal> {
     // 1.x answers anyone, except for a session that was only looked up.
     let anyone = given.line1 && !matches!(command.op, Op::SessionEnsure { .. });
-    let same_caller = receipt.actor.principal == caller.actor.principal
-        && receipt.actor.on_behalf_of == caller.actor.on_behalf_of;
-    if receipt.op != command.op || !(same_caller || anyone) {
+    if receipt.op != command.op || !(is_theirs(receipt, caller) || anyone) {
         return Err(Refusal::Reused);
     }
-    Ok(Applied {
-        operation: command.operation,
+    Ok(first_answer(receipt))
+}
+
+/// What an earlier request did, for the one who made it. `None` when no
+/// receipt of theirs is kept.
+#[must_use]
+pub fn answered(model: &Model, operation: OperationId, caller: &Caller) -> Option<Applied> {
+    let receipt = model.receipt(operation)?;
+    is_theirs(receipt, caller).then(|| first_answer(receipt))
+}
+
+fn is_theirs(receipt: &Receipt, caller: &Caller) -> bool {
+    receipt.actor.principal == caller.actor.principal
+        && receipt.actor.on_behalf_of == caller.actor.on_behalf_of
+}
+
+fn first_answer(receipt: &Receipt) -> Applied {
+    Applied {
+        operation: receipt.operation,
         transition: Transition::default(),
         effects: Vec::new(),
         reply: receipt.reply.clone(),
         replayed: true,
-    })
+    }
 }
 
 /// How many blocks a request asks to make.
