@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::io::Read as _;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
 
 use crate::box_there::Any;
 use crate::line::Computer;
@@ -137,5 +138,28 @@ fn an_app_says_whether_a_person_goes_there() -> Tested {
     until("a server there", || UnixStream::connect(far.socket()).ok());
     drop(way);
     pipe.wait()?;
+    Ok(())
+}
+
+/// What an agent's hook waits for keeps a person waiting.
+#[test]
+fn a_server_that_hangs_costs_no_more_than_was_allowed() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux2.sock");
+    // It takes the connection and says nothing.
+    let _hangs = UnixListener::bind(&socket)?;
+    let near = Any::start(2);
+    for verb in [
+        &["status", "--json"][..],
+        &["agent", "show", "--json", "@1"],
+    ] {
+        let mut asks = near.command(verb);
+        asks.env("PHUX_SOCKET", &socket).env("PHUX_TIMEOUT", "0.2");
+        let started = Instant::now();
+        assert_eq!(asks.output()?.status.code(), Some(4), "{verb:?}");
+        // Without it, a server has 5 s.
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(4), "{verb:?} took {took:?}");
+    }
     Ok(())
 }

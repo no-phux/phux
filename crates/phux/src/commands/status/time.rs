@@ -30,9 +30,7 @@ pub(super) fn format_uptime(secs: i64) -> String {
 pub(super) async fn within_timeout<T>(
     report: impl Future<Output = Result<T, AttachError>>,
 ) -> Result<T, AttachError> {
-    let set = std::env::var(crate::environment::TIMEOUT_ENV).ok();
-    let limit = set.and_then(|raw| crate::environment::deadline_from(Some(&raw)).ok().flatten());
-    let Some(limit) = limit else {
+    let Some(limit) = crate::environment::asked_deadline() else {
         return report.await;
     };
     tokio::time::timeout(limit, report)

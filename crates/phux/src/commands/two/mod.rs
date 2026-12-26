@@ -80,9 +80,10 @@ use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
+use crate::environment::asked_deadline;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-/// How long a server has for its welcome.
+/// How long a server has for its welcome, if `PHUX_TIMEOUT` does not say.
 const WELCOME: Duration = Duration::from_secs(5);
 
 pub(crate) use enter::{attach_there, begin_there};
@@ -281,7 +282,7 @@ impl Two {
 }
 
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, WELCOME).await
+    connect_within(socket, asked_deadline().unwrap_or(WELCOME)).await
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
