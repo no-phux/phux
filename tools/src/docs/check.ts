@@ -382,6 +382,8 @@ const HIDDEN = new Set([
   "host-pipe",
   "bootstrap",
   "idea",
+  // Only in a build with a 2.0 server, which no release is yet.
+  "creator",
 ]);
 
 interface Known {

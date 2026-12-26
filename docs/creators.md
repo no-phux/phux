@@ -7,9 +7,28 @@ publish: false
 Show things from your own program as blocks in phux: conversations, jobs,
 boards. This page is all you need; you don't have to read phux's source.
 
-> **Not in a release yet.** phux 2.0 gets a command that carries these lines
-> over your program's standard input and output. Until then, test against
-> `phux-creator-kit`, which speaks exactly what is written here.
+On a phux 2.0 server, run your program with:
+
+```sh
+phux creator run -- ./your-program
+```
+
+That joins its standard input and output to the server and carries the bytes
+without reading them. Its standard error stays with you. `--socket` names the
+server, as it does for other commands. If that server goes away, this command
+closes your program's input, gives it a few seconds to end, and starts it
+again when the server is back: your program sends the proof, as
+[below](#come-back). If the server is still there and lets the program go,
+this command stops the program and exits. Ctrl-C or TERM stops your program
+and then this command.
+
+A 1.x server is not this protocol. The command says: creators need a phux 2.0
+server, and this one is 1.x.
+
+Keep the proof: nothing can cancel one yet, and a creator that lost its proof
+starts anew, without the blocks it made before. So while your program is away,
+another program of yours can take its name without the proof. It gets none of
+your blocks, but it gets what is started from then on, until yours is back.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
 message. Every example below is played against phux's own test host, so it is
@@ -706,6 +725,11 @@ The exact JSON of each is in the
   twice.
 
 ## Test yours
+
+`phux creator run -- ./your-program` is the real door: the lines on this page,
+on a phux 2.0 server. A line may be at most the `line` in `limits`, and a
+longer one ends the connection. At most 32 programs may be connected at once;
+another is refused and told why.
 
 `phux-creator-kit` runs 32 checks against any creator, also one that is a
 program of its own. It cuts the connection after every message, repeats what
