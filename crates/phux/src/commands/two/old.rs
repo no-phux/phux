@@ -133,17 +133,17 @@ mod tests {
         }
     }
 
-    fn came(along: Along) -> Came {
+    fn came(along: Along) -> serde_json::Result<Came> {
         read(json!({ "along": along }))
     }
 
     /// As the server wrote it down.
-    fn read(came: Value) -> Came {
-        serde_json::from_value(came).unwrap()
+    fn read(came: Value) -> serde_json::Result<Came> {
+        serde_json::from_value(came)
     }
 
     #[test]
-    fn it_says_what_is_left_there() {
+    fn it_says_what_is_left_there() -> serde_json::Result<()> {
         assert_eq!(
             words(&old(Some((3, 1))), Some(7), None),
             "a phux 1.x server still runs here (pid 7). 3 panes in 1 session stay in it until they end"
@@ -153,26 +153,28 @@ mod tests {
             elsewhere: 2,
             others: 1,
             ..Along::default()
-        });
+        })?;
         assert!(words(&old(None), None, Some(&some)).ends_with(
             "until they end; their names, tabs and folders came along, but not 2 panes on other \
              computers and 1 document or page"
         ));
+        Ok(())
     }
 
     #[test]
-    fn it_says_what_came_from_one_that_is_gone() {
+    fn it_says_what_came_from_one_that_is_gone() -> serde_json::Result<()> {
         let all = came(Along {
             sessions: 12,
             tabs: 30,
             panes: 1,
             ..Along::default()
-        });
+        })?;
         assert_eq!(
             alone(&all),
             "12 sessions of phux 1.x came along, with 30 tabs and 1 pane"
         );
-        let none = read(json!({ "why": "it is damaged" }));
+        let none = read(json!({ "why": "it is damaged" }))?;
         assert!(alone(&none).ends_with("did not come along: it is damaged"));
+        Ok(())
     }
 }
