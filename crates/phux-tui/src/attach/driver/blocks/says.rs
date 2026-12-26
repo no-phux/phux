@@ -11,16 +11,12 @@
 //! with an input of its own that the server audits, and protocol 2 has none
 //! yet. Its bytes must never go in as if they were typed.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write as _};
-use std::rc::Rc;
 use std::time::Duration;
 
-use libghostty_vt::Terminal;
 use phux_client_core::blocks::title;
 use phux_client_core::engine::ClipboardText;
-use phux_client_core::engine::ghostty::clipboard_text;
 use phux_config::{ClipboardWrite, NotificationsCfg, NotifyMode};
 use phux_core::block::BlockKey;
 use phux_protocol::ids::StreamId;
@@ -33,7 +29,6 @@ use tokio::time::Instant;
 
 use super::change::{About, plain};
 use super::face::{Face, Fault};
-use super::pane::View;
 use crate::attach::copy::write_host_clipboard;
 use crate::attach::notify::Note;
 use crate::attach::notify::deliver::{self, Delivery, HostEnv};
@@ -42,32 +37,6 @@ use crate::settings::TuiSettings;
 
 /// How often one block notifies at most, as in 1.x.
 const EVERY: Duration = Duration::from_secs(10);
-
-/// What a program put on the clipboard and nobody took yet.
-#[derive(Debug, Default)]
-pub(super) struct Copied(Rc<RefCell<Option<ClipboardText>>>);
-
-impl Copied {
-    /// From now on, hear what is written to the clipboard in `terminal`.
-    pub(super) fn listen(&self, terminal: &mut Terminal<'static>) {
-        let copied = Rc::clone(&self.0);
-        let heard = phux_vt::effects::update(terminal, |on| {
-            on.clipboard_write = Some(Box::new(move |write| {
-                if let Some(text) = clipboard_text(&write) {
-                    copied.replace(Some(ClipboardText(text)));
-                }
-                write.reply(Ok(())).finish()
-            }));
-        });
-        if let Err(why) = heard {
-            tracing::warn!(%why, "what a program copies is not heard");
-        }
-    }
-
-    pub(super) fn take(&self) -> Option<ClipboardText> {
-        self.0.take()
-    }
-}
 
 /// What the server was told is on screen: the client and the server, the
 /// block with the keyboard, and all of them.
@@ -133,12 +102,11 @@ impl Face {
             return Ok(());
         }
         let mut panes = self.panes.iter_mut();
-        let of =
-            panes.find(|(_, pane)| matches!(pane.view, View::Open { stream, .. } if stream == on));
+        let of = panes.find(|(_, pane)| pane.shown.stream() == Some(on));
         let Some((key, pane)) = of else {
             return Ok(());
         };
-        let Some(text) = pane.copied() else {
+        let Some(text) = pane.shown.copied() else {
             return Ok(());
         };
         if self.focus != Some(*key) {
@@ -263,32 +231,13 @@ impl Face {
 
 #[cfg(test)]
 mod tests {
-    use libghostty_vt::Terminal;
     use phux_config::Config;
     use phux_core::block::BlockKey;
     use phux_protocol::input::focus::FocusEvent;
     use tokio::time::Instant;
 
-    use super::{Copied, EVERY, Says};
-    use crate::attach::outcome::AttachError;
+    use super::{EVERY, Says};
     use crate::settings::TuiSettings;
-
-    #[test]
-    fn the_last_copy_counts_and_reading_gets_no_answer() -> Result<(), AttachError> {
-        let mut terminal = Terminal::new(20, 4)?;
-        let copied = Copied::default();
-        terminal.vt_write(b"\x1b]52;c;b2xk\x07");
-        copied.listen(&mut terminal);
-        assert_eq!(copied.take(), None);
-        terminal.vt_write(b"\x1b]52;c;b25l\x07\x1b]52;c;dH");
-        terminal.vt_write(b"dv\x07\x1b]52;c;?\x07");
-        assert_eq!(copied.take().map(|text| text.0), Some("two".to_owned()));
-        assert_eq!(copied.take(), None);
-        // Emptying it is not a copy.
-        terminal.vt_write(b"\x1b]52;c;\x07");
-        assert_eq!(copied.take(), None);
-        Ok(())
-    }
 
     #[test]
     fn a_block_notifies_when_nobody_looks_and_not_all_the_time() {

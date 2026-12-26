@@ -7,13 +7,14 @@
 use std::io;
 use std::time::Instant;
 
+use phux_client_core::shown::Picture;
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::ModSet;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
 use super::face::{Face, Fault};
-use super::pane::{Pane, Then};
+use super::pane::Pane;
 use super::{draw, note};
 use crate::attach::copy::{
     copy_to_host_clipboard, pick_match, search_terminal, viewport_row_cells, viewport_screen_top,
@@ -74,7 +75,7 @@ impl Face {
         let (row, col) = (pointer_cell(event.y), pointer_cell(event.x));
         let row = row.min(from.size.1.saturating_sub(1));
         let col = col.min(from.size.0.saturating_sub(1));
-        let top = seen.and_then(|seen| viewport_screen_top(&seen.terminal));
+        let top = seen.and_then(|seen| viewport_screen_top(seen.terminal()));
         let overlays = &mut self.dialog.overlays;
         let grab = match overlays.count_click(&block, col, row, Instant::now()) {
             2 => Some(SelectionGrab::Word),
@@ -104,7 +105,7 @@ impl Face {
             return;
         };
         if let Some(pane) = self.panes.get_mut(&block) {
-            pane.moved = 0;
+            pane.shown.moved();
         }
         self.dialog.overlays.push(Box::new(how(size)));
         self.follow_copy();
@@ -142,7 +143,7 @@ impl Face {
             return;
         };
         let overlays = &mut self.dialog.overlays;
-        let moved = std::mem::take(&mut pane.moved);
+        let moved = pane.shown.moved();
         if now.size != had.size {
             overlays.on_viewport_resize(now.size.0, now.size.1);
             overlays.move_copy_rows(None);
@@ -153,11 +154,11 @@ impl Face {
             let row = i64::from(looks.from.0).saturating_add(moved).max(0);
             looks.from.0 = u32::try_from(row).unwrap_or(u32::MAX);
         }
-        let ready = had.looks.take_if(|_| !pane.waits_for_older());
+        let ready = had.looks.take_if(|_| !pane.shown.waits_for_older());
         now.looks = had.looks;
         let top = pane
             .seen()
-            .and_then(|seen| viewport_screen_top(&seen.terminal));
+            .and_then(|seen| viewport_screen_top(seen.terminal()));
         if let Some(top) = top {
             overlays.set_copy_viewport_top(top);
         }
@@ -199,7 +200,7 @@ impl Face {
             other => other,
         };
         let seen = self.panes.get(&block).and_then(Pane::seen);
-        let Some(terminal) = seen.map(|seen| &seen.terminal) else {
+        let Some(terminal) = seen.map(Picture::terminal) else {
             return Ok(());
         };
         match outcome {
@@ -234,8 +235,8 @@ impl Face {
                 asked.cursor_col,
             ),
         };
-        if pane.want_older(Then::Stay) {
-            self.send_for_older(block).await?;
+        if let Some(older) = pane.shown.ask_for_older() {
+            self.link.send(older).await?;
         }
         // The search itself follows, also when nothing is to be waited for.
         if let Some(copying) = &mut self.copying {
@@ -253,13 +254,13 @@ impl Face {
             return;
         };
         let rows = seen.extent().1;
-        let is_short = seen.leaves_out && !seen.is_other_screen();
-        let matches = search_terminal(&seen.terminal, &looks.needle);
+        let is_short = seen.leaves_out() && !seen.is_other_screen();
+        let matches = search_terminal(seen.terminal(), &looks.needle);
         let current = pick_match(&matches, looks.from, looks.backward);
         let hit = current.and_then(|at| Some((at, *matches.get(at)?)));
         let result = if let Some((current, hit)) = hit {
             if let Some(lines) = hit.scroll_from(first_row(pane), rows) {
-                pane.scroll(lines);
+                pane.shown.scroll(lines);
             }
             let top = first_row(pane);
             self.dialog.overlays.set_copy_viewport_top(top);
@@ -283,7 +284,7 @@ impl Face {
 fn first_row(pane: &Pane) -> u32 {
     let top = pane
         .seen()
-        .and_then(|seen| viewport_screen_top(&seen.terminal));
+        .and_then(|seen| viewport_screen_top(seen.terminal()));
     top.unwrap_or(0)
 }
 

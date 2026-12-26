@@ -142,10 +142,10 @@ pub struct TerminalTheme {
 
 /// Install `theme` as `terminal`'s defaults, or clear them back to
 /// libghostty's built-ins (the renderer's own fallback) with `None`.
-fn apply_terminal_theme(
+pub(crate) fn apply_terminal_theme(
     terminal: &mut GhosttyTerminal<'_>,
     theme: Option<&TerminalTheme>,
-) -> Result<(), GhosttyEngineError> {
+) -> Result<(), libghostty_vt::Error> {
     let palette = theme.map(|theme| {
         let mut palette = Palette::default();
         for (index, color) in (0u8..).zip(theme.ansi16) {
