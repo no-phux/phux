@@ -16,7 +16,6 @@ mod agent_log;
 mod agent_read;
 mod agents;
 mod aim;
-mod alive;
 mod approvals;
 mod archive;
 mod ask;
@@ -44,6 +43,7 @@ mod search;
 mod send_keys;
 mod snapshot;
 mod start;
+mod started;
 mod tag;
 mod turn;
 mod upload;
@@ -182,7 +182,7 @@ fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>
     let runtime = super::build_cli_runtime().ok()?;
     let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
     let link = if starts && is_here {
-        let link = alive::started(&runtime, &socket, json);
+        let link = started::started(&runtime, &socket, json);
         if link.is_ok() && !json {
             old::say(&socket);
         }

@@ -1,5 +1,6 @@
 //! The server of this computer, for a verb that starts one when there is none.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -40,11 +41,11 @@ fn outlive<T>(
     mut greet: impl FnMut() -> Met<T>,
     mut is_there: impl FnMut() -> bool,
 ) -> Result<Met<T>, Refusal> {
-    let begun = Instant::now();
     let mut how = ensure()?;
+    let begun = Instant::now();
     loop {
         let met = greet();
-        let is_lost = matches!(&met, Ok(Err(why)) if why.is_lost());
+        let is_lost = matches!(&met, Ok(Err(why)) if is_hung_up(why));
         let was_there = matches!(how, EnsureDisposition::Reused | EnsureDisposition::Joined);
         if !is_lost || !was_there || begun.elapsed() >= DIES_WITHIN {
             return Ok(met);
@@ -54,6 +55,13 @@ fn outlive<T>(
             how = ensure()?;
         }
     }
+}
+
+/// Whoever may not reach a server is told so at once.
+fn is_hung_up(why: &LinkError) -> bool {
+    let is_forbidden =
+        matches!(why, LinkError::Io(why) if why.kind() == ErrorKind::PermissionDenied);
+    why.is_lost() && !is_forbidden
 }
 
 #[cfg(test)]
@@ -91,7 +99,7 @@ mod tests {
     }
 
     fn hangs_up() -> LinkError {
-        LinkError::Io(std::io::ErrorKind::ConnectionReset.into())
+        LinkError::Io(ErrorKind::ConnectionReset.into())
     }
 
     #[test]
@@ -105,6 +113,8 @@ mod tests {
     fn a_refusal_is_not_asked_again() {
         let refuses = || LinkError::Nonsense("no".to_owned());
         assert_eq!(rounds(EnsureDisposition::Reused, refuses), (1, 1, false));
+        let forbids = || LinkError::Io(ErrorKind::PermissionDenied.into());
+        assert_eq!(rounds(EnsureDisposition::Reused, forbids), (1, 1, false));
     }
 
     #[test]
