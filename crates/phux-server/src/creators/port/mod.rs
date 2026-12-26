@@ -13,11 +13,12 @@ mod due;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use futures_util::future::join_all;
+use futures_util::stream::{FuturesUnordered, StreamExt as _};
 use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
     Announce, Announced, AnswerVerdict, BlockIo, BlockPort, Body, CallFailed, CoreSide, Creator,
@@ -95,31 +96,39 @@ impl Linked {
     }
 
     /// Ask every run for what must survive, as the server does before it
-    /// replaces itself, each for at most `within`. It goes into [`Self::new`]
-    /// of the next server process.
+    /// replaces itself. It goes into [`Self::new`] of the next server process.
+    ///
+    /// They may need the same thread one after another, so what a run may take
+    /// depends on how many there are. Those that are left are late once none
+    /// has answered for `within`.
     pub async fn hand_over(&self, within: Duration) -> HandedOver {
         // Taken out first: a run may end while the others are asked.
-        let asked: Vec<_> = (self.0.runs.borrow().iter())
-            .filter_map(|(key, held)| {
-                let (key, start, io) = (*key, held.start.clone()?, held.started.io.clone());
-                Some(async move {
-                    let carried = tokio::time::timeout(within, io.carry()).await;
-                    let late = |_| Err(Refused::new("it did not answer in time"));
-                    (key, start, carried.unwrap_or_else(late))
-                })
-            })
-            .collect();
+        let mut starts = BTreeMap::new();
+        let asked = FuturesUnordered::new();
+        for (key, held) in self.0.runs.borrow().iter() {
+            let (key, io) = (*key, held.started.io.clone());
+            if let Some(start) = held.start.clone() {
+                starts.insert(key, start);
+                asked.push(async move { (key, io.carry().await) });
+            }
+        }
+        let mut asked = pin!(asked);
         let mut all = HandedOver::default();
-        for (key, start, carried) in join_all(asked).await {
+        while let Ok(Some((key, carried))) = tokio::time::timeout(within, asked.next()).await {
+            let start = starts.remove(&key);
             match carried {
                 Ok(Some(mut carried)) => {
                     all.holds.push(std::mem::take(&mut carried.hold));
-                    all.carried.insert(key, Resume { start, carried });
+                    let resume = start.map(|start| Resume { start, carried });
+                    all.carried.extend(resume.map(|resume| (key, resume)));
                 }
                 Ok(None) => {}
                 Err(why) => drop(all.refused.insert(key, why)),
             }
         }
+        let late = || Refused::new("it did not answer in time");
+        all.refused
+            .extend(starts.into_keys().map(|key| (key, late())));
         all
     }
 }

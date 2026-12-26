@@ -8,13 +8,13 @@ use phux_core::block::{BlockKey, CreatorName, OnEnd, Op, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
 use phux_creator_kit::{Core, Restart};
 use phux_resource::creator::{
-    Body, Creator, Hold, Input, InputAct, InputVerdict, OpenView, Resume, Stop, Tag,
+    Body, Creator, Hold, Input, InputAct, InputVerdict, OpenView, Refused, Resume, Stop, Tag,
 };
 use phux_server::creators::{HandedOver, Linked, STREAM_CHUNKS};
 use tokio::sync::Notify;
 
 use crate::core::{Server, new_block, nowhere, run};
-use crate::late::{Heard, Late};
+use crate::late::{Heard, Late, NEVER};
 use crate::puppet::settle;
 
 const SOON: Duration = Duration::from_secs(1);
@@ -232,6 +232,7 @@ fn hundreds_of_carried_blocks_speak_at_once() {
         let late = Arc::new(Late {
             go: go.clone(),
             heard: Heard::default(),
+            turn: Arc::default(),
         });
         drop(hold(&server, late, carried));
         settle().await;
@@ -318,6 +319,41 @@ fn every_carried_run_comes_back_however_many_there_are() {
             run.state == RunState::Running && run.generation == newest
         });
         assert_eq!(back.count(), count);
+    });
+}
+
+/// Together they take far longer than one may. Only the one that never answers
+/// is refused, once the others are done.
+#[test]
+fn runs_that_are_carried_one_after_another_are_not_late() {
+    run(async {
+        let server = Server::new();
+        let go = Arc::new(Notify::new());
+        let late = Arc::new(Late {
+            go: go.clone(),
+            heard: Heard::default(),
+            turn: Arc::default(),
+        });
+        let name = late.declare().name;
+        let linked = hold(&server, late, BTreeMap::new());
+        settle().await;
+        let mut blocks = Vec::new();
+        for greeting in ["", "", NEVER, "", "", ""] {
+            go.notify_one();
+            let options = Echo::options(greeting);
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap());
+        }
+        let never = blocks.remove(2);
+        // Enough for one of them, and not for three.
+        let within = Duration::from_millis(140);
+        let handed = linked.hand_over(within).await;
+        assert!(handed.carried.into_keys().eq(blocks));
+        let refused: Vec<_> = handed.refused.into_iter().collect();
+        assert_eq!(
+            refused,
+            [(never, Refused::new("it did not answer in time"))]
+        );
     });
 }
 
