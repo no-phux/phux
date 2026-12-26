@@ -33,6 +33,7 @@ use crate::server2::watch::judge;
 use crate::transport::peer_identity_from_uds;
 use crate::workload::{WorkloadPaths, WorkloadRegistry, init_authority};
 
+mod linked;
 mod site;
 
 fn leave_all(request_id: u32) -> FromClient {
@@ -447,28 +448,6 @@ async fn nobody_gains_by_a_move_while_away() -> Tested {
         std::fs::write(registry, kept)?;
         WorkloadRegistry::revoke(registry, &away)?;
         assert_eq!(mover.applies(&goes).await?, "done");
-        Ok(())
-    })
-    .await
-}
-
-/// The computers that are linked here take this server for its owner.
-#[tokio::test(start_paused = true)]
-async fn no_device_goes_on_from_here_to_a_linked_computer() -> Tested {
-    local(async {
-        let site = Site::new().await?;
-        let (way, _) = site.pair("hops", &["*@global"])?;
-        let mut far = Far::dial(&way).await?;
-        let to = ask::To {
-            request_id: 1,
-            computer: "box".to_owned(),
-        };
-        far.send(to).await?;
-        let ToClient::Failed(no) = far.hear().await? else {
-            return Err("it was not refused".into());
-        };
-        assert_eq!(no.code, ErrorCode::PermissionDenied);
-        assert!(far.frame().await?.is_none());
         Ok(())
     })
     .await

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_client_core::blocks::Request;
-use phux_config::{PolicyCfg, PolicyMode};
+use phux_config::{PolicyCfg, PolicyMode, SatelliteConfigEntry};
 use phux_core::block::BlockKey;
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
@@ -33,7 +33,7 @@ use crate::server2::socket::Entry;
 use crate::server2::{watch as judge, way};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
-use crate::workload::{WorkloadPaths, init_authority};
+use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
 
 /// Longer than anything here takes on a busy machine.
 pub(super) const SOON: Duration = Duration::from_secs(30);
@@ -116,7 +116,7 @@ impl Site {
         let entry = Entry {
             host: place.host.clone(),
             guests: Guests::new(policy),
-            ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "false".into()),
+            ways: way::Ways::new(SatelliteSource::new(|| Ok(linked())), at("ssh").into()),
             is_open,
         };
         let watch = judge::watch(place.host.clone(), entry.guests.clone());
@@ -166,6 +166,10 @@ impl Site {
         let mut far = Far::dial(&dial).await?;
         far.greet().await?;
         Ok((far, id))
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        self.dir.path()
     }
 
     /// Listen at another address too, which nothing can be bound to yet.
@@ -221,6 +225,21 @@ impl Site {
     }
 }
 
+/// The one computer that is linked. What is there is up to the test.
+fn linked() -> Vec<SatelliteConfigEntry> {
+    vec![SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "ssh://box".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: None,
+    }]
+}
+
 /// The address of a listener, once it is open.
 async fn bound(place: &Place, transport: RemoteListenerTransport) -> Tested<SocketAddr> {
     let slot = listens(place, transport, |slot| slot.bound).await?;
@@ -253,7 +272,7 @@ pub(super) fn enroll(
     let (certificate, private_key) = (dir.join("pem"), dir.join("key"));
     let key = rcgen::KeyPair::generate()?;
     std::fs::write(&private_key, key.serialize_pem())?;
-    let record = paths.enroll_test_scopes(&key, &certificate, scopes);
+    let record = paths.enroll_test_scopes(&key, &certificate, scopes, Some(EnrolledFor::Human));
     let identity = TlsClientIdentity::PemFiles {
         certificate,
         private_key,

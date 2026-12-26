@@ -1,13 +1,16 @@
 //! A client's way to a computer that this server has linked.
 //!
 //! The connection becomes one to that computer. Its server hears the client
-//! and answers it, and nothing here knows what is said. So any kind of block crosses, one from a later version too.
+//! and answers it, and nothing here knows what is said. So any
+//! kind of block crosses, one from a later version too.
 //!
 //! What is read here is the first message alone, which has to be `HELLO`: what
-//! only a server may write there is taken off. Nothing can be said before it or
+//! only a server may write there is taken off, and for a paired device it says
+//! what that may do there at most ([`super::within`]). Nothing can be said before it or
 //! instead of it, and a 2.0 server ends a connection on which a second one
 //! comes. So a client that only looks does so there as well. Of what comes
-//! back the first message is looked at too: it says which host that is.
+//! back the first message is looked at too: it says which host that is, and that
+//! the device is held to that. Nothing more is passed on before it.
 //!
 //! One frame is held for each direction. Who does not read slows only what
 //! comes to it, and neither other clients nor what it says itself.
@@ -21,19 +24,25 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::v2::client::To;
-use phux_protocol::v2::server::{Done, Failed, ToClient};
-use phux_protocol::v2::{FromServer, HostKey};
+use phux_protocol::v2::server::{Done, Failed};
+use phux_protocol::v2::{FromClient, FromServer, ToClient, ToServer};
 use phux_protocol::wire::frame::{ErrorCode, MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN, TYPE_HELLO};
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
 use phux_protocol::wire::ssh_origin::restamp_hello;
+use tokio::sync::oneshot;
 
 use super::host::Host;
-use super::listeners::{Who, pid_of};
-use super::socket::{HELLO_WITHIN, LAST_WITHIN, linger};
+use super::listeners::{Visit, Who, pid_of, refused};
+use super::rights::Rights;
+use super::socket::{HELLO_WITHIN, LAST_WITHIN, say_last};
+use super::watch::Passing;
+use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::hub::adopt::SatelliteAdopter;
 use crate::hub::link::{NetLinkTransport, RawReader, RawWriter, dial_raw};
 use crate::hub::{HubTable, SatelliteSource, SatelliteTarget};
+use crate::policy::{Revocation, WatchedConnection};
+use crate::state::ClientId;
 use crate::transport::{FrameReader, FrameWriter};
 
 /// How long a computer may take to be reached: less than a client waits, so
@@ -81,7 +90,9 @@ impl Ways {
     fn count(self: &Rc<Self>, pid: Option<i32>) -> Result<Counted, String> {
         let mut open = self.open.borrow_mut();
         let mine = open.get(&pid).copied().unwrap_or_default();
-        if mine >= MOST_OF_ONE || open.values().sum::<usize>() >= MOST {
+        // A device has no process here, and only so many connections at all.
+        let is_full = pid.is_some() && mine >= MOST_OF_ONE;
+        if is_full || open.values().sum::<usize>() >= MOST {
             return Err("too many connections to linked computers are open".to_owned());
         }
         open.insert(pid, mine + 1);
@@ -97,9 +108,7 @@ impl Ways {
         let linked = HubTable::from_registry(&self.linked.read()?);
         let linked = linked.map_err(|why| why.to_string())?;
         let host = SatelliteHost::new(computer);
-        let entry = linked
-            .get(&host)
-            .ok_or_else(|| format!("no computer called '{computer}' is linked here"))?;
+        let entry = linked.get(&host).ok_or_else(|| not_linked(computer))?;
         if matches!(entry.target, SatelliteTarget::Inbound) {
             return Err(format!(
                 "'{computer}' connects to this computer by itself, and a 2.0 server can't use that yet"
@@ -112,43 +121,178 @@ impl Ways {
     }
 }
 
+/// What the computer there is told of who comes, which hears anybody on this
+/// way as the owner's own program.
+enum Pass {
+    /// It is the owner.
+    Whole,
+    /// What a paired device may do there. It says that it holds it to that, or
+    /// the way ends: a server that knows nothing of this would not.
+    Within(Vec<String>),
+}
+
+impl Pass {
+    fn of(host: &Host, who: &Who, computer: &str) -> Result<Self, String> {
+        let is_owners =
+            host.with(|server, _| Rights::new(&who.grant, false, &server.known).is_owners());
+        if is_owners {
+            return Ok(Self::Whole);
+        }
+        within::words(&who.grant, computer)
+            .map(Self::Within)
+            .ok_or_else(|| not_linked(computer))
+    }
+
+    /// The first message as the computer there is to hear it.
+    fn stamp(&self, hello: BytesMut) -> Result<BytesMut, String> {
+        let Self::Within(words) = self else {
+            let stamped = restamp_hello(&hello, None);
+            return Ok(stamped.map_or(hello, |stamped| BytesMut::from(&*stamped)));
+        };
+        let Ok(ToServer::Client(FromClient::Hello(mut hello))) = ToServer::decode(&hello.freeze())
+        else {
+            return Err("this HELLO is not one of phux 2.0".to_owned());
+        };
+        hello.ssh_origin = None;
+        hello.within = Some(words.clone());
+        let mut stamped = BytesMut::new();
+        FromClient::from(hello)
+            .encode(&mut stamped)
+            .map_err(|why| why.to_string())?;
+        Ok(stamped)
+    }
+
+    /// What the first answer from there means.
+    fn judge(&self, answer: Option<&FromServer>) -> Answered {
+        let Self::Within(words) = self else {
+            return Answered::Kept;
+        };
+        match answer {
+            Some(FromServer::Client(ToClient::HelloOk(hello)))
+                if hello.within.as_ref() == Some(words) =>
+            {
+                Answered::Kept
+            }
+            Some(FromServer::Client(ToClient::Failed(_) | ToClient::Detached(_))) => {
+                Answered::Refused
+            }
+            _ => Answered::Unheeded,
+        }
+    }
+}
+
+enum Answered {
+    /// The client may go on.
+    Kept,
+    /// It isn't let in there, and hears why.
+    Refused,
+    /// The server there doesn't say that it holds the client to anything.
+    Unheeded,
+}
+
+fn not_linked(computer: &str) -> String {
+    format!("no computer called '{computer}' is linked here")
+}
+
+/// The way of a paired device, which ends with its record.
+struct Watched<'a> {
+    host: &'a Host,
+    client: u32,
+    ends: oneshot::Receiver<Revocation>,
+    _visit: Option<Visit>,
+}
+
+impl Drop for Watched<'_> {
+    fn drop(&mut self) {
+        self.host
+            .with(|server, _| server.passing.remove(&self.client));
+    }
+}
+
+impl<'a> Watched<'a> {
+    /// `None` for the owner's own program.
+    fn new(host: &'a Host, who: Who, identity: &ConnectionIdentity) -> Option<Self> {
+        let Who { grant, bearer, .. } = who;
+        if grant.is_owner() && bearer.is_none() {
+            return None;
+        }
+        let (cut, ends) = oneshot::channel();
+        let client = host.with(|server, _| {
+            server.last_client += 1;
+            let client = server.last_client;
+            let proof = WatchedConnection {
+                client: ClientId(client.into()),
+                grant,
+                bearer,
+            };
+            server.passing.insert(client, Passing { proof, ends: cut });
+            server.comes.notify_one();
+            client
+        });
+        Some(Self {
+            host,
+            client,
+            ends,
+            _visit: Visit::begins(client, identity),
+        })
+    }
+
+    async fn ended(watched: Option<&mut Self>) -> Revocation {
+        match watched {
+            Some(watched) => match (&mut watched.ends).await {
+                Ok(why) => why,
+                Err(_) => std::future::pending().await,
+            },
+            None => std::future::pending().await,
+        }
+    }
+}
+
 /// Give the client its way, and carry it until either end goes.
-///
-/// That is for the owner alone: the computer there would hear anybody as this
-/// server's owner.
 pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     host: &Host,
     ways: Rc<Ways>,
     identity: &ConnectionIdentity,
-    who: &Who,
+    who: Who,
     ask: To,
     mut reader: R,
-    mut to: W,
+    to: W,
 ) {
-    if !who.grant.is_owner() {
-        let why = "only the owner at this computer reaches others through it";
-        let no = Failed {
-            code: ErrorCode::PermissionDenied,
-            ..failed(Some(ask.request_id), why.to_owned())
-        };
-        say(&mut to, no).await;
-        drop(to.close().await);
-        return linger(&mut reader).await;
-    }
-    let pid = pid_of(identity);
     let opened = async {
-        let counted = ways.count(pid)?;
-        Ok::<_, String>((counted, ways.dial(&ask.computer).await?))
+        let pass = Pass::of(host, &who, &ask.computer)?;
+        let counted = ways.count(pid_of(identity))?;
+        Ok::<_, String>((pass, counted, ways.dial(&ask.computer).await?))
     };
-    let (_counted, (from_there, mut to_there)) = match opened.await {
+    let (pass, _counted, there) = match opened.await {
         Ok(opened) => opened,
-        Err(why) => return say(&mut to, failed(Some(ask.request_id), why)).await,
+        Err(why) => {
+            refused(identity, "computer");
+            return say_last(to, &mut reader, failed(Some(ask.request_id), why)).await;
+        }
     };
+    let mut watched = Watched::new(host, who, identity);
+    tokio::select! {
+        () = pass_on(host, &pass, &ask, (reader, to), there) => {}
+        why = Watched::ended(watched.as_mut()) => {
+            tracing::info!(?why, "a way ended with the record of its device");
+        }
+    }
+}
+
+async fn pass_on<R: FrameReader, W: FrameWriter>(
+    host: &Host,
+    pass: &Pass,
+    ask: &To,
+    (mut reader, mut to): (R, W),
+    (mut from_there, mut to_there): (RawReader, RawWriter),
+) {
     let done = Done {
         request_id: ask.request_id,
         operation: None,
     };
-    say(&mut to, done).await;
+    if !write(&mut to, &framed(done)).await {
+        return;
+    }
     let hello = tokio::time::timeout(
         HELLO_WITHIN,
         reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN),
@@ -158,15 +302,44 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
         return;
     };
     if hello.get(LENGTH_PREFIX_LEN) != Some(&TYPE_HELLO) {
-        return say(&mut to, failed(None, "HELLO comes first".to_owned())).await;
+        return say_last(
+            to,
+            &mut reader,
+            failed(None, "HELLO comes first".to_owned()),
+        )
+        .await;
     }
-    let stamped = restamp_hello(&hello, None);
-    if let Err(why) = to_there.send(stamped.as_deref().unwrap_or(&hello)).await {
-        return say(&mut to, failed(None, why)).await;
+    let greeted = async {
+        to_there.send(&pass.stamp(hello)?).await?;
+        // ssh may still be signing in.
+        tokio::time::timeout(DIAL_WITHIN, from_there.next())
+            .await
+            .map_err(|_| format!("'{}' did not answer", ask.computer))?
+    };
+    let first = match greeted.await {
+        Ok(Some(first)) => first,
+        Ok(None) => return,
+        Err(why) => return say_last(to, &mut reader, failed(None, why)).await,
+    };
+    let answer = FromServer::decode(&Bytes::copy_from_slice(&first)).ok();
+    if let Some(FromServer::Client(ToClient::HelloOk(hello))) = &answer {
+        host.with(|server, _| server.reached(&ask.computer, hello.host));
     }
-    let mut back = std::pin::pin!(back(from_there, to, |hello| {
-        host.with(|server, _| server.reached(&ask.computer, hello));
-    }));
+    match pass.judge(answer.as_ref()) {
+        Answered::Kept => {}
+        Answered::Refused => return say_last(to, &mut reader, BytesMut::from(&*first)).await,
+        Answered::Unheeded => {
+            let why = format!(
+                "phux on '{}' has to be updated before a paired device reaches it",
+                ask.computer
+            );
+            return say_last(to, &mut reader, failed(None, why)).await;
+        }
+    }
+    if !write(&mut to, &first).await {
+        return;
+    }
+    let mut back = std::pin::pin!(back(from_there, to));
     let said = tokio::select! {
         said = there(reader, to_there) => said,
         () = &mut back => return,
@@ -197,60 +370,42 @@ async fn there<R: FrameReader>(mut reader: R, mut to_there: RawWriter) -> Result
 }
 
 /// Pass on what the computer says.
-async fn back<W: FrameWriter>(mut from_there: RawReader, mut to: W, is_host: impl Fn(HostKey)) {
-    let mut has_answered = false;
+async fn back<W: FrameWriter>(mut from_there: RawReader, mut to: W) {
     loop {
         match from_there.next().await {
             Ok(Some(frame)) => {
-                if !has_answered && let Some(host) = host_in(&frame) {
-                    is_host(host);
-                }
-                has_answered = true;
-                if to.write_frame(&frame).await.is_err() || to.flush().await.is_err() {
+                if !write(&mut to, &frame).await {
                     return;
                 }
             }
             Ok(None) => return,
             Err(why) => {
                 tracing::info!(%why, "a way to a linked computer ended");
-                // Until the first answer ssh may still have been signing in.
-                // A client of either protocol can read this message.
-                if !has_answered {
-                    say(&mut to, failed(None, why)).await;
-                }
                 return;
             }
         }
     }
 }
 
-/// Which host answers, when it does.
-fn host_in(frame: &[u8]) -> Option<HostKey> {
-    match FromServer::decode(&Bytes::copy_from_slice(frame)) {
-        Ok(FromServer::Client(ToClient::HelloOk(hello))) => Some(hello.host),
-        _ => None,
-    }
-}
-
-const fn failed(request_id: Option<u32>, message: String) -> Failed {
-    Failed {
+fn failed(request_id: Option<u32>, message: String) -> BytesMut {
+    framed(Failed {
         request_id,
         code: ErrorCode::SatelliteUnreachable,
         message,
         refusal: None,
         outcome: None,
         operation: None,
-    }
+    })
 }
 
-async fn say<W: FrameWriter>(to: &mut W, message: impl Into<ToClient>) {
+/// Whether the client is still there to read it.
+async fn write<W: FrameWriter>(to: &mut W, frame: &[u8]) -> bool {
+    to.write_frame(frame).await.is_ok() && to.flush().await.is_ok()
+}
+
+/// A message as it is sent. One that can't be written is empty.
+fn framed(message: impl Into<ToClient>) -> BytesMut {
     let mut frame = BytesMut::new();
-    if message.into().encode(&mut frame).is_ok() {
-        // A client that is gone hears nothing.
-        let written = async {
-            to.write_frame(&frame).await?;
-            to.flush().await
-        };
-        drop(tokio::time::timeout(LAST_WITHIN, written).await);
-    }
+    drop(message.into().encode(&mut frame));
+    frame
 }

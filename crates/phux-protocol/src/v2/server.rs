@@ -49,6 +49,8 @@ messages! {
             features: Option<Vec<String>> = 15,
             /// The server program's version, to show.
             program: String = 16,
+            /// What `HELLO.within` said. It is held to that.
+            within: Option<Vec<String>> = 17,
         }
         /// Answers `PING`. Same bytes as 1.x.
         Pong = 0xFF "PONG" {
