@@ -1,0 +1,40 @@
+namespace bphux.lua
+
+test "what the file declares is read whole" {
+    let line = "{\"loaded\":{\"path\":\"/c/init.lua\",\"actions\":[{\"name\":\"pick\",\"title\":\"Pick\"}],\"keys\":[{\"key\":\"ctrl+k\",\"runs\":\"pick\"},{\"key\":\"alt+i\",\"runs\":null}],\"unbound\":[\"alt+x\"],\"keymap\":\"[keybindings]\\n\",\"notes\":[\"a note\"],\"error\":null}}"
+    let .Some(.Loaded { file: f }) = heard("", line, 0) else { assert false; return }
+    assert f.path == "/c/init.lua" && f.error.is_empty() && f.notes == ["a note"] && f.actions == [("pick", "Pick")]
+    assert f.keys == [("ctrl+k", "pick"), ("alt+i", "")] && f.unbound == ["alt+x"] && f.keymap == "[keybindings]\n"
+}
+
+test "a wish and a question have what they name, and defaults for the rest" {
+    let .Some(.Do { wish: w }) = heard("", "{\"do\":{\"id\":3,\"op\":\"float\",\"on\":\"@7\",\"argv\":[\"cat\"],\"cwd\":null,\"env\":[[\"A\",\"1 2\"]],\"label\":\"L\",\"type\":\"hi\"}}", 0) else { assert false; return }
+    assert w.id == 3 && w.op == "float" && w.on == "@7" && w.want is .None && w.float.argv == ["cat"] && w.float.env == [("A", "1 2")] && w.float.types == "hi"
+    let .Some(.Asks { ask: q }) = heard("box", "{\"ask\":{\"id\":4,\"title\":\"T\",\"items\":[{\"id\":\"a\",\"label\":\"A\",\"detail\":null,\"ticked\":true}],\"several\":true,\"seconds\":2}}", 5) else { assert false; return }
+    assert q.from == "box" && q.until == 2000000005 && q.several && !q.other && q.rows is .Some(rows) && rows.len() == 1 && rows[0].ticked
+    assert heard("", "{\"ask\":{\"id\":5,\"title\":\"T\",\"text\":\"x\"}}", 0) is .Some(.Asks { ask: line }) && line.rows is .None && line.text == "x" && line.until == 300000000000
+    assert heard("", "{\"log\":{\"level\":\"info\",\"text\":\"x\"}}", 0) is .None && heard("", "nonsense", 0) is .None
+}
+
+test "each line the host reads is one it knows" {
+    std.test.assert_eq("an action", run_line(2, "pick", "", "@7", "abc"), "{\"run\":{\"name\":\"pick\",\"pane\":\"@7\",\"session\":\"abc\",\"id\":2}}")
+    std.test.assert_eq("a key", run_line(3, "", "resize/h", "", ""), "{\"press\":{\"key\":\"resize/h\",\"id\":3}}")
+    std.test.assert_eq("done", did_line(4, "", ""), "{\"did\":{\"id\":4}}")
+    std.test.assert_eq("a pane", did_line(4, "@9", ""), "{\"did\":{\"id\":4,\"pane\":\"@9\"}}")
+    std.test.assert_eq("not done", did_line(4, "", "a \"why\""), "{\"did\":{\"id\":4,\"error\":\"a \\\"why\\\"\"}}")
+    std.test.assert_eq("rows", answer_line(5, ["a", "b"], .None), "{\"answer\":{\"id\":5,\"picked\":[\"a\",\"b\"]}}")
+    std.test.assert_eq("text", answer_line(5, [], .Some("")), "{\"answer\":{\"id\":5,\"text\":\"\"}}")
+    std.test.assert_eq("none", answer_line(5, [], .None), "{\"answer\":{\"id\":5}}")
+}
+
+priv fn asked(id: i64, until: u64) -> Ask { Ask { from: "", id, title: "T", until } }
+
+test "after three noes in a row nothing more is shown, until something is run" {
+    let a = Asks.new()
+    for id in 1i64..4 { assert a.add(asked(id, 9)) is .Waits && a.end("", id, false) }
+    assert a.add(asked(4, 9)) == .Refused { first: true } && a.add(asked(5, 9)) == .Refused { first: false } && a.all.is_empty()
+    a.begin()
+    assert a.add(asked(6, 9)) is .Waits && a.wake() == .Some(9) && !a.end("box", 6, true)
+    a.settle(9)
+    assert a.all.is_empty() && !a.end("", 6, true)
+}

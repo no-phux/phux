@@ -349,6 +349,8 @@ pub enum Action {
     OpenPluginPane { plugin: str, pane: str },
     /// What was picked or typed for the action that asked.
     TellPlugin { text: str },
+    /// The same for the person's Lua.
+    TellLua { picked: Vec<str>, text: Option<str> },
 
     // Tabs. `index` counts from 0.
     NewTab,

@@ -17,6 +17,7 @@ import { olderCheck } from "./live-older.ts";
 import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
+import { luaCheck } from "./live-lua.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
@@ -74,6 +75,7 @@ export const commands: Record<string, Command> = {
       for (const one of [
         besideCheck,
         talkCheck,
+        luaCheck,
         linkedCheck,
         olderCheck,
         harmCheck,

@@ -223,6 +223,7 @@ pub fn Core.plugin(c: Core, id: str) -> Option<view Plugin> {
 /// Hands an action to the event loop, with what it is about: the facts of `ActionContext` in
 /// `crates/phux-plugin/src/action_context.rs`.
 pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) {
+    if plugin == LUA { c.running.push(PluginRun { plugin: LUA.clone(), action: action.clone(), command: [], root: "", context: "", on: c.focused() }); return }
     let .Some(p) = c.plugin(plugin) else { c.say(.Warning, "no plugin ${plugin} is enabled"); return }
     let .Some(i) = p.actions.find_index({ a => a.id == action }) else { c.say(.Warning, "${plugin} has no action ${action}"); return }
     let target = c.target_json(c.focused(), true)

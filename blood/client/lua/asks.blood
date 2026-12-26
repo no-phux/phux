@@ -1,0 +1,46 @@
+/// The questions that wait for the person, the oldest first. A client shows one at a time.
+namespace bphux.lua
+
+/// After so many noes in a row nothing more is shown.
+priv const MOST_NOES: u64 = 3
+
+pub struct Asks { pub all: Vec<Ask> = [], priv noes: u64 = 0 }
+
+pub fn Asks.new() -> Asks { Asks {} }
+
+/// What becomes of a new question.
+@derive(Copy, Eq, Show)
+pub enum Taken {
+    Waits,
+    /// It is to hear no at once: each before it was put away. `first`: the person has not been told.
+    Refused { first: bool },
+}
+
+pub const REFUSES: str = "Your Lua asked again after each no. It is not shown again until you run something."
+
+pub fn Asks.add(mut a: Asks, q: Ask) -> Taken {
+    if a.noes < MOST_NOES { a.all.push(q.clone()); return .Waits }
+    a.noes += 1
+    .Refused { first: a.noes == MOST_NOES + 1 }
+}
+
+/// Something was started, which may ask.
+pub fn Asks.begin(mut a: Asks) { a.noes = 0 }
+
+/// The person answered that one, or closed it. False when nobody waits for it any more.
+pub fn Asks.end(mut a: Asks, from: str, id: i64, said: bool) -> bool {
+    let i = a.all.find_index({ q => q.from == from && q.id == id }) ?? { return false }
+    let _ = a.all.remove(i) ?? { return false }
+    a.noes = if said { 0 } else { a.noes + 1 }
+    true
+}
+
+/// Those whose time is over go: Lua has given up on them by itself.
+pub fn Asks.settle(mut a: Asks, now: u64) { a.all.retain { q => q.until > now } }
+
+/// When the next one does.
+pub fn Asks.wake(a: Asks) -> Option<u64> {
+    let at: Option<u64> = .None
+    for q in a.all { at = .Some(std.num.min(at ?? q.until, q.until)) }
+    at
+}
