@@ -20,7 +20,7 @@ index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b3
  - WGSL storage carries no f16: each `f16x4` is `vec2<u32>` read by `unpack2x16float`; `meta` is `info` (reserved word).
  - App-specific desktop host pieces (icons, SVG, dictionary, media, notifications, tabs, file watching, daemon socket) stay in each app's own host layer.
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index e98d1536f5f3614bb9e374abb65c9cf2d7ab1bec..65b7e28a935270ef5e3e42856e7c949c23a2ba2f 100644
+index 2093902ad22ed84c29689e7f2e094a9a9e59c22c..817cd08f40b1a8714b3f0b2c63c9916e0fe2ce1b 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -168,6 +168,10 @@ typedef struct LinuxShell {
@@ -33,13 +33,13 @@ index e98d1536f5f3614bb9e374abb65c9cf2d7ab1bec..65b7e28a935270ef5e3e42856e7c949c
 +    int32_t                           ti_sent[4];
      bool                              ti_pending_preedit;
      bool                              ti_pending_commit;
-     char                              ti_preedit_pend[UI_IME_BUF_CAP];
+     bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 47e995f059b0f4cfb028afb97445adaa26e9185a..eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624 100644
+index 69f2a163a0302c265d305becb4976c896d87186c..9bf69380f240f7b25648d5c7052adbc9a81b7f70 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -945,12 +945,40 @@ static void ti_copy_str(char *dst, uint32_t *len_out, const char *src) {
-     *len_out = (uint32_t)n;
+@@ -941,12 +941,40 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
+     return ui_ime_buf_set(dst, (const uint8_t *)src, strlen(src));
  }
  
 +static int32_t ti_coordinate(float pt, float scale, float least) {
@@ -77,31 +77,45 @@ index 47e995f059b0f4cfb028afb97445adaa26e9185a..eb7eb63094625dcec7fbb7e68f7e5ab6
      (void)ti; (void)surf;
      LinuxShell *s = d;
 +    s->ti_here = s->ti_enabled = false;
-     s->ti_pending_preedit = false;
-     s->ti_preedit_pend_len = 0u;
-     s->ti_pending_commit = false;
-@@ -988,14 +1016,15 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
-         if (s->ti_commit_pend_len > 0u) {
-             ui_linux_ime_queue_commit_locked(s, (const uint8_t *)s->ti_commit_pend, s->ti_commit_pend_len, s->ime_preedit_len > 0u, ts);
-         }
--        if (!s->ti_pending_preedit && s->ime_preedit_len > 0u) {
--            s->ime_preedit_len = 0u;
--            s->ime_preedit[0] = '\0';
--            (void)ui_linux_push_locked(s, (HostEvent){ .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts });
+     pthread_mutex_lock(&s->mu);
+     ui_linux_ti_clear_pending_locked(s);
+     bool had = s->ime_preedit.len > 0u;
+@@ -1003,21 +1031,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+     pthread_mutex_lock(&s->mu);
+     bool commit_ok = !s->ti_commit_failed;
+     if (commit_ok && s->ti_pending_commit && s->ti_commit_pend.len > 0u) {
+-        if (ui_linux_ime_queue_commit_locked(
+-                s,
+-                (const uint8_t *)ui_ime_buf_data(&s->ti_commit_pend),
+-                s->ti_commit_pend.len,
+-                s->ime_preedit.len > 0u,
+-                ts)) {
+-            if (!s->ti_pending_preedit && s->ime_preedit.len > 0u) {
+-                ui_ime_buf_clear(&s->ime_preedit);
+-                (void)ui_linux_push_locked(s, (HostEvent){
+-                    .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts,
+-                });
+-            }
+-        } else {
+-            commit_ok = false;
 -        }
-         s->ti_pending_commit = false;
-         s->ti_commit_pend_len = 0u;
-     }
-+    // What is composed holds until the next done only: one that names none ends it, as Escape does.
-+    if (!s->ti_pending_preedit && s->ime_preedit_len > 0u) {
-+        s->ime_preedit_len = 0u;
-+        s->ime_preedit[0] = '\0';
-+        (void)ui_linux_push_locked(s, (HostEvent){ .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts });
++        commit_ok = ui_linux_ime_queue_commit_locked(
++            s,
++            (const uint8_t *)ui_ime_buf_data(&s->ti_commit_pend),
++            s->ti_commit_pend.len,
++            s->ime_preedit.len > 0u,
++            ts);
 +    }
-     if (s->ti_pending_preedit) {
-         uint32_t plen = s->ti_preedit_pend_len;
-         if (plen > 0u) memcpy(s->ime_preedit, s->ti_preedit_pend, plen);
-@@ -1523,23 +1552,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
++    // What is composed holds until the next done only: one that names none ends it, as Escape does.
++    if (commit_ok && !s->ti_pending_preedit && s->ime_preedit.len > 0u) {
++        ui_ime_buf_clear(&s->ime_preedit);
++        (void)ui_linux_push_locked(s, (HostEvent){
++            .kind = UI_EV_PREEDIT, .mods = 0u, .a = 0, .b = 0, .t_ns = ts,
++        });
+     }
+     if (commit_ok && s->ti_pending_preedit) {
+         // UiImeBuf has no self-pointers; swap so a committed batch cannot leave stale preedit
+@@ -1551,23 +1577,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;
