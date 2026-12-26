@@ -13,6 +13,7 @@
 mod about;
 mod agents;
 mod aim;
+mod archive;
 mod asks;
 mod attach;
 mod change;
@@ -237,6 +238,7 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
 /// The table of verbs, except for [`in_a_block`].
 async fn verb(two: Two, command: Command) -> Done {
     match command {
+        Command::Archive(args) => archive::run(two, args).await,
         Command::Attach(args) => attach::run(two, args).await,
         Command::Detach(args) => change::detach(two, args).await,
         Command::Download(args) => download::run(two, args).await,

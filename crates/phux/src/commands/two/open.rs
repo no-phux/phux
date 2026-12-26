@@ -67,7 +67,7 @@ pub(super) fn named(key: Option<&str>) -> Result<Option<wire::OperationId>, Refu
 }
 
 impl Two {
-    async fn session_names(&mut self) -> Result<Vec<String>, Refusal> {
+    pub(super) async fn session_names(&mut self) -> Result<Vec<String>, Refusal> {
         let host = self.link.host().await?;
         let lines = host.sessions.iter();
         Ok(lines.map(|line| line.session.name.clone()).collect())

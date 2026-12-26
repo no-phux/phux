@@ -128,3 +128,62 @@ fn a_terminal_is_no_document() {
     let since = phux(&server, &["snapshot", "--json", "--since-agent", &at]);
     assert_eq!(since.refusal().0, "no_agent_record");
 }
+
+/// What a file brings is there and does not run, until someone wants it to.
+#[test]
+fn an_archive_brings_its_sessions_to_another_server() {
+    let server = Server::new();
+    let at = with(&server, "work", &["sh", "-c", "cd /; echo here; exec cat"]);
+    let args = [
+        "spawn", "--json", "--target", &at, "--split", "vertical", "--",
+    ];
+    phux(&server, &[&args[..], &["cat"]].concat()).json();
+    phux(&server, &["new", "--json", "--empty", "-s", "empty"]).json();
+    let printed = phux(&server, &["archive", "export"]).json();
+    let saved = phux(&server, &["archive", "export", "--output", "all.json"]);
+    assert_eq!((saved.code, saved.out.as_str()), (Some(0), ""), "{saved:?}");
+    let file = server.home.path().join("all.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), printed);
+    let sessions = printed["sessions"].as_array().unwrap();
+    let work = sessions.iter().find(|one| one["name"] == "work").unwrap();
+    let window = &work["windows"][0];
+    assert_eq!(window["panes"].as_array().unwrap().len(), 2, "{printed}");
+    assert_eq!(window["layout"]["ratio"], 0.5, "{printed}");
+    assert!(!text.contains("exec cat"), "what runs is private");
+
+    let same = phux(&server, &["archive", "import", "all.json"]).json();
+    assert_eq!(same["restored"], serde_json::json!([]));
+    assert_eq!(same["skipped_existing"].as_array().unwrap().len(), 2);
+
+    let other = Server::new();
+    let file = file.to_str().unwrap();
+    let brought = phux(&other, &["archive", "import", "--json", file]).json();
+    assert_eq!(brought["restored"].as_array().unwrap().len(), 2);
+    let listed = phux(&other, &["ls", "--json", "work"]).json();
+    let blocks = listed["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2, "{listed}");
+    let sleeps = |block: &Value| block["state"] == "not_started";
+    assert!(blocks.iter().all(sleeps), "{listed}");
+    let again = phux(&other, &["archive", "export"]).json();
+    let layout = |archive: &Value| {
+        let sessions = archive["sessions"].as_array().unwrap();
+        let work = sessions.iter().find(|one| one["name"] == "work").unwrap();
+        work["windows"][0]["layout"].clone()
+    };
+    assert_eq!(layout(&again), layout(&printed));
+}
+
+#[test]
+fn an_archive_that_is_none_is_refused() {
+    let server = Server::new();
+    let none = phux(&server, &["archive", "import", "none.json"]);
+    assert_eq!((none.code, none.out.as_str()), (Some(1), ""), "{none:?}");
+    let agent = r#"{"schema_version": 3, "sessions": [{"name": "old", "windows": [{"name": "",
+        "panes": [{"cwd": "/", "agent_session":
+            {"plugin_id": "a", "integration_id": "b", "native_id": "c"}}]}]}]}"#;
+    std::fs::write(server.home.path().join("old.json"), agent).unwrap();
+    let brought = phux(&server, &["archive", "import", "old.json"]).json();
+    assert_eq!(brought["restored"][0], "old");
+    assert_eq!(brought["warnings"][0]["session"], "old");
+}
