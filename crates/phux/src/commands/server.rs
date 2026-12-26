@@ -174,11 +174,18 @@ pub(crate) fn run_ensure(socket: Option<PathBuf>, json: bool, seed: bool) -> Exi
 fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDisposition> {
     // Availability-only: the quiet path skips version reconciliation, so a
     // bundled CLI does not re-exec another installation's coordinator.
-    let disposition = if seed {
-        spawn::ensure_server_with(socket_path, spawn::Seed::Configured, true, false)?
-    } else {
-        ensure_server_unseeded(socket_path, true)?
+    let ensure = || {
+        if seed {
+            spawn::ensure_server_with(socket_path, spawn::Seed::Configured, true, false)
+        } else {
+            ensure_server_unseeded(socket_path, true)
+        }
     };
+    #[cfg(feature = "line2")]
+    if is_line_two(socket_path) {
+        return crate::commands::two::started::ensured(socket_path, ensure);
+    }
+    let disposition = ensure()?;
     // The probe calls permission errors "Live" (to avoid unlinking another
     // user's socket); success here requires a real connect.
     drop(std::os::unix::net::UnixStream::connect(socket_path)?);
