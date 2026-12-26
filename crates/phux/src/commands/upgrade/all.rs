@@ -11,6 +11,7 @@ use phux_resource::proc_query::{process_argv, process_executable};
 
 use super::{Consent, LiveUpgrade, UpgradeAck, drive, resolve_socket};
 use crate::commands::update::apply::BACKUP_DIR;
+use crate::commands::update::channel::of_build;
 use crate::commands::update::handoff::{Handoff, Served};
 use crate::commands::update::source::{Probe, detect};
 
@@ -187,7 +188,9 @@ pub(crate) fn run(named: Option<&Path>, consent: Consent, json: bool) -> ExitCod
             return code;
         }
     }
-    for line in served.iter().filter(|_| !json).filter_map(Served::line) {
+    let channel = of_build();
+    let shown = served.iter().filter(|_| !json);
+    for line in shown.filter_map(|one| one.line(channel)) {
         outln!("{line}");
     }
     if is_refused {
