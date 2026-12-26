@@ -23,7 +23,6 @@ fn chunk(
 ) -> PutFileChunk {
     PutFileChunk {
         upload_id,
-        terminal_id: ResourceId::local(1),
         extension: "png".to_owned(),
         offset,
         data: data.to_vec(),

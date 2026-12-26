@@ -2,8 +2,8 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is. Each but [`KEEP_AWAKE`], [`RELOAD`], [`SSH_REPLY`] and [`UPGRADE`] only reads, and is asked in
-//! [`JSON`]. All but [`SEARCH`] take
+//! it is. Each but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`SSH_REPLY`] and [`UPGRADE`]
+//! only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] take
 //! `Input`, for they show what no pane does: a client that only looks gets none.
 
 use bytes::{Bytes, BytesMut};
@@ -76,6 +76,15 @@ pub const JSON: &str = "host.json/1";
 pub const REPLY: &str = "host.reply/1";
 /// A piece of a file, as 1.x has it ([`piece_bytes`]).
 pub const PIECE: &str = "host.piece/1";
+/// A piece of a file for the machine, which chooses the path.
+///
+/// Asked a [`Put`] in [`PUT_PIECE`], it answers the 1.x message with `FileUploadAck` in
+/// [`REPLY`]. The digest is the whole file's, and only the last piece has one.
+pub const PUT: &str = "host.put";
+/// One piece of [`PUT`], as [`put_bytes`] writes it.
+pub const PUT_PIECE: &str = "host.put/1";
+/// The most bytes one [`Put`] may carry. A file is several of these.
+pub const MAX_PUT: usize = 1024 * 1024;
 
 /// A message of an ssh-agent, after what says to whom it belongs.
 pub const SSH_AGENT: &str = "host.ssh-agent/1";
@@ -244,6 +253,89 @@ pub fn piece_bytes(chunk: &FileChunk) -> Bytes {
     out.freeze()
 }
 
+/// One piece of a file handed to the machine.
+///
+/// The server chooses the path. `sha256` is the whole file's, and only the
+/// last piece carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Put {
+    /// The id the client keeps across a reconnect. Not the path.
+    pub upload_id: [u8; 16],
+    /// The byte this piece begins at.
+    pub offset: u64,
+    /// The extension, without a dot.
+    pub extension: String,
+    /// The bytes. A view of what was asked, not a copy.
+    pub data: Bytes,
+    /// The whole file's SHA-256, on the last piece alone.
+    pub sha256: Option<[u8; 32]>,
+}
+
+/// A piece of an upload, as [`PUT_PIECE`] has it.
+#[must_use]
+pub fn put_bytes(put: &Put) -> Bytes {
+    let mut out = BytesMut::new();
+    let mut enc = Encoder::new(&mut out);
+    enc.write_raw(&put.upload_id);
+    enc.write_u64_be(put.offset);
+    enc.write_str(&put.extension);
+    enc.write_bytes(&put.data);
+    enc.write_option(put.sha256.as_ref(), |enc, digest| {
+        enc.write_raw(digest);
+    });
+    out.freeze()
+}
+
+/// What [`put_bytes`] wrote. `data` is a view of `bytes`, not a copy.
+///
+/// # Errors
+///
+/// The bytes are not one piece, a piece is longer than [`MAX_PUT`], or bytes
+/// are left over.
+pub fn read_put(bytes: &Bytes) -> Result<Put, String> {
+    let mut dec = Decoder::on_shared(bytes, None);
+    let upload_id = dec.read_array().map_err(|why| why.to_string())?;
+    let offset = dec.read_u64_be().map_err(|why| why.to_string())?;
+    let extension = dec.read_str().map_err(|why| why.to_string())?.to_owned();
+    let data = dec.read_bytes().map_err(|why| why.to_string())?;
+    if data.len() > MAX_PUT {
+        return Err("a piece is longer than one part".to_owned());
+    }
+    let data = dec.share_exact(data);
+    let sha256 = dec
+        .read_option("Put.sha256", Decoder::read_array)
+        .map_err(|why| why.to_string())?;
+    if !dec.remaining().is_empty() {
+        return Err("a piece has bytes left over".to_owned());
+    }
+    Ok(Put {
+        upload_id,
+        offset,
+        extension,
+        data,
+        sha256,
+    })
+}
+
+/// What [`reply_bytes`] wrote, once the type byte it stripped is put back.
+///
+/// # Errors
+///
+/// The bytes are not that one message, or bytes are left over.
+pub fn read_reply(type_byte: u8, bytes: &[u8]) -> Result<FrameKind, String> {
+    let body = bytes.len().saturating_add(1);
+    let length = u32::try_from(body).map_err(|_| "a reply is too long".to_owned())?;
+    let mut frame = Vec::with_capacity(4 + body);
+    frame.extend_from_slice(&length.to_be_bytes());
+    frame.push(type_byte);
+    frame.extend_from_slice(bytes);
+    let (message, rest) = FrameKind::decode(&frame).map_err(|why| why.to_string())?;
+    if !rest.is_empty() {
+        return Err("a reply has bytes left over".to_owned());
+    }
+    Ok(message)
+}
+
 /// Read a piece written by [`piece_bytes`].
 ///
 /// # Errors
@@ -272,7 +364,13 @@ pub fn read_piece(bytes: &[u8]) -> Result<FileChunk, String> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, reason = "a round trip")]
 mod tests {
-    use super::{FileChunk, piece_bytes, read_piece};
+    use bytes::Bytes;
+
+    use super::{
+        FileChunk, FrameKind, MAX_PUT, Put, piece_bytes, put_bytes, read_piece, read_put,
+        read_reply, reply_bytes,
+    };
+    use crate::wire::frame::{CommandResult, CommandValue, FileUploadAck, TYPE_COMMAND_RESULT};
 
     #[test]
     fn a_piece_reads_back() {
@@ -290,5 +388,59 @@ mod tests {
         };
         assert_eq!(read_piece(&piece_bytes(&open)).expect("open"), open);
         assert!(read_piece(b"no").is_err());
+    }
+
+    #[test]
+    fn a_put_reads_back_without_copying() {
+        let put = Put {
+            upload_id: [9; 16],
+            offset: 3,
+            extension: "bin".to_owned(),
+            data: Bytes::from_static(b"ab"),
+            sha256: Some([4; 32]),
+        };
+        let bytes = put_bytes(&put);
+        let back = read_put(&bytes).expect("a put");
+        assert_eq!(back, put);
+        let start = bytes.as_ptr() as usize;
+        let data = back.data.as_ptr() as usize;
+        assert!(data >= start && data + back.data.len() <= start + bytes.len());
+        let open = Put {
+            sha256: None,
+            ..put.clone()
+        };
+        assert_eq!(read_put(&put_bytes(&open)).expect("open"), open);
+        let mut leftover = put_bytes(&put).to_vec();
+        leftover.push(1);
+        assert!(read_put(&Bytes::from(leftover)).is_err());
+        assert!(read_put(&Bytes::from_static(b"no")).is_err());
+    }
+
+    #[test]
+    fn a_put_longer_than_one_part_is_refused() {
+        let mut put = Put {
+            upload_id: [1; 16],
+            offset: 0,
+            extension: "bin".to_owned(),
+            data: vec![0; MAX_PUT + 1].into(),
+            sha256: None,
+        };
+        assert!(read_put(&put_bytes(&put)).is_err());
+        put.data = vec![0; MAX_PUT].into();
+        assert!(read_put(&put_bytes(&put)).is_ok());
+    }
+
+    #[test]
+    fn a_reply_reads_back() {
+        let message = FrameKind::CommandResult {
+            request_id: 0,
+            result: CommandResult::OkWith(CommandValue::FileUpload(FileUploadAck {
+                next_offset: 4,
+                path: Some("/tmp/up".to_owned()),
+            })),
+        };
+        let back = read_reply(TYPE_COMMAND_RESULT, &reply_bytes(&message)).expect("a reply");
+        assert_eq!(back, message);
+        assert!(read_reply(TYPE_COMMAND_RESULT, b"no").is_err());
     }
 }

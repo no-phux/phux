@@ -10,7 +10,7 @@ use phux_protocol::checkout::CheckoutAnswer;
 use phux_protocol::search::{SearchHit, SearchPage, SearchSkip, SearchSkipReason};
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
 use phux_protocol::v2::host::{
-    AGENTS, AWAKE, CHECKOUT, FILE, FOLDER, JSON, KEEP_AWAKE, PIECE, REPLY, SEARCH,
+    AGENTS, AWAKE, CHECKOUT, FILE, FOLDER, JSON, KEEP_AWAKE, PIECE, PUT, REPLY, SEARCH,
 };
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::{self as wire, Open, Private};
@@ -105,6 +105,7 @@ fn the_host_tells_of_a_checkout_and_of_files() {
         (FILE, part),
         (FOLDER, json!({"path": ""})),
         (AGENTS, json!({})),
+        (PUT, json!({})),
     ] {
         let no = read(&mut looker, method, &args).unwrap_err();
         assert_eq!(no.code, ErrorCode::PermissionDenied, "{method}");

@@ -145,9 +145,9 @@ pub(super) async fn serve(
         } => {
             crate::runtime::apps::terminal::upload::handle_put_file(
                 state,
+                &terminal_id,
                 crate::runtime::apps::terminal::upload::PutFileChunk {
                     upload_id,
-                    terminal_id,
                     extension,
                     offset,
                     data: owned_upload_bytes(data),
