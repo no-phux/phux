@@ -13,7 +13,7 @@ mod draw;
 mod due;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -148,7 +148,6 @@ impl Peer for Linked {
     }
 }
 
-/// An announcement core has not answered.
 #[derive(Debug)]
 struct Announcing {
     generation: CreatorGeneration,
@@ -406,8 +405,17 @@ impl Inner {
     /// registered: it says itself when its list is done.
     async fn ready(self: Rc<Self>, ready: Ready) {
         let generation = ready.generation;
-        for run in &ready.runs {
-            let key = (run.block.block, run.run);
+        let runs = ready.runs.iter().map(|run| (run.block.block, run.run));
+        let runs: BTreeSet<_> = runs.collect();
+        let mut keys: Vec<_> = runs.iter().copied().collect();
+        // The others are over, and only their last pictures are here.
+        keys.extend(
+            self.carried
+                .borrow()
+                .keys()
+                .filter(|key| !runs.contains(key)),
+        );
+        for key in keys {
             let Some(resume) = self.carried.borrow_mut().remove(&key) else {
                 continue;
             };
@@ -421,7 +429,7 @@ impl Inner {
             // The run is the creator's before it is asked, so what it says
             // meanwhile is heard.
             self.core.said(FromCreator::RunResumed { at, proc: None });
-            if !self.resume(at, resume).await {
+            if !self.resume(at, resume).await && runs.contains(&key) {
                 self.core.report(at, Report::BlockLost);
             }
         }

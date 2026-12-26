@@ -226,7 +226,8 @@ pub trait BlockIo: Send + Sync + Debug {
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>>;
 
     /// What must survive the server replacing itself. `None` when nothing
-    /// has to: it is announced again instead, or it ends. From here on the
+    /// has to: it is announced again instead, or it ends. Of a run that is over
+    /// that is what a viewer still sees of it. From here on the
     /// run takes no more of what its program says, or that would be lost, until
     /// its [`Hold`] gives it back.
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
