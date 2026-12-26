@@ -79,6 +79,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
         // The config of another computer is not read here.
         .Nothing | .ReadConfig => {},
         .Changed => c.show_two(),
+        .Taken { to } => { c.took_answer(to); c.show_two() },
         // The server says no more: somebody ended it, or its last program did.
         .Gone => c.finish("the session has ended"),
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
@@ -297,6 +298,7 @@ pub fn Core.settle_two(mut c: Core) {
     c.fit_popup()
     c.settle_talk()
     c.settle_looking()
+    c.settle_pages()
     let focus: Option<PaneId> = if c.client.focused { c.focused() } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
@@ -350,6 +352,7 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         .ToggleZoom => c.zoom_two(),
         .Detach => { if c.client.connection is .Attached { bphux.detach(mut c.out) } else { c.finish(""); c.clean = false } },
         .Reply { to, reply } => c.reply_two(to, reply),
+        .ShowPage { to } => c.show_page(to),
         .TypeReply { to, custom, title } => c.type_reply(to, custom, title),
         .TypedReply { text } => c.typed_reply(text),
         .Answer { pane, id, text } => match text { .Some(t) => c.answer_two(pane, id, t), .None => c.put_away_question(pane, id) },
@@ -360,7 +363,8 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
-        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => return false,
+        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch
+        | .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => return false,
         // Plugins and Lua run beside this client, which knows what server this is.
         .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. } => return false,
         .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } | .Find { .. } | .FindAgents => return false,
