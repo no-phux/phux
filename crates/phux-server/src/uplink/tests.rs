@@ -2,6 +2,10 @@ use super::enroll::ensure_private_dir;
 use super::*;
 use phux_config::UplinkLink;
 
+fn reload(state: &crate::state::SharedState) -> Result<(), String> {
+    state.with_mut(|s| s.uplinks_mut().reload())
+}
+
 fn code() -> JoinCode {
     JoinCode {
         hub: "[::1]:8788".to_owned(),
@@ -174,14 +178,11 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
                     root.clone(),
                 );
             });
-            assert_eq!(reload_uplinks(&state), Ok(()));
+            assert_eq!(reload(&state), Ok(()));
             assert_eq!(running(&state), ["a@127.0.0.1:9"]);
 
             *entries.lock().unwrap() = Err("config.toml is unreadable".to_owned());
-            assert_eq!(
-                reload_uplinks(&state),
-                Err("config.toml is unreadable".to_owned())
-            );
+            assert_eq!(reload(&state), Err("config.toml is unreadable".to_owned()));
             assert_eq!(
                 running(&state),
                 ["a@127.0.0.1:9"],
@@ -189,10 +190,7 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
             );
 
             *entries.lock().unwrap() = Ok(vec![uplink_entry("a", "relative", true)]);
-            assert!(
-                reload_uplinks(&state).is_err(),
-                "an invalid entry is refused"
-            );
+            assert!(reload(&state).is_err(), "an invalid entry is refused");
             assert_eq!(
                 running(&state),
                 ["a@127.0.0.1:9"],
@@ -200,11 +198,11 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
             );
 
             *entries.lock().unwrap() = Ok(vec![uplink_entry("b", "127.0.0.1:9", true)]);
-            assert_eq!(reload_uplinks(&state), Ok(()));
+            assert_eq!(reload(&state), Ok(()));
             assert_eq!(running(&state), ["b@127.0.0.1:9"]);
 
             *entries.lock().unwrap() = Ok(Vec::new());
-            assert_eq!(reload_uplinks(&state), Ok(()));
+            assert_eq!(reload(&state), Ok(()));
             assert!(running(&state).is_empty(), "a removed uplink stops");
             root.cancel();
         })

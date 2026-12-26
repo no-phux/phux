@@ -1,11 +1,12 @@
 //! A connection to a satellite on which this server says nothing itself.
 
 use super::{
-    HubEntry, LINK_KEEPALIVE_INTERVAL, LinkConn, LinkReader, LinkWriter, NetLinkReader,
+    DialSpec, HubEntry, LINK_KEEPALIVE_INTERVAL, LinkConn, LinkReader, LinkWriter, NetLinkReader,
     NetLinkTransport, NetLinkWriter, SatelliteHost, plan_link, read_link_token, send_bounded,
 };
 
-/// Dial `host` under the same rules as its link, and say nothing.
+/// Dial `host` under the same rules as its link, or use the connection that it
+/// opened itself, and say nothing.
 pub(crate) async fn dial_raw(
     transport: &NetLinkTransport,
     host: &SatelliteHost,
@@ -13,7 +14,11 @@ pub(crate) async fn dial_raw(
 ) -> Result<(RawReader, RawWriter), String> {
     let spec = plan_link(entry).map_err(|why| why.to_string())?;
     let token = read_link_token(spec.token_file())?;
-    let (reader, writer) = transport.dial(host, &spec, token).await?.into_parts();
+    let conn = match spec {
+        DialSpec::Inbound => transport.open_inbound(host).await?,
+        _ => transport.dial(host, &spec, token).await?,
+    };
+    let (reader, writer) = conn.into_parts();
     let mut alive = tokio::time::interval(LINK_KEEPALIVE_INTERVAL);
     alive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     Ok((RawReader(reader), RawWriter { writer, alive }))

@@ -125,6 +125,7 @@ fn prepared(
     Ok(Config {
         start,
         listen,
+        uplinks: Some(machine_policy::uplink_source()),
         audit_reads: policy.effective_audit_reads(theirs.audit.reads),
         again: Some(again),
         ..config
@@ -136,9 +137,6 @@ fn listens(theirs: &mut phux_config::Config, args: &ServerArgs) -> Result<Listen
     let policy = MachinePolicy::read();
     let asked = [args.listen, args.quic];
     let ([ws, quic], relay) = machine_policy::apply(&policy, theirs, asked, args.connect.clone());
-    if !theirs.uplink.is_empty() {
-        tracing::warn!("a 2.0 server can't connect to a hub by itself yet ([[uplink]])");
-    }
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(&policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);

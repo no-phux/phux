@@ -167,6 +167,18 @@ impl NetLinkTransport {
             credential = %adopted.credential,
             "adopting the satellite's inbound connection as its link"
         );
+        Self::stream_on(adopted).await
+    }
+
+    /// One more stream on the connection that `host` has here.
+    #[cfg(feature = "line2")]
+    pub(super) async fn open_inbound(&self, host: &SatelliteHost) -> Result<NetLinkConn, String> {
+        let adopted = self.adopter.current(host);
+        let adopted = adopted.ok_or_else(|| "it has not connected to this computer".to_owned())?;
+        Self::stream_on(adopted).await
+    }
+
+    async fn stream_on(adopted: crate::hub::adopt::Adopted) -> Result<NetLinkConn, String> {
         let (send, recv) = adopted
             .connection
             .open_bi()
