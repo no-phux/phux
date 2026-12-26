@@ -28,14 +28,18 @@ pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolE
     let far = if named.is_empty() || args.get("socket").is_some() {
         None
     } else {
-        open(name, named.iter().map(|(_, target)| target.as_str())).await?
+        open(
+            reads(name, &args),
+            named.iter().map(|(_, target)| target.as_str()),
+        )
+        .await?
     };
     let Some((way, _open)) = far else {
         return tools::dispatch(name, &args)
             .await
             .map(crate::contracts::result_document)
             .map_err(|why| {
-                if named.is_empty() || reads(name) {
+                if named.is_empty() || reads(name, &args) {
                     why
                 } else {
                     by_number(&named, why)
@@ -65,15 +69,18 @@ pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolE
 
 /// Whether `name` only shows what is there. Those named here attach to do it,
 /// and so carry no read-only hint.
-fn reads(name: &str) -> bool {
-    matches!(
-        name,
-        "phux_git"
-            | "phux_agent_log"
-            | "phux_tree_snapshot"
-            | "phux_tree_wait"
-            | "phux_surface_snapshot"
-    ) || crate::tool_table::hints_for(name).is_some_and(|hints| hints.read_only)
+fn reads(name: &str, args: &Value) -> bool {
+    let lists_tags = name == "phux_tag" && args["action"] == "ls";
+    lists_tags
+        || matches!(
+            name,
+            "phux_git"
+                | "phux_agent_log"
+                | "phux_tree_snapshot"
+                | "phux_tree_wait"
+                | "phux_surface_snapshot"
+        )
+        || crate::tool_table::hints_for(name).is_some_and(|hints| hints.read_only)
 }
 
 /// The error of a tool that ran on `computer`. It knows only the socket of the
@@ -109,7 +116,7 @@ fn by_number(named: &[(&str, String)], why: ToolError) -> ToolError {
             Ok(Selector::ResourceId(_) | Selector::SatelliteResourceId { .. })
         )
     };
-    let missed = why.to_string().contains("no such");
+    let missed = why.document()["error"]["code"] == codes::NO_SUCH_TARGET;
     if !missed || !named.iter().any(|(_, target)| is_name(target)) {
         return why;
     }
@@ -170,13 +177,13 @@ fn only_here(name: &str, args: &Value) -> Option<&'static str> {
 ///
 /// A tool that changes something reaches it only by `box/@2`.
 async fn open(
-    name: &str,
+    reads: bool,
     named: impl Iterator<Item = &str>,
 ) -> Result<Option<(Way, ChildStdin)>, ToolError> {
     let lost = |why: std::io::Error| ToolError::new(format!("phux target-pipe: {why}"));
     let mut child = Command::new(crate::cli_adapter::phux_program())
         .arg("target-pipe")
-        .args(reads(name).then_some("--reads"))
+        .args(reads.then_some("--reads"))
         .arg("--")
         .args(named)
         .env_remove("PHUX_MCP_PID")
@@ -255,6 +262,13 @@ mod tests {
         assert_eq!(remedy("box/@2", miss()), "look");
         let unsure = contract_error("usage_error", "confirm must be true", "confirm it", 2);
         assert_eq!(remedy("box/work", unsure), "confirm it");
+    }
+
+    #[test]
+    fn a_look_at_tags_follows_a_name_and_a_change_of_them_does_not() {
+        assert!(reads("phux_tag", &json!({ "action": "ls" })));
+        assert!(!reads("phux_tag", &json!({ "action": "add" })));
+        assert!(!reads("phux_tag", &json!({})));
     }
 
     #[test]

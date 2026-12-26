@@ -235,6 +235,30 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
 
 #[test]
 #[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_copy_that_is_stopped_takes_both_of_its_ways_along() {
+    let two = Two::new("main", "work");
+    two.config(
+        "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n\
+         [[remote]]\nname = \"other\"\nendpoint = \"ssh://other\"\n",
+    );
+    let tmp = two.dir.path().join("tmp");
+    // Both ways are open then, and nothing goes over them.
+    signal(two.far.pid(), libc::SIGSTOP).unwrap();
+    let mut copy = two
+        .cmd(&["cp", "box:/etc/hostname", "other:"])
+        .env("PHUX_TIMEOUT", "60")
+        .spawn()
+        .unwrap();
+    let open = eventually(SOON, || sockets_in(&tmp) == 2);
+    signal(copy.id(), libc::SIGTERM).unwrap();
+    let code = copy.wait().unwrap().code();
+    signal(two.far.pid(), libc::SIGCONT).unwrap();
+    assert!(open, "the copy opened both ways");
+    assert_eq!((code, sockets_in(&tmp)), (Some(143), 0));
+}
+
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
 fn an_error_shows_what_is_unseen_in_a_name_and_does_not_send_it_to_the_screen() {
     let two = Two::new("main", "work");
     for name in ["a\u{1b}]0;x\u{7}", "box/a\u{1b}[2J", "a\u{202e}b"] {
