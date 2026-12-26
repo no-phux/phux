@@ -9,8 +9,10 @@ use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Cut, Gone, Hold, Input,
     InputVerdict, Local, OpenView, Refused, Size, Started, Stop, ViewFailed, ViewStart,
 };
+use phux_terminal_api::actor::TerminalHandle;
 use serde::{Deserialize, Serialize};
 
+use super::picture::draw;
 use super::{VT, named, ready};
 
 /// How it goes to the next server process: JSON.
@@ -26,6 +28,16 @@ pub(super) struct Left {
 }
 
 impl Left {
+    pub(super) async fn of(terminal: &TerminalHandle) -> Option<Self> {
+        let usual = draw(terminal, USUAL_HISTORY).await?;
+        let whole = if usual.leaves_out {
+            draw(terminal, 0).await
+        } else {
+            None
+        };
+        Some(Self { usual, whole })
+    }
+
     /// The one that has so many lines of history, 0 for all.
     fn with(&self, lines: u32) -> Cut {
         let is_usual = (1..=USUAL_HISTORY).contains(&lines);

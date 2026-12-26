@@ -203,8 +203,7 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
-            /// What it would say in `VIEW_UP` at once, for the first picture. What
-            /// ended has only that one.
+            /// Its first `VIEW_UP`, for the first picture. What ended has no other.
             up: Option<Data> = 12,
             /// For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are
             /// on their way at most. Absent, only what is written counts.
