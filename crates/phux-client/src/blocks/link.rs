@@ -121,7 +121,8 @@ impl Link {
     }
 
     async fn new(socket: &Path) -> Result<Self, LinkError> {
-        phux_config::socket::refuse_dev_on_production(socket).map_err(io::Error::other)?;
+        phux_config::socket::refuse_dev_on_production(socket)
+            .map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
         phux_config::socket::refuse_shared_tmp(socket)?;
         Ok(Self {
             stream: UnixStream::connect(socket).await?,
