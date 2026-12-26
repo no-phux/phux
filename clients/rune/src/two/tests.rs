@@ -4,10 +4,12 @@
 use phux_client::blocks::{Became, Once, State};
 use phux_client_core::blocks::{Activity, AskForm};
 use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::host::AWAY;
 use rune::{Runtime, TouchPhase};
 
 use super::scene::{Asked, Scene, choice};
 use crate::desk::Desk;
+use crate::desk::presence::Live;
 use crate::test_support::drive::{settle, tap};
 use crate::test_support::{PHONE, app, gpu, snap, window};
 
@@ -139,10 +141,36 @@ fn a_new_phone_opens_a_session_that_has_something() {
     phone.scene.visited = false;
     phone.scene.comes();
     phone.turn();
-    assert_eq!(
-        phone.rt.app.two().unwrap().session(),
-        Some(phone.scene.work)
-    );
+    let work = phone.scene.work;
+    phone
+        .rt
+        .update(|desk, _| assert_eq!(desk.two().unwrap().session(), Some(work)));
+}
+
+#[test]
+fn each_connection_hears_once_where_to_say_what_waits() {
+    let mut phone = Phone::showing(BUILD);
+    let calls = |phone: &mut Phone| {
+        phone.rt.update(|desk, _| drop(desk.take_presence()));
+        let (_, said) = phone.scene.asked();
+        let calls = said.into_iter().filter_map(|message| match message {
+            FromClient::BlockCall(call) => Some(call.method),
+            _ => None,
+        });
+        calls.collect::<Vec<_>>()
+    };
+    phone.rt.update(|desk, _| {
+        let mut native = crate::mobile::Platform::test();
+        let gateway = "https://live.example/live".to_owned();
+        let live = Live::new("phone-1".to_owned(), gateway, "0123".to_owned());
+        native.live = Some(live);
+        desk.native = Some(native);
+    });
+    assert_eq!(calls(&mut phone), [AWAY]);
+    assert!(calls(&mut phone).is_empty(), "told once");
+    phone.scene.comes();
+    phone.turn();
+    assert_eq!(calls(&mut phone), [AWAY], "a new connection hears it again");
 }
 
 #[test]

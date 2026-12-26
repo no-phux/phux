@@ -258,6 +258,26 @@ impl Computer {
         self.inner.say(message.into())
     }
 
+    /// Ask something on the connection that is there now, with nothing to
+    /// confirm. The answer comes as [`News::Said`] and has this number.
+    /// `None`: there is no connection, and it is not kept for the next.
+    #[must_use]
+    pub fn call(&self, to: wire::Target, method: &str, args: wire::Opaque) -> Option<u32> {
+        let request_id = self.number();
+        let call = ask::BlockCall {
+            request_id,
+            caller: None,
+            to: Box::new(to),
+            method: method.to_owned(),
+            args,
+            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            confirm: None,
+            within_ms: None,
+            asked_by: None,
+        };
+        self.say(call).then_some(request_id)
+    }
+
     /// A number for the next request that is sent with [`Self::say`].
     #[must_use]
     pub fn number(&self) -> u32 {

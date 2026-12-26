@@ -395,6 +395,15 @@ impl Desk {
         }
     }
 
+    /// Whether a computer is attached, over either protocol.
+    pub(crate) fn is_attached(&self) -> bool {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.is_here();
+        }
+        self.connection.status == Status::Attached
+    }
+
     /// A word for the current machine's row.
     pub fn link_word(&self) -> &'static str {
         match self.link_state() {

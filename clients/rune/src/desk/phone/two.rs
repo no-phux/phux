@@ -18,14 +18,15 @@ use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2 as wire;
 use rune::{Drag, Mods, Phase, Tx};
 
-use super::super::input::paste::paste_needs_confirmation;
-use super::super::{Desk, NoticeKind, Pending};
+use super::super::{Desk, NoticeKind};
 use super::coast::{FLING_MIN, FLING_STOP, FRAME, FRICTION, FRICTION_PROGRAM, MAX_STEP};
 use super::swipe::{Across, EDGE, rubber};
 use super::touch::SLOP;
 use crate::keys::{self, Typed};
 use crate::num;
 use crate::two::{Turn, Two};
+
+mod paste;
 
 /// How long the room must keep its size before the server hears of it, in
 /// seconds: a keyboard on its way up is one change, not twenty.
@@ -553,44 +554,5 @@ impl Desk {
             let scrolls = |touch: &Touch| touch.mode != Mode::Pending;
             on.coast.is_some() || on.touch.as_ref().is_some_and(scrolls)
         })
-    }
-}
-
-// Pasting: the clipboard is the system's to give, and what breaks lines in a
-// program that would run them is asked about first, as in the view of 1.x.
-impl Desk {
-    /// The person asked to paste.
-    pub(in crate::desk) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
-        if !self.pastes_allowed() {
-            return;
-        }
-        if let Some(native) = &mut self.native {
-            native.paste_requested = true;
-            return;
-        }
-        let block = self.two().and_then(|two| Some(two.pane.as_ref()?.block));
-        tx.read_clipboard(move |desk: &mut Self, content, _| {
-            let now = desk.two().and_then(|two| Some(two.pane.as_ref()?.block));
-            if now == block {
-                desk.paste_for_two(content.text());
-            }
-        });
-    }
-
-    /// Text for the block on screen.
-    pub(in crate::desk) fn paste_for_two(&mut self, text: &str) {
-        let pane = self.two().and_then(|two| two.pane.as_ref());
-        let Some(pane) = pane.filter(|_| !text.is_empty()) else {
-            return;
-        };
-        let named = pane.frame.as_ref().map(|frame| frame.terminal_id.clone());
-        match named {
-            Some(id) if paste_needs_confirmation(pane.brackets_pastes(), text) => {
-                self.pending = Some(Pending::Paste(id, text.to_owned()));
-            }
-            _ => {
-                self.paste_into_two(text);
-            }
-        }
     }
 }
