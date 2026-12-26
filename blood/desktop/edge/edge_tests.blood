@@ -26,3 +26,24 @@ test "a watched file is told of when it changes, and one that is missing when it
         assert wrote && missing == 1 && still == 0 && early == 0 && there == 1 && same == 0
     } } }
 }
+
+test "a config is told of again when a file it extends changes" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-under")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/config.toml"
+        let under = "${dir.path()}/work.toml"
+        assert save(path, "extends = [\"./work.toml\"]\n").is_empty()
+        let e = Edge.new("", true)
+        let a = desk.app.App.new(false)
+        a.effects.push(.WatchConfig { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
+        // Nothing is under it yet, which is said, and then the file itself.
+        let first = heard(e.turn(mut a, 0))
+        let same = heard(e.turn(mut a, WATCH_NS))
+        assert save(under, "[rune]\n").is_empty()
+        let there = heard(e.turn(mut a, WATCH_NS * 2))
+        let still = heard(e.turn(mut a, WATCH_NS * 3))
+        Edge.close(move e)
+        assert first == 2 && same == 0 && there == 1 && still == 0
+    } } }
+}

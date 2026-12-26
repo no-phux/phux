@@ -16,6 +16,8 @@ pub fn Core.settle(mut c: Core) {
         p.typed_faded = now >= p.typed_ns + TYPED_NS / 2
         if now >= p.typed_ns + TYPED_NS { p.typed_by = "" }
     }
+    // Without a server nothing is packed, and a time that has passed would keep the loop awake.
+    c.packs_ns = .None
     if !(c.client.connection is .Attached) { return }
     c.pass_on()
     if c.two is .Some(_) { c.settle_two(); return }
@@ -52,14 +54,22 @@ pub fn Core.settle(mut c: Core) {
 /// Copy mode reads it row by row, which packed pages are slow at.
 pub fn Core.pack_history(mut c: Core) {
     let copied: Option<PaneId> = if c.client.copy is .Some(x) { .Some(x.pane.clone()) } else { .None }
-    let busy = false
     for p in mut c.client.panes {
-        if c.now_ns < p.printed_ns + PACK_NS { busy = true; continue }
         if copied == .Some(p.id.clone()) { continue }
-        if p.replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; return }
+        let quiet = p.printed_ns + PACK_NS
+        if c.now_ns < quiet {
+            if p.replica.screen.compress_cold_scrollback(0).has_more { c.packs_ns = .Some(std.num.min(c.packs_ns ?? quiet, quiet)) }
+            continue
+        }
+        if p.replica.screen.compress_cold_scrollback(8).pages_compressed > 0 { c.loose = true; c.packs_ns = .Some(c.now_ns); return }
     }
-    // The allocator keeps what packing freed until it is told.
-    if c.loose && !busy { c.loose = false; let _ = std.mem.trim_heap() }
+    if !c.loose { return }
+    // The allocator keeps what packing freed until it is told. That is slow, so not for every pane that comes.
+    let next = c.trimmed_ns + PACK_NS
+    if c.now_ns < next { c.packs_ns = .Some(std.num.min(c.packs_ns ?? next, next)); return }
+    c.loose = false
+    c.trimmed_ns = c.now_ns
+    let _ = std.mem.trim_heap()
 }
 
 pub fn Core.write_layout(mut c: Core) {

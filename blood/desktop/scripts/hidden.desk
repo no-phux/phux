@@ -1,0 +1,11 @@
+# only linux: it reads /proc
+# Fifty panes that nobody looks at pack their history, also while one of them prints. Unpacked they hold 230 MB.
+focus
+wait $
+sh phux spawn --session work --json -- sh -c "while :; do echo x; sleep 0.3; done" && for i in $(seq 49); do phux spawn --session work --json -- sh -c "seq 5000; sleep 1000" || exit 1; done > /dev/null
+wait ended 0
+# The last one is there, so all are.
+run previous-tab
+wait 5000
+sh for i in $(seq 50); do mb=$(awk '/RssAnon/ { print int($2 / 1024) }' /proc/$PPID/status); [ $mb -lt 140 ] && exit 7; sleep 0.2; done; echo "$mb MB"
+wait ended 7

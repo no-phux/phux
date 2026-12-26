@@ -15,6 +15,11 @@ pub fn give_links(scheme: str, app: str) -> bool needs { AppSys } {
     AppSys.give_links(std.bytes.of_str(scheme).view_of(), std.bytes.of_str(app).view_of()) == 0i32
 }
 
+/// Ends a short wait on time. A longer one may end with the rest of the system's.
+pub fn wake_in(ns: u64) needs { AppSys } { if std.os.target() is .MacOs { if ns > 0 && ns <= SHORT_NS { AppSys.wake_in((ns / 1000000).to_u32() + 1) } } }
+
+priv const SHORT_NS: u64 = 100000000
+
 /// The number on the app's picture in the Dock. 0 takes it away.
 pub fn dock_number(n: u64) needs { AppSys } { if std.os.target() is .MacOs { AppSys.dock_number(n) } }
 

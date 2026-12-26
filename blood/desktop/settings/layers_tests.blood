@@ -1,0 +1,26 @@
+/// `extends`: the files under config.toml.
+namespace desk.settings
+
+test "what config.toml leaves out comes from the files it extends" {
+    let s = loaded("extends = [\"work\"]\n[rune]\ncopy-on-select = true\n", "")
+    let under = [bphux.input.Layer { path: "/etc/work.toml", text: "[rune]\nfont-size = 20\ncopy-on-select = false\n" }]
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Under { layers: under.to_vec(), problems: [] }, mut out)
+    assert out.asks.any({ a => a is .Restyle { size, .. } && size == 20.0 }) && out.asks.any({ a => a is .CopySelect { on } && on })
+    // A change goes to the person's own file, from the size that is there.
+    command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
+    let saved = saved_text(s.config.text, out)
+    assert saved.contains("font-size = 21") && saved.contains("extends = [\"work\"]")
+}
+
+test "a mistake in a file under config.toml is said with its name, and the rest counts" {
+    let s = loaded("[rune]\nfont-size = 20\n", "")
+    for (text, want) in [("[rune\n", "Line 1 of /etc/work.toml: "), ("\n[rune]\nline-height = 9\n", "Line 3 of /etc/work.toml: line-height")] {
+        heard(mut s, facts(), .Under { layers: [bphux.input.Layer { path: "/etc/work.toml", text: text.clone() }], problems: [] }, mut desk.base.Out {})
+        assert fault_of(s).starts_with(want) && read_now(s).size == 20
+    }
+    heard(mut s, facts(), .Under { layers: [], problems: ["config: gone.toml cannot be read"] }, mut desk.base.Out {})
+    assert fault_of(s).contains("gone.toml")
+    heard(mut s, facts(), .Under { layers: [], problems: [] }, mut desk.base.Out {})
+    assert fault_of(s).is_empty()
+}
