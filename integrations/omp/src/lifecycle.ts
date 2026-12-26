@@ -88,7 +88,9 @@ export class OmpLifecycle {
   private deadline = Infinity;
   private pending: AbortController | undefined;
 
-  constructor(private readonly cli: OmpLifecycleCli, private readonly host?: string, private readonly timeoutMs = 250) {}
+  // One late answer ends reporting for good, and OMP starts on a busy machine:
+  // a quarter of a second was often too short there.
+  constructor(private readonly cli: OmpLifecycleCli, private readonly host?: string, private readonly timeoutMs = 1_000) {}
 
   navigate(id: string, coldStart = false, replaceChild = false): Promise<void> {
     if (this.stopped || this.disabled || !this.host) return this.tail;
