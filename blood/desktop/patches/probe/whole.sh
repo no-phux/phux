@@ -63,6 +63,7 @@ looks() {
 }
 . "$here/closing.sh"
 . "$here/mouse.sh"
+. "$here/document.sh"
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
 begin() {
@@ -122,6 +123,17 @@ if [ "${ONLY:-}" = mouse ]; then
   act chord cmd-d
   sleep 1
   mouse "$first"
+  act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
+if [ "${ONLY:-}" = document ]; then
+  mode=document
+  settle_in
+  begin
+  reads "the window shows the session" work
+  document
   act chord cmd-q
   tail -n 20 "$out/$mode.log"
   exit "$failed"
