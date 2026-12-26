@@ -295,7 +295,7 @@ impl super::host::Server {
             client: id,
             you: same::attribution(&caller).map(Box::new),
             features: None,
-            program: concat!("phux2-server ", env!("CARGO_PKG_VERSION")).to_owned(),
+            program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
         });
         let client = Client {
             id,

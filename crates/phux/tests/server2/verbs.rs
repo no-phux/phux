@@ -200,6 +200,10 @@ fn the_server_says_what_it_is_and_ends_when_asked() {
     let server = Server::new();
     with(&server, "work", &["cat"]);
     let version = phux(&server, &["version", "--json"]).json();
+    // Both are of one build, and say the same of themselves.
+    assert_eq!(version["server"]["version"], version["client"]["version"]);
+    let status = phux(&server, &["status", "--json"]).json();
+    assert_eq!(status["server_version"], version["client"]["version"]);
     assert_eq!(version["server"]["protocol"]["major"], 2);
     let status = phux(&server, &["status", "--json"]).json();
     assert_eq!(status["running"], true);

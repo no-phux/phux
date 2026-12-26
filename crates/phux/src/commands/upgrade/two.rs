@@ -41,8 +41,7 @@ impl LiveUpgrade<'_> {
         let link =
             async { tokio::time::timeout(WELCOME, Link::connect(self.socket, "phux")).await };
         let link = self.runtime.block_on(link).ok()?.ok()?;
-        let version = link.program().rsplit(' ').next();
-        version.map(str::to_owned)
+        Some(link.version().to_owned())
     }
 }
 
