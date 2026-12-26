@@ -103,7 +103,7 @@ test "what is typed into a tab that is left at once still arrives" {
     let form = std.bytes.Bytes.new()
     form.push_u16_be(16)
     form.push_str("terminal.event/1")
-    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(33, 8)), (7, form.view_of().to_vec())]))?
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(33, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, form.view_of().to_vec())]))?
     let out = gone_out(mut c)
     let typed = out.find_index({ f => f.0 == bphux.two.INPUT }) ?? { assert false; return }
     assert bphux.uint(out[typed].1, 2) == 33

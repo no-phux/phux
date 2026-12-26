@@ -38,7 +38,7 @@ pub fn Core.watch_stopped(mut c: Core) {
     c.dismissed.retain { k => c.members.any { m => m.key == k } }
     for i in 0..c.members.len() {
         let m: view Member = c.members[i]
-        if m.kind != 0 || !m.stopped || m.live is .Some(_) || c.dismissed.contains(m.key) { continue }
+        if m.is_beside() || !m.stopped || m.live is .Some(_) || c.dismissed.contains(m.key) { continue }
         let one = Stopped { key: m.key.clone(), session: m.session.clone(), title: m.name.clone(), revision: m.revision, since_ns: c.now_ns }
         if old.find_index({ o => o.key == one.key && o.revision == one.revision }) is .Some(k) {
             c.stopped.push(Stopped { title: one.title.clone(), session: one.session.clone(), ..old.remove(k) ?? { continue } })

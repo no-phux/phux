@@ -9,6 +9,7 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     if !fits(spots) || !(c.client.connection is .Attached) { return }
     if c.two is .Some(_) { c.fit_two(spots); return }
     for s in spots {
+        if c.keep_room(s) { continue }
         let i = c.sized.find_index { x => x.pane == s.pane }
         if i is .Some(n) { if c.sized[n].cols == s.rect.w && c.sized[n].rows == s.rect.h && c.sized[n].cell == c.cell { continue } }
         bphux.resize_pane(mut c.out, s.pane, s.rect.w.to_u16(), s.rect.h.to_u16(), c.cell)

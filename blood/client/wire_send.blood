@@ -278,7 +278,7 @@ pub fn detach_pane(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId
 priv fn signed(n: i64) -> u64 { if n < 0 { 0xFFFFFFFFFFFFFFFF - (-(n + 1)).to_u64() } else { n.to_u64() } }
 
 /// Input to a page or a document: crates/phux-protocol/src/wire/frame/command/document_input.rs.
-pub fn document_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, input: bphux.state.MirrorInput) {
+pub fn document_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.PaneId, input: bphux.state.PageInput) {
     let i = std.bytes.Bytes.new()
     match input {
         .Visit { url } => { i.push_byte(0); put_text(mut i, url) },

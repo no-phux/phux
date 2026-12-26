@@ -20,7 +20,7 @@ pub struct Peer {
 pub fn Core.watch_peers(mut c: Core) {
     let peers: Vec<Peer> = []
     for m in c.members {
-        if m.kind != 0 || m.session == c.session { continue }
+        if m.is_beside() || m.session == c.session { continue }
         let id = if m.live is .Some(p) { p.clone() } else { continue }
         if c.pane_at(id) is .Some(_) { continue }
         if c.peers.find_index({ p => p.pane == id }) is .Some(i) { peers.push(Peer { session: m.session.clone(), ..c.peers[i].clone() }) }

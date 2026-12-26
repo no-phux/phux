@@ -82,6 +82,13 @@ pub struct Pane {
     pub asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
+    /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
+    pub is_content: bool = false,
+    /// How large it is drawn here.
+    pub cols: u64 = 80,
+    pub rows: u64 = 24,
+    /// What `replica` shows of it, in short.
+    pub drawn: str = "",
     /// Rows scrolled back from the live screen.
     pub scroll: u64 = 0,
     /// The same in the terminal that the last one replaced.
@@ -449,30 +456,6 @@ pub fn PaneId.local(id: u32) -> PaneId { PaneId { id } }
 
 pub fn Client.new(cols: u64, rows: u64) -> Client {
     Client { session: SessionRow { id: 0, name: "" }, cols, rows }
-}
-
-/// The terminal this slot shows.
-pub fn Slot.pane(s: Slot) -> view PaneId { s.entries[s.shown].pane }
-
-/// Every slot of the tree, left to right.
-pub fn Node.slots(n: Node) -> Vec<view Slot> {
-    let out: Vec<view Slot> = []
-    let todo: Vec<view Node> = [n]
-    while (try todo.pop()) is .Ok(at) {
-        match at {
-            .Leaf { slot } => {
-                let s: view Slot = slot
-                out.push(s)
-            },
-            .Split { first, second, .. } => {
-                let b: view Node = second
-                let a: view Node = first
-                todo.push(b)
-                todo.push(a)
-            },
-        }
-    }
-    out
 }
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {

@@ -117,18 +117,21 @@ priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) 
     l.looks[i].told = (cols, rows, l.cell)
 }
 
-pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
-    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
+/// The block it is of, and whether what was typed for it is thrown away.
+pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
+    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
     l.looks[i].view = .Open { stream: o.stream, events: o.events, plain: o.plain }
     l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && l.drawn().contains(block) { l.claim(mut out, block) }
     if l.takes && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
-    if l.looks[i].starts is .Some(_) { return }
+    if l.looks[i].starts is .Some(_) { return .Some((block, false)) }
+    let lost = o.events is .None && !l.watches && l.looks[i].waits()
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
     // The person has gone elsewhere since.
     if !l.drawn().contains(block) { l.trim(mut out) }
+    .Some((block, lost))
 }
 
 /// Starts a view over: something of it was lost.
