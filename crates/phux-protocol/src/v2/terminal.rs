@@ -87,6 +87,11 @@ pub const BELL: &str = "bell";
 pub const GET_SCREEN: &str = "GET_SCREEN";
 /// How [`GET_SCREEN`] is asked and answers.
 pub const SCREEN_JSON: &str = "terminal.screen/1";
+/// The method that says which TCP ports the programs in a terminal listen on.
+/// It is asked nothing and answers a `PortsRecord` of phux-core.
+pub const PORTS: &str = "ports";
+/// How that answer is written: JSON.
+pub const PORTS_JSON: &str = "terminal.ports/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";

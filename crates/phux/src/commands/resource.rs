@@ -404,7 +404,7 @@ fn human_field(doc: &serde_json::Value, key: &str) -> Option<String> {
 
 /// `ports: 127.0.0.1:5173 (pid 43), [::]:3000 (pid 9)`; nothing when the
 /// pane listens on none.
-fn ports_line(ports: &[phux_client::ports::ListeningPort]) -> Option<String> {
+pub(crate) fn ports_line(ports: &[phux_client::ports::ListeningPort]) -> Option<String> {
     if ports.is_empty() {
         return None;
     }

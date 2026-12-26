@@ -255,6 +255,9 @@ impl ListeningPort {
 pub struct PortsRecord {
     /// The listening sockets; empty when the tree listens on none.
     pub ports: Vec<ListeningPort>,
+    /// There are more than fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 impl PortsRecord {
@@ -264,8 +267,9 @@ impl PortsRecord {
     pub fn normalized(mut ports: Vec<ListeningPort>) -> Self {
         ports.sort_by_key(|entry| (entry.port, entry.family, entry.address, entry.pid));
         ports.dedup_by_key(|entry| (entry.port, entry.family, entry.address));
+        let more = ports.len() > MAX_LISTENING_PORTS;
         ports.truncate(MAX_LISTENING_PORTS);
-        Self { ports }
+        Self { ports, more }
     }
 }
 

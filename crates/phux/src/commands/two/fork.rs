@@ -12,10 +12,15 @@ use phux_protocol::ids::ResourceId;
 use super::agent_log::session_in;
 use super::launch::pane_id;
 use super::open::{self, ToMake};
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, place};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, place};
 use crate::commands::SpawnSplit;
-use crate::commands::agent::fork::{Placement, plan, print_forked, refuse};
+use crate::commands::agent::fork::{Placement, plan, print_forked};
 use crate::commands::archive::bridge::resolve_resume_owner;
+
+/// `phux launch` keeps its own record for another start, and nobody can read
+/// that from here.
+const REMEDY: &str = "fork works on agents whose hooks say which conversation they have, and \
+                      whose integration declares `fork_args`; nothing was started";
 
 pub(super) async fn run(mut two: Two, target: &str, tab: bool) -> Done {
     let found = two.block(target).await?;
@@ -47,7 +52,14 @@ pub(super) async fn run(mut two: Two, target: &str, tab: bool) -> Done {
     });
     let (resolved, argv, record) = match planned {
         Ok(planned) => planned,
-        Err(why) => return Ok(refuse(why, two.json)),
+        Err(why) => {
+            return Err(Refusal::new(
+                codes::FORK_UNSUPPORTED,
+                why,
+                REMEDY,
+                EXIT_USAGE,
+            ));
+        }
     };
     let restore = record.as_ref().map(AgentSessionRecord::encode).transpose();
     let restore = restore.map_err(|why| {

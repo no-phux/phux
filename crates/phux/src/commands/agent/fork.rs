@@ -209,7 +209,7 @@ pub(crate) fn plan(
     })
 }
 
-pub(crate) fn refuse(message: String, json: bool) -> ExitCode {
+fn refuse(message: String, json: bool) -> ExitCode {
     json_err::Refusal::new(
         codes::FORK_UNSUPPORTED,
         message,

@@ -46,10 +46,6 @@ pub(super) async fn answer(
         Open::Known(Activity::Done) => Some(ReportedAgentState::Done),
         _ => None,
     };
-    let is_moving = state.is_some_and(|state| state != ReportedAgentState::Blocked);
-    if is_moving || report.session == Some(false) {
-        went_on();
-    }
     let gone = || Refused::new("its program is gone");
     let parent = parent.ok_or_else(|| Refused::new("nothing looks for an agent there"))?;
     let (reply, heard) = oneshot::channel();
@@ -66,6 +62,10 @@ pub(super) async fn answer(
             return Err(Refused::new("a hook says working, needs_you or done").into());
         }
     };
+    let is_moving = state.is_some_and(|state| state != ReportedAgentState::Blocked);
+    if is_moving || report.session == Some(false) {
+        went_on();
+    }
     parent.mailbox.send(request).await.map_err(|_| gone())?;
     let heard = heard.await.map_err(|_| gone())?;
     heard

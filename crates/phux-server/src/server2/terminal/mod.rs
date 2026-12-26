@@ -21,6 +21,7 @@ mod last;
 mod left;
 mod own;
 mod picture;
+mod ports;
 mod question;
 mod reader;
 mod report;
@@ -164,6 +165,7 @@ impl Terminals {
                 asks::methods(),
                 vec![
                     clipboard::method(),
+                    ports::method(),
                     report::method(),
                     screen::method(),
                     text::method(),

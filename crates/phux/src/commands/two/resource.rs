@@ -5,6 +5,8 @@
 //! [`BlockRow`] every other 2.0 command writes. What cannot be done yet is
 //! refused, never skipped.
 
+mod around;
+
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -18,7 +20,10 @@ use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 
+use around::Around;
+
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use crate::commands::resource::ports_line;
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
@@ -111,7 +116,8 @@ async fn show(two: &mut Two, target: Option<&str>) -> Done {
     };
     let block = two.row(&found).await?;
     let session = session_name(two, found.session).await?;
-    let doc = shown(&block, session.as_deref());
+    let around = around::read(two, &found).await?;
+    let doc = shown(&block, session.as_deref(), around);
     if two.json {
         return Ok(crate::output::json(&doc));
     }
@@ -136,10 +142,12 @@ struct Shown<'a> {
     cwd: Option<&'a str>,
     lifecycle: Option<&'static str>,
     exit: Option<ExitDoc>,
+    #[serde(flatten)]
+    around: Around,
     block: &'a BlockRow,
 }
 
-fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>) -> Shown<'a> {
+fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>, around: Around) -> Shown<'a> {
     Shown {
         schema_version: SCHEMA,
         resource: block.at.clone().unwrap_or_else(|| block.id.clone()),
@@ -149,6 +157,7 @@ fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>) -> Shown<'a> {
         cwd: block.directory.as_deref(),
         lifecycle: lifecycle(block.state),
         exit: exit_of(block),
+        around,
         block,
     }
 }
@@ -187,6 +196,9 @@ fn print_show(doc: &Shown<'_>) {
     outln!("state: {}", doc.block.state);
     if let Some(exit) = &doc.exit {
         outln!("exit: {}", describe_exit(exit));
+    }
+    if let Some(line) = doc.around.ports.as_deref().and_then(ports_line) {
+        outln!("{line}");
     }
 }
 

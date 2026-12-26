@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use phux_core::block::Opaque;
 use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{CONVERSATION, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{
+    CONVERSATION, GET_SCREEN, PORTS, REPORT, USUAL_HISTORY, read_older,
+};
 use phux_resource::creator::{
     Activity, Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict,
     Local, OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
@@ -16,7 +18,7 @@ use super::super::asks::There;
 use super::super::picture::draw;
 use super::super::reader::agent_in_front;
 use super::super::start::cells;
-use super::super::{VT, asks, carry, lock, named, ready, report, screen, text};
+use super::super::{VT, asks, carry, lock, named, ports, ready, report, screen, text};
 use super::Run;
 use crate::server2::before;
 
@@ -76,6 +78,9 @@ impl BlockIo for Run {
             let went_on = asks::went_on(self.question.clone(), self.port.clone());
             let (agent, session) = (self.agent.clone(), self.session.clone());
             return Box::pin(report::answer(agent, session, went_on, call));
+        }
+        if call.method.as_str() == PORTS {
+            return ports::answer(self.proc);
         }
         if call.method.as_str() == CONVERSATION {
             return ready(self.talks(&call));
