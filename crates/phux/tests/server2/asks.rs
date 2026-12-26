@@ -22,7 +22,7 @@ use phux_resource::creator::{
     OutputSpec, Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop,
     ViewFailed, ViewStart,
 };
-use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
+use phux_server::server2::{ApprovalLimits, Config, JUDGES_WITHIN, SOCKET, serve};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -334,6 +334,7 @@ fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: 
         notes: false,
         creators: vec![Arc::new(Asker { echo, heard })],
         judges_within,
+        approvals: ApprovalLimits::default(),
         stop,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));

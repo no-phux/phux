@@ -36,7 +36,7 @@ pub struct State {
 priv const QUIET_MS: u64 = 500
 
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
-pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
+pub struct Held { pub id: str, pub title: str, priv who: str, priv sent: str = "", priv credential: bool }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -187,7 +187,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         }
         let before = held_ids(s)
         s.unread = false
-        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), credential: a.credential } for a in all]
+        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), credential: a.credential } for a in all]
         if open(f) && !s.held.is_empty() && held_ids(s) != before { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
         for h in s.held {
             if s.told.any({ x => x == h.id }) { continue }
@@ -222,8 +222,9 @@ pub struct Card {
     pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
     pub pane: Option<bphux.state.PaneId> = .None,
     pub note: str = "",
-    /// Who asks for an approval.
+    /// Who asks for an approval, and what they sent with it.
     pub who: str = "",
+    pub sent: str = "",
     /// Can be denied here, and approved only in the terminal client.
     pub credential: bool = false,
 }
@@ -238,7 +239,7 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     }
     for h in s.held {
         let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
+        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), credential: h.credential, note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out

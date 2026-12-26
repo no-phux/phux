@@ -65,6 +65,34 @@ impl<K: Keep, A: Around> Registry<K, A> {
     ///
     /// [`No`], ready to be sent; nothing changed.
     pub fn apply_for(&mut self, ask: Apply<'_>, now: Stamp) -> Result<edge2::Asked, No> {
+        let opening = ask.opening.clone();
+        let asked = self.would(ask, now)?;
+        if asked.applied.replayed {
+            return Ok(asked);
+        }
+        let options = asked.options.iter().map(|options| Opaque {
+            format: options.format.as_str().into(),
+            bytes: options.bytes.clone(),
+        });
+        let beside = Beside {
+            options: options_of(&asked.applied, &options.collect::<Vec<_>>()),
+            ..Beside::default()
+        };
+        let opened = asked.applied.reply.blocks.iter();
+        let openings = opened.map(|opened| (opened.block, opening.clone()));
+        let cause = (&asked.command.op, Some(asked.command.operation));
+        self.settle(cause, &asked.applied, beside, openings.collect(), now)
+            .map_err(|why| not_stored(&why))?;
+        Ok(asked)
+    }
+
+    /// What it would do now, if it were asked with [`Self::apply_for`]. Nothing
+    /// changes.
+    ///
+    /// # Errors
+    ///
+    /// [`No`], as it would be refused.
+    pub fn would(&mut self, ask: Apply<'_>, now: Stamp) -> Result<edge2::Asked, No> {
         let conns = &self.conns;
         let ground = Ground {
             model: &self.model,
@@ -88,24 +116,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             self.keys.source(),
         )
         .map_err(|why| No::not_done(&why, &ground, now))?;
-        if asked.applied.replayed {
-            return Ok(asked);
+        if !asked.applied.replayed {
+            self.check_new(&asked.command.op)?;
+            self.check_starts(&asked, ask.may_open)?;
         }
-        self.check_new(&asked.command.op)?;
-        self.check_starts(&asked, ask.may_open)?;
-        let options = asked.options.iter().map(|options| Opaque {
-            format: options.format.as_str().into(),
-            bytes: options.bytes.clone(),
-        });
-        let beside = Beside {
-            options: options_of(&asked.applied, &options.collect::<Vec<_>>()),
-            ..Beside::default()
-        };
-        let opened = asked.applied.reply.blocks.iter();
-        let openings = opened.map(|opened| (opened.block, ask.opening.clone()));
-        let cause = (&asked.command.op, Some(asked.command.operation));
-        self.settle(cause, &asked.applied, beside, openings.collect(), now)
-            .map_err(|why| not_stored(&why))?;
         Ok(asked)
     }
 

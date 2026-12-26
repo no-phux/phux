@@ -56,10 +56,12 @@
 //! [`edge2`]: crate::edge2
 
 mod answers;
+mod approvals;
 mod asker;
 mod asks;
 mod before;
 mod calls;
+mod changes;
 mod client;
 mod closing;
 mod host;
@@ -98,8 +100,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
 use crate::org_store::v2::{self, Seed, Store};
+pub use crate::state::ApprovalLimits;
 use crate::state::{OsKeys, now_stamp};
-use host::Host;
+use host::{Bounds, Host};
 use keep::Stored;
 use rest::Rest;
 use terminal::Terminals;
@@ -124,6 +127,8 @@ pub struct Config {
     pub shell: String,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
+    /// How much may wait until the owner approves it, and how long.
+    pub approvals: ApprovalLimits,
     /// More creators that are built into it, beside the one of terminals.
     pub creators: Vec<Arc<dyn Creator>>,
     /// How long a creator gets to judge an answer before its sender hears
@@ -194,7 +199,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         config.name,
         config.shell.clone(),
         opened.claimed,
-        config.judges_within,
+        Bounds {
+            judges_within: config.judges_within,
+            approvals: config.approvals,
+        },
     );
 
     before::settle(&host).await;
@@ -287,6 +295,7 @@ pub fn run(
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
+        approvals: ApprovalLimits::of(&theirs.defaults),
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
         stop: stop.clone(),

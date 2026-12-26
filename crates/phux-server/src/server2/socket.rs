@@ -257,8 +257,9 @@ impl super::host::Server {
     }
 
     /// A client is gone, and so is all it had open.
-    fn leave(&mut self, id: u32) {
+    pub(super) fn leave(&mut self, id: u32) {
         self.end_leases_of(id);
+        self.withdraw_approvals_of(id);
         if let Some(one) = self.clients.remove(&id) {
             one.gone.cancel();
         }

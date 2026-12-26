@@ -10,6 +10,7 @@ use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::Notify;
 
 use super::answers::Answers;
+use super::approvals::Approvals;
 use super::client::Client;
 use super::closing::Closing;
 use super::keep::Stored;
@@ -21,7 +22,7 @@ use super::views::Views;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
-use crate::state::{OsKeys, now_stamp};
+use crate::state::{ApprovalLimits, OsKeys, now_stamp};
 
 /// The server's state. Clones are the same one.
 #[derive(Debug, Clone)]
@@ -53,9 +54,17 @@ pub(super) struct Server {
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
     pub(super) sent: Sent,
+    pub(super) approvals: Approvals,
     pub(super) last_client: u32,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
+}
+
+/// What it was started with, of [`super::Config`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Bounds {
+    pub(super) judges_within: Duration,
+    pub(super) approvals: ApprovalLimits,
 }
 
 /// How often old answers are forgotten.
@@ -69,7 +78,7 @@ impl Host {
         name: String,
         shell: String,
         claimed: Vec<Claimed>,
-        judges_within: Duration,
+        bounds: Bounds,
     ) -> Self {
         let waits = Rc::new(Notify::new());
         let young = Young::of(&known, now_stamp());
@@ -88,8 +97,9 @@ impl Host {
                 closing: Closing::default(),
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
-                answers: Answers::new(judges_within),
+                answers: Answers::new(bounds.judges_within),
                 sent: Sent::default(),
+                approvals: Approvals::new(bounds.approvals),
                 last_client: 0,
                 me: me.clone(),
                 waits: waits.clone(),

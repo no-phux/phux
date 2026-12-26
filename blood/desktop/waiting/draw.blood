@@ -43,6 +43,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
         }
         if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
         if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
+        if !c.sent.is_empty() { v.text("sent", c.sent, v.style(ink(f, f.look.quiet))) }
         if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
         if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
         if !c.choices.is_empty() && c.note.is_empty() {

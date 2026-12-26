@@ -1,7 +1,12 @@
 //! What a command asks a [`Link`]: a question, and the answer to it.
 
+use phux_protocol::approvals::Approval;
+use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
+use phux_protocol::v2::host::{
+    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, JSON,
+};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::words::Phrase;
 use phux_protocol::wire::frame::ErrorCode;
@@ -21,6 +26,11 @@ pub struct Sending {
     pub input: wire::Opaque,
     /// Only if nobody typed there for this long.
     pub quiet_ms: Option<u32>,
+}
+
+fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
+    let bytes = serde_json::to_vec(ask).map_err(|why| LinkError::Nonsense(why.to_string()))?;
+    Ok(wire::Opaque::new(JSON, bytes))
 }
 
 impl Link {
@@ -271,11 +281,22 @@ impl Link {
         args: wire::Opaque,
         confirm: bool,
     ) -> Result<wire::Opaque, LinkError> {
+        self.call(wire::Target::Block(block), method, args, confirm)
+            .await
+    }
+
+    async fn call(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+        confirm: bool,
+    ) -> Result<wire::Opaque, LinkError> {
         let request_id = self.number();
         let call = ask::BlockCall {
             request_id,
             caller: None,
-            to: Box::new(wire::Target::Block(block)),
+            to: Box::new(to),
             method: method.to_owned(),
             args,
             operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
@@ -285,6 +306,32 @@ impl Link {
         };
         self.send(call).await?;
         self.result(request_id).await
+    }
+
+    /// What waits until the owner approves it, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn approvals(&mut self) -> Result<Vec<Approval>, LinkError> {
+        let args = json(&ApprovalsAsked::default())?;
+        let host = wire::Target::Host;
+        let answer = self.read_from(host, APPROVALS, args).await?;
+        let answer: ApprovalsAnswer = serde_json::from_slice(&answer.bytes)
+            .map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        Ok(answer.approvals)
+    }
+
+    /// Say yes or no to one of them.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]. It is refused when nothing waits under that id any more.
+    pub async fn approve(&mut self, id: ApprovalId, approve: bool) -> Result<(), LinkError> {
+        let id = id.to_string();
+        let args = json(&ApproveAsked { id, approve })?;
+        self.call(wire::Target::Host, APPROVE, args, false).await?;
+        Ok(())
     }
 
     /// Put input into a block, and wait until it is there.

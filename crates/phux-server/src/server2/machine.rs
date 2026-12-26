@@ -9,14 +9,16 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::host::{
-    AGENTS, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE,
-    PathsAsked, REPLY, SEARCH, SearchAsked, piece_bytes, reply_bytes,
+    AGENTS, APPROVALS, APPROVE, ApproveAsked, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked,
+    FolderAsked, JSON, PATHS, PIECE, PathsAsked, REPLY, SEARCH, SearchAsked, piece_bytes,
+    reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::approvals;
 use super::host::Host;
 use super::search;
 use super::terminal::named;
@@ -31,11 +33,16 @@ type Answered = Result<Opaque, CallFailed>;
 
 /// Each takes the right to type: whoever has it could run the same in a shell,
 /// and nobody else reads more of the machine than what its blocks show. The
-/// search takes nothing by itself: it asks for each block that it looks in.
+/// search takes nothing by itself: it asks for each block that it looks in. What
+/// is about approvals takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
-        effect: Effect::Read,
+        effect: if name == APPROVE {
+            Effect::Write
+        } else {
+            Effect::Read
+        },
         need: Need::of(need),
         drives: false,
         args_schema: None,
@@ -44,18 +51,28 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         timeout_ms: WITHIN_MS,
     };
     let types = [AGENTS, CHECKOUT, FILE, FOLDER, PATHS].map(|name| (name, &[Verb::Input][..]));
-    let looks = [(SEARCH, &[][..])];
-    types.into_iter().chain(looks).map(method).collect()
+    let others = [APPROVALS, APPROVE, SEARCH].map(|name| (name, &[][..]));
+    types.into_iter().chain(others).map(method).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
 }
 
+/// Whether only who approves things may ask it.
+pub(super) fn is_owners(name: &str) -> bool {
+    [APPROVALS, APPROVE].contains(&name)
+}
+
 /// `client` asks it.
 pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
     match call.name.as_str() {
         AGENTS => agents(&host).await,
+        APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
+        APPROVE => {
+            let ask: ApproveAsked = asked(&call)?;
+            json(&approvals::decide(&host, client, &ask).map_err(refused)?)
+        }
         SEARCH => {
             let ask: SearchAsked = asked(&call)?;
             if !ask.is_valid() {

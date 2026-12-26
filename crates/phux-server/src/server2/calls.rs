@@ -16,7 +16,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
 use tokio::sync::oneshot::error::RecvError;
 
-use super::asks::not_found;
+use super::asks::{not_allowed, not_found};
 use super::client::Client;
 use super::host::Server;
 use super::machine;
@@ -129,6 +129,10 @@ impl Server {
         };
         let spec = self.method_of(&whose, &ask.method)?;
         may_use(spec, &one.rights, self.on(&whose))?;
+        if matches!(whose, Whose::Host) && machine::is_owners(&ask.method) && !one.rights.approves()
+        {
+            return Err(not_allowed("decide what waits for the owner"));
+        }
         fits(spec, &ask)?;
         if one.calls >= MOST_CALLS {
             let why = "this client waits for too many answers";

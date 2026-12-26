@@ -14,6 +14,7 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.can.list = true
     c.can.paths = true
     c.can.search = true
+    c.hear_approvals(.None)
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.

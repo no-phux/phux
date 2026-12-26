@@ -16,7 +16,7 @@ use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
 use crate::policy::ConnectionGrant;
 use crate::server2::client::{Client, Out, Written};
-use crate::server2::host::{Host, owner};
+use crate::server2::host::{Bounds, Host, owner};
 use crate::server2::keep::Stored;
 use crate::server2::rest::Rest;
 use crate::server2::rights::{Rights, tests::a_model};
@@ -107,7 +107,10 @@ pub(in crate::server2) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn 
         "test".to_owned(),
         "/bin/sh".to_owned(),
         Vec::new(),
-        crate::server2::JUDGES_WITHIN,
+        Bounds {
+            judges_within: crate::server2::JUDGES_WITHIN,
+            approvals: crate::server2::ApprovalLimits::default(),
+        },
     );
     Ok((dir, host))
 }

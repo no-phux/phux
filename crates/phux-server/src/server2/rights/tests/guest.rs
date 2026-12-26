@@ -15,8 +15,8 @@ use phux_protocol::v2::client::{self as ask, FromClient, Hold};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{
-    BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Local, Refused, Resume, Review,
-    Start, StartFailed, Started,
+    BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Effect, Local, MethodSpec,
+    Need, Refused, Repeat, Resume, Review, Start, StartFailed, Started,
 };
 
 use super::super::super::client::{Out, Written};
@@ -27,7 +27,7 @@ use super::super::*;
 use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
 
-pub(super) type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+pub(in crate::server2) type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// One line of text that shows what is typed into it, and the same as a whole
 /// screen of the machine would be: it takes the class for that.
@@ -41,6 +41,16 @@ impl Creator for Line {
         for flavor in &mut said.flavors {
             flavor.open_need.class = self.2;
             flavor.input_need.class = self.2;
+            flavor.methods.push(MethodSpec {
+                name: super::super::super::terminal::named(CLEAR),
+                effect: Effect::Write,
+                need: Need::of(&[Verb::Signal]),
+                drives: false,
+                args_schema: None,
+                result_schema: None,
+                repeat: Repeat::Once,
+                timeout_ms: 1_000,
+            });
             for output in &mut flavor.outputs {
                 output.watch.class = self.2;
             }
@@ -73,20 +83,22 @@ impl Creator for Line {
     }
 }
 
-pub(super) const LINE: &str = "toy.echo";
-pub(super) const DISPLAY: &str = "toy.display";
+/// A method that would change something. No block has it, and says so.
+pub(in crate::server2) const CLEAR: &str = "clear";
+pub(in crate::server2) const LINE: &str = "toy.echo";
+pub(in crate::server2) const DISPLAY: &str = "toy.display";
 
-pub(super) struct Place {
-    pub(super) host: Host,
+pub(in crate::server2) struct Place {
+    pub(in crate::server2) host: Host,
     /// The session guests are let into, and another one.
-    pub(super) ours: SessionKey,
-    pub(super) theirs: SessionKey,
+    pub(in crate::server2) ours: SessionKey,
+    pub(in crate::server2) theirs: SessionKey,
     _dir: tempfile::TempDir,
 }
 
 /// One at the other end of a connection.
-pub(super) struct Guest {
-    pub(super) host: Host,
+pub(in crate::server2) struct Guest {
+    pub(in crate::server2) host: Host,
     id: u32,
     written: Written,
     /// What came and was not looked at yet.
@@ -98,7 +110,7 @@ fn same<T: serde::de::DeserializeOwned>(of: &impl serde::Serialize) -> Tested<T>
     Ok(serde_json::from_value(serde_json::to_value(of)?)?)
 }
 
-pub(super) fn opening(creator: &str) -> Tested<Opening> {
+pub(in crate::server2) fn opening(creator: &str) -> Tested<Opening> {
     let made_by = FlavorRef {
         creator: creator.parse()?,
         flavor: Echo::flavor(),
@@ -112,7 +124,7 @@ pub(super) fn opening(creator: &str) -> Tested<Opening> {
 const SOON: Duration = Duration::from_secs(30);
 
 /// Whether it is what a request gets, and not what comes unasked.
-pub(super) const fn is_answer(one: &ToClient) -> bool {
+pub(in crate::server2) const fn is_answer(one: &ToClient) -> bool {
     !matches!(
         one,
         ToClient::HelloOk(_)
@@ -127,7 +139,7 @@ pub(super) const fn is_answer(one: &ToClient) -> bool {
 }
 
 impl Place {
-    pub(super) async fn new() -> Tested<Self> {
+    pub(in crate::server2) async fn new() -> Tested<Self> {
         let (dir, host) = a_host()?;
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
             drop(hold(&host, Arc::new(Line(Echo::default(), name, class))));
@@ -155,7 +167,7 @@ impl Place {
         Ok(place)
     }
 
-    pub(super) fn join(&self, grant: &ConnectionGrant) -> Guest {
+    pub(in crate::server2) fn join(&self, grant: &ConnectionGrant) -> Guest {
         let (out, written) = Out::new();
         let hello = ask::Hello::new("a guest");
         let id = self
@@ -171,12 +183,16 @@ impl Place {
         }
     }
 
-    pub(super) fn guest(&self, scopes: &[&str]) -> Tested<Guest> {
+    pub(in crate::server2) fn guest(&self, scopes: &[&str]) -> Tested<Guest> {
         Ok(self.join(&scoped_grant(&parse_scopes(scopes), None)?))
     }
 
     /// A block that the owner opens, once it runs.
-    pub(super) async fn block(&self, creator: &str, session: SessionKey) -> Tested<BlockKey> {
+    pub(in crate::server2) async fn block(
+        &self,
+        creator: &str,
+        session: SessionKey,
+    ) -> Tested<BlockKey> {
         let mut owner = self.join(&ConnectionGrant::owner());
         let opens = Request::open_tab(session, None, &OpenTab::of(opening(creator)?));
         let made = owner.apply(&opens).await?.map_err(|no| no.message)?;
@@ -192,7 +208,11 @@ impl Place {
 }
 
 impl Guest {
-    pub(super) fn tell(&self, message: impl Into<FromClient>) {
+    pub(in crate::server2) fn leave(self) {
+        self.host.with(|server, _| server.leave(self.id));
+    }
+
+    pub(in crate::server2) fn tell(&self, message: impl Into<FromClient>) {
         let message = message.into();
         self.host
             .with(|server, now| server.hear(self.id, message, now));
@@ -208,7 +228,7 @@ impl Guest {
     }
 
     /// Everything that is here now.
-    pub(super) fn heard(&mut self) -> Tested<Vec<ToClient>> {
+    pub(in crate::server2) fn heard(&mut self) -> Tested<Vec<ToClient>> {
         let mut bytes = BytesMut::new();
         while self.written.pull(&mut bytes) {}
         self.sort(bytes)?;
@@ -216,7 +236,7 @@ impl Guest {
     }
 
     /// Wait for one like that, which is the last of what is given.
-    pub(super) async fn until(
+    pub(in crate::server2) async fn until(
         &mut self,
         is_it: impl Fn(&ToClient) -> bool,
     ) -> Tested<Vec<ToClient>> {
@@ -237,7 +257,7 @@ impl Guest {
 
     /// The answer to one request, or its refusal. What a view showed before
     /// that can still be seen.
-    pub(super) async fn ask(
+    pub(in crate::server2) async fn ask(
         &mut self,
         message: impl FnOnce(u32) -> FromClient,
     ) -> Tested<Result<ToClient, Failed>> {
@@ -255,13 +275,13 @@ impl Guest {
     }
 
     /// Ask for a change, whatever becomes of it.
-    pub(super) fn tell_apply(&mut self, request: &Request) -> Tested {
+    pub(in crate::server2) fn tell_apply(&mut self, request: &Request) -> Tested {
         self.asked += 1;
         self.tell(change(request, self.asked)?);
         Ok(())
     }
 
-    pub(super) async fn apply(
+    pub(in crate::server2) async fn apply(
         &mut self,
         request: &Request,
     ) -> Tested<Result<wire::Applied, Failed>> {
@@ -273,14 +293,17 @@ impl Guest {
         })
     }
 
-    pub(super) fn here(&self, block: BlockKey) -> wire::BlockRef {
+    pub(in crate::server2) fn here(&self, block: BlockKey) -> wire::BlockRef {
         self.host.with(|server, _| wire::BlockRef {
             host: wire::HostKey::from_bytes(*server.known.host().as_bytes()),
             block: wire::BlockKey::from_bytes(*block.as_bytes()),
         })
     }
 
-    pub(super) async fn view(&mut self, block: BlockKey) -> Tested<Result<StreamId, Failed>> {
+    pub(in crate::server2) async fn view(
+        &mut self,
+        block: BlockKey,
+    ) -> Tested<Result<StreamId, Failed>> {
         let block = self.here(block);
         let opened = self.ask(|request| view(block, request)).await?;
         Ok(match opened {
@@ -290,7 +313,7 @@ impl Guest {
         })
     }
 
-    pub(super) fn types(&self, stream: StreamId, text: &'static str) {
+    pub(in crate::server2) fn types(&self, stream: StreamId, text: &'static str) {
         self.tell(ask::Input {
             stream,
             seq: 1,
@@ -301,12 +324,12 @@ impl Guest {
     }
 
     /// What it was put out, answered and refused, and how its views ended.
-    pub(super) fn seen(&mut self) -> Tested<Vec<String>> {
+    pub(in crate::server2) fn seen(&mut self) -> Tested<Vec<String>> {
         Ok(self.heard()?.iter().filter_map(line).collect())
     }
 
     /// The same, once it is so many.
-    pub(super) async fn sees(&mut self, count: usize) -> Tested<Vec<String>> {
+    pub(in crate::server2) async fn sees(&mut self, count: usize) -> Tested<Vec<String>> {
         let mut seen = Vec::new();
         while seen.len() < count {
             let heard = self.until(|one| line(one).is_some()).await?;
@@ -343,7 +366,7 @@ fn change(request: &Request, request_id: u32) -> Tested<FromClient> {
     Ok(apply.into())
 }
 
-pub(super) fn view(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn view(block: wire::BlockRef, request_id: u32) -> FromClient {
     let open = ask::ViewOpen {
         request_id,
         caller: None,
@@ -360,7 +383,7 @@ pub(super) fn view(block: wire::BlockRef, request_id: u32) -> FromClient {
     open.into()
 }
 
-pub(super) fn read(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn read(block: wire::BlockRef, request_id: u32) -> FromClient {
     let read = ask::BlockRead {
         request_id,
         caller: None,
@@ -372,7 +395,7 @@ pub(super) fn read(block: wire::BlockRef, request_id: u32) -> FromClient {
     read.into()
 }
 
-pub(super) fn send(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromClient {
     let send = ask::SendInput {
         request_id,
         caller: None,
@@ -386,7 +409,7 @@ pub(super) fn send(block: wire::BlockRef, request_id: u32) -> FromClient {
     send.into()
 }
 
-pub(super) fn lease(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn lease(block: wire::BlockRef, request_id: u32) -> FromClient {
     let lease = ask::LeaseClaim {
         request_id,
         caller: None,
@@ -398,7 +421,7 @@ pub(super) fn lease(block: wire::BlockRef, request_id: u32) -> FromClient {
     lease.into()
 }
 
-pub(super) fn size(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn size(block: wire::BlockRef, request_id: u32) -> FromClient {
     let size = ask::SizeClaim {
         request_id,
         caller: None,
@@ -410,14 +433,14 @@ pub(super) fn size(block: wire::BlockRef, request_id: u32) -> FromClient {
 }
 
 /// Everything that names a block, beside a change of the records.
-pub(super) const NAMES_A_BLOCK: [fn(wire::BlockRef, u32) -> FromClient; 5] =
+pub(in crate::server2) const NAMES_A_BLOCK: [fn(wire::BlockRef, u32) -> FromClient; 5] =
     [view, read, send, lease, size];
 
-pub(super) fn why(no: &Failed) -> String {
+pub(in crate::server2) fn why(no: &Failed) -> String {
     let refusal = no.refusal.as_ref();
     refusal.map_or_else(String::new, |refusal| refusal.reason.clone())
 }
 
-pub(super) fn reason<T>(answer: Result<T, Failed>) -> String {
+pub(in crate::server2) fn reason<T>(answer: Result<T, Failed>) -> String {
     answer.map_or_else(|no| why(&no), |_| "done".to_owned())
 }

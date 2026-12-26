@@ -1,30 +1,29 @@
 //! What a client asks, and its answer.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use phux_core::block::{Block, BlockKey, Command, Op};
-use phux_core::{OperationId, SessionKey, Stamp};
+use phux_core::block::{Block, BlockKey};
+use phux_core::{SessionKey, Stamp};
 use phux_protocol::ids::StreamId;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{
-    Apply as ApplyAsked, FromClient, HostRead, SessionRead, Showing, SizeClaim, Subscribe, ViewOpen,
+    FromClient, HostRead, SessionRead, Showing, SizeClaim, Subscribe, ViewOpen,
 };
 use phux_protocol::v2::server::{
-    AppliedOk, DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
+    DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
 };
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
 use phux_resource::creator::{Delivery, Need, Tag};
 
+use super::approvals::can_wait;
 use super::client::Client;
 use super::host::Server;
-use super::rights::{On, not_approved, verb};
+use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
 use super::views::{State, View};
-use crate::creators::{Apply, Opening};
-use crate::edge2::{Moment, No, applied};
+use crate::edge2::{Moment, No};
 
 pub(super) type Answer = Result<(), No>;
 
@@ -81,39 +80,77 @@ const fn takes(message: &FromClient) -> Option<(Verb, &'static str, Option<wire:
     })
 }
 
+/// What the answer to a message is told by.
+#[derive(Debug)]
+pub(super) struct Head {
+    name: &'static str,
+    request: Option<u32>,
+    pub(super) operation: Option<wire::OperationId>,
+}
+
+impl Head {
+    pub(super) const fn of(message: &FromClient) -> Self {
+        Self {
+            name: message.spec().name,
+            request: heading(message).0,
+            operation: match message {
+                FromClient::Apply(ask) => Some(ask.operation),
+                FromClient::BlockCall(ask) => Some(ask.operation),
+                FromClient::SendInput(ask) => Some(ask.operation),
+                _ => None,
+            },
+        }
+    }
+}
+
 impl Server {
     /// Carry out one message of a client that said hello. `false`: it is
     /// done.
     pub(super) fn hear(&mut self, client: u32, message: FromClient, now: Stamp) -> bool {
-        let (request, is_for_another) = heading(&message);
-        let operation = match &message {
-            FromClient::Apply(ask) => Some(ask.operation),
-            FromClient::BlockCall(ask) => Some(ask.operation),
-            FromClient::SendInput(ask) => Some(ask.operation),
-            _ => None,
-        };
-        let name = message.spec().name;
-        let answer = if matches!(message, FromClient::Detach(_)) {
+        if matches!(message, FromClient::Detach(_)) {
             return false;
-        } else if is_for_another {
-            // For another person, which nobody here can be yet. Doing it as
-            // the owner would be worse than not at all.
-            Err(not_yet("requests for another caller"))
-        } else {
-            let may = self.may_send(client, &message);
-            may.and_then(|()| self.carry_out(client, message, now))
+        }
+        let head = Head::of(&message);
+        let holds = self
+            .clients
+            .get(&client)
+            .is_some_and(|one| one.rights.holds());
+        let kept = (holds && can_wait(&message)).then(|| message.clone());
+        let answer = match (self.judge(client, message, now), kept) {
+            (Err(no), Some(kept)) if no.refusal.reason == NEEDS_APPROVAL => {
+                self.hold(client, kept, now)
+            }
+            (answer, _) => answer,
         };
         if let Err(no) = answer {
-            if request.is_none() {
-                tracing::warn!(name, why = no.message, "a client's message was not taken");
-            } else {
-                self.say(client, no.failed(request, operation));
-            }
+            self.refuse(client, &head, no);
         }
         true
     }
 
-    fn may_send(&self, client: u32, message: &FromClient) -> Answer {
+    /// Carry it out if this client may.
+    pub(super) fn judge(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
+        let (_, is_for_another) = heading(&message);
+        if is_for_another {
+            // For another person, which nobody here can be yet. Doing it as
+            // the owner would be worse than not at all.
+            return Err(not_yet("requests for another caller"));
+        }
+        self.may_send(client, &message)?;
+        self.carry_out(client, message, now)
+    }
+
+    /// Say why a message was not carried out.
+    pub(super) fn refuse(&self, client: u32, head: &Head, no: No) {
+        if head.request.is_none() {
+            let (name, why) = (head.name, no.message);
+            tracing::warn!(name, why, "a client's message was not taken");
+        } else {
+            self.say(client, no.failed(head.request, head.operation));
+        }
+    }
+
+    pub(super) fn may_send(&self, client: u32, message: &FromClient) -> Answer {
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
@@ -135,7 +172,7 @@ impl Server {
                 self.say(client, Pong { nonce: ping.nonce });
                 Ok(())
             }
-            FromClient::Apply(ask) => self.apply(client, ask, now),
+            FromClient::Apply(ask) => self.apply(client, &ask, now),
             FromClient::HostRead(ask) => self.host_read(client, &ask),
             FromClient::SessionRead(ask) => self.session_read(client, &ask),
             FromClient::Subscribe(ask) => self.subscribe(client, ask),
@@ -196,65 +233,6 @@ impl Server {
             operation: None,
         };
         self.say(client, done);
-    }
-
-    fn apply(&mut self, client: u32, ask: ApplyAsked, now: Stamp) -> Answer {
-        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
-        if self.claimed.contains(&operation) {
-            return Err(No::used());
-        }
-        let Some(one) = self.clients.get(&client) else {
-            return Ok(());
-        };
-        let caller = one.caller.clone();
-        // One that core can't read is refused below, in better words.
-        let op: Option<Op> = serde_json::to_value(&*ask.op)
-            .and_then(serde_json::from_value)
-            .ok();
-        if let Some(op) = op {
-            let command = Command { operation, op };
-            let model = self.registry.model();
-            let busy = self.young.admit(model, &command, &caller, now);
-            busy.map_err(|busy| {
-                let mut no = No::new(ErrorCode::ResourceExhausted, "busy", busy.to_string());
-                let left = busy.until.as_millis().saturating_sub(now.as_millis());
-                no.refusal.again_in_ms = Some(u32::try_from(left).unwrap_or(u32::MAX));
-                no
-            })?;
-        }
-        let Some(one) = self.clients.get(&client) else {
-            return Ok(());
-        };
-        let viewer = one.viewer();
-        let held = Cell::new(false);
-        let asked = Apply {
-            operation: ask.operation,
-            op: &ask.op,
-            options: ask.options.unwrap_or_default(),
-            caller: &caller,
-            viewer: &viewer,
-            may: &|asks, record| {
-                let may = one.rights.on_record(&self.known, record);
-                held.set(held.get() || may.is_held(verb(asks)));
-                may.has(verb(asks))
-            },
-            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
-            opening: Opening::default(),
-        };
-        let asked = self.registry.apply_for(asked, now).map_err(|no| {
-            let lacks = no.refusal.reason == "not_allowed";
-            if lacks && held.get() {
-                not_approved("do that")
-            } else {
-                no
-            }
-        })?;
-        let answer = applied(&asked.applied, self.registry.model(), &viewer)?;
-        one.out.say(AppliedOk {
-            request_id: ask.request_id,
-            applied: Box::new(answer),
-        });
-        Ok(())
     }
 
     pub(super) const fn moment(&self) -> Moment<'_> {
