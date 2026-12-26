@@ -43,6 +43,13 @@ test "a tab may be chosen before it is here, and what is typed then is for it" {
     assert c.ahead is .None && c.coming is .None
 }
 
+test "a pane that is brought back gets the keyboard" {
+    let c = hidden_one()?
+    c.act(.ShowPane { pane: PaneId.local(3) })
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3)
+}
+
 test "a tab chosen after that one counts" {
     let c = hidden_one()?
     c.act(.ShowHidden)

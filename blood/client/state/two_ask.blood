@@ -164,7 +164,10 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .Reopen { panes } => c.reopen_two(panes),
         .KeepAwake { .. } => c.say(.Warning, "A 2.0 server does not keep the computer awake yet"),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
-        .PaneToTab { pane } | .ShowPane { pane } => { if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) } },
+        .PaneToTab { pane } | .ShowPane { pane } => {
+            if a is .ShowPane { .. } && c.focus_pane(pane) { return true }
+            if c.block_of(pane) is .Some(k) { c.want = .Some(pane.clone()); c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) }
+        },
         .NewTab => {
             c.expect_tabs(1)
             let shell = if c.client.tab() is .Some(t) { c.shell_two(t.focus) } else { bphux.Launch {} }
