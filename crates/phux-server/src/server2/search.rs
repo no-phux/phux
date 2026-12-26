@@ -1,0 +1,82 @@
+//! `host.search`: text in what blocks still hold, of whatever kind they are.
+//!
+//! A creator that has text to look in declares the method [`TEXT`] on the
+//! flavor, and nothing here knows what it reads.
+
+use phux_core::block::{BlockKey, Opaque};
+use phux_protocol::search::{SearchPage, SearchSkipReason, TextBlock};
+use phux_protocol::v2::BlockRef;
+use phux_protocol::v2::host::{JSON, SearchAsked, TEXT, TextAsked};
+use tokio::sync::oneshot::Receiver;
+
+use super::calls::has;
+use super::host::{Host, Server};
+use super::terminal::named;
+use crate::creators::Method;
+use crate::runtime::search::{self, Reads};
+
+type Waiting = Receiver<Result<Opaque, phux_resource::creator::CallFailed>>;
+
+/// A block of a flavor that has text.
+#[derive(Debug)]
+struct Block<'a> {
+    host: &'a Host,
+    client: u32,
+    key: BlockKey,
+}
+
+/// One answer to `client`. What it may do is looked up for each part that is
+/// read, so one that is gone ends its search.
+pub(super) async fn page(host: &Host, client: u32, ask: &SearchAsked) -> SearchPage {
+    search::page(ask, |place| {
+        let key = host.with(|server, _| server.searchable(client, ask.panes[place]))?;
+        Some(key.map(|key| Block { host, client, key }))
+    })
+    .await
+}
+
+impl Server {
+    /// `None` when the block is not there for this client.
+    fn searchable(
+        &self,
+        client: u32,
+        block: BlockRef,
+    ) -> Option<Result<BlockKey, SearchSkipReason>> {
+        let one = self.clients.get(&client)?;
+        let key = self.seen_block(one, block).ok()?.key;
+        let flavor = self.registry.flavor_of(key);
+        let Some(text) = flavor.and_then(|flavor| flavor.method(TEXT)) else {
+            return Some(Err(SearchSkipReason::NoText));
+        };
+        has(one.may, &text.need).then_some(Ok(key))
+    }
+
+    fn ask_text(&mut self, client: u32, block: BlockKey, asked: TextAsked) -> Option<Waiting> {
+        let bytes = serde_json::to_vec(&asked).ok()?;
+        let method = Method {
+            name: named(TEXT),
+            args: Opaque {
+                format: JSON.into(),
+                bytes: bytes.into(),
+            },
+            from: self.clients.get(&client)?.caller.attribution(),
+            operation: None,
+        };
+        self.registry.call(block, method).ok()
+    }
+}
+
+impl Reads for Block<'_> {
+    async fn text(&self, up: u32, then: u32) -> Result<Option<TextBlock>, SearchSkipReason> {
+        let waiting = self
+            .host
+            .with(|server, _| server.ask_text(self.client, self.key, TextAsked { up, then }));
+        let waiting = waiting.ok_or(SearchSkipReason::NoText)?;
+        let said = waiting.await.ok().and_then(Result::ok);
+        let read = said.and_then(|said| serde_json::from_slice::<TextBlock>(&said.bytes).ok());
+        // One that goes back would never end.
+        read.filter(|read| read.starts.is_empty() || read.up >= up)
+            .map(Some)
+            .ok_or(SearchSkipReason::NoText)
+    }
+}

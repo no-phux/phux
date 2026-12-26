@@ -72,6 +72,7 @@ mod others;
 mod place;
 mod rest;
 mod same;
+mod search;
 mod send;
 mod sizes;
 mod socket;
@@ -194,17 +195,15 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
-    let known = opened.model.clone();
     let (door, mut asks) = Door::new(config.again.as_ref());
     let stored = Stored::new(opened.store, opened.journal_seq);
     let registry = Registry::new(opened.model, stored, Rest::new(id), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
     let host = Host::new(
         registry,
-        known,
         id,
         config.name,
-        First::new(config.first, &config.shell),
+        First::new(config.first, config.shell.clone()),
         opened.claimed,
         config.judges_within,
         door,

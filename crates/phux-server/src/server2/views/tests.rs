@@ -13,6 +13,7 @@ use phux_resource::creator::{
     Body, Cut, Delivery, Item, Need, NewSnapshot, OutputSpec, RunAt, Tag,
 };
 use tokio::task::LocalSet;
+use tokio_util::sync::CancellationToken;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
 use crate::creators::Registry;
@@ -95,7 +96,6 @@ struct Waiting {
 fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let opened = crate::server2::open(&dir.path().join("store"), now_stamp())?;
-    let known = opened.model.clone();
     let stored = Stored::new(opened.store, opened.journal_seq);
     let server = InstanceId::from_bytes(OsKeys.fresh());
     let rest = Rest::new(InstanceId::from_bytes([7; 16]));
@@ -103,10 +103,9 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
     let registry = registry.map_err(|why| why.to_string())?;
     let host = Host::new(
         registry,
-        known,
         server,
         "test".to_owned(),
-        First::new(phux_config::FirstSession::default(), "sh"),
+        First::new(phux_config::FirstSession::default(), "/bin/sh".to_owned()),
         Vec::new(),
         crate::server2::JUDGES_WITHIN,
         crate::server2::handover::Door::new(None).0,
@@ -128,6 +127,7 @@ fn a_client(id: u32, out: Out) -> Client {
         wants: wire::Subscription::default(),
         streams: 1,
         out,
+        gone: CancellationToken::new(),
     }
 }
 

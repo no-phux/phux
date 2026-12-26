@@ -68,7 +68,6 @@ const PRUNE_EVERY: Duration = Duration::from_secs(3_600);
 impl Host {
     pub(super) fn new(
         registry: Registry<Stored, Rest>,
-        known: Model,
         id: InstanceId,
         name: String,
         first: First,
@@ -77,6 +76,7 @@ impl Host {
         door: Door,
     ) -> Self {
         let waits = Rc::new(Notify::new());
+        let known = registry.model().clone();
         let young = Young::of(&known, now_stamp());
         let server = Rc::new_cyclic(|me| {
             RefCell::new(Server {

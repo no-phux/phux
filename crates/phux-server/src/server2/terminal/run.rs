@@ -1,12 +1,13 @@
 //! One program in a terminal.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::caps::ImageProtocolSet;
+use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
@@ -24,11 +25,13 @@ use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::branch::Branch;
 use super::last::Last;
 use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
+use super::text;
 use super::typing;
 use super::{FROZEN, Runs, SCREEN, VT, carry, found, lock, named, ready, screen};
 use crate::server2::before;
@@ -108,6 +111,7 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             found: engine.agent_state,
+            branch: Branch::default(),
             says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
@@ -270,6 +274,7 @@ struct Follow {
     events: EventSource,
     /// What the engine finds out about the program, while it does.
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
+    branch: Branch,
     says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
@@ -344,6 +349,7 @@ impl Follow {
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
                 found = next(&mut self.found) => self.found(found),
+                name = self.branch.next() => self.is_on(name),
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }
@@ -394,10 +400,27 @@ impl Follow {
             }
             return;
         }
+        if let AgentDetectEvent::Settled(folder) = found {
+            return self.branch.settled(folder);
+        }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
             told.status.activity = activity;
         }
+        self.tell_detail(told);
+    }
+
+    fn is_on(&self, branch: Option<String>) {
+        let mut told = lock(&self.run.told);
+        let occupant = told.detail.occupant.get_or_insert_default();
+        if occupant.branch == branch {
+            return;
+        }
+        occupant.branch = branch;
+        self.tell_detail(told);
+    }
+
+    fn tell_detail(&self, mut told: MutexGuard<'_, Told>) {
         told.status.detail = serde_json::to_value(&told.detail).ok();
         if let Some(occupant) = &told.detail.occupant {
             lock(&self.run.question).occupied(occupant);
@@ -499,6 +522,9 @@ impl BlockIo for Run {
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
         if call.method.as_str() == GET_SCREEN {
             return Box::pin(screen::answer(self.terminal.clone(), call));
+        }
+        if call.method.as_str() == TEXT {
+            return Box::pin(text::read(self.terminal.clone(), call));
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));

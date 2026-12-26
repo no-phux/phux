@@ -104,6 +104,16 @@ export async function switches(
   await step("typing reaches it", () => text().includes("aside"));
   keys("C-a", ")");
   await step("and back", () => /main \w{3} \d/.test(text()) && divided());
+  keys("C-a", ":");
+  keys("all panes", "Enter");
+  await step("what to find in all sessions is asked", () => text().includes("Text to find"));
+  keys("aside", "Enter");
+  await step("and found in the other one", () => /aside +side @\d+ · \d+ up/.test(text()));
+  keys("Enter");
+  await step("which it goes to", () => text().includes("?aside") && !divided());
+  keys("q");
+  keys("C-a", ")");
+  await step("back from there", () => divided());
   keys("C-a", "s");
   keys("side", "Enter");
   await step("the picker goes there", () => text().includes("aside") && !divided());

@@ -143,6 +143,8 @@ priv fn read_occupant(c: std.json.Cursor) -> bphux.state.Occupant fails { std.js
         own_shell: c.bool_or("is_pane_shell", false)?,
         password: c.bool_or("password", false)?,
         line_mode: c.bool_or("line_mode", false)?,
+        command: bphux.state.one_line(c.opt_str("command")? ?? ""),
+        branch: bphux.state.one_line(c.opt_str("branch")? ?? ""),
     }
 }
 

@@ -47,6 +47,7 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         foreground: status.detail.occupant.foreground.clone(),
         script: status.detail.occupant.script.clone(),
         own_shell: status.detail.occupant.own_shell,
+        command: status.detail.occupant.command.clone(),
         asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question_two(l, r.block.key, r.live.asks),
     }

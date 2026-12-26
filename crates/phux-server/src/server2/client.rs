@@ -13,6 +13,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{Detached, EventSent, ToClient};
 use phux_protocol::wire::frame::DetachReason;
 use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
 
 use crate::edge2::Viewer;
 
@@ -50,6 +51,8 @@ pub(super) struct Client {
     /// How many views it has opened.
     pub(super) streams: u64,
     pub(super) out: Out,
+    /// Ends what is still looked up for it once it is gone.
+    pub(super) gone: CancellationToken,
 }
 
 /// The way to a client's writer.

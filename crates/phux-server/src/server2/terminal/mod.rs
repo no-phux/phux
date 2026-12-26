@@ -11,6 +11,7 @@
 //! encodes for the modes the program is in. All go in as they came, one after
 //! the other.
 
+mod branch;
 mod carry;
 mod found;
 mod last;
@@ -20,6 +21,7 @@ mod says;
 mod screen;
 mod signals;
 mod start;
+mod text;
 mod typing;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -145,7 +147,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: vec![named(TYPED), named(EVENT), named(EVENTS)],
-            methods: [signals::methods(), vec![screen::method()]].concat(),
+            methods: [signals::methods(), vec![screen::method(), text::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.
