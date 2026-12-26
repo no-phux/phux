@@ -3094,7 +3094,7 @@
           "type": "Attribution"
         },
         {
-          "doc": "Names of optional things that are on: `for_reader`.",
+          "doc": "Names of optional things that are on: `for_reader`, `open_link`.",
           "id": 15,
           "name": "features",
           "required": false,
@@ -5429,7 +5429,7 @@
               "type": "null"
             }
           ],
-          "description": "Where to answer when that can't be done here."
+          "description": "Where to answer when that can't be done here. For\n[`AskForm::OpenLink`], the page to open."
         },
         "revision": {
           "description": "Rises if the question changes. An answer names the one it answers.",
@@ -5574,6 +5574,11 @@
             "fields"
           ],
           "type": "object"
+        },
+        {
+          "const": "open_link",
+          "description": "May the page in [`Ask::open_in`] be opened on the person's own machine?\nShow the whole address, since the title is the asker's. Open it only\nafter the server took a yes, and never offer to do so without asking.\n`localhost` in it is the machine of whoever asks.",
+          "type": "string"
         }
       ]
     },
@@ -10211,7 +10216,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "To [`AskForm::Confirm`].",
+          "description": "To [`AskForm::Confirm`] and [`AskForm::OpenLink`].",
           "properties": {
             "confirm": {
               "type": "boolean"

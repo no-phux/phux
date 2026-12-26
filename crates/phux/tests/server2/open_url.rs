@@ -1,0 +1,81 @@
+//! `phux open-url`: a program asks, and a person's client opens it.
+
+use phux_client_core::blocks::AskForm;
+use phux_protocol::v2::client::{Hello, Showing};
+
+use crate::cli::{phux, shows};
+use crate::client::{Client, same};
+use crate::desk::with_sh;
+use crate::server::{Server, built};
+
+/// Whoever asks learns whether the person agreed, and nothing is typed.
+#[test]
+fn a_person_says_whether_a_link_is_opened() {
+    let server = Server::new();
+    let mut client = with_sh(&server);
+    let view = client.session_view();
+    let block = client.mirror.view().unwrap().blocks().next().unwrap().key;
+    let at = format!("@{}", view.blocks[0].block.alias.0);
+    let opens = |link: &str, word: &str| {
+        let line = format!("{} open-url {link}; echo {word}$?", built("phux").display());
+        phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
+    };
+    let session = client.session.unwrap();
+    let comes = |features: &[&str], only_looks| {
+        let mut hello = Hello::new("a browser");
+        hello.features = Some(features.iter().map(|&word| word.to_owned()).collect());
+        hello.only_looks = Some(only_looks);
+        let mut client = Client::greets(&server.socket(), hello);
+        client.send(Showing {
+            session: Some(same(&session)),
+            tab: None,
+            block: None,
+            zoomed: None,
+            visible: None,
+        });
+        let seen = client.host_view();
+        (client, seen)
+    };
+    // One that cannot open it, or whose person cannot say yes, is not waited for.
+    let mut others = Vec::new();
+    for (n, (features, only_looks)) in [(&[][..], false), (&["open_link"], true)]
+        .into_iter()
+        .enumerate()
+    {
+        others.push(comes(features, only_looks));
+        opens("https://acme.example/a", &format!("alone{n}-"));
+        shows(&server, &at, &format!("alone{n}-1"));
+    }
+    shows(&server, &at, "no client here can open links");
+    let (_browser, seen) = comes(&["made_up", "open_link"], false);
+    let line = seen.clients.last().unwrap();
+    assert_eq!(line.features, ["open_link"], "only what the server knows");
+    // It is asked about as it reads when it is opened.
+    opens("HTTPS://Acme.example/a?b", "agreed");
+    let asked = client.confirms(block, true);
+    assert_eq!(asked.form.known(), Some(&AskForm::OpenLink));
+    assert_eq!(asked.open_in.as_deref(), Some("https://acme.example/a?b"));
+    assert!(asked.title.contains("acme.example"));
+    shows(&server, &at, "agreed0");
+
+    opens("https://acme.example/b", "declined");
+    client.confirms(block, false);
+    shows(&server, &at, "declined1");
+
+    for (link, word) in [
+        ("https://bank.example@acme.example/", "named"),
+        ("file:///etc/passwd", "file"),
+    ] {
+        opens(link, word);
+        shows(&server, &at, &format!("{word}2"));
+    }
+    let asks = client.mirror.view().unwrap().live_of(block);
+    assert!(asks.is_none_or(|live| live.asks.is_empty()));
+}
+
+#[test]
+fn a_link_is_asked_about_from_a_pane_only() {
+    let server = Server::new();
+    let said = phux(&server, &["open-url", "--json", "https://phux.sh"]).refusal();
+    assert_eq!(said.0, "usage_error");
+}

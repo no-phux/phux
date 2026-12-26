@@ -36,7 +36,8 @@ pub struct Ask {
     /// How to answer. A form nobody here knows is shown as its title and
     /// body, with [`Self::open_in`].
     pub form: Open<AskForm>,
-    /// Where to answer when that can't be done here.
+    /// Where to answer when that can't be done here. For
+    /// [`AskForm::OpenLink`], the page to open.
     pub open_in: Option<WebLink>,
     /// Whether an answer sent through phux is taken at all.
     pub answerable: bool,
@@ -83,6 +84,11 @@ pub enum AskForm {
         /// Their JSON Schema, as text.
         schema: String,
     },
+    /// May the page in [`Ask::open_in`] be opened on the person's own machine?
+    /// Show the whole address, since the title is the asker's. Open it only
+    /// after the server took a yes, and never offer to do so without asking.
+    /// `localhost` in it is the machine of whoever asks.
+    OpenLink,
 }
 
 /// One choice.
@@ -124,7 +130,7 @@ pub enum AnswerBy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
-    /// To [`AskForm::Confirm`].
+    /// To [`AskForm::Confirm`] and [`AskForm::OpenLink`].
     Confirm(bool),
     /// To [`AskForm::Choice`].
     Choice {

@@ -58,6 +58,7 @@ mod lua;
 mod mcp;
 mod moving;
 mod open;
+mod open_url;
 mod person;
 mod pictures;
 mod place;

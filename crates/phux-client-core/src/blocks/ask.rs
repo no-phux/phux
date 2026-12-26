@@ -81,6 +81,10 @@ pub enum AskForm {
         /// Their JSON Schema, as text.
         schema: String,
     },
+    /// Whether the page in [`Ask::open_in`] may be opened here. Show the whole
+    /// address, and open it only after the server took the yes. `localhost` in
+    /// it is the machine of whoever asks.
+    OpenLink,
 }
 
 impl AskForm {
@@ -144,7 +148,7 @@ pub struct AskAnswer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskReply {
-    /// To [`AskForm::Confirm`].
+    /// To [`AskForm::Confirm`] and [`AskForm::OpenLink`].
     Confirm(bool),
     /// To [`AskForm::Choice`].
     Choice {
@@ -196,7 +200,7 @@ impl Ask {
 impl AskForm {
     fn fits(&self, reply: &AskReply) -> bool {
         match (self, reply) {
-            (Self::Confirm, AskReply::Confirm(_)) => true,
+            (Self::Confirm | Self::OpenLink, AskReply::Confirm(_)) => true,
             (Self::Text { multiline }, AskReply::Text(text)) => *multiline || !text.contains('\n'),
             (Self::Fields { .. }, AskReply::Fields(fields)) => fields.is_object(),
             (
