@@ -53,11 +53,10 @@ impl Frames {
     pub fn draw(&mut self, picture: &Picture) -> Result<Arc<GridFrame>, EngineError> {
         let buffer = self.retired.reuse().unwrap_or_default();
         let (id, number) = (&self.id, picture.number());
-        let projected = self
-            .projection
-            .project(id, picture.terminal(), number, buffer);
-        let mut frame = projected.inspect_err(|_| self.last = None)?;
+        let terminal = picture.terminal();
+        let mut frame = self.projection.project(id, terminal, number, buffer)?;
         frame.generation = self.last.as_ref().map_or(1, |last| last.generation + 1);
+        frame.scrolled = picture.scrolled();
         frame.stream_id = u64::try_from(number).unwrap_or(u64::MAX);
         let frame = Arc::new(frame);
         if let Some(last) = self.last.replace(Arc::clone(&frame)) {
@@ -87,8 +86,8 @@ mod tests {
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
 
-    fn on() -> StreamId {
-        StreamId::new(7).unwrap()
+    fn on() -> Result<StreamId, &'static str> {
+        StreamId::new(7).ok_or("it is 0")
     }
 
     fn size() -> Size {
@@ -107,22 +106,22 @@ mod tests {
         }
     }
 
-    fn opened(request_id: u32) -> ToClient {
-        ToClient::ViewOpened(ViewOpened {
+    fn opened(request_id: u32, run: u64) -> Result<ToClient, &'static str> {
+        Ok(ToClient::ViewOpened(ViewOpened {
             request_id,
-            stream: on(),
+            stream: on()?,
             delivery: DeliveryKind::Stream,
             format: VT.to_owned(),
-            run: RunId(1),
+            run: RunId(run),
             input: vec![EVENT.to_owned()],
             log: None,
-        })
+        }))
     }
 
     /// A whole picture.
-    fn picture(bytes: &'static [u8]) -> [ToClient; 3] {
-        let (stream, cut) = (on(), 1);
-        [
+    fn picture(bytes: &'static [u8]) -> Result<[ToClient; 3], &'static str> {
+        let (stream, cut) = (on()?, 1);
+        Ok([
             ToClient::CutBegin(CutBegin {
                 stream,
                 cut,
@@ -138,7 +137,7 @@ mod tests {
                 bytes: Data(bytes.into()),
             }),
             ToClient::CutReady(CutReady { stream, cut }),
-        ]
+        ])
     }
 
     #[test]
@@ -154,19 +153,19 @@ mod tests {
         assert_eq!(shown.leave(), None);
         assert_eq!(shown.fit(&size(), Of::default()), Fit::Open);
         shown.open(2, block());
-        assert_eq!(shown.hear(&opened(1))?, Heard::Other);
-        assert_eq!(shown.hear(&opened(2))?, Heard::Opened);
+        assert_eq!(shown.hear(&opened(1, 1)?)?, Heard::Other);
+        assert_eq!(shown.hear(&opened(2, 1)?)?, Heard::Opened);
         assert_eq!(shown.waiting(), [key()]);
-        assert!(matches!(shown.put(key()), Put::Send(typed) if typed.stream == on()));
+        assert!(matches!(shown.put(key()), Put::Send(typed) if Ok(typed.stream) == on()));
 
-        for part in picture(b"one\r\ntwo") {
+        for part in picture(b"one\r\ntwo")? {
             shown.hear(&part)?;
         }
         let first = frames.draw(shown.seen().ok_or("nothing")?)?;
         assert_eq!((first.cols, first.rows), (10, 3));
         assert_eq!(first.damage, GridDamage::Full);
         let output = ToClient::Output(Output {
-            stream: on(),
+            stream: on()?,
             cut: 1,
             seq: 1,
             bytes: Data(b"!".as_slice().into()),
@@ -176,10 +175,58 @@ mod tests {
         assert!(next.generation > first.generation);
         assert_eq!(next.dirty_rows().collect::<Vec<_>>(), [1]);
 
-        assert_eq!(shown.leave().map(|close| close.stream), Some(on()));
+        assert_eq!(shown.leave().map(|close| close.stream), Some(on()?));
         assert!(shown.seen().is_some());
         assert_eq!(shown.hear(&output)?, Heard::Other);
         assert_eq!(shown.fit(&size(), Of::default()), Fit::Open);
+        Ok(())
+    }
+
+    #[test]
+    fn what_was_typed_goes_into_no_other_program() -> Tested {
+        let mut shown = Shown::new(size());
+        let key = || InputEvent::Focus(FocusEvent::Gained);
+        let of = |run| Of {
+            run: Some(phux_core::block::RunId(run)),
+            starts: false,
+        };
+        shown.fit(&size(), of(1));
+        shown.open(1, block());
+        assert_eq!(shown.put(key()), Put::Waits);
+        shown.leave();
+        shown.fit(&size(), of(2));
+        shown.open(2, block());
+        assert_eq!(shown.hear(&opened(2, 2)?)?, Heard::Opened);
+        assert!(shown.waiting().is_empty());
+        assert!(shown.lost().is_some());
+        // What is typed now is for the one that is there.
+        assert!(matches!(shown.put(key()), Put::Send(typed) if typed.run == RunId(2)));
+        assert_eq!(shown.lost(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_frame_says_how_far_the_person_scrolled() -> Tested {
+        let mut shown = Shown::new(size());
+        let mut frames = Frames::new(ResourceId::local(1))?;
+        shown.fit(&size(), Of::default());
+        shown.open(1, block());
+        shown.hear(&opened(1, 1)?)?;
+        let mut scrolled = |shown: &Shown| -> Result<i64, Box<dyn std::error::Error>> {
+            Ok(frames.draw(shown.seen().ok_or("nothing")?)?.scrolled)
+        };
+        for part in picture(b"1\r\n2\r\n3\r\n4\r\n5\r\n6")? {
+            shown.hear(&part)?;
+        }
+        shown.scroll(-2);
+        assert_eq!(scrolled(&shown)?, -2);
+        // Another picture comes while they read in this one.
+        for part in picture(b"3\r\n4\r\n5\r\n6\r\n7\r\n8")? {
+            shown.hear(&part)?;
+        }
+        assert_eq!(scrolled(&shown)?, -2);
+        assert!(shown.come_back());
+        assert_eq!(scrolled(&shown)?, 0);
         Ok(())
     }
 
