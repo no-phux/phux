@@ -50,6 +50,7 @@ use phux_terminal_api::TerminalEngineFactory;
 use super::settings::Current;
 use run::Run;
 
+pub(super) use carry::only_picture;
 pub use phux_protocol::v2::terminal::{
     BELL, COLORS, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN,
     SHELL, TYPED, VT,

@@ -14,7 +14,7 @@ use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_
 
 use super::{FdFlagsGuard, UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
 use crate::runtime::delegation;
-use crate::upgrade::blob::{PREFLIGHT_PASSED, StateBlob};
+use crate::upgrade::blob::{PREFLIGHT_PASSED, READS_ENGINES, StateBlob};
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
@@ -229,8 +229,9 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// Ask the candidate to read the staged blob, leaving the file rewound for
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
-/// answers `--version`, and proceeds as upgrades always did.
-pub(crate) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeError> {
+/// answers `--version`, and proceeds as upgrades always did. Gives whether it
+/// goes on from whole engines.
+pub(crate) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<bool, UpgradeError> {
     let output = probe_output(
         Command::new(exe)
             .arg("--version")
@@ -239,10 +240,11 @@ pub(crate) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeE
     )?;
     blob.rewind()?;
     if output.status.success() {
-        if !String::from_utf8_lossy(&output.stdout).contains(PREFLIGHT_PASSED) {
+        let said = String::from_utf8_lossy(&output.stdout);
+        if !said.contains(PREFLIGHT_PASSED) {
             tracing::warn!("upgrade candidate predates the blob preflight; resuming unverified");
         }
-        return Ok(());
+        return Ok(said.contains(READS_ENGINES));
     }
     Err(UpgradeError::Validation(format!(
         "{} cannot resume this server: {}",

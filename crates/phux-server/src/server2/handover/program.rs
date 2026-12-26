@@ -43,6 +43,11 @@ impl Checked {
         &self.pinned.source_path
     }
 
+    /// The copy to try.
+    pub(super) fn tried(&self) -> &Path {
+        &self.pinned.path
+    }
+
     /// The directory of the copy that was tried.
     pub(super) fn copy(&self) -> &Path {
         self.pinned.dir.path()
