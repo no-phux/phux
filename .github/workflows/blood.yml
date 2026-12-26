@@ -433,7 +433,7 @@ jobs:
           bash packaging/sign-release.sh dist/*.sha256
           bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist --built-by "$BUILT" ${APP:+"$APP"}
 
-  # The desktop app, when it has changed. The client never waits for it.
+  # The desktop app, when it has changed. The client never waits.
   desk:
     needs: plan
     if: needs.plan.outputs.desk == 'true'
