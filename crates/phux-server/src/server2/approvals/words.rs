@@ -56,10 +56,7 @@ fn cut(text: &str) -> String {
 /// What an opaque value says. One that is no text is only measured.
 pub(super) fn text_of(value: &wire::Opaque) -> String {
     let (bytes, format) = (&value.bytes, quoted(value.format.as_str()));
-    match std::str::from_utf8(bytes) {
-        Ok(text) if !text.contains('\0') => cut(text),
-        _ => format!("{} bytes of {format}", bytes.len()),
-    }
+    std::str::from_utf8(bytes).map_or_else(|_| format!("{} bytes of {format}", bytes.len()), cut)
 }
 
 /// Something of this protocol, as it is written.
@@ -112,19 +109,19 @@ impl Server {
         own.or_else(|| self.registry.status(block.key).title)
     }
 
-    fn blocks_called(&self, reach: &Reach) -> String {
-        if reach.blocks.len() > NAMED {
-            return format!("{} blocks", reach.blocks.len());
+    fn blocks_called(&self, blocks: &[BlockKey]) -> String {
+        if blocks.len() > NAMED {
+            return format!("{} blocks", blocks.len());
         }
-        let blocks = reach.blocks.iter();
-        let blocks: Vec<_> = blocks.map(|(key, _)| self.block_called(*key)).collect();
+        let blocks: Vec<_> = blocks.iter().map(|key| self.block_called(*key)).collect();
         blocks.join(", ")
     }
 
     /// `does` to all that it reaches.
     pub(super) fn with_things(&self, does: &str, reach: &Reach) -> String {
         let sessions = reach.sessions.iter().map(|key| self.session_called(*key));
-        let blocks = Some(self.blocks_called(reach)).filter(|blocks| !blocks.is_empty());
+        let blocks: Vec<_> = reach.blocks.iter().map(|(key, _)| *key).collect();
+        let blocks = Some(self.blocks_called(&blocks)).filter(|blocks| !blocks.is_empty());
         let things: Vec<_> = sessions.chain(blocks).collect();
         format!("{does} {}", things.join(", "))
             .trim_end()
@@ -136,12 +133,15 @@ impl Server {
         let what = match target {
             CloseTarget::Session(key) => self.session_called(key),
             CloseTarget::Tab(key) => self.tab_called(key),
-            CloseTarget::Block(key) => return self.block_called(key),
+            CloseTarget::Block(key) => self.block_called(key),
         };
-        match reach.blocks.len() {
-            0 => what,
-            _ => format!("{what} with {}", self.blocks_called(reach)),
+        let is_it = |key| target == CloseTarget::Block(key);
+        let others = reach.blocks.iter().map(|(key, _)| *key);
+        let others: Vec<_> = others.filter(|key| !is_it(*key)).collect();
+        if others.is_empty() {
+            return what;
         }
+        format!("{what} with {}", self.blocks_called(&others))
     }
 
     /// A change of the records.
@@ -175,6 +175,14 @@ impl Server {
                 format!("Rename {} {}", self.block_called(*block), to(name))
             }
             Op::Close { target, .. } => format!("Close {}", self.closes(*target, reach)),
+            Op::UndoClose { .. } => {
+                let closes = self.known.closes();
+                let undone = closes.filter(|close| reach.undone.contains(&close.close));
+                let undone: Vec<_> = undone
+                    .map(|close| self.closes(close.target, reach))
+                    .collect();
+                format!("Undo the close of {}", undone.join(", "))
+            }
             Op::StopRun { block, .. } => format!("Stop {}", self.block_called(*block)),
             Op::RunAgain { block, .. } => format!("Run {} again", self.block_called(*block)),
             _ => self.with_things("Change", reach),

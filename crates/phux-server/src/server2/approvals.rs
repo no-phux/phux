@@ -13,9 +13,9 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
-use phux_core::actor::PrincipalId;
+use bytes::BytesMut;
 use phux_core::block::{BlockKey, CloseTarget, Delta, Model, RunId, TabKey, Transition};
-use phux_core::{SessionKey, Stamp};
+use phux_core::{OperationId, SessionKey, Stamp};
 use phux_protocol::approvals::{Approval, Requester};
 use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2::client::{FromClient, Target};
@@ -26,12 +26,12 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::asks::{Answer, Head, not_found};
+use super::audited::{actor, credential};
 use super::client::Client;
 use super::host::{Host, Server};
-use crate::audit::{self, AuditActor, Kind, Outcome};
+use crate::audit::{self, Kind, Outcome};
 use crate::creators::Registry;
 use crate::edge2::No;
-use crate::policy::principal_name;
 use crate::state::ApprovalLimits;
 
 mod words;
@@ -71,6 +71,8 @@ struct Reach {
     sessions: BTreeSet<SessionKey>,
     tabs: BTreeSet<TabKey>,
     blocks: BTreeSet<(BlockKey, Option<RunId>)>,
+    /// The closes that it undoes.
+    undone: BTreeSet<OperationId>,
 }
 
 impl Reach {
@@ -97,6 +99,19 @@ impl Reach {
         }
         for block in model.blocks_of(key) {
             self.block(model, block.key);
+        }
+    }
+
+    /// A close that can be undone names only its target. What is bound to that
+    /// goes with it when the time is up.
+    fn close(&mut self, model: &Model, target: CloseTarget) {
+        match target {
+            CloseTarget::Session(key) => self.session(model, key),
+            CloseTarget::Tab(key) => self.tab(model, key),
+            CloseTarget::Block(_) => {}
+        }
+        for key in model.closed_by(target) {
+            self.block(model, key);
         }
     }
 
@@ -129,11 +144,13 @@ impl Reach {
             Delta::DropTab(key) => self.tab(model, *key),
             Delta::PutBlock(row) => self.block(model, row.key),
             Delta::DropBlock(key) => self.block(model, *key),
-            Delta::PutClose(close) => match close.target {
-                CloseTarget::Session(key) => self.session(model, key),
-                CloseTarget::Tab(key) => self.tab(model, key),
-                CloseTarget::Block(key) => self.block(model, key),
-            },
+            Delta::PutClose(close) => self.close(model, close.target),
+            Delta::DropClose(key) => {
+                self.undone.insert(*key);
+                for close in model.closes().filter(|close| close.close == *key) {
+                    self.close(model, close.target);
+                }
+            }
             _ => {}
         }
     }
@@ -164,15 +181,9 @@ pub(super) const fn can_wait(message: &FromClient) -> bool {
 
 /// How much a client sent with it.
 fn bytes(message: &FromClient) -> usize {
-    match message {
-        FromClient::Apply(ask) => {
-            let options = ask.options.iter().flatten();
-            options.map(|options| options.bytes.len()).sum()
-        }
-        FromClient::BlockCall(ask) => ask.args.bytes.len(),
-        FromClient::SendInput(ask) => ask.input.bytes.len(),
-        _ => 0,
-    }
+    let mut sent = BytesMut::new();
+    let written = message.encode(&mut sent);
+    written.map_or(usize::MAX, |()| sent.len())
 }
 
 fn denied(reason: &str, why: &str) -> No {
@@ -349,21 +360,24 @@ impl Server {
         })
     }
 
-    /// The owner decided. `Err`: nothing waits under that id any more.
+    /// The owner decided. `Err`: nothing waits under that id any more, or what
+    /// was approved could not be done.
     fn decide(&mut self, by: u32, id: ApprovalId, yes: bool, now: Stamp) -> Result<(), String> {
         let held = self.approvals.take(id);
         let held = held.ok_or("that is decided, withdrawn or too old")?;
         let ended = if yes { "approved" } else { "denied" };
-        record_decided(&held, self.clients.get(&by), ended);
         let answer = if yes {
             self.do_approved(&held, now)
         } else {
             Err(denied("denied", "the owner said no"))
         };
+        let not_done = answer.as_ref().err().filter(|_| yes);
+        let not_done = not_done.map(|no| no.message.clone());
+        record_decided(&held, self.clients.get(&by), ended, not_done.as_deref());
         if let Err(no) = answer {
             self.refuse(held.client, &held.head, no);
         }
-        Ok(())
+        not_done.map_or(Ok(()), |why| Err(format!("approved, but not done: {why}")))
     }
 
     fn do_approved(&mut self, held: &Held, now: Stamp) -> Answer {
@@ -379,7 +393,7 @@ impl Server {
 
     fn expired(&mut self, id: ApprovalId) {
         if let Some(held) = self.approvals.take(id) {
-            record_decided(&held, None, "expired");
+            record_decided(&held, None, "expired", None);
             let no = denied("expired", "the owner did not answer in time");
             self.refuse(held.client, &held.head, no);
         }
@@ -390,7 +404,7 @@ impl Server {
         let theirs = |held: &mut Held| held.client == client;
         let gone: Vec<_> = self.approvals.held.extract_if(.., theirs).collect();
         for held in &gone {
-            record_decided(held, None, "withdrawn");
+            record_decided(held, None, "withdrawn", None);
         }
         if !gone.is_empty() {
             self.approvals.changed();
@@ -398,7 +412,7 @@ impl Server {
     }
 }
 
-fn record_decided(held: &Held, by: Option<&Client>, ended: &str) {
+fn record_decided(held: &Held, by: Option<&Client>, ended: &str, not_done: Option<&str>) {
     let outcome = match ended {
         "approved" => Outcome::Approved,
         _ => Outcome::Rejected,
@@ -406,6 +420,7 @@ fn record_decided(held: &Held, by: Option<&Client>, ended: &str) {
     let detail = json!({
         "id": held.shown.id,
         "ended": ended,
+        "not_done": not_done,
         "requester": held.client,
         "client": by.map(|by| by.id),
         "name": by.map(|by| &by.name),
@@ -421,17 +436,15 @@ fn record(
     outcome: Outcome,
     detail: serde_json::Value,
 ) {
-    let mut actor = AuditActor::server();
-    let credential = by.and_then(credential);
-    actor.credential = credential;
     let target = Some(shown.subjects.join(" "));
-    audit::emit(kind, actor, shown.method.clone(), target, outcome, detail);
-}
-
-/// What it proved to be, unless it is the owner at this computer.
-fn credential(one: &Client) -> Option<String> {
-    let principal = &one.caller.actor.principal;
-    matches!(principal, PrincipalId::Credential(_)).then(|| principal_name(principal).to_owned())
+    audit::emit(
+        kind,
+        actor(by),
+        shown.method.clone(),
+        target,
+        outcome,
+        detail,
+    );
 }
 
 fn requester(one: &Client) -> Requester {
