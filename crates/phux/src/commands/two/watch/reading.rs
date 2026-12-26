@@ -49,7 +49,7 @@ impl Reading {
     pub(super) async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
         let to = wire::Subscription {
             every_session: self.only.is_none(),
-            sessions: self.only.iter().cloned().collect(),
+            sessions: self.only.iter().copied().collect(),
             ..wire::Subscription::default()
         };
         let subscribe = ask::Subscribe {
