@@ -93,10 +93,22 @@ pub(crate) fn report_attach_end(end: AttachEnd) {
 
 /// Export the `--rec` capture and report it, once the TUI is down. Runs even
 /// when the attach ended badly: the bytes up to the failure are playable.
-fn finalize_recording(rec: Option<&RecordSpec>) {
+pub(crate) fn finalize_recording(rec: Option<&RecordSpec>) {
     if let Some(spec) = rec {
         crate::commands::rec::finalize(spec);
     }
+}
+
+/// Attach with the Blood UI. `None`: this build or the person has only the Rust
+/// one, and nothing has been shown.
+#[cfg(feature = "blood-tui")]
+pub(crate) async fn attach_in_blood(
+    dial: &Dial,
+    target: &AttachTarget,
+    rec: Option<&RecordSpec>,
+) -> Option<Result<AttachEnd, AttachError>> {
+    let client = blood::chosen().await?;
+    blood::attach(&client, dial, target, rec).await
 }
 
 /// Start a newly created session without reconnect, recording or replay.
@@ -105,9 +117,7 @@ pub(crate) async fn run_attach_once(
     target: AttachTarget,
 ) -> Result<AttachEnd, AttachError> {
     #[cfg(feature = "blood-tui")]
-    if let Some(client) = blood::chosen().await
-        && let Some(end) = blood::attach(&client, dial, &target, None).await
-    {
+    if let Some(end) = attach_in_blood(dial, &target, None).await {
         return end;
     }
     attach::run_dial(dial, target, None, None, None).await
