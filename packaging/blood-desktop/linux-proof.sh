@@ -55,7 +55,8 @@ x_look() { timeout 30 import -window root "$1"; }
 x_type() { timeout 30 xdotool type --delay 20 "$1" && timeout 30 xdotool key Return; }
 # The window kit names the class after the program's file. The menu entry finds the window by it.
 x_shown() { timeout 5 xdotool search --onlyvisible --class '^Phux-blood$' >/dev/null 2>&1; }
-Xvfb :77 -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
+# Without -noreset it starts over when the last window goes, and refuses the app that comes just then.
+Xvfb :77 -noreset -screen 0 1280x800x24 >"$out/xvfb.log" 2>&1 &
 helpers+=($!)
 sleep 2
 DISPLAY=:77 use x11 x_look x_type x_shown "$@"
