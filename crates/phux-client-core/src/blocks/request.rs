@@ -143,6 +143,12 @@ impl Request {
         &self.options
     }
 
+    /// The request, and the options of its new blocks.
+    #[must_use]
+    pub fn into_parts(self) -> (Op, Vec<Opaque>) {
+        (self.op, self.options)
+    }
+
     /// Make a block, placed from the start. `on` is the host it runs on, this
     /// session's own if left out.
     #[must_use]

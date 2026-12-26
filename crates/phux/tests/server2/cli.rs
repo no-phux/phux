@@ -161,14 +161,12 @@ fn a_refusal_says_why() {
     assert_eq!(which.0, "ambiguous_target", "nobody looks at either");
 }
 
-/// A 1.x server would hide everything that the 2.0 one keeps.
+/// Whoever only asks starts nothing.
 #[test]
-fn nothing_else_is_started_where_a_2_0_server_was() {
+fn a_question_starts_no_server() {
     let mut server = Server::new();
     assert!(server.end().success());
-    for args in [&["ls", "--json"][..], &["new", "--json", "-s", "work"]] {
-        assert_eq!(phux(&server, args).refusal().0, "no_server", "{args:?}");
-    }
+    assert_eq!(phux(&server, &["ls", "--json"]).refusal().0, "no_server");
     assert!(!server.socket().exists());
 }
 

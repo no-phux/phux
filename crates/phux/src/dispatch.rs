@@ -27,9 +27,23 @@ pub(crate) fn dispatch(
     let command = match command.map(|command| commands::two::run(command, socket.as_deref())) {
         Some(Ok(code)) => return code,
         Some(Err(command)) => Some(*command),
-        None => None,
+        None if far.is_some() => None,
+        None => match alone(socket.as_deref(), root_rec, root_remote.as_deref()) {
+            Some(code) => return code,
+            None => None,
+        },
     };
     run(command, socket, root_rec, root_remote)
+}
+
+/// `phux` alone on a 2.0 server.
+#[cfg(feature = "line2")]
+fn alone(
+    socket: Option<&std::path::Path>,
+    rec: &commands::RecOpts,
+    remote: Option<&str>,
+) -> Option<ExitCode> {
+    remote.map_or_else(|| commands::two::alone(socket, rec.rec.is_some()), |_| None)
 }
 
 /// The verb table: one arm per subcommand. `socket` is the shared root

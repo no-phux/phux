@@ -22,7 +22,9 @@ const QUIET: Duration = Duration::from_secs(2);
 /// it; without, this runs one.
 pub(crate) fn run(socket: Option<PathBuf>, json: bool) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let server_restores = config_loader::load().map_or(true, |config| config.restore.on_start);
+    let two = phux_config::socket::is_line_two(&socket_path);
+    let server_restores =
+        two || config_loader::load().map_or(true, |config| config.restore.on_start);
     if !server_restores {
         return match restart(&socket_path, json) {
             Ok(()) => {
@@ -34,14 +36,21 @@ pub(crate) fn run(socket: Option<PathBuf>, json: bool) -> ExitCode {
     crate::output::prose_as_json(json, "server restart", || {
         match restart(&socket_path, json) {
             Ok(()) => {
-                outln!(
-                    "server restarted; it relaunches the panes the stop ended (`restore.on-start`)"
-                );
+                outln!("server restarted; {}", starts_again(two));
                 ExitCode::SUCCESS
             }
             Err(code) => code,
         }
     })
+}
+
+/// What the new server starts again.
+const fn starts_again(two: bool) -> &'static str {
+    if two {
+        "shells start again, and a command does when you say so (`restore.on-start`)"
+    } else {
+        "it relaunches the panes the stop ended (`restore.on-start`)"
+    }
 }
 
 /// Stop the server with `phux kill --server`'s clean exit, which a launchd

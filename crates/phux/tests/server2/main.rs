@@ -37,6 +37,7 @@ mod input;
 mod keys;
 mod lease;
 mod life;
+mod line;
 mod looks;
 mod moving;
 mod open;

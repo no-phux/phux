@@ -1,0 +1,316 @@
+//! `phux server` on a 2.0 server's socket, and a 1.x one beside it.
+
+use std::error::Error;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+
+use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::block::{OnEnd, RunState};
+use serde_json::Value;
+
+use crate::cli::Said;
+use crate::client::Client;
+use crate::life::{made, session, shell, state};
+use crate::server::{built, until};
+
+type Tested = Result<(), Box<dyn Error>>;
+
+/// A computer on which nothing of phux was there yet.
+struct Computer {
+    home: tempfile::TempDir,
+}
+
+impl Computer {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let home = tempfile::tempdir()?;
+        std::fs::create_dir(home.path().join("run"))?;
+        // Not the shell of whoever runs this, which may ask something first.
+        crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
+        Ok(Self { home })
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let home = self.home.path();
+        let mut command = Command::new(built("phux"));
+        command
+            .env_clear()
+            .env("HOME", home)
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_RUNTIME_DIR", home.join("run"))
+            .env("PHUX_SOCKET", self.socket())
+            .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+            .env("SHELL", "/bin/sh")
+            .current_dir(home)
+            .stdin(Stdio::null())
+            .args(args);
+        command
+    }
+
+    fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
+        let output = self.command(args).output()?;
+        Ok(Said {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout)?,
+            err: String::from_utf8(output.stderr)?,
+        })
+    }
+
+    /// Start one, which is there when this returns.
+    fn starts(&self, args: &[&str]) -> Result<Child, Box<dyn Error>> {
+        let mut command = self.command(&[&["server"], args].concat());
+        let child = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        until("a server", || UnixStream::connect(self.socket()).ok());
+        Ok(child)
+    }
+
+    fn stops(&self) -> Tested {
+        let said = self.phux(&["server", "stop", "--yes"])?;
+        assert_eq!(said.code, Some(0), "{said:?}");
+        Ok(())
+    }
+
+    fn does(&self, args: &[&str]) -> Tested {
+        let said = self.phux(args)?;
+        assert_eq!(said.code, Some(0), "{said:?}");
+        Ok(())
+    }
+
+    /// Of this phux, which is a dev build.
+    fn socket(&self) -> PathBuf {
+        self.home.path().join("run/phux-dev/phux2.sock")
+    }
+
+    /// The one that a 1.x server has.
+    fn old(&self) -> PathBuf {
+        self.socket().with_file_name("phux.sock")
+    }
+
+    fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
+        let listed = self.phux(&["ls", "--json"])?.json();
+        let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
+        Ok(blocks.iter().map(|block| block["id"].to_string()).collect())
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        for socket in [self.socket(), self.old()] {
+            if socket.exists() {
+                let stop = ["server", "stop", "--yes"];
+                drop(self.command(&stop).env("PHUX_SOCKET", socket).output());
+            }
+        }
+    }
+}
+
+fn named(listed: &Value, name: &str) -> bool {
+    let sessions = listed["sessions"].as_array();
+    sessions.is_some_and(|all| all.iter().any(|one| one["name"] == name))
+}
+
+#[test]
+fn it_starts_again_with_what_was_there() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    let blocks = here.blocks()?;
+    assert_eq!(blocks.len(), 1);
+    here.stops()?;
+    assert!(!here.socket().exists(), "nothing is left there");
+    here.does(&["server", "--ensure", "--no-seed"])?;
+    assert_eq!(here.blocks()?, blocks);
+    here.does(&["server", "restart"])?;
+    assert_eq!(here.blocks()?, blocks);
+    assert!(!here.old().exists(), "no 1.x one is ever started for it");
+    Ok(())
+}
+
+/// Its programs go on, the person hears of them, and only the person ends
+/// them.
+#[test]
+fn a_1x_server_is_left_alone_and_named() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    let counts = "i=0; while :; do i=$((i+1)); echo $i > count; sleep 0.05; done";
+    here.does(&["--socket", old, "server", "--ensure", "--no-seed"])?;
+    here.does(&["--socket", old, "new", "--json", "-s", "old"])?;
+    here.does(&["--socket", old, "send-keys", "old", counts, "Enter"])?;
+    let count = || -> Option<u32> {
+        let text = std::fs::read_to_string(here.home.path().join("count"));
+        text.ok()?.trim().parse().ok()
+    };
+    let first = until("it counts", count);
+
+    here.does(&["server", "--ensure"])?;
+    let said = here.phux(&["ls"])?;
+    assert!(
+        said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),
+        "{said:?}"
+    );
+    assert!(
+        said.err
+            .contains(&format!("phux --socket {old} server stop"))
+    );
+    let listed = here.phux(&["status", "--json"])?.json();
+    assert_eq!(listed["old_server"]["socket"], old);
+    assert_eq!(listed["old_server"]["panes"], 1);
+    here.stops()?;
+    here.does(&["server", "--ensure"])?;
+    until("it still counts", || count().filter(|now| *now > first + 5));
+
+    here.does(&["--socket", old, "server", "stop", "--yes"])?;
+    let listed = here.phux(&["status", "--json"])?.json();
+    assert!(listed["old_server"].is_null(), "{listed}");
+    assert!(here.phux(&["ls"])?.err.is_empty());
+    Ok(())
+}
+
+#[test]
+fn each_socket_has_servers_of_its_own() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    let blocks = here.blocks()?;
+    let other = here.home.path().join("other/phux2.sock");
+    let other = other.to_str().ok_or("no text")?;
+    here.does(&["--socket", other, "server", "--ensure"])?;
+    let theirs = here.phux(&["--socket", other, "ls", "--json"])?.json();
+    assert!(!named(&theirs, "work"));
+    assert_eq!(here.blocks()?, blocks);
+    here.does(&["--socket", other, "server", "stop", "--yes"])
+}
+
+#[test]
+fn two_at_once_are_one_and_a_second_is_refused() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--no-seed"])?;
+    here.stops()?;
+    let ensure = || here.command(&["server", "--ensure"]).spawn();
+    let mut both = [ensure()?, ensure()?];
+    for one in &mut both {
+        assert!(one.wait()?.success());
+    }
+    let blocks = here.blocks()?;
+    let second = here.phux(&["server"])?;
+    assert_ne!(second.code, Some(0), "{second:?}");
+    assert_eq!(here.blocks()?, blocks, "the first goes on");
+    Ok(())
+}
+
+/// A shell was there because the person wants one there. What it is not known
+/// to be safe to do twice, and what ended by itself, stays as it is.
+#[test]
+fn shells_that_ended_with_the_server_start_again() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--no-seed"])?;
+    let mut client = Client::new(&here.socket());
+    let work = session(&mut client, "work");
+    let mut open = |opening| {
+        let mut opening: phux_client_core::blocks::Opening = opening;
+        opening.block.on_end = OnEnd::Keep;
+        made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))))
+    };
+    let (goes_on, is_over) = (open(shell()), open(shell()));
+    let command = open(crate::life::command(&["/bin/cat"]));
+    for block in [goes_on, is_over, command] {
+        client.until("it runs", |client| {
+            state(client, block) == Some(RunState::Running)
+        });
+    }
+    let listed = here.phux(&["ls", "--json"])?.json();
+    let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
+    let is = |one: &&Value| one["id"] == is_over.to_string();
+    let at = blocks.iter().find(is).ok_or("it is not listed")?["at"].clone();
+    here.does(&[
+        "send-keys",
+        at.as_str().ok_or("no number")?,
+        "exit",
+        "Enter",
+    ])?;
+    client.until("it ended", |client| {
+        state(client, is_over) == Some(RunState::Ended)
+    });
+    drop(client);
+
+    here.does(&["server", "restart"])?;
+    let mut client = Client::new(&here.socket());
+    client.watch(work);
+    client.until("the shell again", |client| {
+        state(client, goes_on) == Some(RunState::Running)
+    });
+    assert_eq!(state(&client, is_over), Some(RunState::Ended));
+    assert_eq!(state(&client, command), Some(RunState::Ended));
+    Ok(())
+}
+
+/// The program that takes over knows what it is and where, and starts nothing
+/// a second time.
+#[test]
+fn it_is_replaced_while_its_programs_run() -> Tested {
+    let here = Computer::new()?;
+    let mut server = here.starts(&["--session", "work"])?;
+    let blocks = here.blocks()?;
+    until("a program there finds phux", || {
+        let shown = here.phux(&["run", "work", "phux", "version"]).ok()?;
+        shown.out.contains(env!("CARGO_PKG_VERSION")).then_some(())
+    });
+    here.does(&["send-keys", "work", "x=still; echo $x-", "Enter"])?;
+    for _ in 0..2 {
+        here.does(&["upgrade", "--json"])?;
+        assert_eq!(here.blocks()?, blocks);
+        here.does(&["send-keys", "work", "echo $x-here", "Enter"])?;
+        until("the same shell", || {
+            let shown = here.phux(&["snapshot", "work"]).ok()?;
+            shown
+                .out
+                .lines()
+                .any(|line| line == "still-here")
+                .then_some(())
+        });
+        here.does(&["send-keys", "work", "clear", "Enter"])?;
+        assert!(server.try_wait()?.is_none(), "it is the same process");
+    }
+    here.stops()?;
+    assert!(server.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn it_ends_when_nobody_was_there_for_so_long() -> Tested {
+    let here = Computer::new()?;
+    let mut server = here.starts(&["--exit-after-idle", "1s"])?;
+    let client = Client::new(&here.socket());
+    let left = std::time::Instant::now();
+    while left.elapsed() < std::time::Duration::from_millis(1_500) {
+        assert!(server.try_wait()?.is_none(), "someone is there");
+        std::thread::yield_now();
+    }
+    drop(client);
+    assert!(until("it ended", || server.try_wait().ok()?).success());
+    Ok(())
+}
+
+/// Who asks to be reached from elsewhere must not believe that they are. But a
+/// service that did so before still brings the sessions back.
+#[test]
+fn what_it_can_not_do_yet_is_said() -> Tested {
+    let here = Computer::new()?;
+    let args = ["server", "--listen", "127.0.0.1:0"];
+    let refused = here.phux(&args)?;
+    assert_eq!(refused.code, Some(2), "{refused:?}");
+    assert!(refused.err.contains("--listen"), "{refused:?}");
+    assert!(here.socket().symlink_metadata().is_err());
+
+    let mut service = here.command(&args);
+    let mut service = service
+        .env("PHUX_SERVICE_MANAGED", "1")
+        .stderr(Stdio::null())
+        .spawn()?;
+    until("a server", || UnixStream::connect(here.socket()).ok());
+    here.stops()?;
+    assert!(service.wait()?.success());
+    Ok(())
+}

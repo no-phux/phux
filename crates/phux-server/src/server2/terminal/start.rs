@@ -62,14 +62,14 @@ pub(super) fn review(flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refu
 
 fn command(
     launch: TerminalLaunch,
-    shell: &str,
+    (shell, login): (&str, bool),
     last: Option<PathBuf>,
     near: Option<PathBuf>,
     socket: &Path,
     agent: Option<&Path>,
 ) -> LaunchCommand {
     let mut argv = launch.argv.into_iter();
-    let shell = || default_shell_command(shell, false);
+    let shell = || default_shell_command(shell, login);
     let mut command = argv.next().map_or_else(shell, |program| {
         let mut command = LaunchCommand::new(program);
         command.args(argv);
@@ -132,7 +132,7 @@ impl Terminals {
         let near = start.hints.directory.clone();
         let command = command(
             launch,
-            &self.shell,
+            (&self.shell, self.login),
             last::directory(saved),
             near,
             &self.socket,
@@ -254,7 +254,7 @@ mod tests {
                 env: vec![("PHUX_PANE".to_owned(), "mine".to_owned())],
                 ..TerminalLaunch::default()
             },
-            "/bin/sh",
+            ("/bin/sh", false),
             None,
             Some("/tmp".into()),
             "/run/this.sock".as_ref(),
@@ -276,7 +276,7 @@ mod tests {
             };
             command(
                 launch,
-                "/opt/fish",
+                ("/opt/fish", false),
                 last.map(Into::into),
                 None,
                 "/run/this.sock".as_ref(),

@@ -8,7 +8,7 @@ use phux_protocol::v2::VERSION;
 use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
-use super::{Done, Two};
+use super::{Done, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
@@ -91,6 +91,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "clients": clients.len(),
             "sessions": sessions,
             "keep_awake": awake,
+            "old_server": old::document(&two.socket),
         })));
     }
     let pid = two.link.server_pid();
@@ -126,6 +127,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ]);
     }
     table.print();
+    old::say(&two.socket);
     Ok(ExitCode::SUCCESS)
 }
 

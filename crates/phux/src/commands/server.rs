@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, is_line_two};
 
 pub(super) mod ensure;
 pub(crate) mod permissions;
@@ -11,6 +11,8 @@ mod run;
 mod spawn;
 mod startup;
 mod stop;
+#[cfg(feature = "line2")]
+pub(crate) mod two;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;
 pub(crate) use permissions::{PrivacyService, run as run_permissions};
@@ -206,6 +208,9 @@ impl std::error::Error for OtherMajor {}
 /// Fail when the server that is there speaks another protocol major: every
 /// command after this one would be refused.
 fn refuse_another_major(socket_path: &Path) -> std::io::Result<()> {
+    if cfg!(feature = "line2") && is_line_two(socket_path) {
+        return Ok(());
+    }
     let hello = async {
         let connect = phux_client::attach::connection::Connection::connect(socket_path);
         tokio::time::timeout(VERSION_WAIT, connect).await
@@ -233,6 +238,10 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
             return stop::run(socket, yes, json.json);
         }
         None => {}
+    }
+    #[cfg(feature = "line2")]
+    if is_line_two(&socket.clone().unwrap_or_else(default_socket_path)) {
+        return two::run(&args, socket);
     }
     let crate::commands::ServerArgs {
         action: _,

@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use phux_core::block::{Applied, Caller, Command, Model, Op, YOUNG_MS, Young};
+use phux_core::block::{Applied, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
 use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use super::answers::Answers;
 use super::awake::Awake;
@@ -52,6 +52,8 @@ pub(super) struct Server {
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) clients: BTreeMap<u32, Client>,
+    /// How many of them there are, for who waits for that.
+    pub(super) count: watch::Sender<usize>,
     pub(super) views: Views,
     pub(super) sizes: Sizes,
     pub(super) leases: Leases,
@@ -100,6 +102,7 @@ impl Host {
                 awake: Awake::default(),
                 keys: Broker::default(),
                 clients: BTreeMap::new(),
+                count: watch::Sender::default(),
                 views: Views::default(),
                 sizes: Sizes::default(),
                 leases: Leases::default(),
@@ -210,15 +213,20 @@ impl Server {
         })
     }
 
-    /// Change the records as the server itself.
-    pub(super) fn settle(&mut self, op: &Op, now: Stamp) -> Result<Applied, Failed> {
+    /// Change the records as the server itself, with the options of new blocks.
+    pub(super) fn settle(
+        &mut self,
+        op: &Op,
+        options: Vec<Opaque>,
+        now: Stamp,
+    ) -> Result<Applied, Failed> {
         let command = Command {
             operation: OperationId::from_bytes(OsKeys.fresh()),
             op: op.clone(),
         };
         let asked = Asked {
             may: &|_, _| true,
-            options: Vec::new(),
+            options,
             saved: None,
             opening: Opening::default(),
         };

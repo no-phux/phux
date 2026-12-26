@@ -92,7 +92,7 @@ pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
 /// A socket path as one file name: ASCII letters, digits, `-`, and `_`
 /// stand for themselves; every other byte is `%XX`, so distinct paths
 /// never share a name.
-fn escape_socket(socket: &Path) -> String {
+pub(crate) fn escape_socket(socket: &Path) -> String {
     use std::fmt::Write as _;
     use std::os::unix::ffi::OsStrExt as _;
     let mut name = String::new();

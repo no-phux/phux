@@ -1,17 +1,42 @@
 //! The server's own directory, and the socket in it.
 
-use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
+use std::io;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use phux_config::instance;
 use tokio::net::UnixListener;
 
 use super::Error;
+use crate::org_store::escape_socket;
 use crate::owner_dir;
-
-const STORE: &str = "v2.sqlite3";
+use crate::runtime::connections::socket::{
+    SocketLock, handle_existing_socket, prepare_socket_dir, secure_socket_file,
+};
 
 /// The socket's name in the server's directory.
 pub const SOCKET: &str = phux_config::socket::LINE_TWO_SOCKET;
+
+/// The store's name there.
+const STORE: &str = "v2.sqlite3";
+
+/// The directory of the server that listens on `socket`. As in 1.x, each socket
+/// has its own.
+#[must_use]
+pub fn dir_of(socket: &Path) -> PathBuf {
+    dir_in(&instance::state_dir(), socket)
+}
+
+fn dir_in(state: &Path, socket: &Path) -> PathBuf {
+    // Not inside: a 2.0 store is never put where 1.x keeps its state.
+    let mut name = state.file_name().unwrap_or_default().to_owned();
+    name.push(".two");
+    let two = state.with_file_name(name);
+    if socket == instance::runtime_dir().join(SOCKET) {
+        return two.join("main");
+    }
+    two.join("sockets").join(escape_socket(socket))
+}
 
 /// Make the directory ready and say where the store goes. Nothing is made
 /// or changed where a 1.x phux keeps its state, or among anyone's other
@@ -40,7 +65,7 @@ pub(super) fn prepare(dir: &Path) -> Result<PathBuf, Error> {
 }
 
 /// `dir` without links, as far as it is there.
-fn real(dir: &Path) -> std::io::Result<PathBuf> {
+fn real(dir: &Path) -> io::Result<PathBuf> {
     let whole = std::path::absolute(dir)?;
     let mut missing = Vec::new();
     let mut at = whole.as_path();
@@ -52,7 +77,7 @@ fn real(dir: &Path) -> std::io::Result<PathBuf> {
                     .rev()
                     .fold(found, |path, part| path.join(part)));
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
                     return Err(error);
                 };
@@ -64,22 +89,76 @@ fn real(dir: &Path) -> std::io::Result<PathBuf> {
     }
 }
 
-/// Listen in the directory. The caller holds the store's lock.
-pub(super) fn listen(dir: &Path) -> std::io::Result<UnixListener> {
-    let path = dir.join(SOCKET);
-    if let Ok(meta) = path.symlink_metadata()
-        && meta.file_type().is_socket()
-    {
-        std::fs::remove_file(&path)?;
+/// The server's socket. It is this server's own until this is dropped.
+#[derive(Debug)]
+pub(super) struct Address {
+    path: PathBuf,
+    /// `None` when it could not be had after an upgrade.
+    _lock: Option<SocketLock>,
+}
+
+impl Address {
+    /// Take it, unless another server has it.
+    pub(super) fn claim(path: &Path) -> Result<Self, Error> {
+        let refuse = |why: crate::ServerError| Error::Place(why.to_string());
+        let path = std::path::absolute(path)?;
+        prepare_socket_dir(&path).map_err(refuse)?;
+        let lock = SocketLock::acquire(&path).map_err(|why| Error::Place(why.to_string()))?;
+        Ok(Self {
+            path,
+            _lock: Some(lock),
+        })
     }
-    let listener = UnixListener::bind(&path)?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+
+    /// Have it again after an upgrade, which goes on also without the lock:
+    /// whoever wants to start here finds the socket answering.
+    pub(super) fn keep(path: &Path) -> Result<Self, Error> {
+        let path = std::path::absolute(path)?;
+        let lock = SocketLock::acquire(&path)
+            .inspect_err(|why| tracing::warn!(%why, "the socket's lock was not had again"));
+        Ok(Self {
+            path,
+            _lock: lock.ok(),
+        })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Listen there. What a server left that is gone is taken away; one that
+    /// answers is not.
+    pub(super) async fn listen(&self) -> Result<UnixListener, Error> {
+        let refuse = |why: crate::ServerError| Error::Place(why.to_string());
+        handle_existing_socket(&self.path).await.map_err(refuse)?;
+        let listener = UnixListener::bind(&self.path)?;
+        secure_socket_file(&self.path).map_err(refuse)?;
+        Ok(listener)
+    }
+
+    /// Nobody is to find the server any more.
+    pub(super) fn leave(&self) {
+        drop(std::fs::remove_file(&self.path));
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{STORE, prepare};
+    use super::*;
+
+    #[test]
+    fn each_socket_has_its_own() {
+        let state = Path::new("/home/me/.local/state/phux");
+        let at = |socket: &Path| dir_in(state, socket);
+        let own = at(&instance::runtime_dir().join(SOCKET));
+        assert_eq!(own, Path::new("/home/me/.local/state/phux.two/main"));
+        let (a, b) = (
+            at("/tmp/a/phux2.sock".as_ref()),
+            at("/tmp/b/phux2.sock".as_ref()),
+        );
+        assert_ne!(own, a);
+        assert_ne!(a, b);
+    }
 
     #[test]
     fn only_a_directory_of_its_own_will_do() -> Result<(), Box<dyn std::error::Error>> {

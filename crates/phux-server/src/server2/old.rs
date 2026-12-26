@@ -1,0 +1,93 @@
+//! A 1.x server that still runs beside this one. Its programs stay in it: they
+//! are not carried over, and nobody ends them but the person.
+
+use std::path::{Path, PathBuf};
+
+use phux_config::socket::{LINE_ONE_SOCKET, SocketState, probe};
+use rusqlite::Connection;
+
+use crate::org_store::store_in;
+
+/// See the [module](self).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Old {
+    /// Where it listens.
+    pub socket: PathBuf,
+    /// How many panes it keeps, and in how many sessions. `None` when its
+    /// store can't be read.
+    pub kept: Option<(u32, u32)>,
+}
+
+impl Old {
+    /// The one beside the 2.0 server on `socket`, while it runs.
+    #[must_use]
+    pub fn beside(socket: &Path) -> Option<Self> {
+        let socket = socket.with_file_name(LINE_ONE_SOCKET);
+        if probe(&socket) != SocketState::Live {
+            return None;
+        }
+        let store = store_in(&phux_config::instance::state_dir(), &socket);
+        let kept = kept(&store)
+            .inspect_err(|why| tracing::debug!(%why, "the store of the 1.x server"))
+            .ok();
+        Some(Self { socket, kept })
+    }
+}
+
+/// Read a store that its server has open, without changing it.
+fn kept(store: &Path) -> Result<(u32, u32), Box<dyn std::error::Error>> {
+    // Opening the store itself could fold its journal into it.
+    let dir = tempfile::tempdir()?;
+    let copy = dir.path().join("store");
+    std::fs::copy(store, &copy)?;
+    let journal = |at: &Path| {
+        let mut name = at.as_os_str().to_owned();
+        name.push("-wal");
+        PathBuf::from(name)
+    };
+    if journal(store).is_file() {
+        std::fs::copy(journal(store), journal(&copy))?;
+    }
+    // What an agent says of itself is no pane of its own.
+    let sql =
+        "SELECT COUNT(*), COUNT(DISTINCT session) FROM resources WHERE kind <> 'agent-session'";
+    let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+    Ok(Connection::open(&copy)?.query_row(sql, [], read)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_count_changes_nothing_and_never_guesses() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = dir.path().join("v1.sqlite3");
+        kept(&store).unwrap_err();
+        let open = Connection::open(&store)?;
+        open.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE resources (key BLOB, session BLOB, kind TEXT);
+             INSERT INTO resources VALUES (x'01', x'aa', 'terminal');
+             INSERT INTO resources VALUES (x'02', x'aa', 'document');
+             INSERT INTO resources VALUES (x'03', x'bb', 'agent-session');",
+        )?;
+        let files = || -> std::io::Result<Vec<(std::ffi::OsString, Vec<u8>)>> {
+            let mut files = Vec::new();
+            for entry in std::fs::read_dir(dir.path())? {
+                let entry = entry?;
+                files.push((entry.file_name(), std::fs::read(entry.path())?));
+            }
+            files.sort();
+            Ok(files)
+        };
+        let before = files()?;
+        assert_eq!(kept(&store)?, (2, 1));
+        assert_eq!(files()?, before);
+        drop(open);
+
+        std::fs::write(&store, b"no store")?;
+        kept(&store).unwrap_err();
+        Ok(())
+    }
+}

@@ -42,7 +42,7 @@ impl Server {
         let due = closes.filter(|close| close.until <= now);
         let due: Vec<_> = due.map(|close| close.close).collect();
         for close in due {
-            if let Err(why) = self.settle(&Op::CloseExpired { close }, now) {
+            if let Err(why) = self.settle(&Op::CloseExpired { close }, Vec::new(), now) {
                 // An earlier one may have ended it too, and that is no fault.
                 tracing::debug!(%why, "what was closed did not end now");
             }
