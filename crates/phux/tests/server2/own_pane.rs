@@ -149,7 +149,8 @@ fn an_agent_can_be_read_from_where_it_began() {
 fn the_hooks_of_claude_tell_a_2_0_server_what_it_does() -> Tested {
     let server = Server::new();
     let at = with(&server, "work", &["sh"]);
-    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/claude/scripts");
+    let here = std::env::var_os("CARGO_MANIFEST_DIR").ok_or("cargo says where it is")?;
+    let scripts = Path::new(&here).join("../../integrations/claude/scripts");
     let hook = |arm: &str, event: &str| {
         let line = format!(
             r#"export PHUX_AGENT_PHUX_BIN=$phux
