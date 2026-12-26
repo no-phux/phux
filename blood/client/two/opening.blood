@@ -14,11 +14,13 @@ pub enum Landing { Waits, Here, Never }
 @derive(Copy, Eq, Show)
 priv struct Dragged { request: u32, a: Key, b: Key, next: Option<u64> = .None }
 
-/// Asks for a new block, or to have the block `brings` here. It gets the keyboard once it is there.
-pub fn Link.open(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request, brings: Option<Key>) {
+/// Asks for a new block, or to have the block `brings` here. It gets the keyboard once it is there. The number is the
+/// one its answer names.
+pub fn Link.open(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request, brings: Option<Key>) -> u32 {
     let request = l.ask(mut out, seed, r)
     l.own.asked_focus(request, brings)
     l.opening = .Some(Opening { request, made: brings })
+    request
 }
 
 /// Whether what was opened has the keyboard by now. Asked again, there is nothing to wait for.
