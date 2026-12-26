@@ -33,6 +33,8 @@ pub(super) mod navigation;
 mod riding;
 pub(super) mod sheet;
 mod swipeable;
+#[cfg(feature = "line2")]
+pub(in crate::ui) mod two;
 use accessory::accessory;
 use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
@@ -132,7 +134,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             .w_full()
             .h(top_bar_slot().max(phone.top_bar_h))
     } else {
-        returning(top_bar(desk, controls), desk)
+        returning(bar(desk, controls), desk)
     };
     let find = if desk.settings_open {
         None
@@ -206,6 +208,15 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     riding::room(root, phone, fill, riding::system_insets(desk, cx))
 }
 
+/// The bar over the stage: that of what is in it.
+fn bar(desk: &Desk, p: &Look) -> El {
+    #[cfg(feature = "line2")]
+    if let Some(bar) = two::top_bar(desk, p) {
+        return bar;
+    }
+    top_bar(desk, p)
+}
+
 /// Sessions and Actions own their search keyboards; Settings keeps the
 /// accessory only while its search field has focus.
 fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
@@ -244,6 +255,10 @@ fn keyboard_dock(desk: &Desk, phone: &Phone, controls: &Look) -> El {
 /// a terminal is on screen, use the same theme the runtime will give its
 /// first frame. A program may supply its own background once it arrives.
 pub(super) fn terminal_ground(desk: &Desk) -> Color {
+    #[cfg(feature = "line2")]
+    if let Some(ground) = two::ground(desk) {
+        return ground;
+    }
     let frame = desk
         .connection
         .client
@@ -377,6 +392,16 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             .min_h(0.0)
             .min_w(0.0)
             .child(el().key("phone-settings-room").w_full().grow(1.0));
+    }
+    #[cfg(feature = "line2")]
+    if let Some(shown) = two::stage(desk, p) {
+        return stage
+            .grow(1.0)
+            .w_full()
+            .min_h(0.0)
+            .min_w(0.0)
+            .child(returning(shown, desk))
+            .children(notices(desk, p));
     }
     let question = question(desk, p);
     let terminal = returning(panes::view(desk, p, cx), desk);

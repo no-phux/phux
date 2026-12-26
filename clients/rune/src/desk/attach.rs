@@ -36,6 +36,10 @@ impl Desk {
             native.paste_requested = false;
             native.attach_requested = false;
         }
+        #[cfg(feature = "line2")]
+        if self.two().is_some() {
+            return self.ask_paste_for_two(tx);
+        }
         if self.refuse_paste_while_switching() {
             return;
         }
@@ -88,6 +92,10 @@ impl Desk {
     pub fn paste_from_host(&mut self, text: &str) {
         if !self.pastes_allowed() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
+        }
+        #[cfg(feature = "line2")]
+        if self.two().is_some() {
+            return self.paste_for_two(text);
         }
         // An open composer is where the person is typing: the paste is
         // part of its draft, sent with it.

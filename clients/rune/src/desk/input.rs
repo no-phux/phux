@@ -15,7 +15,7 @@ mod echo;
 pub(super) mod focus;
 mod list_nav;
 mod modal;
-mod paste;
+pub(super) mod paste;
 mod regions;
 pub(super) mod selection;
 mod sequence;
@@ -349,11 +349,7 @@ impl Desk {
     pub fn ime(&mut self, event: &rune::Ime) -> bool {
         if self.modal().is_some()
             || self.active_composer().is_some()
-            || self
-                .connection
-                .shown
-                .as_ref()
-                .is_none_or(|s| s.view.is_none())
+            || !(self.shows_two() || self.shows_view())
         {
             self.connection.preedit = None;
             return false;
@@ -374,6 +370,11 @@ impl Desk {
             _ => return false,
         }
         true
+    }
+
+    fn shows_view(&self) -> bool {
+        let shown = self.connection.shown.as_ref();
+        shown.is_some_and(|shown| shown.view.is_some())
     }
 
     fn scroll(&mut self, scroll: Scroll) {

@@ -242,6 +242,12 @@ pub(crate) fn mods(mods: Mods) -> ModSet {
     set
 }
 
+/// `key` pressed with nothing held.
+#[cfg(feature = "line2")]
+pub(crate) fn pressed(key: PhysicalKey) -> KeyEvent {
+    atom(key, ModSet::empty(), None)
+}
+
 fn atom(key: PhysicalKey, mods: ModSet, base: Option<char>) -> KeyEvent {
     KeyEvent {
         action: KeyAction::Press,

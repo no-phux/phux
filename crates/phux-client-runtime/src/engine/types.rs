@@ -361,6 +361,35 @@ pub struct TerminalTheme {
     pub cursor: [u8; 3],
 }
 
+/// As the engine takes them.
+#[cfg(feature = "engine")]
+impl From<&TerminalTheme> for phux_client_core::engine::ghostty::TerminalTheme {
+    fn from(theme: &TerminalTheme) -> Self {
+        let rgb = |[r, g, b]: [u8; 3]| libghostty_vt::color::Rgb { r, g, b };
+        Self {
+            ansi16: theme.ansi16.map(rgb),
+            extended: theme.extended.then(|| extended(theme).map(rgb)),
+            foreground: rgb(theme.foreground),
+            background: rgb(theme.background),
+            cursor: rgb(theme.cursor),
+        }
+    }
+}
+
+/// Palette entries 16..=255 generated from `theme`'s ground, text and ANSI
+/// colours, oriented so 16 stays on the dark end even on a light theme.
+#[cfg(feature = "engine")]
+fn extended(theme: &TerminalTheme) -> [[u8; 3]; 240] {
+    let rgb8 = |[r, g, b]: [u8; 3]| phux_design::Rgb8 { r, g, b };
+    phux_design::extended(
+        rgb8(theme.background),
+        rgb8(theme.foreground),
+        theme.ansi16.map(rgb8),
+        true,
+    )
+    .map(|c| [c.r, c.g, c.b])
+}
+
 /// What the owner thread needs to build its kernel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineConfig {

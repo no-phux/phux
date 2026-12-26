@@ -16,6 +16,9 @@ members = ["android", "ios/bridge", "xtask"]
 default-members = ["."]
 
 [dependencies]
+# Protocol 2 on the phone (`line2`, below): the computer it keeps a link to.
+phux-client = { path = "../../crates/phux-client", default-features = false, optional = true }
+phux-core = { path = "../../crates/phux-core", optional = true }
 phux-client-core = { path = "../../crates/phux-client-core" }
 phux-client-runtime = { path = "../../crates/phux-client-runtime", features = ["iroh"] }
 # Shared first-run step (`onboarding-progress.json` in the server state dir).
@@ -95,6 +98,16 @@ opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:opencode-pickers",
 # while `[labs] plugin-ui` is on (PLUGIN_UI.md). The phone builds never
 # link the engine: the dependency is a desktop target's.
 plugin-ui = ["dep:rune-psychoscript"]
+# The phone shows a computer with a 2.0 server over protocol 2 (src/two). No
+# other feature turns it on (tools/src/policy/line2.test.ts).
+line2 = [
+    "dep:phux-client",
+    "dep:phux-core",
+    "phux-client/line2",
+    "phux-client-core/line2",
+    "phux-client-runtime/line2",
+    "phux-protocol/line2",
+]
 
 [dev-dependencies]
 # Frame builders the tests feed the embedded client; pure Rust, no new graph.
