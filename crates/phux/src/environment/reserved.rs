@@ -147,6 +147,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
             "PHUX_VISITS",
+            "PHUX_WAY",
         ],
     },
     EnvGroup {
