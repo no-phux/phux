@@ -14,6 +14,8 @@ import { assetName, serverAssetName, TARGETS } from "../release/manifest.ts";
 import { PARTIAL } from "./lanes.ts";
 import { counts } from "./proof.ts";
 
+/** What .github/actions/blood-built leaves for the Mac, and only there. */
+export const TAKEN = "built-aarch64-apple-darwin";
 /** phux, and its desktop app. */
 export type Product = "cli" | "desk";
 const isMac = (target: string): boolean => target.endsWith("-apple-darwin");
@@ -117,10 +119,13 @@ export function find(
       continue;
     }
     try {
-      const all = table(github.json(`${repository}/runs/${id}/artifacts?per_page=100`));
+      const query = `${repository}/runs/${id}/artifacts?per_page=100`;
+      const all = list(table(github.json(query))["artifacts"]);
+      // The channel's notes name the run that compiled, which is another one then.
+      if (all.some((one) => table(one)["name"] === TAKEN)) throw new Failure("it took them itself");
       for (const target of TARGETS) {
         for (const product of products) {
-          const { id: zip, digest } = pick(list(all["artifacts"]), `${product}-${target}`, run);
+          const { id: zip, digest } = pick(all, `${product}-${target}`, run);
           const bytes = github.bytes(`${repository}/artifacts/${zip}/zip`);
           const files = filesOf(product, target, sha);
           unpack(bytes, digest, files, join(into, folderOf(product, target)));
