@@ -50,19 +50,27 @@ pub(super) fn not_allowed(what: &str) -> No {
 #[derive(Debug)]
 pub(super) struct Head {
     name: &'static str,
+    /// The method, which says more than that one was called.
+    method: Option<String>,
     request: Option<u32>,
     pub(super) operation: Option<wire::OperationId>,
 }
 
 impl Head {
-    pub(super) const fn of(message: &FromClient) -> Self {
+    pub(super) fn of(message: &FromClient) -> Self {
         Self {
             name: message.spec().name,
+            method: match message {
+                FromClient::BlockRead(ask) => Some(ask.method.clone()),
+                FromClient::BlockCall(ask) => Some(ask.method.clone()),
+                _ => None,
+            },
             request: heading(message).0,
             operation: match message {
                 FromClient::Apply(ask) => Some(ask.operation),
                 FromClient::BlockCall(ask) => Some(ask.operation),
                 FromClient::SendInput(ask) => Some(ask.operation),
+                FromClient::AskAnswer(ask) => Some(ask.operation),
                 _ => None,
             },
         }
@@ -88,7 +96,11 @@ impl Server {
             .is_some_and(|one| one.rights.holds());
         let kept = (holds && can_wait(&message)).then(|| message.clone());
         let answer = match (self.judge(client, message, now), kept) {
-            (Err(no), Some(kept)) if no.refusal.reason == NEEDS_APPROVAL => {
+            // Whoever names no close hears that there is none, also when there
+            // is one that it may undo with an approval.
+            (Err(no), Some(kept))
+                if [NEEDS_APPROVAL, "nothing_to_undo"].contains(&&*no.refusal.reason) =>
+            {
                 self.hold(client, kept, now)
             }
             (answer, _) => answer,
@@ -113,6 +125,7 @@ impl Server {
 
     /// Say why a message was not carried out.
     pub(super) fn refuse(&self, client: u32, head: &Head, no: No) {
+        self.record_refused(client, head.method.as_deref().unwrap_or(head.name), &no);
         if head.request.is_none() {
             let (name, why) = (head.name, no.message);
             tracing::warn!(name, why, "a client's message was not taken");

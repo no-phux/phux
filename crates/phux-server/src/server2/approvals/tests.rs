@@ -57,6 +57,16 @@ fn listed(answer: &[u8]) -> Tested<Vec<Approval>> {
     Ok(answer.approvals)
 }
 
+/// The owner says yes to what can't be done any more, and hears that.
+async fn finds_it_changed(owner: &mut Guest, one: &Approval, why: &str) -> Tested {
+    let Err(no) = decides(owner, one, true).await? else {
+        return Err("it was done".into());
+    };
+    assert!(no.message.contains("approved, but not done"), "{no:?}");
+    assert!(no.message.contains(why), "{no:?}");
+    Ok(())
+}
+
 /// What waits, as the owner reads it.
 async fn waits(owner: &mut Guest) -> Tested<Vec<Approval>> {
     let read = reads(None, 9)?;
@@ -179,11 +189,75 @@ async fn more_than_was_shown_is_not_done() -> Tested {
         let opens = OpenTab::of(opening(LINE)?);
         let opens = Request::open_tab(place.ours, None, &opens);
         owner.apply(&opens).await?.map_err(|no| no.message)?;
-        decides(&mut owner, &one, true)
-            .await?
-            .map_err(|no| no.message)?;
+        finds_it_changed(&mut owner, &one, "no longer what").await?;
         assert_eq!(answers(&mut guest)?, ["changed"]);
         assert_eq!(blocks(&place), 2);
+        Ok(())
+    };
+    run(test).await
+}
+
+/// A block that lives and dies with `parent`.
+async fn binds(owner: &mut Guest, place: &Place, parent: BlockKey) -> Tested {
+    let mut bound = opening(LINE)?;
+    bound.block.bound_to = Some(parent);
+    let opens = Request::open_tab(place.ours, None, &OpenTab::of(bound));
+    owner.apply(&opens).await?.map_err(|no| no.message)?;
+    Ok(())
+}
+
+/// What is bound to a block goes with it, also when the close can be undone.
+#[tokio::test]
+async fn a_close_shows_what_is_bound_to_it() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let mut owner = place.join(&ConnectionGrant::owner());
+        binds(&mut owner, &place, block).await?;
+        let mut guest = place.guest(&[WATCHES])?;
+        for undo_for_ms in [0, 60_000] {
+            guest.tell_apply(&Request::close(CloseTarget::Block(block), undo_for_ms))?;
+        }
+        let list = waits(&mut owner).await?;
+        assert_eq!(list.len(), 2);
+        for one in &list {
+            assert_eq!(one.subjects.len(), 2, "{one:?}");
+            let says = "Close @1 in session 'ours' with @2 in session 'ours'";
+            assert_eq!(one.says.as_deref(), Some(says));
+        }
+
+        binds(&mut owner, &place, block).await?;
+        for one in &list {
+            finds_it_changed(&mut owner, one, "no longer what").await?;
+        }
+        assert_eq!(answers(&mut guest)?, ["changed", "changed"]);
+        assert_eq!(blocks(&place), 3);
+        Ok(())
+    };
+    run(test).await
+}
+
+/// Who may undo with an approval does not hear that there is nothing to undo.
+#[tokio::test]
+async fn an_undo_says_what_comes_back() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let mut owner = place.join(&ConnectionGrant::owner());
+        let mut guest = place.guest(&[WATCHES])?;
+        let undo = Request::undo_close(None);
+        assert_eq!(reason(guest.apply(&undo).await?), "nothing_to_undo");
+        let close = Request::close(CloseTarget::Block(block), 60_000);
+        owner.apply(&close).await?.map_err(|no| no.message)?;
+        guest.tell_apply(&undo)?;
+        let one = waits(&mut owner).await?.remove(0);
+        let says = "Undo the close of @1 in session 'ours'";
+        assert_eq!(one.says.as_deref(), Some(says));
+        let done = decides(&mut owner, &one, true).await?;
+        done.map_err(|no| no.message)?;
+        assert_eq!(answers(&mut guest)?, ["done"]);
+        let closes = place.host.with(|server, _| server.known.closes().count());
+        assert_eq!(closes, 0);
         Ok(())
     };
     run(test).await
@@ -207,9 +281,7 @@ async fn an_approved_request_is_judged_again() -> Tested {
         };
         let moved = owner.apply(&Request::place(block, to)).await?;
         moved.map_err(|no| no.message)?;
-        decides(&mut owner, &one, true)
-            .await?
-            .map_err(|no| no.message)?;
+        finds_it_changed(&mut owner, &one, "").await?;
         assert_eq!(answers(&mut guest)?, ["not_found"]);
         assert_eq!(blocks(&place), 1);
 
@@ -305,7 +377,7 @@ async fn little_waits_and_goes_with_its_client() -> Tested {
         let place = Place::new().await?;
         let block = place.block(LINE, place.ours).await?;
         let mut owner = place.join(&ConnectionGrant::owner());
-        let mut guest = place.guest(&[WATCHES])?;
+        let mut guest = place.guest(&[WATCHES, "observe,?input@line"])?;
         let same = call(
             Target::Block(guest.here(block)),
             CLEAR,
@@ -314,6 +386,20 @@ async fn little_waits_and_goes_with_its_client() -> Tested {
         guest.tell(same.clone());
         guest.tell(same);
         assert_eq!(answers(&mut guest)?, ["waits"]);
+        let answer = ask::AskAnswer {
+            request_id: 78,
+            caller: None,
+            block: guest.here(block),
+            ask: "1".parse()?,
+            revision: 1,
+            operation: wire::OperationId::from_bytes(OsKeys.fresh()),
+            reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Text(
+                "a".repeat(MOST_BYTES),
+            )))),
+            asked_by: None,
+        };
+        guest.tell(FromClient::from(answer));
+        assert_eq!(answers(&mut guest)?, ["too_many_wait"]);
         let most = ApprovalLimits::default().max_pending;
         for _ in 0..most {
             guest.tell_apply(&Request::close(CloseTarget::Block(block), 0))?;
