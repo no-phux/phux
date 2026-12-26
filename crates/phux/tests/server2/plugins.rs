@@ -137,6 +137,20 @@ fn a_plugin_runs_beside_the_server_and_ends_with_it() -> Tested {
     let socket = until("a socket", || line(&home.join("socket")));
     assert_eq!(Path::new(&socket), server.socket());
 
+    let inspect = ["plugin", "inspect", "test.beside", "--json"];
+    until("the server says that it runs", || {
+        let said = phux(&server, &inspect).json();
+        let of = &said["health"]["plugins"][0]["runtime"][0]["activation"];
+        (of["value"] == "running").then_some(())
+    });
+    let log = phux(&server, &["plugin", "log", "--json"]).json();
+    assert_eq!(
+        Path::new(log["path"].as_str().ok_or("no path")?).parent(),
+        Some(server.dir().as_path())
+    );
+    let ran = log["runs"].to_string();
+    assert!(ran.contains("test.beside"), "{log}");
+
     server.restart();
     assert!(!runs(first), "it outlived its server");
     until("another", || pid().filter(|&pid| pid != first && runs(pid)));
@@ -175,5 +189,21 @@ fn a_new_server_starts_the_plugin_again() -> Tested {
         2,
         "what was there is not new: {heard}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_plugin_that_is_turned_off_ends_at_once() -> Tested {
+    let home = tempfile::tempdir()?;
+    plugin(home.path())?;
+    let server = Server::at(home);
+    let home = server.home.path();
+    let state = PathBuf::from(until("its state", || line(&home.join("state"))));
+    let pid = until("it runs", || line(&state.join("pid"))?.parse::<u32>().ok());
+
+    configure(home, "")?;
+    let said = phux(&server, &["config", "reload"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    until("its end", || (!runs(pid)).then_some(()));
     Ok(())
 }
