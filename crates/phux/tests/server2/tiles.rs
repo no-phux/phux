@@ -100,6 +100,7 @@ impl Here {
                 up: None,
                 answers: None,
                 scale: None,
+                gives_way: None,
                 asked_by: None,
             };
             open.into()

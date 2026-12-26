@@ -41,6 +41,7 @@ fn send(
             input: input.clone(),
             quiet_ms: None,
             for_reader: agent.map(str::to_owned),
+            run: None,
             asked_by: None,
         };
         sent.into()

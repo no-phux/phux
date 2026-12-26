@@ -376,7 +376,7 @@ impl Server {
         self.looks(&view, true);
         self.views.all.insert(id, view);
         if let Some(size) = size {
-            self.sized(key, id, size);
+            self.sized(key, id, size, ask.gives_way == Some(true));
         }
         self.begin(id);
         Ok(())

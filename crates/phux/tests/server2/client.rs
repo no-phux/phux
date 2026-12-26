@@ -440,12 +440,27 @@ impl Client {
         self.open_view_with(block, size, None)
     }
 
+    /// With a size that counts only while no other view has one.
+    pub fn open_view_beside(&mut self, block: BlockKey, size: (u32, u32)) -> StreamId {
+        self.open_view_as(block, Some(size), None, Some(true))
+    }
+
     /// With what it would say in `VIEW_UP`.
     pub fn open_view_with(
         &mut self,
         block: BlockKey,
         size: Option<(u32, u32)>,
         up: Option<Bytes>,
+    ) -> StreamId {
+        self.open_view_as(block, size, up, None)
+    }
+
+    fn open_view_as(
+        &mut self,
+        block: BlockKey,
+        size: Option<(u32, u32)>,
+        up: Option<Bytes>,
+        gives_way: Option<bool>,
     ) -> StreamId {
         let block = wire::BlockRef {
             host: same(&self.host),
@@ -466,6 +481,7 @@ impl Client {
                 up: up.map(wire::Data),
                 answers: None,
                 scale: None,
+                gives_way,
                 asked_by: None,
             };
             open.into()

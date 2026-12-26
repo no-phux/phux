@@ -135,7 +135,7 @@ impl Server {
         let size = unit.and_then(|unit| fits(size?, unit));
         let may = self.may_in(id.0, block, Verb::Bind, "say how large it is");
         match may.and(size) {
-            Ok(size) => self.sized(block, id, size),
+            Ok(size) => self.sized(block, id, size, false),
             Err(no) => self.refuse_with(id, None, no),
         }
     }

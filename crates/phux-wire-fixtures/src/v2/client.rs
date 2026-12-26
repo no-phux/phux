@@ -156,6 +156,7 @@ fn views() -> Vec<FromClient> {
             up: Some(data()),
             answers: Some(true),
             scale: Some(200),
+            gives_way: Some(true),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -198,6 +199,7 @@ fn hands() -> Vec<FromClient> {
             input: opaque(),
             quiet_ms: Some(1000),
             for_reader: Some("claude".to_owned()),
+            run: Some(RunId(2)),
             asked_by: Some(asked_by().into()),
         }
         .into(),
