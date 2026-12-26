@@ -1,13 +1,27 @@
-//! A stop or a close that arrives while a run is still starting.
+//! A stop, a close or a look that arrives while a run is still starting.
 //!
 //! A run is held once its creator answers. What is said before that waits
 //! here, or the program would go on after phux had given the run up.
 
-use phux_resource::creator::{Gone, RunAt, Stop};
+use phux_resource::creator::{Gone, RunAt, Stop, Tag};
 
 use super::Inner;
 
 /// What a run is told as soon as it is held.
+#[derive(Debug, Default)]
+pub(super) struct Owed {
+    /// Who looks at its outputs. It is said once, so a run that missed it
+    /// would never draw.
+    watched: Vec<(Tag, bool)>,
+    last: Option<Due>,
+}
+
+impl Owed {
+    pub(super) const fn is_closed(&self) -> bool {
+        matches!(self.last, Some(Due::Closed(_)))
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Due {
     Stop(Stop),
@@ -17,12 +31,13 @@ pub(super) enum Due {
 
 impl Inner {
     pub(super) fn begins(&self, at: RunAt) {
-        self.starting.borrow_mut().insert(at, None);
+        self.starting.borrow_mut().insert(at, Owed::default());
     }
 
     /// The creator answered. What waited for that.
-    pub(super) fn began(&self, at: RunAt) -> Option<Due> {
-        self.starting.borrow_mut().remove(&at).flatten()
+    pub(super) fn began(&self, at: RunAt) -> Owed {
+        let mut starting = self.starting.borrow_mut();
+        starting.remove(&at).unwrap_or_default()
     }
 
     /// Keep this for a run that is starting. `false`: it is not.
@@ -31,8 +46,8 @@ impl Inner {
         let Some(waits) = starting.get_mut(&at) else {
             return false;
         };
-        if !matches!(waits, Some(Due::Closed(_))) {
-            *waits = Some(due);
+        if !waits.is_closed() {
+            waits.last = Some(due);
         }
         true
     }
@@ -45,9 +60,21 @@ impl Inner {
         }
     }
 
+    /// Say whether anyone looks at an output.
+    pub(super) fn watched(&self, at: RunAt, output: Tag, watched: bool) {
+        if let Some(io) = self.io(at) {
+            io.watched(&output, watched);
+        } else if let Some(waits) = self.starting.borrow_mut().get_mut(&at) {
+            waits.watched.push((output, watched));
+        }
+    }
+
     /// Say what waited, now that the run is held.
-    pub(super) fn catch_up(&self, at: RunAt, due: Option<Due>) {
-        match due {
+    pub(super) fn catch_up(&self, at: RunAt, due: Owed) {
+        for (output, watched) in due.watched {
+            self.watched(at, output, watched);
+        }
+        match due.last {
             None => {}
             Some(Due::Stop(how)) => self.stop(at, how),
             Some(Due::Closed(gone)) => {

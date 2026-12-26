@@ -346,12 +346,13 @@ fn an_ended_run_is_let_go_with_its_block() {
     });
 }
 
-/// A start that has not finished still has to hear that the run is over.
-/// Otherwise the program keeps going after phux has given it up.
+/// A start that has not finished still has to hear that the run is over, and
+/// who looks at it. Otherwise the program keeps going after phux has given it
+/// up, or it never draws.
 #[test]
-fn a_slow_start_still_hears_that_the_run_is_over() {
+fn a_slow_start_still_hears_what_was_said_meanwhile() {
     run(async {
-        for close in [false, true] {
+        for what in ["stop", "close", "watched"] {
             let server = Server::new();
             let go = Arc::new(Notify::new());
             let heard = Arc::new(AtomicBool::new(false));
@@ -372,23 +373,22 @@ fn a_slow_start_still_hears_that_the_run_is_over() {
             let block = opened.reply.blocks[0].block;
             // The start is waiting. A stop or a close now must not be lost.
             tokio::task::yield_now().await;
-            if close {
-                Core::close(&server, block).unwrap();
-            } else {
-                Core::stop(&server, block, Stop::Now);
+            match what {
+                "close" => Core::close(&server, block).unwrap(),
+                "stop" => Core::stop(&server, block, Stop::Now),
+                _ => server.with(|registry, _| {
+                    registry.watched(block, RunId(1), &tag("screen"), true);
+                }),
             }
             tokio::task::yield_now().await;
             go.notify_one();
             settle().await;
-            assert!(
-                heard.load(Ordering::SeqCst),
-                "close={close}: the run never heard"
-            );
+            assert!(heard.load(Ordering::SeqCst), "{what}: the run never heard");
         }
     });
 }
 
-/// Starts only when told, and records a stop or a close.
+/// Starts only when told, and records a stop, a close or a look.
 #[derive(Debug)]
 struct Late {
     go: Arc<Notify>,
@@ -436,6 +436,10 @@ impl Creator for Late {
 }
 
 impl BlockIo for LateIo {
+    fn watched(&self, _: &Tag, watched: bool) {
+        self.heard.store(watched, Ordering::SeqCst);
+    }
+
     fn input(&self, _: Input) -> Option<InputVerdict> {
         Some(InputVerdict::NotTaken)
     }

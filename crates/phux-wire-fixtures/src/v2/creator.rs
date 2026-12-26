@@ -3,10 +3,10 @@
 use phux_protocol::v2::creator::{
     AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
     ClosedHere, Credit, Cut, CutWhy, Ended, InputTaken, InputVerdict, Keep, ListDone, LogOutput,
-    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
-    Released, Replaced, Reported, RequestFailed, Review, Reviewed, RunAnswered, RunResumed, Save,
-    Saved, SnapshotOutput, Start, StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked,
-    View, Withdraw, WithdrawExternal,
+    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, OutputWatched, Ready, Rebind,
+    Register, Released, Replaced, Reported, RequestFailed, Review, Reviewed, RunAnswered,
+    RunResumed, Save, Saved, SnapshotOutput, Start, StartFailed, Started, StatusChanged, Stop,
+    StreamOutput, Unasked, View, Withdraw, WithdrawExternal,
 };
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Secret, Stamp, ToCreator,
@@ -351,6 +351,10 @@ fn told() -> Vec<ToCreator> {
             quiet_ms: Some(1000),
         }),
         about!(BlockResize { size: SIZE }),
+        about!(OutputWatched {
+            output: "screen".to_owned(),
+            watched: true,
+        }),
         Credit {
             generation: GENERATION,
             bytes: 65536,

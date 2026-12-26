@@ -45,7 +45,7 @@ struct Inner {
     carried: RefCell<BTreeMap<(BlockKey, RunId), Resume>>,
     /// Runs that are starting or resuming, and what was said to them
     /// meanwhile.
-    starting: RefCell<HashMap<RunAt, Option<due::Due>>>,
+    starting: RefCell<HashMap<RunAt, due::Owed>>,
 }
 
 /// One run the creator holds.
@@ -312,6 +312,11 @@ impl Inner {
                 // Whoever set it sees in the picture what became of it.
                 drop(self.io(at).map(|io| io.resize(size)));
             }
+            ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            } => self.watched(at, output, watched),
             ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
                 let request = asked.request;
                 let refused = || CallFailed::from(over());
@@ -463,7 +468,7 @@ impl Inner {
                     FromCreator::BlockStarted { at, proc }
                 }
                 Err(failed) => {
-                    if matches!(due, Some(due::Due::Closed(_))) {
+                    if due.is_closed() {
                         this.core.report(at, Report::BlockLost);
                     }
                     FromCreator::BlockFailed { at, failed }

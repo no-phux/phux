@@ -421,6 +421,7 @@ impl Server {
         let Some(view) = self.views.all.remove(&id) else {
             return;
         };
+        self.looks(&view, false);
         if let Some(client) = self.clients.get(&id.0) {
             client.out.say(ViewEnd {
                 stream: id.1,
