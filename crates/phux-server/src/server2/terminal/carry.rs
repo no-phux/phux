@@ -19,7 +19,8 @@ use tokio::sync::oneshot;
 
 use super::last::Last;
 use super::question::Question;
-use super::run::{Run, Told};
+use super::run::{Before, Run, Told};
+use super::signals::{Sent, Signals};
 use super::{Terminals, lock, typing};
 use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
@@ -46,6 +47,8 @@ struct Head {
     question: Question,
     #[serde(default)]
     directory: Option<String>,
+    #[serde(default)]
+    signals: Vec<Sent>,
 }
 
 fn write(head: &Head, handoff: &ProcessHandoff) -> serde_json::Result<Opaque> {
@@ -80,18 +83,20 @@ pub(super) async fn carry(
     terminal: TerminalHandle,
     question: Arc<Mutex<Question>>,
     told: Arc<Mutex<Told>>,
+    signals: Signals,
 ) -> Result<Option<Carried>, Refused> {
     let gone = || Refused::new("its program just ended");
     let unread = |_| Refused::new("its program does not read what was typed");
     let handed = tokio::time::timeout(READS_WITHIN, async {
+        let signals = signals.all().await;
         typed.all_in().await;
         let (reply, handed) = oneshot::channel();
         let asked = terminal.upgrade.send(UpgradeHandleRequest { reply });
         asked.await.map_err(|_| gone())?;
         // It writes all that was typed before it answers.
-        handed.await.map_err(|_| gone())
+        Ok::<_, Refused>((handed.await.map_err(|_| gone())?, signals))
     });
-    let mut handoff = handed.await.map_err(unread)??;
+    let (mut handoff, signals) = handed.await.map_err(unread)??;
     let (Some(master), Some(child)) = (handoff.master_fd.take(), handoff.child_pid) else {
         return Err(gone());
     };
@@ -105,6 +110,7 @@ pub(super) async fn carry(
         detail: told.detail,
         question: lock(&question).clone(),
         directory: told.last.directory(),
+        signals,
     };
     let state = write(&head, &handoff).map_err(|why| Refused::new(why.to_string()))?;
     let hold = handoff.hold;
@@ -143,7 +149,17 @@ impl Terminals {
             last: Last::goes_on(resume.start.saved.as_ref(), head.directory),
         };
         let question = head.question.goes_on();
-        let run = Run::begin(self, key, engine, port, told, question);
+        let run = Run::begin(
+            self,
+            key,
+            engine,
+            port,
+            Before {
+                told,
+                question,
+                signals: Signals::of(head.signals),
+            },
+        );
         let run = run.map_err(failed)?;
         if head.cell.is_some() {
             let size = Size {

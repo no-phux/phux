@@ -13,6 +13,7 @@
 
 mod before;
 mod file;
+mod memory;
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -47,6 +48,7 @@ use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};
 pub(super) use before::Before;
 use file::Typed;
 pub(crate) use file::preflight;
+use memory::Memory;
 
 /// How long a creator has to say what it carries of its runs.
 const CARRIES_WITHIN: Duration = Duration::from_secs(5);
@@ -264,8 +266,7 @@ impl Upgrade<'_> {
 
     /// Say goodbye and become the new program. Comes back with why not.
     async fn leave(&self, mut ready: Ready) -> io::Error {
-        let is_answered =
-            |server: &mut Server, _| server.clients.values().all(|client| client.calls == 0);
+        let is_answered = |server: &mut Server, _| server.owes_nothing();
         until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
         self.host.with(|server, _| {
             for client in server.clients.values() {
@@ -274,18 +275,21 @@ impl Upgrade<'_> {
         });
         let is_alone = |server: &mut Server, _| server.clients.is_empty();
         until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
-        let typed = self.host.with(|server, _| server.typed_meanwhile());
-        let Err(why) = self.become_it(&mut ready, &typed);
+        let memory = self.host.with(|server, _| {
+            let typed = server.typed_meanwhile();
+            server.memory(typed)
+        });
+        let Err(why) = self.become_it(&mut ready, &memory);
         crate::keep_awake::nudge();
         // Its creator has a run again before anything is typed into it.
         drop(ready);
-        self.host.with(|server, _| server.type_again(typed));
+        self.host.with(|server, _| server.type_again(memory.typed));
         why
     }
 
-    fn become_it(&self, ready: &mut Ready, typed: &[Typed]) -> io::Result<Infallible> {
+    fn become_it(&self, ready: &mut Ready, memory: &Memory) -> io::Result<Infallible> {
         ready.file.seek(SeekFrom::End(0))?;
-        ready.file.write_all(&file::write_typed(typed)?)?;
+        ready.file.write_all(&file::write_memory(memory)?)?;
         ready.file.rewind()?;
         let program = &ready.program;
         // What keeps the computer awake watches this process, which stays.

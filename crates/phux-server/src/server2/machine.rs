@@ -94,7 +94,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let ask: KeepAwakeAsked = asked(&call)?;
             let mode = serde_json::from_value(ask.mode.into());
             let mode = mode.map_err(|_| refused("off, while-agents-work or always"))?;
-            host.with(|server, _| server.awake.mode = mode);
+            host.with(|server, _| server.awake.asked = Some(mode));
             keep_awake::nudge();
             json(&())
         }

@@ -10,7 +10,8 @@ use phux_core::block::CreatorName;
 use phux_resource::creator::{Carried, Hold, Resume};
 use tokio::net::UnixListener;
 
-use super::file::{Typed, read};
+use super::file::read;
+use super::memory::Memory;
 use super::{Key, until};
 use crate::server2::host::{Host, Server};
 
@@ -21,7 +22,7 @@ const BACK_WITHIN: Duration = Duration::from_secs(5);
 pub(in crate::server2) struct Before {
     listener: UnixListener,
     runs: BTreeMap<CreatorName, BTreeMap<Key, Resume>>,
-    typed: Vec<Typed>,
+    memory: Memory,
 }
 
 impl Before {
@@ -29,7 +30,7 @@ impl Before {
     pub(in crate::server2) fn take(fd: RawFd) -> io::Result<Self> {
         let mut bytes = Vec::new();
         File::from(inherited(fd)?).read_to_end(&mut bytes)?;
-        let (head, states, typed) = read(&bytes.into()).map_err(io::Error::other)?;
+        let (head, states, memory) = read(&bytes.into()).map_err(io::Error::other)?;
         let listener = std::os::unix::net::UnixListener::from(inherited(head.listener)?);
         listener.set_nonblocking(true)?;
         let mut runs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
@@ -48,7 +49,7 @@ impl Before {
         Ok(Self {
             listener: UnixListener::from_std(listener)?,
             runs,
-            typed,
+            memory,
         })
     }
 
@@ -64,8 +65,8 @@ impl Before {
         self.runs.remove(creator).unwrap_or_default()
     }
 
-    /// Wait until every run is with its creator again, or lost, and type what
-    /// was typed meanwhile. Then others may connect.
+    /// Wait until every run is with its creator again, or lost, and know again
+    /// what the server before knew. Then others may connect.
     pub(in crate::server2) async fn went_on(
         self,
         host: &Host,
@@ -78,7 +79,7 @@ impl Before {
         if !until(BACK_WITHIN, || host.with(is_back)).await {
             tracing::error!("some runs did not come back after the upgrade");
         }
-        host.with(|server, _| server.type_again(self.typed));
+        host.with(|server, now| server.remember(self.memory, now));
         self.listener
     }
 }

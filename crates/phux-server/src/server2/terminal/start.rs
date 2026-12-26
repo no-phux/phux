@@ -17,8 +17,7 @@ use phux_terminal_api::{
 use tokio_util::sync::CancellationToken;
 
 use super::last::{self, Last};
-use super::question::Question;
-use super::run::{Run, Told};
+use super::run::{Before, Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
 
 /// The size until someone shows it.
@@ -151,15 +150,17 @@ impl Terminals {
             key,
             engine,
             port,
-            Told {
-                last: Last::of(saved),
-                status: Status {
-                    directory,
-                    ..Status::default()
+            Before {
+                told: Told {
+                    last: Last::of(saved),
+                    status: Status {
+                        directory,
+                        ..Status::default()
+                    },
+                    ..Told::default()
                 },
-                ..Told::default()
+                ..Before::default()
             },
-            Question::default(),
         )
         .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());

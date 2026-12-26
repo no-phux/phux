@@ -57,6 +57,15 @@ pub(super) struct Told {
     pub(super) last: Last,
 }
 
+/// What is known of a program before it is followed. All of it is empty for
+/// one that just starts, but the directory.
+#[derive(Debug, Default)]
+pub(super) struct Before {
+    pub(super) told: Told,
+    pub(super) question: Question,
+    pub(super) signals: Signals,
+}
+
 /// One program, and what draws it.
 #[derive(Debug)]
 pub(super) struct Run {
@@ -112,9 +121,13 @@ impl Run {
         key: (BlockKey, RunId),
         engine: EngineBundle,
         port: BlockPort,
-        told: Told,
-        question: Question,
+        before: Before,
     ) -> Result<Arc<Self>, String> {
+        let Before {
+            told,
+            question,
+            signals,
+        } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
@@ -126,7 +139,7 @@ impl Run {
             typed,
             question: Arc::new(Mutex::new(question)),
             told: Arc::new(Mutex::new(told)),
-            signals: Signals::default(),
+            signals,
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -568,7 +581,8 @@ impl BlockIo for Run {
         }
         let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
         let (question, told) = (self.question.clone(), self.told.clone());
-        Box::pin(carry::carry(typed, terminal, question, told))
+        let signals = self.signals.clone();
+        Box::pin(carry::carry(typed, terminal, question, told, signals))
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

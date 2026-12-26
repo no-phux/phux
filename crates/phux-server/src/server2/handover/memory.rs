@@ -1,0 +1,59 @@
+//! What a server knows of its clients that is in no record, and that they
+//! notice when it is gone: one that lost its connection asks again under the
+//! same id, and that may not happen twice.
+
+use phux_config::KeepAwake;
+use phux_core::Stamp;
+use serde::{Deserialize, Serialize};
+
+use super::file::Typed;
+use crate::server2::answers::Judged;
+use crate::server2::host::Server;
+use crate::server2::lease::Held;
+use crate::server2::send::Said;
+
+/// What one server process tells the next last of all.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Memory {
+    /// What was typed while nobody could take it.
+    pub(super) typed: Vec<Typed>,
+    /// What became of input, the oldest first.
+    sent: Vec<Said>,
+    /// What became of answers, the oldest first.
+    judged: Vec<Judged>,
+    /// Who alone may type for a while.
+    leases: Vec<Held>,
+    /// What a client chose instead of what the configuration says.
+    awake: Option<KeepAwake>,
+}
+
+impl Server {
+    /// Whether everyone was told what became of what they sent.
+    pub(super) fn owes_nothing(&self) -> bool {
+        let calls = self.clients.values().any(|client| client.calls > 0);
+        !calls && !self.sent.is_waited_for() && !self.answers.is_waited_for()
+    }
+
+    /// What it knows once no client is left.
+    pub(super) fn memory(&self, typed: Vec<Typed>) -> Memory {
+        Memory {
+            typed,
+            sent: self.sent.all().collect(),
+            judged: self.answers.all().collect(),
+            leases: self.leases.for_a_while().collect(),
+            awake: self.awake.asked,
+        }
+    }
+
+    /// Know it again, before there is a client.
+    pub(super) fn remember(&mut self, memory: Memory, now: Stamp) {
+        self.sent.remember(memory.sent);
+        self.answers.remember(memory.judged);
+        self.awake.asked = memory.awake;
+        for held in memory.leases {
+            self.hold_again(held, now);
+        }
+        self.type_again(memory.typed);
+    }
+}

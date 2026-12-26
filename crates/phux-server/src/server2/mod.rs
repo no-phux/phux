@@ -227,7 +227,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
-    host.with(|server, _| server.awake.mode = config.awake);
+    host.with(|server, _| server.awake.configured = config.awake);
     keep_awake::spawn(host.clone(), &config.stop);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,

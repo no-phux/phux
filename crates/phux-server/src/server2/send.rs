@@ -1,7 +1,8 @@
 //! `SEND_INPUT`: input from someone who does not watch the block.
 //!
 //! What became of each is remembered by its operation, so a sender that did
-//! not hear the answer can ask with the same one and nothing goes in twice.
+//! not hear the answer can ask with the same one and nothing goes in twice, not
+//! even when another server process took over meanwhile.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use phux_protocol::v2::client::SendInput;
 use phux_protocol::v2::server::{Done, Failure};
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{self, InputVerdict, Tag};
+use serde::{Deserialize, Serialize};
 
 use super::asks::not_found;
 use super::host::Server;
@@ -50,6 +52,46 @@ enum Became {
     /// The block has it and did not say yet. These want to hear.
     Waiting(Vec<Waiter>),
     Said(InputVerdict),
+}
+
+/// What is known of one that is over.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Said {
+    operation: OperationId,
+    by: PrincipalId,
+    block: BlockKey,
+    verdict: InputVerdict,
+}
+
+impl Sent {
+    /// Whether someone waits to hear what became of one.
+    pub(super) fn is_waited_for(&self) -> bool {
+        let mut all = self.0.iter();
+        all.any(|one| matches!(one.became, Became::Waiting(_)))
+    }
+
+    /// All of them, for the next server process. It can't tell what became of
+    /// one that its block did not say yet.
+    pub(super) fn all(&self) -> impl Iterator<Item = Said> + '_ {
+        self.0.iter().map(|one| Said {
+            operation: one.operation,
+            by: one.by.clone(),
+            block: one.block,
+            verdict: match &one.became {
+                Became::Waiting(_) => InputVerdict::Unknown,
+                Became::Said(verdict) => verdict.clone(),
+            },
+        })
+    }
+
+    pub(super) fn remember(&mut self, all: Vec<Said>) {
+        self.0.extend(all.into_iter().take(KEPT).map(|said| One {
+            operation: said.operation,
+            by: said.by,
+            block: said.block,
+            became: Became::Said(said.verdict),
+        }));
+    }
 }
 
 impl Server {
