@@ -144,7 +144,7 @@ priv fn Page.fit(mut p: Page, f: desk.base.Facts) { p.reader.fit(f, p.room) }
 priv fn State.is_tile(s: State, on: desk.base.PaneRef) -> bool { s.pages.any({ p => p.tile && p.on == on }) }
 
 /// A tile of one that can be used has a row below it from the start, so that its picture never changes its size.
-pub fn has_words(x: desk.base.Share) -> bool { x.takes || x.away || x.gone || !x.says.is_empty() || !x.refused.is_empty() }
+pub fn has_words(x: desk.base.Share) -> bool { x.takes || x.away || x.gone && x.version > 0 || !x.says.is_empty() || !x.refused.is_empty() }
 
 /// The first of that pane, unless one of it is there. A page comes before a document.
 priv fn State.choose(mut s: State, f: desk.base.Facts, pane: desk.base.PaneRef) {
