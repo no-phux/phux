@@ -33,7 +33,7 @@ use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
-use super::says::Says;
+use super::says::{Said, Says};
 use super::signals::Signals;
 use super::start::cells;
 use super::text;
@@ -354,6 +354,10 @@ impl Follow {
                 told.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::CommandStarted => return self.says.command(Said::Started),
+            AgentEvent::CommandFinished { exit_code } => {
+                return self.says.command(Said::Finished { exit_code });
+            }
             AgentEvent::TerminalControl { lifecycle, .. } => {
                 let is_frozen = lifecycle == ResourceLifecycle::Frozen;
                 told.status.note = is_frozen.then(|| FROZEN.to_owned());

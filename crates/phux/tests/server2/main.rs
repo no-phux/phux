@@ -27,6 +27,7 @@ mod care;
 mod change;
 mod cli;
 mod cli_asks;
+mod cli_watch;
 mod client;
 mod colors;
 mod commands;

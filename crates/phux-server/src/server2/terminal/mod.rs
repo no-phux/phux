@@ -50,8 +50,8 @@ use super::settings::Current;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COLORS, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN,
-    SHELL, TYPED, VT,
+    BELL, COLORS, COMMAND, COMMAND_FINISHED, COMMAND_STARTED, CREATOR, EVENT, EVENTS, FROZEN,
+    NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
 
 /// See the [module](self).
@@ -169,7 +169,9 @@ impl Terminals {
                 vec![report::method(), screen::method(), text::method()],
             ]
             .concat(),
-            events: [BELL, NOTIFY].map(event).into(),
+            events: [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]
+                .map(event)
+                .into(),
             size: SizeUnit::Cells,
             uses_ssh_keys: true,
             // The same that conversion gives a 1.x terminal.

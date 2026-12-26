@@ -13,6 +13,7 @@ use phux_client::deadline::Deadline;
 use phux_core::block::BlockKey;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::terminal::CREATOR;
 use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
@@ -83,11 +84,20 @@ fn listed(session_name: &str, key: wire::SessionKey, block: &BlockRow) -> serde_
         "resource": block.id,
         "session": key.to_string(),
         "name": block.name,
-        "kind": block.flavor,
+        "kind": kind(block),
         "terminal_id": alias_number(block.at.as_deref()),
         "session_name": session_name,
         "block": block,
     })
+}
+
+/// The word 1.x has for a terminal, whatever was started in it. Any other
+/// block is what its creator calls it.
+fn kind(block: &BlockRow) -> Option<&str> {
+    let is_terminal = block.creator.as_deref() == Some(CREATOR);
+    is_terminal
+        .then_some("terminal")
+        .or(block.flavor.as_deref())
 }
 
 fn alias_number(at: Option<&str>) -> Option<u32> {
@@ -131,7 +141,7 @@ fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>) -> Shown<'a> {
     Shown {
         schema_version: SCHEMA,
         resource: block.at.clone().unwrap_or_else(|| block.id.clone()),
-        kind: block.flavor.as_deref(),
+        kind: kind(block),
         session,
         title: &block.title,
         lifecycle: lifecycle(block.state),
@@ -201,7 +211,7 @@ async fn methods(two: &mut Two, target: &str) -> Done {
     let doc = serde_json::json!({
         "schema_version": SCHEMA,
         "resource": block.at.clone().unwrap_or_else(|| block.id.clone()),
-        "kind": block.flavor,
+        "kind": kind(&block),
         "block": block,
         "methods": methods,
     });

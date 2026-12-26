@@ -59,6 +59,13 @@ pub const COLORS: &str = "terminal.colors/1";
 pub const NOTIFY: &str = "notify";
 /// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
+/// The event of a shell that starts a command (OSC 133 C). Its body is empty.
+pub const COMMAND_STARTED: &str = "command_started";
+/// The event of a shell whose command is over (OSC 133 D). Its body is an
+/// [`Ended`], as [`COMMAND_BODY`].
+pub const COMMAND_FINISHED: &str = "command_finished";
+/// How an [`Ended`] is written: JSON.
+pub const COMMAND_BODY: &str = "terminal.command/1";
 /// The method that asks a person a question, as a program does with its title.
 /// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
 /// while that question is open replaces it.
@@ -196,6 +203,13 @@ pub enum Signal {
     Terminate,
     /// End it, for [`END`].
     Kill,
+}
+
+/// How a command of a shell ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    /// What it returned, if the shell says that.
+    pub exit_code: Option<i32>,
 }
 
 /// What a program wants a person to be told: plain text, one line each.
