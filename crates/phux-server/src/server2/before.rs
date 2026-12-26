@@ -8,6 +8,7 @@ use nix::unistd::Pid;
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
 use phux_resource::proc_query::{has_ended, proc_identity};
+use tokio_util::sync::CancellationToken;
 
 use super::host::Host;
 
@@ -100,6 +101,19 @@ pub(super) async fn stop(host: Host, block: BlockKey, run: RunId, proc: ProcIden
         }
     }
     tracing::warn!(pid = proc.pid, "a program does not stop");
+}
+
+/// Ask a program to end, and end it when `over` does not come in time.
+pub(super) fn end_within(proc: ProcIdentity, within: Duration, over: CancellationToken) {
+    end(&proc, false);
+    tokio::task::spawn_local(async move {
+        if tokio::time::timeout(within, over.cancelled())
+            .await
+            .is_err()
+        {
+            end(&proc, true);
+        }
+    });
 }
 
 /// Ask a program and what it started to end, or end them. Nothing is sent

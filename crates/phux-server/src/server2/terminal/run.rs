@@ -537,17 +537,8 @@ impl BlockIo for Run {
         match how {
             Stop::Now => before::end(&proc, true),
             Stop::Ask { within_ms } => {
-                before::end(&proc, false);
-                let token = self.token.clone();
-                tokio::task::spawn_local(async move {
-                    let within = Duration::from_millis(within_ms.into());
-                    if tokio::time::timeout(within, token.cancelled())
-                        .await
-                        .is_err()
-                    {
-                        before::end(&proc, true);
-                    }
-                });
+                let within = Duration::from_millis(within_ms.into());
+                before::end_within(proc, within, self.token.clone());
             }
         }
     }
