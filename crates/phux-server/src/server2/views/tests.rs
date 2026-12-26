@@ -194,7 +194,7 @@ impl Waiting {
     /// The views that were sent the newest since the last time.
     fn shown_to(&mut self) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
         let streams = self.messages()?.into_iter().filter_map(|message| {
-            let ToClient::Snapshot(newest) = message else {
+            let ToClient::CutBegin(newest) = message else {
                 return None;
             };
             Some(newest.stream.get())
@@ -225,7 +225,6 @@ impl Waiting {
                 ToClient::CutBegin(cut) => format!("picture after {}", cut.after),
                 ToClient::CutChunk(_) => continue,
                 ToClient::CutReady(_) => "ready".to_owned(),
-                ToClient::Snapshot(newest) => format!("shows {}", newest.version),
                 ToClient::ViewEnd(end) => format!("{:?} at {:?}", end.why, end.last),
                 other => format!("{other:?}"),
             });
@@ -248,10 +247,10 @@ async fn what_shows_its_newest_skips_those_between() -> Tested {
         for _ in 0..20 {
             waiting.shows(vec![0; 3 * BEHIND_BYTES])?;
         }
-        assert_eq!(waiting.sent()?, ["shows 1"]);
+        assert_eq!(waiting.sent()?, ["picture after 1", "ready"]);
         waiting.written.wrote(3 * BEHIND_BYTES + 1024);
         waiting.host.with(|server, _| server.caught_up(1));
-        assert_eq!(waiting.sent()?, ["shows 20"]);
+        assert_eq!(waiting.sent()?, ["picture after 20", "ready"]);
         waiting.written.wrote(3 * BEHIND_BYTES + 1024);
         let ended = EndWhy::RunEnded;
         waiting
@@ -336,7 +335,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
         waiting.written.wrote(4 * BEHIND_BYTES);
         waiting.host.with(|server, _| server.caught_up(1));
-        assert_eq!(waiting.sent()?, ["shows 1"]);
+        assert_eq!(waiting.sent()?, ["picture after 1", "ready"]);
         Ok(())
     };
     LocalSet::new().run_until(beside).await

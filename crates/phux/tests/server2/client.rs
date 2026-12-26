@@ -17,7 +17,7 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{EndWhy, Snapshot, ToClient};
+use phux_protocol::v2::server::{DeliveryKind, EndWhy, ToClient};
 use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
@@ -39,13 +39,35 @@ pub struct Screen {
     /// Everything since the newest picture, that one included.
     pub bytes: Vec<u8>,
     pub size: Option<wire::Size>,
+    format: String,
     pub cuts: u32,
+    /// Its output shows only its newest.
+    is_newest: bool,
     ready: bool,
     last: u64,
     pub end: Option<EndWhy>,
 }
 
+/// A picture of an output that shows only its newest.
+#[derive(Debug)]
+pub struct Newest {
+    pub stream: StreamId,
+    pub version: u64,
+    pub format: String,
+    pub body: Vec<u8>,
+}
+
 impl Screen {
+    /// The picture that has just come, if every one is by itself.
+    fn newest(&self, stream: StreamId) -> Option<Newest> {
+        self.is_newest.then(|| Newest {
+            stream,
+            version: self.last,
+            format: self.format.clone(),
+            body: self.bytes.clone(),
+        })
+    }
+
     /// How far it is, and the end of it.
     fn brief(&self) -> String {
         let tail = String::from_utf8_lossy(&self.bytes[self.bytes.len().saturating_sub(300)..]);
@@ -71,7 +93,7 @@ pub struct Client {
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
     /// What came of outputs that show only their newest, oldest first.
-    pub newest: VecDeque<Snapshot>,
+    pub newest: VecDeque<Newest>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// What was last told to run in each block.
@@ -182,14 +204,21 @@ impl Client {
         match message {
             ToClient::EventSent(event) => self.event(event),
             ToClient::ViewOpened(view) => {
-                self.views.insert(view.stream, Screen::default());
+                let is_newest = view.delivery == DeliveryKind::Snapshot;
+                let screen = Screen {
+                    is_newest,
+                    ..Screen::default()
+                };
+                self.views.insert(view.stream, screen);
             }
             ToClient::CutBegin(cut) => {
                 let view = self.views.get_mut(&cut.stream).unwrap();
                 assert_eq!(cut.cut, view.cuts + 1);
                 *view = Screen {
                     size: cut.size.clone(),
+                    format: cut.format.as_str().to_owned(),
                     cuts: cut.cut,
+                    is_newest: view.is_newest,
                     last: cut.after,
                     ..Screen::default()
                 };
@@ -199,7 +228,11 @@ impl Client {
                 assert!(!view.ready);
                 view.bytes.extend_from_slice(&chunk.bytes.0);
             }
-            ToClient::CutReady(cut) => self.views.get_mut(&cut.stream).unwrap().ready = true,
+            ToClient::CutReady(cut) => {
+                let view = self.views.get_mut(&cut.stream).unwrap();
+                view.ready = true;
+                self.newest.extend(view.newest(cut.stream));
+            }
             ToClient::Output(output) => {
                 let view = self.views.get_mut(&output.stream).unwrap();
                 assert!(view.ready, "output in the middle of a picture");
@@ -208,7 +241,6 @@ impl Client {
                 self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
-            ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}
