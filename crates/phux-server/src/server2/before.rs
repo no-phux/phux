@@ -19,8 +19,11 @@ const STOPS_WITHIN: Duration = Duration::from_millis(1_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Settle every run on record that this process did not start, but for those
-/// that `go_on` in it. The blocks of those that ended with it.
-pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<BlockKey> {
+/// that `go_on` in it. Those that ended with it.
+pub(super) async fn settle(
+    host: &Host,
+    go_on: &BTreeSet<(BlockKey, RunId)>,
+) -> Vec<(BlockKey, RunId)> {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -50,7 +53,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
             }
         };
         if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
-            over.push(block);
+            over.push((block, run));
         }
     }
     over

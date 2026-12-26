@@ -306,9 +306,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
     });
+    // What a person starts from here on is theirs, even if it ends at once.
+    let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
     let stops = host.clone();
-    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, &ended).await });
+    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, over, &ended).await });
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
