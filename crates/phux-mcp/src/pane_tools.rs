@@ -19,8 +19,8 @@ use phux_client::pane_requests::{
 
 use crate::cli_tools::typed_args;
 use crate::tools::{
-    ToolError, contract_error, incomplete_view_miss, parse_selector, refusal_error, socket_arg,
-    transport_error, warn_partial_view,
+    ToolError, contract_error, missed, parse_selector, refusal_error, socket_arg, transport_error,
+    warn_partial_view,
 };
 
 mod signal;
@@ -238,15 +238,7 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
     };
     let outcome = match phux_client::tags::apply(&socket, &selector, op).await {
         Ok(outcome) => outcome,
-        Err(phux_client::tags::TagError::Miss { degradation }) if degradation.is_complete() => {
-            return Err(ToolError::new(format!("no such target: {target}")));
-        }
-        Err(phux_client::tags::TagError::Miss { degradation }) => {
-            return Err(incomplete_view_miss(
-                &format!("'{target}'"),
-                degradation.notices(),
-            ));
-        }
+        Err(phux_client::tags::TagError::Miss(miss)) => return Err(missed(&target, &miss)),
         Err(phux_client::tags::TagError::WriteRefused { message }) => {
             return Err(ToolError::new(message));
         }

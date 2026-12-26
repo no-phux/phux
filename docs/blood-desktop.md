@@ -42,7 +42,8 @@ computer, session and pane, also those of other computers.
 - **What waits for you** stands above the list: questions of agents, on every
   computer. Answer there, or in the notification.
 - **Find** does everything. Type a command, a session, or words that stand in a
-  pane.
+  pane. An [address](./targets.md) such as `box/@2` or `work:1` and a `phux://` link go
+  there too. **Copy Address** in the menu of a pane gives you its own.
 - **Split and drag.** Drag a pane by its name to another place, also beside a pane of
   another computer.
 - **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::read::Verb;
-use phux_client::selector::{AgentResolveError, Resolved, Selector};
+use phux_client::selector::{AgentResolveError, Miss, Resolved, Selector};
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::json_err::{Refusal, codes};
@@ -210,7 +210,8 @@ async fn resolve_all(
     let Some(picked) =
         phux_client::selector::pick_target_pane(&candidates, &snapshot.focused_resource)
     else {
-        return Err(miss(socket_path, selector, &degradation).await);
+        let missed = Miss::new(selector, &snapshot, degradation);
+        return Err(miss(socket_path, selector, &missed).await);
     };
     // A hit is still worth a word: the pane we picked is the best of what a
     // partial fleet offered, and the user is about to act on it.
@@ -233,13 +234,9 @@ pub(crate) fn ambiguous_target(message: String) -> Refusal {
 /// The refusal for a miss: a session whose panes wait for `phux restore`
 /// says so, as does one still listed with nothing running; anything else
 /// is the ordinary (or partial-view) miss.
-async fn miss(
-    socket_path: &Path,
-    selector: &Selector,
-    degradation: &phux_client::state::Degradation,
-) -> Refusal {
+async fn miss(socket_path: &Path, selector: &Selector, missed: &Miss) -> Refusal {
     let target = selector.to_string();
-    if degradation.is_complete()
+    if missed.degradation.is_complete()
         && let Ok(inventory) = phux_client::org::fetch_from_socket(socket_path).await
     {
         let err = inventory.awaiting_restore(selector).map_or_else(
@@ -254,7 +251,7 @@ async fn miss(
             return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE);
         }
     }
-    partial::target_miss_keeping_status(Some(&target), degradation)
+    partial::target_miss_keeping_status(Some(&target), missed)
 }
 
 /// Report a `%name` refusal on the shared error contract and return its

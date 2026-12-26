@@ -106,7 +106,7 @@ pub(super) fn run_agent_prompt(
             Ok(id) => id,
             Err(refusal) => return refusal.emit(json),
         };
-        let label = phux_client::selector::format_terminal_id(&pane);
+        let label = crate::commands::attach::far::address(&pane);
         // ADR-0076 point 4: the same identity comparison `agent send-keys` does.
         let verify = |record: &AgentRecord| {
             super::send_keys::identity_mismatch(
