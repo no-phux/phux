@@ -15,7 +15,7 @@ use super::{AGENT_REFUSED, pre_auth_drop, program, shell_quote};
 pub fn failure_hint(stderr: &str, destination: &str) -> Option<String> {
     agent_refused_hint(stderr)
         .or_else(|| hint(stderr, destination, || batch_mode_configured(destination)))
-        .or_else(|| no_agent_hint(stderr, super::agent_known()))
+        .or_else(|| no_agent_hint(stderr, super::agent::agent_known()))
 }
 
 /// The agent declined to sign, naming the key ssh asked it for: what a
