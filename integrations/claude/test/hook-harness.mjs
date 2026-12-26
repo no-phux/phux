@@ -16,7 +16,8 @@ const script = fileURLToPath(new URL("../scripts/phux-hook.sh", import.meta.url)
  * `FAKE_FIELDS` line and for `agent hook-transcript` with `FAKE_TRANSCRIPT`
  * (the real helpers are pinned in the phux crate), and logs
  * whatever an `emit --data -` was fed on stdin. `agent show` changes nothing and
- * is not logged. With `FAKE_RECORD` that file holds the pane's record. A phux old enough to lack the
+ * is not logged. With `FAKE_RECORD` that file holds the pane's record, and while
+ * the file `FAKE_HANGS` is there no server answers. A phux old enough to lack the
  * helper is modelled by an empty `FAKE_FIELDS`.
  */
 export async function fakePhux(temp) {
@@ -24,11 +25,16 @@ export async function fakePhux(temp) {
   await writeFile(fake, `#!/bin/sh
 [ "$1 \${2:-}" = "agent show" ] || printf '%s\\n' "$*" >> "$PHUX_TEST_LOG"
 case "$1 \${2:-}" in
-  "status --json") printf '{"running":true,"features":%s%s}\\n' "\${FAKE_FEATURES:-[]}" "\${FAKE_STATUS:-}"; exit 0 ;;
+  "status --json") [ ! -e "\${FAKE_HANGS:-}" ] || exit 4
+    printf '{"running":true,"features":%s%s}\\n' "\${FAKE_FEATURES:-[]}" "\${FAKE_STATUS:-}"; exit 0 ;;
   "agent show")
     kind=no_agent_record; [ ! -s "\${FAKE_RECORD:-}" ] || kind=agent_record
     printf '{"sources":[{"kind":"%s","observed":"%s"}]}\\n' "$kind" "$(cat "\${FAKE_RECORD:-/dev/null}" 2>/dev/null)"; exit 0 ;;
-  "agent set") [ -z "\${FAKE_RECORD:-}" ] || printf '{\\\\"name\\\\":\\\\"%s\\\\",\\\\"kind\\\\":\\\\"%s\\\\"}' "$5" "$7" > "$FAKE_RECORD"; exit 0 ;;
+  "agent set")
+    [ -n "\${FAKE_RECORD:-}" ] || exit 0
+    shift 3; text=
+    while [ "$#" -gt 0 ]; do text="$text,\\\\\\"\${1#--}\\\\\\":\\\\\\"$2\\\\\\""; shift 2; done
+    printf %s "{\${text#,}}" > "$FAKE_RECORD"; exit 0 ;;
   "agent clear") [ -z "\${FAKE_RECORD:-}" ] || rm -f "$FAKE_RECORD"; exit 0 ;;
   "agent hook-payload") cat > /dev/null; [ -z "\${FAKE_FIELDS:-}" ] || printf '%s\\n' "$FAKE_FIELDS"; exit 0 ;;
   "agent session") [ "$3" != open ] || printf '%s\\n' "\${FAKE_SESSION:-}"; exit 0 ;;
