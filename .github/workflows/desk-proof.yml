@@ -119,7 +119,7 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
-          bun tools/main.ts desk run --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
       - name: Try the installer
         if: ${{ !cancelled() }}
         run: |
