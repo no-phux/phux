@@ -6,6 +6,8 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
+#[cfg(feature = "line2")]
+use crate::commands::two;
 use crate::commands::{cli_runtime, ensure_socket_path_fits, new, server, server_target};
 
 use super::binding::own_directory;
@@ -183,6 +185,22 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         attach,
         json,
     } = req;
+    #[cfg(feature = "line2")]
+    let want = two::worktree::Wanted {
+        name,
+        path: cwd,
+        branch,
+        command: command.clone(),
+        attach,
+        json,
+        open: false,
+    };
+    #[cfg(feature = "line2")]
+    if let Some(code) =
+        two::worktree::bind(&socket.clone().unwrap_or_else(default_socket_path), want)
+    {
+        return code;
+    }
     if attach {
         // `--json` and `--attach` are mutually exclusive at the clap level:
         // an attached session owns the terminal, so there is no stdout left
@@ -375,7 +393,7 @@ async fn seed_mission_session(
 
 /// Report what `new` / `open` just bound: the bare session name for a human,
 /// the full document for a machine.
-fn emit_binding(
+pub(crate) fn emit_binding(
     json: bool,
     branch: Option<&str>,
     path: &Path,

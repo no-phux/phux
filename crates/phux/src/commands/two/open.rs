@@ -1,10 +1,11 @@
 //! `phux new` and `phux spawn` on a 2.0 server.
 
 use std::io::IsTerminal as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::blocks::{BlockRow, LinkError, same, terminal};
+use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{OnEnd, PlaceAt};
@@ -23,11 +24,11 @@ use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 /// What `--json` answers for a block that was made. Its first fields are those
 /// of a 1.x server.
 #[derive(Debug, Serialize)]
-struct Made {
+pub(super) struct Made {
     schema_version: u32,
     /// The number of the new block, `@N`. Absent when nothing was made in the
     /// session.
-    terminal_id: Option<u64>,
+    pub(super) terminal_id: Option<u64>,
     /// The session it is in. Absent when a repeated request finds its block
     /// gone.
     session: Option<String>,
@@ -38,10 +39,11 @@ struct Made {
 
 /// A terminal as the arguments ask for it. It starts in the folder of the
 /// caller, unless that is on another computer.
-fn opening(
+pub(super) fn opening(
     argv: Vec<String>,
     cwd: Option<PathBuf>,
     env: Vec<(String, String)>,
+    restore: Option<Vec<u8>>,
 ) -> Result<Opening, LinkError> {
     terminal(TerminalLaunch {
         argv,
@@ -52,8 +54,30 @@ fn opening(
             std::env::current_dir().ok()
         }),
         env,
+        restore,
         ..TerminalLaunch::default()
     })
+}
+
+/// What a session made for a folder of this computer records of it.
+pub(super) fn attrs_at(cwd: &Path) -> Attrs {
+    let host = crate::commands::ls::local_hostname();
+    Attrs {
+        repository: discover(cwd, &host, None).map(Box::new),
+        ..Attrs::default()
+    }
+}
+
+/// A terminal to open, and where. `spawn` and `launch` both ask through this.
+pub(super) struct ToMake {
+    pub argv: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+    /// Provenance a later run of the same block needs.
+    pub restore: Option<Vec<u8>>,
+    pub keep: bool,
+    pub operation: Option<wire::OperationId>,
+    pub at: Result<PlaceAt, Refusal>,
 }
 
 pub(super) fn named(key: Option<&str>) -> Result<Option<wire::OperationId>, Refusal> {
@@ -68,7 +92,7 @@ pub(super) fn named(key: Option<&str>) -> Result<Option<wire::OperationId>, Refu
 
 impl Two {
     pub(super) async fn session_names(&mut self) -> Result<Vec<String>, Refusal> {
-        let host = self.link.host().await?;
+        let host = self.host().await?;
         let lines = host.sessions.iter();
         Ok(lines.map(|line| line.session.name.clone()).collect())
     }
@@ -97,7 +121,7 @@ impl Two {
     }
 
     /// The block a request made, as JSON has it. It may have ended already.
-    async fn made(&mut self, applied: &wire::Applied) -> Result<Made, Refusal> {
+    pub(super) async fn made(&mut self, applied: &wire::Applied) -> Result<Made, Refusal> {
         let (session, block) = match applied.blocks.first() {
             None => (applied.session, None),
             Some(made) => {
@@ -114,7 +138,7 @@ impl Two {
                 (found.map(|found| found.session), Some((made.alias, row)))
             }
         };
-        let host = self.link.host().await?;
+        let host = self.host().await?;
         let mut lines = host.sessions.iter();
         let line = lines.find(|line| Some(line.session.key) == session);
         Ok(Made {
@@ -153,7 +177,10 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         .into_iter()
         .map(|one| (one.key, one.value))
         .collect();
-    let tab = opening(args.command, args.cwd, env)?;
+    let here = args.cwd.clone().or_else(|| std::env::current_dir().ok());
+    let here = here.filter(|_| far::asked().is_none());
+    let attrs = here.as_deref().map_or_else(Attrs::default, attrs_at);
+    let tab = opening(args.command, args.cwd, env, None)?;
     let tabs = if args.empty {
         vec![]
     } else {
@@ -163,7 +190,7 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         Asked::Ephemeral => SessionLifetime::Ephemeral,
         _ => SessionLifetime::Persistent,
     };
-    let create = Request::create_session(name.clone(), lifetime, Attrs::default(), &tabs);
+    let create = Request::create_session(name.clone(), lifetime, attrs, &tabs);
     let applied = two.make(operation, &create).await?;
     if !json {
         return two.present(AttachTarget::ByName(name), None, false).await;
@@ -180,23 +207,27 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         ("--parent", args.parent.is_some()),
     ])?;
     let operation = named(args.idempotency_key.as_deref())?;
-    let at = spot(&mut two, &args).await;
-    let mut block = opening(args.command, args.cwd.map(PathBuf::from), Vec::new())?;
-    if args.retain.is_some() {
-        block.block.on_end = OnEnd::Keep;
-    }
-    let applied = match at {
-        Ok(at) => {
-            two.make(operation, &Request::open(&block, at, None))
-                .await?
-        }
-        // The place may be gone when this was carried out before.
-        Err(why) => match two.done_before(operation).await? {
-            Some(done) if !done.blocks.is_empty() => done,
-            _ => return Err(why),
+    let at = where_to(
+        &mut two,
+        args.target.as_deref(),
+        args.session.as_deref(),
+        args.split,
+        args.ratio,
+    )
+    .await;
+    let made = make_terminal(
+        &mut two,
+        ToMake {
+            argv: args.command,
+            cwd: args.cwd.map(PathBuf::from),
+            env: Vec::new(),
+            restore: None,
+            keep: args.retain.is_some(),
+            operation,
+            at,
         },
-    };
-    let made = two.made(&applied).await?;
+    )
+    .await?;
     if two.json {
         return Ok(crate::output::json(&made));
     }
@@ -211,12 +242,38 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Where the arguments want it.
-async fn spot(two: &mut Two, args: &SpawnArgs) -> Result<PlaceAt, Refusal> {
-    if let Some(target) = &args.target {
-        return beside(two, target, args.split, args.ratio).await;
+/// Make the terminal and say what was made. A place that is gone still
+/// answers a request that was carried out before.
+pub(super) async fn make_terminal(two: &mut Two, want: ToMake) -> Result<Made, Refusal> {
+    let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
+    if want.keep {
+        block.block.on_end = OnEnd::Keep;
     }
-    let session = home(two, args.session.as_deref()).await?;
+    let applied = match want.at {
+        Ok(at) => {
+            two.make(want.operation, &Request::open(&block, at, None))
+                .await?
+        }
+        Err(why) => match two.done_before(want.operation).await? {
+            Some(done) if !done.blocks.is_empty() => done,
+            _ => return Err(why),
+        },
+    };
+    two.made(&applied).await
+}
+
+/// Where a new terminal goes: beside a block, or in a new tab.
+pub(super) async fn where_to(
+    two: &mut Two,
+    target: Option<&str>,
+    session: Option<&str>,
+    split: SpawnSplit,
+    ratio: f32,
+) -> Result<PlaceAt, Refusal> {
+    if let Some(target) = target {
+        return beside(two, target, split, ratio).await;
+    }
+    let session = home(two, session).await?;
     Ok(PlaceAt::NewTab {
         session,
         index: None,
@@ -243,7 +300,7 @@ async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal>
     } else if let Some(own) = two.own_block().await? {
         own.session
     } else {
-        two.link.host().await?.intake
+        two.host().await?.intake
     };
     Ok(same(&key).map_err(LinkError::from)?)
 }
