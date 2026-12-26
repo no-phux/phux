@@ -148,10 +148,11 @@ priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     }
 }
 
-/// `vim · src` is what runs and the folder. In `src · 2` the number belongs to the name.
+/// `vim · src` is what runs and the folder, and `shell @7` what runs and its number.
 priv fn parts_of(name: str) -> (str, str) {
-    let at: Option<u64> = try name.find(" · ")
-    if at is .Some(i) && (std.num.parse_u64(name[i + 4..]) ?? 0) == 0 { (name[..i].clone(), "· ${name[i + 4..]}") } else { (name.clone(), "") }
+    if (try name.find(" · ")) is .Ok(i) { return (name[..i].clone(), "· ${name[i + 4..]}") }
+    if (try name.find(" @")) is .Ok(i) && (std.num.parse_u64(name[i + 2..]) ?? 0) > 0 { return (name[..i].clone(), name[i + 1..].clone()) }
+    (name.clone(), "")
 }
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {

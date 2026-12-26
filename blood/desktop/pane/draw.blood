@@ -60,8 +60,11 @@ priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
 
 /// How far a pane without the keyboard steps back. All of it stays easy to read.
 priv const BESIDE: f32 = 0.28
+/// Colours are mixed as light is, so white over dark text shows far more than black over light text.
+priv const ON_LIGHT: f32 = 0.35
 
-priv fn pale(f: desk.base.Facts, t: desk.base.Tile, part: f32, mut v: ui.View<Msg>) {
+priv fn pale(f: desk.base.Facts, t: desk.base.Tile, much: f32, mut v: ui.View<Msg>) {
+    let part = if f.look.kind is .Light { much * ON_LIGHT } else { much }
     v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(part) }) }
 }
 
